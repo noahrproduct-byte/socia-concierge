@@ -33,8 +33,11 @@ export type CostEntry = {
   model?: string | null;
   source: CostSource;
   job?: string | null;
-  /** Actual cost (record, settle) or the amount to set aside (reserve), millionths of a dollar. */
-  micros: number;
+  /**
+   * Actual cost (record, settle) or the amount to set aside (reserve), millionths of a dollar.
+   * null = nobody knows the cost: the row is stored with cost_unknown, never as a confident 0.
+   */
+  micros: number | null;
   units?: CostUnits;
   ref?: { kind: string; id: string } | null;
   /** One row per key: a retried webhook or poll with the same key records nothing more. */
@@ -77,7 +80,7 @@ export function cleanUnits(units: CostUnits | null | undefined): CostUnits {
 export function costRow(e: CostEntry): {
   p_user: string | null; p_workspace: string | null; p_provider: CostProvider; p_feature: string; p_model: string | null;
   p_source: CostSource; p_job: string | null; p_units: CostUnits; p_ref_kind: string | null; p_ref_id: string | null;
-  p_key: string | null; p_credits: number | null; micros: number;
+  p_key: string | null; p_credits: number | null; micros: number | null;
 } {
   const ref = e.ref && text(e.ref.kind, 40) && text(e.ref.id, 120) ? e.ref : null;
   return {
@@ -93,7 +96,7 @@ export function costRow(e: CostEntry): {
     p_ref_id: ref ? text(ref.id, 120) : null,
     p_key: text(e.key, 200),
     p_credits: typeof e.credits === "number" && Number.isFinite(e.credits) && e.credits >= 0 ? Math.round(e.credits) : null,
-    micros: whole(e.micros),
+    micros: e.micros == null || !Number.isFinite(e.micros) ? null : whole(e.micros),
   };
 }
 
@@ -108,10 +111,13 @@ export function periodStart(period: "month" | "day", now = new Date()): string {
   return new Date(d).toISOString();
 }
 
-/** What a row counts toward a ceiling: its cost once settled, its reservation while pending, nothing once released. Pure. */
-export function countedMicros(r: { status: CostStatus; reserved_micro_usd: number; micro_usd: number | null }): number {
+/**
+ * What a row counts toward a ceiling, as supabase/cost-ledger.sql socia_cost_counted does: its reservation
+ * while pending, its cost once settled (its reservation when that cost is unknown), nothing once released. Pure.
+ */
+export function countedMicros(r: { status: CostStatus; reserved_micro_usd: number; micro_usd: number | null; cost_unknown?: boolean }): number {
   if (r.status === "reserved" || r.status === "uncertain") return r.reserved_micro_usd;
-  if (r.status === "settled") return r.micro_usd ?? 0;
+  if (r.status === "settled") return r.cost_unknown ? r.reserved_micro_usd : (r.micro_usd ?? 0);
   return 0;
 }
 
@@ -120,7 +126,11 @@ export function countedMicros(r: { status: CostStatus; reserved_micro_usd: numbe
  * writes to product_events): Claude tokens and searches, transcription
  * seconds, music seconds, voice characters. Pure.
  */
-export function usageEntry(ownerId: string | null | undefined, props: Record<string, unknown>, micros: number, job: string | null): CostEntry {
+export function usageEntry(
+  ownerId: string | null | undefined, props: Record<string, unknown>, micros: number, job: string | null,
+  /** Whether lib/aiSpend.ts has the model's own list price (hasListPrice); otherwise it was priced at the fallback. */
+  listPriced: (model: string | null) => boolean = () => true,
+): CostEntry {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const provider = props.provider === "assemblyai" || props.provider === "elevenlabs" ? props.provider : "anthropic";
   const units: CostUnits = provider === "anthropic"
@@ -130,16 +140,19 @@ export function usageEntry(ownerId: string | null | undefined, props: Record<str
       web_searches: n(props.web_search_requests),
     }
     : { audio_seconds: n(props.audio_seconds), characters: n(props.characters), purpose: typeof props.purpose === "string" ? props.purpose : undefined };
+  const model = typeof props.model === "string" ? props.model : null;
+  // A Claude model without its own list price is priced like the most expensive one (lib/aiSpend.ts FALLBACK): an estimate.
+  const fallback = provider === "anthropic" && !listPriced(model);
   return {
     ownerId: ownerId ?? null,
     provider,
     feature: typeof props.feature === "string" ? props.feature : "unknown",
-    model: typeof props.model === "string" ? props.model : null,
+    model,
     source: sourceFor(job),
     job,
     micros,
     // Prices come from lib/aiSpend.ts list prices applied to the provider's own usage numbers.
-    units: { ...units, price_basis: "list_price" },
+    units: fallback ? { ...units, estimated: true, price_basis: "fallback_price" } : { ...units, price_basis: "list_price" },
   };
 }
 
@@ -168,11 +181,11 @@ export function generationEntry(job: {
     model: job.model,
     // A person asked for it, whichever poller or webhook saw it finish.
     source: "user",
-    micros: Math.round(quoted * USD),
+    // No quote on the job: the cost is unknown and stored as unknown, never as 0.
+    micros: quoted > 0 ? Math.round(quoted * USD) : null,
     units: {
       ...(job.kind === "text_to_image" ? { images: 1 } : { seconds }),
-      estimated: true,
-      price_basis: quoted > 0 ? "provider_quote" : "unknown",
+      ...(quoted > 0 ? { estimated: true, price_basis: "provider_quote" } : { price_basis: "unknown" }),
     },
     ref: { kind: "generation_job", id: job.id },
     key: `generation_job:${job.id}`,
@@ -203,6 +216,18 @@ export function vizardEntry(job: {
     ref: { kind: "clip_job", id: job.id },
     key: `vizard:${providerJobId}`,
     credits: job.credits_reserved ?? null,
+  };
+}
+
+/**
+ * A Vizard submission seen with no job around it (a code path that submits outside the Clipper's
+ * scopes, lib/clipper/cost.ts): the bill is real but its owner and minutes aren't known here, so the
+ * cost is stored as unknown rather than guessed. Pure.
+ */
+export function vizardUnknownEntry(providerJobId: string, clipModel: string | null | undefined): CostEntry {
+  return {
+    ownerId: null, provider: "vizard", feature: "clipper", model: clipModel === "clip_v2" ? "clip_v2" : "clip_v1",
+    source: "user", micros: null, units: { price_basis: "unknown" }, key: `vizard:${providerJobId}`,
   };
 }
 

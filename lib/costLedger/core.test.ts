@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cleanUnits, costRow, countedMicros, generationEntry, microlinkEntry, MICROLINK_USD_PER_REQUEST, periodStart, sourceFor, usageEntry, vizardEntry } from "./core";
+import { cleanUnits, costRow, countedMicros, generationEntry, microlinkEntry, MICROLINK_USD_PER_REQUEST, periodStart, sourceFor, usageEntry, vizardEntry, vizardUnknownEntry } from "./core";
 import { CLIP_MODEL_FACTOR, CLIP_SOURCE_USD_PER_MINUTE } from "@/lib/credits/config";
-import { claudeMicros } from "@/lib/aiSpend";
+import { claudeMicros, hasListPrice } from "@/lib/aiSpend";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const WS = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -46,6 +46,8 @@ describe("cost rows", () => {
     expect(countedMicros({ status: "reserved", reserved_micro_usd: 900, micro_usd: null })).toBe(900);
     expect(countedMicros({ status: "uncertain", reserved_micro_usd: 900, micro_usd: null })).toBe(900);
     expect(countedMicros({ status: "released", reserved_micro_usd: 900, micro_usd: 0 })).toBe(0);
+    expect(countedMicros({ status: "settled", reserved_micro_usd: 900, micro_usd: null, cost_unknown: true })).toBe(900);
+    expect(countedMicros({ status: "settled", reserved_micro_usd: 0, micro_usd: null, cost_unknown: true })).toBe(0);
   });
 });
 
@@ -57,6 +59,15 @@ describe("rows from lib/aiUsage.ts", () => {
     const e = usageEntry(OWNER, props, micros, null);
     expect(e).toMatchObject({ ownerId: OWNER, provider: "anthropic", feature: "competitor_research", model: "claude-opus-5-5", source: "user", job: null, micros });
     expect(cleanUnits(e.units)).toEqual({ tokens_in: 2400, tokens_out: 900, cache_read: 100, web_searches: 3, price_basis: "list_price" });
+  });
+
+  it("marks a model without its own list price as priced at the fallback, an estimate", () => {
+    const props = { feature: "ask", model: "claude-mystery-9", input_tokens: 10, output_tokens: 10 };
+    expect(hasListPrice("claude-mystery-9")).toBe(false);
+    expect(hasListPrice("claude-haiku-5-5")).toBe(true);
+    expect(usageEntry(OWNER, props, 5, null, hasListPrice).units).toMatchObject({ estimated: true, price_basis: "fallback_price" });
+    expect(usageEntry(OWNER, { ...props, model: "claude-opus-5-5" }, 5, null, hasListPrice).units).toMatchObject({ price_basis: "list_price" });
+    expect(usageEntry(OWNER, { ...props, model: "claude-opus-5-5" }, 5, null, hasListPrice).units?.estimated).toBeUndefined();
   });
 
   it("turns transcription, music and voice into their providers' units, and marks background work", () => {
@@ -80,8 +91,15 @@ describe("providers outside Claude", () => {
     });
     const drawing = generationEntry({ ...gen, kind: "text_to_image", input: { quotedUsd: 0.0032 } }, { storyboard: true });
     expect(drawing).toMatchObject({ feature: "storyboard_draw", micros: 3200, units: { images: 1, estimated: true } });
-    // No quote on the job: nothing is invented, and the row says so.
-    expect(generationEntry({ ...gen, input: {} })).toMatchObject({ micros: 0, units: { estimated: true, price_basis: "unknown" } });
+    // No quote on the job: nothing is invented, the cost is unknown (null), never 0.
+    const unpriced = generationEntry({ ...gen, input: {} });
+    expect(unpriced.micros).toBeNull();
+    expect(unpriced.units).toEqual({ seconds: undefined, price_basis: "unknown" });
+    expect(costRow(unpriced).micros).toBeNull();
+  });
+
+  it("stores a Vizard project seen without its job as unknown, keyed by the project", () => {
+    expect(vizardUnknownEntry("42", "clip_v2")).toEqual({ ownerId: null, provider: "vizard", feature: "clipper", model: "clip_v2", source: "user", micros: null, units: { price_basis: "unknown" }, key: "vizard:42" });
   });
 
   it("prices Vizard by whole source minute with the clip_v2 factor, keyed by Vizard's project", () => {

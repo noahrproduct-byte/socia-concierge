@@ -28,6 +28,8 @@ const TOKEN_PRICES: { match: RegExp; input: number; output: number }[] = [
 ];
 /** An unknown model is priced like the most expensive one, never as free. */
 const FALLBACK = { input: 4, output: 20 };
+/** Whether a model has its own list price here (false = priced at FALLBACK, an estimate). Pure. */
+export const hasListPrice = (model: string | null | undefined): boolean => TOKEN_PRICES.some((x) => x.match.test(model ?? ""));
 const WEB_SEARCH_USD = 0.01;
 export const TRANSCRIBE_USD_PER_HOUR = 0.21;
 export const MUSIC_USD_PER_MINUTE = 0.15;

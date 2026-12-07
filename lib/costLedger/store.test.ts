@@ -1,14 +1,26 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { markUncertain, pendingReservations, recordCost, releaseCost, reserveCost, resetLedgerWarning, settleCost } from "./store";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ inRequest: false, queued: [] as (() => unknown)[], service: null as unknown }));
+vi.mock("next/server", () => ({
+  after: (fn: () => unknown) => {
+    if (!h.inRequest) throw new Error("after() was called outside a request scope");
+    h.queued.push(fn);
+  },
+}));
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => h.service }));
+
+import { MISSING_RETRY_MS, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, reserveCost, resetLedgerState, settleCost } from "./store";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const entry = { ownerId: OWNER, provider: "vizard" as const, feature: "clipper", source: "user" as const, micros: 600_000, units: { clip_minutes: 12 }, key: "vizard:1" };
+const MISSING = { message: "Could not find the function public.socia_cost_record", code: "PGRST202" };
 
 /** A service client whose rpc answers like PostgREST does for a set-returning function (an array). */
 function fake(answer: { data?: unknown; error?: { message: string; code?: string } | null; throws?: boolean }) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   return {
     calls,
+    answer,
     rpc: async (fn: string, args: Record<string, unknown>) => {
       calls.push({ fn, args });
       if (answer.throws) throw new Error("network down");
@@ -17,39 +29,67 @@ function fake(answer: { data?: unknown; error?: { message: string; code?: string
   };
 }
 
-afterEach(() => { resetLedgerWarning(); vi.restoreAllMocks(); });
+beforeEach(() => { resetLedgerState(); h.inRequest = false; h.queued = []; h.service = null; });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("cost ledger store", () => {
-  it("records a settled row with clean arguments", async () => {
-    const svc = fake({ data: [{ entry_id: "e1", entry_status: "settled", created: true }] });
+  it("records a settled row with clean arguments, and an unknown cost as null", async () => {
+    const svc = fake({ data: [{ entry_id: "e1", entry_status: "settled", created: true, refused: null }] });
     expect(await recordCost(entry, svc)).toEqual({ id: "e1", created: true });
     expect(svc.calls[0]).toEqual({ fn: "socia_cost_record", args: expect.objectContaining({ p_user: OWNER, p_provider: "vizard", p_micros: 600_000, p_key: "vizard:1", p_units: { clip_minutes: 12 } }) });
     expect(svc.calls[0].args).not.toHaveProperty("micros");
+    await recordCost({ ...entry, micros: null }, svc);
+    expect(svc.calls[1].args.p_micros).toBeNull();
   });
 
-  it("does nothing and lets the caller go on before cost-ledger.sql has run, saying so once", async () => {
+  it("before cost-ledger.sql: says so once, skips the database for 10 minutes, then checks again", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-06T12:00:00Z") });
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const svc = fake({ error: { message: "Could not find the function public.socia_cost_record", code: "PGRST202" } });
+    const svc = fake({ error: MISSING });
     expect(await recordCost(entry, svc)).toBeNull();
+    expect(svc.calls).toHaveLength(1);
+    // No round trips while it is known to be missing, for every function.
     expect(await recordCost(entry, svc)).toBeNull();
-    expect(await reserveCost(entry, { accountMicros: 1 }, svc)).toEqual({ allowed: true, id: null, created: false, unrecorded: true });
+    expect(await reserveCost(entry, { accountMicros: 1 }, svc)).toEqual({ allowed: true, id: null, created: false, unrecorded: "not_installed" });
     expect(await settleCost("e1", 5, undefined, null, svc)).toBeNull();
+    expect(await pendingReservations({}, { from: () => { throw new Error("must not be called"); } })).toEqual([]);
+    expect(svc.calls).toHaveLength(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(String(log.mock.calls[0][0])).toMatch(/cost-ledger\.sql/);
+    // Noah runs the SQL; within 10 minutes the ledger works, with no redeploy.
+    vi.setSystemTime(Date.now() + MISSING_RETRY_MS + 1);
+    svc.answer.error = null;
+    svc.answer.data = [{ entry_id: "e2", entry_status: "settled", created: true, refused: null }];
+    expect(await recordCost(entry, svc)).toEqual({ id: "e2", created: true });
+    expect(svc.calls).toHaveLength(2);
+  });
+
+  it("tells A2 apart: not installed (allowed), no service key, and installed but failing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await reserveCost(entry, {}, fake({ error: MISSING }))).toMatchObject({ allowed: true, unrecorded: "not_installed" });
+    resetLedgerState();
+    expect(await reserveCost(entry, {})).toMatchObject({ allowed: true, unrecorded: "no_service" });
+    expect(await reserveCost(entry, {}, fake({ error: { message: "deadlock detected", code: "40P01" } }))).toMatchObject({ allowed: true, unrecorded: "error" });
+    expect(await reserveCost(entry, {}, fake({ throws: true }))).toMatchObject({ allowed: true, unrecorded: "error" });
+    // An installed ledger that failed is not cached as missing: the next call tries again.
+    const svc = fake({ error: { message: "timeout", code: "57014" } });
+    await reserveCost(entry, {}, svc);
+    await reserveCost(entry, {}, svc);
+    expect(svc.calls).toHaveLength(2);
   });
 
   it("never throws into the request, even when the database or network fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const down = fake({ throws: true });
     await expect(recordCost(entry, down)).resolves.toBeNull();
-    await expect(reserveCost(entry, {}, down)).resolves.toMatchObject({ allowed: true, id: null });
     await expect(releaseCost("e1", undefined, down)).resolves.toBeNull();
     await expect(markUncertain("e1", undefined, down)).resolves.toBeNull();
     // A client without rpc at all (a test double elsewhere) is the same.
     await expect(recordCost(entry, {})).resolves.toBeNull();
+    expect(() => recordCostLater(entry, down)).not.toThrow();
   });
 
-  it("reports a reservation, a repeat, and a refusal past a ceiling", async () => {
+  it("reports a reservation, a repeat, a refusal past a ceiling and a key owned by someone else", async () => {
     const ok = fake({ data: [{ entry_id: "r1", entry_status: "reserved", created: true, refused: null, period_micros: "600000" }] });
     expect(await reserveCost(entry, { accountMicros: 1_000_000.4, period: "day" }, ok)).toEqual({ allowed: true, id: "r1", created: true });
     expect(ok.calls[0].args).toMatchObject({ p_reserve_micros: 600_000, p_account_ceiling: 1_000_000, p_system_ceiling: null, p_period: "day" });
@@ -57,18 +97,37 @@ describe("cost ledger store", () => {
     expect(await reserveCost(entry, {}, again)).toEqual({ allowed: true, id: "r1", created: false });
     const full = fake({ data: [{ entry_id: null, entry_status: null, created: false, refused: "system_ceiling", period_micros: "14900000" }] });
     expect(await reserveCost(entry, { systemMicros: 15_000_000 }, full)).toEqual({ allowed: false, refused: "system_ceiling", periodMicros: 14_900_000 });
+    const taken = fake({ data: [{ entry_id: null, entry_status: null, created: false, refused: "key_conflict", period_micros: null }] });
+    expect(await reserveCost(entry, {}, taken)).toEqual({ allowed: false, refused: "key_conflict", periodMicros: null });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await recordCost(entry, fake({ data: [{ entry_id: null, entry_status: null, created: false, refused: "key_conflict" }] }))).toBeNull();
   });
 
   it("settles, releases and marks uncertain by id, and skips a missing id", async () => {
     const svc = fake({ data: { entry_id: "r1", entry_status: "settled", changed: true } });
     expect(await settleCost("r1", 512.7, { estimated: false }, 9, svc)).toEqual({ id: "r1", status: "settled", changed: true });
     expect(svc.calls[0]).toEqual({ fn: "socia_cost_settle", args: { p_id: "r1", p_micros: 513, p_units: { estimated: false }, p_credits: 9 } });
+    await settleCost("r1", null, undefined, null, svc);
+    expect(svc.calls[1].args.p_micros).toBeNull();
     await releaseCost("r1", undefined, svc);
     await markUncertain("r1", { retried: true }, svc);
-    expect(svc.calls.map((c) => c.fn)).toEqual(["socia_cost_settle", "socia_cost_release", "socia_cost_mark_uncertain"]);
-    expect(svc.calls[2].args).toEqual({ p_id: "r1", p_units: { retried: true } });
+    expect(svc.calls.map((c) => c.fn)).toEqual(["socia_cost_settle", "socia_cost_settle", "socia_cost_release", "socia_cost_mark_uncertain"]);
+    expect(svc.calls[3].args).toEqual({ p_id: "r1", p_units: { retried: true } });
     expect(await settleCost(null, 1, undefined, null, svc)).toBeNull();
-    expect(svc.calls).toHaveLength(3);
+    expect(svc.calls).toHaveLength(4);
+  });
+
+  it("records later: after the response inside a request, straight away outside one", async () => {
+    const svc = fake({ data: [{ entry_id: "e1", entry_status: "settled", created: true, refused: null }] });
+    h.inRequest = true;
+    recordCostLater(entry, svc);
+    expect(svc.calls).toHaveLength(0); // nothing until the response is out
+    expect(h.queued).toHaveLength(1);
+    await h.queued[0]();
+    expect(svc.calls).toHaveLength(1);
+    h.inRequest = false;
+    recordCostLater(entry, svc);
+    await vi.waitFor(() => expect(svc.calls).toHaveLength(2));
   });
 
   it("lists pending reservations oldest first, and nothing when unreadable", async () => {

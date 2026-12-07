@@ -5,7 +5,7 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { removePaths } from "./media";
 import { pollClipJob, CLIP_POLL_SECONDS, type ClipJobRow } from "@/lib/clipper/server";
-import { recordClipSubmission } from "@/lib/clipper/cost";
+import { clipCostScope } from "@/lib/clipper/cost";
 import { pollGenerationJob, GEN_POLL_SECONDS, type GenerationJobRow } from "@/lib/generation/server";
 
 const CLIP_COLS = "id, user_id, workspace_id, source_kind, source_url, source_path, source_minutes, options, provider, provider_job_id, status, credits_reserved, credits_charged, error, created_at, updated_at, last_polled_at, finished_at";
@@ -24,7 +24,7 @@ export async function runOpenJobs(opts: { limit?: number; now?: Date } = {}): Pr
   const { data: cj } = await svc.from("clip_jobs").select(CLIP_COLS).in("status", ["queued", "processing"]).order("created_at").limit(limit);
   for (const job of (cj ?? []) as ClipJobRow[]) {
     if (job.status === "processing" && !due(job.last_polled_at, CLIP_POLL_SECONDS, now)) continue;
-    try { await recordClipSubmission(job, await pollClipJob(svc, job), svc); clips++; } catch (e) { errors++; console.error("[ai-poll] clip job", job.id, (e as Error)?.message ?? e); }
+    try { await clipCostScope(job, () => pollClipJob(svc, job), svc); clips++; } catch (e) { errors++; console.error("[ai-poll] clip job", job.id, (e as Error)?.message ?? e); }
   }
   const { data: gj } = await svc.from("generation_jobs").select(GEN_COLS).in("status", ["queued", "processing"]).order("created_at").limit(limit);
   for (const job of (gj ?? []) as GenerationJobRow[]) {
@@ -50,11 +50,7 @@ export async function refreshClipJob(job: ClipJobRow, now = Date.now()): Promise
   const svc = createServiceClient();
   if (!svc) return job;
   if (job.status === "queued" || (job.status === "processing" && due(job.last_polled_at, CLIP_POLL_SECONDS, now))) {
-    try {
-      const next = await pollClipJob(svc, job);
-      await recordClipSubmission(job, next, svc);
-      return next;
-    } catch (e) { console.error("[clipper] refresh", job.id, (e as Error)?.message ?? e); }
+    try { return (await clipCostScope(job, () => pollClipJob(svc, job), svc)).value; } catch (e) { console.error("[clipper] refresh", job.id, (e as Error)?.message ?? e); }
   }
   return job;
 }

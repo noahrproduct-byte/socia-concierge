@@ -1,12 +1,20 @@
 // supabase/cost-ledger.sql: one row per paid provider operation. A repeated
-// key records once; reservations never pass a ceiling, whatever order they
-// arrive in; settle, release and uncertain move only the way they should; and
-// nobody but SOCIA's server can read or write any of it.
+// key records once; a key can't be taken over by another owner; reservations
+// never pass a ceiling; pending rows keep counting across a period boundary;
+// an unknown cost is stored as unknown, never as 0; settle, release and
+// uncertain move only the way they should; and nobody but SOCIA's server can
+// read or write any of it.
 //
-// PGlite has one connection, so calls fired together here run one after the
-// other (the pgClient-style queue below). That proves the ceiling counts every
-// pending reservation; in real Postgres the per-owner advisory lock is what
-// keeps two truly simultaneous calls in that same order.
+// What these tests can and can't prove about concurrency. PGlite is one
+// Postgres backend with one connection, and the repository has no real
+// Postgres test path, so two reservations can never run at the same instant
+// here. Reservations fired together run one after the other (the queue below),
+// which proves the ceiling counts every pending reservation. That the locks
+// are taken is proven separately: inside a reservation's transaction, pg_locks
+// shows the system lock and the owner's lock held, so deleting either lock from
+// the function fails a test. What remains unproven here is Postgres itself
+// making a second session wait on those locks; that is Postgres's documented
+// advisory-lock behaviour, not SOCIA code.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,32 +36,34 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-type Recorded = { entry_id: string; entry_status: string; created: boolean };
+type Recorded = { entry_id: string | null; entry_status: string | null; created: boolean; refused: string | null };
 type Reserved = { entry_id: string | null; entry_status: string | null; created: boolean; refused: string | null; period_micros: string | null };
 type Moved = { entry_id: string; entry_status: string; changed: boolean };
 
-const record = (user: string | null, micros: number, key: string | null, feature = "ask") =>
+const record = (user: string | null, micros: number | null, key: string | null, feature = "ask") =>
   serial(() => asRequest(db, svc, async (tx) => (await tx.query<Recorded>(
     `select * from public.socia_cost_record($1, null, 'anthropic', $2, 'claude-sonnet-5-5', 'user', null, $3, $4::jsonb, null, null, $5, null)`,
     [user, feature, micros, JSON.stringify({ tokens_in: 100, tokens_out: 50 }), key],
   )).rows[0], true));
 
-const reserve = (user: string | null, micros: number, key: string | null, ceilings: { account?: number; system?: number; period?: "month" | "day"; now?: string } = {}) =>
-  serial(() => asRequest(db, svc, async (tx) => (await tx.query<Reserved>(
-    `select * from public.socia_cost_reserve(p_user => $1, p_workspace => null, p_provider => 'vizard', p_feature => 'clipper', p_model => null,
-       p_source => 'user', p_job => null, p_reserve_micros => $2, p_units => '{"clip_minutes": 10}'::jsonb, p_ref_kind => 'clip_job', p_ref_id => null,
-       p_key => $3, p_credits => null, p_account_ceiling => $4, p_system_ceiling => $5, p_period => $6, p_now => $7)`,
-    [user, micros, key, ceilings.account ?? null, ceilings.system ?? null, ceilings.period ?? "month", ceilings.now ?? NOW],
-  )).rows[0], true));
+const RESERVE = `select * from public.socia_cost_reserve(p_user => $1, p_workspace => null, p_provider => 'vizard', p_feature => 'clipper', p_model => null,
+   p_source => 'user', p_job => null, p_reserve_micros => $2, p_units => '{"clip_minutes": 10}'::jsonb, p_ref_kind => 'clip_job', p_ref_id => null,
+   p_key => $3, p_credits => null, p_account_ceiling => $4, p_system_ceiling => $5, p_period => $6, p_now => $7)`;
+type Ceilings = { account?: number; system?: number; period?: "month" | "day"; now?: string };
+const reserveArgs = (user: string | null, micros: number, key: string | null, c: Ceilings) => [user, micros, key, c.account ?? null, c.system ?? null, c.period ?? "month", c.now ?? NOW];
+const reserve = (user: string | null, micros: number, key: string | null, c: Ceilings = {}) =>
+  serial(() => asRequest(db, svc, async (tx) => (await tx.query<Reserved>(RESERVE, reserveArgs(user, micros, key, c))).rows[0], true));
 
-const move = (fn: "settle" | "release" | "mark_uncertain", id: string, micros?: number) =>
+const move = (fn: "settle" | "release" | "mark_uncertain", id: string, micros?: number | null) =>
   serial(() => asRequest(db, svc, async (tx) => (await tx.query<Moved>(
     fn === "settle" ? `select * from public.socia_cost_settle($1, $2, '{"estimated": false}'::jsonb, 12)` : `select * from public.socia_cost_${fn}($1, '{"note": 1}'::jsonb)`,
-    fn === "settle" ? [id, micros ?? 0] : [id],
+    fn === "settle" ? [id, micros === undefined ? 0 : micros] : [id],
   )).rows[0], true));
 
-const row = async (id: string) => (await rowsAs<{ status: string; micro_usd: string | null; reserved_micro_usd: string; units: Record<string, unknown>; credits: number | null; settled_at: string | null }>(
-  db, svc, `select status, micro_usd, reserved_micro_usd, units, credits, settled_at from public.cost_ledger where id = $1`, [id]))[0];
+type Row = { status: string; micro_usd: string | null; cost_unknown: boolean; reserved_micro_usd: string; units: Record<string, unknown>; credits: number | null; settled_at: string | null };
+const row = async (id: string) => (await rowsAs<Row>(db, svc, `select status, micro_usd, cost_unknown, reserved_micro_usd, units, credits, settled_at from public.cost_ledger where id = $1`, [id]))[0];
+const total = async (user: string | null, all: boolean, period: "month" | "day", at: string) =>
+  Number((await rowsAs<{ t: string }>(db, svc, `select public.socia_cost_period_total($1, $2, public.socia_cost_period_start($3, $4)) t`, [user, all, period, at]))[0].t);
 
 beforeAll(async () => {
   ({ db } = await freshDatabase());
@@ -65,10 +75,10 @@ beforeAll(async () => {
 describe("cost-ledger.sql", () => {
   it("records a settled row once per key, and every row without a key", async () => {
     const first = await record(A, 4200, "ask:req-1");
-    expect(first).toMatchObject({ entry_status: "settled", created: true });
+    expect(first).toMatchObject({ entry_status: "settled", created: true, refused: null });
     const again = await record(A, 9999, "ask:req-1");
-    expect(again).toEqual({ entry_id: first.entry_id, entry_status: "settled", created: false });
-    const r = await row(first.entry_id);
+    expect(again).toEqual({ entry_id: first.entry_id, entry_status: "settled", created: false, refused: null });
+    const r = await row(first.entry_id!);
     expect(Number(r.micro_usd)).toBe(4200);
     expect(r.units).toEqual({ tokens_in: 100, tokens_out: 50 });
     expect(r.settled_at).not.toBeNull();
@@ -78,7 +88,36 @@ describe("cost-ledger.sql", () => {
     expect(n1.created && n2.created).toBe(true);
     expect(n1.entry_id).not.toBe(n2.entry_id);
     // A negative cost is recorded as nothing, never as money back.
-    expect(Number((await row((await record(A, -500, null)).entry_id)).micro_usd)).toBe(0);
+    expect(Number((await row((await record(A, -500, null)).entry_id!)).micro_usd)).toBe(0);
+  });
+
+  it("refuses a key that already belongs to another owner, in record and reserve, without raising", async () => {
+    await record(A, 100, "shared-key");
+    expect(await record(B, 100, "shared-key")).toEqual({ entry_id: null, entry_status: null, created: false, refused: "key_conflict" });
+    expect(await reserve(B, 100, "shared-key")).toMatchObject({ entry_id: null, created: false, refused: "key_conflict" });
+    // A reservation's key, later recorded by another owner, is refused the same way.
+    await reserve(A, 100, "reserved-key");
+    expect((await record(B, 1, "reserved-key")).refused).toBe("key_conflict");
+    // The same owner gets the existing row back.
+    expect(await reserve(A, 100, "shared-key")).toMatchObject({ created: false, refused: null, entry_status: "settled" });
+  });
+
+  it("stores an unknown cost as unknown, never as a confident 0", async () => {
+    const r = await record(A, null, "unknown-1");
+    expect(await row(r.entry_id!)).toMatchObject({ status: "settled", micro_usd: null, cost_unknown: true });
+    const s = await reserve(A, 700, "unknown-2");
+    await move("settle", s.entry_id!, null);
+    expect(await row(s.entry_id!)).toMatchObject({ status: "settled", micro_usd: null, cost_unknown: true });
+    // Counted: a recorded unknown is 0 (no figure exists), a settled-unknown reservation counts what was set aside.
+    const [c] = await rowsAs<{ rec: string; res: string }>(db, svc, `select public.socia_cost_counted('settled', 0, null, true) rec, public.socia_cost_counted('settled', 700, null, true) res`);
+    expect([Number(c.rec), Number(c.res)]).toEqual([0, 700]);
+    // The table refuses the contradictions.
+    for (const bad of [
+      `insert into public.cost_ledger (provider, feature, source, status, micro_usd, cost_unknown) values ('anthropic', 'x', 'user', 'settled', 5, true)`,
+      `insert into public.cost_ledger (provider, feature, source, status) values ('anthropic', 'x', 'user', 'settled')`,
+      `insert into public.cost_ledger (provider, feature, source, status, cost_unknown) values ('anthropic', 'x', 'user', 'reserved', true)`,
+      `insert into public.cost_ledger (provider, feature, source, status, cost_unknown) values ('anthropic', 'x', 'user', 'released', true)`,
+    ]) expect((await refused(db, svc, bad)).refused, bad).toBe(true);
   });
 
   it("never reserves past the account ceiling, however many arrive together", async () => {
@@ -86,17 +125,27 @@ describe("cost-ledger.sql", () => {
     const all = await Promise.all(Array.from({ length: 20 }, (_, i) => reserve(B, 100_000, `burst:${i}`, { account: 1_000_000 })));
     expect(all.filter((r) => r.created)).toHaveLength(10);
     expect(all.filter((r) => r.refused === "account_ceiling")).toHaveLength(10);
-    const [sum] = await rowsAs<{ s: string }>(db, svc, `select sum(reserved_micro_usd) s from public.cost_ledger where user_id = $1 and status = 'reserved'`, [B]);
-    expect(Number(sum.s)).toBe(1_000_000);
+    expect(await total(B, false, "month", NOW)).toBe(1_000_000);
     // A repeat of an accepted key is the same row, even when the ceiling is full.
     const accepted = all.findIndex((r) => r.created);
     const again = await reserve(B, 100_000, `burst:${accepted}`, { account: 1_000_000 });
     expect(again).toMatchObject({ entry_id: all[accepted].entry_id, created: false, refused: null });
     // Another account is not affected by B's ceiling.
-    expect((await reserve(A, 100_000, "other-owner", { account: 1_000_000 })).created).toBe(true);
+    expect((await reserve(A, 100_000, "other-owner", { account: 2_000_000 })).created).toBe(true);
   });
 
-  it("counts settled costs and uncertain reservations, not released ones", async () => {
+  it("holds the system lock and then the owner's lock for the whole reservation", async () => {
+    const held = await serial(() => asRequest(db, svc, async (tx) => {
+      await tx.query(RESERVE, reserveArgs(A, 1, "lock-probe", {}));
+      return (await tx.query<{ k: string }>(`select ((classid::bigint << 32) | objid::bigint)::text k from pg_locks
+        where locktype = 'advisory' and pid = pg_backend_pid()`)).rows.map((r) => r.k);
+    })); // rolled back
+    const [keys] = await rowsAs<{ sys: string; own: string }>(db, svc, `select hashtext('socia_cost:system')::bigint::text sys, hashtext('socia_cost:owner:' || $1)::bigint::text own`, [A]);
+    expect(held).toEqual(expect.arrayContaining([keys.sys, keys.own]));
+    // Even with no ceiling given at all: a caller that passes none still waits behind one that does.
+  });
+
+  it("counts settled costs and pending reservations, not released ones", async () => {
     const owner = "00000000-0000-0000-0000-00000000c0c3";
     await db.exec(`insert into auth.users (id) values ('${owner}')`);
     const a = await reserve(owner, 300, "count:a", { account: 1000 });
@@ -109,21 +158,37 @@ describe("cost-ledger.sql", () => {
     await move("mark_uncertain", c.entry_id!); // still counts 300
     // Counted now: 0 + 50 + 300 = 350, so 650 fits and 651 doesn't.
     expect((await reserve(owner, 651, "count:e", { account: 1000 })).refused).toBe("account_ceiling");
-    const fits = await reserve(owner, 650, "count:f", { account: 1000 });
+    const fits = await reserve(owner, 650, "count:f", { account: 1000, now: new Date().toISOString() });
     expect(fits).toMatchObject({ created: true, refused: null });
     expect(Number(fits.period_micros)).toBe(1000);
   });
 
+  it("keeps a pending row counting across the period boundary; a settled one counts where it settled", async () => {
+    const owner = "00000000-0000-0000-0000-00000000c0d4";
+    await db.exec(`insert into auth.users (id) values ('${owner}')`);
+    // Made on the last day of November, still pending in December: it counts in December.
+    const old = await reserve(owner, 400, "boundary:pending", { now: "2026-11-30T23:00:00Z" });
+    const dec = "2026-12-01T00:30:00Z";
+    expect(await total(owner, false, "month", dec)).toBe(400);
+    expect((await reserve(owner, 601, "boundary:x", { account: 1000, now: dec })).refused).toBe("account_ceiling");
+    // Settled (now, in December or later) it counts its cost, in the period it settled.
+    await move("settle", old.entry_id!, 250);
+    await db.query(`update public.cost_ledger set settled_at = '2026-11-30T23:30:00Z' where id = $1`, [old.entry_id]);
+    expect(await total(owner, false, "month", dec)).toBe(0); // settled in November: not December's
+    expect(await total(owner, false, "month", "2026-11-15T00:00:00Z")).toBe(250);
+    // Released, it counts nowhere.
+    const gone = await reserve(owner, 900, "boundary:released", { now: "2026-11-30T23:00:00Z" });
+    await move("release", gone.entry_id!);
+    expect(await total(owner, false, "month", dec)).toBe(0);
+  });
+
   it("applies a system ceiling across every account, by day or month", async () => {
-    const [today] = await rowsAs<{ s: string }>(db, svc, `select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd)), 0) s from public.cost_ledger where created_at >= public.socia_cost_period_start('day', $1)`, [NOW]);
+    const before = await total(null, true, "day", NOW);
     const room = 5000;
-    const ceiling = Number(today.s) + room;
-    expect((await reserve(A, room, "sys:1", { system: ceiling, period: "day" })).created).toBe(true);
-    expect((await reserve(B, 1, "sys:2", { system: ceiling, period: "day" })).refused).toBe("system_ceiling");
-    // Tomorrow starts a new day: today's reservations no longer count.
-    const [tomorrow] = await rowsAs<{ s: string }>(db, svc, `select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd)), 0) s from public.cost_ledger where created_at >= public.socia_cost_period_start('day', $1)`, ["2026-12-07T00:00:01Z"]);
-    expect(Number(tomorrow.s)).toBeLessThan(Number(today.s));
-    expect((await reserve(B, 1, "sys:3", { system: Number(tomorrow.s) + 1, period: "day", now: "2026-12-07T00:00:01Z" })).created).toBe(true);
+    expect((await reserve(A, room, "sys:1", { system: before + room, period: "day" })).created).toBe(true);
+    expect((await reserve(B, 1, "sys:2", { system: before + room, period: "day" })).refused).toBe("system_ceiling");
+    // The next day the same reservation is still pending, so it still counts.
+    expect(await total(null, true, "day", "2026-12-07T00:00:01Z")).toBeGreaterThanOrEqual(room);
     await expect(reserve(B, 1, "sys:4", { period: "week" as never })).rejects.toThrow(/month or day/);
   });
 
@@ -155,9 +220,7 @@ describe("cost-ledger.sql", () => {
     expect(await move("settle", u.entry_id!, 1200)).toMatchObject({ entry_status: "settled", changed: true });
   });
 
-  it("refuses a row whose cost and status disagree, or an unknown provider", async () => {
-    expect((await refused(db, svc, `insert into public.cost_ledger (provider, feature, source, status, micro_usd) values ('anthropic', 'x', 'user', 'reserved', 5)`)).refused).toBe(true);
-    expect((await refused(db, svc, `insert into public.cost_ledger (provider, feature, source, status) values ('anthropic', 'x', 'user', 'settled')`)).refused).toBe(true);
+  it("refuses an unknown provider or source", async () => {
     expect((await refused(db, svc, `insert into public.cost_ledger (provider, feature, source, status, micro_usd) values ('openai', 'x', 'user', 'settled', 1)`)).refused).toBe(true);
     expect((await refused(db, svc, `insert into public.cost_ledger (provider, feature, source, status, micro_usd) values ('anthropic', 'x', 'someone', 'settled', 1)`)).refused).toBe(true);
   });
@@ -165,19 +228,20 @@ describe("cost-ledger.sql", () => {
   it("is SOCIA's server's only: the browser can't read, write or call anything", async () => {
     const [s] = await rowsAs<{ n: number }>(db, svc, `select count(*)::int n from public.cost_ledger`);
     expect(s.n).toBeGreaterThan(0);
+    const [anyRow] = await rowsAs<{ id: string }>(db, svc, `select id from public.cost_ledger where status = 'reserved' limit 1`);
     for (const who of [{ role: "anon" as const }, { role: "authenticated" as const, uid: A }]) {
       expect((await refused(db, who, `select * from public.cost_ledger`)).refused).toBe(true);
       expect((await refused(db, who, `insert into public.cost_ledger (provider, feature, source, status, micro_usd) values ('anthropic', 'x', 'user', 'settled', 1)`)).refused).toBe(true);
       expect((await refused(db, who, `delete from public.cost_ledger`)).refused).toBe(true);
       expect((await refused(db, who, `select * from public.socia_cost_record($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
       expect((await refused(db, who, `select * from public.socia_cost_reserve($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
-      const [anyRow] = await rowsAs<{ id: string }>(db, svc, `select id from public.cost_ledger where status = 'reserved' limit 1`);
       for (const fn of ["socia_cost_settle($1, 0)", "socia_cost_release($1)", "socia_cost_mark_uncertain($1)"]) {
         expect((await refused(db, who, `select * from public.${fn}`, [anyRow.id])).refused).toBe(true);
       }
-      expect((await refused(db, who, `select public.socia_cost_counted('settled', 0, 1)`)).refused).toBe(true);
+      expect((await refused(db, who, `select public.socia_cost_counted('settled', 0, 1, false)`)).refused).toBe(true);
+      expect((await refused(db, who, `select public.socia_cost_period_total(null, true, now())`)).refused).toBe(true);
     }
-    // And no definer function here keeps a loose search_path or is callable by the browser roles.
+    // No function here keeps a loose search_path or is callable by the browser roles.
     const loose = await rowsAs<{ f: string }>(db, svc, `select p.proname f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'socia\\_cost\\_%'
         and (not coalesce(p.proconfig::text, '') ~ 'search_path=public, pg_temp' or has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))`);

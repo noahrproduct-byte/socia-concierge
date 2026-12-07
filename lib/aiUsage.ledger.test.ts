@@ -8,8 +8,15 @@ const h = vi.hoisted(() => ({
   addJobSpend: vi.fn(async () => undefined),
   recordCost: vi.fn(async () => null),
 }));
+// Inside a request, next/server after() queues work for after the response; outside one it throws.
+const req = vi.hoisted(() => ({ on: false, queued: [] as (() => unknown)[] }));
 
-vi.mock("next/server", () => ({ after: () => { throw new Error("outside a request"); } }));
+vi.mock("next/server", () => ({
+  after: (fn: () => unknown) => {
+    if (!req.on) throw new Error("outside a request");
+    req.queued.push(fn);
+  },
+}));
 vi.mock("./events", () => ({ trackEvent: h.trackEvent }));
 vi.mock("./aiSpend", async (orig) => ({ ...(await orig<typeof import("./aiSpend")>()), addSpend: h.addSpend }));
 vi.mock("./jobBudget", async (orig) => ({ ...(await orig<typeof import("./jobBudget")>()), addJobSpend: h.addJobSpend }));
@@ -22,7 +29,7 @@ import { runAsJob } from "./jobBudget";
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const res = { model: "claude-sonnet-5-5", usage: { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 } };
 
-beforeEach(() => { for (const f of Object.values(h)) f.mockClear(); });
+beforeEach(() => { for (const f of Object.values(h)) f.mockClear(); req.on = false; req.queued = []; });
 
 describe("AI usage into the cost ledger", () => {
   it("records a person's Claude call in all three places", async () => {
@@ -61,6 +68,19 @@ describe("AI usage into the cost ledger", () => {
       ["elevenlabs", "voiceover", voiceMicros(1200)],
     ]);
     expect(h.addSpend.mock.calls).toEqual([[OWNER, transcriptionMicros(600)], [OWNER, musicMicros(30)], [OWNER, voiceMicros(1200)]]);
+  });
+
+  it("inside a request, writes all three after the response, not before", async () => {
+    req.on = true;
+    recordAiUsage(OWNER, "caption", res);
+    expect(h.recordCost).not.toHaveBeenCalled();
+    expect(h.trackEvent).not.toHaveBeenCalled();
+    expect(h.addSpend).not.toHaveBeenCalled();
+    expect(req.queued).toHaveLength(2); // the ledger, then the existing product_events + ai_spend pair
+    for (const fn of req.queued) await fn();
+    expect(h.recordCost).toHaveBeenCalledWith(expect.objectContaining({ ownerId: OWNER, provider: "anthropic", feature: "caption", source: "user" }));
+    expect(h.trackEvent).toHaveBeenCalledTimes(1);
+    expect(h.addSpend).toHaveBeenCalledWith(OWNER, claudeMicros(res.model, res.usage));
   });
 
   it("records nothing anywhere for a response without usage", () => {

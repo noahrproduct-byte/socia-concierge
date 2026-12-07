@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { trackEvent } from "./events";
-import { addSpend, claudeMicros, musicMicros, transcriptionMicros, voiceMicros } from "./aiSpend";
+import { addSpend, claudeMicros, hasListPrice, musicMicros, transcriptionMicros, voiceMicros } from "./aiSpend";
 import { addJobSpend, currentJob } from "./jobBudget";
 import { usageEntry } from "./costLedger/core";
 import { recordCost } from "./costLedger/store";
@@ -46,7 +46,7 @@ function write(ownerId: string | null | undefined, props: Record<string, unknown
   if (job) void addJobSpend(micros);
   // Every call also goes into the cost ledger (lib/costLedger), system work without an owner included.
   // Measurement only: the ledger stops nothing and never fails the request.
-  const entry = usageEntry(ownerId, props, micros, job);
+  const entry = usageEntry(ownerId, props, micros, job, hasListPrice);
   try {
     after(() => recordCost(entry));
   } catch {
