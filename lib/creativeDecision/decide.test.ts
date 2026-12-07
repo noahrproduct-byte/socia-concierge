@@ -7,6 +7,7 @@ import { decideCut, decidedRecord, decisionEngineOn, executeDecided, footageForR
 import { readAnswer } from "./answer";
 import { readDecision } from "./record";
 import { validateEdl, type ClipForEdl, type RawEdl } from "@/lib/studioClips/edl";
+import { pickEmphasis } from "@/lib/studioClips/emphasis";
 import type { StylePick } from "@/lib/studioClips/profiles";
 import type { EditingContextPackage, StyleDecision } from "@/lib/editingKnowledge/types";
 import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
@@ -139,40 +140,40 @@ const run = (asks: Record<string, unknown>[], pkg: EditingContextPackage | null 
 };
 
 describe("what the person's words ask, executed where the editor has the field (6e)", () => {
-  it("captions off for the whole video: off; for a part: not done, recorded as scope", () => {
+  it("captions: on main only the speech and the editor's control set them on a new cut, so no ask changes them (Rule B); a part is recorded as scope", () => {
     const off = run([{ target: "captions", operation: "remove", scope: "whole" }]);
-    expect([off.x.edl.captions, off.x.edl.captionsOff]).toEqual([null, true]);
-    expect(off.x.properties[0]).toMatchObject({ path: "captions.shown", execution: "applied", applied: { from: "on", to: "off", changed: true } });
+    expect([off.x.edl.captions, "captionsOff" in off.x.edl]).toEqual([{ source: "transcript" }, false]);
+    expect(off.x.properties[0]).toMatchObject({ path: "captions.shown", execution: "not_applied", notes: [NOTES.mainCannot] });
     const part = run([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2 }]);
     expect(part.x.edl.captions).toEqual({ source: "transcript" });
     expect(part.x.unsupported).toEqual([expect.objectContaining({ path: "captions.shown", reason: "scope" })]);
-    expect(part.x.properties[0]).toMatchObject({ execution: "unsupported", notes: [NOTES.rangeCaptions] });
   });
 
-  it("key words off for the whole video beat the brand's saved preference on the one ladder; on-topic or not, a stored none stays enforced only when the words are not about key words", () => {
+  it("key words off: main's model cannot take marks off, so not applied (Rule B); the brand's stored none is acted on by main's own rule, as main calls it", () => {
     const off = run([{ target: "key_words", operation: "remove", scope: "whole" }], brandNone());
-    expect(off.x.edl.emphasis).toBeUndefined();
-    expect(off.x.properties[0]).toMatchObject({ path: "captions.highlight", kind: "style", source: { rank: "project_instruction" }, execution: "applied" });
-    // The brand said the same: nothing lost. Asking for key words, the brand's "none" loses to rank 2.
-    expect(off.x.properties[0].rule).toMatch(/^Only explicit instruction/);
-    const on = run([{ target: "key_words", operation: "add", scope: "whole" }], brandNone());
-    expect(on.x.properties[0].rule).toMatch(/^Rule 2/);
-    expect(on.x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(off.x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(off.x.properties[0]).toMatchObject({ path: "captions.highlight", execution: "not_applied", notes: [NOTES.mainCannot] });
+    // The step never changes main's key-words rule from the model's reading.
     expect(off.d.settings.keyWords).toBe("stated");
-    // Words about the captions only: the brand's "none" is enforced (S1), not left to the model.
-    expect(run([{ target: "captions", operation: "add", scope: "whole" }], brandNone()).d.settings.keyWords).toBe("enforced");
-    // No reading in the answer: today's rule.
-    expect(decideCut(input({ pkg: brandNone(), keyWords: "stated", answer: answer(undefined) })).settings.keyWords).toBe("stated");
+    expect(decideCut(input({ pkg: brandNone(), keyWords: "enforced", answer: answer({ style: "none", asks: [] }) })).settings.keyWords).toBe("enforced");
   });
 
-  it("only the words named, as said; a range keeps marks outside it and says when a word is said on both sides", () => {
+  it("Rule A: key words asked over the brand's confirmed none are followed only where main's keyWordsRule says the person's words decide (stated), not where it enforces the none", () => {
+    const ask = [{ target: "key_words", operation: "change", scope: "whole", words: ["morning"] }];
+    const stated = run(ask, brandNone());
+    expect(stated.x.properties[0]).toMatchObject({ execution: "applied", source: { rank: "project_instruction" } });
+    expect(stated.x.properties[0].rule).toMatch(/^Rule 2/);
+    expect(stated.x.edl.emphasis).toContain("morning");
+    const d = decideCut(input({ clips: [talk], pkg: brandNone(), keyWords: "enforced", brief: { prompt: TYPED, expanded: null, chosen: null, guide: null }, answer: answer({ style: "none", asks: ask.map((a) => ({ ...a, quote: TYPED })) }) }));
+    const enforced = executeDecided(cut(), d, wordsOf, brandNone());
+    expect(enforced.edl.emphasis).toEqual(["dish", "six"]);
+    expect(enforced.properties[0]).toMatchObject({ execution: "not_applied", notes: [NOTES.storedStands] });
+  });
+
+  it("only the words named: exactly what main computes from the model's own marks (pickEmphasis with those words)", () => {
     const only = run([{ target: "key_words", operation: "change", scope: "whole", words: ["morning", "nope"] }]);
-    expect(only.x.edl.emphasis).toEqual(["morning"]);
-    // The first sentence runs 0.5 to 5.3 s of the cut, and is said again from 6.5 s: every word in it is also said outside.
-    const r = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 0, toSec: 5.4 }]);
-    expect(r.x.edl.emphasis).toBeUndefined();
-    expect(r.x.properties[0].notes).toContain(NOTES.outsideToo);
-    const bad = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 4, toSec: 1 }]);
+    expect(only.x.edl.emphasis).toEqual(pickEmphasis(cut(), wordsOf, ["morning"]));
+    const bad = run([{ target: "key_words", operation: "add", scope: "range", fromSec: 4, toSec: 1, words: ["morning"] }]);
     expect(bad.x.edl.emphasis).toEqual(["dish", "six"]);
     expect(bad.x.unsupported[0]).toMatchObject({ reason: "scope" });
   });
@@ -226,15 +227,17 @@ describe("an ask is followed only when grounded in the person's own typed words 
   const decide = (prompt: string, asks: unknown[], extra: Partial<DecideInput["brief"] & object> = {}) =>
     decideCut(input({ clips: [talk], pkg: brandNone(), keyWords: "stated", brief: { prompt, expanded: null, chosen: null, guide: null, ...extra }, answer: answer({ style: "none", asks }) }));
 
-  it("the reviewer's case: typed \"make it punchy\"; asks for captions off and key words on, with no quote of theirs: nothing is done, the brand's none stays enforced, the record says not grounded", () => {
-    const d = decide("make it punchy", [ask(), { target: "key_words", operation: "add", scope: "whole", quote: "highlight the key words" }]);
-    expect(d.settings.asks).toEqual([]);
-    expect(d.settings.keyWords).toBe("enforced");
-    const x = executeDecided(cut(), d, wordsOf, brandNone());
+  it("the reviewer's cases: a one-word quote grounds nothing; the whole prompt as a quote grounds an ask, which still may not do what main's model cannot", () => {
+    const one = decide("make it punchy", [ask("it"), { target: "key_words", operation: "add", scope: "whole", quote: "the" }]);
+    expect(one.settings.asks).toEqual([]);
+    expect(one.ungrounded).toHaveLength(2);
+    const x = executeDecided(cut(), one, wordsOf, brandNone());
     expect([x.edl.captions, x.edl.emphasis]).toEqual([{ source: "transcript" }, ["dish", "six"]]);
     expect(x.properties.map((p) => [p.path, p.execution, p.source])).toEqual([["instruction.not_grounded", "not_applied", undefined], ["instruction.not_grounded", "not_applied", undefined]]);
-    expect(x.properties[1].value).toMatchObject({ target: "key_words", quoteChars: 23 });
-    expect(JSON.stringify(x.properties)).not.toContain("highlight the key words");
+    expect(x.properties[1].value).toMatchObject({ target: "key_words", quoteChars: 3 });
+    const whole = decide("make it punchy", [ask("make it punchy")]);
+    expect(whole.settings.asks).toHaveLength(1);
+    expect(executeDecided(cut(), whole, wordsOf, brandNone()).edl.captions).toEqual({ source: "transcript" });
   });
 
   it("an instruction-like line in a transcript, a reference, the playbook or SOCIA's guidance never grounds an ask", () => {
@@ -256,19 +259,21 @@ describe("an ask is followed only when grounded in the person's own typed words 
 
 describe("a key-words range is checked against the cut's own length (finding 5)", () => {
   it("wholly past the end: not done, the bad-range note; overlapping the end: held to it, and said", () => {
-    const past = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 30, toSec: 40 }]);
+    const past = run([{ target: "key_words", operation: "add", scope: "range", fromSec: 30, toSec: 40, words: ["morning"] }]);
     expect(past.x.edl.emphasis).toEqual(["dish", "six"]);
     expect(past.x.unsupported[0]).toMatchObject({ reason: "scope" });
     expect(past.x.properties[0].notes).toEqual([NOTES.badRange]);
-    const over = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 0, toSec: 99 }]);
+    const over = run([{ target: "key_words", operation: "add", scope: "range", fromSec: 0, toSec: 99, words: ["morning"] }]);
     expect(over.x.properties[0]).toMatchObject({ execution: "applied" });
     expect(over.x.properties[0].notes).toContain(NOTES.clamped);
   });
 
-  it("inside a range, only the named words are marked; outside it, marks are as they were", () => {
-    // Words said only inside 0 to 5.4 s are none here (the sentence is said again later), so name a word of the cut's end.
+  it("inside a range, the named words said there and nowhere else are the marks main would compute from them", () => {
     const r = run([{ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 12, words: ["morning"] }]);
-    expect(r.x.edl.emphasis).toEqual(["morning"]);
+    expect(r.x.edl.emphasis).toEqual(pickEmphasis(cut(), wordsOf, ["morning"]));
+    // The first sentence (0.5 to 5.3 s) is said again later: a word of it cannot be marked inside only.
+    const both = run([{ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 5.4, words: ["morning"] }]);
+    expect(both.x.properties[0].notes).toContain(NOTES.outsideToo);
   });
 });
 

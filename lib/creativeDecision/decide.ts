@@ -146,6 +146,9 @@ export function styleBeforeCut(input: Pick<DecideInput, "clips" | "brief" | "cho
   return m.basis === "footage" ? m.id : null;
 }
 
+/** The fewest words of the typed prompt a quote must hold to ground an ask (Rule B). */
+export const QUOTE_MIN_WORDS = 2;
+
 /** Case, spacing and punctuation only: what a quote is compared after. */
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
@@ -231,11 +234,12 @@ export function decideCut(input: DecideInput): Decided {
   // (groundedIn). Every other ask (no quote, a paraphrase, words from SOCIA's text, a transcript, a reference or the
   // playbook) changes nothing and is recorded as not grounded, never as the person's instruction.
   const all = answer?.asks ?? [];
-  const asks = typed ? all.filter((a) => groundedIn(a.quote, input.brief?.prompt)) : [];
+  // Rule B: a quote of at least two words of the typed prompt (QUOTE_MIN_WORDS); one word grounds nothing.
+  const asks = typed ? all.filter((a) => groundedIn(a.quote, input.brief?.prompt) && plain(a.quote ?? "").split(" ").length >= QUOTE_MIN_WORDS) : [];
   const ungrounded = all.filter((a) => !asks.includes(a));
-  // Key words, S1: a saved "none" stays enforced unless the person's own words (a grounded ask) are about key words.
-  // Only where the answer said what their words are about, and only for a brief that holds their words; else as today.
-  const keyWords: KeyWordsRule | null = input.pkg && said && answer?.asks ? (asks.some((a) => a.target === "key_words") ? "stated" : "enforced") : input.keyWords;
+  // Key words: main's own rule decides who acts on the brand's stored "none" (personalize.ts keyWordsRule, as
+  // knowledgeForCut calls it). The step does not change it from the model's reading.
+  const keyWords: KeyWordsRule | null = input.keyWords;
   const s = EDIT_STYLES[style.id];
   return {
     style,
@@ -272,6 +276,8 @@ export const NOTES = {
   malformed: "Asks in the answer that could not be read were dropped.",
   clamped: "The range ran past the end of the cut; it was held to the cut's own length.",
   ladderLost: "Not applied: the ladder's winner for this path is not the person's ask.",
+  storedStands: "Not applied: a stored preference of the brand decides this, and main's own rule for this cut does not let the person's words override it.",
+  mainCannot: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or SOCIA's own rule does), so a reading of the person's words does not either.",
 } as const;
 
 /** Targets the model's own answer carries out (its segments, its text lines, its ending). */
@@ -328,6 +334,9 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
     if (a.target === "captions") {
       const path = "captions.shown";
       if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.rangeCaptions); continue; }
+      // Rule B: on main a new cut's captions are set by the speech in it (validateEdl), never by the model's answer or a
+      // reader of the person's words on the server; only the editor's control changes them. So no ask changes them here.
+      if (a.operation !== "keep") { properties.push(prop(path, a, "not_applied", [NOTES.mainCannot])); continue; }
       const was = out.captions ? "on" : "off";
       if (a.operation === "keep") { properties.push(prop(path, a, "applied", [], { applied: { field: "captions", from: was, to: was, changed: false } })); continue; }
       if (a.operation === "remove") {
@@ -371,33 +380,35 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
         properties.push(entry(d.winner.rank === "capability_or_security" ? "unsupported" : "not_applied"));
         continue;
       }
+      // Rule A: a stored preference of the brand on this path (confirmed, or a rejection) stands unless main's own rule
+      // lets the person's words decide this cut (keyWordsRule "stated", as main calls it).
+      const prior = pkg?.decisions.find((x) => x.path === path) ?? null;
+      const stored = Boolean(prior && (prior.winner.provenance.library === "preferences" || decidedByRejection(prior)));
+      if (stored && decided.settings.keyWords !== "stated") { notes.push(NOTES.storedStands); properties.push(entry("not_applied")); continue; }
+      // Rule B: main's model answer marks words (emphasis) and cannot take the marks off (numbers and names are added
+      // whatever it returns), so a reading that asks for fewer marks is not applied.
+      if (a.operation === "remove") { notes.push(NOTES.mainCannot); properties.push(entry("not_applied")); continue; }
       const before = out.emphasis ?? [];
       const spoken = said();
       const tokens = spoken.map((c) => c.text.trim());
       const inside = new Set(r ? spoken.filter((c) => c.startMs >= r!.from && c.startMs < r!.to).map((c) => norm(c.text)) : []);
       const outside = new Set(r ? spoken.filter((c) => c.startMs < r!.from || c.startMs >= r!.to).map((c) => norm(c.text)) : []);
       const named = a.words?.length ? checkEmphasis(a.words, tokens) : null;
-      let next: string[];
-      if (a.operation === "keep") next = before;
-      else if (a.operation === "remove") {
-        next = r ? before.filter((w) => !inside.has(w)) : [];
-        if (r && before.some((w) => inside.has(w) && outside.has(w))) notes.push(NOTES.outsideToo);
-      } else if (r) {
-        // Inside the range: only the named words (else the numbers and names said there); outside it, as it was. A word
-        // said on both sides cannot be marked on one only, so it is left as it was outside and the record says so.
-        const want = named ?? pickEmphasis(out, words, []).filter((w) => inside.has(w));
-        const keep = before.filter((w) => !inside.has(w) || outside.has(w));
-        const add = want.filter((w) => inside.has(w) && !outside.has(w));
-        if (want.some((w) => inside.has(w) && outside.has(w)) || before.some((w) => inside.has(w) && outside.has(w) && !want.includes(w))) notes.push(NOTES.outsideToo);
-        next = [...keep, ...add.filter((w) => !keep.includes(w))];
-      } else next = named ?? (before.length ? before : pickEmphasis(out, words, []));
+      // What main computes from the model's own marks (pickEmphasis), with the named words as the marks: inside a range,
+      // the named words said there and nowhere else. Without named words the cut keeps the marks it has.
+      let next: string[] = before;
+      if (a.operation !== "keep" && named) {
+        const marks = r ? named.filter((w) => inside.has(w) && !outside.has(w)) : named;
+        if (r && marks.length < named.filter((w) => inside.has(w)).length) notes.push(NOTES.outsideToo);
+        next = pickEmphasis(out, words, marks);
+      }
       if (named && !named.length) notes.push(NOTES.noWordsSaid);
-      if (a.operation === "remove" || (!next.length && a.operation !== "keep")) notes.push(NOTES.styleMarks);
+      if (!next.length && a.operation !== "keep") notes.push(NOTES.styleMarks);
       const changed = JSON.stringify(next) !== JSON.stringify(before);
       const executed = { ...out };
       if (next.length) executed.emphasis = next; else delete executed.emphasis;
       out = executed;
-      properties.push(entry(next.length || a.operation === "remove" || before.length ? "applied" : "not_applied", { field: "emphasis", from: { keyWords: before.length }, to: { keyWords: next.length }, changed, capability: "caption_word_highlight" }));
+      properties.push(entry(next.length || before.length ? "applied" : "not_applied", { field: "emphasis", from: { keyWords: before.length }, to: { keyWords: next.length }, changed, capability: "caption_word_highlight" }));
       continue;
     }
     if (a.target === "graphics") {

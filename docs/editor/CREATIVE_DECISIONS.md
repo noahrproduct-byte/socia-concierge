@@ -676,10 +676,21 @@ pass the knowledge block's own omissions (`block`) and, where no package came, w
 knowledge rollout is on for the brand's owner: `decisionStepFor` in `lib/editingKnowledge/cut.ts` asks the same function
 the package does (`editingKnowledgeFor` in `flag.ts`: `EDITING_KNOWLEDGE=1` and the owner on
 `public.editing_knowledge_accounts`), read at the moment of use, no cache, no second list. So it can be on for the two
-test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. The check has the same
-time limit as retrieval (1.5 s): slow or failing, the step is off for that cut and the cut proceeds. Set nowhere. With
-editing knowledge on for a listed account and the setting off, what the model is sent is byte for byte main's
-(`lib/studioClips/cutKnowledgeOn.parity.test.ts`, its expected file written by running the same test on main). Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
+test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. The check and
+retrieval share one wait of 1.5 s (retrieval gets what the check left): slow or failing, the step is off for that cut
+and the cut proceeds. If the step throws once the model has answered (`decideCut`, `executeDecided`), the answer is shaped
+by the switch-off path and the record (`madeBy: "separate_readers"`) carries a `decision_step` entry saying the step
+failed; a cut is never lost to it. Set nowhere.
+
+What the parity tests prove, and what rests on the code. `lib/studioClips/cutKnowledgeOn.parity.test.ts` proves, for one
+fixture, that with editing knowledge on for a listed account and the setting off the model is sent main's params byte
+for byte, its expected file written by running the same test in a worktree of main: Brand A's four confirmed
+preferences, eight competitors' references, the lessons and the playbook set, a cut from a brief and a suggested post,
+and a cut from a 2,000-character brief whose references the package's budget all removes (the case that failed with the
+block change before it was put behind the step). The flag-off snapshot and the parity test of the model call prove the
+same with editing knowledge off. For other inputs it rests on the code's structure: every change of this workstream to
+what is sent is behind `decisionStepFor` (the request's new fields, the block's `namesBudgetCuts`, the answer's field,
+the moved lessons and playbook, the style line) and none runs with it off. Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
 apart from the record: `lib/studioClips/decisionRecord.snapshot.test.ts` proves every row of the pinned flag-off
 snapshot is the row before plus `edl.decision`, and the parity and key-word identity tests are unchanged.
 
@@ -705,29 +716,45 @@ ask is followed only when it is grounded, that is when its quote is found in the
 playbook), compared after case, spacing and punctuation only, as whole words (`groundedIn`). This checks the model's
 own citation; it is not a list of words. An ask with no quote, a paraphrase, or a quote from anywhere else changes
 nothing in the cut and is recorded as `instruction.not_grounded`, with no source (it is not the person's instruction)
-and the quote's length, never its words. Asks that do not parse are dropped and counted (`instruction.malformed`). A
+and the quote's length, never its words. A quote must also hold at least two words of the typed prompt: one word grounds
+nothing (Rule B). A grounded quote proves the words are the person's, not that they ask for this; so what a grounded
+ask may do is limited to what main already lets the model's reading do (below). Asks that do not parse are dropped and counted (`instruction.malformed`). A
 style is taken only where the person typed words. Absent or malformed, each
 part reads as not said (`readAnswer`), and today's readers decide it: pickStyle's style and the genre acted on as before
 when the field is missing (so in that fallback the business type can decide the style, as it does today, and the record
 says `pick_style` with its basis, `niche` included), the typed-word reading of pickStyle for the style alone when only the style is missing, and
 today's key-words rule. No call is added, and no customer credit is charged.
 
-**What is done with the asks (6e).** Captions on or off for the whole video (G1). Key words off, on, or only the words
-named, for the whole video or a time range in seconds of the cut (G8; S1 to S3 as far as the cut can say them). A range
-is checked against the cut's own length: one wholly past the end is not done (`unsupported`, `scope`), one that runs
-past the end is held to it and the record says so. Inside a range, "only these words" means: the words named, said
-inside the range, are marked, and the earlier marks said inside it are taken off; outside it nothing changes. A word
-said both inside and outside a range cannot be marked on one side only (the editor marks a word wherever it is said), so
-it is left as it was and the record says so. The key-words decision is resolved by `resolveConflicts` against the
-package's own sources for `captions.highlight`, so the person's words beat a brand's saved "no key words"; and the cut
-obeys that one ladder: where its winner is not the person's ask (the editor cannot, a stronger source), the ask is not
-applied and the record says why. Graphics none (G4); graphics asked for
-are recorded as not done by the cut (the editor's graphics control makes them after the cut). Captions in part of the
-video, any ask about one element, and every other ask over a part are recorded in `unsupported` with reason `scope`.
-Typography, capitalisation and animation (G5 to G7) are recorded with reason `no_field`. Lines, the ending, pace,
-transitions and length are recorded as done by the model's own answer (`elsewhere`). A brand's saved "no key words"
-stays enforced when the answer says the person's words are about other properties (S1, section 13); it is theirs only
-when their words are about key words.
+**What is done with the asks (6e): never more than main.** What decides each property on main today, for a new cut on
+the server, and what a grounded ask may do with the step on:
+
+| Property | What decides it on main | With the step on, a grounded ask |
+|---|---|---|
+| Captions on or off, whole video | The speech in the cut (`validateEdl` turns captions on when words are spoken; a reference with captions); afterwards only the editor's captions control. The model's answer has no field for it and no server reader reads the person's words for it | Changes nothing: recorded `not_applied` (Rule B) |
+| Captions in part of the video | Nothing: no field | Recorded `unsupported`, `scope` |
+| Key words on, or which words | The model's own marks (`emphasis[]` in its answer), through `pickEmphasis`, which adds numbers and names; a brand's stored "none" applied by `personalizeEdl` where `keyWordsRule` says `enforced` (no words of the person's in the brief), told to the model where it says `stated` | Sets the marks to the words named, through `pickEmphasis` (what main computes had the model marked them); over a stored preference only where `keyWordsRule` says `stated` (Rule A) |
+| Key words off | The editor's highlight switch; a stored "none" with `keyWordsRule` `enforced`. The model cannot (numbers and names are added whatever it returns) | Changes nothing: recorded `not_applied` (Rule B); a stored "none" is acted on by main's rule, as main calls it |
+| Key words in a time range | Nothing: marks are words, matched wherever said | Marks the named words said inside the range and nowhere else, through `pickEmphasis`; a range wholly past the end is `unsupported`, one past the end is held to it; taking marks off in a range changes nothing |
+| Graphics none | The editor's graphics control (off for a new cut); no model field | Records that the cut has none (a new cut never has graphics) |
+| Graphics some or many | The graphics control, or a style the person chose (in the browser) | Recorded `unsupported`, `no_field` |
+
+Rule A, stored preferences: an ask never overrides a brand's stored preference (confirmed, or a rejection) by itself; it
+does only where main's own rule for that property lets the person's words decide this cut (for key words,
+`keyWordsRule` as `knowledgeForCut` calls it). Otherwise the preference stands, the ask is not applied, the ladder's own
+winner is recorded, and the note says: "Not applied: a stored preference of the brand decides this, and main's own rule
+for this cut does not let the person's words override it." Rule B, nothing stored in the way: an ask is followed only if
+its quote is grounded and holds at least two words of the typed prompt, and only for what main's model answer could
+already set; otherwise: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or
+SOCIA's own rule does), so a reading of the person's words does not either." The key-words ladder is obeyed: where its
+winner is not the person's ask, the ask is not applied and the record says why. The trust left in the model's reading
+is exactly main's: whether it reads the person's words rightly is tested by the paid, deferred evaluation cases
+(`lib/studioClips/evals/creativeProperties.cases.ts` and the decision cases in `lib/studioClips/evals/`), not here.
+
+Every other ask: captions or anything else over a part, and any ask about one element, is recorded in `unsupported`
+with reason `scope`; typography, capitalisation and animation (G5 to G7) with reason `no_field`; lines, the ending, pace,
+transitions and length as done by the model's own answer (`elsewhere`). The step does not change who acts on a stored
+"no key words" from the model's reading (the S1 rule of section 13 is not built: it would trust the model's reading of
+what the person's words are about).
 
 **What retrieval is given (6d).** With the switch on, both build paths give retrieval a footage summary (counts, and
 each clip's subject from its card; never a word of a transcript), the counts, and each clip's role as far as the cut

@@ -1,7 +1,7 @@
 // With editing knowledge ON for a listed account and the decision step's setting (CREATIVE_DECISION_ENGINE) OFF, what
 // the editing model is sent for both build paths is byte for byte what main sends. The expected file
 // (__snapshots__/cutFunctions.knowledge-on.switch-off.json) was written by THIS test run in a worktree of origin/main
-// 7b5c5973 (the main the branch was reviewed against), with nothing of the branch in it but this file:
+// ac9fc2e0 (refs/remotes/origin/main when it was last written), with nothing of the branch in it but this file:
 //   git worktree add --detach <tmp>/main-wt origin/main && ln -s <repo>/node_modules <tmp>/main-wt/node_modules
 //   cp lib/studioClips/cutKnowledgeOn.parity.test.ts <tmp>/main-wt/lib/studioClips/
 //   (cd <tmp>/main-wt && npx vitest run lib/studioClips/cutKnowledgeOn.parity.test.ts -u)
@@ -71,8 +71,14 @@ describe("editing knowledge on for a listed account, the decision step's setting
     h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
     await buildFromBrief(fakeDb(), { ownerId: OWNER, wsId: WS, project, acct: ACCT, prompt: "A short video of me explaining our morning dish, then the plate.", reference: null, knowledge: { patternScope: `${OWNER}:${WS}` } });
     await buildOpportunity(fakeDb(), { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT, knowledge: { patternScope: `${OWNER}:${WS}` } });
+    // A long typed brief (2,000 characters): the package's budget then removes every reference, so the block's data
+    // section is emptied by the budget. Main says "Nothing retrieved for: Data" there; a block that named the budget's
+    // cut instead (the change at 50d3e293, before it was put behind the decision step) fails this file.
+    const long = "A short video of me explaining our morning dish, then the plate. ".repeat(31).slice(0, 2000);
+    await buildFromBrief(fakeDb(), { ownerId: OWNER, wsId: WS, project, acct: ACCT, prompt: long, reference: null, knowledge: { patternScope: `${OWNER}:${WS}` } });
     const params = h.create.mock.calls.map((c) => c[0]);
-    expect(params).toHaveLength(2);
+    expect(params).toHaveLength(3);
+    expect(JSON.stringify(params[2])).toContain("## Nothing retrieved for: Data.");
     // The knowledge block is in what was sent: this is the knowledge-on path.
     expect(JSON.stringify(params)).toContain("# Editing knowledge for this brand");
     await expect(JSON.stringify(params, null, 2)).toMatchFileSnapshot("./__snapshots__/cutFunctions.knowledge-on.switch-off.json");
