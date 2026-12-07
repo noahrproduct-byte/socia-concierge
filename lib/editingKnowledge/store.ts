@@ -139,8 +139,9 @@ const toTechnique = (r: any): Technique => ({
   related: r.related ?? [], conflicts: r.conflicts ?? [], evaluation: r.evaluation ?? [], hook: r.hook ?? null, style: r.style ?? {},
   evidence: r.evidence ?? [], evidenceClass: r.evidence_class, confidence: r.confidence, status: r.status, version: r.version,
   reviewedAt: iso(r.reviewed_at), createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, isSynthetic: !!r.is_synthetic,
-  // Only a stored `editor_rule` is one; anything else (no column, null, a value this code does not know) is `text`.
-  ...(r.reach === "editor_rule" ? { reach: "editor_rule" as const } : {}),
+  // Only a stored `editor_rule` or `staged` is one; anything else (no column, null, a value this code does not know) is `text`.
+  // A stored `staged` is staged (types.ts TECHNIQUE_REACHES), and set aside by retrieval until released.
+  ...(r.reach === "editor_rule" || r.reach === "staged" ? { reach: r.reach as "editor_rule" | "staged" } : {}),
   // The fields in `detail` that are there, each as stored (written through the schema, so already valid).
   ...detailOf(r.detail),
 });

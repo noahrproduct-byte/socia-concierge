@@ -37,12 +37,12 @@ describe("the checks cover the library exactly", () => {
 
   it("says which lines a cut can settle: the counts of 2026-12-07", () => {
     const s = checkability(seed), h = checkability(held);
-    // Seed, 126 lines: 60 measured (can come back met); 2 measured, not judged (they read the cut and never come back
-    // met); 64 not checkable on any cut. Held back, 17 lines: 4 measured, 13 not checkable. (Before Phase 4,
+    // Seed, 130 lines: 60 measured (can come back met); 2 measured, not judged (they read the cut and never come back
+    // met); 68 not checkable on any cut. Held back, 13 lines: 4 measured, 9 not checkable. (Before Phase 4,
     // 2026-12-07: seed 51, 2, 61; held back 1, 0, 0. Before branch ws-rules moved 18 editor rules from the held-back
     // list into the seed: seed 23, 2, 53; held back 29, 0, 8.)
     const n = (x: ReturnType<typeof checkability>) => [x.measured.length, x.notJudged.length, x.fixed.length];
-    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [60, 2, 64], held: [4, 0, 13] });
+    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [60, 2, 68], held: [4, 0, 9] });
     expect(s.notJudged.map((x) => [x.id, x.line])).toEqual([
       ["sentence-whole-picture-over-voice", "Every sentence in the cut is heard from its first word to its last"],
       ["burst-then-hold", "Shot lengths vary"],

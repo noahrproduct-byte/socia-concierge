@@ -27,9 +27,9 @@
 //              the browser's look at the finished cut, or the export. Same reason: the cut's record cannot say it
 //              applied.
 //   NOT_A_CUT  a rule SOCIA keeps for text it writes outside a cut (video ideas, plans, fixes), not about a cut.
-//   PINS       a judgement, not a rule the editor applies. As an ordinary entry it would be listed for reference in
-//              the knowledge block, changing what the pinned evaluation cases' model reads; held for the owner's
-//              decision rather than regenerating a pin.
+// The three judgements first held here because, as ordinary entries, they changed what the pinned evaluation cases'
+// model reads (no-setup-opening, slow-push-or-hold, one-hue-one-accent) are in the seed since 2026-12-07 marked
+// `reach: "staged"` (./techniques.ts, "Staged"): in the library, not released to cuts.
 // Each entry is valid, sourced and checkable on a cut (../techniqueChecks.ts) like any seed entry, is not in
 // supabase/editing-knowledge-seed.sql and is not retrieved.
 
@@ -42,7 +42,6 @@ const rule = (seedVersion: number, technique: TechniqueInput): SeedTechnique => 
 const MUSIC = "Applied in the editor once music is on the cut (a track, its tempo or a reference's music), not when the cut is made, and no classification of the cut (genre, editing style, speech) says whether it applies, so it cannot be recorded as an editor rule that applied.";
 const AFTER = "Applied by the editor after the cut is made (a tool the person uses, the browser's look at the finished cut, or the export), so the cut's decision record cannot say it applied.";
 const NOT_A_CUT = "A rule SOCIA keeps for text it writes outside a cut (video ideas, plans, fixes); it is not about a cut.";
-const PINS = "A judgement, not a rule the editor applies: as an ordinary entry it would be listed in the knowledge block and change what the pinned evaluation cases' model reads, so it waits for the owner's decision.";
 
 /** Why cuts-on-the-beat, and every music rule, is held back (kept under this name for the readers of 2026-12-07). */
 export const HELD_BACK_REASON = MUSIC;
@@ -51,14 +50,11 @@ export const HELD_BACK_GROUPS = [
   { id: "music", reason: MUSIC },
   { id: "after", reason: AFTER },
   { id: "not_a_cut", reason: NOT_A_CUT },
-  { id: "pins", reason: PINS },
 ] as const;
 type Group = (typeof HELD_BACK_GROUPS)[number]["id"];
 
 const STUDY = "Edit study, 27 Instagram Reels, 2026-11-11";
 const REFS = "docs/studio/edit-references.md";
-const VIRAL = "Viral Reels edit study, 50 Reels (docs/editor-style/VIRAL_REELS_STUDY.md)";
-const VR = "docs/editor-style/VIRAL_REELS_STUDY.md";
 const DUCKS = "SOCIA music ducking (lib/studioClips/musicDuck.ts)";
 const TASTE = "SOCIA music levels (lib/music/taste.ts)";
 
@@ -324,70 +320,6 @@ const ENTRIES: { group: Group; seed: SeedTechnique }[] = [
     confidence: "high",
   }) },
 
-  // ---- PINS (judgements) ----
-  { group: "pins", seed: rule(1, {
-    id: "no-setup-opening",
-    name: "No setup before the point",
-    category: "spoken_hooks",
-    description: "The first shot is the hook: within the first two seconds it shows the conflict, the surprise or the result, or says the line that makes the point. It never opens on a setup that explains what is coming (\"every gym has one\", \"let's talk about\", \"here's why\"). In the 50-reel study the top ten all answered \"why am I watching\" inside 1 s, and the least liked reel had nothing to say in its first 3 s.",
-    purpose: "The viewer gets the reason to stay before the reason to leave.",
-    useCases: ["Talking, sketch, POV and demo videos"],
-    avoidCases: ["A one-take skit, whose wait before the payoff is the point", "A story whose opening only works in order"],
-    objectives: ["attention", "retention"],
-    mistakes: ["\"Let's talk about...\" as the first words", "A wide still of the room as the first shot"],
-    capabilities: ["cut_trim_reorder"],
-    related: ["strongest-line-first", "hook-inside-three-seconds"],
-    conflicts: [],
-    evaluation: ["The first two seconds show the conflict, the surprise or the result, or say the line that makes the point", "No opening line announces what is coming"],
-    evidence: [
-      { kind: "professional_principle", source: "SOCIA video ideas (lib/ideas/prompt.ts)", ref: "lib/ideas/prompt.ts:10,17 (IDEAS_SYSTEM)", note: "The first shot is the hook within two seconds; never open with a setup that explains what is coming." },
-      { kind: "statistical_association", source: VIRAL, ref: `${VR} "Patterns across all 50"`, note: "The top ten all answer \"why am I watching\" inside 1 s; reel 50, the least liked, had no hook and nothing to say in the first 3 s. Ranked by likes; not shown to cause the result." },
-    ],
-    evidenceClass: "professional_principle",
-    confidence: "medium",
-  }) },
-  { group: "pins", seed: rule(1, {
-    id: "slow-push-or-hold",
-    name: "A slow push or glide instead of more cuts",
-    category: "cinematography",
-    description: "Where a niche sells on how a place or product looks, a slow camera move (a push-in, a gimbal glide, a slider move) inside each shot does the work more cuts would do elsewhere: the real estate reels in the study ran 1 to 2.8 s a shot or one continuous walk, and the camera work carried them. SOCIA's Editorial theme puts a slow push into every shot; the default Clean theme adds no motion.",
-    purpose: "Keep a calm or premium video alive without cutting faster.",
-    useCases: ["Real estate, interiors, product macro and barber atmosphere pieces", "A calm or premium style"],
-    avoidCases: ["Talking heads, where a move pulls focus from the speaker", "Energetic edits that already cut on the action", "The person chose no motion"],
-    industries: ["real estate", "interiors", "barber", "spa"],
-    objectives: ["premium feel", "retention"],
-    mistakes: ["A still shot of a still room held for seconds", "A fast whip where a slow glide was wanted"],
-    capabilities: ["punch_in"],
-    related: ["calm-premium-long-shots", "punch-in-for-variety"],
-    conflicts: [],
-    evaluation: ["Shots of a place or product carry a slow push or glide rather than sitting still"],
-    evidence: [
-      { kind: "statistical_association", source: VIRAL, ref: `${VR} "Real estate (7)"`, note: "The real estate winners are not fast: 1 to 2.8 s a shot or one continuous walk; the camera work (gimbal glide, drone, FPV) does the work the cuts do in other niches. Ranked by likes; not shown to cause the result." },
-      { kind: "professional_principle", source: "SOCIA themes (docs/editor/THEMES.md)", ref: "docs/editor/THEMES.md \"Mograph and Editorial (2026-11-15)\"", note: "Editorial, the owner's own hand edit as a theme: a slow push into every shot." },
-    ],
-    evidenceClass: "statistical_association",
-    confidence: "low",
-  }) },
-  { group: "pins", seed: rule(1, {
-    id: "one-hue-one-accent",
-    name: "One hue family, one accent from the scene",
-    category: "color_grading",
-    description: "A video keeps to one hue family, with at most one accent colour, and the accent comes from the scene (the set light, the subject's shirt, a gold in the frame) rather than from a palette. Seen in the 27-reel edit study; a judgement from that sample, not a rule.",
-    purpose: "A look that feels whole, where the one accent points the eye.",
-    useCases: ["Talking heads and typographic pieces where SOCIA picks a highlight or accent colour"],
-    avoidCases: ["A brand with its own colours, which win", "Footage of many colours on purpose (a market, a festival)"],
-    objectives: ["professional look"],
-    mistakes: ["A caption highlight colour that appears nowhere in the footage", "Three accent colours in one video"],
-    capabilities: ["caption_word_highlight", "color_grade"],
-    related: ["grade-only-to-fix", "selective-word-emphasis"],
-    conflicts: [],
-    evaluation: ["At most one accent colour, and it appears in the footage"],
-    evidence: [
-      { kind: "statistical_association", source: STUDY, ref: `${REFS} "What the successful edits do"`, note: "One accent at most, taken from the scene (purple from the set light in 10, teal from the shirt in 17, blue against warm bulbs in 16, gold in 20 and 21); talking heads keep one hue family per video. 27 Reels from one search, ranked by likes; not shown to cause the result." },
-    ],
-    evidenceClass: "statistical_association",
-    confidence: "low",
-  }) },
 ];
 
 export const HELD_BACK: SeedTechnique[] = ENTRIES.map((e) => e.seed);

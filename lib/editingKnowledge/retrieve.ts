@@ -77,6 +77,10 @@
 //     same way (D68): never selected, named, listed or sent. It is returned in
 //     `combinations`, as a structured group, when every member passed the
 //     filters for this request and at least one is selected.
+//   - A staged technique (types.ts TECHNIQUE_REACHES), while staged knowledge
+//     is not released (./stagedFlag.ts, EDITING_KNOWLEDGE_STAGED exactly "1";
+//     set nowhere), is set aside the same way (D69); the ids of those that
+//     would have been eligible are listed in `staged`. Released, it is text.
 //   - A reference lends its characteristics only when the person chose it for
 //     this project (referenceIds), or when its format is known and is the
 //     request's known format. Any other reference, including every unchosen
@@ -111,6 +115,7 @@
 
 import { LESSONS_SOURCE } from "./contextBlock";
 import { combinationGroup, type CombinationGroup } from "./combinations";
+import { stagedReleased } from "./stagedFlag";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
@@ -224,6 +229,8 @@ export type RetrievalDeps = {
   knownGaps?: FilteredCount[];
   /** Run the loaders one after another instead of together (a client that runs one statement at a time, like the PGlite test client). Default false. */
   sequential?: boolean;
+  /** Whether staged techniques are released to this cut. Default: the server's setting (./stagedFlag.ts), read at the call. */
+  stagedReleased?: boolean;
   /** Milliseconds, for latency. Defaults to performance.now. */
   clock?: () => number;
   /** For the age of reference numbers. */
@@ -504,7 +511,14 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // Combinations of techniques (types.ts combinationSpec) are held apart the same way: never selected, listed, budgeted
   // or sent, lending no value; one is returned as a structured group in `combinations` when its members are eligible
   // for this request (below, after the techniques are scored). Counted as read, and under D68.
-  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule" && !t.combination);
+  // Staged techniques (types.ts TECHNIQUE_REACHES "staged"), while not released (./stagedFlag.ts): set aside here, before
+  // naming, selection, the block, the budget and style lending, counted under D69 (D39 when deprecated); the ids of
+  // those that would have been eligible are listed in `staged` (below). Released, they are text techniques.
+  const released = deps.stagedReleased ?? stagedReleased();
+  const stagedRows = released ? [] : loadedTechniques.filter((t) => t.reach === "staged" && !t.combination);
+  tally({ inventory: "D69", stage: "filter", library: "techniques", what: "staged techniques (not yet released to cuts)", reason: "set aside before naming, selection, the block, the budget and style lending; the ones that would have been eligible are listed by id in staged", count: stagedRows.filter((t) => t.status === "active").length });
+  tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: stagedRows.filter((t) => t.status !== "active").length });
+  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule" && !t.combination && (released || t.reach !== "staged"));
   const ruleRows = loadedTechniques.filter((t) => t.reach === "editor_rule");
   const comboRows = loadedTechniques.filter((t) => t.reach !== "editor_rule" && t.combination);
   tally({ inventory: "D68", stage: "filter", library: "techniques", what: "combinations of techniques", reason: "held apart: returned only as a structured group in combinations when every member is eligible, never sent to the model as text and never lending a value", count: comboRows.filter((t) => t.status === "active").length });
@@ -759,6 +773,19 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const selectedIds = new Set(scored.filter((x) => x.fit > 0).map((x) => x.t.id));
   const combinations: CombinationGroup[] = [...comboRows].filter((t) => t.status === "active").sort((a, b) => a.id.localeCompare(b.id))
     .map((t) => combinationGroup(t, eligibleIds, selectedIds)).filter((g): g is CombinationGroup => g !== null);
+  // The staged techniques that would have been eligible here: active, in a category asked for, and in scope for the
+  // request's format and platform, as a text technique must be (naming is not read for them). A combination with a
+  // staged member follows its members: listed here when every member would have been eligible, never returned above.
+  const stagedEligible = new Set(stagedRows.filter((t) => t.status === "active"
+    && (!input.techniqueCategories?.length || input.techniqueCategories.includes(t.category))
+    && (!t.formats.length || (!!format && t.formats.includes(format)))
+    && (!t.platforms.length || (!!platform && t.platforms.includes(platform)))).map((t) => t.id));
+  const stagedIds = new Set(stagedRows.map((t) => t.id));
+  const staged = [
+    ...stagedEligible,
+    ...comboRows.filter((t) => t.status === "active" && t.combination!.members.some((m) => stagedIds.has(m.id))
+      && t.combination!.members.every((m) => eligibleIds.has(m.id) || stagedEligible.has(m.id))).map((t) => t.id),
+  ].sort();
   // The format (and platform) the request did not name: one constraint each, counting every kind it left out.
   const KIND_WORDS: Record<FilteredKind, [string, string]> = {
     stated: ["stated preference", "stated preferences"], temporary: ["temporary preference for this project", "temporary preferences for this project"],
@@ -1134,5 +1161,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     filtered,
     ...(editorRules.length ? { editorRules } : {}),
     ...(combinations.length ? { combinations } : {}),
+    ...(staged.length ? { staged } : {}),
   };
 }

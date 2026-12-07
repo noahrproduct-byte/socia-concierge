@@ -105,6 +105,9 @@ const HEADER = `-- Library 2 seed: SOCIA's first Professional Editing Mastery te
 -- and would read a combination as an ordinary technique, listing it in a cut's knowledge block; the code that knows it
 -- holds every combination apart and never sends it. The code reads a database without the column as before (no
 -- technique has those fields). Deploy first, then run this file.
+--
+-- And for \`reach = 'staged'\` (added 2026-12-07): code from before it reads 'staged' as 'text' and would send a staged
+-- technique in a cut's knowledge block; the code that knows it sets it aside until EDITING_KNOWLEDGE_STAGED is "1".
 `;
 
 /** The whole seed file. */
@@ -120,7 +123,8 @@ export function seedSql(seeds: readonly SeedTechnique[]): string {
 -- The seed version each technique last took from this file (null: not from the seed).
 alter table public.editing_techniques add column if not exists seed_version integer;
 -- How a technique reaches a cut (lib/editingKnowledge/types.ts TECHNIQUE_REACHES): 'text' is every technique before
--- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent. The values
+-- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent; 'staged' is
+-- in the library but set aside by retrieval until released (EDITING_KNOWLEDGE_STAGED). The values
 -- are checked where techniques are written (the technique schema); the code reads any other value as 'text'.
 alter table public.editing_techniques add column if not exists reach text not null default 'text';
 -- The fields added 2026-12-07 (lib/editingKnowledge/types.ts DETAIL_FIELDS), one object; null: none of them. Checked

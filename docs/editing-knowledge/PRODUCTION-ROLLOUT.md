@@ -13,7 +13,7 @@ The files, all in `supabase/`:
 | `editing-knowledge-baseline.sql` | Records the starting point: which of the pack's objects already exist, row counts, stored technique ids | One new server-only table |
 | `edit-patterns.sql` | Step 1: the pattern table (only if it was never run) | Yes |
 | `editing-knowledge.sql` | Step 2: the three libraries, the history, their rules | Yes |
-| `editing-knowledge-seed.sql` | Step 3: SOCIA's 60 techniques (25 until 2026-12-07, 34 until branch ws-rules, whose 18 editor rules need its new `reach` column; 52 until branch ws-phase4, whose 2 combinations need its new `detail` column: run it only once the branch's code is deployed) | Yes |
+| `editing-knowledge-seed.sql` | Step 3: SOCIA's 63 techniques (25 until 2026-12-07, 34 until branch ws-rules, whose 18 editor rules need its new `reach` column; 52 until branch ws-phase4, whose 2 combinations need its new `detail` column and whose 3 staged techniques need code that knows `reach = 'staged'`: run it only once the branch's code is deployed, and do not roll the code back below it afterwards without first deprecating the staged rows) | Yes |
 | `editing-knowledge-rollout.sql` | Step 4: the account list (identical to PR #447's file) | Yes |
 | `editing-knowledge-postcheck.sql` | Checks everything landed and nothing else changed | No, read only |
 | `editing-knowledge-delete-fix.sql` | Replaces one function, so a brand or an account that has editing knowledge can be deleted. Needed once on any database where `editing-knowledge.sql` was applied before this fix was merged. Not checked by the precheck or the postcheck: its own last row reads `fixed = true` | One function replaced; no table or row touched |

@@ -23,9 +23,10 @@ const RULES_REVIEWED = "2026-12-07T00:00:00.000Z";
 const rules = [...all, ...held].filter((t) => t.reviewedAt === RULES_REVIEWED);
 
 describe("Library 2 seed", () => {
-  it("holds 60 techniques with unique ids and positive seed versions: the first 25, the 9 rules of 2026-12-07 sent as text, 24 editor rules and 2 combinations", () => {
-    expect(all.length).toBe(60);
-    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED && t.reach !== "editor_rule" && !t.combination).map((t) => t.id)).toEqual([
+  it("holds 63 techniques with unique ids and positive seed versions: the first 25, the 9 rules of 2026-12-07 sent as text, 24 editor rules, 2 combinations and 3 staged", () => {
+    expect(all.length).toBe(63);
+    expect(all.filter((t) => t.reach === "staged").map((t) => t.id)).toEqual(["no-setup-opening", "slow-push-or-hold", "one-hue-one-accent"]);
+    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED && t.reach !== "editor_rule" && t.reach !== "staged" && !t.combination).map((t) => t.id)).toEqual([
       "one-take-skit", "food-reel-two-second-beat", "food-reel-text-led", "product-a-or-b", "talking-head-one-take",
       "two-act-story", "screen-demo-zoom-fade", "demo-steps-held", "two-text-moments-at-most",
     ]);
@@ -36,7 +37,7 @@ describe("Library 2 seed", () => {
     expect(editorRules.length).toBe(24);
     for (const t of editorRules) expect([t.reviewedAt, t.formats ?? [], t.platforms ?? []], t.id).toEqual([RULES_REVIEWED, [], []]);
     // Every other entry is sent as text, as before: none names a reach.
-    for (const t of all.filter((x) => x.reach !== "editor_rule")) expect(t.reach, t.id).toBeUndefined();
+    for (const t of all.filter((x) => x.reach !== "editor_rule" && x.reach !== "staged")) expect(t.reach, t.id).toBeUndefined();
     expect(ids.size).toBe(all.length);
     for (const s of SEED_TECHNIQUES) expect(Number.isInteger(s.seedVersion) && s.seedVersion >= 1).toBe(true);
   });
@@ -193,12 +194,11 @@ describe("every cited source resolves", () => {
 // ---------------------------------------------------------------------------
 
 describe("seed/heldBack.ts", () => {
-  it("holds 15 entries, each with its reason, valid, cited, executable, with an id the seed does not use", () => {
+  it("holds 12 entries, each with its reason, valid, cited, executable, with an id the seed does not use", () => {
     expect(held.map((t) => t.id)).toEqual([
       "cuts-on-the-beat", "cuts-land-on-musical-moments", "music-ducks-under-speech", "music-levels-by-speech", "music-starts-on-lift",
       "caption-motion-in-emphasis-out", "even-speech-level", "inspect-the-render", "text-clear-of-the-face", "grade-only-to-fix",
       "native-text-voice", "filming-direction-names-spot-and-camera",
-      "no-setup-opening", "slow-push-or-hold", "one-hue-one-accent",
     ]);
     for (const t of held) expect(HELD_BACK_REASONS[t.id], t.id).toBeTruthy();
     for (const t of held) {

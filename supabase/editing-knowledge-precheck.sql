@@ -294,7 +294,8 @@ seed_ids(id, v) as (values
   ('short-form-average-cut', 1), ('energetic-quick-cuts', 1), ('calm-premium-long-shots', 1), ('dissolve-only-without-speech', 1),
   ('speech-pauses-tightened', 1), ('clean-cut-no-glitches', 1),
   ('voice-first-quiet-b-roll', 1), ('action-sound-leads', 1), ('punch-in-for-variety', 1), ('text-starts-and-ends-with-its-shot', 1),
-  ('one-take-per-line', 1), ('safe-zone-for-text', 1), ('hero-shot-with-action-sound', 1), ('hero-shot-with-premise-line', 1)
+  ('one-take-per-line', 1), ('safe-zone-for-text', 1), ('hero-shot-with-action-sound', 1), ('hero-shot-with-premise-line', 1),
+  ('no-setup-opening', 1), ('slow-push-or-hold', 1), ('one-hue-one-accent', 1)
 ),
 -- (end of the lists shared word for word by the precheck, baseline and postcheck)
 -- The constraint guards in the files look a name up across the whole database,

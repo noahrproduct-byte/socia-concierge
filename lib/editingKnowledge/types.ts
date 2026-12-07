@@ -182,8 +182,12 @@ export type HookSpec = z.infer<typeof hookSpec>;
  * edit, the cut check). Retrieval holds it apart, in the package's `editorRules` (retrieve.ts): never selected, never
  * listed for reference, never in the knowledge block or its budget, never lending a value. The decision step records
  * which of them applied to a cut and how the finished cut reads against each (lib/creativeDecision/editorRules.ts).
+ * `staged` (added 2026-12-07): a sourced technique in the library and the seed that is not yet released to cuts. While
+ * the setting EDITING_KNOWLEDGE_STAGED is not exactly "1" (./stagedFlag.ts; set nowhere), retrieval sets it aside before
+ * naming, selection, the block, the budget and style lending, and lists the ids of those that would have been eligible
+ * in the package's `staged`; with it "1", a staged technique is a `text` one in every respect.
  */
-export const TECHNIQUE_REACHES = ["text", "editor_rule"] as const;
+export const TECHNIQUE_REACHES = ["text", "editor_rule", "staged"] as const;
 export type TechniqueReach = (typeof TECHNIQUE_REACHES)[number];
 
 /**
@@ -278,7 +282,7 @@ export const techniqueInput = z.object({
   if (t.evidenceClass === "confirmed_preference") ctx.addIssue({ code: "custom", path: ["evidenceClass"], message: "A shared technique is not a customer's preference." });
   if (t.evaluationBasis && t.evaluationBasis.length !== t.evaluation.length) ctx.addIssue({ code: "custom", path: ["evaluationBasis"], message: "One basis per evaluation line, in the same order." });
   if (t.combination?.members.some((m) => m.id === t.id)) ctx.addIssue({ code: "custom", path: ["combination", "members"], message: "A combination does not list itself as a member." });
-  if (t.combination && t.reach === "editor_rule") ctx.addIssue({ code: "custom", path: ["reach"], message: "A combination is held apart as a group, not as an editor rule." });
+  if (t.combination && t.reach && t.reach !== "text") ctx.addIssue({ code: "custom", path: ["reach"], message: "A combination is held apart as a group; it has no reach of its own and follows its members (staged while one of them is)." });
   for (const p of t.hook?.combinesWith ?? []) if (partnerId(p) === t.id) ctx.addIssue({ code: "custom", path: ["hook", "combinesWith"], message: "A hook does not combine with itself." });
   if (t.support) { const issue = supportClaimIssue(t, t.support.level); if (issue) ctx.addIssue({ code: "custom", path: ["support", "level"], message: issue }); }
   if (t.hook?.kind && t.style.hooks?.kinds && !t.style.hooks.kinds.includes(t.hook.kind)) ctx.addIssue({ code: "custom", path: ["hook", "kind"], message: "The hook's kind is one of the kinds its style lists." });
@@ -658,6 +662,13 @@ export type EditingContextPackage = {
    * Present only when there is at least one, so a package without them is the object it was.
    */
   combinations?: CombinationGroup[];
+  /**
+   * While staged techniques are not released (./stagedFlag.ts), the ids of the staged techniques, and of the
+   * combinations with a staged member, that would have been eligible for this request (passed the filters a text
+   * technique passes; a combination: every member would have been eligible, one selected). Ids only, in id order;
+   * present only when there is at least one. Nothing else of them is in the package.
+   */
+  staged?: string[];
 };
 
 /** An editor rule as retrieval holds it: the technique's id, its evaluation lines (for the checks) and its provenance. */

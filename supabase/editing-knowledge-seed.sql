@@ -26,11 +26,15 @@
 -- and would read a combination as an ordinary technique, listing it in a cut's knowledge block; the code that knows it
 -- holds every combination apart and never sends it. The code reads a database without the column as before (no
 -- technique has those fields). Deploy first, then run this file.
+--
+-- And for `reach = 'staged'` (added 2026-12-07): code from before it reads 'staged' as 'text' and would send a staged
+-- technique in a cut's knowledge block; the code that knows it sets it aside until EDITING_KNOWLEDGE_STAGED is "1".
 
 -- The seed version each technique last took from this file (null: not from the seed).
 alter table public.editing_techniques add column if not exists seed_version integer;
 -- How a technique reaches a cut (lib/editingKnowledge/types.ts TECHNIQUE_REACHES): 'text' is every technique before
--- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent. The values
+-- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent; 'staged' is
+-- in the library but set aside by retrieval until released (EDITING_KNOWLEDGE_STAGED). The values
 -- are checked where techniques are written (the technique schema); the code reads any other value as 'text'.
 alter table public.editing_techniques add column if not exists reach text not null default 'text';
 -- The fields added 2026-12-07 (lib/editingKnowledge/types.ts DETAIL_FIELDS), one object; null: none of them. Checked
@@ -1897,6 +1901,99 @@ insert into public.editing_techniques (
   false,
   'text',
   '{"combination":{"members":[{"id":"hero-shot-first","role":"the opening picture","order":1},{"id":"pov-premise-line","role":"the opening line","order":1}],"effectiveWhen":["The finished dish is the draw, and the footage alone does not say why to watch inside the first second (the house style''s test for adding a line)"],"memberConflicts":[],"adapt":["Without a line, the hero shot stands alone","A question (question-hook) can take the line''s place when the video answers it"]}}'::jsonb,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'no-setup-opening',
+  'No setup before the point',
+  'spoken_hooks',
+  'The first shot is the hook: within the first two seconds it shows the conflict, the surprise or the result, or says the line that makes the point. It never opens on a setup that explains what is coming ("every gym has one", "let''s talk about", "here''s why"). In the 50-reel study the top ten all answered "why am I watching" inside 1 s, and the least liked reel had nothing to say in its first 3 s.',
+  'The viewer gets the reason to stay before the reason to leave.',
+  array['Talking, sketch, POV and demo videos']::text[],
+  array['A one-take skit, whose wait before the payoff is the point', 'A story whose opening only works in order']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['attention', 'retention']::text[],
+  '[]'::jsonb,
+  array['"Let''s talk about..." as the first words', 'A wide still of the room as the first shot']::text[],
+  array['cut_trim_reorder']::text[],
+  array['strongest-line-first', 'hook-inside-three-seconds']::text[],
+  '{}'::text[],
+  array['The first two seconds show the conflict, the surprise or the result, or say the line that makes the point', 'No opening line announces what is coming']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"professional_principle","source":"SOCIA video ideas (lib/ideas/prompt.ts)","ref":"lib/ideas/prompt.ts:10,17 (IDEAS_SYSTEM)","note":"The first shot is the hook within two seconds; never open with a setup that explains what is coming."},{"kind":"statistical_association","source":"Viral Reels edit study, 50 Reels (docs/editor-style/VIRAL_REELS_STUDY.md)","ref":"docs/editor-style/VIRAL_REELS_STUDY.md \"Patterns across all 50\"","note":"The top ten all answer \"why am I watching\" inside 1 s; reel 50, the least liked, had no hook and nothing to say in the first 3 s. Ranked by likes; not shown to cause the result."}]'::jsonb,
+  'professional_principle',
+  'medium',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'staged',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'slow-push-or-hold',
+  'A slow push or glide instead of more cuts',
+  'cinematography',
+  'Where a niche sells on how a place or product looks, a slow camera move (a push-in, a gimbal glide, a slider move) inside each shot does the work more cuts would do elsewhere: the real estate reels in the study ran 1 to 2.8 s a shot or one continuous walk, and the camera work carried them. SOCIA''s Editorial theme puts a slow push into every shot; the default Clean theme adds no motion.',
+  'Keep a calm or premium video alive without cutting faster.',
+  array['Real estate, interiors, product macro and barber atmosphere pieces', 'A calm or premium style']::text[],
+  array['Talking heads, where a move pulls focus from the speaker', 'Energetic edits that already cut on the action', 'The person chose no motion']::text[],
+  array['real estate', 'interiors', 'barber', 'spa']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['premium feel', 'retention']::text[],
+  '[]'::jsonb,
+  array['A still shot of a still room held for seconds', 'A fast whip where a slow glide was wanted']::text[],
+  array['punch_in']::text[],
+  array['calm-premium-long-shots', 'punch-in-for-variety']::text[],
+  '{}'::text[],
+  array['Shots of a place or product carry a slow push or glide rather than sitting still']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"statistical_association","source":"Viral Reels edit study, 50 Reels (docs/editor-style/VIRAL_REELS_STUDY.md)","ref":"docs/editor-style/VIRAL_REELS_STUDY.md \"Real estate (7)\"","note":"The real estate winners are not fast: 1 to 2.8 s a shot or one continuous walk; the camera work (gimbal glide, drone, FPV) does the work the cuts do in other niches. Ranked by likes; not shown to cause the result."},{"kind":"professional_principle","source":"SOCIA themes (docs/editor/THEMES.md)","ref":"docs/editor/THEMES.md \"Mograph and Editorial (2026-11-15)\"","note":"Editorial, the owner''s own hand edit as a theme: a slow push into every shot."}]'::jsonb,
+  'statistical_association',
+  'low',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'staged',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'one-hue-one-accent',
+  'One hue family, one accent from the scene',
+  'color_grading',
+  'A video keeps to one hue family, with at most one accent colour, and the accent comes from the scene (the set light, the subject''s shirt, a gold in the frame) rather than from a palette. Seen in the 27-reel edit study; a judgement from that sample, not a rule.',
+  'A look that feels whole, where the one accent points the eye.',
+  array['Talking heads and typographic pieces where SOCIA picks a highlight or accent colour']::text[],
+  array['A brand with its own colours, which win', 'Footage of many colours on purpose (a market, a festival)']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['professional look']::text[],
+  '[]'::jsonb,
+  array['A caption highlight colour that appears nowhere in the footage', 'Three accent colours in one video']::text[],
+  array['caption_word_highlight', 'color_grade']::text[],
+  array['selective-word-emphasis']::text[],
+  '{}'::text[],
+  array['At most one accent colour, and it appears in the footage']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"statistical_association","source":"Edit study, 27 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the successful edits do\"","note":"One accent at most, taken from the scene (purple from the set light in 10, teal from the shirt in 17, blue against warm bulbs in 16, gold in 20 and 21); talking heads keep one hue family per video. 27 Reels from one search, ranked by likes; not shown to cause the result."}]'::jsonb,
+  'statistical_association',
+  'low',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'staged',
+  null,
   1,
   'SOCIA seed, version 1'
 )

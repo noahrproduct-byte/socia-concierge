@@ -224,9 +224,29 @@ such key. Nothing of a combination reaches the knowledge block. A hook combinati
 seed's two (`hero-shot-with-action-sound`, `hero-shot-with-premise-line`) are the pairings the existing
 hook entries already named, each with the sources that put the two together.
 
+**Staged techniques.** A technique marked `reach: "staged"` is sourced and in the seed and the library like any other:
+the admin inspector shows it, the coverage table marks it "(staged)", the support mapping, the combinations and the
+checks read it, and evaluation cases can load it. It is not yet released to cuts. While the setting
+`EDITING_KNOWLEDGE_STAGED` is not exactly "1" (`lib/editingKnowledge/stagedFlag.ts`; it is set nowhere), retrieval sets
+every staged technique aside as soon as the library is read, before naming, selection, the knowledge block, the
+budget and style lending (inventory D69), and the package's `staged` lists, by id only, those that would have been
+eligible (active, in a category asked for, in scope for the request's format and platform), so a later evaluation can
+see what would have been used. A combination with a staged member follows its members: it is not returned as a group
+and is listed in `staged` when every member would have been eligible. With the setting "1", a staged technique is an
+ordinary text technique in every respect (`lib/editingKnowledge/seed/stagedReach.test.ts` proves both: every pinned
+influence case byte for byte the same with and without the staged entries while it is off, and a staged technique
+selected and sent exactly as the same technique marked text while it is on). Releasing staged knowledge to cuts
+belongs to the consolidated testing stage: it changes what a cut's model reads, so it needs the paid evaluation first.
+The seed's three are the judgements that, as ordinary entries, changed pinned cases (`no-setup-opening`,
+`slow-push-or-hold`, `one-hue-one-accent`). Older code: code from before this branch reads `staged` as `text` and would
+send it. The deploy-then-SQL order guarantees that cannot happen only while no older build reads the same database
+after the seed SQL is run: a rolled-back deploy or an older preview pointed at production would send them, exactly as
+it would read an `editor_rule` as text. So: deploy, then run the seed SQL, and do not roll the code back below this
+branch afterwards without first deprecating the staged rows.
+
 ## Library 2 seed
 
-`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 60 techniques, each citing where it
+`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 63 techniques, each citing where it
 comes from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
 2026-11-29 (as product principles), the house style and editing styles, the 2026-11-11 edit and
 food studies (`docs/studio/edit-references.md`), the niche playbook's hook rule and the brief's
@@ -239,10 +259,9 @@ sent; `docs/editor/CREATIVE_DECISIONS.md` section 18, "Editor rules on the recor
 with them. Phase 4 (2026-12-07) added 6 more editor rules read from the code that applies them to every
 cut SOCIA makes (shots without words go quiet under a voice, the action's sound leads when nobody talks,
 punch-ins on jump cuts, text fitted to its shot, one take of each line, text inside the platforms' clear
-zone) and 2 combinations (above). 15 entries stay in `seed/heldBack.ts`, not in the seed, each with its
-reason (the coverage table below lists them): applied only once music is on the cut, applied after the
-cut is made, about text outside a cut, or a judgement that would change what the pinned cases' model
-reads.
+zone), 2 combinations and 3 staged judgements (above). 12 entries stay in `seed/heldBack.ts`, not in the
+seed, each with its reason (the coverage table below lists them): applied only once music is on the cut,
+applied after the cut is made, or about text outside a cut.
 
 `supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
 `seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
@@ -264,20 +283,19 @@ cannot settle them. A line is met only when what it is about is in the cut and w
 can be measured (at least one, times that are numbers, each longer than 0 s), and as the line needs,
 text lines, the clips given and transcribed, two shots, or a tempo. Anything missing makes the line not
 checkable, with the reason. Only the seven lines in `MET_BY_ABSENCE` can be met by an absence ("at most
-two text lines" with none; a prohibition with nothing to prohibit). Of the seed's 126 evaluation lines,
+two text lines" with none; a prohibition with nothing to prohibit). Of the seed's 130 evaluation lines,
 60 can be met on a cut, 2 are measured but never judged (a sentence cut into at its start is not
-detected; no source gives a threshold for "shot lengths vary"), and 64 cannot be checked on any cut. Of
-the 17 held-back lines, 4 can be met and 13 cannot be checked.
+detected; no source gives a threshold for "shot lengths vary"), and 68 cannot be checked on any cut. Of
+the 13 held-back lines, 4 can be met and 9 cannot be checked.
 
 <!-- technique-coverage:start -->
 <!-- Generated from lib/editingKnowledge/seed/coverage.ts. Do not edit by hand: UPDATE_COVERAGE_DOC=1 npx vitest run lib/editingKnowledge/seed/coverage.test.ts -->
 
-30 categories: 24 covered by 60 seed entries, 5 with sourced entries held back from the seed, 1 with no source yet. 24 seed entries are editor rules (`reach: "editor_rule"`, in *italics* below): rules the editor already applies to every cut or by its own genre and editing style, held apart by retrieval and never sent to the model, and recorded on a cut's decision record when the decision step makes it. 2 seed entries are combinations of techniques (marked "(combination)": returned by retrieval as a structured group when its members are eligible, never sent as text). 15 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`), for these reasons:
+30 categories: 25 covered by 63 seed entries, 4 with sourced entries held back from the seed, 1 with no source yet. 24 seed entries are editor rules (`reach: "editor_rule"`, in *italics* below): rules the editor already applies to every cut or by its own genre and editing style, held apart by retrieval and never sent to the model, and recorded on a cut's decision record when the decision step makes it. 2 seed entries are combinations of techniques (marked "(combination)": returned by retrieval as a structured group when its members are eligible, never sent as text). 3 seed entries are staged (`reach: "staged"`, marked "(staged)": in the library, not yet released to cuts; retrieval sets them aside until `EDITING_KNOWLEDGE_STAGED` is "1"). 12 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`), for these reasons:
 
 - Applied in the editor once music is on the cut (a track, its tempo or a reference's music), not when the cut is made, and no classification of the cut (genre, editing style, speech) says whether it applies, so it cannot be recorded as an editor rule that applied. (`cuts-land-on-musical-moments`, `cuts-on-the-beat`, `music-ducks-under-speech`, `music-levels-by-speech`, `music-starts-on-lift`)
 - Applied by the editor after the cut is made (a tool the person uses, the browser's look at the finished cut, or the export), so the cut's decision record cannot say it applied. (`caption-motion-in-emphasis-out`, `even-speech-level`, `grade-only-to-fix`, `inspect-the-render`, `text-clear-of-the-face`)
 - A rule SOCIA keeps for text it writes outside a cut (video ideas, plans, fixes); it is not about a cut. (`filming-direction-names-spot-and-camera`, `native-text-voice`)
-- A judgement, not a rule the editor applies: as an ordinary entry it would be listed in the knowledge block and change what the pinned evaluation cases' model reads, so it waits for the owner's decision. (`no-setup-opening`, `one-hue-one-accent`, `slow-push-or-hold`)
 
 "No source yet" means no entry has been written from a source in the repository or a recorded decision of the owner's, so there is none and none is invented. It does not mean the editor does nothing there: the sources read so far are the house style, the editing styles, the pacing rules, the cut check, the speech edit, and (Phase 4, 2026-12-07) the music, sound, caption motion, takes, text placement, colour correction, render check, punch-in and idea-writing code with the studies behind them.
 
@@ -297,10 +315,10 @@ the 17 held-back lines, 4 can be met and 13 cannot be checked.
 | sound_design | covered (2 entries, all editor rules) | *`action-sound-leads`*, *`voice-first-quiet-b-roll`* |  |
 | transitions | covered (2 entries, 1 of them an editor rule) | *`dissolve-only-without-speech`*, `hard-cuts-by-default` |  |
 | animation | sourced, held back (1 entry, not in the seed) |  | `caption-motion-in-emphasis-out` |
-| cinematography | covered (1 entry, an editor rule) | *`punch-in-for-variety`* | `filming-direction-names-spot-and-camera`, `slow-push-or-hold` |
-| color_grading | sourced, held back (2 entries, not in the seed) |  | `grade-only-to-fix`, `one-hue-one-accent` |
+| cinematography | covered (2 entries, 1 of them an editor rule) | *`punch-in-for-variety`*, `slow-push-or-hold` (staged) | `filming-direction-names-spot-and-camera` |
+| color_grading | covered (1 entry) | `one-hue-one-accent` (staged) | `grade-only-to-fix` |
 | visual_hooks | covered (3 entries) | `hero-shot-first`, `hero-shot-with-action-sound` (combination), `matched-before-after` |  |
-| spoken_hooks | covered (1 entry) | `strongest-line-first` | `no-setup-opening` |
+| spoken_hooks | covered (2 entries) | `no-setup-opening` (staged), `strongest-line-first` |  |
 | text_hooks | covered (4 entries) | `hero-shot-with-premise-line` (combination), `no-automatic-opening-headline`, `pov-premise-line`, `question-hook` |  |
 | audio_hooks | covered (1 entry) | `sound-of-the-action` |  |
 | storytelling | covered (5 entries, 2 of them editor rules) | *`end-on-the-payoff`*, *`ending-room-to-land`*, `process-bookends`, `product-reveal`, `two-act-story` |  |
@@ -698,6 +716,7 @@ selected tech, ref-only tech, pattern, evidence.
 | D66 | retrieve.ts `prefApplies` (stage 1, before the format and platform scopes), with `kindScope.ts` | filter | A preference for one of the brand's own kinds of video (`formats` holding exactly one `kind:<key>` entry): left out unless the request names that exact key (`EditingContextRequest.kind`; passed only by `buildFromBrief`, from the brief's "Kind of video" chooser: `lib/editingDna/cutKinds.ts`). A malformed or mixed kind scope never applies | all preference kinds, rejections too | did not exist | item with its real rank, like D35, and nothing else: no `avoid` constraint for a rejection and no "kind unknown" constraint. The reason never names the kind or its key |
 | D67 | retrieve.ts (as soon as the techniques are read, before every other filter) | filter | Techniques marked `reach: "editor_rule"` (`types.ts` `TECHNIQUE_REACHES`): rules the editor already applies. Held apart in the package's `editorRules` (active ones only; a deprecated one is counted under D39), never named, selected, listed, budgeted or sent, and lending no value; counted in `stats.considered` as rows read | editor rules | did not exist | counts; the active ones listed in `editorRules` for the decision record (`lib/creativeDecision/editorRules.ts`) |
 | D68 | retrieve.ts (as soon as the techniques are read, with D67) | filter | Techniques that are a combination of techniques (`types.ts` `combinationSpec`): held apart, never named, selected, listed, budgeted or sent, lending no value; counted in `stats.considered` as rows read (a deprecated one under D39) | combinations | did not exist | counts; an active one whose members are all eligible for the request, one selected, is returned in `combinations` as a structured group ("Technique fields and combinations") |
+| D69 | retrieve.ts (as soon as the techniques are read, with D67 and D68), with `stagedFlag.ts` | filter | Techniques marked `reach: "staged"` while `EDITING_KNOWLEDGE_STAGED` is not exactly "1": set aside before naming, selection, the knowledge block, the budget and style lending; counted in `stats.considered` as rows read (a deprecated one under D39). With the setting "1" this row does not apply: they are text techniques | staged techniques | did not exist | counts; the ids of those that would have been eligible (and of combinations with a staged member whose members all would have been) in the package's `staged` |
 
 Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
 retrieval reads; ids for tests too):
