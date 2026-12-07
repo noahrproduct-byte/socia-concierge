@@ -199,8 +199,9 @@ export async function runPlan(o: RunOptions): Promise<RunResult> {
 }
 
 /** The judge requests for a case: one per arm whose answer and the baseline's were both read by the product. */
-export function judgeJobsFor(u: Unit, journalPath: string, seed: number): EvalJob[] {
-  const rec = recordedFor(u.jobs, journalPath);
+export function judgeJobsFor(u: Unit, journal: string | Map<string, JournalEntry>, seed: number): EvalJob[] {
+  // The journal's path, or what was already read from it (collect reads it once for every case).
+  const rec = typeof journal === "string" ? recordedFor(u.jobs, journal) : journal;
   const t = evalTask(u.task);
   const evaluated = (arm: ArmId) => {
     const e = rec.get(jobKey(u.id, arm));
@@ -236,7 +237,8 @@ export type UnitResult = { id: string; task: TaskId; label: string; caseIndex: n
 
 /** Every case's calls and judge verdicts, read back from the journal (what was not sent says so). */
 export function collect(plan: BuiltPlan, journalPath: string, seed: number): UnitResult[] {
-  const allJobs = plan.units.flatMap((u) => [...u.jobs, ...judgeJobsFor(u, journalPath, seed)]);
+  const armRec = recordedFor(plan.units.flatMap((u) => u.jobs), journalPath);
+  const allJobs = plan.units.flatMap((u) => [...u.jobs, ...judgeJobsFor(u, armRec, seed)]);
   const rec = recordedFor(allJobs, journalPath);
   return plan.units.map((u) => {
     const t = evalTask(u.task);

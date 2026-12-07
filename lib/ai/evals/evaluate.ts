@@ -48,9 +48,9 @@ export async function evaluate(o: EvaluateOptions): Promise<Evaluation> {
  * The dry run: the whole pipeline on a stand-in that answers with canned text. Starts from an empty folder each
  * time (a dry run never resumes), with the plan's own maximum as its ceiling unless one is given.
  */
-export async function dryRun(name: PlanName, dir: string, opts: { budgetUsd?: number; seed?: number; log?: (line: string) => void; now?: () => Date } = {}): Promise<Evaluation & { plan: BuiltPlan; sent: number }> {
+export async function dryRun(name: PlanName, dir: string, opts: { budgetUsd?: number; seed?: number; log?: (line: string) => void; now?: () => Date; plans?: Parameters<typeof buildPlan>[1] } = {}): Promise<Evaluation & { plan: BuiltPlan; sent: number }> {
   rmSync(dir, { recursive: true, force: true });
-  const plan = buildPlan(name);
+  const plan = buildPlan(name, opts.plans);
   const fake = fakeSender(plan);
   const res = await evaluate({ plan, send: fake.send, clock: fake.clock, budgetUsd: opts.budgetUsd ?? plan.ceilingUsd, dir, seed: opts.seed ?? 1, mode: "dry run", log: opts.log, now: opts.now });
   return { ...res, plan, sent: fake.sent.length };

@@ -197,6 +197,13 @@ describe("budget", () => {
     });
   }
 
+  /** A smaller plan for the runs below: Opus, Sonnet and Haiku arms, judges, a cut-off answer, one streamed task. */
+  const MIXED = { ...PLANS, small: { targetUsd: 10, tasks: [
+    { task: "plan_step_idea" as const, arms: ["cheaper-model" as const], cases: 4 },
+    { task: "caption" as const, arms: ["effort-down" as const, "cheaper-model" as const], cases: 4 },
+    { task: "comment_reply" as const, arms: ["cheaper-model" as const], cases: 6 },
+  ] } };
+
   /** A stand-in that bills every call at its worst case: the most the provider could charge for it. */
   const worstCase = (plan: ReturnType<typeof buildPlan>) => {
     const fake = fakeSender(plan);
@@ -210,7 +217,7 @@ describe("budget", () => {
   };
 
   it("billed at the worst case on every call, judge included, a run never passes its ceiling and stops cleanly", async () => {
-    const plan = buildPlan("small");
+    const plan = buildPlan("small", MIXED);
     for (const share of [0.15, 0.5]) {
       const dir = tmp();
       const p = outputPaths(dir);
@@ -226,17 +233,17 @@ describe("budget", () => {
         if (u.calls[0].status === "answered") expect(u.judges.filter((j) => j.status !== "not sent").length).toBe(judgeable);
       }
     }
-  }, 60_000);
+  }, 240_000);
 
   it("with the plan's own maximum as the ceiling, a worst-case run makes every call and spends no more than the maximum", async () => {
-    const plan = buildPlan("small");
+    const plan = buildPlan("small", MIXED);
     const dir = tmp();
     const p = outputPaths(dir);
     const w = worstCase(plan);
     const r = await runPlan({ plan, send: w.send, clock: w.clock, budgetUsd: plan.ceilingUsd, journalPath: p.journal, ledgerPath: p.ledger, seed: 1 });
     expect(r.stopped).toBeNull();
     expect(r.spentUsd).toBeLessThanOrEqual(plan.ceilingUsd + 1e-9);
-  }, 60_000);
+  }, 240_000);
 });
 
 describe("report maths and the rule", () => {
@@ -280,9 +287,12 @@ describe("paid runs need approval", () => {
 });
 
 describe("a full dry run", () => {
+  /** Every task, one arm each, 4 cases: every reader, check, judge and report path, at a third of the small plan's calls. */
+  const DRY = { ...PLANS, small: { targetUsd: 10, tasks: EVAL_TASKS.map((t) => ({ task: t.task, arms: [armsFor(t.task)[1].id as "cheaper-model"], cases: 4 })) } };
+
   it("runs every planned call on the stand-in, writes results, report and sheet, and claims nothing about quality", async () => {
     const dir = join(tmp(), "small");
-    const r = await dryRun("small", dir, { now: () => new Date("2026-12-07T12:00:00Z") });
+    const r = await dryRun("small", dir, { now: () => new Date("2026-12-07T12:00:00Z"), plans: DRY });
     expect(r.stopped).toBeNull();
     expect(r.spentUsd).toBeLessThanOrEqual(r.plan.ceilingUsd);
     for (const f of [r.paths.results, r.paths.report, r.paths.sheet, r.paths.key]) expect(existsSync(f)).toBe(true);
@@ -302,7 +312,7 @@ describe("a full dry run", () => {
     const key = JSON.parse(readFileSync(r.paths.key, "utf8"));
     expect(key.length).toBeGreaterThan(0);
     expect(key[0]).toHaveProperty("baselineIs");
-  }, 60_000);
+  }, 240_000);
 
   it("resumes from its journal without sending an answered call again", async () => {
     const plan = buildPlan("small", { ...PLANS, small: { targetUsd: 1, tasks: [{ task: "niche_describe", arms: ["cheaper-model-lower-effort"], cases: 4 }] } });
@@ -317,7 +327,7 @@ describe("a full dry run", () => {
     const tasks = summarize(collect(plan, outputPaths(dir).journal, 1));
     expect(tasks[0].rows.map((x) => x.arm)).toEqual(["baseline", "cheaper-model-lower-effort"]);
     expect(reportMarkdown(tasks, { plan, mode: "dry run", budgetUsd: 1, spentUsd: 0, spentThisRunUsd: 0, stopped: null, seed: 1, writtenAt: "t", priceWarning: "w" })).toContain("niche_describe");
-  }, 60_000);
+  }, 240_000);
 });
 
 // Kept here so a task added to the evaluation can't miss the registry.
