@@ -1387,6 +1387,29 @@ describe("instruction scope behind the switch (6e), never more permissive than m
     }
   });
 
+  it("key words: add keeps the cut's marks and adds the named word; only replaces them; a range changes only marks said inside it", async () => {
+    const PROMPT = "TEST please highlight dish in this one";
+    const keyWords = async (ask: Record<string, unknown> | null) => {
+      if (ask) { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); replyFor([{ quote: "highlight dish", ...ask }]); }
+      else { delete process.env.CREATIVE_DECISION_ENGINE; replyFor([]); }
+      return (await briefCut(PROMPT)).emphasis;
+    };
+    const add = { target: "key_words", operation: "add", words: ["dish"] };
+    for (const prefs of [[], BRAND_A]) {
+      // Nothing stored, then Brand A's confirmed "none" with keyWordsRule saying `stated` (typed words): the same.
+      h.deps = deps({ prefs });
+      const off = await keyWords(null);
+      expect(off).toEqual(["morning", "six"]);
+      expect(await keyWords({ ...add, scope: "whole" })).toEqual([...off!, "dish"]);
+      expect(await keyWords({ ...add, scope: "range", fromSec: 0, toSec: 5 })).toEqual(["morning", "six", "dish"]);
+    }
+    h.deps = deps({ prefs: [] });
+    // "Only these words": what main computes had the model marked only "dish" (pickEmphasis adds the number word).
+    expect(await keyWords({ target: "key_words", operation: "change", scope: "whole", words: ["dish"] })).toEqual(["dish", "six"]);
+    // Only inside 0 to 2.5 s ("dish" is said at 1.5 s; "morning" and "six" after 3 s): the marks outside stay as they were.
+    expect(await keyWords({ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 2.5, words: ["dish"] })).toEqual(["morning", "six", "dish"]);
+  });
+
   it("a part is recorded as not done; graphics asked for are recorded as not done by the cut", async () => {
     replyFor([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2, quote: "morning dish" }, { target: "graphics", operation: "add", scope: "whole", amount: "many", quote: "morning dish" }]);
     const edl = await briefCut();
@@ -1411,7 +1434,10 @@ describe("instruction scope behind the switch (6e), never more permissive than m
       h.decideThrows = which === "decideThrows"; h.executeThrows = which === "executeThrows";
       const edl = await briefCut();
       expect({ segments: edl.segments, style: edl.style, ...look(edl) }, which).toEqual({ segments: off.segments, style: off.style, ...look(off) });
-      expect(edl.decision!.madeBy, which).toBe("separate_readers");
+      // The record says what the cut carries: today's readers' style where the step failed before deciding, the step's
+      // own (which shaped the cut) where it failed after.
+      expect(edl.decision!.madeBy, which).toBe(which === "decideThrows" ? "separate_readers" : "decision_step");
+      expect(edl.decision!.classification!.value, which).toBe(edl.editStyle);
       expect(edl.decision!.properties.find((p) => p.path === "decision_step"), which).toMatchObject({ execution: "not_applied" });
     }
   });

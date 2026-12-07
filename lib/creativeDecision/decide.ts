@@ -383,7 +383,8 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
       // Rule A: a stored preference of the brand on this path (confirmed, or a rejection) stands unless main's own rule
       // lets the person's words decide this cut (keyWordsRule "stated", as main calls it).
       const prior = pkg?.decisions.find((x) => x.path === path) ?? null;
-      const stored = Boolean(prior && (prior.winner.provenance.library === "preferences" || decidedByRejection(prior)));
+      // Stored: a preference from the libraries, one from the brand's saved settings (brand_detail, library "brand"), or a rejection.
+      const stored = Boolean(prior && (prior.winner.provenance.library === "preferences" || prior.winner.provenance.library === "brand" || decidedByRejection(prior)));
       if (stored && decided.settings.keyWords !== "stated") { notes.push(NOTES.storedStands); properties.push(entry("not_applied")); continue; }
       // Rule B: main's model answer marks words (emphasis) and cannot take the marks off (numbers and names are added
       // whatever it returns), so a reading that asks for fewer marks is not applied.
@@ -394,13 +395,24 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
       const inside = new Set(r ? spoken.filter((c) => c.startMs >= r!.from && c.startMs < r!.to).map((c) => norm(c.text)) : []);
       const outside = new Set(r ? spoken.filter((c) => c.startMs < r!.from || c.startMs >= r!.to).map((c) => norm(c.text)) : []);
       const named = a.words?.length ? checkEmphasis(a.words, tokens) : null;
-      // What main computes from the model's own marks (pickEmphasis), with the named words as the marks: inside a range,
-      // the named words said there and nowhere else. Without named words the cut keeps the marks it has.
+      // The operations mean what they say. `add`: the cut's marks as they are (what the switch-off path gives: the
+      // model's marks through pickEmphasis) plus the named words. `change` ("only these words"): what main computes had
+      // the model marked only the named words (pickEmphasis: the named words, and the numbers and names main always
+      // adds, which its model cannot take off). A range changes only marks said inside it (and nowhere else); every mark
+      // said outside it stays exactly as it was. Without named words the cut keeps the marks it has.
       let next: string[] = before;
       if (a.operation !== "keep" && named) {
-        const marks = r ? named.filter((w) => inside.has(w) && !outside.has(w)) : named;
+        const insideOnly = (w: string) => !r || (inside.has(w) && !outside.has(w));
+        const marks = named.filter(insideOnly);
         if (r && marks.length < named.filter((w) => inside.has(w)).length) notes.push(NOTES.outsideToo);
-        next = pickEmphasis(out, words, marks);
+        const union = (xs: string[], ys: string[]) => [...xs, ...ys.filter((y) => !xs.includes(y))];
+        if (a.operation === "add") next = union(before, marks);
+        else if (!r) next = pickEmphasis(out, words, marks);
+        else {
+          // Inside the range, only the named words and what main always adds there; outside, untouched.
+          const always = pickEmphasis(out, words, []);
+          next = union(before.filter((w) => !insideOnly(w) || always.includes(w)), marks);
+        }
       }
       if (named && !named.length) notes.push(NOTES.noWordsSaid);
       if (!next.length && a.operation !== "keep") notes.push(NOTES.styleMarks);

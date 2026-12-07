@@ -678,9 +678,12 @@ the package does (`editingKnowledgeFor` in `flag.ts`: `EDITING_KNOWLEDGE=1` and 
 `public.editing_knowledge_accounts`), read at the moment of use, no cache, no second list. So it can be on for the two
 test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. The check and
 retrieval share one wait of 1.5 s (retrieval gets what the check left): slow or failing, the step is off for that cut
-and the cut proceeds. If the step throws once the model has answered (`decideCut`, `executeDecided`), the answer is shaped
-by the switch-off path and the record (`madeBy: "separate_readers"`) carries a `decision_step` entry saying the step
-failed; a cut is never lost to it. Set nowhere.
+and the cut proceeds. If `decideCut` throws once the model has answered, the answer is shaped by the switch-off path and
+the record (`madeBy: "separate_readers"`, pickStyle's classification) carries a `decision_step` entry saying the step
+failed. If `executeDecided` throws, the cut was already shaped in the step's classification and personalised: the record
+(`madeBy: "decision_step"`, that classification) says so, with nothing of the asks done and the `decision_step` failure
+entry. Either way the record's classification is the one the cut carries (`editStyle`), and a cut is never lost to the
+step. Set nowhere.
 
 What the parity tests prove, and what rests on the code. `lib/studioClips/cutKnowledgeOn.parity.test.ts` proves, for one
 fixture, that with editing knowledge on for a listed account and the setting off the model is sent main's params byte
@@ -732,9 +735,9 @@ the server, and what a grounded ask may do with the step on:
 |---|---|---|
 | Captions on or off, whole video | The speech in the cut (`validateEdl` turns captions on when words are spoken; a reference with captions); afterwards only the editor's captions control. The model's answer has no field for it and no server reader reads the person's words for it | Changes nothing: recorded `not_applied` (Rule B) |
 | Captions in part of the video | Nothing: no field | Recorded `unsupported`, `scope` |
-| Key words on, or which words | The model's own marks (`emphasis[]` in its answer), through `pickEmphasis`, which adds numbers and names; a brand's stored "none" applied by `personalizeEdl` where `keyWordsRule` says `enforced` (no words of the person's in the brief), told to the model where it says `stated` | Sets the marks to the words named, through `pickEmphasis` (what main computes had the model marked them); over a stored preference only where `keyWordsRule` says `stated` (Rule A) |
+| Key words on, or which words | The model's own marks (`emphasis[]` in its answer), through `pickEmphasis`, which adds numbers and names; a brand's stored "none" applied by `personalizeEdl` where `keyWordsRule` says `enforced` (no words of the person's in the brief), told to the model where it says `stated` | `add`: the cut's marks as they are (the switch-off path's) plus the words named. `change` ("only these"): what main computes had the model marked only the words named (`pickEmphasis`: those words, and the numbers and names main always adds). Over a stored preference (from the libraries, the brand's saved settings, or a rejection) only where `keyWordsRule` says `stated` (Rule A) |
 | Key words off | The editor's highlight switch; a stored "none" with `keyWordsRule` `enforced`. The model cannot (numbers and names are added whatever it returns) | Changes nothing: recorded `not_applied` (Rule B); a stored "none" is acted on by main's rule, as main calls it |
-| Key words in a time range | Nothing: marks are words, matched wherever said | Marks the named words said inside the range and nowhere else, through `pickEmphasis`; a range wholly past the end is `unsupported`, one past the end is held to it; taking marks off in a range changes nothing |
+| Key words in a time range | Nothing: marks are words, matched wherever said | Changes only marks said inside the range and nowhere else; every mark said outside it stays as the switch-off path has it. `add` adds the named words said only inside; `change` keeps inside only the named words and the numbers and names main always adds. A word said on both sides is left as it was. A range wholly past the end is `unsupported`, one past the end is held to it; taking marks off in a range changes nothing |
 | Graphics none | The editor's graphics control (off for a new cut); no model field | Records that the cut has none (a new cut never has graphics) |
 | Graphics some or many | The graphics control, or a style the person chose (in the browser) | Recorded `unsupported`, `no_field` |
 
@@ -746,9 +749,12 @@ for this cut does not let the person's words override it." Rule B, nothing store
 its quote is grounded and holds at least two words of the typed prompt, and only for what main's model answer could
 already set; otherwise: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or
 SOCIA's own rule does), so a reading of the person's words does not either." The key-words ladder is obeyed: where its
-winner is not the person's ask, the ask is not applied and the record says why. The trust left in the model's reading
-is exactly main's: whether it reads the person's words rightly is tested by the paid, deferred evaluation cases
-(`lib/studioClips/evals/creativeProperties.cases.ts` and the decision cases in `lib/studioClips/evals/`), not here.
+winner is not the person's ask, the ask is not applied and the record says why. For key words the trust left in the
+model's reading is main's: a grounded ask does only what main's model could do with the same words in its own answer.
+For the classification it is not: with the step on, the answer's `style` (the model's reading of the person's typed
+words) decides `editStyle`, where main uses its own reader of those words (pickStyle). Whether the model reads them
+rightly is what the paid, deferred evaluation cases test (`lib/studioClips/evals/creativeProperties.cases.ts` and the
+decision cases in `lib/studioClips/evals/`), not this code.
 
 Every other ask: captions or anything else over a part, and any ask about one element, is recorded in `unsupported`
 with reason `scope`; typography, capitalisation and animation (G5 to G7) with reason `no_field`; lines, the ending, pace,

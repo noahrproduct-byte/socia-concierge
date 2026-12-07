@@ -170,6 +170,16 @@ describe("what the person's words ask, executed where the editor has the field (
     expect(enforced.properties[0]).toMatchObject({ execution: "not_applied", notes: [NOTES.storedStands] });
   });
 
+  it("Rule A counts a preference from the brand's saved settings (brand_detail, library \"brand\") as stored", () => {
+    const pkg = brandNone();
+    pkg.decisions[0].winner.provenance = { library: "brand", source: "brand_detail.videoStyle", evidence: "confirmed_preference", confidence: "confirmed" };
+    const ask = [{ target: "key_words", operation: "add", scope: "whole", words: ["morning"], quote: TYPED }];
+    const d = decideCut(input({ clips: [talk], pkg, keyWords: "enforced", brief: { prompt: TYPED, expanded: null, chosen: null, guide: null }, answer: answer({ style: "none", asks: ask }) }));
+    const x = executeDecided(cut(), d, wordsOf, pkg);
+    expect(x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(x.properties[0]).toMatchObject({ execution: "not_applied", notes: [NOTES.storedStands] });
+  });
+
   it("only the words named: exactly what main computes from the model's own marks (pickEmphasis with those words)", () => {
     const only = run([{ target: "key_words", operation: "change", scope: "whole", words: ["morning", "nope"] }]);
     expect(only.x.edl.emphasis).toEqual(pickEmphasis(cut(), wordsOf, ["morning"]));
@@ -268,9 +278,12 @@ describe("a key-words range is checked against the cut's own length (finding 5)"
     expect(over.x.properties[0].notes).toContain(NOTES.clamped);
   });
 
-  it("inside a range, the named words said there and nowhere else are the marks main would compute from them", () => {
+  it("inside a range, only marks said there change: only replaces them (keeping what main always adds), add adds", () => {
+    // The range covers the whole cut: inside it, only "morning" and what main always adds ("six"); "dish" goes.
     const r = run([{ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 12, words: ["morning"] }]);
-    expect(r.x.edl.emphasis).toEqual(pickEmphasis(cut(), wordsOf, ["morning"]));
+    expect(r.x.edl.emphasis).toEqual(["six", "morning"]);
+    // "add" keeps every mark and adds the word.
+    expect(run([{ target: "key_words", operation: "add", scope: "range", fromSec: 0, toSec: 12, words: ["morning"] }]).x.edl.emphasis).toEqual(["dish", "six", "morning"]);
     // The first sentence (0.5 to 5.3 s) is said again later: a word of it cannot be marked inside only.
     const both = run([{ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 5.4, words: ["morning"] }]);
     expect(both.x.properties[0].notes).toContain(NOTES.outsideToo);

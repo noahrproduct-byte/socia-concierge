@@ -898,8 +898,10 @@ export async function buildFromBrief(client: Supa, args: {
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
-  withRecord(edl, () => decided && executed
-    ? decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed })
+  // If the step decided and then failed to execute, the cut carries the step's classification (it shaped the cut): the
+  // record says so, with nothing executed and the step's failure entry.
+  withRecord(edl, () => decided
+    ? failedStep(decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed: executed ?? { edl, properties: [], unsupported: [] } }), !executed, "execute")
     : failedStep(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)) }), stepFailed));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -1094,10 +1096,13 @@ function leftOf(from: number): { timeoutMs?: number } {
 }
 
 /** Where the decision step was on and failed for this cut: the record (today's readers') says so. */
-const STEP_FAILED_NOTE = "The decision step was on for this cut and failed; today's readers made it, as with the step off.";
-function failedStep(r: CutDecision | null, failed: boolean): CutDecision | null {
+const STEP_FAILED_NOTE = {
+  decide: "The decision step was on for this cut and failed before deciding; today's readers made it, as with the step off.",
+  execute: "The decision step decided this cut's classification, which shaped it, and then failed to carry out what the person's words asked; nothing of that was done.",
+} as const;
+function failedStep(r: CutDecision | null, failed: boolean, when: keyof typeof STEP_FAILED_NOTE = "decide"): CutDecision | null {
   if (!r || !failed) return r;
-  return parsedRecord({ ...r, properties: [...r.properties, { path: "decision_step", kind: "execution", value: null, losers: [], execution: "not_applied", notes: [STEP_FAILED_NOTE] }] });
+  return parsedRecord({ ...r, properties: [...r.properties, { path: "decision_step", kind: "execution", value: null, losers: [], execution: "not_applied", notes: [STEP_FAILED_NOTE[when]] }] });
 }
 
 /** How long the lessons and the playbook were where they moved into the package and the block (the record counts them). */
