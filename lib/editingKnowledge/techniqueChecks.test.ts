@@ -2,12 +2,14 @@
 // cuts for met, not met and not checkable; every evaluation line of the seed and of the held-back rules has a check
 // or a reason; nothing is guessed.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
 import type { Edl, EdlSegment, EdlText } from "@/lib/studioClips/types";
 import { SEED_TECHNIQUES } from "./seed/techniques";
 import { HELD_BACK } from "./seed/heldBack";
-import { TECHNIQUE_CHECKS, checkTechnique, checkability } from "./techniqueChecks";
+import { MET_BY_ABSENCE, TECHNIQUE_CHECKS, checkSpec, checkTechnique, checkability, type CutData } from "./techniqueChecks";
 
 const seed = SEED_TECHNIQUES.map((s) => s.technique);
 const held = HELD_BACK.map((s) => s.technique);
@@ -35,9 +37,21 @@ describe("the checks cover the library exactly", () => {
 
   it("says which lines a cut can settle: the counts of 2026-12-07", () => {
     const s = checkability(seed), h = checkability(held);
-    // Seed: 25 of 78 lines have a check that reads the cut (two of them can only fail or measure: "Every sentence in
-    // the cut is heard..." and "Shot lengths vary"); 53 are not checkable on any cut. Held back: 29 of 37.
-    expect({ seed: [s.measured.length, s.fixed.length], held: [h.measured.length, h.fixed.length] }).toEqual({ seed: [25, 53], held: [29, 8] });
+    // Seed, 78 lines: 23 measured (can come back met); 2 measured, not judged (they read the cut and never come back
+    // met); 53 not checkable on any cut. Held back, 37 lines: 29 measured, 8 not checkable on any cut.
+    const n = (x: ReturnType<typeof checkability>) => [x.measured.length, x.notJudged.length, x.fixed.length];
+    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [23, 2, 53], held: [29, 0, 8] });
+    expect(s.notJudged.map((x) => [x.id, x.line])).toEqual([
+      ["sentence-whole-picture-over-voice", "Every sentence in the cut is heard from its first word to its last"],
+      ["burst-then-hold", "Shot lengths vary"],
+    ]);
+    for (const x of s.notJudged) expect(x.why).toMatch(/never/);
+    // The README quotes these numbers; it must say what the code counts.
+    const doc = readFileSync(join(process.cwd(), "docs", "editing-knowledge", "README.md"), "utf8").replace(/\s+/g, " ");
+    expect(doc).toContain(`Of the seed's ${s.measured.length + s.notJudged.length + s.fixed.length} evaluation lines, ${s.measured.length} can be met on a cut, ${s.notJudged.length} are measured but never judged`);
+    expect(doc).toContain(`and ${s.fixed.length} cannot be checked on any cut. Of the ${h.measured.length + h.fixed.length} held-back lines, ${h.measured.length} can be met and ${h.fixed.length} cannot be checked.`);
+    expect(Object.values(MET_BY_ABSENCE).reduce((n, x) => n + Object.keys(x).length, 0)).toBe(7);
+    expect(doc).toContain("Only the seven lines in `MET_BY_ABSENCE` can be met by an absence");
     // Every reason a line is never checkable is written out, and none of them is a number.
     for (const f of [...s.fixed, ...h.fixed]) expect(f.why.length, `${f.id}: ${f.line}`).toBeGreaterThan(30);
   });
@@ -107,11 +121,11 @@ describe("met, not met and not checkable on fixture cuts", () => {
     expect(lineOf(r, "It cuts 3.4 to 3.9 times every 10 s")).toMatchObject({ status: "not_met", measured: "3.1 every 10 s" });
   });
 
-  it("screen demo: zooms and fades are met, a hard cut is not; a one-shot demo has no join to break the rule", () => {
+  it("screen demo: zooms and fades are met, a hard cut is not; a one-shot demo has no join to be about", () => {
     const L = "Every join is a zoom or a fade, none a hard cut";
     expect(lineOf(checkTechnique(T("screen-demo-zoom-fade"), edl(shots(3, 15, (i) => (i ? { transition: i === 1 ? "zoom" : "fade" } : {})))), L).status).toBe("met");
     expect(lineOf(checkTechnique(T("screen-demo-zoom-fade"), edl(shots(3, 15, (i) => (i === 1 ? { transition: "zoom" } : {})))), L)).toMatchObject({ status: "not_met", why: "Shot 3 comes in on a cut." });
-    expect(lineOf(checkTechnique(T("screen-demo-zoom-fade"), edl(shots(1, 50))), L).status).toBe("met");
+    expect(lineOf(checkTechnique(T("screen-demo-zoom-fade"), edl(shots(1, 50))), L).status).toBe("not_checkable");
   });
 
   it("matched before and after: the after held as long as the before is met, a shorter one is not", () => {
@@ -194,6 +208,96 @@ describe("the held-back rules are checkable too (ready for when they enter the s
   it("calm and premium: long shots, one line and a 2.5 s ending are met; a busy cut is not", () => {
     expect(checkTechnique(T("calm-premium-long-shots"), edl(shots(3, 4), [line("t1", "Slow mornings", 0, 3)])).lines.map((l) => l.status)).toEqual(["met", "met", "met"]);
     expect(checkTechnique(T("calm-premium-long-shots"), edl(shots(6, 1), [line("t1", "One", 0, 1), line("t2", "Two", 2, 3)])).lines.map((l) => l.status)).toEqual(["not_met", "not_met", "not_met"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// "Met" only for what is in the cut and was measured (review of c82d82a0)
+// ---------------------------------------------------------------------------
+
+describe("met only when the thing a line is about is in the cut and was measured", () => {
+  const untranscribed = [clip({ id: "a", position: 0, hasSpeech: true, words: null }), clip({ id: "b", position: 1, hasSpeech: true, words: null })];
+
+  it("a dissolve between clips that were never transcribed, or with no clips, is not checkable for speech", () => {
+    const L = "No dissolve runs over someone talking";
+    const cut = edl([seg("s1", "a", 0, 3), seg("s2", "b", 0, 3, { transition: "fade" })]);
+    for (const data of [{ clips: untranscribed }, { clips: [] }, {}] as CutData[]) {
+      expect(lineOf(checkTechnique(T("dissolve-only-without-speech"), cut, data), L).status).toBe("not_checkable");
+    }
+    // Transcribed, and the words run across the dissolve: not met.
+    const talk = [clip({ id: "a", position: 0, hasSpeech: true, words: [w("hello", 2600, 3000)] }), clip({ id: "b", position: 1 })];
+    expect(lineOf(checkTechnique(T("dissolve-only-without-speech"), cut, { clips: talk }), L).status).toBe("not_met");
+    // No soft join at all: the prohibition is kept, on MET_BY_ABSENCE.
+    expect(lineOf(checkTechnique(T("dissolve-only-without-speech"), edl(shots(2, 3))), L).status).toBe("met");
+  });
+
+  it("stutters and the opener need clips that were given and transcribed", () => {
+    const cut = edl(shots(2, 3));
+    for (const data of [{ clips: [] }, { clips: [untranscribed[0]] }, {}] as CutData[]) {
+      expect(lineOf(checkTechnique(T("clean-cut-no-glitches"), cut, data), "No shot stutters or skips inside one moving take").status).toBe("not_checkable");
+      expect(checkTechnique(T("opener-on-the-action"), cut, data).status).toBe("not_checkable");
+    }
+  });
+
+  it("a shot of no length or with times that are not numbers is not checkable, never met or not met", () => {
+    const L = "The last shot runs at least the editing style's ending minimum (1.5 s by default)";
+    expect(lineOf(checkTechnique(T("ending-room-to-land"), edl([seg("s1", "a", 3, 3)])), L)).toMatchObject({ status: "not_checkable", why: expect.stringMatching(/runs no time/) });
+    expect(lineOf(checkTechnique(T("ending-room-to-land"), edl([seg("s1", "a", NaN, 2)])), L)).toMatchObject({ status: "not_checkable", why: expect.stringMatching(/not a number/) });
+    // Measured here, not copied from pacingReport (which passes every one-shot cut): a 1 s single shot is not met.
+    expect(lineOf(checkTechnique(T("ending-room-to-land"), edl([seg("s1", "a", 0, 1)])), L).status).toBe("not_met");
+    expect(lineOf(checkTechnique(T("one-take-skit"), edl([seg("s1", "a", 0, NaN)])), "The cut is one segment").status).toBe("not_checkable");
+  });
+
+  it("a cut with no opening line or no text says so, not met", () => {
+    const r = checkTechnique(T("text-time-to-read"), edl(shots(2, 3)));
+    expect(r.status).toBe("not_checkable");
+    expect(lineOf(r, "An opening line is on screen by 0.3 s").why).toMatch(/no text lines/);
+    expect(lineOf(checkTechnique(T("text-time-to-read"), edl(shots(2, 3), [line("t1", "Hello", 1, 3)])), "An opening line is on screen by 0.3 s").why).toMatch(/no opening line/);
+  });
+
+  // The property: for every technique, a set of cuts that hold nothing a line could be about, with every kind of
+  // missing clip data. None of them is met, except the lines an absence satisfies, and those only where the cut has
+  // measurable shots.
+  const EMPTY = edl([]);
+  const ZERO = edl([seg("s1", "a", 3, 3)]);
+  const NAN = edl([seg("s1", "a", NaN, 2), seg("s2", "b", 0, 2)]);
+  const BAD_TEXT = edl(shots(3, 2), [line("t1", "Hello there", NaN, 2)]);
+  const NO_TEXT = edl(shots(3, 2, (i) => (i === 2 ? { transition: "fade" } : {})));
+  const DATA: CutData[] = [{}, { clips: [] }, { clips: untranscribed }, { clips: untranscribed, beat: { bpm: 120, offsetSec: 0 } }, { beat: { bpm: NaN, offsetSec: 0 } }];
+  const absence = (id: string, l: string) => Boolean(MET_BY_ABSENCE[id]?.[l]);
+
+  it("property: an empty cut, a zero-length shot, NaN times and text with NaN times are never met, by any line", () => {
+    for (const t of [...seed, ...held]) {
+      for (const [name, cut] of [["empty", EMPTY], ["zero", ZERO], ["nan", NAN]] as const) {
+        for (const d of DATA) for (const l of checkTechnique(t, cut, d).lines) expect(l.status, `${name} ${t.id}: ${l.line}`).toBe("not_checkable");
+      }
+      for (const d of DATA) {
+        for (const l of checkTechnique(t, BAD_TEXT, d).lines) {
+          const spec = checkSpec(t.id, l.line);
+          if (spec !== "fixed" && spec?.about === "text") expect(l.status, `bad text ${t.id}: ${l.line}`).toBe("not_checkable");
+        }
+      }
+    }
+  });
+
+  it("property: with no text, a line about text is met only if absence satisfies it; with no usable clips, nothing that reads speech or frames is met", () => {
+    const metByAbsence: string[] = [];
+    for (const t of [...seed, ...held]) {
+      for (const d of DATA) {
+        for (const l of checkTechnique(t, NO_TEXT, d).lines) {
+          const spec = checkSpec(t.id, l.line);
+          if (l.status !== "met" || spec === "fixed" || !spec) continue;
+          if (spec.about === "text" || spec.about === "logo") {
+            expect(absence(t.id, l.line), `${t.id}: "${l.line}" is met with no text`).toBe(true);
+            metByAbsence.push(`${t.id}: ${l.line}`);
+          }
+          expect(spec.needs ?? [], `${t.id}: "${l.line}" is met without usable clips`).not.toContain("clips");
+        }
+      }
+    }
+    // Every line on the list is one a measured check can meet, and nothing else is on it.
+    for (const [id, lines] of Object.entries(MET_BY_ABSENCE)) for (const l of Object.keys(lines)) expect(T(id).evaluation, `${id}: ${l}`).toContain(l);
+    expect(new Set(metByAbsence).size).toBe(5);
   });
 });
 

@@ -1,4 +1,6 @@
-// The rules SOCIA's editor applies to every cut, written as Library 2 techniques and NOT in the seed. Pure.
+// Rules SOCIA's editor applies that have no format to scope them by, written as Library 2 techniques and NOT in the
+// seed. Pure. Most apply to every cut; the sports montage genre has no format in the style schema; the energetic and
+// calm styles are chosen by the words of a brief or by industry, not by format.
 //
 // Roadmap item 4a asks the library to hold what the editor already does. The house style's genres and the editing
 // styles that belong to one kind of video are in the seed (./techniques.ts), scoped to their format. These 19 are
@@ -10,7 +12,7 @@
 // supabase/editing-knowledge-seed.sql and none is retrieved, so none reaches any cut.
 //
 // Why they are held back (measured 2026-12-07 on branch ws-professional, HELD_BACK_REASON below): retrieval has
-// no way today to hold a technique that applies to every cut without sending it.
+// no way today to hold a technique that has no format scope without sending it.
 //   - Unscoped (formats []), a technique is listed "for reference only" in every cut's knowledge block, ordered by
 //     the words it shares with the request. Added unscoped, two of these (dissolve-only-without-speech,
 //     one-hero-hold) took the places of text-clear-of-captions and caption-style-independent in the block of the
@@ -37,7 +39,7 @@ const SPEECH = "SOCIA speech edit (lib/studioClips/speech.ts)";
 const rule = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: REVIEWED_RULES, ...technique } });
 
 /** Why none of HELD_BACK is in the seed, in one line for the coverage table. */
-export const HELD_BACK_REASON = "Applies to every cut: unscoped it would be listed in every cut's knowledge block, scoped to every format it would lend values to every format-named request. Waits for structured reading (workstream D) or the owner's decision.";
+export const HELD_BACK_REASON = "No format to scope it by (a rule for every cut, a genre the schema has no format for, or a style chosen by industry): unscoped it would be listed in every cut's knowledge block, scoped to every format it would lend values to every format-named request. Waits for structured reading (workstream D) or the owner's decision.";
 
 export const HELD_BACK: SeedTechnique[] = [
   rule(1, {

@@ -22,7 +22,8 @@
 //     Those files still decide the cut; these entries only describe them, so a change there needs a change here
 //     (and a higher seedVersion). Each is scoped to its format, so it reaches no cut until a cut's format is known
 //     (no screen sends one yet). Where two sources disagree, the entry says so and changes neither. The rules that
-//     hold for every cut are written in ./heldBack.ts and are not in the seed: see there for why.
+//     hold for every cut, the sports montage genre (no format of its own) and the two styles chosen by industry are
+//     written in ./heldBack.ts and are not in the seed: see there for why.
 //
 // Creative techniques say when to use them and when not to (useCases,
 // avoidCases); none is a universal rule. Where two sources disagree the entry
@@ -60,7 +61,7 @@ const seed = (seedVersion: number, technique: TechniqueInput): SeedTechnique => 
 
 // The rules the editor already applies (added 2026-12-07). Each ref is `file:line (RULE NAME, part)`; the seed's
 // test resolves every file and line and finds the rule's name in the file. Exported for ./heldBack.ts, which
-// describes the same files' rules for every cut and is not part of the seed (see there).
+// describes the rest of the same files' rules and is not part of the seed (see there).
 export const REVIEWED_RULES = "2026-12-07T00:00:00.000Z";
 export const H = "lib/studioClips/houseStyle.ts";
 export const S = "lib/studioClips/profiles.ts";
@@ -790,20 +791,26 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     description: "Dishes, kitchen and the room in 7 to 14 s (20 to 32 s only when the brief asks for a full tour): the hero dish in motion in the first 2 s, then a strict 2-second beat where the two best shots get 4 s. Order: hero dish, prep or flame, second dish, interior or decor, signature dish. The address or ask goes on the final shot as a text line for its last 2 to 4 s, never on its own card.",
     purpose: "Show a place's food at the pace the top-liked food, coffee and restaurant reels use.",
     useCases: ["Several dishes and the room of a restaurant, cafe or bar"],
-    avoidCases: ["One satisfying action that should be shown whole (see one-action-shown-whole)", "A recipe told step by step (see process-bookends)", "A brief that asks for a full tour (20 to 32 s)"],
+    avoidCases: [
+      "One satisfying action that should be shown whole (see one-action-shown-whole)",
+      "A recipe told step by step (see process-bookends)",
+      "Footage of one named dish a shot: the house style picks food_reel_text_led for it (food-reel-text-led)",
+      "A kitchen or workshop and the front of house with nobody talking: the house style picks two_act_story (two-act-story)",
+    ],
     industries: ["restaurant", "cafe", "bar", "bakery", "food"],
     formats: ["restaurant"],
     objectives: ["appetite", "visits"],
     mistakes: ["The address on a card of its own", "Every shot the same length, with no 4 s hold"],
     capabilities: ["cut_trim_reorder", "text_timing", "transitions"],
     related: ["hero-shot-first"],
-    conflicts: [],
+    conflicts: ["food-reel-text-led", "two-act-story"],
     evaluation: ["It runs 7 to 14 s unless the brief asks for a full tour", "It cuts 3.4 to 3.9 times every 10 s", "The address or ask is a text line on the final shot, never its own card"],
     style: { pacing: { durationSec: { min: 7, max: 14 }, cutsPerMin: { min: 20.4, max: 23.4 } }, transitions: { preferred: ["cut", "fade"] } },
     evidence: [
       { kind: "statistical_association", source: HOUSE, ref: `${H}:54 (HOUSE_STYLE, food_reel)`, note: `7 to 14 s by default (the top-liked food, coffee and restaurant reels are 5 to 12 s); hero dish in motion first; a strict 2-second beat; the ask on the final shot. ${LIKES}` },
       { kind: "technical_fact", source: HOUSE, ref: `${H}:34 (HOUSE_PACING, food_reel)`, note: "Length 7 to 14 s, 3.4 to 3.9 cuts every 10 s (20.4 to 23.4 a minute), median shot 2 to 2.6 s, hero hold 4 s." },
       { kind: "technical_fact", source: HOUSE, ref: `${H}:156-168 (applyHouseStyle, rule 4)`, note: "Without a brief, a cut longer than the genre's band is trimmed to it; a brief's length is the person's." },
+      { kind: "technical_fact", source: HOUSE, ref: `${H}:197 (HOUSE_GENRES, food_reel, food_reel_text_led)`, note: "One genre a post, picked by what the footage shows: food_reel for dishes, kitchen and the restaurant; food_reel_text_led for one named dish a shot. The two-act story's own test is at line 58 (a kitchen or workshop and the front of house, nobody talking); HOUSE_GENRES does not list it." },
     ],
     evidenceClass: "statistical_association",
     confidence: "medium",
@@ -815,19 +822,24 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     description: "One named dish a shot, about 32 s: each shot carries one text line naming its dish for 1.4 to 1.8 s, and the last three shots hold 3 s each.",
     purpose: "Walk the viewer through a menu, one named dish at a time.",
     useCases: ["A menu or a range of dishes, each filmed on its own"],
-    avoidCases: ["Footage without separate dishes", "A video meant to be watched without reading"],
+    avoidCases: [
+      "Footage without one named dish a shot: dishes, kitchen and the room are a food reel on a two-second beat (food-reel-two-second-beat)",
+      "A video meant to be watched without reading",
+    ],
     industries: ["restaurant", "cafe", "bakery", "food"],
     formats: ["restaurant"],
     objectives: ["appetite", "information"],
     mistakes: ["A dish without its name", "Holding every shot the same length to the end"],
     capabilities: ["cut_trim_reorder", "text_timing"],
     related: ["food-reel-two-second-beat"],
-    conflicts: [],
+    conflicts: ["food-reel-two-second-beat", "two-act-story", "two-text-moments-at-most"],
     evaluation: ["Every shot but the last three runs 1.4 to 1.8 s", "The last three shots hold 3 s each", "Each shot has one text line naming its dish"],
     style: { pacing: { durationSec: { min: 10, max: 32 }, cutsPerMin: { min: 30, max: 30 } } },
     evidence: [
       { kind: "statistical_association", source: HOUSE, ref: `${H}:55 (HOUSE_STYLE, food_reel_text_led)`, note: `About 32 s, one text line per dish for 1.4 to 1.8 s each, hold the last three 3 s. ${LIKES}` },
       { kind: "technical_fact", source: HOUSE, ref: `${H}:35 (HOUSE_PACING, food_reel_text_led)`, note: "Length 10 to 32 s, 5 cuts every 10 s (30 a minute), median shot 1.4 to 1.8 s, hero hold 3 s." },
+      { kind: "technical_fact", source: HOUSE, ref: `${H}:197 (HOUSE_GENRES, food_reel, food_reel_text_led)`, note: "One genre a post, picked by what the footage shows: food_reel for dishes, kitchen and the restaurant; food_reel_text_led for one named dish a shot. The two-act story's own test is at line 58 (a kitchen or workshop and the front of house, nobody talking); HOUSE_GENRES does not list it." },
+      { kind: "professional_principle", source: STYLES, ref: `${S}:43 (EDIT_STYLES, process prompt)`, note: "The food and process style allows at most two text moments and never a label on every shot; this genre puts a line on every shot. The two sources disagree; the genre is chosen from the footage (one named dish a shot)." },
     ],
     evidenceClass: "statistical_association",
     confidence: "medium",
@@ -891,20 +903,24 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     description: "A kitchen or workshop and the front of house, nobody talking, in 18 to 24 s and 8 to 10 segments. Act one, the making: the most alive continuous move first for 3 to 4 s, then 1.3 to 3 s shots, the hands at work held longest (5 to 6 s). Act two, the enjoying: plates, a pour, the room, the guests, 1.5 to 2.5 s each, ending on the room for 2 to 3 s. One 3-word chapter line per act in the middle of the frame, no captions. The act change is a light leak; every other join is a cut.",
     purpose: "Tell where the food comes from and what it is like to be there, in one short piece.",
     useCases: ["Footage of the kitchen or workshop and of guests, with nobody talking"],
-    avoidCases: ["Footage of only one side (making or enjoying)", "Someone talking over the footage"],
+    avoidCases: [
+      "Footage of only one side (making or enjoying): dishes, kitchen and the room are a food reel on a two-second beat (food-reel-two-second-beat)",
+      "Someone talking over the footage",
+    ],
     industries: ["restaurant", "cafe", "bar", "bakery", "workshop"],
     formats: ["restaurant", "behind_the_scenes"],
     objectives: ["atmosphere", "visits"],
     mistakes: ["Chapter lines longer than three words", "A transition other than the one light leak"],
     capabilities: ["cut_trim_reorder", "transitions", "text_timing", "text_slot"],
     related: ["process-bookends", "hard-cuts-by-default"],
-    conflicts: [],
+    conflicts: ["food-reel-two-second-beat", "food-reel-text-led"],
     evaluation: ["It runs 18 to 24 s in 8 to 10 segments", "Exactly one join is a light leak and every other join is a cut", "One 3-word chapter line per act, in the middle of the frame, and no captions"],
     style: { pacing: { durationSec: { min: 18, max: 24 }, cutsPerMin: { min: 18, max: 27 } }, transitions: { preferred: ["cut", "leak"] }, storytelling: { structure: "Act one the making, act two the enjoying, a light leak at the change" } },
     evidence: [
       { kind: "professional_principle", source: HOUSE, ref: `${H}:58 (HOUSE_STYLE, two_act_story)`, note: "18 to 24 s, 8 to 10 segments, two acts, one 3-word chapter line per act, no captions, a leak at the act change." },
       { kind: "technical_fact", source: HOUSE, ref: `${H}:39-40 (HOUSE_PACING, two_act_story)`, note: "Measured from the owner's Osh reel (2026-11-16): 21 s, 9 shots, median 2.2 s, the hands at work held 5.5 s; 3 to 4.5 cuts every 10 s (18 to 27 a minute)." },
       { kind: "technical_fact", source: HOUSE, ref: `${H}:92 (HOUSE_TRANSITIONS, two_act_story)`, note: "A two-act story keeps cut and leak joins; any other becomes a hard cut." },
+      { kind: "technical_fact", source: HOUSE, ref: `${H}:197 (HOUSE_GENRES, food_reel, food_reel_text_led)`, note: "One genre a post, picked by what the footage shows: food_reel for dishes, kitchen and the restaurant; food_reel_text_led for one named dish a shot. The two-act story's own test is at line 58 (a kitchen or workshop and the front of house, nobody talking); HOUSE_GENRES does not list it." },
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -913,7 +929,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     id: "screen-demo-zoom-fade",
     name: "Screen demo joined by zooms and fades",
     category: "formats",
-    description: "Screen recordings or a product's interface, about 45 s, opening on the product claim (spoken or as a text line). Joins are zooms and fades only, no hard cuts.",
+    description: "Screen recordings or a product's interface, about 45 s, opening on the product claim (spoken or as a text line). The editing model is told to join with zooms and fades only, no hard cuts; the code does not enforce that: a join off the genre's list becomes a hard cut and a hard cut stays.",
     purpose: "Keep the viewer oriented in an interface that changes between shots.",
     useCases: ["Screen recordings and product interfaces"],
     avoidCases: [
@@ -930,7 +946,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidence: [
       { kind: "professional_principle", source: HOUSE, ref: `${H}:59 (HOUSE_STYLE, saas_demo)`, note: "45 s; open on the product claim; zoom and fade only, no hard cuts." },
       { kind: "technical_fact", source: HOUSE, ref: `${H}:38 (HOUSE_PACING, saas_demo)`, note: "Length 45 to 125 s, 0 cuts every 10 s, median shot 45 to 47 s." },
-      { kind: "technical_fact", source: HOUSE, ref: `${H}:91 (HOUSE_TRANSITIONS, saas_demo)`, note: "A screen demo keeps zoom and fade joins; a hard cut is the one join it does not list." },
+      { kind: "technical_fact", source: HOUSE, ref: `${H}:91 (HOUSE_TRANSITIONS, saas_demo)`, note: "The genre's list is zoom and fade. applyHouseStyle turns any join not on a genre's list (cut, flash, whip, leak and the rest) into a hard cut and leaves a hard cut as it is (lines 133-140), so \"no hard cuts\" is in the model's instructions, not enforced." },
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -973,13 +989,13 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     description: "A food or process video has at most two text moments: a hook line only when the text rule says one helps, naming the dish or the moment, and optionally one closing line on the payoff. Never a label on every shot, and no reaction line.",
     purpose: "Let the food and the making carry the video.",
     useCases: ["Food, recipe and process videos"],
-    avoidCases: ["A text-led food reel that names one dish a shot (food-reel-text-led)", "The person asked for more lines"],
-    formats: ["restaurant", "product_demo", "behind_the_scenes"],
+    avoidCases: ["A text-led food reel that names one dish a shot (food-reel-text-led)", "A product demo or how-to, whose style names each step in text (lib/studioClips/profiles.ts:57)", "The person asked for more lines"],
+    formats: ["restaurant", "behind_the_scenes"],
     objectives: ["clarity"],
     mistakes: ["A label on every shot", "A reaction line such as \"so good\""],
     capabilities: ["text_timing"],
     related: ["no-automatic-opening-headline", "process-bookends"],
-    conflicts: [],
+    conflicts: ["food-reel-text-led"],
     evaluation: ["At most two text lines in the whole video", "No reaction line"],
     evidence: [
       { kind: "professional_principle", source: STYLES, ref: `${S}:43 (EDIT_STYLES, process prompt)`, note: "At most two text moments in the whole video, never a label on every shot and no reaction line." },

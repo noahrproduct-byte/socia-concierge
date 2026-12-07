@@ -9,13 +9,23 @@
 // guess.
 //
 // The arithmetic is the editor's own: pacingReport (lib/studioClips/pacing.ts) for the opener, the average cut,
-// drag, the ending, readable text and the beat; checkCut (lib/studioClips/cutCheck.ts) for stutters, skips,
-// repeats, short shots, black frames and dissolves; cutTimes and timeline for where cuts land and how long the cut
+// drag, readable text and the beat; checkCut (lib/studioClips/cutCheck.ts) for stutters, skips, repeats, short
+// shots, black frames, sentences and dissolves; cutTimes and timeline for where cuts land and how long the cut
 // runs; HOUSE_TRANSITIONS (lib/studioClips/houseStyle.ts) for the joins a genre keeps. Nothing here changes a cut.
 //
 // The checks are keyed by technique id and by the evaluation line's exact words. A line whose words change in the
 // seed no longer matches, and techniqueChecks.test.ts fails until the check (or its reason) is written for the new
 // words, so a line is never silently checked against something it no longer says.
+//
+// When a line is "met" (the rule every check keeps, enforced in one place, `measure` below, and by a property test):
+// only when the thing the line is about is in the cut and was measured. Every measured line first needs shots that
+// can be measured: at least one, every in and out a number, every shot longer than 0 s. A line about text needs
+// text lines whose times are numbers; a line about speech needs the clips given, every clip the cut uses among
+// them, and every clip with sound transcribed; a line about joins needs two shots; a line about the beat needs a
+// tempo. When any of that is missing the line is "not_checkable", with the reason, never "met". A check the cut
+// check did not run is "not_checkable" too. The only lines an absence satisfies are listed in MET_BY_ABSENCE, each
+// with the reason its own words allow it ("at most two" includes none; a prohibition kept by having nothing to
+// prohibit), and even they need measurable shots.
 //
 // A technique's status is read from its lines: "not_met" when any line is not met; "met" when at least one line
 // was measured and met and none failed (the lines that cannot be checked are listed in `why`, so "met" never
@@ -69,6 +79,87 @@ const PAGES = nc("Captions are laid out into pages, placed and emphasised when t
 const notWritten = (what: string): Rule => nc(`The cut's data could tell this (${what}), but no check is written for it yet.`);
 
 // ---------------------------------------------------------------------------
+// What a measured line needs, checked in one place
+// ---------------------------------------------------------------------------
+
+/**
+ * text       at least one text line, every line's times numbers and the line longer than 0 s
+ * textValid  every text line's times numbers (none at all is fine: for lines an absence satisfies, or that fail on none)
+ * clips      the clips given, every clip the cut uses among them, every clip with sound transcribed
+ * joins      two shots or more
+ * beat       a tempo for the music
+ */
+type Need = "text" | "textValid" | "clips" | "joins" | "beat";
+/** What a measured line reads. `judges: false`: it reads the cut but can never come back met (see checkability). */
+export type CheckSpec = { about: "shots" | "joins" | "text" | "speech" | "frames" | "logo"; needs?: Need[]; judges?: false; why?: string };
+const MEASURED = new WeakMap<Rule, CheckSpec>();
+const ok = (n: number) => typeof n === "number" && Number.isFinite(n);
+const nope = (why: string): Result => ({ status: "not_checkable", why });
+const quote = (t: EdlText) => `"${t.text.replace(/\s+/g, " ").trim()}"`;
+
+function shotsProblem(edl: Edl): string | null {
+  if (!edl.segments?.length) return "The cut has no shots, so there is nothing for this line to be about.";
+  for (const [i, s] of edl.segments.entries()) {
+    if (!ok(s.in) || !ok(s.out)) return `Shot ${i + 1}'s in or out time is not a number, so the shots cannot be measured.`;
+    if (s.out - s.in <= 0) return `Shot ${i + 1} runs no time (in ${s.in}, out ${s.out}), so the shots cannot be measured.`;
+  }
+  return null;
+}
+
+function textProblem(edl: Edl, present: boolean): string | null {
+  const lines = (edl.text ?? []).filter((t) => t.text.trim());
+  for (const t of lines) if (!ok(t.at) || !ok(t.end) || t.end - t.at <= 0) return `The text line ${quote(t)} has times that are not numbers or run no time, so the text cannot be measured.`;
+  if (present && !lines.length) return "The cut has no text lines, so there is nothing for this line to be about.";
+  return null;
+}
+
+function clipsProblem(c: Cut): string | null {
+  if (!c.clips?.length) return "This reads the clips' transcripts, silences or frames, and no clips were given with the cut.";
+  const byId = new Map(c.clips.map((x) => [x.id, x]));
+  for (const id of new Set(c.edl.segments.map((s) => s.clipId))) {
+    const clip = byId.get(id);
+    if (!clip) return `A clip the cut uses (${id}) was not given, so its speech is unknown.`;
+    if (clip.hasSpeech && clip.words == null) return `A clip the cut uses (${id}) has sound that was never transcribed, so its speech is unknown.`;
+  }
+  return null;
+}
+
+function needProblem(c: Cut, need: Need): string | null {
+  if (need === "text") return textProblem(c.edl, true);
+  if (need === "textValid") return textProblem(c.edl, false);
+  if (need === "clips") return clipsProblem(c);
+  if (need === "joins") return c.edl.segments.length < 2 ? "One shot: there is no join for this line to be about." : null;
+  const b = c.beat;
+  return b && ok(b.bpm) && b.bpm > 0 && ok(b.offsetSec) ? null : "No tempo is known for this cut's music.";
+}
+
+/** A measured line: what it needs is checked first, and anything missing makes it not checkable. */
+const measure = (spec: CheckSpec, rule: Rule): Rule => {
+  const r: Rule = (c) => {
+    const problem = shotsProblem(c.edl) ?? (spec.needs ?? []).map((n) => needProblem(c, n)).find((x) => x != null) ?? null;
+    return problem ? nope(problem) : rule(c);
+  };
+  MEASURED.set(r, spec);
+  return r;
+};
+
+/**
+ * The lines an absence satisfies, and why their own words allow it. Each still needs measurable shots (and the two
+ * dissolve lines two shots), so an empty or broken cut meets none of them.
+ */
+export const MET_BY_ABSENCE: Record<string, Record<string, string>> = {
+  "two-text-moments-at-most": { "At most two text lines in the whole video": "\"At most two\" includes none: the process style adds a hook line only when the text rule says one helps (lib/studioClips/profiles.ts:43)." },
+  "calm-premium-long-shots": { "At most one text line": "\"At most one line of text\" (lib/studioClips/profiles.ts:71) includes none." },
+  "talking-head-one-take": { "At most three text lines, each 2 to 4 words": "\"At most three lines\" (lib/studioClips/houseStyle.ts:57) includes none." },
+  "ask-in-post-caption": { "No text line on screen is an ask; an address or a date as a label is fine": "A prohibition: with no line marked as the ask and no ask on the end card, nothing on screen is an ask." },
+  "end-on-the-payoff": { "No logo closes the video": "A prohibition, read from the cut's own logo setting: no logo is set on the ending." },
+  "dissolve-only-without-speech": {
+    "No dissolve runs over someone talking": "A prohibition on dissolves: every join was read and none is a soft join, so none runs over speech.",
+    "No dissolve joins a shot to itself a moment later": "A prohibition on dissolves: every join was read and none is a dissolve.",
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Measures
 // ---------------------------------------------------------------------------
 
@@ -82,221 +173,164 @@ const joins = (edl: Edl) => edl.segments.slice(1).map((s) => s.transition ?? "cu
 const words = (t: EdlText) => t.text.trim().split(/\s+/).filter(Boolean).length;
 /** Where a line sits: its own slot, or its preset's (as cutCheck's slotOf reads it). */
 const slotOf = (t: EdlText) => t.slot ?? presetOf(t).slot;
-const quote = (t: EdlText) => `"${t.text.replace(/\s+/g, " ").trim()}"`;
+const textLines = (edl: Edl) => edl.text.filter((t) => t.text.trim());
 
 const met = (why: string, measured?: string, expected?: string): Result => ({ status: "met", why, ...(measured ? { measured } : {}), ...(expected ? { expected } : {}) });
 const notMet = (why: string, measured?: string, expected?: string): Result => ({ status: "not_met", why, ...(measured ? { measured } : {}), ...(expected ? { expected } : {}) });
-const judge = (ok: boolean, why: string, measured: string, expected: string): Result => (ok ? met(why, measured, expected) : notMet(why, measured, expected));
+const judge = (yes: boolean, why: string, measured: string, expected: string): Result => (yes ? met(why, measured, expected) : notMet(why, measured, expected));
 
-const duration = (min: number, max: number): Rule => (c) => {
+const SHOTS: CheckSpec = { about: "shots" };
+const JOINS: CheckSpec = { about: "joins", needs: ["joins"] };
+const TEXT: CheckSpec = { about: "text", needs: ["text"] };
+const TEXT_OR_NONE: CheckSpec = { about: "text", needs: ["textValid"] };
+const SPEECH: CheckSpec = { about: "speech", needs: ["clips"] };
+const NOT_RUN = "The cut check did not run this on this cut.";
+
+const duration = (min: number, max: number) => measure(SHOTS, (c) => {
   const d = c.durationSec();
   return judge(inRange(d, min, max), `The cut runs ${s1(d)}.`, s1(d), range(min, max));
-};
+});
 
 /** Cuts every 10 s, counted where they land on the cut's timeline (cutTimes). */
-const cutsPer10s = (min: number, max: number): Rule => (c) => {
+const cutsPer10s = (min: number, max: number) => measure(SHOTS, (c) => {
   const d = c.durationSec();
-  if (d <= 0) return { status: "not_checkable", why: "The cut has no length to count cuts over." };
   const n = cutTimes(c.edl).length;
   const per = Math.round((n / d) * 100) / 10;
   return judge(per >= min - 0.05 && per <= max + 0.05, `${n} cut${n === 1 ? "" : "s"} in ${s1(d)}.`, `${per} every 10 s`, `${range(min, max, "")} every 10 s`);
-};
+});
 
-const segmentCount = (min: number, max: number): Rule => ({ edl }) => {
+const segmentCount = (min: number, max: number) => measure(SHOTS, ({ edl }) => {
   const n = edl.segments.length;
   return judge(n >= min && n <= max, `The cut has ${n} segment${n === 1 ? "" : "s"}.`, String(n), min === max ? String(min) : `${min} to ${max}`);
-};
+});
+
+const segmentsAtMost = (max: number) => measure(SHOTS, ({ edl }) => judge(edl.segments.length <= max, `The cut has ${edl.segments.length} segments.`, String(edl.segments.length), `at most ${max}`));
 
 /** The average shot as pacingReport measures it (a punched-in take counts as its pieces). */
-const averageShot = (min: number, max: number): Rule => (c) => {
+const averageShot = (min: number, max: number) => measure(SHOTS, (c) => {
   const r = c.pacing();
-  if (!r.cuts) return { status: "not_checkable", why: "The cut has no shots." };
   return judge(inRange(r.averageCutSec, min, max), `${r.cuts} shot${r.cuts === 1 ? "" : "s"} averaging ${s1(r.averageCutSec)}.`, s1(r.averageCutSec), range(min, max));
-};
+});
 
-const lastShotAtLeast = (min: number): Rule => ({ edl }) => {
-  const l = lens(edl).at(-1);
-  if (l == null) return { status: "not_checkable", why: "The cut has no shots." };
-  return judge(l >= min - TOL, `The last shot runs ${s1(l)}.`, s1(l), `at least ${s1(min)}`);
-};
+/** The last shot against a minimum, measured here: pacingReport's "ending" part passes every one-shot cut. */
+const lastShotAtLeast = (min: number | ((edl: Edl) => number)) => measure(SHOTS, ({ edl }) => {
+  const l = lens(edl)[edl.segments.length - 1];
+  const need = typeof min === "number" ? min : min(edl);
+  return judge(l >= need - TOL, `The last shot runs ${s1(l)}.`, s1(l), `at least ${s1(need)}`);
+});
 
-const textLinesAtMost = (max: number): Rule => ({ edl }) => {
-  const n = edl.text.filter((t) => t.text.trim()).length;
+const textLinesAtMost = (max: number) => measure(TEXT_OR_NONE, ({ edl }) => {
+  const n = textLines(edl).length;
   return judge(n <= max, `The cut has ${n} text line${n === 1 ? "" : "s"}.`, String(n), `at most ${max}`);
-};
+});
 
-const everyJoin = (allowed: readonly string[], label: string, none: "met" | "not_checkable" = "met"): Rule => ({ edl }) => {
+const everyJoin = (allowed: readonly string[], label: string) => measure(JOINS, ({ edl }) => {
   const js = joins(edl);
-  if (!js.length) return none === "met" ? met("One shot: there is no join.") : { status: "not_checkable", why: "One shot: there is no join." };
   const off = js.map((j, i) => ({ j, i: i + 2 })).filter((x) => !allowed.includes(x.j));
   return judge(!off.length, off.length ? `Shot ${off[0].i} comes in on a ${off[0].j}.` : `All ${js.length} join${js.length === 1 ? "" : "s"} are ${label}.`, js.join(", "), label);
-};
+});
 
-/** A part of pacingReport, read as it is. Parts that read the clips' words or silences need the clips. */
-const pacingPart = (id: PacingPart["id"], expected: (c: Cut) => string, needs: { clips?: true; beat?: true } = {}): Rule => (c) => {
-  if (needs.clips && !c.clips) return { status: "not_checkable", why: "This needs the clips' transcripts and silences, which were not given with the cut." };
-  if (needs.beat && !(c.beat && c.beat.bpm > 0)) return { status: "not_checkable", why: "No tempo is known for this cut's music." };
+/** A part of pacingReport, read as it is, where the part is about this line and nothing else. */
+const pacingPart = (spec: CheckSpec, id: PacingPart["id"], expected: string) => measure(spec, (c) => {
   const part = c.pacing().parts.find((p) => p.id === id);
-  if (!part) return { status: "not_checkable", why: id === "text" ? "The cut has no text lines." : id === "beat" ? "With one shot there is no cut to put on the beat." : "The cut has no shots." };
-  return judge(part.ok, `${part.label}: ${part.detail}`, part.detail, expected(c));
-};
+  if (!part) return nope("The pacing report did not judge this part on this cut.");
+  return judge(part.ok, `${part.label}: ${part.detail}`, part.detail, expected);
+});
 
-/**
- * One or more of the cut check's own checks. Checks that read the clips (a stutter or a skip is told from a speech
- * edit by the words; black frames need measured frames) need the clips; a check the cut check did not run says why.
- */
-const cutFindings = (ids: CheckId[], expected: string, opts: { clips?: true; notRun?: string; notRunMet?: string } = {}): Rule => (c) => {
-  if (opts.clips && !c.clips) return { status: "not_checkable", why: "This needs the clips (their words and frames), which were not given with the cut." };
+/** One or more of the cut check's own checks. One the cut check did not run is not checkable, never met. */
+const cutFindings = (spec: CheckSpec, ids: CheckId[], expected: string, notRun = NOT_RUN) => measure(spec, (c) => {
   const r = c.check();
-  const ran = ids.filter((id) => r.ran.includes(id));
-  if (!ran.length) return opts.notRunMet ? met(opts.notRunMet) : { status: "not_checkable", why: opts.notRun ?? "The cut check could not run this on this cut." };
+  if (ids.some((id) => !r.ran.includes(id))) return nope(notRun);
   const found = r.findings.filter((f) => ids.includes(f.id));
-  return judge(!found.length, found.length ? found[0].detail : `The cut check found nothing (${ran.join(", ")}).`, `${found.length} found`, expected);
-};
+  return judge(!found.length, found.length ? found[0].detail : `The cut check found nothing (${ids.join(", ")}).`, `${found.length} found`, expected);
+});
+
+/** The joins that blend two pictures and two sounds: all but a hard cut, a flash and a light leak (cutCheck.ts:231-232). */
+const soft = (j: string) => j !== "cut" && j !== "flash" && j !== "leak";
+
+const noDissolveOverSpeech = measure(JOINS, (c) => {
+  if (!joins(c.edl).some(soft)) return met("Every join was read and none is a dissolve or another soft join, so none runs over speech.", "no soft join", "no dissolve over speech");
+  const problem = clipsProblem(c);
+  if (problem) return nope(problem);
+  const r = c.check();
+  if (!r.ran.includes("voice")) return nope("No clip the cut uses has transcript words, so the cut check does not run this.");
+  const found = r.findings.filter((f) => f.id === "voice");
+  return judge(!found.length, found.length ? found[0].detail : "The cut check found no soft join over speech.", `${found.length} found`, "no dissolve over speech");
+});
+
+const noGhost = measure(JOINS, (c) => {
+  if (!joins(c.edl).includes("fade")) return met("Every join was read and none is a dissolve.", "no dissolve", "no dissolve doubles the picture");
+  const found = c.check().findings.filter((f) => f.id === "ghost");
+  return judge(!found.length, found.length ? found[0].detail : "The cut check found no dissolve doubling the picture.", `${found.length} found`, "no dissolve doubles the picture");
+});
 
 // ---------------------------------------------------------------------------
 // Checks that read text lines
 // ---------------------------------------------------------------------------
 
-const textWords = (min: number, max: number): Rule => ({ edl }) => {
-  const lines = edl.text.filter((t) => t.text.trim());
-  if (!lines.length) return { status: "not_checkable", why: "The cut has no text lines." };
+const textWords = (min: number, max: number) => measure(TEXT, ({ edl }) => {
+  const lines = textLines(edl);
   const off = lines.find((t) => words(t) < min || words(t) > max);
   return judge(!off, off ? `${quote(off)} has ${words(off)} words.` : `All ${lines.length} lines have ${min} to ${max} words.`, lines.map(words).join(", "), `${min} to ${max} words a line`);
-};
+});
 
-const textInSlot = (slot: "top" | "middle" | "bottom"): Rule => ({ edl }) => {
-  const lines = edl.text.filter((t) => t.text.trim());
-  if (!lines.length) return { status: "not_checkable", why: "The cut has no text lines." };
+const textInSlot = (slot: "top" | "middle" | "bottom") => measure(TEXT, ({ edl }) => {
+  const lines = textLines(edl);
   const off = lines.find((t) => slotOf(t) !== slot);
   return judge(!off, off ? `${quote(off)} sits at the ${slotOf(off)} of the frame.` : `All ${lines.length} lines sit at the ${slot}.`, lines.map(slotOf).join(", "), `${slot} slot`);
-};
+});
 
 const openingLines = (edl: Edl) => edl.text.filter((t) => t.role === "opening" && t.text.trim());
+const NO_OPENING = "The cut has no opening line, so there is nothing for this line to be about.";
 
-const openingByTime: Rule = ({ edl }) => {
+const openingByTime = measure(TEXT, ({ edl }) => {
   const lines = openingLines(edl);
-  if (!lines.length) return met("The cut has no opening line, so none comes in late.");
+  if (!lines.length) return nope(NO_OPENING);
   const late = lines.find((t) => t.at > PACING.openingTextBySec + 1e-9);
   return judge(!late, late ? `${quote(late)} comes in at ${s1(late.at)}.` : `The opening line is up from ${s1(lines[0].at)}.`, s1((late ?? lines[0]).at), `by ${PACING.openingTextBySec} s`);
-};
+});
 
-const openingReadable: Rule = ({ edl }) => {
+const openingReadable = measure(TEXT, ({ edl }) => {
   const t = openingLines(edl)[0];
-  if (!t) return { status: "not_checkable", why: "The cut has no opening line." };
+  if (!t) return nope(NO_OPENING);
   const up = t.end - t.at, need = minReadSec(t.text);
   return judge(up >= need - TOL, `${quote(t)} is up ${s1(up)}.`, s1(up), `at least ${s1(need)} (minReadSec)`);
-};
+});
 
 /** The payoff, when SOCIA's plan for the cut named one (EdlSegment.purpose). */
-const openingEndsBeforePayoff: Rule = ({ edl }) => {
+const openingEndsBeforePayoff = measure(TEXT, ({ edl }) => {
   const t = openingLines(edl)[0];
-  if (!t) return { status: "not_checkable", why: "The cut has no opening line." };
+  if (!t) return nope(NO_OPENING);
   const i = edl.segments.findIndex((s) => s.purpose === "payoff");
-  if (i < 0) return { status: "not_checkable", why: "No shot in the cut is marked as the payoff (EdlSegment.purpose)." };
+  if (i < 0) return nope("No shot in the cut is marked as the payoff (EdlSegment.purpose).");
   const at = timeline(edl).segments[i]?.startSec ?? 0;
   return judge(t.end <= at + TOL, `${quote(t)} ends at ${s1(t.end)}; the payoff starts at ${s1(at)}.`, s1(t.end), `by ${s1(at)}`);
-};
+});
 
-const questionUpEarly: Rule = ({ edl }) => {
-  const q = edl.text.find((t) => /\?\s*$/.test(t.text.trim()) && t.at <= 3 + TOL);
+const questionUpEarly = measure(TEXT, ({ edl }) => {
+  const q = textLines(edl).find((t) => /\?\s*$/.test(t.text.trim()) && t.at <= 3 + TOL);
   if (q) return met(`${quote(q)} is up at ${s1(q.at)}.`, s1(q.at), "within 3 s");
-  return { status: "not_checkable", why: "No text line asks a question in the first 3 s, and a spoken question is not read by any check." };
-};
+  return nope("No text line asks a question in the first 3 s, and a spoken question is not read by any check.");
+});
 
-// ---------------------------------------------------------------------------
-// Checks for single techniques
-// ---------------------------------------------------------------------------
+/** The ask, as applyHouseStyle reads it: a line marked cta whose words have no digit (an address or a date may stay). */
+const noAskOnScreen = measure(TEXT_OR_NONE, ({ edl }) => {
+  const line = textLines(edl).find((t) => t.role === "cta" && !/\d/.test(t.text));
+  if (line) return notMet(`${quote(line)} is an ask on screen.`, quote(line), "no ask on screen");
+  const card = edl.endCard?.cta?.trim();
+  if (card && !/\d/.test(card)) return notMet(`The end card carries the ask "${card}".`, `end card: "${card}"`, "no ask on screen");
+  return met("No line is marked as the ask and the end card carries none; a line's words are not read for an ask beyond that mark (applyHouseStyle rule 5 reads the same).", "none", "no ask on screen");
+});
 
-const afterHeldAsLong: Rule = ({ edl }) => {
-  const l = lens(edl);
-  if (l.length < 2) return { status: "not_checkable", why: "A before and an after need two shots." };
-  // applyHouseStyle reads the first segment as the before and the last as the after (houseStyle.ts:143-154).
-  const before = l[0], after = l[l.length - 1];
-  return judge(after >= before - TOL, `The before runs ${s1(before)}, the after ${s1(after)}.`, s1(after), `at least ${s1(before)}`);
-};
-
-const purposesNamed: Rule = ({ edl }) => {
-  const missing = edl.segments.filter((s) => !s.purpose).length;
-  if (!edl.segments.length) return { status: "not_checkable", why: "The cut has no shots." };
-  if (missing) return { status: "not_checkable", why: `${missing} of ${edl.segments.length} shots carry no purpose in the cut's data; whether one could be named is not something software can say.`, measured: `${edl.segments.length - missing} named` };
-  return met(`Every shot's purpose is named: ${edl.segments.map((s) => s.purpose).join(", ")}.`, `${edl.segments.length} named`, "every shot");
-};
-
-const mostJoinsHardCuts: Rule = ({ edl }) => {
-  const js = joins(edl);
-  if (!js.length) return { status: "not_checkable", why: "One shot: there is no join to count." };
-  const hard = js.filter((j) => j === "cut").length;
-  return judge(hard * 2 > js.length, `${hard} of ${js.length} joins are hard cuts.`, `${hard} of ${js.length}`, "more than half");
-};
-
-const shotLengthsVary: Rule = ({ edl }) => {
-  const l = lens(edl);
-  if (l.length < 2) return { status: "not_checkable", why: "One shot has no lengths to compare." };
-  const mean = l.reduce((a, b) => a + b, 0) / l.length;
-  const cv = Math.sqrt(l.reduce((a, b) => a + (b - mean) ** 2, 0) / l.length) / mean;
-  return { status: "not_checkable", measured: `variation ${cv.toFixed(2)} (standard deviation over mean)`, why: "The shot lengths are measured, but no source gives the variation that counts as varied." };
-};
-
-const shotsInRangeButLast = (n: number, min: number, max: number): Rule => ({ edl }) => {
-  const l = lens(edl);
-  if (l.length <= n) return { status: "not_checkable", why: `The cut has ${l.length} shots, none before the last ${n}.` };
-  const body = l.slice(0, -n);
-  const off = body.findIndex((x) => !inRange(x, min, max));
-  return judge(off < 0, off < 0 ? `All ${body.length} shots before the last ${n} run ${range(min, max)}.` : `Shot ${off + 1} runs ${s1(body[off])}.`, body.map(s1).join(", "), range(min, max));
-};
-
-const lastShotsHold = (n: number, sec: number): Rule => ({ edl }) => {
-  const l = lens(edl);
-  if (l.length < n) return { status: "not_checkable", why: `The cut has fewer than ${n} shots.` };
-  const last = l.slice(-n);
-  const off = last.find((x) => !inRange(x, sec, sec));
-  return judge(off == null, off == null ? `The last ${n} shots hold ${s1(sec)}.` : `One of the last ${n} shots runs ${s1(off)}.`, last.map(s1).join(", "), `${s1(sec)} each`);
-};
-
-const shotInRange = (index: "first" | "last", min: number, max: number): Rule => ({ edl }) => {
-  const l = lens(edl);
-  const v = index === "first" ? l[0] : l.at(-1);
-  if (v == null) return { status: "not_checkable", why: "The cut has no shots." };
-  return judge(inRange(v, min, max), `The ${index} shot runs ${s1(v)}.`, s1(v), range(min, max));
-};
-
-const foodLengthUnlessBriefed: Rule = (c) => {
-  const d = c.durationSec();
-  if (inRange(d, 7, 14)) return met(`The cut runs ${s1(d)}.`, s1(d), range(7, 14));
-  if (c.edl.brief) return { status: "not_checkable", measured: s1(d), expected: range(7, 14), why: "The cut was made from a brief, and a brief's length is the person's (applyHouseStyle rule 4); whether it asked for a full tour is in its words." };
-  return notMet(`The cut runs ${s1(d)} with no brief.`, s1(d), range(7, 14));
-};
-
-/** One take: one segment, or segments of one clip each picking up where the last left off (houseStyle.ts:122-123). */
-const noJumpCuts: Rule = ({ edl }) => {
-  const segs = edl.segments;
-  if (!segs.length) return { status: "not_checkable", why: "The cut has no shots." };
-  const jump = segs.findIndex((s, i) => i > 0 && (s.clipId !== segs[i - 1].clipId || Math.abs(s.in - segs[i - 1].out) > TOL));
-  return judge(jump < 0, jump < 0 ? (segs.length === 1 ? "One continuous segment." : `${segs.length} segments of one clip, each picking up where the last left off.`) : `Shot ${jump + 1} does not pick up where shot ${jump} left off.`, `${segs.length} segment${segs.length === 1 ? "" : "s"}`, "no jump");
-};
-
-const talkingHeadText: Rule = ({ edl }) => {
-  const lines = edl.text.filter((t) => t.text.trim());
+const talkingHeadText = measure(TEXT_OR_NONE, ({ edl }) => {
+  const lines = textLines(edl);
   const long = lines.find((t) => words(t) < 2 || words(t) > 4);
-  const ok = lines.length <= 3 && !long;
-  return judge(ok, lines.length > 3 ? `The cut has ${lines.length} text lines.` : long ? `${quote(long)} has ${words(long)} words.` : `${lines.length} line${lines.length === 1 ? "" : "s"}, each 2 to 4 words.`, `${lines.length} lines`, "at most 3 lines of 2 to 4 words");
-};
+  return judge(lines.length <= 3 && !long, lines.length > 3 ? `The cut has ${lines.length} text lines.` : long ? `${quote(long)} has ${words(long)} words.` : `${lines.length} line${lines.length === 1 ? "" : "s"}, each 2 to 4 words.`, `${lines.length} lines`, "at most 3 lines of 2 to 4 words");
+});
 
-const twoActsLengthAndSegments: Rule = (c) => {
-  const d = c.durationSec(), n = c.edl.segments.length;
-  return judge(inRange(d, 18, 24) && n >= 8 && n <= 10, `The cut runs ${s1(d)} in ${n} segments.`, `${s1(d)}, ${n} segments`, "18 to 24 s, 8 to 10 segments");
-};
-
-const oneLeakOtherCuts: Rule = ({ edl }) => {
-  const js = joins(edl);
-  if (!js.length) return notMet("One shot: there is no act change.", "no joins", "one leak, the rest cuts");
-  const leaks = js.filter((j) => j === "leak").length, other = js.filter((j) => j !== "leak" && j !== "cut");
-  return judge(leaks === 1 && !other.length, `${leaks} light leak${leaks === 1 ? "" : "s"}${other.length ? `, and ${other.join(", ")}` : ""} among ${js.length} joins.`, js.join(", "), "one leak, the rest cuts");
-};
-
-const chapterLines: Rule = ({ edl }) => {
-  const lines = edl.text.filter((t) => t.text.trim());
+/** Two chapter lines are required, so none fails it (not met); it is met only on two lines measured. */
+const chapterLines = measure(TEXT_OR_NONE, ({ edl }) => {
+  const lines = textLines(edl);
   const problems: string[] = [];
   if (lines.length !== 2) problems.push(`${lines.length} text lines`);
   const wrong = lines.find((t) => words(t) !== 3);
@@ -306,38 +340,111 @@ const chapterLines: Rule = ({ edl }) => {
   if (edl.captions && !edl.captionsOff) problems.push("captions are on");
   if (problems.length) return notMet(`${problems.join("; ")}.`, problems.join("; "), "two 3-word lines in the middle, no captions");
   const leakAt = joins(edl).indexOf("leak");
-  if (leakAt < 0) return { status: "not_checkable", why: "The two lines are 3 words, in the middle, with no captions, but no light leak marks where the acts change." };
+  if (leakAt < 0) return nope("The two lines are 3 words, in the middle, with no captions, but no light leak marks where the acts change.");
   const change = cutTimes(edl)[leakAt];
   const [a, b] = [...lines].sort((x, y) => x.at - y.at);
   return judge(a.at < change && b.at >= change - TOL, `The acts change at ${s1(change)}; the lines start at ${s1(a.at)} and ${s1(b.at)}.`, `${s1(a.at)}, ${s1(b.at)}`, `one before and one from ${s1(change)}`);
-};
+});
 
-const segmentsAtMost = (max: number): Rule => ({ edl }) => judge(edl.segments.length <= max, `The cut has ${edl.segments.length} segments.`, String(edl.segments.length), `at most ${max}`);
+// ---------------------------------------------------------------------------
+// Checks for single techniques
+// ---------------------------------------------------------------------------
 
-/** The ask, as applyHouseStyle reads it: a line marked cta whose words have no digit (an address or a date may stay). */
-const noAskOnScreen: Rule = ({ edl }) => {
-  const line = edl.text.find((t) => t.role === "cta" && t.text.trim() && !/\d/.test(t.text));
-  if (line) return notMet(`${quote(line)} is an ask on screen.`, quote(line), "no ask on screen");
-  const card = edl.endCard?.cta?.trim();
-  if (card && !/\d/.test(card)) return notMet(`The end card carries the ask "${card}".`, `end card: "${card}"`, "no ask on screen");
-  return met("No line is marked as the ask and the end card carries none; a line's words are not read for an ask beyond that mark (applyHouseStyle rule 5 reads the same).", "none", "no ask on screen");
-};
-
-const noLogoAtEnd: Rule = ({ edl }) => judge(!edl.logo?.ending, edl.logo?.ending ? "The brand's logo is set to show on the ending." : "No logo is set on the ending.", edl.logo?.ending ? "logo on the ending" : "none", "no logo at the end");
-
-const heroHold: Rule = ({ edl }) => {
+const afterHeldAsLong = measure(JOINS, ({ edl }) => {
   const l = lens(edl);
-  if (!l.length) return { status: "not_checkable", why: "The cut has no shots." };
+  // applyHouseStyle reads the first segment as the before and the last as the after (houseStyle.ts:143-154).
+  const before = l[0], after = l[l.length - 1];
+  return judge(after >= before - TOL, `The before runs ${s1(before)}, the after ${s1(after)}.`, s1(after), `at least ${s1(before)}`);
+});
+
+const purposesNamed = measure(SHOTS, ({ edl }) => {
+  const missing = edl.segments.filter((s) => !s.purpose).length;
+  if (missing) return { status: "not_checkable", why: `${missing} of ${edl.segments.length} shots carry no purpose in the cut's data; whether one could be named is not something software can say.`, measured: `${edl.segments.length - missing} named` };
+  return met(`Every shot's purpose is named: ${edl.segments.map((s) => s.purpose).join(", ")}.`, `${edl.segments.length} named`, "every shot");
+});
+
+const mostJoinsHardCuts = measure(JOINS, ({ edl }) => {
+  const js = joins(edl);
+  const hard = js.filter((j) => j === "cut").length;
+  return judge(hard * 2 > js.length, `${hard} of ${js.length} joins are hard cuts.`, `${hard} of ${js.length}`, "more than half");
+});
+
+const VARY_WHY = "The shot lengths are measured, but no source gives the variation that counts as varied, so it is never judged.";
+const shotLengthsVary = measure({ about: "joins", needs: ["joins"], judges: false, why: VARY_WHY }, ({ edl }) => {
+  const l = lens(edl);
+  const mean = l.reduce((a, b) => a + b, 0) / l.length;
+  const cv = Math.sqrt(l.reduce((a, b) => a + (b - mean) ** 2, 0) / l.length) / mean;
+  return { status: "not_checkable", measured: `variation ${cv.toFixed(2)} (standard deviation over mean)`, why: VARY_WHY };
+});
+
+const SENTENCE_WHY = "The cut check finds a sentence cut off at its end, not one cut into at its start, so it can show this not met and never met.";
+const sentenceWhole = measure({ about: "speech", needs: ["clips"], judges: false, why: SENTENCE_WHY }, (c) => {
+  const r = c.check();
+  if (!r.ran.includes("sentence")) return nope("No clip in the cut has a punctuated transcript, so sentences cannot be told apart.");
+  const found = r.findings.filter((f) => f.id === "sentence");
+  if (found.length) return notMet(found[0].detail, `${found.length} found`, "no shot ends mid-sentence");
+  return { status: "not_checkable", measured: "no shot ends mid-sentence", why: "No shot ends mid-sentence (the cut check), but whether each sentence is heard from its first word is not checked." };
+});
+
+const shotsInRangeButLast = (n: number, min: number, max: number) => measure(SHOTS, ({ edl }) => {
+  const l = lens(edl);
+  if (l.length <= n) return nope(`The cut has ${l.length} shots, none before the last ${n}.`);
+  const body = l.slice(0, -n);
+  const off = body.findIndex((x) => !inRange(x, min, max));
+  return judge(off < 0, off < 0 ? `All ${body.length} shots before the last ${n} run ${range(min, max)}.` : `Shot ${off + 1} runs ${s1(body[off])}.`, body.map(s1).join(", "), range(min, max));
+});
+
+const lastShotsHold = (n: number, sec: number) => measure(SHOTS, ({ edl }) => {
+  const l = lens(edl);
+  if (l.length < n) return nope(`The cut has fewer than ${n} shots.`);
+  const last = l.slice(-n);
+  const off = last.find((x) => !inRange(x, sec, sec));
+  return judge(off == null, off == null ? `The last ${n} shots hold ${s1(sec)}.` : `One of the last ${n} shots runs ${s1(off)}.`, last.map(s1).join(", "), `${s1(sec)} each`);
+});
+
+const shotInRange = (index: "first" | "last", min: number, max: number) => measure(SHOTS, ({ edl }) => {
+  const l = lens(edl);
+  const v = index === "first" ? l[0] : l[l.length - 1];
+  return judge(inRange(v, min, max), `The ${index} shot runs ${s1(v)}.`, s1(v), range(min, max));
+});
+
+const foodLengthUnlessBriefed = measure(SHOTS, (c) => {
+  const d = c.durationSec();
+  if (inRange(d, 7, 14)) return met(`The cut runs ${s1(d)}.`, s1(d), range(7, 14));
+  if (c.edl.brief) return { status: "not_checkable", measured: s1(d), expected: range(7, 14), why: "The cut was made from a brief, and a brief's length is the person's (applyHouseStyle rule 4); whether it asked for a full tour is in its words." };
+  return notMet(`The cut runs ${s1(d)} with no brief.`, s1(d), range(7, 14));
+});
+
+/** One take: one segment, or segments of one clip each picking up where the last left off (houseStyle.ts:122-123). */
+const noJumpCuts = measure(SHOTS, ({ edl }) => {
+  const segs = edl.segments;
+  const jump = segs.findIndex((s, i) => i > 0 && (s.clipId !== segs[i - 1].clipId || Math.abs(s.in - segs[i - 1].out) > TOL));
+  return judge(jump < 0, jump < 0 ? (segs.length === 1 ? "One continuous segment." : `${segs.length} segments of one clip, each picking up where the last left off.`) : `Shot ${jump + 1} does not pick up where shot ${jump} left off.`, `${segs.length} segment${segs.length === 1 ? "" : "s"}`, "no jump");
+});
+
+const twoActsLengthAndSegments = measure(SHOTS, (c) => {
+  const d = c.durationSec(), n = c.edl.segments.length;
+  return judge(inRange(d, 18, 24) && n >= 8 && n <= 10, `The cut runs ${s1(d)} in ${n} segments.`, `${s1(d)}, ${n} segments`, "18 to 24 s, 8 to 10 segments");
+});
+
+const oneLeakOtherCuts = measure(JOINS, ({ edl }) => {
+  const js = joins(edl);
+  const leaks = js.filter((j) => j === "leak").length, other = js.filter((j) => j !== "leak" && j !== "cut");
+  return judge(leaks === 1 && !other.length, `${leaks} light leak${leaks === 1 ? "" : "s"}${other.length ? `, and ${other.join(", ")}` : ""} among ${js.length} joins.`, js.join(", "), "one leak, the rest cuts");
+});
+
+const noLogoAtEnd = measure({ about: "logo" }, ({ edl }) => judge(!edl.logo?.ending, edl.logo?.ending ? "The brand's logo is set to show on the ending." : "No logo is set on the ending.", edl.logo?.ending ? "logo on the ending" : "none", "no logo at the end"));
+
+const heroHold = measure(SHOTS, ({ edl }) => {
+  const l = lens(edl);
   const hero = l.findIndex((x) => inRange(x, 4, 8));
   if (hero < 0) return notMet(`No shot runs 4 to 8 s; the longest runs ${s1(Math.max(...l))}.`, s1(Math.max(...l)), "one shot of 4 to 8 s");
   return met(`Shot ${hero + 1} runs ${s1(l[hero])}; which shot is the hero is not in the cut's data, so a shot of that length is what was checked.`, s1(l[hero]), "one shot of 4 to 8 s");
-};
+});
 
 // ---------------------------------------------------------------------------
 // The checks, technique by technique, line by line
 // ---------------------------------------------------------------------------
-
-const ENDING_MIN = (c: Cut) => `at least ${s1(pacingRules(c.edl).endingMinSec)}`;
 
 export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
   "clean-default-text": {
@@ -371,12 +478,7 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
     "Text tied to a moved shot moved with it": TWO_VERSIONS,
   },
   "sentence-whole-picture-over-voice": {
-    "Every sentence in the cut is heard from its first word to its last": (c) => {
-      const r = cutFindings(["sentence"], "no shot ends mid-sentence", { clips: true, notRun: "No clip in the cut has a punctuated transcript, so sentences cannot be told apart." })(c);
-      // The cut check finds a sentence cut off at its end; one cut into at its start is not checked, so a clean
-      // result cannot say every sentence is heard from its first word.
-      return r.status === "met" ? { status: "not_checkable", measured: "no shot ends mid-sentence", why: "No shot ends mid-sentence (the cut check), but whether each sentence is heard from its first word is not checked." } : r;
-    },
+    "Every sentence in the cut is heard from its first word to its last": sentenceWhole,
     "Cutaways sit over the voice, not between its words": notWritten("silent shots placed between a sentence's words, from the transcript"),
   },
   "shot-needs-a-reason": {
@@ -521,23 +623,23 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
 
   // ---- The pacing rules ----
   "opener-on-the-action": {
-    "The first shot starts on its sound and runs 1 to 5 s, longer only when speech carries it or the genre holds it": pacingPart("opener", () => `no silent lead-in; ${range(PACING.openerMinSec, PACING.openerMaxSec)} unless speech or the genre holds it`, { clips: true }),
+    "The first shot starts on its sound and runs 1 to 5 s, longer only when speech carries it or the genre holds it": pacingPart(SPEECH, "opener", `no silent lead-in; ${range(PACING.openerMinSec, PACING.openerMaxSec)} unless speech or the genre holds it`),
   },
   "no-shot-drags": {
-    "No shot without speech runs over 5 s and none with speech over 10 s, unless the genre allows a longer hold": pacingPart("drag", () => `silent up to ${s1(PACING.silentMaxSec)}, with speech up to ${s1(PACING.speechMaxSec)}, or the genre's hold`, { clips: true }),
+    "No shot without speech runs over 5 s and none with speech over 10 s, unless the genre allows a longer hold": pacingPart(SPEECH, "drag", `silent up to ${s1(PACING.silentMaxSec)}, with speech up to ${s1(PACING.speechMaxSec)}, or the genre's hold`),
   },
   "ending-room-to-land": {
-    "The last shot runs at least the editing style's ending minimum (1.5 s by default)": pacingPart("ending", ENDING_MIN),
+    "The last shot runs at least the editing style's ending minimum (1.5 s by default)": lastShotAtLeast((edl) => pacingRules(edl).endingMinSec),
   },
   "text-time-to-read": {
-    "Every text line is up at least 0.8 s plus 45 ms a character (1 to 4 s)": pacingPart("text", () => "each line up at least minReadSec of its words"),
+    "Every text line is up at least 0.8 s plus 45 ms a character (1 to 4 s)": pacingPart(TEXT, "text", "each line up at least minReadSec of its words"),
     "An opening line is on screen by 0.3 s": openingByTime,
   },
   "short-form-average-cut": {
-    "Shots average 1 to 4 s, or the genre's own range": pacingPart("pace", () => `${range(PACING.averageCutSec[0], PACING.averageCutSec[1])}, or the genre's range`),
+    "Shots average 1 to 4 s, or the genre's own range": pacingPart(SHOTS, "pace", `${range(PACING.averageCutSec[0], PACING.averageCutSec[1])}, or the genre's range`),
   },
   "cuts-on-the-beat": {
-    "Every cut lands within 0.1 s, or a quarter of a beat, of the music's beat": pacingPart("beat", () => `every cut within ${PACING.beatToleranceSec} s or a quarter beat`, { beat: true }),
+    "Every cut lands within 0.1 s, or a quarter of a beat, of the music's beat": pacingPart({ about: "joins", needs: ["joins", "beat"] }, "beat", `every cut within ${PACING.beatToleranceSec} s or a quarter beat`),
   },
 
   // ---- The editing styles ----
@@ -557,8 +659,8 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
     "The last shot runs at least 2.5 s": lastShotAtLeast(2.5),
   },
   "dissolve-only-without-speech": {
-    "No dissolve runs over someone talking": cutFindings(["voice"], "no dissolve over speech", { clips: true, notRunMet: "Nobody talks in these clips' transcripts, so no join runs over speech." }),
-    "No dissolve joins a shot to itself a moment later": cutFindings(["ghost"], "no dissolve doubles the picture", { notRunMet: "Every join is a hard cut, so no dissolve can double the picture." }),
+    "No dissolve runs over someone talking": noDissolveOverSpeech,
+    "No dissolve joins a shot to itself a moment later": noGhost,
   },
   "speech-pauses-tightened": {
     "Pauses between sentences are trimmed to about 0.45 s and hesitations to a breath": notWritten("the gaps between the words a cut keeps, from the clips' transcripts"),
@@ -567,10 +669,10 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
 
   // ---- The cut check ----
   "clean-cut-no-glitches": {
-    "No shot stutters or skips inside one moving take": cutFindings(["stutter", "jump"], "no stutter and no skip inside a take", { clips: true }),
-    "The same moment never plays twice": cutFindings(["repeat"], `no overlap of ${CHECK.repeatSec} s or more`),
-    "Every shot runs at least 0.5 s": cutFindings(["short"], `every shot at least ${CHECK.shortSec} s`),
-    "No measured frame inside a shot is black": cutFindings(["black"], "no black frame", { clips: true, notRun: "No frame of these clips was measured." }),
+    "No shot stutters or skips inside one moving take": cutFindings(SPEECH, ["stutter", "jump"], "no stutter and no skip inside a take"),
+    "The same moment never plays twice": cutFindings(SHOTS, ["repeat"], `no overlap of ${CHECK.repeatSec} s or more`),
+    "Every shot runs at least 0.5 s": cutFindings(SHOTS, ["short"], `every shot at least ${CHECK.shortSec} s`),
+    "No measured frame inside a shot is black": cutFindings({ about: "frames", needs: ["clips"] }, ["black"], "no black frame", "No frame of these clips was measured."),
   },
   "two-text-moments-at-most": {
     "At most two text lines in the whole video": textLinesAtMost(2),
@@ -582,18 +684,33 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
 // The check
 // ---------------------------------------------------------------------------
 
+/** What a line's check reads, for the tests: a measured line's spec, "fixed" for a line no cut can settle. */
+export function checkSpec(id: string, line: string): CheckSpec | "fixed" | undefined {
+  const rule = TECHNIQUE_CHECKS[id]?.[line];
+  if (!rule) return undefined;
+  return FIXED.has(rule) ? "fixed" : MEASURED.get(rule);
+}
+
+type Line = { id: string; line: string };
+
 /**
- * Which evaluation lines a cut can settle: `measured` lines have a check that reads the cut (it may still answer
- * not_checkable on a cut that lacks what it needs, the clips or a tempo); `fixed` lines are not checkable on any cut.
+ * Which evaluation lines a cut can settle:
+ *   measured    a check reads the cut and can come back met (on a cut that lacks what it needs, it is not checkable);
+ *   notJudged   a check reads the cut but can never come back met, with why;
+ *   fixed       no cut can settle the line, with why;
+ *   missing     no check or reason is written (the tests keep this empty).
  */
-export function checkability(techniques: readonly { id: string; evaluation?: readonly string[] | null }[]): { measured: { id: string; line: string }[]; fixed: { id: string; line: string; why: string }[]; missing: { id: string; line: string }[] } {
-  const out = { measured: [] as { id: string; line: string }[], fixed: [] as { id: string; line: string; why: string }[], missing: [] as { id: string; line: string }[] };
+export function checkability(techniques: readonly { id: string; evaluation?: readonly string[] | null }[]): { measured: Line[]; notJudged: (Line & { why: string })[]; fixed: (Line & { why: string })[]; missing: Line[] } {
+  const out = { measured: [] as Line[], notJudged: [] as (Line & { why: string })[], fixed: [] as (Line & { why: string })[], missing: [] as Line[] };
   for (const t of techniques) {
     for (const line of t.evaluation ?? []) {
       const rule = TECHNIQUE_CHECKS[t.id]?.[line];
+      const spec = rule ? MEASURED.get(rule) : undefined;
       if (!rule) out.missing.push({ id: t.id, line });
-      else if (FIXED.has(rule)) out.fixed.push({ id: t.id, line, why: (rule as Rule)({} as Cut).why });
-      else out.measured.push({ id: t.id, line });
+      else if (FIXED.has(rule)) out.fixed.push({ id: t.id, line, why: rule({} as Cut).why });
+      else if (spec?.judges === false) out.notJudged.push({ id: t.id, line, why: spec.why ?? "" });
+      else if (spec) out.measured.push({ id: t.id, line });
+      else out.missing.push({ id: t.id, line });
     }
   }
   return out;
