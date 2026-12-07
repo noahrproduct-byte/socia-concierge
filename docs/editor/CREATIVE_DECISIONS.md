@@ -587,26 +587,60 @@ schema) and `lib/creativeDecision/record.ts` (building and reading one). A cut c
 |---|---|
 | `version` | 1. A record of any other version reads as nothing |
 | `madeBy` | `separate_readers`: made by today's code, where no one step decides, so the record is partial and says where. `decision_step`: made by the one decision step of section 8, Phase 6 |
-| `inputs` | For each of instruction (the person's words and chosen settings), guidance (SOCIA's), footage, brand, the three libraries, objective, platform and capabilities: present with a count, absent (count 0), not read, or unknown. A count is never given for an input that was not read, so not read is never shown as zero. The unit is items of the editing context package, parts of the brief, or clips |
+| `inputs` | For each of instruction (the person's words and chosen settings), guidance (SOCIA's), footage, brand, the three libraries, objective, platform and capabilities: present with a count, absent (count 0), not read, or unknown. A count is never given for an input that was not read, so not read is never shown as zero. The unit is items of the editing context package, parts of the brief, or clips. `notRead` says why, where it is known: `off` (editing knowledge off for the brand), `timed_out` (retrieval took longer than the cut waits) or `failed` |
 | `classification` | The classification that governs the cut (`edit_style`, `house_genre` or `content_format`), its value and its reader (`pick_style`, `model_genre`, `decision_step`, `person`); for `pick_style`, what it rested on (asked, footage, niche, default) |
 | `otherClassifications` | What any other reader said of the same cut. Today the model's genre beside `pickStyle`'s style (R5) |
 | `direction` | A creative direction as ids (`lib/studioClips/editDirection.ts`) and who chose it; null where none was recorded |
-| `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say); what the editor did with it (`applied` with the field, before and after; `guidance`, read by the model only; `unsupported`; `not_applied`; `elsewhere`, as the length held where the cut is shaped; `omitted` from the knowledge block by its size; `not_recorded`); and SOCIA's own notes on it |
+| `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say); what the editor did with it; and SOCIA's own notes on it |
 | `unsupported` | What was asked that the editor cannot do: the path, the capability it lacks, why (`editor_cannot`, `scope`, `no_field`) and who asked, by rank |
 | `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place |
+| `truncated` | Present only where the record had to be cut down to fit its size limit (below) |
 
-**What is never stored.** No words: not the person's instruction or chosen settings, not SOCIA's fuller version or its
-guidance, not a transcript, the footage description, a reference's breakdown or the objective. Each input is counted,
-never quoted. A cut's key words are said in its footage, so the record holds how many there are (`{ keyWords: n }`),
-and the words stay in the cut's `emphasis`. The decision's `why` sentence of `conflicts.ts` is not kept: it is built
-from the other fields and from entry names, and what it adds (why each loser lost) is kept as `lost`. What it does
-hold: style values of the shared schema and the editor's own field values, the libraries' provenance (entry ids,
-versions, SOCIA's words for the origin) and SOCIA's fixed sentences for the rules and the skips. `record.test.ts`
-builds records from inputs that carry marker strings in every one of those places and checks no marker is in them.
+What the editor did with a decision (`execution`): `applied`, only where `personalizeEdl` reports the change (with the
+field, before and after) or reports that the cut already had the value; `guidance`, read by the model only;
+`unsupported`; `not_applied`; `elsewhere` (the length, held where the cut is shaped); `omitted`, left out of what the
+model read by the package's size limit (`pkg.budget.omitted`) or the knowledge block's (`contextBlock.ts` `omitted`:
+the winning entry's own line and, where there were losers, the decision's line); `not_recorded`, where
+`personalizeEdl` ran and said nothing of the path (it passes over `typography.outline`). Each skip sentence
+`personalizeEdl` can write is sorted into one of these in `SKIP_SENTENCES`; `record.test.ts` reads them from
+`personalize.ts` and fails on one that is not sorted. A sentence nobody sorted reads as `not_recorded`.
+
+**What is never stored.**
+
+- No words of the request: not the person's instruction or chosen settings, not SOCIA's fuller version or its
+  guidance, not a transcript, the footage description, a reference's breakdown or the objective. Each input is
+  counted, never quoted.
+- No free text from a style value. Which strings are free text is read from the style schema itself
+  (`lib/editingKnowledge/style.ts`), at any depth and in lists: every string that is not an enumerated word, a literal
+  or a string held to a pattern (a hex colour). In the winner's value, every loser's value and inside `{ avoid }`, such
+  a string is replaced by `{ text: true, chars: n }`. Enumerated words, numbers, booleans, hex colours and the
+  editor's ids stay. A leaf added to the schema later is covered the day it is added.
+- A cut's key words, which are said in its footage: the record holds how many (`{ keyWords: n }`); the words stay in
+  the cut's `emphasis`. Any other editor value that is not a short id-like word is replaced as above.
+- A source in words that is not one of SOCIA's own: `provenance.source` is kept only where it is a fixed source
+  (`FIXED_SOURCES`: `DECISION_SOURCE` of `lib/editingDna/answers.ts`, the request, brand and platform sources of
+  `retrieve.ts`, the saved and read styles of `existingStyle.ts`) or one built from ids and fixed words (a capability,
+  a reference's source kind, a pattern's key, a `brand_detail` field). Any other becomes `source not kept`; a library
+  entry is still found by its `entryId`.
+- The `why` sentence of `conflicts.ts`, which names entries. What it adds, why each loser lost, is kept as `lost`.
+
+`record.test.ts` places a marker at every free-text leaf the schema has, as a preference's, a technique's and a
+reference's value, as a rejected value and in a source, and through real retrieval in a preference, a rejection and a
+competitor's characteristics, and checks that no marker is in the record.
+
+**Bounds.** Each value (`value`, a loser's `value`, `applied.from`, `applied.to`) is at most 2,000 characters of JSON;
+a larger one is stored as `{ tooLarge: true }`. At most 200 properties, 50 losers a property, 10 notes of 600
+characters, 50 unsupported asks with 20 askers each, 5 other classifications, 20 direction settings. A whole record is
+at most 200,000 characters: `decisionRecordFrom` cuts a larger one down (losers first, then properties from the end)
+and marks it `truncated`, and `readDecision` measures a stored record before it parses it, stopping as soon as the
+limit is passed, and reads a larger one as nothing.
 
 **Versioning.** `readDecision(raw)` returns the record, or null for a cut with none (every cut made before it was
-written), a malformed one or one of another version. It never throws, and a cut without the field reads exactly as
-before. A change that a reader of version 1 would misread is version 2, with its own reader.
+written), one over the size limit, a malformed one or one of another version. It never throws, and a cut without the
+field reads exactly as before. Inside version 1 the lists of words are open: an execution, a reason a loser lost, a
+reader, a scheme, an unsupported reason, a unit, an input status or a not-read reason this code does not know reads as
+`unknown`, and the rest of the record is read. A count that does not fit its status reads as unknown. A change that a
+reader of version 1 would misread is version 2, with its own reader.
 
 **Who writes it and who reads it.** Nothing writes it yet. Writing it on the two places a cut is saved
 (`buildFromBrief` and `buildOpportunity` in `lib/studioClips/server.ts`) would change what those functions save, which
@@ -614,7 +648,8 @@ before. A change that a reader of version 1 would misread is version 2, with its
 must save the same cut. That wiring is the decision step's (roadmap 6b to 6e), which also carries the record through
 a person's save (`saveBuildEdl` keeps only the fields it lists, so a record not carried there is dropped on the first
 edit; it is the server's, like `voiceAuto`, and is never taken from the browser). `decisionRecordFrom` builds the
-record today's code can give from the package, what `personalizeEdl` did and which reader classified. The record is
-data about the cut: no screen shows it and no step reads it yet. The learning work (roadmap 7a) joins it to post
-results by `properties[].path`; the evaluation work (8b, 8c) asserts on it and fills `cost`. Both import
-`lib/creativeDecision/types.ts`, whose imports reach no server code (`lib/creativeDecision/boundary.test.ts`).
+record today's code can give from the package, the knowledge block's omissions, what `personalizeEdl` did and which
+reader classified. The record is data about the cut: no screen shows it and no step reads it yet. The learning work
+(roadmap 7a) joins it to post results by `properties[].path`; the evaluation work (8b, 8c) asserts on it and fills
+`cost`. Both import `lib/creativeDecision/types.ts`, whose imports reach no server code
+(`lib/creativeDecision/boundary.test.ts`).
