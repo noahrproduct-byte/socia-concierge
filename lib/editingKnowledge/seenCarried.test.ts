@@ -52,13 +52,13 @@ type Pkg = Awaited<ReturnType<typeof ask>>;
 const whole = (pkg: Pkg) => JSON.stringify({ decisions: pkg.decisions, parts: pkg.parts, constraints: pkg.constraints, block: contextBlock(pkg).text, edit: personalizeEdl(cut(), pkg).edl });
 const d65 = (pkg: Pkg) => pkg.filtered.counts.filter((c) => c.inventory === "D65").map((c) => [c.what, c.count]);
 const d64 = (pkg: Pkg) => pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => [c.what, c.count]);
-const CARRIED = "parts of what was seen of the captions carried over into the editor's own settings";
-const NOT_CARRIED = "parts of what was seen of the captions not carried over";
+const CARRIED = "parts of what was seen of the captions that name an editor's choice, carried over into the editor's own settings";
+const NOT_CARRIED = "parts of what was seen of the captions that name an editor's choice, not carried over";
 const ONLY_SEEN = "preferences that hold only what was seen in the brand's videos, with no part of it carried into the editor's settings";
 const USED_WITHOUT = "preferences that also say something else than what was seen in the brand's videos";
 const USED_WITHOUT_REASON = "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used";
 const CARRIED_REASON = "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting; like any other, a preference for some kinds of video or some platforms is then used only on a cut for them";
-const NOT_CARRIED_REASON = "one of three things: something already speaks to that setting (the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen); the brand has a caption setting or any note on its approved style sheet saved for its videos (a note stops every part, whatever it is about, because nothing reads its words); or what the brand saved could not be read. So what was seen is not used for it";
+const NOT_CARRIED_REASON = "one of three things: something already speaks to that setting (the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen); the brand has a caption setting or any note on its approved style sheet saved for its videos (a note stops every part, whatever it is about, because nothing reads its words); or what the brand saved could not be read, or was not this brand's. So what was seen is not used for it";
 /** The brand's saved video style with these caption fields (box left out unless given). */
 const savedStyle = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", ...captions } }, width: 1080, height: 1920 } } });
 

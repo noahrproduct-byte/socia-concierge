@@ -377,7 +377,7 @@ export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly s
  *           The person is told when they hold both (lib/editingDna/answers.ts besideSeen). A place here reaches no
  *           cut as it is (lib/editingKnowledge/retrieve.ts takes it out first); what the other places do on a cut
  *           is theirs. For the captions, the three parts whose word names an editor's choice exactly are carried
- *           over into those places, and only where nothing else speaks there (conflicts.ts carriedFrom).
+ *           over into those places, and only where nothing else of the brand's speaks there (conflicts.ts carriedFrom).
  */
 export const SEEN_LEAVES: Record<string, { of: "caption" | "headline" | "supporting" | "label" | "call_to_action" | "end_card" | "composition" | "techniques" | "color"; beside: readonly string[] }> = {
   "captions.seen": { of: "caption", beside: ["captions.style", "captions.font", "captions.color", "captions.placement", "captions.sizeFrac", "captions.wordsPerPage", "captions.highlight", "captions.background", "captions.case"] },

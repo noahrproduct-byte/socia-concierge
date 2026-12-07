@@ -1115,11 +1115,12 @@ What is shown:
 - What a look at the brand's own videos saw, where a video that counts has been looked at (`seen`; absent
   otherwise): one finding for each kind of text and for the framing, the editing techniques and the colour, each
   with its parts, their counts and sentences, the whole's count and consistency word, the customer's answer, and
-  the level an answer would have (see "Findings from what a look saw"; for the captions, the level is worked out from the value, the brand's other preferences and whether its saved video settings speak of captions).
+  the level an answer would have (see "Findings from what a look saw"; for the captions, the level is worked out from the value, the brand's other preferences and whether it has a caption setting or a style sheet note saved for its videos).
 - The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
   customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
   editor does with each part of it today as that preference: only what the customer stated, for the brand or for one project, is marked as set by
-  rule, and one project's instruction says it is set on that project's cuts only.
+  rule, and one project's instruction says it is set on that project's cuts only (at the captions as seen, one
+  project's instruction is marked unsupported: nothing is carried from it).
 
 What is left out: what a run cost, who owns a row, who took a video out, a file's fingerprint, row versions, a
 post's numbers, which project a one-project instruction belongs to, and where a piece of evidence points inside
@@ -1516,7 +1517,7 @@ to the build, or by the build itself for a cut made from one of SOCIA's suggesti
 | | The existing behaviour | The confirmed profile governs |
 | --- | --- | --- |
 | When | The account is not switched on, or the brand has no profile, or the customer has not confirmed it, or anything needed to tell could not be read | The account is switched on, the brand has a profile and the customer confirmed it |
-| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: what an answer says at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it in a look's words; three parts of an answer about the captions are first carried into the caption box, slot and key words, where nothing else speaks to the setting, the brand has no caption setting or style sheet note saved, and what it saved could be read, and are read there (see "Findings from what a look saw" and "The captions as seen, carried into the editor's settings") |
+| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: what an answer says at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it in a look's words; three parts of an answer about the captions are first carried into the caption box, slot and key words, where nothing else of the brand's speaks to the setting, the brand has no caption setting or style sheet note saved, and what it saved could be read, and are read there (see "Findings from what a look saw" and "The captions as seen, carried into the editor's settings") |
 | The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed or inferred (its pacing as observed, the rest as inferred), below everything the customer stated, as on any account the knowledge system is on for |
 | What a person chose: a ready-made style, the sheet the owner approved, the brand's saved look, a video style the owner or an Admin saved | Used as before | Used as before |
 | Every other preference of the brand (Phase 2's: stated in the editor, read from the approved sheet) | Read as before | Read as before |
@@ -1560,8 +1561,8 @@ nobody saved is left out.
 - If the preferences cannot be read, the cut says the library could not be read, as before; it does not say that
   none were held back.
 
-Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (Phase 2's eight rule paths, listed under
-"What a profile can hold"), except a confirmed length, which holds the length of a post SOCIA suggests (next section), and, since item D2, three parts of a confirmed answer about the captions as seen, which are carried into three of those eight paths and set by their rules, on the conditions of "The captions as seen, carried into the editor's settings"; the editor's own screens do not say which system governed a cut; an edit made by hand
+Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (Phase 2's eight rule paths: the ten marked as set by rule under "What the editor does with each piece",
+without the video's length and the captions as seen), except a confirmed length, which holds the length of a post SOCIA suggests (next section), and, since item D2, three parts of a confirmed answer about the captions as seen, which are carried into three of those eight paths and set by their rules, on the conditions of "The captions as seen, carried into the editor's settings"; the editor's own screens do not say which system governed a cut; an edit made by hand
 in the editor after the cut is not looked at; nothing was rendered, and no cut was made on a real account.
 
 ## A confirmed length holds a cut's length
@@ -2348,7 +2349,9 @@ path's decision at the preference's rank, the setting's rule sets the editor's f
 allow (`personalize.ts`), and they are a line of the knowledge the editing model is given, as that setting.
 What was seen is still taken out in a look's words. Counted, never named (inventory D65, beside D64).
 
-**It never competes with anything else SOCIA holds about that setting.** One rule decides it (`carriedFrom`), and a cut and the My
+**It never competes with anything else the brand holds about that setting.** Against everything else a carried part is weighed like any confirmed preference for that setting: it outranks
+SOCIA's own techniques and patterns (`types.ts` `CONFLICT_PRIORITY`), and loses to what outranks a confirmed
+preference. What it never does is replace something of the brand's own. One rule decides it (`carriedFrom`), and a cut and the My
 editing style screen both ask that one function, so the screen cannot promise what a cut does not do:
 
 - nothing is carried while the brand's saved video settings say anything about captions, or may
@@ -2390,9 +2393,10 @@ notes because any note stops the carry, whatever it is about), and ends: "Anythi
 videos today." The notice after an answer says a rule sets part of it "depending on the cut": a cut's own
 rules can leave a part unset ("no key words" is set only on a cut the person typed nothing for (a brief they typed or accepted, about anything, holds it back), and key words are highlighted only where somebody speaks;
 no rule runs on a cut whose look the person chose). Where nothing would be carried the level is "Learned and saved, but not yet supported by the editor",
-with the reason: none of the answer's words names a choice the editor has; or the brand's editing style already
-says something about each setting it names; or the brand has caption settings or style sheet notes saved for its videos (the sentence says what is saved, and
-does not say a note is about captions). A finding is weighed
+with one of three sentences: where none of the answer's words names a choice the editor has, the same sentence as
+for any other thing the editor cannot do; where the brand's editing style already says something about each
+setting it names, a sentence saying so; where the brand has caption settings or style sheet notes saved for its
+videos, a sentence saying that (it says what is saved, and does not say a note is about captions). A finding is weighed
 as the answer it would become. The screen asks `carriedFrom` with what it has: the brand's standing preferences,
 and one yes or no on the saved video settings, read after the route's gate for this brand only
 (`savedStyleLoad.ts`, by the store's own loader and the reader a cut uses), and only for a profile whose page depends on it: one with a

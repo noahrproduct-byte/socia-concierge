@@ -162,11 +162,11 @@ describe("a captions answer from what was seen, through staging", () => {
     const args = { client: svc, ownerId: O, wsId: WS, brief: { prompt: null, expanded: null, chosen: "TEST chosen settings", guide: null }, industry: null, brandDetail: null, holdBack: holdBackFor(personal) };
     const d65 = (k: Awaited<ReturnType<typeof knowledgeForCut>>) => k!.pkg.filtered.counts.filter((x) => x.inventory === "D65").map((x) => [x.what, x.count]);
     // Nothing is saved, and the second read says so: carried.
-    expect(d65(await knowledgeForCut(args, undefined, { svc, timeoutMs: 60_000 }))).toEqual([["parts of what was seen of the captions carried over into the editor's own settings", 3]]);
+    expect(d65(await knowledgeForCut(args, undefined, { svc, timeoutMs: 60_000 }))).toEqual([["parts of what was seen of the captions that name an editor's choice, carried over into the editor's own settings", 3]]);
     // The brand has saved caption settings that the cut's own read missed (it answers "nothing" for a failed read too).
     await db.query(`update public.workspaces set brand_detail = $1::jsonb where id = $2`, [JSON.stringify({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { box: false, position: "lower", size: "m", preset: "classic" } }, width: 1080, height: 1920 } } }), WS]);
     const missed = await knowledgeForCut(args, undefined, { svc, timeoutMs: 60_000 });
-    expect(d65(missed)).toEqual([["parts of what was seen of the captions not carried over", 3]]);
+    expect(d65(missed)).toEqual([["parts of what was seen of the captions that name an editor's choice, not carried over", 3]]);
     expect(missed!.pkg.decisions.filter((d) => d.winner.provenance.entryId === answerId)).toEqual([]);
     const done = personalizeEdl(edl(), missed!.pkg, { keyWords: missed!.keyWords });
     expect(done.edl.style!.captions).toMatchObject({ box: false, position: "lower" });
