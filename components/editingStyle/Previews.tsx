@@ -15,7 +15,7 @@
 import "./previews.css";
 import { createContext, useContext } from "react";
 import dynamic from "next/dynamic";
-import type { BarPreview, CaptionPreview, Previews as PreviewMap, ShotRow, ShotsPreview } from "@/lib/editingDna/previews";
+import type { BarPreview, CaptionPreview, Previews as PreviewMap, ShotRow } from "@/lib/editingDna/previews";
 
 const CaptionFrame = dynamic(() => import("./CaptionFrames"), { ssr: false });
 
@@ -40,7 +40,13 @@ export function Preview({ at }: { at: string }) {
   const p = previews[at];
   if (!p) return null;
   if (p.kind === "bar") return <RangeBar p={p} />;
-  if (p.kind === "shots") return <ShotRows p={p} nameOf={nameOf} />;
+  if (p.kind === "shots") {
+    // Each video's strip is held once for the page (`strips`); a finding lists its videos and whether each agrees.
+    const strips = previews.strips;
+    const rows: ShotRow[] = strips?.kind === "strips" ? p.rows.flatMap((r) => (strips.of[r.id] ? [{ ...strips.of[r.id], agrees: r.agrees }] : [])) : [];
+    return rows.length ? <ShotRows says={p.says} rows={rows} nameOf={nameOf} /> : null;
+  }
+  if (p.kind === "strips") return null;
   return <CaptionSample p={p} />;
 }
 
@@ -74,7 +80,7 @@ function RangeBar({ p }: { p: BarPreview }) {
   );
 }
 
-function ShotRows({ p, nameOf }: { p: ShotsPreview; nameOf?: (id: string) => string }) {
+function ShotRows({ says, rows, nameOf }: { says: string; rows: ShotRow[]; nameOf?: (id: string) => string }) {
   const row = (r: ShotRow) => (
     <li key={r.id} className="es-pv-row">
       <span className="es-pv-row-name">{nameOf?.(r.id) ?? r.label ?? "Untitled video"}</span>
@@ -85,11 +91,11 @@ function ShotRows({ p, nameOf }: { p: ShotsPreview; nameOf?: (id: string) => str
       ) : <span className="es-pv-row-says">{r.says}</span>}
     </li>
   );
-  const agreeing = p.rows.filter((r) => r.agrees);
-  const differing = p.rows.filter((r) => !r.agrees);
+  const agreeing = rows.filter((r) => r.agrees);
+  const differing = rows.filter((r) => !r.agrees);
   return (
     <div className="es-pv es-pv-shots">
-      <p className="es-pv-says">{p.says}</p>
+      <p className="es-pv-says">{says}</p>
       {/* The same two groups, named the same way, as the lists of videos beside it. */}
       {agreeing.length > 0 && (<><p className="es-pv-group">Videos that agree</p><ul className="es-pv-rows">{agreeing.map(row)}</ul></>)}
       {differing.length > 0 && (<><p className="es-pv-group">Videos that differ</p><ul className="es-pv-rows">{differing.map(row)}</ul></>)}

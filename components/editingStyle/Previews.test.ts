@@ -50,11 +50,15 @@ const PREVIEWS: Previews = {
   },
   "shots:pacing.shotSpread": {
     kind: "shots",
-    rows: [
-      { id: "v1", label: "TEST First video", agrees: true, drawn: true, blocks: [{ start: 0, width: 0.25 }, { start: 0.25, width: 0.75 }], span: 0.5, aria: "TEST 2 shots aria" },
-      { id: "v2", label: null, agrees: false, drawn: false, says: "TEST not drawn says" },
-    ],
+    rows: [{ id: "v1", agrees: true }, { id: "v2", agrees: false }],
     says: "TEST shots says",
+  },
+  strips: {
+    kind: "strips",
+    of: {
+      v1: { id: "v1", label: "TEST First video", drawn: true, blocks: [{ start: 0, width: 0.25 }, { start: 0.25, width: 0.75 }], span: 0.5, aria: "TEST 2 shots aria" },
+      v2: { id: "v2", label: null, drawn: false, says: "TEST not drawn says" },
+    },
   },
   "seen:captions.seen": {
     kind: "caption", drawn: true, words: "TEST sample line",

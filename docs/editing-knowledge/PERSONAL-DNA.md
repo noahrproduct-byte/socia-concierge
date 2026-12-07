@@ -3081,11 +3081,10 @@ rows the page already loads.
   - *Range bar*, under every brand-wide measured finding and under the customer's own stated brand-wide range: one
     mark for each measured video (the pattern's own videos, a file posted twice once), a tick where it agrees and an
     open circle where it differs, the agreeing range as a shaded band (a finding) or the customer's range as an
-    outlined one (a preference), both ends labelled with real numbers. No bar under three measured videos, no mark
+    outlined one (a preference), both ends labelled with real numbers: the lowest and highest of the measured values and the band's two ends. What the label says of the videos is their own lowest and highest. No bar under three measured videos, no mark
     for a video with no value, no band where no range could be stated.
   - *Shot rows*, inside "Why SOCIA says this" of the pace findings other than length: one row a video, each block a
-    shot from the measured cut times (`pace.ts` `shotsOf`, the rule `paceOf` uses), every row on one scale of time
-    (a video's row is as long as the video against the longest drawn). A video is not drawn, and says why, where
+    shot from the measured cut times (`pace.ts` `shotsOf`, the rule `paceOf` uses), every row on one scale of time (a video's row is as long as the video against the longest drawn on the page); a video's strip is held once in the page's data (`strips`), whichever findings list it. A video is not drawn, and says why, where
     its cuts were not all kept, its length is not known, the picture read runs past its length, or it has more
     than 150 shots.
   - *Caption sample*, beside "captions, as seen" and beside a preference that carries a caption choice: two frames,
@@ -3098,8 +3097,7 @@ rows the page already loads.
 - **What a drawing may say.** Bars and shot rows show what was measured in the brand's videos, at every support
   level, and never what a new cut will do. Only the caption sample shows what SOCIA would make, only from what is
   really carried, and its sentence says "sets" only for a preference a cut reads today.
-- **Where none is drawn.** Under "By kind of video"; for a preference that is scoped, rejected, set aside or
-  SOCIA's own note; for anything heard.
+- **Where none is drawn.** Under "By kind of video"; for a preference that is for some kinds of video or platforms, for one project, rejected, set aside or SOCIA's own note; for anything heard.
 - **Reach.** Each bar and strip is an image with a text label built from the same numbers; the caption frames are
   hidden from a screen reader and their caption is their text; no focus stop is added; nothing moves.
 - **Not built, and why.** Video covers or stills beside a finding: no cover is stored (a video row keeps only

@@ -9,7 +9,7 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import { DECISION_SOURCE } from "./answers";
 import { PACE, paceOf, shotsOf } from "./pace";
-import { MAX_DRAWN_SHOTS, PREVIEW_SAYS, SAMPLE_LINE, type BarPreview, type CaptionPreview, type Preview, type ShotsPreview } from "./previews";
+import { MAX_DRAWN_SHOTS, PREVIEW_SAYS, SAMPLE_LINE, shotRowsOf, type BarPreview, type CaptionPreview, type Preview, type Previews, type ShotRow, type ShotsPreview } from "./previews";
 import { profileView } from "./profileView";
 import { seenFindingsFrom } from "./seenFindings";
 import { TEXT_NOTES, type TextPattern } from "./textPatterns";
@@ -37,7 +37,8 @@ const video = (secs: number, every: number, over: Partial<DnaVideo> = {}, m: Par
   };
 };
 const bar = (p: Preview | undefined): BarPreview => { expect(p?.kind).toBe("bar"); return p as BarPreview; };
-const shotsAt = (p: Preview | undefined): ShotsPreview => { expect(p?.kind).toBe("shots"); return p as ShotsPreview; };
+/** One pace finding's shot rows as drawn: its sentence, and each listed video's strip (held once, under `strips`) with whether it agrees. */
+const shotsAt = (all: Previews | undefined, key: string): { says: string; rows: ShotRow[] } => { const p = all?.[key]; expect(p?.kind).toBe("shots"); return { says: (p as ShotsPreview).says, rows: shotRowsOf(all, key) }; };
 const caption = (p: Preview | undefined): CaptionPreview => { expect(p?.kind).toBe("caption"); return p as CaptionPreview; };
 
 /** A captions answer as My editing style saves it: stated, confirmed, made there. */
@@ -64,7 +65,37 @@ describe("the range bar", () => {
     expect(b.marks.find((m) => m.value === 40)).toMatchObject({ at: 1, agrees: false, label: expect.stringMatching(/^TEST video/) });
     expect(b.marks.every((m) => m.at >= 0 && m.at <= 1)).toBe(true);
     expect(b.says).toBe("Each mark is one measured video. The shaded band is 15 to 25 seconds, the range SOCIA counts as agreeing.");
-    expect(b.label).toBe("5 measured videos, from 15 to 40 seconds. 4 are inside the shaded band, 15 to 25, and 1 outside it.");
+    // What is said of the videos is their own lowest and highest (19 and 40), never a band end no video has (15).
+    expect(b.label).toBe("5 measured videos, from 19 to 40 seconds. 4 are inside the shaded band, 15 to 25, and 1 outside it.");
+  });
+
+  it("review: a preference's label says the videos' own span, never the range's end; one set aside, or one project's, gets no bar", () => {
+    const rows = [20, 21, 19, 20, 22].map((s) => video(s, 2));
+    const far = pref(WS_A, { ...stated, category: "pacing", name: "TEST far range", value: { pacing: { durationSec: { min: 50, max: 60 } } }, source: "TEST customer instruction" } as never);
+    const b = bar(profileView(profile(), rows, [far]).previews?.[`pref:${far.id}`]);
+    expect(b.label).toBe("Your range, 50 to 60 seconds. 5 measured videos, from 19 to 22: 0 are inside your range and 5 outside it.");
+    // The scale still runs to the range, so the outlined band is on it.
+    expect([b.ends.min.value, b.ends.max.value]).toEqual([19, 60]);
+    // Set aside: on its way out, not called "your range".
+    const mark = { preferenceId: far.id, reason: "removed", replacedBy: null, at: NOW, by: "TEST" } as never;
+    expect(profileView(profile({ confirmedAt: NOW }), rows, [far], [mark]).previews?.[`pref:${far.id}`]).toBeUndefined();
+    // One project's (only a temporary preference names a project, and only an explicit one gets a bar): no bar.
+    const project = { ...far, id: "00000000-0000-4000-8000-0000000000ab", kind: "temporary" as const, projectId: "00000000-0000-4000-8000-0000000000aa" };
+    expect(profileView(profile(), rows, [project]).previews?.[`pref:${project.id}`]).toBeUndefined();
+  });
+
+  it("review: a video's strip is held once for the page, whichever findings list it", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => video(60 + i, 1));
+    const p = profileView(profile(), rows, []).previews!;
+    const lists = Object.entries(p).filter(([k]) => k.startsWith("shots:"));
+    expect(lists.length).toBeGreaterThan(1);
+    // No list carries blocks; the strips do, once for each video.
+    for (const [, v] of lists) expect(JSON.stringify(v)).not.toContain("blocks");
+    const strips = p.strips;
+    expect(strips?.kind).toBe("strips");
+    if (strips?.kind === "strips") expect(Object.keys(strips.of).sort()).toEqual(rows.map((r) => r.id).sort());
+    // And every list still draws its own videos, each with whether it agrees.
+    for (const [k, v] of lists) if (v.kind === "shots") expect(shotRowsOf(p, k).map((r) => [r.id, r.agrees])).toEqual(v.rows.map((r) => [r.id, r.agrees]));
   });
 
   it("a duplicate file is one mark", () => {
@@ -127,7 +158,7 @@ describe("the range bar", () => {
     const keys = Object.keys(v.previews ?? {});
     const brand = v.patterns.all.map((p) => p.path);
     expect(keys.filter((k) => k.startsWith("pattern:")).sort()).toEqual(brand.map((p) => `pattern:${p}`).sort());
-    expect(keys.every((k) => /^(pattern|shots):/.test(k))).toBe(true);
+    expect(keys.every((k) => /^(pattern|shots):/.test(k) || k === "strips")).toBe(true);
     expect(bar(v.previews?.["pattern:pacing.durationSec"]).marks).toHaveLength(6);
   });
 });
@@ -138,7 +169,7 @@ describe("the shot rows", () => {
     const v = profileView(profile(), rows, [], [], [], null);
     expect(v.previews?.["shots:pacing.durationSec"]).toBeUndefined();
     expect(Object.keys(v.previews ?? {}).filter((k) => k.startsWith("shots:")).every((k) => k.slice(6).startsWith("pacing."))).toBe(true);
-    const s = shotsAt(v.previews?.["shots:pacing.avgShotSec"]);
+    const s = shotsAt(v.previews, "shots:pacing.avgShotSec");
     expect(s.says).toBe(PREVIEW_SAYS.shots);
     const avg = v.patterns.all.find((p) => p.path === "pacing.avgShotSec")!;
     expect(s.rows.map((r) => r.id)).toEqual([...avg.agreeing, ...avg.differing]);
@@ -160,7 +191,7 @@ describe("the shot rows", () => {
     const noTimes = video(20, 2, {}, { cutTimes: undefined });
     const many = video(160, 1);
     const rows = [video(20, 2), video(21, 2), video(19, 2), partial, noTimes, many];
-    const s = shotsAt(profileView(profile(), rows, []).previews?.["shots:pacing.cutsPerMin"]);
+    const s = shotsAt(profileView(profile(), rows, []).previews, "shots:pacing.cutsPerMin");
     const by = new Map(s.rows.map((r) => [r.id, r]));
     // cutsPerMin is measured for a video whose times were not kept; the partial scan has no rate, so it is no row here.
     expect(by.has(partial.id)).toBe(false);
@@ -274,7 +305,7 @@ describe("the caption sample", () => {
 });
 
 describe("the words", () => {
-  const every = (p: Preview): string[] => p.kind === "bar" ? [p.says, p.label] : p.kind === "shots" ? [p.says, ...p.rows.map((r) => (r.drawn ? r.aria : r.says))] : p.drawn ? [p.says, ...p.sets] : [p.says];
+  const every = (p: Preview): string[] => p.kind === "bar" ? [p.says, p.label] : p.kind === "shots" ? [p.says] : p.kind === "strips" ? Object.values(p.of).map((r) => (r.drawn ? r.aria : r.says)) : p.drawn ? [p.says, ...p.sets] : [p.says];
   it("every sentence is in sentence case and has no em dash", () => {
     const rows = [...[20, 21, 19, 20].map((s) => video(s, 2, {}, { loudnessLufs: -14, brightness: 0.5, contrast: 0.4, saturation: 0.3, warmth: 0.01 })), video(160, 1), video(20, 2, {}, { cutTimes: undefined })];
     const own = pref(WS_A, { ...stated, category: "pacing", name: "TEST length", value: { pacing: { durationSec: { min: 18, max: 22 } } }, source: DECISION_SOURCE.added });

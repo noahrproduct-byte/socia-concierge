@@ -55,10 +55,16 @@ export type BarPreview = {
 };
 /** One shot, as a share of the video's stated length: where it starts and how wide it is, 0 to 1. */
 export type ShotBlock = { start: number; width: number };
-export type ShotRow =
-  | { id: string; label: string | null; agrees: boolean; drawn: true; blocks: ShotBlock[]; /** The video's length against the longest drawn here, 0 to 1: every strip is on one scale of time. */ span: number; /** aria-label text */ aria: string }
-  | { id: string; label: string | null; agrees: boolean; drawn: false; says: string };
-export type ShotsPreview = { kind: "shots"; rows: ShotRow[]; says: string };
+/** One video's strip of shots, or why it is not drawn. Held once for the page (`strips`), whichever findings list the video. */
+export type ShotStrip =
+  | { id: string; label: string | null; drawn: true; blocks: ShotBlock[]; /** The video's length against the longest drawn on the page, 0 to 1: every strip is on one scale of time. */ span: number; /** aria-label text */ aria: string }
+  | { id: string; label: string | null; drawn: false; says: string };
+/** A strip as one finding lists it: with whether that video agrees with the finding. */
+export type ShotRow = ShotStrip & { agrees: boolean };
+/** The videos one pace finding lists, agreeing first; each one's strip is in `strips`. */
+export type ShotsPreview = { kind: "shots"; rows: { id: string; agrees: boolean }[]; says: string };
+/** Every strip a finding lists, by video id, once. */
+export type StripsPreview = { kind: "strips"; of: Record<string, ShotStrip> };
 export type CaptionPreview =
   | {
     kind: "caption";
@@ -75,8 +81,15 @@ export type CaptionPreview =
     says: string;
   }
   | { kind: "caption"; drawn: false; says: string };
-export type Preview = BarPreview | ShotsPreview | CaptionPreview;
-/** Keyed `pattern:<path>`, `shots:<path>`, `seen:<path>` or `pref:<id>`. A key that is absent has nothing to draw. */
+export type Preview = BarPreview | ShotsPreview | StripsPreview | CaptionPreview;
+
+/** The rows one pace finding draws: its videos' strips, each with whether it agrees. A video with no strip is left out. Pure. */
+export function shotRowsOf(previews: Previews | undefined, key: string): ShotRow[] {
+  const [p, strips] = [previews?.[key], previews?.strips];
+  if (p?.kind !== "shots" || strips?.kind !== "strips") return [];
+  return p.rows.flatMap((r) => (strips.of[r.id] ? [{ ...strips.of[r.id], agrees: r.agrees }] : []));
+}
+/** Keyed `pattern:<path>`, `shots:<path>`, `seen:<path>` or `pref:<id>`, and `strips` (the strips the shot rows draw, once). A key that is absent has nothing to draw. */
 export type Previews = Record<string, Preview>;
 
 /** Above this many shots a row is not drawn: the blocks would be thinner than a line. */
@@ -153,7 +166,9 @@ export function previewsOf(input: PreviewsInput): Previews {
     const values = valuesOf(p);
     if (!values.length) return null;
     const all = [...values.map((x) => x.value), ...(band ? [band.min, band.max] : [])];
+    // The scale runs to the lowest and highest number drawn (a mark or a band end); what is SAID of the videos is their own lowest and highest.
     const [lo, hi] = [Math.min(...all), Math.max(...all)];
+    const [vlo, vhi] = [Math.min(...values.map((x) => x.value)), Math.max(...values.map((x) => x.value))];
     const marks = values.map((x) => ({ id: x.id, label: labels.get(x.id) ?? null, value: x.value, at: at(x.value, lo, hi), agrees: agrees(x.id, x.value) }));
     const inside = marks.filter((m) => m.agrees).length;
     return {
@@ -161,11 +176,12 @@ export function previewsOf(input: PreviewsInput): Previews {
       ends: { min: { value: lo, label: num(lo) }, max: { value: hi, label: num(hi) } },
       marks,
       band: band ? { ...band, from: at(band.min, lo, hi), to: at(band.max, lo, hi) } : null,
-      label: of === "pattern" ? PREVIEW_SAYS.findingLabel(marks.length, lo, hi, p.path, band, inside) : PREVIEW_SAYS.preferenceLabel(marks.length, lo, hi, p.path, band!, inside),
+      label: of === "pattern" ? PREVIEW_SAYS.findingLabel(marks.length, vlo, vhi, p.path, band, inside) : PREVIEW_SAYS.preferenceLabel(marks.length, vlo, vhi, p.path, band!, inside),
       says: of === "pattern" ? (band ? PREVIEW_SAYS.finding(band.min, band.max, p.path) : PREVIEW_SAYS.findingNoBand) : PREVIEW_SAYS.preference(band!.min, band!.max, p.path),
     };
   };
 
+  const strips = new Map<string, { strip: ShotStrip; sec: number }>();
   for (const p of input.patterns) {
     // No band where no range could be stated (./patterns.ts: a middle value too small for one).
     const band = p.range.min <= p.range.max ? p.range : null;
@@ -173,21 +189,23 @@ export function previewsOf(input: PreviewsInput): Previews {
     const b = bar("pattern", p, band, (id) => agreeing.has(id));
     if (b) out[`pattern:${p.path}`] = b;
     if (p.path.startsWith("pacing.") && p.path !== "pacing.durationSec") {
-      const rows = [...p.agreeing.map((id) => [id, true] as const), ...p.differing.map((id) => [id, false] as const)].flatMap(([id, agrees]) => {
-        const m = measured.get(id);
-        return m ? [{ row: shotRow(id, labels.get(id) ?? null, agrees, m), sec: m.durationSec ?? 0 }] : [];
-      });
-      // One scale of time for every strip: each video's length against the longest drawn.
-      const longest = Math.max(0, ...rows.filter((r) => r.row.drawn).map((r) => r.sec));
-      const scaled = rows.map(({ row, sec }) => (row.drawn && longest > 0 ? { ...row, span: Math.round((sec / longest) * 1e4) / 1e4 } : row));
-      if (scaled.length) out[`shots:${p.path}`] = { kind: "shots", rows: scaled, says: PREVIEW_SAYS.shots };
+      // The finding lists its videos; each video's strip is shaped once for the page, whichever findings list it.
+      const rows = [...p.agreeing.map((id) => ({ id, agrees: true })), ...p.differing.map((id) => ({ id, agrees: false }))].filter((r) => measured.has(r.id));
+      for (const r of rows) if (!strips.has(r.id)) strips.set(r.id, { strip: shotStrip(r.id, labels.get(r.id) ?? null, measured.get(r.id)!), sec: measured.get(r.id)!.durationSec ?? 0 });
+      if (rows.length) out[`shots:${p.path}`] = { kind: "shots", rows, says: PREVIEW_SAYS.shots };
     }
+  }
+  if (strips.size) {
+    // One scale of time for every strip on the page: each video's length against the longest drawn.
+    const longest = Math.max(0, ...Array.from(strips.values()).filter((s) => s.strip.drawn).map((s) => s.sec));
+    out.strips = { kind: "strips", of: Object.fromEntries(Array.from(strips.entries()).map(([id, { strip, sec }]) => [id, strip.drawn && longest > 0 ? { ...strip, span: Math.round((sec / longest) * 1e4) / 1e4 } : strip])) };
   }
 
   for (const pr of input.preferences) {
     // The customer's own range for the whole brand, against the videos the pattern at its place counted. One for some
-    // kinds of video or platforms only is not set against the whole brand's videos.
-    if (pr.kind !== "explicit" || pr.formats?.length || pr.platforms?.length) continue;
+    // kinds of video or platforms, or for one project, is not set against the whole brand's videos; one set aside is
+    // on its way out and is not called "your range".
+    if (pr.kind !== "explicit" || pr.formats?.length || pr.platforms?.length || pr.projectId != null || input.setAside.has(pr.id)) continue;
     const range = rangeIn(pr.value);
     const p = range ? byPath.get(range.path) : undefined;
     if (!range || !p) continue;
@@ -204,7 +222,8 @@ export function previewsOf(input: PreviewsInput): Previews {
   const madeHere: readonly string[] = Object.values(DECISION_SOURCE);
   for (const pr of input.preferences) {
     // One set aside is on its way out; one for some kinds of video or platforms is read by no cut today (its level is "saved").
-    if (input.setAside.has(pr.id) || pr.formats?.length || pr.platforms?.length) continue;
+    // One project's preference is read on that project's cut only: no sample is drawn for the brand's page.
+    if (input.setAside.has(pr.id) || pr.formats?.length || pr.platforms?.length || pr.projectId != null) continue;
     const carried = carriedFrom(pr, { savedCaptions: input.savedCaptions, preferences: input.standing }).carried;
     const how = standingOf({ madeHere: madeHere.includes(pr.source), setAside: false }, input.confirmed) === "used" ? "sets" : "would set";
     const sample = captionSample(carried, how, pr.id, pr.name, pr.source);
@@ -214,14 +233,14 @@ export function previewsOf(input: PreviewsInput): Previews {
 }
 
 /** One video's row of shots, or why it is not drawn (paceOf's own reason where shotsOf has none). */
-function shotRow(id: string, label: string | null, agrees: boolean, m: DnaVideo["measurements"]): ShotRow {
+function shotStrip(id: string, label: string | null, m: DnaVideo["measurements"]): ShotStrip {
   const shots = shotsOf(m);
   if (!shots) {
     const note = paceOf(m).notes[0];
     const says = note === PACE_NOTES.noLength ? PREVIEW_SAYS.shotsNotDrawn.length : note === PACE_NOTES.pictureLonger ? PREVIEW_SAYS.shotsNotDrawn.picture : PREVIEW_SAYS.shotsNotDrawn.cuts;
-    return { id, label, agrees, drawn: false, says };
+    return { id, label, drawn: false, says };
   }
-  if (shots.length > MAX_DRAWN_SHOTS) return { id, label, agrees, drawn: false, says: PREVIEW_SAYS.shotsNotDrawn.many };
+  if (shots.length > MAX_DRAWN_SHOTS) return { id, label, drawn: false, says: PREVIEW_SAYS.shotsNotDrawn.many };
   const d = m.durationSec!;
   // A shot that ends at a cut a little after the stated length is drawn to the stated length: the scale is the video's.
   const blocks = shots.flatMap((s) => {
@@ -229,7 +248,7 @@ function shotRow(id: string, label: string | null, agrees: boolean, m: DnaVideo[
     const end = Math.round((Math.min(s.start + s.sec, d) / d) * 1e4) / 1e4;
     return end > start ? [{ start, width: Math.round((end - start) * 1e4) / 1e4 }] : [];
   });
-  return { id, label, agrees, drawn: true, blocks, span: 1, aria: PREVIEW_SAYS.shotsLabel(blocks.length, d) };
+  return { id, label, drawn: true, blocks, span: 1, aria: PREVIEW_SAYS.shotsLabel(blocks.length, d) };
 }
 
 /** Two hex colours within TEXT_RULE.colorNear of each other on red, green and blue. False where either is not a six-digit hex. */
