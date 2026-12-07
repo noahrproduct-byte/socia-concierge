@@ -777,11 +777,11 @@ words. That is true of the marks. It is not true of what the editing model is se
 (`lib/editingKnowledge/contextBlock.ts`) lists a decided preference without the limits of a partial capability.
 That is how Phase 2 was built, and this change does not touch it.
 
-| Mark | What it means | Paths, of 93 |
+| Mark | What it means | Paths, of 97 |
 | --- | --- | --- |
 | Set by rule | A rule reads it to set an editor field from a confirmed preference | 10: the font, text background and shadow of all text; caption style, placement, background and key words; the outline of all text, which is read only as part of the text background's rule and sets nothing by itself; the video's length, in part, which is held where the cut is shaped and not by the rules that set the look (see "A confirmed length holds a cut's length"); and the captions as seen in the brand's own videos, in part: three of its parts are carried into the caption background, placement and key words and set by their rules, and no capability stands for the place itself (see "The captions as seen, carried into the editor's settings") |
 | Editor only | The editor has the operation, in whole or in part, or has code for it that has not been checked; no rule sets it from a preference | 20: among them shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part), speed ramps and beat sync (not checked) |
-| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot. (For the places that hold what a look saw, less still: nothing of the preference reaches a cut at all, so there is nothing to win, tell or record.) | 15: free text position, a look set field by field for each of the six kinds of text, and eight of the nine places that hold what a look at the brand's own videos saw, in the look's own words (all but the captions'; see "Findings from what a look saw") |
+| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot. (For the places that hold what a look saw, less still: nothing of the preference reaches a cut at all, so there is nothing to win, tell or record.) | 19: free text position, a look set field by field for each of the six kinds of text, eight of the nine places that hold what a look at the brand's own videos saw, in the look's own words (all but the captions'; see "Findings from what a look saw"), and the four places for what was heard (see "Heard in a brand's videos: counted and shown") |
 | Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 48: among them text size, colour and case, shot types, composition, music style, hooks and structure, and the five measured ranges added for patterns in the picture and the sound (the picture's brightness, contrast, strength of colour and colour balance, and the sound's loudness): the editor has no setting that aims at a measured value |
 
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
@@ -847,12 +847,12 @@ path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
 | `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
 | `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | At free text position and the six looks for each kind of text: nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value. At the eight places for what a look saw other than the captions': the preference is taken out before the cut's knowledge is put together, so the path has no decision, no line and no rule. (The captions as seen are at this level too whenever nothing of the value would be carried: see "The captions as seen, carried into the editor's settings") |
 
-At the schema's 93 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
+At the schema's 97 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
 shadow of all text; caption style), at `partly` at 6 (the text outline; caption placement, key words and
-background; the video's length; the captions as seen), at `saved` at 15 (free text position, the six looks for each kind of text, and
-the eight places for what a look saw other than the captions') and
+background; the video's length; the captions as seen), at `saved` at 19 (free text position, the six looks for each kind of text,
+the eight places for what a look saw other than the captions', and the four for what was heard) and
 at `guidance` at the other 68. Those are the levels of the paths. The captions as seen are the one path whose level is read from the
-value and the brand as well: `saved` where nothing of the value would be carried on a cut. `supportLevel.test.ts` puts a stated preference at every one of the 93 paths through a real cut's
+value and the brand as well: `saved` where nothing of the value would be carried on a cut. `supportLevel.test.ts` puts a stated preference at every one of the 97 paths through a real cut's
 knowledge and rules and holds each level to what happened.
 
 What a cut is given at `saved` (at the seven paths that are not for what a look saw; at the eight that are it is given
@@ -867,8 +867,8 @@ second. The value stays whole in the profile and in the package's record of what
 holds on every cut: the editor cannot do it, it does not change a video today, and it is kept for when the editor
 can. A rejection at such a path is another line ("Avoid: ..."), which does name the value: the model is told to
 stay away from something the editor cannot do anyway, and the rejection's own sentence says only that saying no
-to it does not change a video today. That is so at seven of the fifteen `saved` paths (free text position and the
-six looks for each kind of text). At the other eight, places for what a look saw, neither a preference nor a
+to it does not change a video today. That is so at seven of the nineteen `saved` paths (free text position and the
+six looks for each kind of text). At the other twelve, places for what a look saw or heard, neither a preference nor a
 rejection reaches a cut in any form: no line, no value, no "Avoid" (see "Findings from what a look saw"). At the ninth such place, the captions', a rejection reaches no cut either, and of a preference only the carried parts do.
 
 Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
@@ -2916,8 +2916,8 @@ Limits of this pass, as built:
 
 The words said in a customer's own videos, and a model's reading of those words for how each video is told, on the
 shared store of what is known about a video. Built: the shapes (below), and the pass that makes them, behind three
-settings that are off on every server. Nothing has been transcribed or read for real, nothing is counted from them
-and nothing is shown.
+settings that are off on every server. Nothing has been transcribed or read for real. How what is on record is counted
+and shown is in "Heard in a brand's videos: counted and shown", below.
 
 **Two heard kinds** (`lib/videoObservations/keys.ts`). `LOOK_KINDS` are the four a look gives, unchanged;
 `HEARD_KINDS` are `transcript` and `storytelling`; `OBSERVATION_KINDS` is both. A heard kind is held only under a
@@ -3067,6 +3067,74 @@ logged or written in an error.
 makes the store and the constraint that keeps heard rows under a customer's own file); a line on the privacy page
 naming AssemblyAI and Anthropic for this use; one real transcript checked against the whole-seconds rule above; and
 Noah's word.
+
+## Heard in a brand's videos: counted and shown
+
+This section is the one account of how what was heard in a brand's own videos, and how they are told, is counted,
+shown and answered (heard step 2b). Other files point here. Nothing in it runs until a transcript is on record,
+which needs the settings above; nothing has been counted from a real transcript or reading, and none of the
+thresholds was tuned on a real account.
+
+**What is counted** (`lib/editingDna/toldPatterns.ts`, read by `toldPatternsLoad.ts` under the customer's own key
+for each of the brand's own read files, at each kind's current version, as the text on screen is). The videos are
+the brand's own that count (`patterns.ts` `measuredVideos`), each file once, of which those with a transcript on
+record. Four findings, one at each place of `style.ts` `TOLD_LEAVES`:
+
+| Place | Finding | Parts | From |
+| --- | --- | --- | --- |
+| `audio.heard` | Speech, as counted from this brand's transcripts | the share of the video with words said, words a minute, when the first word comes, pauses a minute (each a range) | the transcript |
+| `hooks.found` | Openings, as found in this brand's videos | words said in the first 3 seconds, text on screen in the first 3 seconds, the spoken hook's angle, what the first frame is mainly of | the transcript, a reading of it, and what a look saw in still frames |
+| `storytelling.found` | How videos are told, as read from this brand's transcripts | the roles of the parts in order (two in a row with one role count as one), the last part | a reading of the transcript |
+| `cta.found` | Calls to action said or shown, as found in this brand's videos | said, on screen, what a said one asks for, the third it comes in | the transcript, a reading of it, and what a look saw in still frames |
+
+**What counts as said.** A video counts for anything said (every number, words in the opening, the angle, the parts,
+a call to action said) only where its transcript has at least 10 words and the reader's detector judged speech
+likely in its sound (`speech.ts` `restsOnSpeech`). A recogniser writes down sung words as it does speech, so a video
+with words and no likely speech counts for nothing said. No words recognised is never said as no speech: such a
+video is simply not counted, and a note says how many were not. A reading counts only where it was made from the
+transcript on record (the same version and number of words); a part of a reading the model marked as low confidence
+is not counted, and "cannot tell" is never a value. No time or quote of the model's is kept or shown: every time
+is worked out from the words' own times. Numbers are "counted from the transcript"; a reading is a model's reading
+of the transcript; nothing here says "measured" or gives an accuracy figure.
+
+**A sighting** (words or text in the opening, a call to action said or on screen) is seen or not seen. Not seen is
+counted among the videos that tell the part and never among those that agree, so it is never a usual value and is
+never kept. Text is not seen in the opening only where a frame within it was looked at and no text was kept there;
+a call to action is not seen on screen only where the look kept none anywhere; not seen in still frames is not
+absent from the video. The opening is the first 3 seconds, SOCIA's own choice.
+
+**The count** is the rule every pattern has (`countRule.ts`): at least three videos tell a part, and a usual value
+needs three in five of them; numbers by `countNear` (share within 0.15, first word within 0.5 s, pauses within 2 a
+minute of the middle value; words a minute a quarter either side). The answer as a whole is counted by the one rule
+a finding from what a look saw has: `seenFindings.ts` `choose` and `valueAt`, which `toldPatterns.ts` calls, with
+the same confidence sentences (`SEEN_CONFIDENCE`). So the two cannot drift.
+
+**Shown** on My editing style, under "Heard in this brand's videos", below the section of what a look saw, with the
+same row (`EditingStyle.tsx` `SeenRow`) and a lead of its own (`words.ts` `toldLead`: how many videos have a
+transcript, how many count for what is said, how many a model read, and what each part rests on). The section is
+there only where at least one video that counts has a transcript (`profileView.ts` `told`); its notes are the
+counting's own. The four findings are appended to the brand's findings from what a look saw
+(`seenFindingsFrom`'s third argument; `SeenFinding.from` says what each was found in) and read with them
+(`seenFindingsLoad.ts`: four more reads of the same store). They are for the brand as a whole only: nothing heard is
+counted by kind of video, and an answer for a kind at one of the four places is refused.
+
+**Answered** with yes or no, whole only: a finding's parts cannot be chosen (`seenChoice` refuses, and the row
+offers no choice), because the value builder of what a look saw knows only a look's keys and one for these was not
+needed to answer truly. A no is always to the whole finding. The four places are made and refused by exactly the
+rules of the nine (`isSeenPath` reads `FOUND_LEAVES`): never written by hand, no three-way choice. An answer keeps
+its count as evidence of kind `inferred`, with the source `decisions.ts` `HEARD_EVIDENCE_SOURCE` (for the speech and
+the telling, the transcripts and a model's reading of them; for openings and calls to action, those and a look at
+still frames).
+
+**Level.** The editor has no operation for any of it (capability `as_told`), so every finding and every answer, for
+every holder, is "Learned and saved, but not yet supported by the editor", and nothing says the editor uses it. What
+a preference says at the four places, wanted or rejected, is taken out before a cut's knowledge is put together
+(`conflicts.ts` `withoutSeen`, counted as inventory D64), so a cut's block, decisions, constraints and personalised cut are the same, byte for byte (the package's count of what was left out, D64, is the one thing that differs),
+as without it (`seenLeaves.test.ts`).
+
+**Not built**: counting by kind of video; choosing some parts; any use on a cut; showing a customer their own
+transcript; the counts of how often speech and music are likely (`audioPatterns.ts`) on the screen; reuse of the
+text on screen and composition already read for what a look saw (they are read again with the frames' times).
 
 ## Visual previews on My editing style (D3)
 

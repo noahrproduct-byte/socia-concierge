@@ -17,7 +17,7 @@ import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, r
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
 import { Preview, PreviewsProvider } from "./Previews";
-import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, toldLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, TOLD_NOTHING_KEPT_WORDS, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -66,7 +66,7 @@ function nextLine(v: ProfileView, day: (iso: string | null | undefined) => strin
   if (r.problem && !r.ready) return `The last study did not finish. ${r.problem}`;
   // Waiting: what the videos agree on now and the customer has not answered as it stands now.
   // A finding with no answer left to give, because a preference of the customer's own stands in the way of both, is not waiting on them.
-  const open = v.patterns.all.filter(awaitsAnswer).length + (v.seen?.findings.filter(seenAwaitsAnswer).length ?? 0);
+  const open = v.patterns.all.filter(awaitsAnswer).length + (v.seen?.findings.filter(seenAwaitsAnswer).length ?? 0) + (v.told?.findings.filter(seenAwaitsAnswer).length ?? 0);
   const counted = `${count(v.counts.counted, "video")} counted`;
   if (v.confirmedAt) return `You confirmed this editing style on ${day(v.confirmedAt)}. ${counted}.`;
   return open ? `${counted}. ${open === 1 ? "1 thing they have in common is" : `${open} things they have in common are`} waiting for your answer.` : `${counted}. Nothing is waiting for your answer.`;
@@ -253,6 +253,9 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under,
  * level are not shown, and the request names the ticked parts only. The server refuses a set too few videos share,
  * with a sentence. "Not my style" is always to the whole finding, and says so. After a yes with some of the parts,
  * the notice is the saved answer's own level (the route's answer), not the finding's.
+ *
+ * A finding from what was heard (`f.from` not "look", lib/editingDna/toldPatterns.ts) uses the same row, answered
+ * whole only: no choice of parts is offered (the server refuses one), and the row says "found" where a look's says "seen".
  */
 function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs, levelSaid }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; /** `parts`: some of the kept parts, by their keys; absent for all of them and for a "no". Absent: shown, not answered. */ onAnswer?: (path: string, answer: "confirm" | "reject", parts?: string[]) => Promise<boolean>; /** A kind's own finding: an answer is for that kind only. */ forKind?: ForKind; /** For a kind's finding: the parts (keys) where it and the brand as a whole both have a usual value and disagree. */ differs?: string[]; /** The level is said once above the kinds, so the row does not say it again. */ levelSaid?: boolean }) {
   const Name = forKind ? "h4" : "h3";
@@ -263,12 +266,14 @@ function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs, levelSai
   const kept = f.parts.filter((p) => p.kept);
   const rest = f.parts.filter((p) => !p.kept);
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const beside = besideSeenWords(f.beside, stated, Boolean(f.own?.blocksYes));
+  // Found in what was heard: answered whole, and never said to have been seen.
+  const heard = f.from !== "look";
+  const beside = besideSeenWords(f.beside, stated, Boolean(f.own?.blocksYes), heard ? "found" : "seen");
   // The parts of a stated answer that holds only some of them (the view's own list); null where it holds all of them.
   const answered = stated && f.answer?.parts ? f.answer.parts : null;
   // Which parts are the customer's style: asked where "that is my style" is offered and there is more than one part
   // to choose from. Once they have said yes it is asked again only when they choose to change which parts.
-  const canChoose = Boolean(onAnswer) && f.usual && !f.own?.blocksYes && kept.length > 1;
+  const canChoose = Boolean(onAnswer) && f.usual && !f.own?.blocksYes && kept.length > 1 && !heard;
   const [changing, setChanging] = useState(false);
   const shownParts = answered ?? kept.map((p) => p.property);
   const [ticked, setTicked] = useState<string[]>(shownParts);
@@ -310,7 +315,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs, levelSai
         <dl className="es-facts es-facts--open">
           {kept.map((p) => (<div key={p.property}><dt>{cap(p.label)}</dt><dd>{cap(p.words ?? "")}, in {p.seen} of {count(p.of, "video")}</dd></div>))}
         </dl>
-      ) : <p className="es-says">{SEEN_NOTHING_KEPT}</p>}
+      ) : <p className="es-says">{heard ? TOLD_NOTHING_KEPT_WORDS : SEEN_NOTHING_KEPT}</p>}
       {differing.length > 0 && <p className="es-note">{kindDiffersWords(differing.join(", "))}</p>}
       {/* The whole's count is about every part listed; with some unticked it is not the count of what would be kept, so it is not shown. */}
       {kept.length > 1 && !some && <p className="es-note">{f.together} of the {count(f.count, "video")} that tell every part listed here agree on all of them.</p>}
@@ -327,7 +332,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs, levelSai
           {stated && !answered && <span className="es-answered">You said this is your style.</span>}
           {answered && <span className="es-answered es-answered--earlier">{seenPartsAnswered(answered.map(labelOf))}</span>}
           {rejected && <span className="es-answered">You said this is not your style.</span>}
-          {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when what was seen was different. That answer is in your preferences; answering now replaces it.</span>}
+          {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when what was {heard ? "found" : "seen"} was different. That answer is in your preferences; answering now replaces it.</span>}
           {f.own && ownAgrees(f.own) && <span className="es-answered">{ownAgreesWords(f.own)}</span>}
           {f.own && !ownAgrees(f.own) && ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
           {choosing && ticked.length === 0 && <span className="es-answered es-answered--earlier">{SEEN_NO_PART}</span>}
@@ -752,14 +757,14 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
 
       <Tabs defaultValue="found">
         <TabList>
-          <Tab value="found" count={view.patterns.all.filter((p) => p.usual).length + (view.seen?.findings.filter((f) => f.usual).length ?? 0)}>What SOCIA found</Tab>
+          <Tab value="found" count={view.patterns.all.filter((p) => p.usual).length + (view.seen?.findings.filter((f) => f.usual).length ?? 0) + (view.told?.findings.filter((f) => f.usual).length ?? 0)}>What SOCIA found</Tab>
           <Tab value="preferences" count={view.preferences.length}>Your preferences</Tab>
           <Tab value="videos" count={view.videos.length}>Videos</Tab>
         </TabList>
 
         <TabPanel value="found" className="es-panel">
           {view.patterns.all.length === 0 ? (
-            !view.seen?.findings.length && <Empty>{view.patterns.notes[0] ?? "Nothing has been found yet."}</Empty>
+            !view.seen?.findings.length && !view.told?.findings.length && <Empty>{view.patterns.notes[0] ?? "Nothing has been found yet."}</Empty>
           ) : (
             <>
               <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used until you say it is your style and your editing style is confirmed. Each one says what the editor does with it today under &quot;Why SOCIA says this&quot;.</p>
@@ -802,6 +807,27 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
                 <details className="es-why">
                   <summary>What these counts rest on, and what could not be counted</summary>
                   <ul className="es-notes">{view.seen.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+                </details>
+              )}
+            </section>
+          )}
+          {/* What was heard and how videos are told (lib/editingDna/toldPatterns.ts): only where a video that counts has a
+              transcript; for the brand as a whole only; each finding answered whole. */}
+          {view.told && (
+            <section className="es-section">
+              <h2 className="es-h2">Heard in this brand&apos;s videos</h2>
+              <p className="es-lead">{toldLead(view.told.heard, view.told.findings.length)}</p>
+              {view.told.findings.length > 0 && (
+                <ul className="es-list">
+                  {view.told.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} busy={busy} notice={notice} onAnswer={(path, answer) => change(`${answer}:${path}`, `pattern:${path}`,
+                    () => call("/api/editing-dna/preferences", "POST", { [answer]: path }),
+                    answer === "confirm" ? f.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] : "Saved as not your style. It is in your preferences now.")} />)}
+                </ul>
+              )}
+              {view.told.notes.length > 0 && (
+                <details className="es-why">
+                  <summary>What these counts rest on, and what could not be counted</summary>
+                  <ul className="es-notes">{view.told.notes.map((n) => <li key={n}>{n}</li>)}</ul>
                 </details>
               )}
             </section>

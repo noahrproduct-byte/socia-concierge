@@ -410,7 +410,7 @@ export type Edl = {
    * lines in a dark pill under the accent rule, captions following the video's font.
    */
   textLook?: "clean";
-};
+  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision };
 
 /** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
 export type EdlLogo = { src: string; name?: string; corner?: true; ending?: true };
