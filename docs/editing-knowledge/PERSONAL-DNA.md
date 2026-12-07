@@ -1517,7 +1517,7 @@ to the build, or by the build itself for a cut made from one of SOCIA's suggesti
 | | The existing behaviour | The confirmed profile governs |
 | --- | --- | --- |
 | When | The account is not switched on, or the brand has no profile, or the customer has not confirmed it, or anything needed to tell could not be read | The account is switched on, the brand has a profile and the customer confirmed it |
-| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: what an answer says at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it in a look's words; three parts of an answer about the captions are first carried into the caption box, slot and key words, where nothing else of the brand's speaks to the setting, the brand has no caption setting or style sheet note saved, and what it saved could be read, and are read there (see "Findings from what a look saw" and "The captions as seen, carried into the editor's settings") |
+| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: what an answer says at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it in a look's words; three parts of a "That is my style" answer about the captions are first carried into the caption box, slot and key words, only where every condition of "The captions as seen, carried into the editor's settings" holds, and are read there (see "Findings from what a look saw" and "The captions as seen, carried into the editor's settings") |
 | The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed or inferred (its pacing as observed, the rest as inferred), below everything the customer stated, as on any account the knowledge system is on for |
 | What a person chose: a ready-made style, the sheet the owner approved, the brand's saved look, a video style the owner or an Admin saved | Used as before | Used as before |
 | Every other preference of the brand (Phase 2's: stated in the editor, read from the approved sheet) | Read as before | Read as before |
@@ -2349,9 +2349,11 @@ path's decision at the preference's rank, the setting's rule sets the editor's f
 allow (`personalize.ts`), and they are a line of the knowledge the editing model is given, as that setting.
 What was seen is still taken out in a look's words. Counted, never named (inventory D65, beside D64).
 
-**It never competes with anything else the brand holds about that setting.** Against everything else a carried part is weighed like any confirmed preference for that setting: it outranks
-SOCIA's own techniques and patterns (`types.ts` `CONFLICT_PRIORITY`), and loses to what outranks a confirmed
-preference. What it never does is replace something of the brand's own. One rule decides it (`carriedFrom`), and a cut and the My
+**What a carried part never replaces.** Another preference of the brand, this project's settings, a newer answer
+about what was seen, and what the brand saved for its videos' captions: the rules below. Against everything else
+it is weighed like any confirmed preference for that setting (`types.ts` `CONFLICT_PRIORITY`): it wins over a
+technique's value for the setting and over a reference's, a reference chosen for the edit included (no caller of
+a real cut sends references today). One rule decides it (`carriedFrom`), and a cut and the My
 editing style screen both ask that one function, so the screen cannot promise what a cut does not do:
 
 - nothing is carried while the brand's saved video settings say anything about captions, or may
@@ -2380,9 +2382,9 @@ editing style screen both ask that one function, so the screen cannot promise wh
 
 The note kept with an answer lists every kept part in the look's own words. The package's record of evidence
 holds a fixed sentence in its place for a preference that says nothing but what was seen, so the words of the parts that are not carried are
-nowhere in what a cut is given or keeps. The count of parts carried is taken before the cut's own filters: an
-answer for some kinds of video or some platforms is counted there and then used only on a cut for them, like
-any other preference, and the count's reason says so.
+nowhere in what a cut is given or keeps. The count of parts carried is taken before the cut's own filters (format, platform, project, and the style
+categories a request asks for): an answer for some kinds of video or some platforms is counted there and then
+used only on a cut for them, like any other preference, and the count's reason says so.
 
 **What the customer is told** (`support.ts`, `supportLevel.ts`, `profileView.ts`). The place is marked as set by
 rule in part, and a stated preference there is at "Partially supported" where at least one part of its value

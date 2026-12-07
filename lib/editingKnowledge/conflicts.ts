@@ -210,9 +210,9 @@ const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "c
  * other part it names is not. The ONE rule for it: a cut's knowledge (retrieve.ts) and the level a person is shown
  * (lib/editingDna/supportLevel.ts) both ask here, so the screen cannot promise what a cut does not do.
  *
- * Carried only from a preference the customer stated and confirmed, and never against anything else the brand
- * holds about that setting (SOCIA's own techniques and patterns it outranks, like any confirmed
- * preference):
+ * Carried only from a preference the customer stated and confirmed, and never over another preference of the
+ * brand, this project's settings, a newer answer or what the brand saved for its captions (a technique's or a
+ * reference's value it outranks, like any confirmed preference):
  *   - nothing while the brand's saved video settings say anything about captions. Not all of those are style values
  *     (a "lower" position, a highlight colour, the caption edge are applied by the editor itself), and a carried box,
  *     slot or highlight would override or switch off what was saved. So where there is one, or a note on the style sheet (free words that may be about captions), they stand whole;
