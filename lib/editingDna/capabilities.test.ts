@@ -5,7 +5,7 @@
 // requested analysis."
 
 import { describe, expect, it } from "vitest";
-import { ANALYSIS_CAPABILITIES, CAPABILITY_STATES, CAPABILITY_WORDS, HEARD_CAPABILITIES, HEARD_VERSION, LOOKED_CAPABILITIES, capabilitiesOf, heardNeeded, looksNeeded } from "./capabilities";
+import { ANALYSIS_CAPABILITIES, AUDIO_READER_VERSION, CAPABILITY_STATES, CAPABILITY_WORDS, HEARD_CAPABILITIES, HEARD_VERSION, LOOKED_CAPABILITIES, capabilitiesOf, heardNeeded, looksNeeded } from "./capabilities";
 import { READER_VERSION } from "./readFile";
 import { HEARD_KINDS, LOOK_KINDS, OBSERVATION_LIMITS, type HeardKind, type LookKind } from "@/lib/videoObservations/keys";
 import { STORY_VERSION } from "@/lib/videoObservations/story";
@@ -95,12 +95,16 @@ describe("each capability stands on its own", () => {
     expect(Object.values(caps).map((c) => c.state)).not.toContain("not_built");
   });
 
-  it("audio stands on the video's own reading: whether speech and music are likely, at today's reader version", () => {
+  it("audio stands on the video's own reading: whether speech and music are likely, from the reader that keeps them on", () => {
     expect(capabilitiesOf(video() as never, [], NOW).audio).toEqual({ state: "current", version: READER_VERSION, at: ago(600) });
+    // Read by the reader that first kept them, before a later one changed something else (where text likely changes):
+    // the technical measurements are outdated, the judgements are not.
+    const first = video({ analysisVersion: AUDIO_READER_VERSION });
+    expect([AUDIO_READER_VERSION < READER_VERSION, states(first, []).technical, capabilitiesOf(first as never, [], NOW).audio]).toEqual([true, "outdated", { state: "current", version: AUDIO_READER_VERSION, at: ago(600) }]);
     const cases: [string, Record<string, unknown>, string][] = [
-      ["read by an older reader", { analysisVersion: READER_VERSION - 1, measurements: { hasAudio: true, silenceShare: 0.1 } }, "outdated"],
+      ["read by an older reader", { analysisVersion: AUDIO_READER_VERSION - 1, measurements: { hasAudio: true, silenceShare: 0.1 } }, "outdated"],
       ["no sound track, today's reader", { measurements: { hasAudio: false } }, "not_possible"],
-      ["no sound track, an older reader", { analysisVersion: READER_VERSION - 1, measurements: { hasAudio: false } }, "not_possible"],
+      ["no sound track, an older reader", { analysisVersion: AUDIO_READER_VERSION - 1, measurements: { hasAudio: false } }, "not_possible"],
       ["never read", { analysisStatus: "pending", measurements: {} }, "not_possible"],
       ["being read", { analysisStatus: "processing", measurements: {} }, "not_possible"],
       ["read failed", { analysisStatus: "failed", measurements: {} }, "not_possible"],
@@ -111,12 +115,12 @@ describe("each capability stands on its own", () => {
       ["no fingerprint: the judgements are on the row all the same", { fingerprint: null }, "current"],
     ];
     for (const [what, over, state] of cases) expect([what, states(video(over), []).audio]).toEqual([what, state]);
-    expect(capabilitiesOf(video({ analysisVersion: READER_VERSION - 1 }) as never, [], NOW).audio).toEqual({ state: "outdated", version: READER_VERSION - 1, at: ago(600) });
+    expect(capabilitiesOf(video({ analysisVersion: AUDIO_READER_VERSION - 1 }) as never, [], NOW).audio).toEqual({ state: "outdated", version: AUDIO_READER_VERSION - 1, at: ago(600) });
   });
 
   it("audio never asks for a look: what a look is asked for is only ever the four looked kinds, whatever audio's state", () => {
     for (const measurements of [HEARD, {}, { hasAudio: false }, { hasAudio: true }]) {
-      for (const analysisVersion of [READER_VERSION, READER_VERSION - 1]) {
+      for (const analysisVersion of [READER_VERSION, AUDIO_READER_VERSION, AUDIO_READER_VERSION - 1]) {
         const needed = looksNeeded(video({ measurements, analysisVersion }) as never, [], NOW);
         expect(needed).toEqual([...LOOK_KINDS]);
         expect(needed as string[]).not.toContain("audio");

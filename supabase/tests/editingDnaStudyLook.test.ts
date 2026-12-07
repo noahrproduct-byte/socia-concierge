@@ -569,3 +569,19 @@ describe("nothing is counted against the customer", () => {
     expect(await counts()).toEqual(before);
   });
 });
+
+// Last, so the rows it leaves under the customer are not counted by the tests above.
+describe("a study that looks, where the text likely changes inside a shot", () => {
+  it("where the reader found the text likely changes inside a shot, the stills and the look take a frame just after it", async () => {
+    const withText = { ...MEASURED, likelyTextChanges: [5] };
+    const plan = planFrames(withText).frames.map((f) => f.atSec);
+    expect(plan).toContain(5.3);
+    expect(PLAN).not.toContain(5.3);
+    const b = await started(U.B, 1, "TEST-text");
+    const r = reader({ measurements: withText });
+    const L = looking();
+    await slice(b, 1, "TEST-text", r, studyLook(L.d));
+    expect(r.calls.map((c) => c.times)).toEqual([plan]);
+    expect(L.ask.mock.calls.map((c) => c[1].map((f) => f.atSec))).toEqual([plan]);
+  });
+});
