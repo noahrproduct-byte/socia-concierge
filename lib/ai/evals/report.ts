@@ -7,7 +7,7 @@
 import type { TaskId } from "@/lib/ai/tasks";
 import { ARM_LABEL, RULE, costPerCompleted, decide, median, p95, requestText, type ArmId, type ArmSummary, type Decision } from "./costEval";
 import { evalTask } from "./cases";
-import { shownAnswer, type BuiltPlan, type UnitResult } from "./run";
+import { shownAnswer, type BuiltPlan, type CacheProbeResult, type UnitResult } from "./run";
 
 export type ArmRow = ArmSummary & {
   arm: ArmId; model: string; effort: string | null;
@@ -120,14 +120,14 @@ function repeatedLines(plan: BuiltPlan, task: TaskId): string[] {
   return [...found];
 }
 
-export type ReportMeta = { plan: BuiltPlan; mode: "dry run" | "paid run"; budgetUsd: number; spentUsd: number; spentThisRunUsd: number; stopped: string | null; seed: number; writtenAt: string; priceWarning: string };
+export type ReportMeta = { plan: BuiltPlan; mode: "dry run" | "paid run"; budgetUsd: number; spentUsd: number; spentThisRunUsd: number; stopped: string | null; seed: number; writtenAt: string; priceWarning: string; ledgerPath?: string; cacheProbe?: CacheProbeResult | null };
 
 /** The report as markdown. */
 export function reportMarkdown(tasks: TaskReport[], meta: ReportMeta): string {
   const out: string[] = [];
   out.push(`# Cost efficiency evaluation: ${meta.plan.name} plan (${meta.mode})`);
   if (meta.mode === "dry run") out.push(`**Dry run.** Every answer, token count, duration and verdict below comes from a stand-in, not a model. The numbers test the pipeline and say nothing about any model.`);
-  out.push(`Written ${meta.writtenAt}. Ceiling ${usd(meta.budgetUsd)} (most the plan can cost: ${usd(meta.plan.ceilingUsd)}). Spent this run ${usd(meta.spentThisRunUsd)}, in all ${usd(meta.spentUsd)}. ${meta.plan.armCalls} arm calls and up to ${meta.plan.judgeCalls} judge calls planned. Judge order seed ${meta.seed}.${meta.stopped ? `\n\nStopped early: ${meta.stopped} The cases not reached are shown as not sent.` : ""}`);
+  out.push(`Written ${meta.writtenAt}. Ceiling ${usd(meta.budgetUsd)} (the plan cannot cost more than ${usd(meta.plan.ceilingUsd)}). Spent this run ${usd(meta.spentThisRunUsd)}; spent in all on the ${meta.mode === "dry run" ? "dry run's own" : "shared"} ledger${meta.ledgerPath ? ` (${meta.ledgerPath})` : ""}, every run and every plan together: ${usd(meta.spentUsd)}, against the one ceiling of ${usd(meta.budgetUsd)}. ${meta.plan.armCalls} arm calls and up to ${meta.plan.judgeCalls} judge calls planned. Judge order seed ${meta.seed}.${meta.stopped ? `\n\nStopped early: ${meta.stopped} The cases not reached are shown as not sent.` : ""}`);
   out.push(`Prices: lib/aiSpend.ts list prices. ${meta.priceWarning}`);
   out.push(`## The rule, stated before the run\n${RULE.text}`);
   out.push(`## What each layer can and cannot show\n${LAYERS.map((l) => `- ${l}`).join("\n")}`);
@@ -156,7 +156,17 @@ export function reportMarkdown(tasks: TaskReport[], meta: ReportMeta): string {
     }
     out.push(`Judge calls for this task cost ${usd(t.judgeUsd)} (not counted in the arms' cost per task).`);
   }
-  out.push(`## Prompt caching (estimates from the requests; the run's own cache reads are in the token lines above)`);
+  out.push(`## Prompt caching`);
+  out.push("Every arm above was sent with the cache markers removed, so no arm's cost depends on which one wrote the cache first. The product's cached cost is lower than these numbers for all arms alike.");
+  const probe = meta.cacheProbe;
+  if (probe) {
+    out.push(`Measured: the Planner's baseline sent twice with the product's 1-hour cache, on two days of the same account (the second can read what the first wrote).`);
+    for (const c of probe.calls) {
+      const u = c.usage ?? {};
+      out.push(`- ${c.caseId}: ${c.status}; cache write ${(u.cache_creation_input_tokens ?? 0).toLocaleString("en-US")} tokens, cache read ${(u.cache_read_input_tokens ?? 0).toLocaleString("en-US")}, plain input ${(u.input_tokens ?? 0).toLocaleString("en-US")}; cost ${usd(c.usd)} against ${usd(c.uncachedUsd)} for the same request without markers (answers differ in length, so compare the input lines, not only the totals).`);
+    }
+  } else out.push("No measured cache pair in this plan (it has no Planner cases).");
+  out.push(`Estimated, from the requests:`);
   for (const t of tasks) { const l = cachingLine(meta.plan, t.task); if (l) out.push(`- ${l}`); }
   out.push(`## Trimming: candidates only (out of scope for this slice)`);
   for (const t of tasks) {
@@ -226,14 +236,16 @@ export const sheetKey = (pairs: SheetPair[]) => pairs.map((p) => ({ pair: p.n, t
 /** The plan as text: per task, the arms, the cases and the calls, the most each part can cost, and how that is worked out. */
 export function planSummary(plan: BuiltPlan, priceWarning: string): string {
   const lines: string[] = [];
-  lines.push(`Plan "${plan.name}": ${plan.armCalls} arm calls and up to ${plan.judgeCalls} judge calls; at most ${usd(plan.ceilingUsd)}.`);
+  const probe = plan.cacheProbe ? plan.cacheProbe.jobs.length : 0;
+  lines.push(`Plan "${plan.name}": ${plan.armCalls} arm calls, up to ${plan.judgeCalls} judge calls${probe ? ` and ${probe} cache calls` : ""}; it cannot cost more than ${usd(plan.ceilingUsd)}.`);
   for (const task of [...new Set(plan.units.map((u) => u.task))]) {
     const units = plan.units.filter((u) => u.task === task);
     const arms = units[0].arms.map((a) => `${a.id} (${a.model}, ${a.effort ?? "none"})`).join(", ");
     const armsUsd = units.reduce((s, u) => s + u.armsCeilingUsd, 0), judgeUsd = units.reduce((s, u) => s + u.judgeCeilingUsd, 0);
     lines.push(`  ${task}: ${units.length} cases x ${units[0].arms.length} arms [${arms}] = ${units.length * units[0].arms.length} calls, at most ${usd(armsUsd)}; ${units.reduce((s, u) => s + u.judges.length, 0)} judge calls, at most ${usd(judgeUsd)}.`);
   }
-  lines.push("How the maximum is worked out: each request is built by the product's own prompt code; its input is counted at 2 characters a token (the repo's guard; English runs 3 to 4) and its whole answer allowance (max_tokens, thinking included) is charged at the model's list price, with no retry. Each judge call is counted with both answers at their cut length. A run holds back a case's judge calls before sending its arms and stops before any group that could pass the ceiling.");
+  if (plan.cacheProbe) lines.push(`  cache pair: the Planner baseline twice with its 1-hour cache markers, at most ${usd(plan.cacheProbe.ceilingUsd)}.`);
+  lines.push("Why it cannot cost more: each request is built by the product's own prompt code. Its prompt is counted as at most one token per byte of UTF-8 text sent (every token covers at least one byte) plus 1,000 tokens of framing, and priced at 2x input wherever a 1-hour cache marker could make it a cache write. Its whole answer allowance (max_tokens, thinking included) is charged at the model's list price, with no retry. Each judge call is counted with both answers cut to their byte cap. A run holds back a case's judge calls before sending its arms and stops before any group whose worst case would pass the ceiling.");
   lines.push(`Prices: lib/aiSpend.ts list prices (Opus $4/$20, Sonnet $2/$10, Haiku $0.10/$0.50 per million tokens in/out). ${priceWarning}`);
   return lines.join("\n");
 }

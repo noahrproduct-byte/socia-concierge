@@ -94,6 +94,10 @@ const ms: Record<string, number> = { [OPUS]: 9000, [HAIKU]: 1800 };
 export function fakeSender(plan: BuiltPlan): { send: (p: Params) => Promise<unknown>; clock: () => number; sent: Params[] } {
   const byParams = new Map<unknown, { u: Unit; arm: ArmId }>();
   for (const u of plan.units) u.arms.forEach((a, i) => byParams.set(u.jobs[i].params, { u, arm: a.id }));
+  for (const j of plan.cacheProbe?.jobs ?? []) {
+    const u = plan.units.find((x) => x.id === j.caseId);
+    if (u) byParams.set(j.params, { u, arm: "baseline" });
+  }
   let now = 0, judged = 0;
   const cached = new Set<string>();
   const sent: Params[] = [];
@@ -117,7 +121,7 @@ export function fakeSender(plan: BuiltPlan): { send: (p: Params) => Promise<unkn
     // The Planner's steps send a cached context: the first call on a model writes it, later ones read it.
     const cacheable = JSON.stringify(p.messages).includes("cache_control");
     const key = `${model}:${job.u.evalCase.id.split("-")[0]}`;
-    const cache = cacheable ? (cached.has(key) ? { cache_read_input_tokens: Math.ceil(chars / 4 * 0.9) } : { cache_creation_input_tokens: Math.ceil(chars / 4 * 0.9) }) : {};
+    const cache = cacheable ? (cached.has(key) ? { cache_read_input_tokens: Math.ceil(chars / 4 * 0.9) } : { cache_creation_input_tokens: Math.ceil(chars / 4 * 0.9), cache_creation: { ephemeral_1h_input_tokens: Math.ceil(chars / 4 * 0.9) } }) : {};
     if (cacheable) cached.add(key);
     const thinking = effort === "high" ? 1500 : effort === "medium" ? 800 : 300;
     return {

@@ -11,7 +11,7 @@
 // from lib/aiSpend.ts): input at 2 characters a token (never too few for English), the whole answer allowance, no
 // retry. Nothing here calls a model.
 import { DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, TASKS, effortFor, type Effort, type TaskId } from "@/lib/ai/tasks";
-import { priceOf, sizeOf, worstCaseUsd, type RequestSize } from "@/lib/studioClips/evals/spendGuard";
+import { priceOf, strictSizeOf, worstCaseUsd, type RequestSize } from "@/lib/studioClips/evals/spendGuard";
 
 export const OPUS = DEFAULT_MAIN_MODEL;
 export const SONNET = DEFAULT_FAST_MODEL;
@@ -184,13 +184,28 @@ export function parseJsonAnswer(text: string): unknown {
 /** The judge: the strongest model, fixed settings, the same for every task and arm. It never sees a model's name. */
 export const JUDGE = { model: OPUS, effort: "medium" as Effort, maxTokens: 2000 };
 /** The most of the brief the judge is shown; longer text is cut with a note. Each task sets how much of an answer it reads (EvalTask.judgeChars). */
-export const JUDGE_BRIEF_CHARS = 8_000;
+export const JUDGE_BRIEF_CHARS = 6_000;
 const CUT = "\n[cut here: the rest is not shown]";
 
-/** Text cut to at most `n` characters, the note included. */
-export const clipTo = (s: string, n: number): string => (s.length <= n ? s : n <= CUT.length ? s.slice(0, n) : `${s.slice(0, n - CUT.length)}${CUT}`);
+const byteLen = (s: string): number => Buffer.byteLength(s, "utf8");
+const trimBytes = (s: string, n: number): string => {
+  let out = "", b = 0;
+  for (const ch of s) {
+    const cb = byteLen(ch);
+    if (b + cb > n) break;
+    out += ch;
+    b += cb;
+  }
+  return out;
+};
+/** Text cut to at most `n` bytes of UTF-8, the note included, so the judge's bound (in bytes) holds for any text. */
+export const clipTo = (s: string, n: number): string => {
+  if (byteLen(s) <= n) return s;
+  const note = byteLen(CUT);
+  return n <= note ? trimBytes(s, n) : `${trimBytes(s, n - note)}${CUT}`;
+};
 
-/** The most of an answer the judge is sent: the task's own cap, and never more than the answer could be at 4 characters a token. */
+/** The most of an answer the judge is sent, in bytes: the task's own cap, and never more than 4 bytes for each answer token allowed. */
 export const judgeAnswerCap = (taskChars: number, maxTokens: number): number => Math.min(taskChars, maxTokens * 4);
 
 export type JudgeCriterion = { id: string; question: string };
@@ -230,7 +245,7 @@ export function judgeParams(o: { taskLabel: string; brief: string; criteria: Jud
 
 /** The largest judge request a pair can make: both answers at their caps. Its size bounds the real one. */
 export function judgeBoundSize(o: { taskLabel: string; brief: string; criteria: JudgeCriterion[]; capFirst: number; capSecond: number }): RequestSize {
-  return sizeOf(judgeParams({ ...o, first: "x".repeat(o.capFirst), second: "x".repeat(o.capSecond) }) as never);
+  return strictSizeOf(judgeParams({ ...o, first: "x".repeat(o.capFirst), second: "x".repeat(o.capSecond) }) as never);
 }
 
 /** Small seedable random numbers (mulberry32), so the judge's order is the same on every run with the same seed. */
@@ -275,13 +290,28 @@ export function readJudge(raw: unknown, criteria: JudgeCriterion[], baselineIsSe
  */
 export function paidRunRefusal(env: Record<string, string | undefined>, maxUsd: string | null): string | null {
   if (env.SOCIA_EVAL_APPROVED !== "1") return "A paid run needs Noah's approval: set SOCIA_EVAL_APPROVED=1 together with --max-usd. Nothing was run.";
-  if (maxUsd == null || !Number.isFinite(Number(maxUsd)) || !(Number(maxUsd) > 0)) return "A paid run needs --max-usd <dollars above 0>, the hard ceiling. Nothing was run.";
+  const bad = maxUsdRefusal(maxUsd, true);
+  if (bad) return bad;
+  const set = modelOverridesIn(env);
+  if (set.length) return `Model overrides are set here (${set.join(", ")}): the baselines must be what the registry sends by default. Unset them and run again. Nothing was run.`;
   if (!env.ANTHROPIC_API_KEY?.trim()) return "ANTHROPIC_API_KEY is not set. Nothing was run.";
   return null;
 }
 
+/** Whether --max-usd, when given (or required), is a positive finite number of dollars. Checked in every mode. */
+export function maxUsdRefusal(maxUsd: string | null, required: boolean): string | null {
+  if (maxUsd == null) return required ? "A paid run needs --max-usd <dollars above 0>, the hard ceiling. Nothing was run." : null;
+  return Number.isFinite(Number(maxUsd)) && Number(maxUsd) > 0 ? null : "--max-usd must be a number of dollars above 0. Nothing was run.";
+}
+
+/** Every variable that can move a task's model (lib/ai/tasks.ts) that is set in `env`, by name only. */
+export function modelOverridesIn(env: Record<string, string | undefined>): string[] {
+  const names = new Set(["SOCIA_MODEL_OVERRIDES", "ANTHROPIC_MODEL", "ANTHROPIC_MODEL_FAST", ...Object.values(TASKS).map((t) => t.env)]);
+  return [...names].filter((n) => (env[n] ?? "").trim() !== "").sort();
+}
+
 /** The most one arm call can cost: the repo's worst case on its own model's price. */
-export const callCeilingUsd = (params: Params): number => worstCaseUsd(sizeOf(params as never), priceOf(String(params.model)));
+export const callCeilingUsd = (params: Params): number => worstCaseUsd(strictSizeOf(params as never), priceOf(String(params.model)));
 
 /** The most one judge call can cost, from its bound. */
 export const judgeCeilingUsd = (bound: RequestSize): number => worstCaseUsd(bound, priceOf(JUDGE.model));
@@ -316,10 +346,10 @@ export const RULE = {
   /** The judge prefers the baseline overall on at most this many judged cases. */
   maxBaselinePreferred: 1,
   text:
-    "An arm is a candidate for a change only when all of these hold on the same cases: (1) every planned call of the arm and the baseline was answered; " +
-    "(2) at least 4 cases were judged; (3) the arm passed every deterministic check on at least as many cases as the baseline; " +
-    "(4) no more cut-off answers than the baseline; (5) the judge preferred the baseline overall on at most 1 judged case; " +
-    "(6) its cost per completed task is lower than the baseline's. Meeting the rule is not evidence that quality is unchanged: it means this sample found no sign of a loss. Otherwise the baseline stays.",
+    "Applied in this order, on the same cases. (1) An arm with more cut-off answers than the baseline keeps the baseline: a cut-off is evidence, not a gap. " +
+    "(2) If any planned call of the arm or the baseline came back with no answer for another reason (failed, refused, unreadable, not sent), or fewer than 4 cases were judged, there is not enough evidence. " +
+    "(3) Otherwise the arm is a candidate for a change only when it passed every deterministic check on at least as many cases as the baseline, the judge preferred the baseline overall on at most 1 judged case, " +
+    "and its cost per completed task is lower than the baseline's; if not, the baseline stays. Meeting the rule is not evidence that quality is unchanged: it means this sample found no sign of a loss.",
 } as const;
 
 export type ArmSummary = {
@@ -330,15 +360,22 @@ export type ArmSummary = {
 
 export type Decision = { verdict: "candidate" | "keep baseline" | "not enough evidence"; reasons: string[] };
 
-/** The rule applied to one arm against the baseline on the same cases. */
+/** Planned calls that came back with no answer for a reason other than a cut-off (failed, refused, unreadable, not sent). */
+const unanswered = (s: ArmSummary): number => s.planned - s.answered - s.cutOff;
+
+/**
+ * The rule applied to one arm against the baseline on the same cases, in this order. A cut-off answer is evidence
+ * (the arm ran out of room), so more cut-offs than the baseline keeps the baseline. Calls with no answer for any
+ * other reason, or too few cases judged, leave not enough evidence. Then the checks, the judge and the cost.
+ */
 export function decide(base: ArmSummary, arm: ArmSummary): Decision {
+  if (arm.cutOff > base.cutOff) return { verdict: "keep baseline", reasons: [`${arm.cutOff} answers cut off against the baseline's ${base.cutOff}`] };
   const missing: string[] = [];
-  if (arm.answered < arm.planned || base.answered < base.planned) missing.push(`not every planned call was answered (baseline ${base.answered} of ${base.planned}, arm ${arm.answered} of ${arm.planned})`);
+  if (unanswered(arm) > 0 || unanswered(base) > 0) missing.push(`calls with no answer for a reason other than a cut-off: baseline ${unanswered(base)}, arm ${unanswered(arm)}`);
   if (arm.judged < RULE.minJudged) missing.push(`${arm.judged} cases judged, fewer than ${RULE.minJudged}`);
   if (missing.length) return { verdict: "not enough evidence", reasons: missing };
   const fails: string[] = [];
   if (arm.completed < base.completed) fails.push(`passed every deterministic check on ${arm.completed} cases against the baseline's ${base.completed}`);
-  if (arm.cutOff > base.cutOff) fails.push(`${arm.cutOff} answers cut off against the baseline's ${base.cutOff}`);
   if (arm.judge.baseline > RULE.maxBaselinePreferred) fails.push(`the judge preferred the baseline on ${arm.judge.baseline} of ${arm.judged} cases`);
   if (arm.costPerCompletedUsd == null || base.costPerCompletedUsd == null || arm.costPerCompletedUsd >= base.costPerCompletedUsd) fails.push("its cost per completed task is not lower than the baseline's");
   return fails.length ? { verdict: "keep baseline", reasons: fails } : { verdict: "candidate", reasons: ["meets every part of the rule stated in advance; this is not evidence that quality is unchanged"] };

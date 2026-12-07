@@ -6,7 +6,8 @@
 //   - Dani Reyes, a video creator who teaches filming: components/home/exampleWeek.ts
 //   - a smash burger counter and the niche Reels @cornerpatty and @smashlab: components/studio/labFixtures.ts
 //   - pizza, SaaS and fitness niche lines ("The 6 AM dough nobody sees", "Day 1 of 30 scaling my app"): components/discover/FeedLab.tsx
-// Pure data.
+// Every account handle is made obviously fictional (fixture_...), so none can be mistaken for, or mention, a real
+// account. Pure data.
 import type { BrandDetail } from "@/lib/profile";
 import type { IgMediaItem } from "@/lib/instagramSync";
 import type { ProvenReel, TrendingReel } from "@/lib/trendSignals";
@@ -40,7 +41,7 @@ const post = (daysAgo: number, caption: string, likes: number, comments: number,
 
 export const BRANDS: Record<string, FixtureBrand> = {
   salvos: {
-    id: "salvos", name: "Salvo's Brentwood", handle: "salvosbrentwood", niche: "Italian restaurant", category: "Food & Restaurant",
+    id: "salvos", name: "Salvo's Brentwood", handle: "fixture_salvos_brentwood", niche: "Italian restaurant", category: "Food & Restaurant",
     goal: "More dinner reservations on weeknights", platform: "Instagram", followers: 4180,
     bio: "Family Italian kitchen in Brentwood, TN. Fresh pasta every morning.",
     detail: {
@@ -61,7 +62,7 @@ export const BRANDS: Record<string, FixtureBrand> = {
     ],
   },
   rise: {
-    id: "rise", name: "Rise Bakery", handle: "risebakery", niche: "Neighbourhood bakery", category: "Food & Restaurant",
+    id: "rise", name: "Rise Bakery", handle: "fixture_rise_bakery", niche: "Neighbourhood bakery", category: "Food & Restaurant",
     goal: "More people in the shop before 10am", platform: "Instagram", followers: 2650,
     bio: "Sourdough and pastry in Nashville. Ovens on at 4.",
     detail: { voice: "Warm", location: "Nashville", description: "A small bakery: sourdough, laminated pastry and coffee. Two bakers start at 4am." },
@@ -75,7 +76,7 @@ export const BRANDS: Record<string, FixtureBrand> = {
     ],
   },
   betatwin: {
-    id: "betatwin", name: "BetaTwin", handle: "betatwin.app", niche: "Pre-launch climbing app", category: "Tech & Gadgets",
+    id: "betatwin", name: "BetaTwin", handle: "fixture_betatwin_app", niche: "Pre-launch climbing app", category: "Tech & Gadgets",
     goal: "Waitlist sign-ups before launch", platform: "Instagram", followers: 640,
     bio: "Scan the wall. 👉 DM to enter waitlist",
     detail: {
@@ -91,7 +92,7 @@ export const BRANDS: Record<string, FixtureBrand> = {
     ],
   },
   dani: {
-    id: "dani", name: "Dani Reyes", handle: "danireyes.films", niche: "Video creator teaching filming and editing", category: "Education & How-to",
+    id: "dani", name: "Dani Reyes", handle: "fixture_dani_reyes", niche: "Video creator teaching filming and editing", category: "Education & How-to",
     goal: "Grow followers who make their own videos", platform: "Instagram", followers: 18300,
     bio: "I teach small creators to film with what they have.",
     detail: { voice: "Educational", description: "Short lessons on filming, lighting and editing with a phone and one lamp." },
@@ -106,7 +107,7 @@ export const BRANDS: Record<string, FixtureBrand> = {
     ],
   },
   smash: {
-    id: "smash", name: "Smash Counter", handle: "smashcounter", niche: "Smash burger counter", category: "Food & Restaurant",
+    id: "smash", name: "Smash Counter", handle: "fixture_smash_counter", niche: "Smash burger counter", category: "Food & Restaurant",
     goal: "More lunch orders", platform: "Instagram", followers: 3120,
     bio: "Twenty burgers a day, smashed to order. Downtown.",
     detail: { voice: "Funny", location: "Downtown", description: "A burger counter that smashes a limited batch to order every day." },
@@ -121,8 +122,8 @@ export const BRANDS: Record<string, FixtureBrand> = {
 };
 
 /** Reels in a niche that took off, as Discover and the plan writer see them (the lab fixtures' numbers and lines). */
-const reel = (id: string, handle: string, title: string, views: number, multiplier: number, structures: string[], topics: string[], daysAgo: number): ProvenReel => ({
-  url: `https://www.instagram.com/reel/${id}abcd/`, platform: "instagram", accountName: handle, accountHandle: handle, accountAvatar: null,
+const reel = (id: string, name: string, title: string, views: number, multiplier: number, structures: string[], topics: string[], daysAgo: number): ProvenReel => ({
+  url: `https://www.instagram.com/reel/fixture${id}abcd/`, platform: "instagram", accountName: `fixture_${name}`, accountHandle: `fixture_${name}`, accountAvatar: null,
   title, thumb: null, publishedAt: new Date(Date.UTC(2026, 11, 1) - daysAgo * 86_400_000).toISOString(),
   views, likes: Math.round(views / 25), comments: Math.round(views / 600), multiplier, basis: "views", format: "Reel",
   id, proven: true, line: title, structures, topics,
@@ -150,7 +151,7 @@ export const PROVEN: Record<"food" | "app" | "creator", ProvenReel[]> = {
 /** The niche's recent Reels the trends are read from: the proven ones plus everyday ones from more accounts. */
 export function nicheReels(kind: keyof typeof PROVEN): TrendingReel[] {
   const extra: TrendingReel[] = Array.from({ length: 6 }, (_, i) => ({
-    url: `https://www.instagram.com/reel/${kind}n${i}/`, platform: "instagram", accountName: `${kind}_acct_${i % 4}`, accountHandle: `${kind}_acct_${i % 4}`, accountAvatar: null,
+    url: `https://www.instagram.com/reel/fixture${kind}n${i}/`, platform: "instagram", accountName: `fixture_${kind}_acct_${i % 4}`, accountHandle: `fixture_${kind}_acct_${i % 4}`, accountAvatar: null,
     title: ["POV: your order is ready before you sit", "Why does nobody film this part?", "3 things I wish I knew sooner", "Day 12 of filming every day", "Before and after: one lamp", "POV: the first customer of the day"][i],
     thumb: null, publishedAt: new Date(Date.UTC(2026, 11, 1) - (i + 1) * 86_400_000).toISOString(),
     views: 18_000 + i * 7_300, likes: 900 + i * 40, comments: 30 + i, multiplier: 1.5 + (i % 4) * 0.9, basis: "views", format: "Reel",

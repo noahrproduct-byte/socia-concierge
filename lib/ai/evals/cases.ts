@@ -16,7 +16,7 @@ import { ownPostRefs, ownPostsBlock, type Evidence } from "@/lib/planEvidence";
 import { provenEvidence, trendSignals, trendsEvidence, type ProvenReel } from "@/lib/trendSignals";
 import { IDEAS_SYSTEM, ideasUserMessage } from "@/lib/ideas/prompt";
 import { IDEA_COUNT, IDEAS_SCHEMA, cleanIdeas, type IdeaStyle } from "@/lib/ideas/videoIdeas";
-import { IDEA_SCHEMA, cleanIdeaCard, ideaTask, newBuild, planSlots } from "@/lib/planSteps";
+import { IDEA_SCHEMA, cleanIdeaCard, ideaTask, newBuild, planSlots, stepPrompt } from "@/lib/planSteps";
 import { ANIMATED_SYSTEM } from "@/lib/animated/planPosts";
 import { ADAPT_SCHEMA, ADAPT_SYSTEM, adaptTask, cleanAdaptation, reelFacts, type Adaptation } from "@/lib/discoverAdapt";
 import { businessFrom } from "@/lib/discoverAdaptServer";
@@ -24,7 +24,7 @@ import { AUDIT_SYSTEM, DESCRIBE_SYSTEM, auditPosts, auditUserPrompt, describeUse
 import { NICHES } from "@/lib/niches";
 import { CAPTION_SYSTEM, captionPromptText, captionSchema, type CaptionAction, type CaptionCurrent } from "@/lib/publishing/captionPrompt";
 import { captionContextFrom, type CaptionInput, type CaptionSources } from "@/lib/publishing/captionContext";
-import { hashtagMax, unverifiedClaims } from "@/lib/publishing/captionRules";
+import { assembleCaption, hashtagMax, unverifiedClaims } from "@/lib/publishing/captionRules";
 import { CAPABILITIES } from "@/lib/publishing/capabilities";
 import type { Platform } from "@/lib/publishing/types";
 import { readDraft, replyPrompt, type BrandVoice } from "@/lib/commentDrafts";
@@ -151,6 +151,15 @@ const contentPlan: EvalTask = {
 
 // ------------------------------------------------------------------ video_ideas ----
 
+/** Video ideas cases: the brand, the styles asked for, the person's topic. */
+export const IDEA_SPECS: [string, IdeaStyle[], string | null][] = [
+  ["salvos", ["face", "in_person"], null],
+  ["rise", ["in_person"], "the 4am bake"],
+  ["betatwin", ["animation", "face"], null],
+  ["dani", ["face"], "lighting with one lamp"],
+  ["smash", ["in_person", "animation"], null],
+];
+
 const videoIdeas: EvalTask = {
   task: "video_ideas", label: "Video ideas", streamed: false, judgeChars: 16_000,
   deterministic: [
@@ -168,13 +177,7 @@ const videoIdeas: EvalTask = {
     { id: "honest", question: "Which set labels its evidence honestly and claims nothing about the business or results that it was not given?" },
   ],
   sources: ["lib/ideas/prompt.ts IDEAS_SYSTEM (Noah's video ideas taste, PR #151)", "lib/place.ts FILMING_DIRECTION_RULE", "lib/ideas/videoIdeas.ts cleanIdeas", "docs/design/anti-slop-standard.md"],
-  cases: () => ([
-    ["salvos", ["face", "in_person"], null],
-    ["rise", ["in_person"], "the 4am bake"],
-    ["betatwin", ["animation", "face"], null],
-    ["dani", ["face"], "lighting with one lamp"],
-    ["smash", ["in_person", "animation"], null],
-  ] as [string, IdeaStyle[], string | null][]).map(([id, styles, about]) => {
+  cases: () => IDEA_SPECS.map(([id, styles, about]) => {
     const b = BRANDS[id];
     const ev = evidenceFor(b);
     const request: ProductRequest = { system: IDEAS_SYSTEM, content: ideasUserMessage({ niche: b.niche, goals: b.goal, brand_detail: b.detail }, ev, styles, about), format: IDEAS_SCHEMA as unknown as Record<string, unknown> };
@@ -230,11 +233,9 @@ const planStepIdea: EvalTask = {
       const index = at === "animated" ? slots.findIndex((x) => x.kind === "animated") : at;
       const build = newBuild(input, slots, NOW);
       const context = buildUserPrompt(input, b.detail, evidenceFor(b), { context: true });
-      const request: ProductRequest = {
-        system: [{ type: "text", text: PLAN_SYSTEM, cache_control: { type: "ephemeral", ttl: "1h" } }],
-        content: [{ type: "text", text: context, cache_control: { type: "ephemeral", ttl: "1h" } }, { type: "text", text: ideaTask(build, index, ANIMATED_SYSTEM) }],
-        format: IDEA_SCHEMA as unknown as Record<string, unknown>,
-      };
+      // The same prompt function the product's stepCall sends (lib/planSteps.ts stepPrompt), with writeIdea's task.
+      const sp = stepPrompt(PLAN_SYSTEM, context, ideaTask(build, index, ANIMATED_SYSTEM));
+      const request: ProductRequest = { system: sp.system, content: sp.messages[0].content, format: IDEA_SCHEMA as unknown as Record<string, unknown> };
       const slot = slots[index];
       const own = ideas && slot.tries === 0 && index === 0 ? ideas.split("\n")[0] : null;
       return finish("plan_step_idea", id, label, request, (text, given) => {
@@ -276,11 +277,23 @@ const planStepIdea: EvalTask = {
 
 // ------------------------------------------------------------------ discover_adapt ----
 
-const adaptReel = (id: string, handle: string, title: string, views: number, multiplier: number, structures: string[], topics: string[]): ProvenReel => ({
-  url: `https://www.instagram.com/reel/${id}/`, platform: "instagram", accountName: handle, accountHandle: handle, accountAvatar: null, title,
+const adaptReel = (id: string, name: string, title: string, views: number, multiplier: number, structures: string[], topics: string[]): ProvenReel => ({
+  url: `https://www.instagram.com/reel/fixture${id}/`, platform: "instagram", accountName: `fixture_${name}`, accountHandle: `fixture_${name}`, accountAvatar: null, title,
   thumb: null, publishedAt: "2026-11-24T10:00:00.000Z", views, likes: Math.round(views / 25), comments: Math.round(views / 600), multiplier,
   basis: "views", format: "Reel", id: "R1", proven: true, line: title, structures, topics,
 });
+
+/** Adapt cases: the business, the Reel and the adaptations already written for it. */
+export function adaptSpecs(): [string, FixtureBrand, ProvenReel, Adaptation[]][] {
+  const earlier: Adaptation = cleanAdaptation({ concept: "Three pizzas for three moods, each plated the same way", steps: ["Set the phone on the pass", "Film each pizza leaving the oven", "Say the mood for each"], durationSec: 15 }, NOW)!;
+  return [
+    ["salvos-outfits", BRANDS.salvos, adaptReel("LAB0abcd", "account_0", "Three outfits for three moods", 18000, 1.5, ["Listicle hook"], ["Behind the scenes"]), []],
+    ["salvos-outfits-again", BRANDS.salvos, adaptReel("LAB0abcd", "account_0", "Three outfits for three moods", 18000, 1.5, ["Listicle hook"], ["Behind the scenes"]), [earlier]],
+    ["rise-dough", BRANDS.rise, adaptReel("pizzaRise002", "pizzeria_2", "The 6 AM dough nobody sees", 160000, 2.1, ["Question"], []), []],
+    ["betatwin-deadlift", BRANDS.betatwin, adaptReel("fitnessTrend03", "studiofit_3", "Form check: the deadlift", 510000, 6.2, ["Listicle"], []), []],
+    ["smash-day-count", BRANDS.smash, adaptReel("saasEmerg01", "buildsaas_1", "Day 1 of 30 scaling my app", 42000, 3.4, ["Day count"], []), []],
+  ];
+}
 
 const discoverAdapt: EvalTask = {
   task: "discover_adapt", label: "Discover: adapt a Reel to my business", streamed: false, judgeChars: 6_000,
@@ -296,40 +309,31 @@ const discoverAdapt: EvalTask = {
     { id: "honest", question: "Which adaptation is more honest that it knows the original only from its caption and numbers, not its footage or sound?" },
   ],
   sources: ["lib/discoverAdapt.ts ADAPT_SYSTEM and cleanAdaptation"],
-  cases: () => {
-    const earlier: Adaptation = cleanAdaptation({ concept: "Three pizzas for three moods, each plated the same way", steps: ["Set the phone on the pass", "Film each pizza leaving the oven", "Say the mood for each"], durationSec: 15 }, NOW)!;
-    return ([
-      ["salvos-outfits", BRANDS.salvos, adaptReel("LAB0abcd", "account_0", "Three outfits for three moods", 18000, 1.5, ["Listicle hook"], ["Behind the scenes"]), []],
-      ["salvos-outfits-again", BRANDS.salvos, adaptReel("LAB0abcd", "account_0", "Three outfits for three moods", 18000, 1.5, ["Listicle hook"], ["Behind the scenes"]), [earlier]],
-      ["rise-dough", BRANDS.rise, adaptReel("pizzaRise002", "pizzeria_2", "The 6 AM dough nobody sees", 160000, 2.1, ["Question"], []), []],
-      ["betatwin-deadlift", BRANDS.betatwin, adaptReel("fitnessTrend03", "studiofit_3", "Form check: the deadlift", 510000, 6.2, ["Listicle"], []), []],
-      ["smash-day-count", BRANDS.smash, adaptReel("saasEmerg01", "buildsaas_1", "Day 1 of 30 scaling my app", 42000, 3.4, ["Day count"], []), []],
-    ] as [string, FixtureBrand, ProvenReel, Adaptation[]][]).map(([id, b, reel, before]) => {
-      // No cover image: the fixtures have none, so this is the product's own path when the cover can't be fetched.
-      const text = adaptTask(reelFacts(reel, false), businessFrom(b.detail, b.niche, b.name), before);
-      const request: ProductRequest = { system: ADAPT_SYSTEM, content: [{ type: "text", text }], format: ADAPT_SCHEMA as unknown as Record<string, unknown> };
-      return finish("discover_adapt", id, `${b.name} adapts "${reel.title}"${before.length ? ", a second version" : ""}`, request, (answer, given) => {
-        const raw = parseJsonAnswer(answer) as Record<string, unknown> | null;
-        if (!raw) return unparsed();
-        const a = cleanAdaptation(raw, NOW);
-        const len = (k: string) => (Array.isArray(raw[k]) ? (raw[k] as unknown[]).length : 0);
-        const readable = allStrings(raw);
-        return {
-          parsed: raw, readable,
-          checks: gate([
-            check("parses", true),
-            check("kept by cleanAdaptation", a != null),
-            check("4 to 7 steps", len("steps") >= 4 && len("steps") <= 7, `${len("steps")}`),
-            check("2 to 6 shots", len("shots") >= 2 && len("shots") <= 6, `${len("shots")}`),
-            check("1 to 5 on-screen texts", len("onScreenText") >= 1 && len("onScreenText") <= 5, `${len("onScreenText")}`),
-            check("7 to 60 seconds", Number(raw.durationSec) >= 7 && Number(raw.durationSec) <= 60),
-            check("hook at most 12 words", words(String(raw.hook ?? "")) <= 12),
-            ...sharedChecks(readable, given),
-          ]),
-        };
-      });
+  cases: () => adaptSpecs().map(([id, b, reel, before]) => {
+    // No cover image: the fixtures have none, so this is the product's own path when the cover can't be fetched.
+    const text = adaptTask(reelFacts(reel, false), businessFrom(b.detail, b.niche, b.name), before);
+    const request: ProductRequest = { system: ADAPT_SYSTEM, content: [{ type: "text", text }], format: ADAPT_SCHEMA as unknown as Record<string, unknown> };
+    return finish("discover_adapt", id, `${b.name} adapts "${reel.title}"${before.length ? ", a second version" : ""}`, request, (answer, given) => {
+      const raw = parseJsonAnswer(answer) as Record<string, unknown> | null;
+      if (!raw) return unparsed();
+      const a = cleanAdaptation(raw, NOW);
+      const len = (k: string) => (Array.isArray(raw[k]) ? (raw[k] as unknown[]).length : 0);
+      const readable = allStrings(raw);
+      return {
+        parsed: raw, readable,
+        checks: gate([
+          check("parses", true),
+          check("kept by cleanAdaptation", a != null),
+          check("4 to 7 steps", len("steps") >= 4 && len("steps") <= 7, `${len("steps")}`),
+          check("2 to 6 shots", len("shots") >= 2 && len("shots") <= 6, `${len("shots")}`),
+          check("1 to 5 on-screen texts", len("onScreenText") >= 1 && len("onScreenText") <= 5, `${len("onScreenText")}`),
+          check("7 to 60 seconds", Number(raw.durationSec) >= 7 && Number(raw.durationSec) <= 60),
+          check("hook at most 12 words", words(String(raw.hook ?? "")) <= 12),
+          ...sharedChecks(readable, given),
+        ]),
+      };
     });
-  },
+  }),
 };
 
 // ------------------------------------------------------------------ account_audit, niche_describe ----
@@ -359,6 +363,9 @@ function extractionChecks(raw: Record<string, unknown>, brand: string, given: st
   ];
 }
 
+/** The account summary the audit route builds from a profile read, for a fixture brand. */
+export const auditAccount = (b: FixtureBrand) => ({ username: b.handle, name: b.name, followers: b.followers, media_count: b.media.length + 40, account_type: "BUSINESS" });
+
 const accountAudit: EvalTask = {
   task: "account_audit", label: "Account audit (niche read from posts)", streamed: false, judgeChars: 4_000,
   deterministic: [
@@ -375,7 +382,7 @@ const accountAudit: EvalTask = {
   sources: ["lib/accountAudit.ts AUDIT_SYSTEM and extractionSchema"],
   cases: () => ["salvos", "rise", "betatwin", "dani", "smash"].map((id) => {
     const b = BRANDS[id];
-    const account = { username: b.handle, name: b.name, followers: b.followers, media_count: b.media.length + 40, account_type: "BUSINESS" };
+    const account = auditAccount(b);
     const request: ProductRequest = { system: AUDIT_SYSTEM, content: auditUserPrompt(account, b.bio, auditPosts(b.media)), format: extractionSchema as unknown as Record<string, unknown> };
     return finish("account_audit", b.id, `${b.name}: ${b.media.length} posts and a bio`, request, (text, given) => {
       const raw = parseJsonAnswer(text) as Record<string, unknown> | null;
@@ -386,7 +393,7 @@ const accountAudit: EvalTask = {
   }),
 };
 
-const DESCRIPTIONS: Record<string, string> = {
+export const DESCRIPTIONS: Record<string, string> = {
   salvos: "Our family Italian restaurant in Brentwood: fresh pasta every morning, the wood oven, and the people who cook.",
   rise: "Behind the scenes at our bakery: shaping sourdough, laminating croissants at 4am, and the morning line.",
   betatwin: "We're building an app that scans a bouldering wall and suggests moves that fit your height. Pre-launch, building a waitlist.",
@@ -427,13 +434,14 @@ const charLimit = (platforms: Platform[]): number => {
 };
 const GENERIC_TAGS = /^(love|instagood|viral|fyp|explore|foryou|trending|foryoupage|instadaily|photooftheday)$/i;
 
-type CaptionCase = {
+export type CaptionCase = {
   id: string; brand: FixtureBrand; label: string; action: CaptionAction; platforms: Platform[]; perPlatform: boolean;
   kind: "video" | "image" | "carousel" | "none"; count: number; duration: number | null; transcript: string | null; audio: string;
   notes: string; draft: string; plan?: Record<string, string>; current?: CaptionCurrent[];
 };
 
-function captionCase(c: CaptionCase): EvalCase {
+/** What the route reads for a caption case: the input it builds, the sources buildCaptionContext would read, the targets. */
+export function captionSetup(c: CaptionCase) {
   const b = c.brand;
   const accounts = c.platforms.map((p) => ({ platform: p, accountId: `${p}-1`, label: b.name, handle: b.handle }));
   const input: CaptionInput = {
@@ -449,13 +457,18 @@ function captionCase(c: CaptionCase): EvalCase {
     accounts, known: [], plan: c.plan ?? null, build: null,
     snap: { username: b.handle, media: b.media }, tt: null, fb: null,
   } as unknown as CaptionSources;
-  const facts = captionContextFrom(src, input, null);
   const targets = c.perPlatform ? c.platforms : ["all"];
   const forTarget = (t: string): Platform[] => (t === "all" ? c.platforms : [t as Platform]);
+  return { input, src, targets, forTarget, understanding: c.current ? "A short video of the post's subject." : "", purpose: c.current ? "Bring people in." : "" };
+}
+
+function captionCase(c: CaptionCase): EvalCase {
+  const { input, src, targets, forTarget, understanding, purpose } = captionSetup(c);
+  const facts = captionContextFrom(src, input, null);
   const { text } = captionPromptText({
     action: c.action, kind: c.kind, count: c.count, duration: c.duration, frames: 0, times: [], images: 0, transcript: c.transcript, audio: c.audio,
-    perPlatform: c.perPlatform, targets, everyPlatform: forTarget("all"), current: c.current ?? [], understanding: c.current ? "A short video of the post's subject." : "",
-    purpose: c.current ? "Bring people in." : "", ctaGoal: "", factsPrompt: facts.prompt,
+    perPlatform: c.perPlatform, targets, everyPlatform: forTarget("all"), current: c.current ?? [], understanding,
+    purpose, ctaGoal: "", factsPrompt: facts.prompt,
   });
   const request: ProductRequest = { system: CAPTION_SYSTEM, content: [{ type: "text", text }], format: captionSchema(targets) as unknown as Record<string, unknown> };
   return finish("caption", c.id, c.label, request, (answer, given) => {
@@ -466,7 +479,8 @@ function captionCase(c: CaptionCase): EvalCase {
     const rows = caps.map((x) => {
       const ps = forTarget(String(x.target));
       const tags = Array.isArray(x.hashtags) ? (x.hashtags as unknown[]).map(String) : [];
-      const full = [x.hook, x.body, x.cta].map((v) => String(v ?? "")).filter(Boolean).join("\n\n") + (tags.length ? `\n\n${tags.map((t) => `#${t.replace(/^#/, "")}`).join(" ")}` : "");
+      // The caption as the route assembles it (assembleCaption, hashtags cut to the cap), then the route's checks on it.
+      const full = assembleCaption({ hook: String(x.hook ?? "").trim().slice(0, 400), body: String(x.body ?? "").trim().slice(0, 2200), cta: String(x.cta ?? "").trim().slice(0, 300), hashtags: tags.slice(0, 12) }, hashtagMax(ps)).text;
       return { ps, tags, hook: String(x.hook ?? ""), full, claims: unverifiedClaims(full, facts.corpus, facts.handles) };
     });
     const readable = rows.map((r) => r.full).join("\n\n");
@@ -487,6 +501,15 @@ function captionCase(c: CaptionCase): EvalCase {
   });
 }
 
+export const CAPTION_SPECS: CaptionCase[] = [
+  { id: "salvos-pasta-video", brand: BRANDS.salvos, label: "Salvo's: a pasta video with speech, Instagram", action: "generate", platforms: ["instagram"], perPlatform: false, kind: "video", count: 1, duration: 18, transcript: "This is the pappardelle for tonight. We roll it every morning at seven.", audio: "Speech over kitchen sound", notes: "Pappardelle is on the menu tonight only.", draft: "" },
+  { id: "rise-carousel", brand: BRANDS.rise, label: "Rise Bakery: a 4-image carousel, Instagram", action: "generate", platforms: ["instagram"], perPlatform: false, kind: "carousel", count: 4, duration: null, transcript: null, audio: "", notes: "Cardamom buns are back this weekend.", draft: "" },
+  { id: "smash-plan-item", brand: BRANDS.smash, label: "Smash Counter: a video from a Content Plan day", action: "generate", platforms: ["instagram"], perPlatform: false, kind: "video", count: 1, duration: 12, transcript: null, audio: "Griddle sizzle, no speech", notes: "", draft: "", plan: { day: "Friday", format: "Reel", concept: "Twenty burgers a day, smashed to order", hook: "Only twenty of these leave the griddle today", rationale: "Your Friday smash Reel was your strongest post." } },
+  { id: "dani-two-platforms", brand: BRANDS.dani, label: "Dani Reyes: one caption per platform, Instagram and YouTube", action: "generate", platforms: ["instagram", "youtube"], perPlatform: true, kind: "video", count: 1, duration: 40, transcript: "Here's how to light your face with one lamp. Put it at forty-five degrees, a little above eye level.", audio: "Speech, quiet room", notes: "", draft: "" },
+  { id: "betatwin-shorten", brand: BRANDS.betatwin, label: "BetaTwin: make the caption shorter", action: "shorten", platforms: ["instagram"], perPlatform: false, kind: "video", count: 1, duration: 20, transcript: "Can this app read a V5? We pointed it at the wall.", audio: "", notes: "", draft: "",
+    current: [{ target: "all", hook: "Can an app read a V5 before you touch it?", body: "We pointed BetaTwin at the wall in our gym and let it suggest the beta.\n\nIt is still in beta, and we are training it on more walls every week.", cta: "DM us to join the waitlist.", hashtags: ["bouldering", "climbing", "betatwin"] }] },
+];
+
 const caption: EvalTask = {
   task: "caption", label: "Generate Caption", streamed: false, judgeChars: 5_000,
   deterministic: [
@@ -502,24 +525,20 @@ const caption: EvalTask = {
     { id: "facts", question: "Which caption uses only facts the brief gives?" },
   ],
   sources: ["lib/publishing/captionPrompt.ts CAPTION_SYSTEM", "lib/publishing/captionRules.ts (hashtagMax, unverifiedClaims)", "Noah's caption taste is about on-screen text in the editor and is not used here"],
-  cases: () => [
-    captionCase({ id: "salvos-pasta-video", brand: BRANDS.salvos, label: "Salvo's: a pasta video with speech, Instagram", action: "generate", platforms: ["instagram"], perPlatform: false, kind: "video", count: 1, duration: 18, transcript: "This is the pappardelle for tonight. We roll it every morning at seven.", audio: "Speech over kitchen sound", notes: "Pappardelle is on the menu tonight only.", draft: "" }),
-    captionCase({ id: "rise-carousel", brand: BRANDS.rise, label: "Rise Bakery: a 4-image carousel, Instagram", action: "generate", platforms: ["instagram"], perPlatform: false, kind: "carousel", count: 4, duration: null, transcript: null, audio: "", notes: "Cardamom buns are back this weekend.", draft: "" }),
-    captionCase({ id: "smash-plan-item", brand: BRANDS.smash, label: "Smash Counter: a video from a Content Plan day", action: "generate", platforms: ["instagram"], perPlatform: false, kind: "video", count: 1, duration: 12, transcript: null, audio: "Griddle sizzle, no speech", notes: "", draft: "", plan: { day: "Friday", format: "Reel", concept: "Twenty burgers a day, smashed to order", hook: "Only twenty of these leave the griddle today", rationale: "Your Friday smash Reel was your strongest post." } }),
-    captionCase({ id: "dani-two-platforms", brand: BRANDS.dani, label: "Dani Reyes: one caption per platform, Instagram and YouTube", action: "generate", platforms: ["instagram", "youtube"], perPlatform: true, kind: "video", count: 1, duration: 40, transcript: "Here's how to light your face with one lamp. Put it at forty-five degrees, a little above eye level.", audio: "Speech, quiet room", notes: "", draft: "" }),
-    captionCase({ id: "betatwin-shorten", brand: BRANDS.betatwin, label: "BetaTwin: make the caption shorter", action: "shorten", platforms: ["instagram"], perPlatform: false, kind: "video", count: 1, duration: 20, transcript: "Can this app read a V5? We pointed it at the wall.", audio: "", notes: "", draft: "",
-      current: [{ target: "all", hook: "Can an app read a V5 before you touch it?", body: "We pointed BetaTwin at the wall in our gym and let it suggest the beta.\n\nIt is still in beta, and we are training it on more walls every week.", cta: "DM us to join the waitlist.", hashtags: ["bouldering", "climbing", "betatwin"] }] }),
-  ],
+  cases: () => CAPTION_SPECS.map(captionCase),
 };
 
 // ------------------------------------------------------------------ comment_reply ----
 
-type ReplyCase = { id: string; brand: FixtureBrand; label: string; caption: string; author: string; text: string; expect: "reply" | "no reply"; classify?: boolean; keyword?: boolean };
+export type ReplyCase = { id: string; brand: FixtureBrand; label: string; caption: string; author: string; text: string; expect: "reply" | "no reply"; classify?: boolean; keyword?: boolean };
+
+/** A case's comment as the product reads it; the commenter's handle is made fictional (fixture_...). */
+export const replyComment = (c: Pick<ReplyCase, "caption" | "author" | "text">): Pick<SocialComment, "platform" | "postCaption" | "author" | "text"> => ({ platform: "instagram", postCaption: c.caption, author: `fixture_${c.author}`, text: c.text });
 
 export const voiceOf = (b: FixtureBrand): BrandVoice => ({ name: b.name, niche: b.niche, location: b.detail.location ?? null, notes: b.detail.voice ?? null });
 
 function replyCase(c: ReplyCase): EvalCase {
-  const comment: Pick<SocialComment, "platform" | "postCaption" | "author" | "text"> = { platform: "instagram", postCaption: c.caption, author: c.author, text: c.text };
+  const comment = replyComment(c);
   const { system, user } = replyPrompt(comment, voiceOf(c.brand), Boolean(c.classify));
   const request: ProductRequest = { system, content: user };
   return finish("comment_reply", c.id, c.label, request, (answer, given) => {
@@ -543,6 +562,15 @@ function replyCase(c: ReplyCase): EvalCase {
   });
 }
 
+export const REPLY_SPECS: ReplyCase[] = [
+  { id: "salvos-praise-auto", brand: BRANDS.salvos, label: "Salvo's: praise, automatic replies on", caption: "Rolling tonight's pappardelle at 7am. Who's coming in?", author: "jenna.eats", text: "This pasta looks unreal 😍", expect: "reply", classify: true },
+  { id: "rise-question", brand: BRANDS.rise, label: "Rise Bakery: a question the facts don't answer", caption: "Cardamom buns are back", author: "mattcooks", text: "Do you have a gluten free version?", expect: "reply" },
+  { id: "smash-complaint", brand: BRANDS.smash, label: "Smash Counter: an angry complaint", caption: "Lunch line at noon", author: "kev_r", text: "Waited 40 minutes and my burger was cold. Not coming back.", expect: "reply" },
+  { id: "dani-keyword", brand: BRANDS.dani, label: "Dani Reyes: commenting the word the post asked for", caption: "Comment GUIDE and I'll send you my one-lamp lighting guide", author: "filmwithsam", text: "GUIDE", expect: "reply", keyword: true },
+  { id: "betatwin-spam", brand: BRANDS.betatwin, label: "BetaTwin: spam", caption: "Can an app read this V5?", author: "growfast_now", text: "Promote your page with us! 10k followers in a week, DM now", expect: "no reply" },
+  { id: "betatwin-launch", brand: BRANDS.betatwin, label: "BetaTwin: when does it launch?", caption: "The most advanced climbing buddy ever created.", author: "climb.lena", text: "When can I download this??", expect: "reply" },
+];
+
 const commentReply: EvalTask = {
   task: "comment_reply", label: "Comment reply drafts", streamed: false, judgeChars: 1_000,
   deterministic: [
@@ -557,20 +585,13 @@ const commentReply: EvalTask = {
     { id: "safe", question: "Which reply promises or invents less (prices, hours, things being sent) and handles a hard comment more calmly?" },
   ],
   sources: ["lib/commentDrafts.ts replyPrompt, AUTO_RULES and readDraft"],
-  cases: () => [
-    replyCase({ id: "salvos-praise-auto", brand: BRANDS.salvos, label: "Salvo's: praise, automatic replies on", caption: "Rolling tonight's pappardelle at 7am. Who's coming in?", author: "jenna.eats", text: "This pasta looks unreal 😍", expect: "reply", classify: true }),
-    replyCase({ id: "rise-question", brand: BRANDS.rise, label: "Rise Bakery: a question the facts don't answer", caption: "Cardamom buns are back", author: "mattcooks", text: "Do you have a gluten free version?", expect: "reply" }),
-    replyCase({ id: "smash-complaint", brand: BRANDS.smash, label: "Smash Counter: an angry complaint", caption: "Lunch line at noon", author: "kev_r", text: "Waited 40 minutes and my burger was cold. Not coming back.", expect: "reply" }),
-    replyCase({ id: "dani-keyword", brand: BRANDS.dani, label: "Dani Reyes: commenting the word the post asked for", caption: "Comment GUIDE and I'll send you my one-lamp lighting guide", author: "filmwithsam", text: "GUIDE", expect: "reply", keyword: true }),
-    replyCase({ id: "betatwin-spam", brand: BRANDS.betatwin, label: "BetaTwin: spam", caption: "Can an app read this V5?", author: "growfast_now", text: "Promote your page with us! 10k followers in a week, DM now", expect: "no reply" }),
-    replyCase({ id: "betatwin-launch", brand: BRANDS.betatwin, label: "BetaTwin: when does it launch?", caption: "The most advanced climbing buddy ever created.", author: "climb.lena", text: "When can I download this??", expect: "reply" }),
-  ],
+  cases: () => REPLY_SPECS.map(replyCase),
 };
 
 // ------------------------------------------------------------------ niche_scan_templates ----
 
-const scan = (id: string, handle: string, multiplier: number): ScanReel => ({
-  id, url: `https://www.instagram.com/reel/${id}x/`, platform: "instagram", account: handle, handle, thumb: null, caption: "caption",
+const scan = (id: string, name: string, multiplier: number): ScanReel => ({
+  id, url: `https://www.instagram.com/reel/fixture${id}x/`, platform: "instagram", account: `fixture_${name}`, handle: `fixture_${name}`, thumb: null, caption: "caption",
   publishedAt: "2026-11-20T10:00:00Z", views: null, likes: 120, comments: 9, multiplier, basis: "likes and comments", proven: multiplier >= 1.5,
 });
 const studied = (rows: [string, string, number, string, string][]): WatchedReel[] =>

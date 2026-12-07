@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TASKS, type TaskId } from "@/lib/ai/tasks";
-import { sizeOf, worstCaseUsd, priceOf } from "@/lib/studioClips/evals/spendGuard";
+import { REQUEST_OVERHEAD_TOKENS, strictSizeOf, worstCaseUsd, priceOf } from "@/lib/studioClips/evals/spendGuard";
 import {
   HAIKU, JUDGE, OPUS, RULE, SONNET, armParams, armsFor, baselineModel, baselineSecond, callCeilingUsd, clipTo, costPerCompleted, decide,
-  emojiCount, hasEmDash, inventedNumbers, judgeAnswerCap, judgeBoundSize, judgeParams, median, p95, paidRunRefusal, PREDICTION, readJudge,
+  emojiCount, hasEmDash, inventedNumbers, judgeAnswerCap, judgeBoundSize, judgeParams, maxUsdRefusal, median, modelOverridesIn, p95, paidRunRefusal, PREDICTION, readJudge,
   sharedChecks, stockPhrases, type ArmSummary, type Params,
 } from "./costEval";
 import { EVAL_TASKS, casesOf, evalTask } from "./cases";
-import { PLANS, buildPlan, collect, outputPaths, runPlan, type PlanName } from "./run";
+import { CACHE_PROBE_CASES, PLANS, buildPlan, collect, outputPaths, runPlan, withoutCache, type PlanName } from "./run";
 import { fakeSender } from "./fake";
 import { dryRun, evaluate } from "./evaluate";
 import { reportMarkdown, summarize } from "./report";
@@ -166,12 +166,16 @@ describe("the judge", () => {
     const cap = judgeAnswerCap(t.judgeChars, TASKS.content_plan.maxTokens);
     const brief = "b".repeat(20_000);
     const bound = judgeBoundSize({ taskLabel: t.label, brief, criteria: t.judge, capFirst: cap, capSecond: cap });
-    for (const len of [0, 10, cap, cap + 1, 500_000]) {
-      const real = sizeOf(judgeParams({ taskLabel: t.label, brief, criteria: t.judge, first: "y".repeat(len), second: "z".repeat(len), capFirst: cap, capSecond: cap }) as never);
-      expect(real.chars).toBeLessThanOrEqual(bound.chars);
-      expect(real.maxTokens).toBe(bound.maxTokens);
+    // Plain and multi-byte answers (emoji, accents, em dashes), short and far past the cap.
+    for (const unit of ["y", "é", "😍", "\u2014"]) {
+      for (const len of [0, 10, cap, cap + 1, 500_000]) {
+        const real = strictSizeOf(judgeParams({ taskLabel: t.label, brief, criteria: t.judge, first: unit.repeat(len), second: "z".repeat(len), capFirst: cap, capSecond: cap }) as never);
+        expect(real.strictInTokens!).toBeLessThanOrEqual(bound.strictInTokens!);
+        expect(real.maxTokens).toBe(bound.maxTokens);
+      }
     }
-    expect(clipTo("abcdef", 3).length).toBeLessThanOrEqual(3);
+    expect(Buffer.byteLength(clipTo("abcdef", 3), "utf8")).toBeLessThanOrEqual(3);
+    expect(Buffer.byteLength(clipTo("😍".repeat(100), 50), "utf8")).toBeLessThanOrEqual(50);
   });
 });
 
@@ -180,16 +184,61 @@ describe("budget", () => {
     const c = casesOf("account_audit")[0];
     for (const a of armsFor("account_audit")) {
       const p = armParams(c.request, a);
-      const s = sizeOf(p as never), price = priceOf(a.model);
-      expect(callCeilingUsd(p)).toBeCloseTo((Math.ceil(s.chars / 2) * price.inputPerM + a.maxTokens * price.outputPerM) / 1e6, 12);
+      const price = priceOf(a.model);
+      // Every byte of text sent (system, message, the answer format's JSON) as a token, plus the framing allowance.
+      const bytes = Buffer.byteLength(String(p.system), "utf8") + Buffer.byteLength(String((p.messages as { content: string }[])[0].content), "utf8") + Buffer.byteLength(JSON.stringify(p.output_config), "utf8");
+      expect(strictSizeOf(p as never)).toMatchObject({ strictInTokens: bytes + REQUEST_OVERHEAD_TOKENS, inputX: 1 });
+      expect(callCeilingUsd(p)).toBeCloseTo(((bytes + REQUEST_OVERHEAD_TOKENS) * price.inputPerM + a.maxTokens * price.outputPerM) / 1e6, 12);
+    }
+  });
+
+  it("a request with a 1-hour cache marker is priced as if its whole prompt were a cache write (2x input)", () => {
+    const c = casesOf("plan_step_idea")[0];
+    const base = armsFor("plan_step_idea")[0];
+    const cached = armParams(c.request, base), plain = armParams(withoutCache(c.request), base);
+    expect(JSON.stringify(cached)).toContain("cache_control");
+    expect(JSON.stringify(plain)).not.toContain("cache_control");
+    const sc = strictSizeOf(cached as never), sp = strictSizeOf(plain as never);
+    expect([sc.inputX, sp.inputX]).toEqual([2, 1]);
+    expect(sc.strictInTokens).toBe(sp.strictInTokens);
+    const price = priceOf(base.model);
+    expect(callCeilingUsd(cached) - callCeilingUsd(plain)).toBeCloseTo((sp.strictInTokens! * price.inputPerM) / 1e6, 12);
+  });
+
+  it("one byte is one token at most: multi-byte text is counted by its bytes, not its characters", () => {
+    const p = { model: OPUS, max_tokens: 10, system: "", messages: [{ role: "user", content: "😍😍" }] };
+    expect(strictSizeOf(p as never).strictInTokens).toBe(8 + REQUEST_OVERHEAD_TOKENS);
+  });
+
+  it("the comparison arms carry no cache marker; only the measured cache pair does", () => {
+    for (const name of ["small", "medium", "large"] as PlanName[]) {
+      const plan = buildPlan(name);
+      for (const u of plan.units) for (const j of u.jobs) expect(JSON.stringify(j.params)).not.toContain("cache_control");
+      expect(plan.cacheProbe?.jobs.map((j) => j.caseId)).toEqual(CACHE_PROBE_CASES);
+      for (const j of plan.cacheProbe!.jobs) expect(JSON.stringify(j.params)).toContain('"ttl":"1h"');
+    }
+  });
+
+  it("an arm that changes two things (d) is only in a plan that also has its one-change arms (b) and (c)", () => {
+    for (const name of ["small", "medium", "large"] as PlanName[]) {
+      for (const pt of PLANS[name].tasks) {
+        if (!pt.arms.includes("cheaper-model-lower-effort")) continue;
+        const arms = armsFor(pt.task);
+        const d = arms.find((a) => a.id === "cheaper-model-lower-effort")!;
+        const b = arms.find((a) => (a.id === "effort-down" || a.id === "effort-low") && a.effort === d.effort)!;
+        expect(pt.arms, `${name} ${pt.task}`).toContain(b.id);
+        expect(pt.arms, `${name} ${pt.task}`).toContain("cheaper-model");
+      }
     }
   });
 
   for (const name of ["small", "medium", "large"] as PlanName[]) {
     it(`the ${name} plan: its maximum is the sum of every call's ceiling and stays under its target`, () => {
       const plan = buildPlan(name);
-      const sum = plan.units.reduce((s, u) => s + u.jobs.reduce((a, j) => a + worstCaseUsd(sizeOf(j.params as never), priceOf(String(j.params.model))), 0) + u.judges.reduce((a, j) => a + j.ceilingUsd, 0), 0);
+      const worst = (j: { params: Params }) => worstCaseUsd(strictSizeOf(j.params as never), priceOf(String(j.params.model)));
+      const sum = plan.units.reduce((s, u) => s + u.jobs.reduce((a, j) => a + worst(j), 0) + u.judges.reduce((a, j) => a + j.ceilingUsd, 0), 0) + (plan.cacheProbe?.jobs.reduce((a, j) => a + worst(j), 0) ?? 0);
       expect(plan.ceilingUsd).toBeCloseTo(sum, 10);
+      if (name === "large") expect(plan.units.some((u) => u.task === "content_plan")).toBe(true);
       expect(plan.ceilingUsd).toBeLessThanOrEqual(PLANS[name].targetUsd);
       expect(plan.ceilingUsd).toBeGreaterThan(PLANS[name].targetUsd * 0.8);
       expect(plan.armCalls).toBe(plan.units.reduce((s, u) => s + u.jobs.length, 0));
@@ -204,14 +253,22 @@ describe("budget", () => {
     { task: "comment_reply" as const, arms: ["cheaper-model" as const], cases: 6 },
   ] } };
 
-  /** A stand-in that bills every call at its worst case: the most the provider could charge for it. */
+  /**
+   * A billing stub that charges every call its full worst case: every prompt token the bound allows, every answer
+   * token, and, on a request with a 1-hour cache marker, the whole prompt as a 1-hour cache write at 2x input.
+   */
   const worstCase = (plan: ReturnType<typeof buildPlan>) => {
     const fake = fakeSender(plan);
     return {
       clock: fake.clock,
       send: async (p: Params) => {
         const r = (await fake.send(p)) as Record<string, unknown>;
-        return { ...r, usage: { input_tokens: Math.ceil(sizeOf(p as never).chars / 2), output_tokens: Number(p.max_tokens) } };
+        const n = strictSizeOf(p as never).strictInTokens!;
+        const cached = JSON.stringify(p).includes("cache_control");
+        const usage = cached
+          ? { input_tokens: 0, cache_creation_input_tokens: n, cache_creation: { ephemeral_1h_input_tokens: n }, output_tokens: Number(p.max_tokens) }
+          : { input_tokens: n, output_tokens: Number(p.max_tokens) };
+        return { ...r, usage };
       },
     };
   };
@@ -243,6 +300,20 @@ describe("budget", () => {
     const r = await runPlan({ plan, send: w.send, clock: w.clock, budgetUsd: plan.ceilingUsd, journalPath: p.journal, ledgerPath: p.ledger, seed: 1 });
     expect(r.stopped).toBeNull();
     expect(r.spentUsd).toBeLessThanOrEqual(plan.ceilingUsd + 1e-9);
+    // Every arm call and the cache pair billed exactly at its worst case: the printed maximum is that sum, plus judges.
+    const armsAndProbe = plan.units.reduce((s, u) => s + u.armsCeilingUsd, 0) + (plan.cacheProbe?.ceilingUsd ?? 0);
+    expect(r.spentUsd).toBeGreaterThanOrEqual(armsAndProbe - 1e-9);
+  }, 240_000);
+
+  it("one ceiling across runs: a second plan on the same ledger counts what the first spent", async () => {
+    const plan = buildPlan("small", MIXED);
+    const ledger = join(tmp(), "shared-ledger.jsonl");
+    const budget = plan.ceilingUsd * 1.2;
+    const first = await runPlan({ plan, send: worstCase(plan).send, budgetUsd: budget, journalPath: join(tmp(), "a.jsonl"), ledgerPath: ledger, seed: 1 });
+    const second = await runPlan({ plan, send: worstCase(plan).send, budgetUsd: budget, journalPath: join(tmp(), "b.jsonl"), ledgerPath: ledger, seed: 1 });
+    expect(second.spentUsd).toBeLessThanOrEqual(budget + 1e-9);
+    expect(second.spentUsd - first.spentUsd).toBeCloseTo(second.spentThisRunUsd, 9);
+    expect(second.stopped).toMatch(/Stopped before/);
   }, 240_000);
 });
 
@@ -262,11 +333,17 @@ describe("report maths and the rule", () => {
     const base = row({ costPerCompletedUsd: 0.2 });
     expect(decide(base, row({})).verdict).toBe("candidate");
     expect(decide(base, row({ completed: 4 })).verdict).toBe("keep baseline");
-    expect(decide(base, row({ cutOff: 1 })).verdict).toBe("keep baseline");
+    // A cut-off is evidence: more cut-offs than the baseline keeps the baseline, even with too few cases judged.
+    expect(decide(base, row({ cutOff: 1, answered: 4 })).verdict).toBe("keep baseline");
+    expect(decide(base, row({ cutOff: 2, answered: 3, judged: 3 })).verdict).toBe("keep baseline");
+    // A cut-off the baseline also had is not missing evidence.
+    expect(decide(row({ cutOff: 1, answered: 4, costPerCompletedUsd: 0.2 }), row({ cutOff: 1, answered: 4 })).verdict).toBe("candidate");
     expect(decide(base, row({ judge: { arm: 0, tie: 3, baseline: 2 } })).verdict).toBe("keep baseline");
     expect(decide(base, row({ costPerCompletedUsd: 0.25 })).verdict).toBe("keep baseline");
     expect(decide(base, row({ judged: 3 })).verdict).toBe("not enough evidence");
+    // A call that failed, was refused, was unreadable or was never sent leaves not enough evidence.
     expect(decide(base, row({ answered: 4 })).verdict).toBe("not enough evidence");
+    expect(decide(row({ answered: 4, costPerCompletedUsd: 0.2 }), row({})).verdict).toBe("not enough evidence");
     // An arm that pays for a cut-off or failed answer completes less, so its cost per completed task rises.
     expect(costPerCompleted(0.5, 4)! > costPerCompleted(0.5, 5)!).toBe(true);
   });
@@ -284,6 +361,22 @@ describe("paid runs need approval", () => {
     expect(paidRunRefusal({ ...key, SOCIA_EVAL_APPROVED: "1" }, "10")).toBeNull();
     for (const msg of [paidRunRefusal({ ...key }, "10"), paidRunRefusal({ SOCIA_EVAL_APPROVED: "1" }, "10")]) expect(msg).not.toContain("sk-test");
   });
+
+  it("refuses while any model override is set, so the baseline is what the registry sends by default", () => {
+    const ok = { ANTHROPIC_API_KEY: "sk-test", SOCIA_EVAL_APPROVED: "1" };
+    expect(paidRunRefusal({ ...ok, SOCIA_MODEL_OVERRIDES: '{"caption":"claude-haiku-5-5"}' }, "10")).toMatch(/SOCIA_MODEL_OVERRIDES/);
+    expect(paidRunRefusal({ ...ok, ANTHROPIC_MODEL_CAPTION: "claude-haiku-5-5" }, "10")).toMatch(/ANTHROPIC_MODEL_CAPTION/);
+    expect(paidRunRefusal({ ...ok, ANTHROPIC_MODEL: "claude-sonnet-5-5" }, "10")).toMatch(/ANTHROPIC_MODEL\b/);
+    expect(paidRunRefusal({ ...ok, ANTHROPIC_MODEL_FAST: "" }, "10")).toBeNull();
+    expect(modelOverridesIn({ ANTHROPIC_MODEL_PLAN_STEPS: "x", ANTHROPIC_SEARCH_MODEL: "y" })).toEqual(["ANTHROPIC_MODEL_PLAN_STEPS", "ANTHROPIC_SEARCH_MODEL"]);
+  });
+
+  it("checks --max-usd in every mode when it is given", () => {
+    expect(maxUsdRefusal(null, false)).toBeNull();
+    expect(maxUsdRefusal(null, true)).toMatch(/--max-usd/);
+    for (const bad of ["0", "-1", "abc", "Infinity", "NaN"]) expect(maxUsdRefusal(bad, false)).toMatch(/--max-usd/);
+    expect(maxUsdRefusal("9.5", false)).toBeNull();
+  });
 });
 
 describe("a full dry run", () => {
@@ -300,7 +393,7 @@ describe("a full dry run", () => {
     expect(results.cases).toHaveLength(r.plan.units.length);
     const calls = results.cases.flatMap((c: { calls: unknown[] }) => c.calls);
     expect(calls).toHaveLength(r.plan.armCalls);
-    expect(r.sent).toBe(r.plan.armCalls + results.cases.reduce((s: number, c: { judges: { status: string }[] }) => s + c.judges.filter((j) => j.status !== "not sent").length, 0));
+    expect(r.sent).toBe(r.plan.armCalls + (r.plan.cacheProbe?.jobs.length ?? 0) + results.cases.reduce((s: number, c: { judges: { status: string }[] }) => s + c.judges.filter((j) => j.status !== "not sent").length, 0));
     // The stand-in cuts off one cheaper-model answer per task: it is recorded, never asked again, and costs.
     expect(calls.filter((c: { status: string }) => c.status === "cut off").length).toBeGreaterThan(0);
     const report = r.report;

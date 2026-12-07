@@ -6,7 +6,7 @@ import { PRICE_WARNING } from "@/lib/studioClips/evals/spendGuard";
 import { RULE, type Params } from "./costEval";
 import { fakeSender } from "./fake";
 import { reportMarkdown, sheetHtml, sheetKey, sheetPairs, summarize } from "./report";
-import { buildPlan, collect, outputPaths, runPlan, type BuiltPlan, type PlanName } from "./run";
+import { buildPlan, collect, collectCacheProbe, outputPaths, runPlan, type BuiltPlan, type PlanName } from "./run";
 
 export type EvaluateOptions = {
   plan: BuiltPlan;
@@ -18,6 +18,11 @@ export type EvaluateOptions = {
   mode: "dry run" | "paid run";
   log?: (line: string) => void;
   now?: () => Date;
+  /**
+   * The spend ledger: every paid run of every plan and folder shares one (SHARED_LEDGER), so --max-usd is one ceiling
+   * over all of them. Only the dry run keeps its own, inside its folder (its stand-in money is not money).
+   */
+  ledgerPath?: string;
 };
 
 export type Evaluation = { paths: ReturnType<typeof outputPaths>; spentUsd: number; spentThisRunUsd: number; stopped: string | null; sentCalls: number; report: string };
@@ -27,16 +32,18 @@ export async function evaluate(o: EvaluateOptions): Promise<Evaluation> {
   const paths = outputPaths(o.dir);
   mkdirSync(o.dir, { recursive: true });
   const now = o.now ?? (() => new Date());
-  const run = await runPlan({ plan: o.plan, send: o.send, clock: o.clock, budgetUsd: o.budgetUsd, journalPath: paths.journal, ledgerPath: paths.ledger, seed: o.seed, log: o.log, now: () => now().toISOString() });
+  const ledgerPath = o.ledgerPath ?? paths.ledger;
+  const run = await runPlan({ plan: o.plan, send: o.send, clock: o.clock, budgetUsd: o.budgetUsd, journalPath: paths.journal, ledgerPath, seed: o.seed, log: o.log, now: () => now().toISOString() });
   const results = collect(o.plan, paths.journal, o.seed);
   const tasks = summarize(results);
-  const report = reportMarkdown(tasks, { plan: o.plan, mode: o.mode, budgetUsd: o.budgetUsd, spentUsd: run.spentUsd, spentThisRunUsd: run.spentThisRunUsd, stopped: run.stopped, seed: o.seed, writtenAt: now().toISOString(), priceWarning: PRICE_WARNING });
+  const cacheProbe = collectCacheProbe(o.plan, paths.journal);
+  const report = reportMarkdown(tasks, { plan: o.plan, mode: o.mode, budgetUsd: o.budgetUsd, spentUsd: run.spentUsd, spentThisRunUsd: run.spentThisRunUsd, stopped: run.stopped, seed: o.seed, writtenAt: now().toISOString(), priceWarning: PRICE_WARNING, ledgerPath, cacheProbe });
   const pairs = sheetPairs(results);
   writeFileSync(paths.results, JSON.stringify({
     plan: o.plan.name, mode: o.mode, writtenAt: now().toISOString(), budgetUsd: o.budgetUsd, ceilingUsd: o.plan.ceilingUsd, seed: o.seed,
     spentUsd: run.spentUsd, spentThisRunUsd: run.spentThisRunUsd, stopped: run.stopped, rule: RULE.text,
     retries: "none: each request is sent once (maxRetries 0), with no second call when an answer is cut off",
-    tasks, cases: results.map((r) => ({ ...r, calls: r.calls.map(({ text, ...c }) => ({ ...c, answer: text })) })),
+    ledger: ledgerPath, cacheProbe, tasks, cases: results.map((r) => ({ ...r, calls: r.calls.map(({ text, ...c }) => ({ ...c, answer: text })) })),
   }, null, 2));
   writeFileSync(paths.report, report);
   writeFileSync(paths.sheet, sheetHtml(pairs, { plan: o.plan.name, mode: o.mode }));

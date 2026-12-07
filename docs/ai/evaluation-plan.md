@@ -8,7 +8,8 @@ ready to run when Noah approves a budget. **Nothing has been run. No paid call h
 Noah's rules it follows: do not blindly replace Opus with Sonnet or Haiku (one setting changes at a time); escalation
 must not routinely pay for two models (no arm escalates; the report counts how often a cheaper arm fails, which is the
 rate an escalation would pay twice); never claim quality is unchanged without evidence (the report gives counts and a
-rule fixed in advance, never that sentence); give the plan and the maximum cost first; no paid run without approval.
+rule fixed in advance, never that sentence); give the plan and a cost it cannot exceed first; no paid run without
+approval.
 
 ## 1. Ranking (every number is an estimate)
 
@@ -47,20 +48,28 @@ Arms change one setting at a time, never max_tokens (a cut-off answer must show,
 - (c) **cheaper-model**: the next cheaper model (Opus to Sonnet, Sonnet to Haiku) at the baseline effort.
 - (d) **cheaper-model-lower-effort**: (c)'s model with the lowest (b) effort, only where (b) and (c) are both
   plausible. Not for the Content Plan or video ideas: those are the product's main output, so each change is tested
-  alone first.
+  alone first. A plan sends (d) only together with that task's (c) and the (b) of the same effort, so a two-change
+  arm is never read on its own (a test checks all three plans).
 - (e) trimmed prompts: out of scope. The report lists exact repeated lines as candidates; none were found.
 
 Cases (4 to 6 per task) are fixed inputs built from fixture brands already in the repo: Salvo's Brentwood and Rise
 Bakery (`lib/publishing/captionContext.test.ts`), BetaTwin (`lib/brandPitch.test.ts`), Dani Reyes
 (`components/home/exampleWeek.ts`), a smash burger counter and its niche Reels (`components/studio/labFixtures.ts`),
 the pizza, SaaS and fitness niche lines (`components/discover/FeedLab.tsx`). Their posts, numbers and comments are made
-up (`lib/ai/evals/fixtures.ts`). No customer data. Each request is built by the product's own prompt code; four
-builders were moved out of their files without a change so this could import them (section 7).
+up (`lib/ai/evals/fixtures.ts`), and every account handle is obviously fictional (`fixture_...`). No customer data.
+Each request is built by the product's own prompt code; six builders were moved out of their files without a change
+so this could import them, and a test drives every task's real entry point to prove the request is the same (section 7).
+
+**Prompt caching.** Every arm is compared with the cache markers removed, so no arm's cost per task depends on which
+arm happened to write the cache first; the product's cached cost is lower for all arms alike. The cache itself is
+measured separately: in every plan with Planner cases, the Planner's baseline is sent twice more with the product's
+1-hour markers, on two days of the same account, and the report shows the write, the read and the cost against the
+same requests without markers.
 
 | Task | Cases |
 |---|---|
 | content_plan | Salvo's, Rise, BetaTwin (5 filmed posts); Dani (6); Smash (5). Evidence from the product's block builders (own posts, niche trends, proven Reels). |
-| plan_step_idea | Salvo's first day with the person's own idea; Salvo's third day after two approved; Rise first day; Dani's second day after one idea passed on; BetaTwin's animated day. Sent with the product's 1-hour cache. |
+| plan_step_idea | Salvo's first day with the person's own idea; Salvo's third day after two approved; Rise first day; Dani's second day after one idea passed on; BetaTwin's animated day. Built with the product's own `stepPrompt`. |
 | video_ideas | Five brands, different styles (face, in person, animation) and two with a topic. |
 | caption | Salvo's video with speech; Rise carousel; Smash video from a plan day; Dani one caption per platform (Instagram, YouTube); BetaTwin "shorten". |
 | comment_reply | Praise with automatic replies on; a question the facts can't answer; an angry complaint; "comment GUIDE"; spam; "when can I download this?". |
@@ -93,35 +102,59 @@ never fires here), and every check.
 
 ## 4. The decision rule, fixed before any call
 
-An arm is a candidate for a change only when all of these hold on the same cases: (1) every planned call of the arm
-and the baseline was answered; (2) at least 4 cases were judged; (3) the arm passed every deterministic check on at
-least as many cases as the baseline; (4) no more cut-off answers than the baseline; (5) the judge preferred the
-baseline overall (more criteria) on at most 1 judged case; (6) its **cost per completed task** is lower than the
-baseline's. Cost per completed task is everything the arm paid on these cases divided by the answers that passed every
-check, so a cut-off, unreadable or failing answer is paid for and completes nothing. Meeting the rule is not evidence
-that quality is unchanged; it means this sample found no sign of a loss. A candidate then goes to Noah with the sheet
-before anything changes in `lib/ai/tasks.ts`.
+Applied in this order, on the same cases:
 
-## 5. Budgets (exact maximum, before any call)
+1. **Cut-offs are evidence.** An arm with more answers cut off at their limit than the baseline keeps the baseline,
+   however many cases were judged.
+2. **Gaps are not.** If any planned call of the arm or the baseline came back with no answer for another reason
+   (failed, refused, unreadable, not sent), or fewer than 4 cases were judged, there is not enough evidence.
+3. Otherwise the arm is a **candidate** only when it passed every deterministic check on at least as many cases as
+   the baseline, the judge preferred the baseline overall (more criteria) on at most 1 judged case, and its **cost
+   per completed task** is lower than the baseline's. If not, the baseline stays.
 
-| Plan | Maximum | Calls | What it covers |
+Cost per completed task is everything the arm paid on these cases divided by the answers that passed every check, so
+a cut-off, unreadable or failing answer is paid for and completes nothing. Meeting the rule is not evidence that
+quality is unchanged; it means this sample found no sign of a loss. A candidate goes to Noah with the sheet before
+anything changes in `lib/ai/tasks.ts`.
+
+## 5. Budgets (each plan cannot cost more than its figure)
+
+| Plan | Cannot cost more than | Calls | What it covers |
 |---|---|---|---|
-| small | **$9.24** ($9.2440) | 84 arm + up to 50 judge = 134 | No Content Plan. plan_step_idea (c); video_ideas (b, c); caption (b, c); comment_reply (c, 6 cases); discover_adapt (c); templates (b, c); account_audit (b low, c); niche_describe (d). 4 cases each. |
-| medium | **$17.27** ($17.2651) | 100 arm + up to 62 judge = 162 | The small plan plus content_plan (b, 4 cases), plan_step_idea (b), discover_adapt (b). |
-| large | **$24.75** ($24.7478) | 150 arm + up to 106 judge = 256 | content_plan (b, c, 4 cases); plan_step_idea, discover_adapt, templates (b, c, d); caption (b, c, d); account_audit (b low, c, d); niche_describe (b low, d); video_ideas (b, c); comment_reply (c). 5 cases where there are 5 (templates 4, comment_reply 6). |
+| small | **$9.49** ($9.4877) | 72 arm + up to 38 judge + 2 cache = 112 | No Content Plan. Each of the other 8 tasks against its cheaper model (c), and caption also at effort one step down (b). 4 cases each (comment_reply 6), plus the cache pair. |
+| medium | **$17.60** ($17.5943) | 84 + 46 + 2 = 132 | The small plan plus content_plan at effort medium (b, 4 cases) and plan_step_idea at effort low (b). |
+| large | **$24.56** ($24.5572) | 116 + 78 + 2 = 196 | content_plan (b, c, 4 cases); plan_step_idea, discover_adapt, account_audit, niche_describe with (b), (c) and (d); caption (b, c); video_ideas, templates, comment_reply (c). 4 cases each (comment_reply 6), plus the cache pair. |
 
-How the maximum is worked out: each request is built by the product's code and measured; input at 2 characters a
-token (the repo's spend guard; English runs 3 to 4, so real input is about half this); the whole answer allowance
-(max_tokens, thinking included) at the model's list price; no retry. Each judge call is counted with both answers at
-their cut length (a per-task cap; longer answers are cut with a note). `lib/ai/evals/costEval.test.ts` checks the
-sum and that each plan stays under its target. The run holds back a case's judge calls before sending its arms, so the
-judge can't be starved, and stops before any group that could pass `--max-usd`, writing what it has. The Content Plan
-dominates: one Opus call at 32,000 tokens can cost $0.68, so four cases with two arms are $5.42 at most. Real spend
-should be well under these maxima (most answers use a fraction of their allowance), but this has not been measured.
+Why these are ceilings and not estimates:
+
+- **Prompt tokens.** Each request is built by the product's code. Its prompt is counted as one token for every byte of
+  UTF-8 text it sends (system prompt, messages, the answer format's JSON), plus 1,000 tokens for the provider's own
+  framing. A token always covers at least one byte in a byte-level tokenizer, so this cannot undercount, whatever the
+  text (emoji, accents, dense JSON). The one assumption: Anthropic's tokenizer is not published, so "at least one byte
+  per token" is the property the bound rests on. It is about twice the old 2-characters-a-token count for English.
+  The provider's own counter is a network call, so it is not used.
+- **Cache writes.** A request with a cache marker is priced as if its whole prompt were a 1-hour cache write (2x
+  input). No mix of reads, writes and plain input costs more.
+- **Answers.** The whole allowance (max_tokens, thinking included) at the model's output price, with no retry.
+- **The judge.** Each judge call is counted with both answers cut to their byte cap (the cut is enforced), the brief
+  as sent, and 2,000 answer tokens.
+- **The run.** Before a case's arms are sent, the money for that case's judge calls is held back. The run stops
+  before any group whose worst case would pass what is left of the ceiling, and writes what it has.
+
+A test bills every call at its full worst case (the whole prompt as a 1-hour cache write where a marker is present,
+every answer token) and checks the run never passes its ceiling, stops cleanly when the ceiling is lower, and that the
+printed figure is exactly the sum of the worst cases. Real spend should be well under these figures (most answers use a
+fraction of their allowance, and English runs 3 to 4 characters a token), but nothing has been measured.
+
+**One ceiling for all runs.** Every paid run, whatever the plan or output folder, records its spend in one shared
+ledger, `evals/out/eval-spend-ledger.jsonl`. `--max-usd` is checked against the total in that ledger, so running the
+small plan and then the large one cannot spend $10 and then $25: both together stay under the one `--max-usd`. There
+is no way to start a fresh budget; raising the ceiling takes a higher `--max-usd` from Noah. The report prints the
+lifetime total.
 
 **Check before approving:** `lib/aiSpend.ts` prices Haiku at $0.10/$0.50 per million tokens, lower than its own
-long-prompt card ($0.50/$2.50). If Haiku 5.5 really costs more, the Haiku arms (caption, comment_reply) cost more
-than shown and their savings are overstated. Every maximum here is only as right as that table.
+long-prompt card ($0.50/$2.50). If Haiku 5.5 really costs more, the Haiku arms (caption, comment_reply) cost more than
+shown and their savings are overstated. Every ceiling here is only as right as that table.
 
 ## 6. What the run cannot tell us
 
@@ -132,31 +165,44 @@ than shown and their savings are overstated. Every maximum here is only as right
   when the image is missing, but most real captions have frames). Image-heavy tasks are not covered at all.
 - Each request is sent once; model output varies between calls.
 - Speed is measured from this machine, streamed, one call at a time; production timings differ.
-- Prompt caching: the report estimates each task's stable share and whether it passes the 512-token minimum, and
-  records cache reads for the Planner (already cached). Whether caching pays across customers depends on traffic
-  within 5 minutes, which this cannot measure.
+- Prompt caching: one measured pair (the Planner), plus an estimate per task of its stable share and whether it passes
+  the 512-token minimum. Whether caching pays across customers depends on traffic within 5 minutes, which this cannot
+  measure.
+- The baselines are the registry's defaults. A paid run refuses while `SOCIA_MODEL_OVERRIDES` or any per-task model
+  variable is set where it runs, and prints the model each baseline resolves to. Whether production itself sets any
+  override has to be checked in Vercel by Noah; if it does, production's baseline is not the one measured here.
 
 ## 7. Code moved so the evaluation sends the real prompt (no behaviour change, each pinned by a test)
+
+Six builders were moved out of their files:
 
 - `lib/ideas/prompt.ts`: the video idea writer's instructions and message (from `lib/ideas/server.ts`).
 - `lib/accountAudit.ts`: the audit and describe instructions, answer format, user messages, reader and tidy step
   (from `app/api/analyze-account/route.ts`).
 - `lib/publishing/captionPrompt.ts`: the caption writer's instructions, format, platform notes and message (from
-  `app/api/publishing/caption/route.ts`); `captionContextFrom` in `lib/publishing/captionContext.ts`, the second
-  half of `buildCaptionContext`.
+  `app/api/publishing/caption/route.ts`).
+- `captionContextFrom` in `lib/publishing/captionContext.ts`, the second half of `buildCaptionContext`.
 - `replyPrompt` in `lib/commentDrafts.ts`; `templatesUserMessage` in `lib/nicheScan/study.ts`.
-- `lib/ai/evals/parity.test.ts` catches the request the product itself would send for the Content Plan, a comment
-  reply and the templates, and checks it equals the evaluation's baseline request.
+
+And one is shared outright: `stepPrompt` in `lib/planSteps.ts` builds the Planner's system prompt and messages for
+both the product's `stepCall` and this evaluation.
+
+`lib/ai/evals/parity.test.ts` drives every task's real entry point (the two routes, `generatePlanData`,
+`startStepPlan`, `writeIdeas`, `adaptReel`, `draftReply`, `writeTemplates`) with its data reads stubbed to the case's
+fixture, catches the request at the model client with nothing sent, and checks it equals the evaluation's baseline
+request, for every case it can reach (all of them except the Planner's later days and Adapt's second version, which
+need stored plan or adaptation history).
 
 ## 8. Commands
 
 ```
-npx tsx scripts/evals/cost-efficiency.ts --plan small --plan-only     # the plan and its maximum; nothing sent
+npx tsx scripts/evals/cost-efficiency.ts --plan small --plan-only     # the plan and its ceiling; nothing sent
 npx tsx scripts/evals/cost-efficiency.ts --plan small --dry-run       # whole pipeline on a stand-in; no key
 ```
 
-What Noah's approval would trigger (one of these, with a key that has credit; the key is read from the environment
-and never printed; results go to `evals/out/cost-efficiency/<plan>/`, gitignored):
+What Noah's approval would trigger (one of these, with a key that has credit and no model override set; the key is
+read from the environment and never printed; results go to `evals/out/cost-efficiency/<plan>/`, gitignored, and spend
+goes to the one shared ledger). `--max-usd` is the ceiling for every paid run together, not for this run alone:
 
 ```
 SOCIA_EVAL_APPROVED=1 npx tsx scripts/evals/cost-efficiency.ts --plan small  --max-usd 10 --run
@@ -164,6 +210,7 @@ SOCIA_EVAL_APPROVED=1 npx tsx scripts/evals/cost-efficiency.ts --plan medium --m
 SOCIA_EVAL_APPROVED=1 npx tsx scripts/evals/cost-efficiency.ts --plan large  --max-usd 25 --run
 ```
 
-`--run` refuses unless both `SOCIA_EVAL_APPROVED=1` and `--max-usd` are given. Running the same command again
+`--run` refuses unless both `SOCIA_EVAL_APPROVED=1` and `--max-usd` are given, and while any model override is set.
+`--max-usd`, when given, must be a positive number in every mode. Running the same command again
 resumes from the journal and never pays for an answered call twice. Outputs: `results.json`, `report.md`,
 `human-sheet.html` and `human-sheet-key.json`.

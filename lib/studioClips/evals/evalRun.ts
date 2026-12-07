@@ -281,6 +281,8 @@ export type RunOptions = {
    * from this group's answers (the cost evaluation's judge), so the budget can't be spent before they are made.
    */
   reserveUsd?: (group: string) => number;
+  /** How a request is sized for its worst case (default sizeOf); the cost evaluation gives strictSizeOf. */
+  sizeFor?: (params: Params) => RequestSize;
   /** How an answer is read into a status (default readAnswer: JSON). A run whose answers are plain text gives its own. */
   read?: (res: unknown) => ReturnType<typeof readAnswer>;
   log?: (line: string) => void;
@@ -361,7 +363,7 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
   for (const g of groups) {
     const pending = plan.filter((p) => p.job.group === g && (p.state === "new" || p.state === "rerun"));
     if (!pending.length) continue;
-    const sizes = pending.map((p) => sizeOf(p.job.params));
+    const sizes = pending.map((p) => (o.sizeFor ?? sizeOf)(p.job.params));
     // A group (a pair) is started only when all its pending calls fit, under the budget and under --max-calls: half a
     // pair says nothing.
     if (o.maxCalls != null && sent.length + pending.length > o.maxCalls) {

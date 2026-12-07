@@ -7,7 +7,9 @@
 //   SOCIA_EVAL_APPROVED=1 ANTHROPIC_API_KEY=... npx tsx scripts/evals/cost-efficiency.ts --plan small --max-usd 10 --run
 //
 // Options: --out <dir> (default evals/out/cost-efficiency/<plan>, gitignored; the dry run writes to <dir>-dry-run),
-// --seed <n> (the judge's order, default 1).
+// --seed <n> (the judge's order, default 1). Every paid run, of every plan and folder, spends against one shared
+// ledger (evals/out/eval-spend-ledger.jsonl): --max-usd is one ceiling over all of them, and there is no option to
+// start a new budget; raising the ceiling takes a higher --max-usd from Noah.
 //
 // A run prints the plan and the ceiling first, then sends each request once (a plain SDK client, maxRetries 0, streamed,
 // no second call when an answer is cut off) through the repo's guarded runner (lib/studioClips/evals/evalRun.ts): the
@@ -17,7 +19,7 @@
 import { resolve } from "node:path";
 import { exitOnStop, fail, flag, money, plainStreamSender, value } from "./guarded";
 
-import { paidRunRefusal } from "../../lib/ai/evals/costEval";
+import { maxUsdRefusal, paidRunRefusal } from "../../lib/ai/evals/costEval";
 
 const USAGE = "Usage: npx tsx scripts/evals/cost-efficiency.ts --plan <small|medium|large> (--dry-run | --plan-only | --max-usd <n> --run) [--out <dir>] [--seed <n>]";
 
@@ -30,6 +32,9 @@ async function main(): Promise<number> {
     return 2;
   }
   const maxUsd = value("--max-usd");
+  if (flag("--max-usd") && maxUsd == null) { console.error("--max-usd needs a number of dollars above 0. Nothing was run."); return 2; }
+  const badMax = maxUsdRefusal(maxUsd, false);
+  if (badMax) { console.error(badMax); return 2; }
   if (flag("--run")) {
     const refused = paidRunRefusal(process.env, maxUsd);
     if (refused) { console.error(refused); return 2; }
@@ -54,11 +59,25 @@ async function main(): Promise<number> {
   }
 
   const budget = Number(maxUsd);
-  console.log(`Ceiling for this run: ${money(budget)} (the plan can cost at most ${money(plan.ceilingUsd)}${budget < plan.ceilingUsd ? "; with this ceiling the run stops before the plan is complete and writes what it has" : ""}). Results in ${out}.`);
+  // The baselines as this environment resolves them: the registry's defaults (paidRunRefusal has refused any override).
+  const { taskModel } = await import("../../lib/ai/tasks");
+  const { JUDGE } = await import("../../lib/ai/evals/costEval");
+  for (const t of [...new Set(plan.units.map((u) => u.task))]) {
+    const base = plan.units.find((u) => u.task === t)!.arms[0];
+    console.log(`Baseline ${t}: ${taskModel(t)} here (registry default ${base.model}), effort ${base.effort ?? "none"}, max_tokens ${base.maxTokens}.`);
+    if (taskModel(t) !== base.model) { console.error(`${t} resolves to ${taskModel(t)} here, not the registry's ${base.model}. Nothing was run.`); return 2; }
+  }
+  console.log(`Judge: ${JUDGE.model}, effort ${JUDGE.effort}, max_tokens ${JUDGE.maxTokens}. Production's own overrides, if any, are set in Vercel and must be checked there by Noah.`);
+  // One ceiling across every run: the shared ledger counts what every earlier run of every plan spent.
+  const { SHARED_LEDGER } = await import("../../lib/ai/evals/run");
+  const { readJsonl, spentSoFar, latestByCall } = await import("../../lib/studioClips/evals/evalRun");
+  const ledger = resolve(SHARED_LEDGER);
+  const before = spentSoFar(latestByCall(readJsonl<{ callId: string; usd: number }>(ledger).entries), []);
+  console.log(`Ceiling: ${money(budget)} for all paid runs together. Already spent on the shared ledger ${ledger}: ${money(before)}; left ${money(Math.max(0, budget - before))}. The plan cannot cost more than ${money(plan.ceilingUsd)}${budget - before < plan.ceilingUsd ? "; with what is left the run stops before the plan is complete and writes what it has" : ""}. Results in ${out}.`);
   exitOnStop();
   const { evaluate } = await import("../../lib/ai/evals/evaluate");
-  const res = await evaluate({ plan, send: await plainStreamSender(), budgetUsd: budget, dir: out, seed, mode: "paid run", log: (l) => console.log(l) });
-  console.log(`Spent this run ${money(res.spentThisRunUsd)}, in all ${money(res.spentUsd)} of ${money(budget)}.${res.stopped ? `\n${res.stopped}` : ""}`);
+  const res = await evaluate({ plan, send: await plainStreamSender(), budgetUsd: budget, dir: out, seed, mode: "paid run", ledgerPath: ledger, log: (l) => console.log(l) });
+  console.log(`Spent this run ${money(res.spentThisRunUsd)}; in all on the shared ledger ${money(res.spentUsd)} of the one ceiling ${money(budget)}.${res.stopped ? `\n${res.stopped}` : ""}`);
   console.log(`Report ${res.paths.report}\nResults ${res.paths.results}\nSheet ${res.paths.sheet} (key ${res.paths.key})`);
   return 0;
 }

@@ -107,6 +107,21 @@ export function ideasBeyondSlots(input: Pick<GenerateInput, "ideas">, slots: Bui
 const accepted = (slots: BuildSlot[], except: number) =>
   slots.flatMap((s, i) => (i !== except && s.idea && (s.state === "writing" || s.state === "done" || s.state === "failed") ? [`- ${s.key}: ${s.idea.title} (${s.idea.format})`] : []));
 
+/**
+ * One step's prompt: the plan writer's system prompt and the account context, both cached for an hour, then this
+ * step's task. lib/planStepsServer.ts stepCall sends exactly this; the cost evaluation (lib/ai/evals) builds its
+ * Planner requests with it, so the two can't drift. Pure.
+ */
+export function stepPrompt(system: string, context: string, task: string) {
+  return {
+    system: [{ type: "text" as const, text: system, cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
+    messages: [{ role: "user" as const, content: [
+      { type: "text" as const, text: context, cache_control: { type: "ephemeral" as const, ttl: "1h" as const } },
+      { type: "text" as const, text: task },
+    ] }],
+  };
+}
+
 /** The step's instructions for one day's idea, after the shared (cached) context. Pure. */
 export function ideaTask(build: Pick<PlanBuild, "input" | "slots">, index: number, animatedRules: string): string {
   const slot = build.slots[index];
