@@ -1152,6 +1152,10 @@ from what a look saw are shown, its own, each with its parts and where it differ
 rule compares with the whole brand). Everything is shown whether or not answers for a kind are on; with them off
 nothing by kind is offered, and a kind's "Why SOCIA says this" says that a kind's finding reaches no cut and
 cannot be answered yet.
+A kind's findings are folded shut under its name ("13 findings"), so the section reads as a list of kinds. What
+would otherwise be said under every kind or finding is said once above them: the level of an answer where every
+answerable finding has the same one (`sharedKindLevel`, `lib/editingDna/words.ts`; where two differ each finding
+says its own), and a note every kind carries (`sharedKindNotes`).
 
 **The setting** `EDITING_DNA_KINDS` (`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, server only), read at the moment
 of use: exactly "1" is on, anything else off. The routes and loaders read it and hand a boolean to the view; nothing
