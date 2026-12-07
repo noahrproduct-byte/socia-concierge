@@ -31,6 +31,19 @@
 //             box, slot or key words: lib/editingKnowledge/conflicts.ts carriedFrom.) Also saved: a preference for some kinds of
 //             video or some platforms (not a rejection), which no cut reads today, because no cut names a kind of
 //             video or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
+// A preference for one of the brand's own kinds of video (slice "kinds", lib/editingKnowledge/kindScope.ts) has a
+// level of its own, from what retrieval does with a kind-scoped preference (retrieve.ts, inventory D66: used only on a
+// cut whose request names that exact kind, and otherwise left out with nothing added, no "avoid" for a rejection
+// either), and from whether any cut names a kind at all (`cutsNameKinds`, lib/editingDna/kindsFlag.ts; handed in,
+// never guessed):
+//   kind_unread  no cut names a kind: saved, for every holder, a "no" included, with SAYS.savedKind.
+//   kind_read    cuts made from a brief can name one: the level the same preference has for the whole brand, said
+//                with KIND_READ after it, except: the video's length is guidance at most (the length is aimed at only
+//                on a post SOCIA suggests, lib/editingKnowledge/lengthAim.ts, and that names no kind); anything at a
+//                place that holds what was seen is saved (what was seen is taken out before a cut's knowledge is put
+//                together, and a kind's answer about the captions as seen is never carried: conflicts.ts carriedFrom).
+//   kind_never   a kind entry that is not well formed (only a database write by hand can make one): retrieval uses it
+//                on no cut, so saved, with SAYS.savedScoped.
 // Who holds a value changes its level as it changes its mark (./support.ts supportFor): a rule sets a cut only from
 // what the customer stated or confirmed, so something SOCIA observed or inferred, or a rejection, is never applied
 // or partly applied. A finding is given the level it would have if the customer said it is their style.
@@ -46,7 +59,8 @@
 // (./words.ts NOT_USED_YET), and a finding's sentence is an "if".
 
 import { SEEN_IN_EDITOR_TERMS, seenInEditorTerms } from "@/lib/editingKnowledge/conflicts";
-import type { StyleSpec } from "@/lib/editingKnowledge/style";
+import { LENGTH_PATH } from "@/lib/editingKnowledge/personalize";
+import { SEEN_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { supportFor, type Aside, type Holder, type SupportMark } from "./support";
 import { leafName } from "./words";
 
@@ -104,7 +118,19 @@ export const SAYS = {
   savedRejected: "SOCIA's editor cannot do this, so saying no to it does not change your videos today. It is kept in your editing style.",
   savedNoted: "This is SOCIA's own note, not confirmed by you. SOCIA's editor cannot do this yet, so it does not change your videos today.",
   savedScoped: "No cut reads this today, so it does not change your videos. It is kept in your editing style.",
+  /** A preference for one kind of video, of any standing, while no cut names a kind of video (scope "kind_unread"). */
+  savedKind: "No cut names a kind of video today, so this does not change your videos. It is kept in your editing style.",
+  /** What was seen, for one kind of video, while cuts can name a kind (scope "kind_read"): nothing of it reaches a cut. */
+  savedKindSeen: "What was seen is not used for one kind of video: SOCIA's editor sets nothing from it and the editing model is not given it, so this does not change your videos today. It is kept in your editing style.",
 } as const;
+/** Said after the level's own sentence of a preference for one kind of video, while cuts made from a brief can name a kind (scope "kind_read"). */
+export const KIND_READ = " This is for one kind of video: a cut reads it only when you make a video from a brief and say it is of this kind. A video you name no kind for, and a post SOCIA suggests, do not read it.";
+
+/**
+ * How a preference is limited, as far as its level goes: `false` for the whole brand; `true` for some content formats
+ * or platforms (no cut names one today); or one of the brand's own kinds of video (see the header).
+ */
+export type LevelScope = boolean | "kind_unread" | "kind_read" | "kind_never";
 
 const listed = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 /** What a rule would set from one carried part, in words (the three places of conflicts.ts SEEN_IN_EDITOR_TERMS). */
@@ -125,7 +151,16 @@ const HELD_NAMES: Record<string, string> = { "captions.background": "the caption
  * place whose parts are carried into the editor's settings (conflicts.ts SEEN_IN_EDITOR_TERMS): the level and the
  * sentence are then about what would really be set.
  */
-export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false, value?: StyleSpec | null, aside?: Aside): PathLevel {
+export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped: LevelScope = false, value?: StyleSpec | null, aside?: Aside): PathLevel {
+  if (scoped === "kind_unread" || scoped === "kind_never") return { path, level: "saved", label: LEVEL_LABELS.saved, says: scoped === "kind_unread" ? SAYS.savedKind : SAYS.savedScoped };
+  if (scoped === "kind_read") {
+    if (Object.hasOwn(SEEN_LEAVES, path)) return { path, level: "saved", label: LEVEL_LABELS.saved, says: SAYS.savedKindSeen };
+    const whole = pathLevel(path, holder, false, value, aside);
+    // The length is aimed at only on a post SOCIA suggests, which names no kind: on a kind's own cut it is a line of guidance.
+    const length = path === LENGTH_PATH && (whole.level === "applied" || whole.level === "partly");
+    const [level, says] = length ? (["guidance", `${SAYS.guidance}${holder === "this_project_only" ? PROJECT : ""}`] as const) : [whole.level, whole.says];
+    return { path, level, label: LEVEL_LABELS[level], says: level === "saved" ? says : `${says}${KIND_READ}` };
+  }
   const mark = supportFor(path, holder, value, aside);
   const level: Level = scoped && holder !== "rejected" ? "saved" : levelOfMark(mark);
   const whose = holder === "this_project_only" && level !== "saved" ? PROJECT : "";
@@ -178,15 +213,18 @@ export type FindingLevel = PathLevel & {
   /** Said after "That is my style" is saved, for a profile that is (true) or is not (false) confirmed. */
   onConfirm: { confirmed: string; notConfirmed: string };
 };
-export function findingLevel(path: string, confirmed = false, value?: StyleSpec | null, aside?: Aside): FindingLevel {
-  const stated = pathLevel(path, "stated", false, value, aside);
+export function findingLevel(path: string, confirmed = false, value?: StyleSpec | null, aside?: Aside, scope: LevelScope = false): FindingLevel {
+  const stated = pathLevel(path, "stated", scope, value, aside);
+  // For one kind of video (a kind's own finding) the "if" and what is said once saved name it.
+  const kind = typeof scope === "string";
+  const ifYes = kind ? "If you say this is your style for this kind of video" : "If you say this is your style";
   // "SOCIA's" keeps its capital after the lead; any other first word does not.
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).
   // On a profile that is confirmed the answer is used from the next new cut, so nothing is said about confirming.
   // At level "saved" nothing changes on a cut before or after the editing style is confirmed, so the "if" does not
   // wait for a confirmation either.
-  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.", Object.hasOwn(SEEN_IN_EDITOR_TERMS, path), stated.says) };
+  return { ...stated, says: `${confirmed || stated.level === "saved" ? `${ifYes}:` : `${ifYes}, once your editing style is confirmed:`} ${after}`, onConfirm: savedLevelWords(stated.level, kind ? "Saved as your style for this kind of video. It is in your preferences now." : "Saved as your style. It is in your preferences now.", !kind && Object.hasOwn(SEEN_IN_EDITOR_TERMS, path), stated.says) };
 }
 
 /**

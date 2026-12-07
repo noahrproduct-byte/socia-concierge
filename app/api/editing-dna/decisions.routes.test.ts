@@ -3,7 +3,7 @@
 // gets, what a request may and may not say, and that the decision is made for the brand the server resolved. The
 // decisions themselves are tested on the database (supabase/tests/editingDnaDecisions.test.ts).
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Role = "owner" | "admin" | "member";
 const state = { user: { id: "viewer-1" } as { id: string } | null, role: "owner" as Role, svc: { tag: "service" } as object | null, on: true, workspace: { id: "ws-1", name: "Brand", isDefault: true } as { id: string } | null };
@@ -135,7 +135,8 @@ describe("deciding about a pattern or adding a preference", () => {
       { reject: "captions.seen", parts: ["weight"] }, { confirm: "captions.seen", parts: [] }, { confirm: "captions.seen", parts: "weight" }, { confirm: "captions.seen", parts: [5] },
       { confirm: "captions.seen", parts: ["weight; drop"] }, { confirm: "captions.seen", parts: ["x".repeat(61)] }, { confirm: "captions.seen", parts: Array.from({ length: 41 }, (_, i) => `p${"a".repeat(i % 5)}`) },
       { confirm: "captions.seen", parts: ["weight"], value: { captions: { seen: { weight: "bold" } } } }, { confirm: "captions.seen", parts: ["weight"], count: 9 },
-      { confirm: "captions.seen", parts: ["weight"], kind: "TEST recipes" }, { confirm: "captions.seen", parts: ["weight"], replacing: ID },
+      // (A kind with the parts is a body of its own since slice "kinds": see "answers for one kind of video" below.)
+      { confirm: "captions.seen", parts: ["weight"], replacing: ID },
     ]) {
       const bad = await decide.POST(req("POST", body));
       expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
@@ -210,7 +211,7 @@ describe("deciding about a pattern or adding a preference", () => {
   it("anything else is refused and nothing is changed", async () => {
     const bad: unknown[] = [
       {}, { confirm: "pacing.cutsPerMin", reject: "pacing.cutsPerMin" }, { confirm: "pacing.cutsPerMin", value: { pacing: { cutsPerMin: { min: 1, max: 2 } } } }, { confirm: { path: "pacing.cutsPerMin" } },
-      { confirm: "pacing" }, { confirm: "pacing.cutsPerMin.min" }, { confirm: "../etc" }, { confirm: "" }, { confirm: 5 }, { confirm: "pacing.cutsPerMin", workspaceId: "ws-2" }, { confirm: "pacing.cutsPerMin", kind: "TEST talking" },
+      { confirm: "pacing" }, { confirm: "pacing.cutsPerMin.min" }, { confirm: "../etc" }, { confirm: "" }, { confirm: 5 }, { confirm: "pacing.cutsPerMin", workspaceId: "ws-2" },
       { add: { category: "vibes", name: "TEST", value: {} } }, { add: { category: "captions", name: "", value: { captions: { style: "subtitle" } } } }, { add: { category: "captions", name: "x".repeat(121), value: { captions: { style: "subtitle" } } } },
       { add: { category: "captions", name: "TEST", value: { captions: { vibe: "clean" } } } }, { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } }, kind: "observed" } },
       { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } }, ownerId: "owner-2" } }, { add: { category: "captions", name: "TEST" } }, [], "not json", null,
@@ -405,5 +406,91 @@ describe("what a person is told when something cannot be done", () => {
       }
       expect(spy).toHaveBeenCalledTimes(15);
     } finally { spy.mockRestore(); }
+  });
+});
+
+const { KINDS_OFF, KIND_BRAND_ONLY } = await import("@/lib/editingDna/kindsFlag");
+describe("answers for one kind of video (slice \"kinds\")", () => {
+  const kindBodies = [
+    { confirm: "pacing.cutsPerMin", kind: "TEST Recipes" }, { reject: "pacing.cutsPerMin", kind: "TEST Recipes" },
+    { confirm: "captions.seen", kind: "TEST Recipes", parts: ["weight"] }, { confirm: "pacing.cutsPerMin", kind: "TEST talking" },
+  ];
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("with EDITING_DNA_KINDS not exactly 1, read at the moment of use, no body that names a kind is honoured: the fixed sentence, and nothing is read or changed", async () => {
+    for (const value of [undefined, "", "0", "true", "yes", "11"]) {
+      if (value === undefined) vi.stubEnv("EDITING_DNA_KINDS", undefined as unknown as string); else vi.stubEnv("EDITING_DNA_KINDS", value);
+      for (const body of kindBodies) {
+        const res = await decide.POST(req("POST", body));
+        expect([String(value), JSON.stringify(body), res.status, await res.json()]).toEqual([String(value), JSON.stringify(body), 400, { error: KINDS_OFF }]);
+      }
+    }
+    untouched();
+  });
+
+  it("switched on: the kind is handed on as sent, the server works out everything else; the brand is the one the server resolved", async () => {
+    vi.stubEnv("EDITING_DNA_KINDS", " 1 ");
+    await decide.POST(req("POST", { confirm: "pacing.cutsPerMin", kind: "TEST Recipes" }));
+    await decide.POST(req("POST", { reject: "pacing.opening", kind: "TEST Recipes" }));
+    await decide.POST(req("POST", { confirm: "captions.seen", kind: "test recipes", parts: ["weight", "font.category"] }));
+    expect(decidePattern.mock.calls).toEqual([
+      [STORE, "pacing.cutsPerMin", "confirm", expect.any(Date), STORE.client, { kind: "TEST Recipes" }],
+      [STORE, "pacing.opening", "reject", expect.any(Date), STORE.client, { kind: "TEST Recipes" }],
+      [STORE, "captions.seen", "confirm", expect.any(Date), STORE.client, { kind: "test recipes", parts: ["weight", "font.category"] }],
+    ]);
+    // The database refusing a kind entry (the SQL not run) is the decision's own fixed sentence, passed on as it is.
+    decidePattern.mockResolvedValueOnce({ ok: false, code: "invalid", error: KINDS_OFF });
+    const refused = await decide.POST(req("POST", { confirm: "pacing.cutsPerMin", kind: "TEST Recipes" }));
+    expect([refused.status, await refused.json()]).toEqual([400, { error: KINDS_OFF }]);
+    // A kind the rows do not name is the decision's not found, said as it is.
+    decidePattern.mockResolvedValueOnce({ ok: false, code: "not_found", error: "There is no kind of video by that name in this brand's videos right now." });
+    const none = await decide.POST(req("POST", { confirm: "pacing.cutsPerMin", kind: "TEST never" }));
+    expect([none.status, await none.json()]).toEqual([404, { error: "There is no kind of video by that name in this brand's videos right now." }]);
+  });
+
+  it("switched on or not: a kind cannot carry a value, a count, a brand or a scope of its own, and is a short string", async () => {
+    for (const on of ["1", "0"]) {
+      vi.stubEnv("EDITING_DNA_KINDS", on);
+      for (const body of [
+        { confirm: "pacing.cutsPerMin", kind: "x".repeat(401) }, { confirm: "pacing.cutsPerMin", kind: 5 }, { confirm: "pacing.cutsPerMin", kind: null }, { confirm: "pacing.cutsPerMin", kind: ["TEST"] },
+        { confirm: "pacing.cutsPerMin", kind: "TEST", value: { pacing: { cutsPerMin: { min: 1, max: 2 } } } }, { confirm: "pacing.cutsPerMin", kind: "TEST", count: 9 },
+        { confirm: "pacing.cutsPerMin", kind: "TEST", workspaceId: "ws-2" }, { confirm: "pacing.cutsPerMin", kind: "TEST", formats: ["kind:other"] },
+        { reject: "captions.seen", kind: "TEST", parts: ["weight"] }, { confirm: "captions.seen", kind: "TEST", parts: [] }, { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } }, kind: "TEST" } },
+      ]) {
+        const res = await decide.POST(req("POST", body));
+        expect([on, JSON.stringify(body), res.status]).toEqual([on, JSON.stringify(body), 400]);
+        expect((await res.json()).error).toMatch(/^Send one decision: /);
+      }
+    }
+    untouched();
+  });
+
+  it("the three choices for a conflict are for the brand as a whole: sent with a kind, they say so and nothing is changed", async () => {
+    for (const on of ["1", "0"]) {
+      vi.stubEnv("EDITING_DNA_KINDS", on);
+      for (const body of [
+        { keepMine: { path: "pacing.durationSec", preference: ID, shown: { found: null, version: 1 }, kind: "TEST Recipes" } },
+        { customize: { path: "pacing.durationSec", replacing: ID, min: 18, max: 28, shown: { found: null, version: 1 }, kind: "TEST Recipes" } },
+        { confirm: "pacing.durationSec", replacing: ID, shown: { found: null, version: 1 }, kind: "TEST Recipes" },
+      ]) {
+        const res = await decide.POST(req("POST", body));
+        expect([on, res.status, await res.json()]).toEqual([on, 400, { error: KIND_BRAND_ONLY }]);
+      }
+    }
+    untouched();
+  });
+
+  it("a Member, a visitor signed out and an account the feature is off for are turned away before a kind is even looked at", async () => {
+    vi.stubEnv("EDITING_DNA_KINDS", "1");
+    const body = { confirm: "pacing.cutsPerMin", kind: "TEST Recipes" };
+    state.role = "member";
+    expect((await decide.POST(req("POST", body))).status).toBe(403);
+    state.role = "owner";
+    state.on = false;
+    expect((await decide.POST(req("POST", body))).status).toBe(404);
+    state.on = true;
+    state.user = null;
+    expect((await decide.POST(req("POST", body))).status).toBe(401);
+    untouched();
   });
 });

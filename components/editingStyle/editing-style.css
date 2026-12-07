@@ -39,7 +39,8 @@
 .es-list--plain .es-item { padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
 .es-list--plain .es-item:last-child { border-bottom: 0; }
 .es-item-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
-.es-item-head h3 { margin: 0; min-width: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* A row under a kind of video names itself one level down (h4) and reads the same. */
+.es-item-head h3, .es-item-head h4 { margin: 0; min-width: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .es-item-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
 .es-says { margin: 0; max-width: 68ch; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); }
 .es-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

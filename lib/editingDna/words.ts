@@ -55,7 +55,7 @@ const PATTERN_NAMES: Record<string, string> = {
 const sentenceCase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /**
- * What a kind of video differs in from the brand's other kinds, by the findings' own names ("cuts a minute,
+ * What a kind of video differs in from the brand as a whole, by the findings' own names ("cuts a minute,
  * loudness"), never by where a value is kept inside SOCIA.
  */
 export const differsWords = (paths: string[]): string => paths.map((p) => (PATTERN_NAMES[p] ?? split(p.split(".").pop() ?? p)).toLowerCase()).join(", ");
@@ -393,7 +393,7 @@ const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere 
  * How a preference stands, in one sentence; "" where it is simply in use. A changed copy keeps the name of what it
  * was changed from, so where the two names are the same they are told apart in words, not by a name said twice.
  */
-export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces"> & { standing?: string; level?: { level: string; mixed: boolean } | null; levels?: readonly { path: string }[] }): string {
+export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces"> & { standing?: string; level?: { level: string; mixed: boolean } | null; levels?: readonly { path: string }[]; /** For one kind of video: `read` false while no cut names a kind. */ kind?: { read: boolean } | null }): string {
   // One made on this page that SOCIA's editor cannot use in any part is not waiting for a confirmation to be used:
   // confirming changes nothing for it, and its level's own sentence says it does not change a video today. Saying
   // "not used until you confirm" above that would promise a use that does not come. That holds for something the
@@ -402,7 +402,9 @@ export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "repl
   // told to avoid it, so that one keeps the line.
   const wholeSaved = p.level?.level === "saved" && !p.level.mixed;
   const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path));
-  if (p.stage === "held" && !p.replaces && wholeSaved && (onlySeen || (p.standing !== undefined && p.standing !== "rejected"))) return "";
+  // Nor for a preference for one kind of video while no cut names a kind: confirming changes nothing for it, a "no" included.
+  const unread = Boolean(p.kind && !p.kind.read);
+  if (p.stage === "held" && !p.replaces && wholeSaved && (onlySeen || unread || (p.standing !== undefined && p.standing !== "rejected"))) return "";
   const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
   const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
   if (p.stage === "leaving") {
@@ -440,11 +442,12 @@ export const removalSaidAt = (p: Pick<Staged, "madeHere" | "standing"> & { id: s
 export type Ask = { title: string; body: string; label: string; danger: boolean };
 const KEPT = "Its history is kept.";
 /** What is asked before a preference is taken out with the row's Remove. */
-export function removeAsk(p: Staged & { levels?: readonly { path: string; level?: string }[] }, confirmed: boolean): Ask {
+export function removeAsk(p: Staged & { levels?: readonly { path: string; level?: string }[]; kind?: { read: boolean } | null }, confirmed: boolean): Ask {
   const title = `Remove "${p.name}"?`;
   // An answer about what was seen that the editor can use in no part (its whole level is "saved") was never read
   // for a cut, so removing it is not said to stop that. One a cut acts on in part (the captions) is said like any other.
-  const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path) && (l.level ?? "saved") === "saved");
+  // The same for a preference for one kind of video while no cut names a kind: no cut read it.
+  const onlySeen = (Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path) && (l.level ?? "saved") === "saved")) || Boolean(p.kind && !p.kind.read);
   if (live(p)) {
     // The way back can be refused for the customer's own preference (./decisions.ts keepPreference: not beside another
     // of their own, made since, about the same thing), so it is not promised "at any time". SOCIA's is always put back.
@@ -592,19 +595,44 @@ const afterLead = (s: string) => (s.startsWith("SOCIA") ? s : s.charAt(0).toLowe
 export const SETS_AS_FAR = "SOCIA's editor has a setting for this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is kept as guidance.";
 
 const PLATFORM_WORDS: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook" };
+/** The kind key of a `formats` entry written kind:<key>, or null. Written out here (lib/editingKnowledge/kindScope.ts KIND_PREFIX) because this file is read in the browser. */
+const kindEntry = (f: string): string | null => (f.startsWith("kind:") && f.length > 5 ? f.slice(5) : null);
+/** A kind of video as a row names it, by its shown name where the profile knows it, else by its stored key. */
+const kindShown = (key: string, names?: ReadonlyMap<string, string>): string => names?.get(key) ?? key;
+
 /**
- * The limit on a preference that is not for every video of the brand, said on its row. Empty when it has none.
- * A cut SOCIA makes does not name a kind of video or a platform (lib/studioClips/server.ts sends neither), and a
- * preference limited to some of them is left out of a cut that names none (lib/editingKnowledge/retrieve.ts), so
- * today no cut reads one. The row says that, and does not promise a reading that never happens.
+ * "only for these kinds of video: educational and only on TikTok", or "" for the whole brand. A brand's own kind of
+ * video (a `kind:` entry) is said by its name: "only for your videos of the kind "Recipes"". `kindNames`: the shown
+ * name of each kind the brand's videos have now, by key; a kind no video has now is said by its key.
  */
-/** "only for these kinds of video: educational and only on TikTok", or "" for the whole brand. */
-export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
-  const kinds = p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
+export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }, kindNames?: ReadonlyMap<string, string>): string {
+  const own = (p.formats ?? []).map(kindEntry).filter((k): k is string => k !== null);
+  const fixed = (p.formats ?? []).filter((f) => kindEntry(f) === null && !f.startsWith("kind:"));
+  const kinds = own.length ? own.map((k) => `only for your videos of the kind "${kindShown(k, kindNames)}"`).join(" and ")
+    : fixed.length ? `only for these kinds of video: ${fixed.map((x) => split(x)).join(", ")}` : "";
   const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
   return [kinds, where].filter(Boolean).join(" and ");
 }
-export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string }): string {
+
+/** Said on the row of a preference for a kind of video that no video in the profile has now. */
+export const KIND_GONE = "No video in this profile has that kind now. It is kept until you remove it.";
+
+/**
+ * The limit on a preference that is not for every video of the brand, said on its row; "" when it has none. A cut
+ * SOCIA makes names no content format or platform (lib/studioClips/server.ts sends neither), and a preference limited
+ * to some of them is left out of a cut that names none (lib/editingKnowledge/retrieve.ts), so today no cut reads one;
+ * the row says that, and does not promise a reading that never happens. For one of the brand's own kinds of video: which kind, by its name, and,
+ * where no video has that kind any more, that it is kept until removed. What a cut does with it is the level's own
+ * sentence (./supportLevel.ts), which follows whether any cut names a kind. `kind`: the view's (./profileView.ts
+ * PreferenceView.kind); `known` false where no video has it now, null where that was not looked at.
+ */
+export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string; kind?: { key: string; name: string; known: boolean | null } | null }): string {
+  const key = (p.formats ?? []).map(kindEntry).find((k): k is string => k !== null) ?? null;
+  const own = p.kind ?? (key ? { key, name: key, known: null } : null);
+  if (own) {
+    const where = p.platforms?.length ? ` Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
+    return `Only for your videos of the kind "${own.name}".${where}${own.known === false ? ` ${KIND_GONE}` : ""}`;
+  }
   const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
@@ -614,6 +642,44 @@ export function scopeWords(p: { formats?: readonly string[] | null; platforms?: 
   if (p.standing === "rejected") return `${both} SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.`;
   return `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.`;
 }
+
+// --- A brand's own kinds of video (slice "kinds") -------------------------------------------------------------------
+
+/** What a kind of video differs in from the brand as a whole (the rule compares each kind with the whole brand, its own videos included). */
+export const kindDiffersWords = (what: string): string => `Differs from the brand as a whole in: ${what}.`;
+
+/** Said above the kinds of video: what each shows, and whether it can be answered. */
+export function kindsLead(canAnswer: boolean): string {
+  const lead = "The same measures within each kind, and what a look saw in its videos where enough of them were looked at. A kind is yours where you set it on a video; otherwise it is SOCIA's suggestion.";
+  return canAnswer
+    ? `${lead} An answer here is for that kind of video only, and is kept beside your answer for the brand as a whole. Each says what SOCIA's editor does with it.`
+    : `${lead} These cannot be answered yet.`;
+}
+
+/** Said of a kind's own finding in place of what the editor would do with it, while answers for a kind are not switched on. */
+export const KIND_READ_ONLY = "Nothing. A finding for one kind of video reaches no cut, and answers for one kind of video are not switched on yet.";
+
+/** Above a kind's findings from what a look saw: how many of its videos were looked at. */
+export function seenKindLead(looked: { text: number; visual: number }): string {
+  const n = (k: number) => `${k} ${k === 1 ? "video" : "videos"}`;
+  const of = !looked.visual || !looked.text ? `still frames of ${n(looked.text || looked.visual)} of this kind`
+    : `still frames of this kind's videos (${n(looked.text)} for the text on screen, ${n(looked.visual)} for the picture)`;
+  return `Seen in this kind: what a model said it saw in ${of}, counted the same way as for the brand as a whole.`;
+}
+
+/**
+ * Said once an answer for one kind of video is saved and read back: what was saved, then the SAVED preference's own
+ * level as its row says it (the route's answer, ./preferenceViewLoad.ts), not the finding's. Where the level could
+ * not be worked out, the row under Your preferences is pointed to.
+ */
+export function kindAnswerSaved(answer: "confirm" | "reject", level: { level: string; says: string } | null | undefined, confirmed: boolean, someParts = false): string {
+  const lead = answer === "reject" ? "Saved as not your style for this kind of video. It is in your preferences now."
+    : someParts ? "Saved as your style for this kind of video, with the parts you kept. It is in your preferences now."
+    : "Saved as your style for this kind of video. It is in your preferences now.";
+  if (!level) return `${lead} What SOCIA's editor does with it is said on it under Your preferences.`;
+  return `${lead} ${levelSays(level, { notUsedYet: !confirmed })}`;
+}
+
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 
 export type StyleLine = { path: string; section: string; label: string; words: string };

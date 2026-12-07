@@ -20,6 +20,16 @@
 // marked as set by rule, and one project's instruction says it is that
 // project's only.
 //
+// By kind of video (slice "kinds"): each of the brand's own kinds shows its
+// measured patterns and what a look saw in its videos (./seenKindFindings.ts),
+// each with the customer's answer FOR THAT KIND (a preference scoped to it,
+// ./answers.ts with the kind's key), what of theirs stands in the way of one
+// (the same test as a decision, with the scope), and the level such an answer
+// would have (./supportLevel.ts "kind_unread" or "kind_read", from
+// `cutsNameKinds`, handed in). Whether one can be answered at all is
+// `kindAnswers` (lib/editingDna/kindsFlag.ts), handed in. A preference row for
+// a kind names it by its shown name, and says where no video has it any more.
+//
 // The view holds codes as well as words: why the sample took a video
 // (reasons), what SOCIA had of it (access), a preference's value and a
 // pattern's numbers are the stored ones. A screen words them.
@@ -27,6 +37,8 @@
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { carriedFrom, leaves, same, type CarrySource } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE, answerTo, answers, besideMeasured, besideSeen, collidesWith, type PatternAnswer } from "./answers";
+import { KIND_PREFIX, hasKindScope, scopedKind } from "@/lib/editingKnowledge/kindScope";
+import type { SeenKind } from "./seenKindFindings";
 import { patternsByKind } from "./kindPatterns";
 import { MEASURED_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange";
@@ -36,7 +48,7 @@ import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
 import type { KeptChoice, SetAsideMark } from "./store";
 import { supportFor, supportOf, type Aside, type SupportMark } from "./support";
-import { findingLevel, overallLevel, pathLevel, type FindingLevel, type OverallLevel, type PathLevel } from "./supportLevel";
+import { findingLevel, overallLevel, pathLevel, type FindingLevel, type LevelScope, type OverallLevel, type PathLevel } from "./supportLevel";
 import { scopeOnly, styleWords } from "./words";
 import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
 
@@ -172,7 +184,24 @@ export type SeenView = SeenFinding & {
   /** How far SOCIA's editor would carry it out if the customer said it is their style (./supportLevel.ts). */
   level: FindingLevel;
 };
-export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
+export type KindView = {
+  kind: string;
+  /** The kind's key: what an answer for it is scoped to, and what the screen sends to answer it (the server finds the kind by it again). */
+  key: string;
+  videos: number; byCustomer: number; bySocia: number;
+  /** The measures where this kind's usual range and the brand as a whole's do not meet. */
+  differs: string[];
+  /** Its measured patterns. Each carries the answer for this kind, what stands in the way of one, and the level an answer for this kind has; `effect` is "", `kept` and `found` null, `beside` empty. */
+  patterns: PatternView[];
+  notes: string[];
+  /** Whether an answer for this kind can be given now (EDITING_DNA_KINDS). False: everything is shown, nothing is offered. */
+  canAnswer: boolean;
+  /**
+   * What a look saw in this kind's videos: its findings (each with where a part differs from the brand as a whole)
+   * and notes (those its measures already carry are not said twice). Null where the brand's own findings from what a look saw are not shown (no video that counts was looked at).
+   */
+  seen: { findings: (SeenView & { differs: string[] })[]; looked: { text: number; visual: number }; notes: string[] } | null;
+};
 
 export type PreferenceView = {
   id: string;
@@ -183,6 +212,12 @@ export type PreferenceView = {
   value: Preference["value"];
   formats: Preference["formats"];
   platforms: Preference["platforms"];
+  /**
+   * For a preference for one of the brand's own kinds of video: its key, the name it is shown under, and whether a
+   * video in the profile has that kind now (false: none has, and the row says it is kept until removed; null: not
+   * looked at, as in a route's answer to a change). Null for every other preference.
+   */
+  kind: { key: string; name: string; known: boolean | null; /** Whether a cut can read it now: cuts name a kind (`cutsNameKinds`). False: no cut reads it, before or after the editing style is confirmed. */ read: boolean } | null;
   source: string;
   /**
    * Made in My Editing Style (its source is one of the four sentences decisions.ts writes). Such a preference is
@@ -279,8 +314,8 @@ const asAnswer = (value: StyleSpec | null): CarrySource => ({ id: "", kind: "exp
  * seenChoice): it is about the finding as it stands while those parts, chosen again, give its very value, and then it
  * carries which parts, where they are not all of them. A "no" is about the whole value only.
  */
-function seenAnswer(f: SeenFinding, preferences: Preference[]): PatternAnswer | null {
-  const a = answerTo(f, preferences, (value) => seenStillGives(f, value));
+function seenAnswer(f: SeenFinding, preferences: Preference[], scope: string | null = null): PatternAnswer | null {
+  const a = answerTo(f, preferences, (value) => seenStillGives(f, value), scope);
   if (!a || !a.matches || a.standing !== "stated") return a;
   const held = new Set(seenAnswerParts(f, preferences.find((p) => p.id === a.preferenceId)?.value) ?? []);
   const kept = f.parts.filter((p) => p.kept).map((p) => p.property);
@@ -288,17 +323,24 @@ function seenAnswer(f: SeenFinding, preferences: Preference[]): PatternAnswer | 
   return parts.length < kept.length ? { ...a, parts } : a;
 }
 
-/** A seen finding as a person is shown it. `preferences`: the brand's standing ones. */
-function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean, savedCaptions: boolean): SeenView {
+/**
+ * A seen finding as a person is shown it. `preferences`: the brand's standing ones. With `kind` (a kind's key and the
+ * level scope its answers have), it is that kind's finding: its answer is the one for that kind, what stands in the
+ * way is judged with the kind's scope, and nothing is said beside it (that is said once, on the brand's finding).
+ */
+function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean, savedCaptions: boolean, kind?: { key: string; scope: LevelScope }): SeenView {
+  const key = kind?.key ?? null;
+  const formats: Preference["formats"] = key ? [`${KIND_PREFIX}${key}` as const] : [];
   let own: SeenView["own"] = null;
   if (f.usual && f.value) {
-    const others = preferences.filter((x) => !answers(x, f.path));
-    const inWay = others.filter((x) => collidesWith({ kind: "explicit", value: f.value! }, [x]));
-    const agreeing = (x: Preference) => x.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: f.value! }, [x]));
-    const no = collidesWith({ kind: "rejected", value: f.value }, others);
+    const others = preferences.filter((x) => !answers(x, f.path, key));
+    const inWay = others.filter((x) => collidesWith({ kind: "explicit", value: f.value!, formats }, [x]));
+    const agreeing = (x: Preference) => x.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: f.value!, formats }, [x]));
+    const no = collidesWith({ kind: "rejected", value: f.value, formats }, others);
     const theirs = inWay.find((x) => !agreeing(x)) ?? inWay[0] ?? no;
     if (theirs) own = { name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no), standing: theirs.kind === "rejected" ? "rejected" : "stated", agrees: agreeing(theirs) };
   }
+  if (kind) return { ...f, answer: seenAnswer(f, preferences, key), own, beside: [], level: findingLevel(f.path, confirmed, f.value, undefined, kind.scope) };
   return { ...f, answer: seenAnswer(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed, f.value, asideOf(asAnswer(f.value), preferences.filter((x) => !answers(x, f.path)), savedCaptions)) };
 }
 
@@ -308,14 +350,18 @@ function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean,
  */
 export const MEASURED_ONLY = "Patterns measured from each file are found in a video's length and pace, in how its picture measures (brightness, contrast, colour) and in how loud its sound is. Transitions, music, hooks and structure have none yet.";
 
-/** What of the customer's own would refuse an answer to this pattern, by decidePattern's own test. */
-function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"] {
+/**
+ * What of the customer's own would refuse an answer to this pattern, by decidePattern's own test. `key`: for a kind's
+ * own pattern, the kind's key (the answer would be scoped to it); `kindNames` names a kind in what is said of theirs.
+ */
+function ownAt(p: ObservedPattern, preferences: Preference[], key: string | null = null, kindNames?: ReadonlyMap<string, string>): PatternView["own"] {
   if (!p.usual || !p.value) return null;
-  const others = preferences.filter((x) => !answers(x, p.path));
+  const formats: Preference["formats"] = key ? [`${KIND_PREFIX}${key}` as const] : [];
+  const others = preferences.filter((x) => !answers(x, p.path, key));
   // Every preference of theirs that stands in the way of "that is my style", not only the first one met.
-  const inWay = others.filter((x) => collidesWith({ kind: "explicit", value: p.value! }, [x]));
-  const agreeing = (x: Preference) => x.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: p.value! }, [x]));
-  const no = collidesWith({ kind: "rejected", value: p.value }, others);
+  const inWay = others.filter((x) => collidesWith({ kind: "explicit", value: p.value!, formats }, [x]));
+  const agreeing = (x: Preference) => x.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: p.value!, formats }, [x]));
+  const no = collidesWith({ kind: "rejected", value: p.value, formats }, others);
   // The one shown is one that says something else than SOCIA found, where there is one: a preference that agrees
   // is never shown as "already says this" while another of theirs contradicts it. (The order they were made in
   // does not decide what a person is told.)
@@ -329,7 +375,7 @@ function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"
     standing: theirs.kind === "rejected" ? "rejected" : "stated",
     lines: lines.map(said),
     rest: [...restInside(theirs.value, p), ...lines.filter((l) => l.path !== p.path).map(said)],
-    scope: scopeOnly(theirs),
+    scope: scopeOnly(theirs, kindNames),
     // Asked of this very preference, not of the brand: another preference refusing a "no" does not make this one agree.
     agrees: agreeing(theirs),
     also: other ? { name: other.name, standing: other.kind === "rejected" ? "rejected" : "stated" } : null,
@@ -355,8 +401,8 @@ function keptAt(p: ObservedPattern, own: PatternView["own"], kept: KeptChoice[])
   const k = kept.find((x) => x.path === p.path && x.preferenceId === own.id && same(x.found, p.value));
   return k ? { how: k.how, at: k.at } : null;
 }
-const withSupport = (p: ObservedPattern, preferences: Preference[] | null, kept: KeptChoice[] = [], confirmed = false): PatternView => {
-  const own = preferences ? ownAt(p, preferences) : null;
+const withSupport = (p: ObservedPattern, preferences: Preference[] | null, kept: KeptChoice[] = [], confirmed = false, kindNames?: ReadonlyMap<string, string>): PatternView => {
+  const own = preferences ? ownAt(p, preferences, null, kindNames) : null;
   const held = rangeIn(p.value);
   return { ...base(p, preferences, own, confirmed), found: held ? { min: held.min, max: held.max } : null, kept: keptAt(p, own, kept) };
 };
@@ -364,6 +410,16 @@ const base = (p: ObservedPattern, preferences: Preference[] | null, own: Pattern
   ...p, support: supportFor(p.path, "pattern"), level: findingLevel(p.path, confirmed), answer: preferences ? answerTo(p, preferences) : null, own,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
   effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : preferences && ownAt(p, preferences)?.blocksYes ? "blocked" : "finding"),
+});
+/**
+ * A kind's own measured pattern: the answer FOR THIS KIND, what of the customer's own stands in the way of one (with
+ * the kind's scope), and the level an answer for this kind would have. What the editor does with a range for the
+ * whole brand (`effect`) is not this kind's, so it is not given; nothing is said beside it, and there is no
+ * three-way choice for a kind (`kept`, `found`).
+ */
+const kindPattern = (p: ObservedPattern, key: string, preferences: Preference[], confirmed: boolean, scope: LevelScope, kindNames: ReadonlyMap<string, string>): PatternView => ({
+  ...p, support: supportFor(p.path, "pattern"), level: findingLevel(p.path, confirmed, undefined, undefined, scope),
+  answer: answerTo(p, preferences, undefined, key), own: ownAt(p, preferences, key, kindNames), beside: [], effect: "", found: null, kept: null,
 });
 
 /**
@@ -374,9 +430,24 @@ const base = (p: ObservedPattern, preferences: Preference[] | null, own: Pattern
  */
 const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.formats?.length && !p.platforms?.length;
 
+/**
+ * What a preference view needs to know about kinds of video, handed in by whoever read the settings and the rows:
+ * `cutsNameKinds` (lib/editingDna/kindsFlag.ts; false where not given), `kindNames` (the shown name of each kind
+ * the brand's videos have now, by key; absent where the rows were not read), and `kindAnswers` (whether answers for
+ * a kind can be made and changed now; false where not given).
+ */
+export type KindsOpts = { cutsNameKinds?: boolean; kindNames?: ReadonlyMap<string, string>; kindAnswers?: boolean };
+
+/** The level scope of a preference: the whole brand, some formats or platforms, or one kind of video (./supportLevel.ts). */
+export function levelScope(p: Pick<Preference, "formats" | "platforms">, cutsNameKinds = false): LevelScope {
+  if (hasKindScope(p.formats)) return scopedKind(p.formats) ? (cutsNameKinds ? "kind_read" : "kind_unread") : "kind_never";
+  return Boolean(p.formats?.length || p.platforms?.length);
+}
+
 /** One stored preference as a person is shown it. Pure. */
-export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions = false): PreferenceView {
-  const scoped = Boolean(p.formats?.length || p.platforms?.length);
+export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions = false, kinds: KindsOpts = {}): PreferenceView {
+  const scoped = levelScope(p, kinds.cutsNameKinds);
+  const kindKey = scopedKind(p.formats);
   // `others`: the brand's standing preferences, where the caller has them (the profile view does): a part of the
   // captions as seen is not carried into a setting that the preference itself, one of them, or a newer answer
   // about what was seen already speaks to, nor anywhere while the brand has a caption setting or a style sheet note saved for its videos.
@@ -385,11 +456,13 @@ export function preferenceView(p: Preference, others: Preference[] = [], savedCa
   const levels = marks.map((m) => pathLevel(m.path, STANDING[p.kind], scoped, p.value, aside));
   return {
     id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
+    kind: kindKey ? { key: kindKey, name: kinds.kindNames?.get(kindKey) ?? kindKey, known: kinds.kindNames ? kinds.kindNames.has(kindKey) : null, read: Boolean(kinds.cutsNameKinds) } : null,
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
     support: marks,
     levels, level: overallLevel(levels),
-    range: p.status === "active" ? changeableRange(p) : null,
+    // A kind's numbers are changed only while answers for a kind can be made (the server refuses otherwise).
+    range: p.status === "active" && (!hasKindScope(p.formats) || kinds.kindAnswers) ? changeableRange(p) : null,
     stage: null, setAside: null, replaces: null,
     effect: rangeIn(p.value) && effectHolds(p) ? rangeEffect(rangeIn(p.value)!.path, "row") || null : null, beside: [],
   };
@@ -411,8 +484,17 @@ export function videoView(v: DnaVideo): VideoView {
 }
 
 /** The view of one brand's profile from its stored rows. Pure; never throws. */
-export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null, savedCaptions = false): ProfileView {
+/**
+ * `opts`: by kind of video. `seenKinds`: what a look saw in each kind's videos (./seenKindFindings.ts), from the same
+ * reading as `seen`; `kindAnswers`: whether an answer for a kind can be given now; `cutsNameKinds`: whether any cut
+ * names a kind now (./kindsFlag.ts). All default to none and off.
+ */
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null, savedCaptions = false, opts: { seenKinds?: SeenKind[]; kindAnswers?: boolean; cutsNameKinds?: boolean } = {}): ProfileView {
   const found = patternsByKind(videos);
+  // The kinds the brand's videos have now, by key, under the name each is shown by.
+  const kindNames = new Map(found.kinds.map((k) => [k.key, k.kind] as const));
+  const kindsOpts: KindsOpts = { cutsNameKinds: Boolean(opts.cutsNameKinds), kindNames, kindAnswers: Boolean(opts.kindAnswers) };
+  const kindScope: LevelScope = opts.cutsNameKinds ? "kind_read" : "kind_unread";
   const confirmed = Boolean(profile?.confirmedAt);
   const active = preferences.filter((p) => p.status === "active");
   const inForce = new Map(marksInForce(marks, active).map((m) => [m.preferenceId, m]));
@@ -421,7 +503,7 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
   // A preference that is set aside is on its way out: a finding is checked against what stands, as a decision is.
   const standing = active.filter((p) => !inForce.has(p.id));
   const shown = (p: Preference): PreferenceView => {
-    const v = preferenceView(p, standing, savedCaptions);
+    const v = preferenceView(p, standing, savedCaptions, kindsOpts);
     const mark = inForce.get(p.id);
     return {
       ...v,
@@ -454,9 +536,17 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       counted: found.all.videos,
     },
     patterns: {
-      all: found.all.patterns.map((p) => withSupport(p, standing, kept, confirmed)),
-      // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
-      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null, [], confirmed)), notes: noted(k.notes) })),
+      all: found.all.patterns.map((p) => withSupport(p, standing, kept, confirmed, kindNames)),
+      // Each kind with its answers for that kind; what a look saw in its videos where the brand's own is shown.
+      kinds: found.kinds.map((k): KindView => {
+        const s = looked ? opts.seenKinds?.find((x) => x.key === k.key) : undefined;
+        return {
+          kind: k.kind, key: k.key, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs,
+          patterns: k.patterns.map((p) => kindPattern(p, k.key, standing, confirmed, kindScope, kindNames)), notes: noted(k.notes),
+          canAnswer: Boolean(opts.kindAnswers),
+          seen: looked ? { findings: (s?.findings ?? []).map((f) => ({ ...seenView(f, standing, confirmed, savedCaptions, { key: k.key, scope: kindScope }), differs: f.differs })), looked: s?.looked ?? { text: 0, visual: 0 }, notes: (s?.notes ?? []).filter((x) => !k.notes.includes(x)) } : null,
+        };
+      }),
       notes: noted([...found.all.notes, ...found.notes]),
     },
     seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed, savedCaptions)), notes: looked.notes, looked: looked.looked } : null,

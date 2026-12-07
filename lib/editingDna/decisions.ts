@@ -10,9 +10,16 @@
 //     the same value as something the customer does not want.
 //   - Only a pattern with a usual value can be answered: where the brand's
 //     videos do not agree there is nothing to confirm or reject.
-//   - Only the brand as a whole. A pattern of one kind of video cannot be
-//     confirmed yet: a brand's own kinds and the style schema's formats are
-//     two different lists, and nothing ties one to the other.
+//   - The brand as a whole, or one of the brand's own kinds of video (slice
+//     "kinds"; only while EDITING_DNA_KINDS is on, ./kindsFlag.ts). An answer
+//     for a kind is an ordinary preference whose `formats` hold that kind's
+//     entry (lib/editingKnowledge/kindScope.ts), made only for a kind the
+//     brand's rows name at that moment, from that kind's own finding, with the
+//     same two sources as any answer (so staging holds it). A request never
+//     creates a kind. The kind's name is kept nowhere in the preference (its
+//     scope holds the key): nothing a cut keeps or gives the editing model can
+//     name it. The three-way choice for a conflict stays for the brand as a
+//     whole (its record is kept by path only).
 //   - The value is always the one worked out now from the brand's rows, never
 //     one a request supplies.
 //   - A second answer to the same pattern changes the first (./answers.ts).
@@ -31,9 +38,12 @@ import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeIn, rangeValue } from "./ownRange";
+import { patternsByKind, whoseWord } from "./kindPatterns";
+import { KINDS_OFF, kindsOn } from "./kindsFlag";
 import { patternsOf } from "./patterns";
-import { isSeenPath, seenChoice } from "./seenFindings";
-import { brandSeenFindings } from "./seenFindingsLoad";
+import { isSeenPath, seenChoice, type SeenFinding } from "./seenFindings";
+import { brandSeenByKind, brandSeenFindings } from "./seenFindingsLoad";
+import { hasKindScope, isKindKey, kindKey, kindScope } from "@/lib/editingKnowledge/kindScope";
 import type { createServiceClient } from "@/lib/supabase/service";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { marksInForce } from "./staging";
@@ -60,6 +70,8 @@ export const DECISION_NOTES = {
   /** "Not my style" is said of the whole finding, never of some of its parts. */
   noIsWhole: "Saying it is not your style is about the whole finding, not some of its parts.",
   nothingToChange: "Say what to change: the name, the value, or both.",
+  /** A kind named in a request that the brand's rows do not name now. A kind is never created by an answer. */
+  noKind: "There is no kind of video by that name in this brand's videos right now.",
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
   alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
   /**
@@ -117,7 +129,15 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
  * from what a look saw (./seenFindings.ts). `count`: how many videos stood behind it. `basis`: what kind of evidence
  * it is, kept with the answer.
  */
-type Finding = { path: string; what: string; says: string; value: StyleSpec; count: number; basis: "measured" | "seen" };
+type Finding = {
+  path: string; what: string; says: string; value: StyleSpec; count: number; basis: "measured" | "seen";
+  /** For one kind of video: its key, and on whose word its videos are in it (null where the customer put every one there). Never its name. */
+  kind?: { key: string; whose: string | null };
+};
+/** Where an answer for one kind of video says on whose word the kind's videos are in it. No kind's name is kept in it. */
+export const KIND_EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own kinds of video";
+/** Said in that evidence where the customer put every video of the kind there. */
+export const KIND_ALL_YOURS = "You put every video of this kind there.";
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
 
 const fail = <T>(code: "invalid" | "not_found", error: string): StoreResult<T> => ({ ok: false, code, error });
@@ -164,24 +184,45 @@ const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(valu
  * A place that holds what was seen (lib/editingKnowledge/style.ts SEEN_LEAVES) is answered from the looks on record,
  * read with the server's own reader (`svc`); every other path from what the files measure.
  */
-async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null, parts?: readonly string[]): Promise<StoreResult<Finding>> {
+async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null, parts?: readonly string[], key?: string): Promise<StoreResult<Finding>> {
   if (isSeenPath(path)) {
     if (!svc) return { ok: false, code: "db", error: DECISION_NOTES.seenNotRead };
-    const seen = await brandSeenFindings(ctx, svc);
-    if (!seen.ok) return seen;
-    const f = seen.data.findings.find((x) => x.path === path);
+    // For a kind: its own findings, counted from the same one reading as the brand's (./seenFindingsLoad.ts).
+    let f: SeenFinding | undefined;
+    let kind: Finding["kind"];
+    if (key !== undefined) {
+      const seen = await brandSeenByKind(ctx, svc);
+      if (!seen.ok) return seen;
+      const k = seen.data.kinds.find((x) => x.key === key);
+      if (!k) return fail("not_found", DECISION_NOTES.noKind);
+      f = k.findings.find((x) => x.path === path);
+      kind = { key, whose: k.whose };
+    } else {
+      const seen = await brandSeenFindings(ctx, svc);
+      if (!seen.ok) return seen;
+      f = seen.data.findings.find((x) => x.path === path);
+    }
     if (!f) return fail("not_found", DECISION_NOTES.noPattern);
     if (!f.usual || !f.value) return fail("invalid", DECISION_NOTES.seenNothingKept);
-    if (!parts) return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen" } };
+    if (!parts) return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen", ...(kind ? { kind } : {}) } };
     // Some of the parts: chosen from the finding as it stands now, by the request's property keys only. The value,
     // the count and the line are worked out here, never taken from the request.
     const chosen = seenChoice(f, parts);
     if (!chosen.ok) return fail("invalid", chosen.error);
-    return { ok: true, data: { path, what: f.what, says: chosen.says, value: chosen.value, count: chosen.count, basis: "seen" } };
+    return { ok: true, data: { path, what: f.what, says: chosen.says, value: chosen.value, count: chosen.count, basis: "seen", ...(kind ? { kind } : {}) } };
   }
   if (parts) return fail("invalid", DECISION_NOTES.partsOnlySeen);
   const rows = await listVideos(ctx);
   if (!rows.ok) return rows;
+  if (key !== undefined) {
+    // A kind's own measured pattern, from the same rows (./kindPatterns.ts): only a kind the rows name now.
+    const k = patternsByKind(rows.data).kinds.find((x) => x.key === key);
+    if (!k) return fail("not_found", DECISION_NOTES.noKind);
+    const pattern = k.patterns.find((p) => p.path === path);
+    if (!pattern) return fail("not_found", DECISION_NOTES.noPattern);
+    if (!pattern.usual || !pattern.value) return fail("invalid", DECISION_NOTES.noUsual);
+    return { ok: true, data: { path, what: pattern.what, says: pattern.says, value: pattern.value, count: pattern.of, basis: "measured", kind: { key, whose: whoseWord(k.byCustomer, k.videos) } } };
+  }
   const pattern = patternsOf(rows.data).patterns.find((p) => p.path === path);
   if (!pattern) return fail("not_found", DECISION_NOTES.noPattern);
   if (!pattern.usual || !pattern.value) return fail("invalid", DECISION_NOTES.noUsual);
@@ -198,7 +239,14 @@ function answerOf(pattern: Finding, answer: "confirm" | "reject", now: Date) {
     confidence: "confirmed" as const,
     source: answer === "confirm" ? DECISION_SOURCE.confirmed : DECISION_SOURCE.rejected,
     // What a look saw is a model's reading of stills, so it is never kept as a measurement.
-    evidence: [{ kind: seen ? ("inferred" as const) : ("measured" as const), source: seen ? SEEN_EVIDENCE_SOURCE : EVIDENCE_SOURCE, note: `${pattern.says} That was the count when this was ${answer === "confirm" ? "confirmed" : "rejected"}.`.slice(0, 500), observedAt: at }],
+    evidence: [
+      { kind: seen ? ("inferred" as const) : ("measured" as const), source: seen ? SEEN_EVIDENCE_SOURCE : EVIDENCE_SOURCE, note: `${pattern.says} That was the count when this was ${answer === "confirm" ? "confirmed" : "rejected"}.`.slice(0, 500), observedAt: at },
+      // For one kind of video: on whose word its videos are in it, kept with the answer. Never the kind's name, which
+      // must not reach anything a cut keeps or gives the editing model (the scope holds its key).
+      ...(pattern.kind ? [{ kind: "inferred" as const, source: KIND_EVIDENCE_SOURCE, note: pattern.kind.whose ?? KIND_ALL_YOURS, observedAt: at }] : []),
+    ],
+    // For one kind of video: exactly that kind's entry.
+    ...(pattern.kind ? { formats: [kindScope(pattern.kind.key)] as Preference["formats"] } : {}),
     observations: pattern.count,
     confirmedAt: at,
   };
@@ -208,7 +256,11 @@ async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" 
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   // A "no" is always to the whole finding.
   if (opts.parts && answer !== "confirm") return fail("invalid", DECISION_NOTES.noIsWhole);
-  const found = await findingAt(ctx, path, svc, opts.parts);
+  // For one kind of video: the key is worked out here from what was sent, and the kind must be one the rows name now.
+  const key = opts.kind === undefined ? undefined : kindKey(opts.kind);
+  if (key !== undefined && !isKindKey(key)) return fail("not_found", DECISION_NOTES.noKind);
+  const scope = key ?? null;
+  const found = await findingAt(ctx, path, svc, opts.parts, key);
   if (!found.ok) return found;
   const pattern = found.data;
   const category = path.split(".")[0] as StyleCategory;
@@ -216,29 +268,35 @@ async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" 
   if (!stand.ok) return stand;
   const held = { data: stand.data.standing.filter((p) => p.category === category) };
   const decided = answerOf(pattern, answer, now);
-  const earlier = answersAt(path, held.data);
-  const before = answerFor(path, held.data);
-  // Anything of the customer's own that is not an earlier answer to this pattern stays as it is.
+  // An earlier answer for the same scope only: the brand's for the brand, this kind's for this kind.
+  const earlier = answersAt(path, held.data, scope);
+  const before = answerFor(path, held.data, scope);
+  // Anything of the customer's own that is not an earlier answer to this pattern stays as it is. Judged with the
+  // answer's scope (answerOf: the kind's entry), so a brand-wide value of theirs does not refuse a kind's own.
   const theirs = collidesWith(decided, held.data.filter((p) => !earlier.includes(p)));
   if (theirs) return fail("invalid", answer === "confirm" ? DECISION_NOTES.yoursBlocksYes(theirs.name) : DECISION_NOTES.alreadyYours(theirs.name));
   const saved = before
     ? await updatePreference(ctx, before.id, decided, { reason: decided.source, change: "update" })
     : await createPreference(ctx, { category, ...decided }, decided.source);
-  if (!saved.ok) return saved;
-  return settle(ctx, path, category, saved.data);
+  // The database has not been given the check that lets a kind entry in (supabase/editing-dna-kinds.sql): nothing was written.
+  if (!saved.ok) return key !== undefined && refusedKind(saved.error) ? fail("invalid", KINDS_OFF) : saved;
+  return settle(ctx, path, category, saved.data, scope);
 }
+/** The database refused a kind entry: the check on formats that supabase/editing-dna-kinds.sql replaces. */
+const refusedKind = (error: string): boolean => /editing_preferences_formats_check/.test(error);
 
 /**
  * One answer to one pattern. Two answers that arrive together can each be kept as a row; whichever was written last
  * stays and the others are no longer used (their history stays). Run after every answer, so a brand that ends up with
  * two is back to one at the next answer at the latest.
  */
-async function settle(ctx: BrandCtx, path: string, category: StyleCategory, written: Preference): Promise<StoreResult<Preference>> {
+async function settle(ctx: BrandCtx, path: string, category: StyleCategory, written: Preference, scope: string | null = null): Promise<StoreResult<Preference>> {
   const held = await listPreferences(ctx, { category });
   if (!held.ok) return { ok: true, data: written };
-  const mine = answersAt(path, held.data);
+  // One answer for one scope: the brand's answers are settled among themselves, and each kind's among its own.
+  const mine = answersAt(path, held.data, scope);
   if (mine.length < 2) return { ok: true, data: written };
-  const keep = answerFor(path, held.data)!;
+  const keep = answerFor(path, held.data, scope)!;
   for (const p of mine) {
     if (p.id === keep.id) continue;
     // An earlier answer may itself stand in the place of a preference a cut reads (the customer chose "Use
@@ -368,6 +426,8 @@ async function changePreferenceHeld(ctx: BrandCtx, id: string, patch: { name?: s
   if (!stand.ok) return stand;
   const mark = stand.data.inForce.find((m) => m.preferenceId === id);
   if (mark) return fail("invalid", mark.reason === "replaced" ? STAGING_NOTES.replaced(stand.data.all.find((p) => p.id === mark.replacedBy)?.name ?? "") : STAGING_NOTES.leaving);
+  // A preference for one kind of video keeps its numbers while answers for a kind are not switched on (./kindsFlag.ts).
+  if (patch.value !== undefined && hasKindScope(cur.data.formats) && !kindsOn()) return fail("invalid", KINDS_OFF);
   const kind = cur.data.kind === "rejected" ? ("rejected" as const) : ("explicit" as const);
   const value = patch.value ?? cur.data.value;
   const category = (patch.value !== undefined ? categoryOf(patch.value) : null) ?? cur.data.category;
@@ -661,11 +721,15 @@ async function oneAtATime<T>(ctx: BrandCtx, decide: () => Promise<StoreResult<T>
 /**
  * What else an answer can say. `parts`: for a finding from what a look saw, and "confirm" only, which of its kept
  * parts are the customer's style, by their property keys (./seenFindings.ts seenChoice). Absent: all of them.
+ * `kind`: the answer is for that one of the brand's own kinds of video, named as the request named it (the key is
+ * worked out here); only while EDITING_DNA_KINDS is on (./kindsFlag.ts), and only for a kind the rows name now.
  */
-export type DecideOpts = { parts?: readonly string[] };
+export type DecideOpts = { parts?: readonly string[]; kind?: string };
 /** The customer confirms or rejects what SOCIA found for one style path (decidePatternHeld). */
 /** `svc`: the server's own reader, needed only to answer what was seen in the brand's videos (./seenFindingsLoad.ts). */
-export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null, opts: DecideOpts = {}): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now, svc, opts));
+export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null, opts: DecideOpts = {}): Promise<StoreResult<Preference>> =>
+  // With answers for a kind switched off, nothing is read, locked or written for one (the setting is read now).
+  opts.kind !== undefined && !kindsOn() ? Promise.resolve(fail("invalid", KINDS_OFF)) : oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now, svc, opts));
 /** The customer adds a preference of their own for the whole brand (addPreferenceHeld). */
 export const addPreference = (ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => addPreferenceHeld(ctx, input, now));
 /** The customer changes a preference's name or value (changePreferenceHeld). */

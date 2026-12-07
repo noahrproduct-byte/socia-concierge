@@ -7,14 +7,21 @@
 // isolation is theirs: only what was seen in THIS customer's files is ever
 // counted. Nothing is stored and no model is called: with no look on record,
 // there are no findings.
+//
+// By kind of video (brandSeenByKind, ./seenKindFindings.ts): what was seen is
+// read ONCE (one read for the text on screen, one for each of composition,
+// techniques and colour: four in all, each asked in parts of 25 files), and
+// both the brand's findings and each kind's are counted from that one reading.
+// Counting by kind adds no read.
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import { seenFindingsFrom, type SeenFindings } from "./seenFindings";
+import { seenByKind, type SeenByKind } from "./seenKindFindings";
 import { listVideos } from "./store";
 import type { DnaVideo } from "./types";
-import { brandTextPatterns } from "./textPatternsLoad";
-import { brandVisualPatterns } from "./visualPatternsLoad";
+import { brandTextPatterns, brandTypography } from "./textPatternsLoad";
+import { brandVisualPatterns, brandVisualSeen } from "./visualPatternsLoad";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
@@ -32,13 +39,27 @@ export async function brandSeenFindings(ctx: BrandCtx, svc: Svc, rows?: DnaVideo
 }
 
 /**
- * The same for a screen: what was seen, or null where it could not be read. A failure is logged and the profile is
- * shown without it, so the page says nothing about what was seen rather than something that may be wrong. `ctx`: a
- * brand context whose client is the server's own reader (./routeGate.ts builds it so, after the gate).
+ * The brand's findings and each of its own kinds of video's (./seenKindFindings.ts seenByKind), from one reading of
+ * what was seen: the same four reads brandSeenFindings makes, and no more. `all` is exactly brandSeenFindings's.
  */
-export async function seenFor(ctx: BrandCtx, rows?: DnaVideo[]): Promise<SeenFindings | null> {
+export async function brandSeenByKind(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<SeenByKind>> {
+  const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
+  if (!all.ok) return all;
+  const [text, visual] = await Promise.all([brandTypography(ctx, svc, all.data), brandVisualSeen(ctx, svc, all.data)]);
+  if (!text.ok) return text;
+  if (!visual.ok) return visual;
+  return { ok: true, data: seenByKind(all.data, text.data, visual.data) };
+}
+
+/**
+ * The same for a screen: what was seen, for the brand and by kind, or null where it could not be read. A failure is
+ * logged and the profile is shown without it, so the page says nothing about what was seen rather than something
+ * that may be wrong. `ctx`: a brand context whose client is the server's own reader (./routeGate.ts builds it so,
+ * after the gate).
+ */
+export async function seenFor(ctx: BrandCtx, rows?: DnaVideo[]): Promise<SeenByKind | null> {
   try {
-    const seen = await brandSeenFindings(ctx, ctx.client as Svc, rows);
+    const seen = await brandSeenByKind(ctx, ctx.client as Svc, rows);
     if (seen.ok) return seen.data;
     console.error("[editing-dna] what was seen not loaded:", seen.error);
   } catch (e) {
