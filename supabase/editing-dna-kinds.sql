@@ -23,8 +23,8 @@
 -- this file made it (that file adds the check only where none of that name
 -- exists).
 --
--- Nothing in the product writes a kind entry yet, and no cut names a kind, so
--- running it changes no video. Code older than the change that brought this
+-- With EDITING_DNA_KINDS off nothing in the product writes a kind entry and
+-- no cut names a kind, so running it changes no video by itself. Code older than the change that brought this
 -- file reads a kind entry as a format no request names: it decides no style
 -- on any cut, but a kind-scoped "no" would be told to the editing model as
 -- "avoid, if the video is for kind:<key>" on a cut that names no format. So
@@ -32,10 +32,12 @@
 --
 -- DO NOT RUN YET. Until this runs, the check below is the only thing that
 -- stops an owner's own session from writing a kind entry straight to the
--- table (the table's rules let an owner write their own rows), and the My
--- editing style screen does not yet word such a row truly in every place
--- (docs/editing-knowledge/PERSONAL-DNA.md, "Patterns by kind of video").
--- Run it only when that section says the screen is ready.
+-- table (the table's rules let an owner write their own rows). Run it, and set
+-- EDITING_DNA_KINDS=1, only when everything under "Before the owner runs the
+-- file and sets the switch" in docs/editing-knowledge/PERSONAL-DNA.md
+-- ("Patterns by kind of video") is true: steps 2 and 3 merged and reviewed,
+-- the privacy additions for Personal Editing DNA naming that a kind's name is
+-- stored on preferences, their history and the cut, and the owner's decision.
 --
 -- Run AFTER editing-knowledge.sql. Only the owner runs it: Dashboard -> SQL
 -- Editor -> New query -> paste -> Run. Safe to re-run: it drops the check and

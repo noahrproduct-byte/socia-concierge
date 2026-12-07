@@ -348,6 +348,94 @@ describe("the cut functions with EDITING_KNOWLEDGE off", () => {
   });
 });
 
+describe("a cut that names a kind of video (slice \"kinds\", step 3)", () => {
+  // A key and name that appear nowhere else, so finding one in what the model was sent can only be a leak.
+  const KEY = "zqkindrecipes";
+  const DNA = { governs: "dna" as const, reason: "The customer confirmed this brand's editing profile." };
+  // The brand's font for every video, and, for the kind, another one at the same rank (made in My Editing Style).
+  const brandFont = () => pref(WS_A, { ...stated, source: DECISION_SOURCE.confirmed, category: "typography", name: "TEST brand font Anton", value: { typography: { font: { category: "display", weight: 400, match: "exact", supportedFontId: "anton" } } } }, { updatedAt: "2026-12-02T00:00:00.000Z" });
+  const kindFont = () => pref(WS_A, { ...stated, source: DECISION_SOURCE.confirmed, category: "typography", name: "TEST kind font Playfair", value: { typography: { font: { category: "serif", weight: 700, match: "exact", supportedFontId: "playfair" } } }, formats: [`kind:${KEY}`] } as never, { updatedAt: "2026-12-01T00:00:00.000Z" });
+  const brief = async (kind: string | null, personal: typeof DNA | null) => {
+    h.create.mockClear(); h.seen.length = 0; h.got.length = 0; h.personal = personal;
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE, ...(kind !== null ? { kind } : {}) } });
+    return { text: sentTexts()[0], edl: saved(tables), seen: h.seen[0], k: h.got[0] };
+  };
+
+  it("with EDITING_KNOWLEDGE off, a kind handed to the build changes nothing: the model call and the saved cut are the base commit's", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    const a = fakeDb();
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE, kind: KEY } });
+    const b = fakeDb();
+    await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    expect(h.got).toEqual([null, null]);
+    const strip = (r: Row) => ({ ...r, updated_at: "(now)" });
+    const out = { params: h.create.mock.calls.map((c) => c[0]), saved: [...a.tables.studio_builds, ...b.tables.studio_builds].map(strip) };
+    await expect(JSON.stringify(out, null, 2)).toMatchFileSnapshot("./__snapshots__/cutFunctions.flag-off.json");
+  });
+
+  describe("with EDITING_KNOWLEDGE=1", () => {
+    beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: [brandFont(), kindFont()] }); });
+
+    it("the confirmed profile governs: the kind reaches retrieval and is kept on the cut's brief; its preference wins its path on this cut, said as this cut's kind; the kind is never in what the model is sent", async () => {
+      const r = await brief(KEY, DNA);
+      expect(r.seen.kind).toBe(KEY);
+      expect(r.edl.brief?.kind).toBe(KEY);
+      expect(r.edl.style!.font).toBe("playfair");
+      const d = r.k!.pkg.decisions.find((x) => x.path === "typography.font")!;
+      expect(d.rule).toContain("At the same priority the entry for this cut's kind of video comes first, then the newer one.");
+      // The block shortens a preference's name to a fixed length (contextBlock.ts), here inside the scope's words.
+      expect(r.text).toContain("TEST kind font Playfair (for this cut's kind of");
+      expect(r.text).not.toContain(KEY);
+      expect(JSON.stringify(r.k!.pkg)).not.toContain(KEY);
+      for (const c of h.create.mock.calls) expect(JSON.stringify(c[0])).not.toContain(KEY);
+    });
+
+    it("the same brand naming no kind: exactly the cut it had before kinds existed (the brand's font, the format's words, no kind on the brief)", async () => {
+      const none = await brief(null, DNA);
+      expect("kind" in none.seen).toBe(false);
+      expect(none.edl.brief && "kind" in none.edl.brief).toBe(false);
+      expect(none.edl.style!.font).toBe("anton");
+      // Byte for byte what the brand gives without its kind's preference at all, to the model and in the saved cut.
+      h.deps = deps({ prefs: [brandFont()] });
+      const without = await brief(null, DNA);
+      expect(none.text).toBe(without.text);
+      expect({ ...none.edl, id: undefined }).toEqual({ ...without.edl, id: undefined });
+    });
+
+    it("another kind: the kind is kept on the brief, its own preference is not read, the cut is the brand's", async () => {
+      const other = await brief("zqkindvlogs", DNA);
+      expect(other.edl.style!.font).toBe("anton");
+      expect(other.k!.pkg.filtered.items.some((i) => i.inventory === "D66")).toBe(true);
+      expect(other.text).not.toContain("TEST kind font Playfair");
+    });
+
+    it("under the existing behaviour a kind handed to the build is dropped: not passed to retrieval, not kept on the brief", async () => {
+      const legacy = await brief(KEY, null);
+      expect("kind" in legacy.seen).toBe(false);
+      expect(legacy.edl.brief && "kind" in legacy.edl.brief).toBe(false);
+      const plain = await brief(null, null);
+      expect(legacy.text).toBe(plain.text);
+      expect({ ...legacy.edl, id: undefined }).toEqual({ ...plain.edl, id: undefined });
+    });
+
+    it("a malformed key handed to the build is dropped", async () => {
+      for (const bad of ["ZQKindRecipes", " zqkindrecipes", "x".repeat(161), ""]) {
+        const r = await brief(bad, DNA);
+        expect([bad, "kind" in r.seen, r.edl.brief && "kind" in r.edl.brief]).toEqual([bad, false, false]);
+      }
+    });
+
+    it("a suggested post names no kind", async () => {
+      h.personal = DNA;
+      const { client, tables } = fakeDb();
+      await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      expect("kind" in h.seen[0]).toBe(false);
+      expect(saved(tables).style!.font).toBe("anton");
+    });
+  });
+});
+
 describe("the cut functions with EDITING_KNOWLEDGE=1 for an account that is not on the list (lib/editingKnowledge/flag.ts)", () => {
   beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
 

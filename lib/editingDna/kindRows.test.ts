@@ -57,7 +57,7 @@ describe("a preference for one kind of video, while no cut names a kind", () => 
 
   it("a rejection for a fixed format keeps the sentence it had: the model is told to avoid it in case the video is one of them", () => {
     const said = scopeWords({ formats: ["talking_head"], platforms: [], standing: "rejected" });
-    expect(said).toMatch(/Only for these kinds of video: .*\. SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this/);
+    expect(said).toMatch(/Only for these kinds of video: .*\. SOCIA's cuts do not name these kinds of video, so the editing model is told to avoid this/);
     const view = preferenceView(row({ kind: "rejected", formats: ["talking_head"] }));
     expect(view.level?.says).toBe(SAYS.rejected);
   });

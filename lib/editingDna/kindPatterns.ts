@@ -43,7 +43,8 @@
 
 import { kindKey, kindName } from "@/lib/editingKnowledge/kindScope";
 import { patternsFrom, patternsOf, measuredVideos, type BrandPatterns, type MeasuredVideo } from "./patterns";
-import { OWN_ORIGINS, type DnaVideo } from "./types";
+import { kindsOf } from "./kinds";
+import type { DnaVideo } from "./types";
 
 type Row = Parameters<typeof measuredVideos>[0][number] & Pick<DnaVideo, "format" | "formatBasis">;
 
@@ -58,8 +59,20 @@ export const KIND_NOTES = {
   noKinds: "No video has a kind, so there is nothing to tell apart by kind.",
 } as const;
 
+/**
+ * On whose word a kind's videos are in it, where that is not the customer's for every one of them: SOCIA's grouping
+ * only (a suggestion), or some of each. Null where the customer put every one there, and for none.
+ */
+export function whoseWord(byCustomer: number, all: number): string | null {
+  if (all <= 0) return null;
+  if (byCustomer === 0) return KIND_NOTES.suggested;
+  return byCustomer < all ? KIND_NOTES.mixed(byCustomer, all) : null;
+}
+
 export type KindPatterns = BrandPatterns & {
   kind: string;
+  /** The kind's key (kindKey of its name): what a preference for this kind is scoped to. */
+  key: string;
   /** How many of the kind's counted videos the customer put there, and how many SOCIA's read grouped there. */
   byCustomer: number;
   bySocia: number;
@@ -69,51 +82,33 @@ export type KindPatterns = BrandPatterns & {
 
 export type PatternsByKind = { all: BrandPatterns; kinds: KindPatterns[]; notes: string[] };
 
-type Named = { name: string; customer: boolean; createdAt: string; id: string };
-/** Stored first; the id settles a tie. */
-const first = <T extends { createdAt: string; id: string }>(a: T, b: T): T => (a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id) ? a : b);
-/** The customer's word before SOCIA's suggestion, then the one stored first. */
-const better = (a: Named, b: Named): Named => (a.customer !== b.customer ? (a.customer ? a : b) : first(a, b));
-
 /** The brand's patterns as a whole and for each kind of video its rows name. Pure; never throws. */
 export function patternsByKind(rows: Row[]): PatternsByKind {
   const videos = measuredVideos(rows);
   const all = patternsOf(rows);
-  // The kind each of the brand's own posts names, and for each file the one that stands for it.
-  const named = (r: Row): Named | null => {
-    const name = r.format ? kindName(r.format) : "";
-    return name && r.formatBasis !== "unknown" ? { name, customer: r.formatBasis === "customer", createdAt: r.createdAt, id: r.id } : null;
-  };
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const ofFile = new Map<string, Named>();
-  for (const r of rows) {
-    if (!OWN_ORIGINS.includes(r.origin) || !r.fingerprint) continue;
-    const k = named(r);
-    if (k) ofFile.set(r.fingerprint, ofFile.has(r.fingerprint) ? better(ofFile.get(r.fingerprint)!, k) : k);
-  }
-  const groups = new Map<string, { names: Named[]; videos: MeasuredVideo[]; byCustomer: number }>();
-  let unkinded = 0;
+  // Which kind each counted video is in (./kinds.ts), the one grouping every count by kind uses.
+  const grouped = kindsOf(rows);
+  const groups = new Map<string, { videos: MeasuredVideo[]; byCustomer: number }>();
   for (const v of videos) {
-    const row = byId.get(v.id);
-    const k = row ? (row.fingerprint ? ofFile.get(row.fingerprint) ?? null : named(row)) : null;
-    if (!k) { unkinded += 1; continue; }
-    const g = groups.get(kindKey(k.name)) ?? { names: [], videos: [], byCustomer: 0 };
-    g.names.push(k);
+    const k = grouped.of.get(v.id);
+    if (!k) continue;
+    const g = groups.get(k.key) ?? { videos: [], byCustomer: 0 };
     g.videos.push(v);
     if (k.customer) g.byCustomer += 1;
-    groups.set(kindKey(k.name), g);
+    groups.set(k.key, g);
   }
+  const unkinded = grouped.unkinded;
   const usualAt = new Map(all.patterns.filter((p) => p.usual).map((p) => [p.path, p.range]));
-  const kinds: KindPatterns[] = Array.from(groups.entries()).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, g]) => {
+  const kinds: KindPatterns[] = Array.from(groups.entries()).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, g]) => {
     const found = patternsFrom(g.videos);
     const bySocia = g.videos.length - g.byCustomer;
     // A kind with nothing of its own to say carries that one sentence, not a line for each measure.
     const notes = found.patterns.length ? [...found.notes] : [KIND_NOTES.tooFew];
-    if (g.byCustomer === 0) notes.unshift(KIND_NOTES.suggested);
-    else if (bySocia > 0) notes.unshift(KIND_NOTES.mixed(g.byCustomer, g.videos.length));
+    const whose = whoseWord(g.byCustomer, g.videos.length);
+    if (whose) notes.unshift(whose);
     return {
       ...found, notes,
-      kind: g.names.reduce(better).name,
+      kind: grouped.shown.get(key)!, key,
       byCustomer: g.byCustomer, bySocia,
       differs: found.patterns.filter((p) => { const whole = usualAt.get(p.path); return p.usual && whole != null && (p.range.max < whole.min || p.range.min > whole.max); }).map((p) => p.path),
     };
