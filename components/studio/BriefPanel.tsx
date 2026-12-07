@@ -19,7 +19,7 @@ import VoiceoverAsk from "./VoiceoverAsk";
 import { actionCredits } from "@/lib/credits/config";
 import { createClient } from "@/lib/supabase/client";
 import { uploadMedia } from "@/lib/supabase/uploadMedia";
-import { probeClip, ingestClip } from "@/lib/studioClips/ingest";
+import { probeClip, ingestClip, fingerprintFile } from "@/lib/studioClips/ingest";
 import { REF_MAX_SEC, PROMPT_MAX } from "@/lib/studioClips/reference";
 import { AUTO_IMPROVE_TIMEOUT_MS, shouldAutoImprove } from "@/lib/studioClips/enhancePrompt";
 import { STUDIO_BUCKET, type StudioBuild } from "@/lib/studioClips/types";
@@ -37,6 +37,8 @@ type Reference = {
   cuts: number[] | null; frames: { t: number; jpeg: string }[];
   words: { text: string; startMs: number; endMs: number }[] | null;
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
+  /** what the video is, so SOCIA breaks it down once (lib/studioClips/referenceStore.ts): a Reel's short code, the file's fingerprint */
+  code?: string | null; fingerprint?: string | null;
 };
 type Past = { id: string; title: string; referenceName: string | null; createdAt: string };
 
@@ -138,6 +140,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
       if (probe.durationSec > REF_MAX_SEC) { setReading(null); setRefNote(`That video is ${Math.round(probe.durationSec)} seconds. Use a reference of up to 3 minutes.`); return false; }
       const ingest = await ingestClip(file, probe, (stage) => setReading(stage === "frames" ? "Finding its cuts and frames" : "Reading its sound"));
       const frames = await Promise.all(ingest.frames.slice(0, 10).map(async (f) => ({ t: f.t, jpeg: await toBase64(f.blob) })));
+      const fingerprint = await fingerprintFile(file).catch(() => null);
       // Its speech, with times, through the same transcription Quick Analyze uses; the audio file is deleted after.
       let words: Reference["words"] = cached?.words ?? null;
       const notes: string[] = [];
@@ -146,7 +149,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         try {
           const path = `${viewerId}/quick/${crypto.randomUUID()}/audio.wav`;
           await uploadMedia(createClient(), STUDIO_BUCKET, path, new File([ingest.wav], "audio.wav", { type: "audio/wav" }));
-          const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, purpose: "studio" }) });
+          const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, purpose: "studio", fingerprint }) });
           const j = (await res.json().catch(() => null)) as { transcript?: { words?: Reference["words"] } | null } | null;
           words = j?.transcript?.words?.length ? j.transcript.words : null;
           if (!j?.transcript) notes.push("SOCIA couldn't transcribe its speech, so it follows the picture and timing only.");
@@ -158,7 +161,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
       if (!cuts) notes.push("This browser couldn't scan its cuts, so the pace comes from the frames.");
       const audio = ingest.facts.audio ? { hasAudio: ingest.facts.audio.hasAudio, level: ingest.facts.audio.level, audibleRatio: ingest.facts.audio.audibleRatio } : null;
       const durationSec = Math.round(probe.durationSec * 10) / 10;
-      setRef({ name: file.name, durationSec, width: probe.width, height: probe.height, cuts, frames, words, audio });
+      setRef({ name: file.name, durationSec, width: probe.width, height: probe.height, cuts, frames, words, audio, code: opts.code ?? null, fingerprint });
       if (!cached) writeCached(opts.code ?? null, { durationSec, cuts, words, audio });
       setPreview(URL.createObjectURL(file));
       // The creative direction follows what the reference showed, unless the person already chose.

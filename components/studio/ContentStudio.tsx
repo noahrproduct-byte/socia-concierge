@@ -24,6 +24,7 @@ import PlanNotice, { UsageLine } from "../PlanNotice";
 import { isPlanError, type PlanError } from "@/lib/planErrors";
 import type { UsageSnapshot } from "@/lib/entitlements";
 import { createClient } from "@/lib/supabase/client";
+import { fingerprintFile } from "@/lib/studioClips/ingest";
 import { uploadMedia } from "@/lib/supabase/uploadMedia";
 import { fmtT, extractFrames, imageFrames, analysisSummary, GOALS, MAX_BYTES, MAX_SECONDS, type StudioAnalysis, type StudioKind, type Frames, type GoalId, type ApplyField } from "@/lib/studio";
 import { decodeToMono16k } from "@/lib/audio/decode";
@@ -202,7 +203,9 @@ export default function ContentStudio({ userId, niche, location, goalDefault, dr
       const supabase = createClient();
       const path = `${userId}/quick/${crypto.randomUUID()}/audio.wav`;
       await uploadMedia(supabase, "studio-sources", path, new File([dec.wav], "audio.wav", { type: "audio/wav" }));
-      const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });
+      // The file's fingerprint: a video already in the owner's footage has its words already, and isn't paid for again.
+      const fingerprint = src.file ? await fingerprintFile(src.file).catch(() => null) : null;
+      const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, fingerprint }) });
       const j = (await res.json().catch(() => null)) as { transcript?: { text: string; words: { text: string; startMs: number }[] } | null; reason?: string } | null;
       const t = j?.transcript;
       if (t && t.words.length) {

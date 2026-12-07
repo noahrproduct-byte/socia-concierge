@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { perUserLimit } from "@/lib/rateLimit";
 import { readScan, startNicheScan } from "@/lib/nicheScan/run";
+import { noteBrandOpened } from "@/lib/backgroundAi/load";
+import { scheduleBackground } from "@/lib/background";
 
 export const runtime = "nodejs";
 // A waiting scan gets its next steps in the background of this request (next/server after()).
@@ -25,7 +27,12 @@ async function context(req: Request) {
 export async function GET(req: Request) {
   const c = await context(req);
   if (c.error) return c.error;
-  return NextResponse.json(await readScan(c.ctx!));
+  const view = await readScan(c.ctx!);
+  // Looking at the card is using the brand (lib/backgroundAi). The app's layout only records an open on a full page
+  // load, so a tab left open for weeks would otherwise read as an unused brand. At most once a day, after the response;
+  // this read still shows a pause line once, the next one finds it cleared.
+  scheduleBackground("brand opened", () => noteBrandOpened(c.ctx!));
+  return NextResponse.json(view);
 }
 
 export async function POST(req: Request) {

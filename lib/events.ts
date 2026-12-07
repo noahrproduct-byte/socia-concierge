@@ -22,12 +22,19 @@ export type ProductEventName =
   /** Token usage of one AI call (lib/aiUsage.ts). Server only. */
   | "ai_usage"
   /** SOCIA wrote a brand's first plan after onboarding (lib/initialPlan.ts), once per brand. Server only. */
-  | "initial_plan";
+  | "initial_plan"
+  /** A request answered from an analysis already kept, with no provider call (lib/analysisCache.ts noteReused). Server only. */
+  | "analysis_reused"
+  /** A person opened a brand: once a day per brand, under its owner, props.brand = workspace id or "default" (lib/backgroundAi/load.ts). Server only. */
+  | "brand_opened"
+  /** One scheduled job's pass through the active-brand rule, with its counts (lib/backgroundAi/load.ts). No user. Server only. */
+  | "background_ai_run";
 
 export const PRODUCT_EVENT_NAMES: ProductEventName[] = [
   "free_audit_completed", "pricing_viewed", "upgrade_clicked", "checkout_started", "subscription_started",
   "subscription_upgraded", "subscription_downgraded", "subscription_cancelled", "usage_limit_reached",
   "feature_locked", "account_limit_reached", "competitor_limit_reached", "plan_keep_chosen", "ai_usage", "initial_plan",
+  "analysis_reused", "brand_opened", "background_ai_run",
 ];
 
 export function isProductEventName(v: unknown): v is ProductEventName {
