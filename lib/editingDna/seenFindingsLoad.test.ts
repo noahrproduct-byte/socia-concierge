@@ -78,7 +78,9 @@ describe("lookKeys: the brand's own read files, under this customer's own key", 
     const done = await brandSeenFindings(ctx, ctx as never, rows);
     expect(done.ok).toBe(true);
     expect(listVideos).not.toHaveBeenCalled();
-    expect(asked.map((a) => a.kind).sort()).toEqual(["color", "composition", "techniques", "typography"]);
+    // The four reads of what a look saw, and the four of what was heard (./toldPatternsLoad.ts: the transcript, the
+    // reading of it, and the text on screen and composition again with the frames' times), all for the same keys.
+    expect(asked.map((a) => a.kind).sort()).toEqual(["color", "composition", "composition", "storytelling", "techniques", "transcript", "typography", "typography"]);
     for (const a of asked) expect([a.kind, a.keys]).toEqual([a.kind, want]);
     asked.length = 0;
     await seenFor(ctx, rows);
@@ -103,7 +105,7 @@ describe("lookKeys: the brand's own read files, under this customer's own key", 
     expect(asked).toEqual([]);
   });
 
-  it("by kind of video: what was seen is read once, the same four reads as without kinds, and the brand's findings are exactly those without kinds", async () => {
+  it("by kind of video: what was seen and heard is read once, the same eight reads as without kinds, and the brand's findings are exactly those without kinds", async () => {
     const rows = [1, 2, 3, 4, 5].map((n) => row({ fingerprint: fp(n), format: n <= 3 ? "TEST Recipes" : "TEST Vlogs", formatBasis: n <= 3 ? "customer" : "observed" }));
     for (const n of [1, 2, 3, 4, 5]) lookAt(n, n);
     const plain = await brandSeenFindings(ctx, ctx as never, rows);
@@ -111,7 +113,7 @@ describe("lookKeys: the brand's own read files, under this customer's own key", 
     asked.length = 0;
     const byKind = await brandSeenByKind(ctx, ctx as never, rows);
     expect(asked.map((a) => [a.kind, a.keys]).sort()).toEqual(readsWithout);
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(8);
     expect(listVideos).not.toHaveBeenCalled();
     if (!plain.ok || !byKind.ok) throw new Error("not read");
     expect(byKind.data.all).toEqual(plain.data);
@@ -119,7 +121,7 @@ describe("lookKeys: the brand's own read files, under this customer's own key", 
     // The screen's reader gives the same, read the same once.
     asked.length = 0;
     expect(await seenFor(ctx, rows)).toEqual(byKind.data);
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(8);
     // A failed read is the failure: nothing by kind is made of half a reading.
     listVideos.mockResolvedValueOnce({ ok: false, code: "db", error: "TEST rows not read" });
     expect(await brandSeenByKind(ctx, ctx as never)).toEqual({ ok: false, code: "db", error: "TEST rows not read" });

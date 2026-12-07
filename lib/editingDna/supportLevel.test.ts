@@ -3,7 +3,7 @@
 // through retrieveEditingContext) and the knowledge block the editing model is given (contextBlock.ts). Pure; no
 // model call. Every preference is synthetic ("TEST").
 
-import { SEEN_LEAVES } from "@/lib/editingKnowledge/style";
+import { isFoundPath } from "@/lib/editingKnowledge/style";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
@@ -80,7 +80,7 @@ describe("every path the profile can hold, at its level, against what a cut does
   const paths = schemaPaths();
 
   it("the level is read from the path's mark, the mark from the decision system", () => {
-    expect(paths.length).toBe(93);
+    expect(paths.length).toBe(97);
     for (const path of paths) {
       const m = supportOfPath(path);
       const level = pathLevel(path, "stated").level;
@@ -95,12 +95,12 @@ describe("every path the profile can hold, at its level, against what a cut does
     }
     const at = (l: Level) => paths.filter((p) => pathLevel(p, "stated").level === l);
     // Quoted in docs/editing-knowledge/PERSONAL-DNA.md; the document changes with them.
-    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 6, 68, 15]);
+    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 6, 68, 19]);
     expect(at("applied")).toEqual(["typography.font", "typography.background", "typography.shadow", "captions.style"]);
     expect(at("partly")).toEqual(["typography.outline", "captions.placement", "captions.highlight", "captions.background", "captions.seen", "pacing.durationSec"]);
     // With a value, captions.seen is at the level of what that value can do: saved where none of its words names an editor choice.
     expect([pathLevel("captions.seen", "stated", false, RULE_VALUES["captions.seen"].value).level, pathLevel("captions.seen", "stated", false, SEEN_NAMES_NONE).level]).toEqual(["partly", "saved"]);
-    expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
+    expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "composition.seen", "composition.treatmentSeen", "audio.heard", "color.seen", "storytelling.found", "hooks.found", "cta.found"]);
   });
 
   it("applied and partly: a rule changes the cut from the preference; guidance: the model is given it and no rule sets it; saved: nothing wins, nothing is set, and its value is not given to the model", async () => {
@@ -140,8 +140,8 @@ describe("every path the profile can hold, at its level, against what a cut does
         // Given to the editing model: the preference is a line of the knowledge block, with its value.
         expect([path, pkg.parts.personal_dna.length, block.includes(marker(path))]).toEqual([path, 1, true]);
         expect(done.skipped.filter((s) => s.path === path).map((s) => s.reason), path).toEqual(["No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."]);
-      } else if (Object.hasOwn(SEEN_LEAVES, path)) {
-        // What was seen in the brand's videos is saved and costs a cut nothing: no decision, no item, no word of the
+      } else if (isFoundPath(path)) {
+        // What was seen in the brand's videos (or found in what was heard in them) is saved and costs a cut nothing: no decision, no item, no word of the
         // block, nothing set and nothing skipped. It is counted as left out (lib/editingKnowledge/retrieve.ts, D64).
         expect([path, decision, pkg.parts.personal_dna.length, ruled, changed]).toEqual([path, undefined, 0, false, false]);
         expect([path, block.includes(path), block.includes(marker(path))]).toEqual([path, false, false]);
