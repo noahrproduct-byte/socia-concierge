@@ -197,6 +197,8 @@ export type GuardSpec = {
   attempts?: number;
   /** Shadow only: don't wait for the reservation at all; it is made alongside the provider call. */
   noWait?: boolean;
+  /** What is left of RESERVE_BUDGET_MS when the caller already waited for something of its own first. */
+  budgetMs?: number;
 };
 
 /**
@@ -307,8 +309,11 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
 }
 
 async function reserveInner(spec: GuardSpec, key: string, mode: GuardMode, deps: Deps): Promise<Ticket> {
+  // One strict budget for everything awaited before the provider call; a caller that already spent some of it
+  // (a lookup of its own) says how much is left.
   const started = deps.now();
-  const left = () => Math.max(50, RESERVE_BUDGET_MS - (deps.now() - started));
+  const budget = Math.max(0, Math.min(RESERVE_BUDGET_MS, spec.budgetMs ?? RESERVE_BUDGET_MS));
+  const left = () => budget - (deps.now() - started);
   const none = (wouldRefuse: string | null = null): Ticket => ({ id: null, key, mode, wouldRefuse, provider: spec.provider, ready: Promise.resolve(null) });
   const ctx = costContext();
   const ownerId = spec.ownerId ?? ctx?.ownerId ?? null;
@@ -354,23 +359,15 @@ async function reserveInner(spec: GuardSpec, key: string, mode: GuardMode, deps:
     ref: spec.ref ?? ctx?.ref ?? null, key, credits: spec.credits ?? null,
   };
   const opts = () => ({ limits, mode: enforce ? ("enforce" as const) : ("shadow" as const), ttlSeconds: spec.ttlSeconds ?? TTL_SECONDS[spec.provider], flag, reservationKey: key, timeoutMs: left() });
-  let r: GuardReserved;
-  const attempts = spec.attempts && spec.attempts > 0 ? Math.min(100, Math.floor(spec.attempts)) : 0;
-  if (attempts) {
-    // Numbered attempts (lib/costLedger/retries.ts): the next one only after the last was released.
-    r = { ok: null, failure: "error" };
-    let n = 1;
-    for (; n <= attempts; n++) {
-      r = await safeReserve(deps, { ...entry, key: attemptKey(key, n) }, opts());
-      if (!(r.ok === true && !r.created && r.status === "released")) break;
-    }
-    if (n > attempts) {
-      if (enforce) throw new CostRefused("retries_exhausted");
-      r = await safeReserve(deps, { ...entry, key: `${key}#over:${randomUUID()}`.slice(0, 200) }, { ...opts(), flag: "retries_exhausted" });
-    }
-  } else {
-    r = await safeReserve(deps, entry, opts());
-  }
+  // Numbered attempts (lib/costLedger/retries.ts): the SQL finds the operation's latest attempt in one read and
+  // takes the next number only after the last was released.
+  const attempts = spec.attempts && spec.attempts > 0 ? Math.floor(spec.attempts) : 0;
+  const r: GuardReserved = left() <= 0
+    ? { ok: null, failure: "error" }
+    : await safeReserve(deps, attempts ? { ...entry, key: attemptKey(key, 0) } : entry, { ...opts(), ...(attempts ? { attempts } : {}) });
+
+  if (r.ok === false && r.refused === "owner_gone") return none();
+  if (r.ok === false && r.refused === "retries_exhausted" && enforce) throw new CostRefused("retries_exhausted");
 
   if (r.ok === null) {
     if (r.failure === "not_installed") return none();
@@ -391,9 +388,9 @@ async function reserveInner(spec: GuardSpec, key: string, mode: GuardMode, deps:
     if (enforce) throw new CostRefused(conflict ? "key_conflict" : "duplicate", { status: r.ok === true ? r.status : undefined });
     // Shadow: the call goes ahead, under its own row that says it was a repeat.
     const dup = `${key}#dup:${randomUUID()}`.slice(0, 200);
-    r = await safeReserve(deps, { ...entry, key: dup }, { ...opts(), flag: conflict ? "key_conflict" : "duplicate", reservationKey: dup });
-    if (r.ok !== true) return none(conflict ? "key_conflict" : "duplicate");
-    return { id: r.id, key: dup, mode, wouldRefuse: r.wouldRefuse, provider: spec.provider, ready: Promise.resolve(r.id) };
+    const d = left() <= 0 ? null : await safeReserve(deps, { ...entry, key: dup }, { ...opts(), flag: conflict ? "key_conflict" : "duplicate", reservationKey: dup });
+    if (d?.ok !== true) return none(conflict ? "key_conflict" : "duplicate");
+    return { id: d.id, key: dup, mode, wouldRefuse: d.wouldRefuse, provider: spec.provider, ready: Promise.resolve(d.id) };
   }
 
   if (r.ok === false) {

@@ -19,6 +19,7 @@ import {
   SCRIPT_SCHEMA, speakingEndSec, voicePath, wordBudget, MAX_LINES, type VoiceChoice, type VoiceNeed,
 } from "@/lib/studioClips/voiceover";
 import { listAllVoices, listVoices, speakLine, VoiceError } from "./elevenlabs";
+import { RESERVE_BUDGET_MS } from "@/lib/costLedger/guard";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -102,7 +103,7 @@ export async function voiceLines(client: Supa, args: { ownerId: string; projectI
   const stale: string[] = [];
   const lines = await inBatches(vo.lines, 3, async (l, i) => {
     if (!todo.has(l.id)) return l;
-    const { audio, alignment } = await speakLine({ text: l.text, voiceId: vo.voiceId, previous: vo.lines[i - 1]?.text, next: vo.lines[i + 1]?.text, signal: AbortSignal.timeout(60_000), ownerId });
+    const { audio, alignment } = await speakLine({ text: l.text, voiceId: vo.voiceId, previous: vo.lines[i - 1]?.text, next: vo.lines[i + 1]?.text, signal: AbortSignal.timeout(60_000 + RESERVE_BUDGET_MS), ownerId });
     chars += l.text.length;
     recordVoice(ownerId, l.text.length);
     const words = alignmentToWords(alignment);

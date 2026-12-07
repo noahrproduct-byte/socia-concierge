@@ -81,18 +81,32 @@
 --     can't see each other, so a shared ceiling can be passed by at most the
 --     sum of the reservations in flight together (each bounded by its own
 --     estimate). These are abnormal-spend ceilings set far above normal use.
---   - Lock order. Each statement applies ALL of its totals changes, across
---     every row it touched, in one order (scope, bucket, stripe); a
---     reservation takes every lock it will need in that order before its one
---     insert. Every function in this file runs one totals-changing statement
---     per call, so no two of them can deadlock on totals rows. Not covered: a
---     transaction that runs several ledger statements itself (nothing in
---     SOCIA does); Postgres then aborts one with 40P01, and the callers are
---     fire-and-forget with the sweep as their backstop (the sweep retries
---     once). An account's deletion never waits on a totals row it doesn't
---     have to change: its own leftover rows are removed with SKIP LOCKED and
---     whatever is skipped is removed by the next sweep, so the deletion can't
---     deadlock or fail on the ledger's account.
+--   - Lock order. Every path takes its locks in one global order:
+--       1. cost_ledger itself, at table level (ROW EXCLUSIVE for any write;
+--          SHARE only for this file's totals rebuild),
+--       2. the owner's auth.users row (KEY SHARE, as the foreign key check
+--          takes it; a reservation takes it explicitly before anything else),
+--       3. totals rows, in (scope, bucket, stripe) order.
+--     Each statement applies ALL of its totals changes, across every row it
+--     touched, in that order (statement-level triggers); a reservation takes
+--     every totals lock it will need, in that order, before its one insert;
+--     every function here runs at most one totals-changing statement per
+--     call (socia_cost_attribute's correction is a separate call to
+--     socia_cost_adjust). Checked paths: reserve, record, settle, release,
+--     uncertain, adjust, attribute, sweep (its totals clean-up uses SKIP
+--     LOCKED), an account's deletion (it holds the users row, then writes
+--     cost_ledger rows and totals in order; a reservation for that owner
+--     waits on the users row before it holds any totals row, then finds the
+--     owner gone and reserves nothing), and the rebuild (SHARE on cost_ledger
+--     first, which waits for every writer, all of which hold their
+--     cost_ledger lock before any totals row).
+--     What remains possible: a transaction that runs several ledger
+--     statements itself (nothing in SOCIA does), or a writer outside these
+--     functions. Postgres then aborts one with 40P01; the code's ledger
+--     writes and the sweep retry once (lib/costLedger/store.ts). An account's
+--     deletion holds only the users row before its cost_ledger writes, and
+--     no path takes the users row after a totals row, so no path here makes
+--     it the victim of a deadlock.
 --   - No advisory locks.
 --   - One row per idempotency key across every function. A key that already
 --     belongs to another owner is refused ('key_conflict') instead of raising.
@@ -104,22 +118,32 @@
 -- Server only: RLS is on with no policies, the browser roles have no grants,
 -- and every function is the service role's. Run after ai-spend.sql.
 --
--- How to run it, and what writers wait for:
---   1. This file. Safe to run again, over itself or over any earlier version
---      (supabase/tests/costLedgerUpgrade.test.ts installs each, including the
---      one on main). It is two transactions:
+-- How to run it (Noah, in the Supabase SQL Editor), and what writers wait for:
+--   1. Open this file, select all of it, press Run. It is two transactions:
 --        a. the definitions: new columns (no default that rewrites the table),
---           constraints added NOT VALID (checked for new rows at once, no
---           table scan), functions and triggers. Writers wait only for the
---           catalog changes, milliseconds;
+--           rules added NOT VALID (checked for new rows at once, no table
+--           scan), the indexes the code needs on its busy paths (built here:
+--           the table is small today), functions and triggers;
 --        b. the running totals rebuilt from the rows, under a SHARE lock:
 --           reads go on, writes wait for one aggregate scan of cost_ledger
 --           (proportional to its rows: about a second per million). The
 --           code's ledger writes give up after 10 s and are never awaited by
 --           a request (lib/costLedger/store.ts WRITE_TIMEOUT_MS).
---   2. supabase/cost-ledger-after.sql: the new indexes, built CONCURRENTLY
---      (writers never wait), and the constraints VALIDATEd (no write lock).
---      Run it statement by statement (not inside a transaction).
+--      Each transaction gives up after 5 s waiting for a lock (lock_timeout)
+--      instead of holding up reads behind it. If it reports "canceling
+--      statement due to lock timeout" or "deadlock detected", nothing was
+--      changed by that transaction: press Run again. Running it again is
+--      always safe.
+--      To check it ran, run this; it answers ok:
+--        select case when count(*) = 0 then 'ok' else 'totals differ' end
+--          from (select c.scope, c.bucket, c.stripe, sum(c.micros) m
+--                  from public.cost_ledger l cross join lateral public.socia_cost_contrib(l.id, l.user_id, l.source, l.status, l.reserved_micro_usd, l.micro_usd, l.cost_unknown, l.settled_at) c
+--                 group by 1, 2, 3) f
+--          full join public.cost_ledger_totals t using (scope, bucket, stripe)
+--         where coalesce(f.m, 0) <> coalesce(t.micros, 0);
+--   2. Then supabase/cost-ledger-after.sql, as its own instructions say (one
+--      statement at a time). It only adds report indexes and checks the old
+--      rows against the new rules; until it has run everything works.
 -- Deploy order: the code works over main's version of this file (the one
 -- PR #512 installed) and over this one. Over main's, the guard finds its
 -- functions missing and does nothing, and every recorder writes exactly what
@@ -127,6 +151,7 @@
 -- and per signature). So deploy first, then run 1 and 2, in that order.
 
 begin;
+set local lock_timeout = '5s';
 
 create table if not exists public.cost_ledger (
   id uuid primary key default gen_random_uuid(),
@@ -209,6 +234,12 @@ create index if not exists cost_ledger_owner_settled_idx on public.cost_ledger (
 create index if not exists cost_ledger_owner_pending_idx on public.cost_ledger (user_id, created_at) where status in ('reserved', 'uncertain');
 create index if not exists cost_ledger_settled_idx on public.cost_ledger (settled_at) where status = 'settled';
 create index if not exists cost_ledger_all_pending_idx on public.cost_ledger (created_at) where status in ('reserved', 'uncertain');
+-- What the code reads on its busy paths, built here (the table is small; until this has run there is no reader):
+-- a recorder finding its reservation, the corrections of a row (every attributed Claude call), and the sweep.
+create index if not exists cost_ledger_reservation_key_idx on public.cost_ledger (reservation_key) where reservation_key is not null;
+create index if not exists cost_ledger_adjusts_idx on public.cost_ledger (adjusts) where adjusts is not null;
+create index if not exists cost_ledger_expiry_idx on public.cost_ledger (expires_at) where status = 'reserved';
+create index if not exists cost_ledger_provider_pending_idx on public.cost_ledger (provider, created_at) where status in ('reserved', 'uncertain');
 
 -- Functions whose arguments or result changed, or that are gone: dropped by their old exact signatures so
 -- no stray overload is left behind (the ones still here are created again below).
@@ -217,6 +248,10 @@ drop function if exists public.socia_cost_record(uuid, uuid, text, text, text, t
 drop function if exists public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, boolean);
 drop function if exists public.socia_cost_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, bigint, bigint, text, timestamptz);
 drop function if exists public.socia_cost_attribute(uuid, uuid, uuid, text, jsonb);
+-- (result changed: needs_adjust)
+drop function if exists public.socia_cost_attribute(uuid, uuid, uuid, text, jsonb, bigint);
+-- (p_attempts added)
+drop function if exists public.socia_cost_guard_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, jsonb, text, integer, text, timestamptz, text);
 drop trigger if exists cost_ledger_totals on public.cost_ledger;
 drop function if exists public.socia_cost_totals_apply();
 
@@ -553,7 +588,7 @@ create or replace function public.socia_cost_guard_reserve(
   p_user uuid, p_workspace uuid, p_provider text, p_feature text, p_model text, p_source text, p_job text,
   p_reserve_micros bigint, p_units jsonb, p_ref_kind text, p_ref_id text, p_key text, p_credits integer,
   p_limits jsonb default '[]'::jsonb, p_mode text default 'enforce', p_ttl_seconds integer default 900,
-  p_flag text default null, p_now timestamptz default now(), p_reservation_key text default null
+  p_flag text default null, p_now timestamptz default now(), p_reservation_key text default null, p_attempts integer default null
 )
 returns table (entry_id uuid, entry_status text, created boolean, refused text, would_refuse text, period_micros bigint, ceiling_micros bigint)
 language plpgsql
@@ -571,6 +606,9 @@ declare
   v_note text := null; v_note_detail jsonb := null;
   v_made text[] := '{}';
   v_rkey text := coalesce(p_reservation_key, split_part(p_key, '#', 1));
+  v_key text := p_key;
+  v_flag text := p_flag;
+  v_n integer;
   k record;
 begin
   if p_mode not in ('enforce', 'shadow') then raise exception 'mode must be enforce or shadow' using errcode = '22023'; end if;
@@ -581,9 +619,39 @@ begin
     if coalesce(v_lim->>'scope', '') not in ('account', 'account_source', 'system', 'system_source') then raise exception 'unknown limit scope' using errcode = '22023'; end if;
   end loop;
 
+  -- Lock order (see the top of this file): cost_ledger, then the owner's users row, then totals rows.
+  lock table public.cost_ledger in row exclusive mode;
+  if p_user is not null then
+    perform 1 from auth.users where id = p_user for key share;
+    if not found then
+      -- The owner was deleted (or is being deleted): nothing is reserved under them.
+      return query select null::uuid, null::text, false, 'owner_gone'::text, null::text, null::bigint, null::bigint;
+      return;
+    end if;
+  end if;
+
+  -- Numbered attempts: the operation's latest attempt, by one indexed read. Released (the provider can't have
+  -- billed it): the next number; anything else: that attempt answers, as a repeat.
+  if p_attempts is not null and p_key is not null then
+    select * into v_row from public.cost_ledger
+     where reservation_key = v_rkey and split_part(idempotency_key, '#', 2) ~ '^[0-9]+$'
+     order by split_part(idempotency_key, '#', 2)::int desc limit 1;
+    v_n := case when not found then 1 when v_row.status = 'released' then split_part(v_row.idempotency_key, '#', 2)::int + 1 else split_part(v_row.idempotency_key, '#', 2)::int end;
+    if v_n > greatest(p_attempts, 1) then
+      if p_mode = 'enforce' then
+        return query select null::uuid, null::text, false, 'retries_exhausted'::text, 'retries_exhausted'::text, null::bigint, null::bigint;
+        return;
+      end if;
+      v_key := left(v_rkey || '#over:' || gen_random_uuid()::text, 200);
+      v_flag := 'retries_exhausted';
+    else
+      v_key := left(v_rkey || '#' || v_n::text, 200);
+    end if;
+  end if;
+
   -- A repeat: the first row, as it is now.
-  if p_key is not null then
-    select * into v_row from public.cost_ledger where idempotency_key = p_key;
+  if v_key is not null then
+    select * into v_row from public.cost_ledger where idempotency_key = v_key;
     if found then
       if v_row.user_id is distinct from p_user then
         return query select null::uuid, null::text, false, 'key_conflict'::text, null::text, null::bigint, null::bigint;
@@ -647,15 +715,15 @@ begin
   insert into public.cost_ledger (id, created_at, user_id, workspace_id, provider, feature, model, source, job, status, reserved_micro_usd, micro_usd,
                                   units, ref_kind, ref_id, idempotency_key, reservation_key, credits, expires_at, guard_mode, would_refuse, guard_note, guard)
   values (v_id, p_now, p_user, p_workspace, p_provider, p_feature, p_model, p_source, p_job, 'reserved', v_amount, null,
-          coalesce(p_units, '{}'::jsonb), p_ref_kind, p_ref_id, p_key, case when p_key is null then null else v_rkey end, p_credits,
+          coalesce(p_units, '{}'::jsonb), p_ref_kind, p_ref_id, v_key, case when v_key is null then null else v_rkey end, p_credits,
           p_now + make_interval(secs => greatest(coalesce(p_ttl_seconds, 900), 1)), p_mode,
-          coalesce(v_hit, left(p_flag, 40)), v_note, coalesce(v_hit_detail, v_note_detail))
+          coalesce(v_hit, left(v_flag, 40)), v_note, coalesce(v_hit_detail, v_note_detail))
   on conflict (idempotency_key) do nothing;
   -- The rows created only to be locked (a period bucket, or a pending one for a zero amount) and still zero.
   delete from public.cost_ledger_totals t where (t.scope || '|' || t.bucket || '|' || t.stripe) = any (v_made) and t.micros = 0;
   if not exists (select 1 from public.cost_ledger where id = v_id) then
     -- The key was taken meanwhile (by a reservation or a record that committed first): its row, as it is.
-    select * into v_row from public.cost_ledger where idempotency_key = p_key;
+    select * into v_row from public.cost_ledger where idempotency_key = v_key;
     if v_row.user_id is distinct from p_user then
       return query select null::uuid, null::text, false, 'key_conflict'::text, null::text, null::bigint, null::bigint;
     else
@@ -663,7 +731,7 @@ begin
     end if;
     return;
   end if;
-  return query select v_id, 'reserved'::text, true, null::text, coalesce(v_hit, left(p_flag, 40)), coalesce(v_first, 0) + v_amount, v_hit_cap;
+  return query select v_id, 'reserved'::text, true, null::text, coalesce(v_hit, left(v_flag, 40)), coalesce(v_first, 0) + v_amount, v_hit_cap;
 end;
 $$;
 
@@ -793,10 +861,11 @@ $$;
 -- Name the owner, feature and cost of a row reserved before they were known (a Claude call is reserved by
 -- the shared client, which knows the request but not whose it is; lib/aiUsage.ts names it when the answer is
 -- recorded). Only a row with no owner yet (or this owner) and never an anonymous row is changed; units are
--- merged. p_micros: what lib/aiUsage.ts priced (the figure that went into ai_spend), so the ledger says the
--- same: a pending row is settled at it, a settled row that says otherwise gets an adjustment row.
+-- merged. p_micros: what lib/aiUsage.ts priced (the figure that went into ai_spend): a pending row is settled
+-- at it. A settled row that says otherwise is reported (needs_adjust) and the caller corrects it with its own
+-- call to socia_cost_adjust, so each call here changes the totals in one statement (see the lock order).
 create or replace function public.socia_cost_attribute(p_id uuid, p_user uuid, p_workspace uuid, p_feature text, p_units jsonb default null, p_micros bigint default null)
-returns table (entry_id uuid, changed boolean)
+returns table (entry_id uuid, changed boolean, needs_adjust boolean)
 language plpgsql
 security definer
 set search_path = public, pg_temp
@@ -812,15 +881,13 @@ begin
    where id = p_id and not owner_deleted and (user_id is null or user_id = p_user)
   returning * into v_row;
   if not found then
-    return query select p_id, false;
+    return query select p_id, false, false;
     return;
   end if;
-  if p_micros is not null and v_row.status = 'settled' and v_row.adjusts is null
-     and public.socia_cost_counted(v_row.status, v_row.reserved_micro_usd, v_row.micro_usd, v_row.cost_unknown)
-         + coalesce((select sum(micro_usd) from public.cost_ledger where adjusts = p_id and status = 'settled'), 0) <> greatest(p_micros, 0) then
-    perform public.socia_cost_adjust(p_id, greatest(p_micros, 0), '{"price_basis": "list_price"}'::jsonb, 'adjust:attr:' || p_id::text);
-  end if;
-  return query select p_id, true;
+  return query select p_id, true,
+    p_micros is not null and v_row.status = 'settled' and v_row.adjusts is null
+    and public.socia_cost_counted(v_row.status, v_row.reserved_micro_usd, v_row.micro_usd, v_row.cost_unknown)
+        + coalesce((select sum(micro_usd) from public.cost_ledger where adjusts = p_id and status = 'settled'), 0) <> greatest(p_micros, 0);
 end;
 $$;
 
@@ -885,7 +952,7 @@ revoke all on function public.socia_cost_totals_on_insert() from public, anon, a
 revoke all on function public.socia_cost_totals_on_update() from public, anon, authenticated;
 revoke all on function public.socia_cost_totals_on_delete() from public, anon, authenticated;
 revoke all on function public.socia_cost_scope_total(text, text) from public, anon, authenticated;
-revoke all on function public.socia_cost_guard_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, jsonb, text, integer, text, timestamptz, text) from public, anon, authenticated;
+revoke all on function public.socia_cost_guard_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, jsonb, text, integer, text, timestamptz, text, integer) from public, anon, authenticated;
 revoke all on function public.socia_cost_attribute(uuid, uuid, uuid, text, jsonb, bigint) from public, anon, authenticated;
 revoke all on function public.socia_cost_adjust(uuid, bigint, jsonb, text) from public, anon, authenticated;
 revoke all on function public.socia_cost_sweep(timestamptz, integer, integer) from public, anon, authenticated;
@@ -901,7 +968,7 @@ grant execute on function public.socia_cost_scope_strict(text, text) to service_
 grant execute on function public.socia_cost_bucket(text, timestamptz) to service_role;
 grant execute on function public.socia_cost_contrib(uuid, uuid, text, text, bigint, bigint, boolean, timestamptz) to service_role;
 grant execute on function public.socia_cost_scope_total(text, text) to service_role;
-grant execute on function public.socia_cost_guard_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, jsonb, text, integer, text, timestamptz, text) to service_role;
+grant execute on function public.socia_cost_guard_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, jsonb, text, integer, text, timestamptz, text, integer) to service_role;
 grant execute on function public.socia_cost_attribute(uuid, uuid, uuid, text, jsonb, bigint) to service_role;
 grant execute on function public.socia_cost_adjust(uuid, bigint, jsonb, text) to service_role;
 grant execute on function public.socia_cost_sweep(timestamptz, integer, integer) to service_role;
@@ -912,6 +979,7 @@ commit;
 -- SHARE lock lets reads go on and makes writes wait for this one scan, so no write can be counted twice or
 -- missed; the statement triggers keep the totals from here on.
 begin;
+set local lock_timeout = '5s';
 lock table public.cost_ledger in share mode;
 delete from public.cost_ledger_totals;
 insert into public.cost_ledger_totals (scope, bucket, stripe, micros)

@@ -313,12 +313,60 @@ describe("review round 3", () => {
     await q(`select * from public.socia_cost_attribute($1, $2, null, 'caption', null, 333)`, [r.entry_id, A]);
     expect(await row(r.entry_id!)).toMatchObject({ user_id: A, status: "settled" });
     expect(Number((await row(r.entry_id!)).micro_usd)).toBe(333);
-    // Already settled at another figure: an adjustment brings it to the recorded one.
+    // Already settled at another figure: attribute says so, and the caller's own adjust call brings it to the
+    // recorded one (two calls, so each changes the totals in one statement).
     const s = await guard({ user: null, micros: 1000 });
     await settle(s.entry_id!, 300);
-    await q(`select * from public.socia_cost_attribute($1, $2, null, 'caption', null, 333)`, [s.entry_id, A]);
+    const [said] = await q<{ needs_adjust: boolean }>(`select * from public.socia_cost_attribute($1, $2, null, 'caption', null, 333)`, [s.entry_id, A]);
+    expect(said.needs_adjust).toBe(true);
+    await q(`select * from public.socia_cost_adjust($1, 333, null, $2)`, [s.entry_id, `adjust:attr:${s.entry_id}`]);
     expect((await q<{ m: string }>(`select micro_usd m from public.cost_ledger where adjusts = $1`, [s.entry_id])).map((x) => Number(x.m))).toEqual([33]);
     await totalsMatchRows();
+  });
+});
+
+describe("review round 4", () => {
+  const reserveAttempt = async (user: string, base: string, mode: "enforce" | "shadow", attempts = 3) => (await q<Guarded>(
+    `select * from public.socia_cost_guard_reserve($1, null, 'higgsfield', 'ai_studio', null, 'user', null, 100, '{}'::jsonb, null, null, $2, null, '[]'::jsonb, $3, 900, null, now(), $4, $5)`,
+    [user, `${base}#0`, mode, base, attempts]))[0];
+
+  it("finds the next attempt in one call: after a release the next number, an open one answers as a repeat, past the policy refused (S1)", async () => {
+    const base = "reserve:generation_job:att-1";
+    const one = await reserveAttempt(A, base, "enforce");
+    expect((await row(one.entry_id!)).idempotency_key).toBe(`${base}#1`);
+    expect(await reserveAttempt(A, base, "enforce")).toMatchObject({ entry_id: one.entry_id, created: false, entry_status: "reserved" });
+    await q(`select * from public.socia_cost_release($1)`, [one.entry_id]);
+    const two = await reserveAttempt(A, base, "enforce");
+    expect((await row(two.entry_id!)).idempotency_key).toBe(`${base}#2`);
+    await q(`select * from public.socia_cost_release($1)`, [two.entry_id]);
+    expect((await reserveAttempt(A, base, "enforce", 2)).refused).toBe("retries_exhausted");
+    const over = await reserveAttempt(A, base, "shadow", 2);
+    expect(await row(over.entry_id!)).toMatchObject({ would_refuse: "retries_exhausted", reservation_key: base });
+  });
+
+  it("takes the owner's users row before any totals row, and reserves nothing under an owner who is gone (M3)", async () => {
+    const ghost = "00000000-0000-0000-0000-00000000dead";
+    const r = await guard({ user: ghost, micros: 10, limits: [{ scope: "account", period: "month", micros: 100 }] });
+    expect(r).toMatchObject({ entry_id: null, created: false, refused: "owner_gone" });
+    expect(await q(`select 1 from public.cost_ledger_totals where scope like $1`, [`account:${ghost}%`])).toEqual([]);
+    // In the function, the users row lock and the table lock come before the totals loop.
+    const src = (await q<{ s: string }>(`select prosrc s from pg_proc where proname = 'socia_cost_guard_reserve'`))[0].s;
+    const users = src.indexOf("from auth.users where id = p_user for key share");
+    const table = src.indexOf("lock table public.cost_ledger in row exclusive mode");
+    const totals = src.indexOf("insert into public.cost_ledger_totals");
+    expect(table).toBeGreaterThan(0);
+    expect(users).toBeGreaterThan(table);
+    expect(totals).toBeGreaterThan(users);
+    // socia_cost_attribute changes the totals in one statement: its correction is not inside it.
+    const attr = (await q<{ s: string }>(`select prosrc s from pg_proc where proname = 'socia_cost_attribute'`))[0].s;
+    expect(attr).not.toMatch(/socia_cost_adjust|insert into/);
+  });
+
+  it("sets a lock timeout in each of its transactions and builds the indexes the code reads on its busy paths (S2)", async () => {
+    const { LEDGER_SQL } = await import("./costLedgerInstall");
+    expect(LEDGER_SQL.match(/set local lock_timeout = '5s';/g)).toHaveLength(2);
+    const idx = (await q<{ i: string }>(`select indexname i from pg_indexes where tablename = 'cost_ledger'`)).map((r) => r.i);
+    expect(idx).toEqual(expect.arrayContaining(["cost_ledger_reservation_key_idx", "cost_ledger_adjusts_idx", "cost_ledger_expiry_idx", "cost_ledger_provider_pending_idx"]));
   });
 });
 

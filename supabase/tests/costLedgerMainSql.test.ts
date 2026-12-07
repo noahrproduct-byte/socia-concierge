@@ -12,7 +12,7 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { installLedger } from "./costLedgerInstall";
 
-const h = vi.hoisted(() => ({ db: null as unknown }));
+const h = vi.hoisted(() => ({ db: null as unknown, project: null as string | null }));
 vi.mock("@/lib/supabase/service", () => ({
   createServiceClient: () => (h.db ? pgClient(h.db as Db, { role: "service_role" }) : null),
   serviceConfigured: () => true,
@@ -32,7 +32,7 @@ vi.mock("@/lib/clipper/vizard", async (orig) => {
     ...real,
     clipperProvider: () => withCostRecording({
       name: "vizard",
-      submitJob: async () => ({ providerJobId: "vz-main-1" }),
+      submitJob: async () => ({ providerJobId: h.project ?? "vz-main-1" }),
       getJobStatus: async () => ({ status: "processing" }),
       getClips: async () => [],
     }),
@@ -46,7 +46,8 @@ import { speakLine } from "@/lib/voiceover/elevenlabs";
 import { withTranscriptionCost } from "@/lib/transcribe/cost";
 import { finishGenerationJob, type GenerationJobRow } from "@/lib/generation/server";
 import { submitClipJob, type ClipJobRow } from "@/lib/clipper/server";
-import { clipCostScope } from "@/lib/clipper/cost";
+import { clipCostScope, recordAccepted } from "@/lib/clipper/cost";
+import { withCostContext } from "@/lib/costLedger/guard";
 import { pageCapture } from "@/lib/studioClips/pageCapture";
 import { resetLedgerState } from "@/lib/costLedger/store";
 import { resetGuardState } from "@/lib/costLedger/guard";
@@ -155,5 +156,77 @@ describe("this branch over main's cost-ledger.sql (production today)", () => {
     expect(by("higgsfield")).toMatchObject({ status: "settled", idempotency_key: `generation_job:${GEN}`, micro_usd: 357000 });
     expect(by("vizard")).toMatchObject({ status: "settled", idempotency_key: "vizard:vz-main-1", ref_id: CLIP });
     for (const r of off) expect(r.status).toBe("settled");
+  });
+});
+
+// M1 (round 4): the Clipper's create route, as app/api/clipper/jobs/route.ts runs it: a cost context with the owner
+// and the source's minutes, createClipJob's submission inside a scope without the job, then recordAccepted with
+// the job createClipJob returned. Whether or not the guard could find the job, the project is recorded once, at
+// its real price, over both SQL versions.
+describe.each(["main", "branch"] as const)("the Clipper's create route in shadow, over %s's SQL", (sql) => {
+  let db: Db;
+  beforeAll(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db = await mainDatabase(sql);
+  }, 120_000);
+
+  async function route(jobId: string, url: string, project: string, opts: { twin?: boolean; brokenLookup?: boolean } = {}) {
+    h.db = db;
+    h.project = project;
+    vi.stubEnv("COST_GUARD_MODE", "shadow");
+    resetLedgerState();
+    resetGuardState();
+    const svc = pgClient(db, svcRole);
+    const insert = (id: string) => svc.from("clip_jobs").insert({
+      id, user_id: OWNER, source_kind: "youtube", source_url: url, source_minutes: 12,
+      options: { clipModel: "clip_v2", maxClips: 3, lengths: ["auto"], captions: true, headline: true, lang: "en", clipType: "best" },
+      provider: "vizard", status: "queued", credits_reserved: 113,
+    }).select("*").single();
+    const { data: job } = await insert(jobId);
+    // Two queued jobs for the same link: the guard can't tell which one this is.
+    if (opts.twin) await insert(jobId.replace(/.$/, "f"));
+    const lookupSvc = opts.brokenLookup ? { from: () => { throw new Error("read failed"); } } : null;
+    const { accepted } = await withCostContext({ ownerId: OWNER, creditsPaid: true, mediaSeconds: 12 * 60 },
+      () => clipCostScope(null, () => submitClipJob(svc, job as ClipJobRow), lookupSvc, { ownerId: OWNER }));
+    recordAccepted(job as ClipJobRow, accepted, svc);
+    // The project's cost in the ledger, once the fire-and-forget writes have landed.
+    const settledFor = async () => {
+      const { data } = await svc.from("cost_ledger").select("status, micro_usd, idempotency_key, ref_id").eq("provider", "vizard");
+      return ((data ?? []) as Row[]).filter((r) => r.status === "settled" && (r.ref_id === jobId || r.idempotency_key === `vizard:${project}`));
+    };
+    await vi.waitFor(async () => expect(await settledFor()).toHaveLength(1), { timeout: 5000, interval: 25 });
+    await new Promise((r) => setTimeout(r, 150));
+    return settledFor();
+  }
+
+  it("records the project once at its real price when the job is found", { timeout: 20_000 }, async () => {
+    const rows = await route("00000000-0000-4000-8000-00000000f1a1", "https://youtu.be/route-1", "vz-route-1");
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].micro_usd)).toBe(750_000);
+  });
+
+  it("records it once at its real price when two queued jobs share the link (the guard can't tell them apart)", { timeout: 20_000 }, async () => {
+    const rows = await route("00000000-0000-4000-8000-00000000f1b1", "https://youtu.be/route-2", "vz-route-2", { twin: true });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ idempotency_key: "vizard:vz-route-2", ref_id: "00000000-0000-4000-8000-00000000f1b1" });
+    expect(Number(rows[0].micro_usd)).toBe(750_000);
+  });
+
+  it("records it once at its real price when the lookup fails", { timeout: 20_000 }, async () => {
+    const rows = await route("00000000-0000-4000-8000-00000000f1c1", "https://youtu.be/route-3", "vz-route-3", { brokenLookup: true });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ idempotency_key: "vizard:vz-route-3" });
+    expect(Number(rows[0].micro_usd)).toBe(750_000);
+  });
+
+  it("leaves no placeholder counting: every unknown-job reservation is released", async () => {
+    if (sql === "main") return;
+    const svc = pgClient(db, svcRole);
+    await vi.waitFor(async () => {
+      const { data } = await svc.from("cost_ledger").select("status, ref_id, reservation_key").eq("provider", "vizard");
+      const placeholders = ((data ?? []) as Row[]).filter((r) => r.reservation_key && !r.ref_id);
+      expect(placeholders.length).toBeGreaterThan(0);
+      expect(placeholders.every((r) => r.status === "released")).toBe(true);
+    }, { timeout: 5000, interval: 25 });
   });
 });

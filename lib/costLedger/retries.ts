@@ -67,5 +67,8 @@ export const RETRY_POLICY: Record<RetryKind, RetryRule> = {
   },
 };
 
-/** The stored key of attempt `n` (1-based). Pure. */
+/**
+ * The stored key of attempt `n` (1-based). Attempt 0 means "the next one": the SQL (socia_cost_guard_reserve
+ * p_attempts) finds which number that is in one read. Pure.
+ */
 export const attemptKey = (key: string, n: number): string => `${key}#${n}`.slice(0, 200);

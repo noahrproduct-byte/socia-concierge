@@ -32,6 +32,8 @@ import { generationReserveKey, generationReserveSpec, submitGenerationJob, type 
 import { GenerationError } from "@/lib/generation/provider";
 import { musicMicros, transcriptionMicros, voiceMicros } from "@/lib/aiSpend";
 import type { TranscriptionProvider } from "@/lib/transcribe/types";
+import { clipCostScope, withCostRecording } from "@/lib/clipper/cost";
+import { withCostContext } from "./guard";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -112,6 +114,21 @@ describe("AssemblyAI transcription", () => {
   });
 });
 
+describe("Vizard from the create route, job not known yet", () => {
+  it("in enforce reserves at the price bound from the route's minutes, never no_estimate, and releases it for the exact record (M1)", async () => {
+    vi.stubEnv("COST_GUARD_MODE", "enforce");
+    const p = withCostRecording({ name: "vizard", submitJob: async () => { h.log.push("provider"); return { providerJobId: "vz-x" }; }, getJobStatus: async () => ({ status: "processing" }), getClips: async () => [] });
+    const { accepted } = await withCostContext({ ownerId: OWNER, creditsPaid: true, mediaSeconds: 12 * 60 },
+      () => clipCostScope(null, () => p.submitJob({ kind: "youtube", url: "https://u" }, { clipModel: "clip_v2" } as never), { from: () => { throw new Error("no lookup"); } }, { ownerId: OWNER }));
+    // 12 minutes of clip_v2 at the placeholder price: $0.75.
+    expect(h.log[0]).toBe("reserve:vizard:750000");
+    expect(h.log[1]).toBe("provider");
+    // Not settled by the guard: the route records the exact row, and the placeholder is released.
+    expect(accepted).toEqual(["vz-x"]);
+    await vi.waitFor(() => expect(h.log).toContain("release"));
+  });
+});
+
 describe("Higgsfield generations", () => {
   const job: GenerationJobRow = {
     id: "00000000-0000-4000-8000-000000000001", user_id: OWNER, workspace_id: null, kind: "text_to_video", model: "kling-3.0-standard", prompt: "a cup",
@@ -129,7 +146,7 @@ describe("Higgsfield generations", () => {
     expect(generationReserveSpec(job)).toMatchObject({ provider: "higgsfield", estimateMicros: 357_000, creditsPaid: true, key: `generation_job:${job.id}`, attempts: 60 });
     expect(generationReserveKey(job.id)).toBe(`reserve:generation_job:${job.id}`);
     await submitGenerationJob(svc, job);
-    expect(h.log).toEqual([`reserve:higgsfield:357000:reserve:generation_job:${job.id}#1`, "provider"]);
+    expect(h.log).toEqual([`reserve:higgsfield:357000:reserve:generation_job:${job.id}#0`, "provider"]);
   });
 
   it("releases a busy submission, and a second submission of an open attempt never reaches Higgsfield in enforce", async () => {

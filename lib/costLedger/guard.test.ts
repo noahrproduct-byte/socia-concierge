@@ -245,21 +245,39 @@ describe("numbered attempts", () => {
   const released = { ok: true as const, id: "old", created: false, status: "released" as const, wouldRefuse: null, periodMicros: null, ceilingMicros: null };
   const fresh = { ok: true as const, id: "new", created: true, status: "reserved" as const, wouldRefuse: null, periodMicros: 0, ceilingMicros: null };
 
-  it("allows the next attempt only after the last was released, and never more than the policy says", async () => {
-    const a = deps("enforce", [released, fresh]);
+  it("asks the SQL for the next attempt in one call, and refuses past the policy in enforce (S1)", async () => {
+    const a = deps("enforce", [fresh]);
     const t = await reserveFor({ ...spec, attempts: 3 }, a.d);
     expect(t.id).toBe("new");
-    expect(a.reserved.map((r) => r.entry.key)).toEqual(["reserve:generation_job:j1#1", "reserve:generation_job:j1#2"]);
-    const b = deps("enforce", [released]);
+    // One call: attempt 0 means "the next one", worked out by socia_cost_guard_reserve's one indexed read.
+    expect(a.reserved.map((r) => [r.entry.key, r.opts.attempts, r.opts.reservationKey])).toEqual([["reserve:generation_job:j1#0", 3, "reserve:generation_job:j1"]]);
+    const b = deps("enforce", [{ ok: false, refused: "retries_exhausted", periodMicros: null, ceilingMicros: null }]);
     await expect(reserveFor({ ...spec, attempts: 2 }, b.d)).rejects.toMatchObject({ reason: "retries_exhausted" });
-    // An attempt still open (or settled) is a duplicate, not a reason to try the next number.
+    // An attempt still open (or settled) answers as a repeat: a duplicate.
     const c = deps("enforce", [{ ...released, status: "reserved" }]);
     await expect(reserveFor({ ...spec, attempts: 3 }, c.d)).rejects.toMatchObject({ reason: "duplicate" });
     expect(c.reserved).toHaveLength(1);
-    // Shadow goes ahead past the bound, flagged.
-    const d = deps("shadow", [released, released, fresh]);
-    await reserveFor({ ...spec, attempts: 2 }, d.d);
-    expect(d.reserved[2].opts.flag).toBe("retries_exhausted");
+  });
+
+  it("never waits past the budget, however the time is spent (S1)", async () => {
+    const { d, reserved } = deps("shadow");
+    let clock = 0;
+    d.now = () => clock;
+    d.reserve = vi.fn(async (entry: Record<string, unknown>, opts: Record<string, unknown>) => { reserved.push({ entry, opts }); clock += 2500; return { ok: true, id: "x", created: false, status: "reserved", wouldRefuse: null, periodMicros: null, ceilingMicros: null }; });
+    // The repeat would need a second reservation, but the budget is spent: none is made.
+    const t = await reserveFor(spec, d);
+    expect(reserved).toHaveLength(1);
+    expect(t.id).toBeNull();
+    // A caller that already used the budget for a lookup of its own reserves nothing more.
+    const e = deps("shadow");
+    expect((await reserveFor({ ...spec, budgetMs: 0 }, e.d)).id).toBeNull();
+    expect(e.reserved).toHaveLength(0);
+  });
+
+  it("reserves nothing under an owner the ledger says is gone (M3)", async () => {
+    const { d } = deps("enforce", [{ ok: false, refused: "owner_gone", periodMicros: null, ceilingMicros: null }]);
+    const t = await reserveFor(spec, d);
+    expect(t.id).toBeNull();
   });
 });
 

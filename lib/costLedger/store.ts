@@ -67,13 +67,15 @@ const signature = (fn: string, args: Record<string, unknown>) => `${fn}(${Object
 /** Postgres and PostgREST codes for a missing table or function: cost-ledger.sql hasn't run. Codes only, never message text. */
 const MISSING_CODES = new Set(["42P01", "42883", "PGRST202", "PGRST205"]);
 export const ledgerMissing = (e: Err) => Boolean(e?.code && MISSING_CODES.has(e.code));
+/** Postgres's deadlock code: the call was rolled back and is tried once more. */
+const DEADLOCK = "40P01";
 /** A foreign-key violation: the only foreign key is user_id, so the owner no longer exists. */
 const OWNER_GONE = "23503";
 /** Rows that belong to a job: their cost is recorded once, when the job finishes, so a late one is not written again. */
 const JOB_REFS = new Set(["generation_job"]);
 
 /** For tests: forget what this process learned about the ledger. */
-export const resetLedgerState = () => { missingUntil.clear(); lastLogged.clear(); };
+export const resetLedgerState = () => { missingUntil.clear(); lastLogged.clear(); coolUntil = 0; };
 
 type Failure = "not_installed" | "no_service" | "error";
 
@@ -104,6 +106,9 @@ type Called<T> = { row: T | null } | { failure: Failure; code?: string };
 /** One rpc. `quietCode`: an error code the caller handles itself, so it isn't logged here. */
 /** The longest a guard reservation waits for the database before it is treated as a failure ("error"). */
 export const RESERVE_TIMEOUT_MS = 2000;
+/** How long reservations are skipped after one timed out (per process). */
+export const COOL_DOWN_MS = 30_000;
+let coolUntil = 0;
 /**
  * The longest any other ledger write waits (records, settles, releases): none of them is awaited by a caller,
  * but none may queue forever behind a lock either (cost-ledger.sql's totals rebuild, a stuck connection).
@@ -121,8 +126,16 @@ async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | nul
   if (!client) return { failure: "no_service" };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const sent = client.rpc(fn, args) as Promise<{ data: unknown; error: Err }>;
-    const { data, error } = await Promise.race([sent, new Promise<never>((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`${fn} took longer than ${timeoutMs} ms`), { code: "timeout" })), timeoutMs); })]);
+    const once = (ms: number) => {
+      const sent = client.rpc(fn, args) as Promise<{ data: unknown; error: Err }>;
+      return Promise.race([sent, new Promise<never>((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`${fn} took longer than ${ms} ms`), { code: "timeout" })), ms); })]);
+    };
+    let { data, error } = await once(timeoutMs);
+    // A deadlock (40P01): Postgres rolled this call back whole, so it is tried once more, in what time is left.
+    if (error?.code === DEADLOCK && Date.now() - now < timeoutMs) {
+      if (timer) clearTimeout(timer);
+      ({ data, error } = await once(Math.max(1, timeoutMs - (Date.now() - now))));
+    }
     if (error) return { failure: failed(error, now, Boolean(quietCode) && error.code === quietCode, sig), code: error.code };
     missingUntil.delete(sig);
     return { row: first<T>(data) };
@@ -179,10 +192,10 @@ export function recordCostLater(e: CostEntry, svc: Svc | null = null, opts: { re
 
 export type Moved = { id: string; status: CostStatus; changed: boolean } | null;
 
-async function moveTo(fn: string, id: string | null | undefined, args: Record<string, unknown>, svc: Svc | null): Promise<Moved> {
+async function moveTo(fn: string, id: string | null | undefined, args: Record<string, unknown>, svc: Svc | null, timeoutMs?: number): Promise<Moved> {
   if (!id) return null;
   try {
-    const r = await call<{ entry_id: string; entry_status: CostStatus; changed: boolean }>(fn, { p_id: id, ...args }, svc);
+    const r = await call<{ entry_id: string; entry_status: CostStatus; changed: boolean }>(fn, { p_id: id, ...args }, svc, undefined, timeoutMs ?? WRITE_TIMEOUT_MS);
     if (!("row" in r) || !r.row?.entry_id) return null;
     return { id: r.row.entry_id, status: r.row.entry_status, changed: Boolean(r.row.changed) };
   } catch (err) {
@@ -192,12 +205,12 @@ async function moveTo(fn: string, id: string | null | undefined, args: Record<st
 }
 
 /** A reservation's cost; null = unknown (stored as cost_unknown, never 0). Settling twice changes nothing; a released one stays released. */
-export const settleCost = (id: string | null | undefined, micros: number | null, units?: CostUnits, credits?: number | null, svc: Svc | null = null): Promise<Moved> =>
-  moveTo("socia_cost_settle", id, { p_micros: micros == null || !Number.isFinite(micros) ? null : Math.max(0, Math.round(micros)), p_units: units ? cleanUnits(units) : null, p_credits: credits ?? null }, svc);
+export const settleCost = (id: string | null | undefined, micros: number | null, units?: CostUnits, credits?: number | null, svc: Svc | null = null, timeoutMs?: number): Promise<Moved> =>
+  moveTo("socia_cost_settle", id, { p_micros: micros == null || !Number.isFinite(micros) ? null : Math.max(0, Math.round(micros)), p_units: units ? cleanUnits(units) : null, p_credits: credits ?? null }, svc, timeoutMs);
 
 /** The call never reached the provider: nothing was paid. */
-export const releaseCost = (id: string | null | undefined, units?: CostUnits, svc: Svc | null = null): Promise<Moved> =>
-  moveTo("socia_cost_release", id, { p_units: units ? cleanUnits(units) : null }, svc);
+export const releaseCost = (id: string | null | undefined, units?: CostUnits, svc: Svc | null = null, timeoutMs?: number): Promise<Moved> =>
+  moveTo("socia_cost_release", id, { p_units: units ? cleanUnits(units) : null }, svc, timeoutMs);
 
 /** The outcome is unknown (a timeout after sending): the reservation keeps counting until someone settles or releases it. */
 export const markUncertain = (id: string | null | undefined, units?: CostUnits, svc: Svc | null = null): Promise<Moved> =>
@@ -248,9 +261,12 @@ export type GuardReserved =
  */
 export async function guardReserve(
   e: CostEntry,
-  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null; reservationKey?: string | null; timeoutMs?: number },
+  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null; reservationKey?: string | null; timeoutMs?: number; attempts?: number | null },
   svc: Svc | null = null,
 ): Promise<GuardReserved> {
+  // After a reservation timed out, the database is slow: for COOL_DOWN_MS no reservation is tried (this process),
+  // so a slow database costs one wait, not one per call. The calls are recorded as before meanwhile.
+  if (Date.now() < coolUntil) return { ok: null, failure: "error" };
   try {
     const { micros, ...row } = costRow(e);
     const limits = o.limits
@@ -260,8 +276,12 @@ export async function guardReserve(
     const r = await call<Out>("socia_cost_guard_reserve", {
       ...row, p_reserve_micros: micros ?? 0, p_limits: limits, p_mode: o.mode,
       p_ttl_seconds: Math.max(1, Math.round(o.ttlSeconds)), p_flag: o.flag ?? null, p_reservation_key: o.reservationKey ?? null,
+      ...(o.attempts ? { p_attempts: Math.max(1, Math.round(o.attempts)) } : {}),
     }, svc, undefined, Math.max(1, Math.min(RESERVE_TIMEOUT_MS, o.timeoutMs ?? RESERVE_TIMEOUT_MS)));
-    if (!("row" in r)) return { ok: null, failure: r.failure };
+    if (!("row" in r)) {
+      if (r.code === "timeout") coolUntil = Date.now() + COOL_DOWN_MS;
+      return { ok: null, failure: r.failure };
+    }
     const x = r.row;
     if (!x) return { ok: null, failure: "error" };
     const num = (v: number | string | null) => (v == null ? null : Number(v));
@@ -286,11 +306,15 @@ export async function attributeCost(
   try {
     const { p_user, p_workspace, p_feature } = costRow({ ownerId, workspaceId, provider: "other", feature: feature ?? "", source: "user", micros: 0 });
     if (ownerId && !p_user) return false; // an owner that is not an account id names nothing; no owner (system work) names only the feature
-    const r = await call<{ entry_id: string; changed: boolean }>("socia_cost_attribute", {
+    const m = micros != null && Number.isFinite(micros) ? Math.max(0, Math.round(micros)) : null;
+    const r = await call<{ entry_id: string; changed: boolean; needs_adjust?: boolean }>("socia_cost_attribute", {
       p_id: id, p_user, p_workspace, p_feature: feature ? p_feature : null, p_units: units ? cleanUnits(units) : null,
-      ...(micros != null && Number.isFinite(micros) ? { p_micros: Math.max(0, Math.round(micros)) } : {}),
+      ...(m != null ? { p_micros: m } : {}),
     }, svc, OWNER_GONE);
-    return "row" in r && Boolean(r.row?.changed);
+    if (!("row" in r) || !r.row) return false;
+    // Already settled at another figure: corrected by its own call (one totals-changing statement per call).
+    if (r.row.needs_adjust && m != null) await adjustCost(id, m, `adjust:attr:${id}`, { price_basis: "list_price" }, svc);
+    return Boolean(r.row.changed);
   } catch (err) {
     failed(err, Date.now());
     return false;
@@ -300,12 +324,12 @@ export async function attributeCost(
 export type Adjusted = { id: string | null; created: boolean; deltaMicros: number | null; refused: string | null } | null;
 
 /** Correct a settled row with a new row holding the difference (never an edit). `key` starts with 'adjust:'. Null when it couldn't be written. */
-export async function adjustCost(id: string, actualMicros: number, key: string, units?: CostUnits, svc: Svc | null = null): Promise<Adjusted> {
+export async function adjustCost(id: string, actualMicros: number, key: string, units?: CostUnits, svc: Svc | null = null, timeoutMs = WRITE_TIMEOUT_MS): Promise<Adjusted> {
   if (!id || !key.startsWith("adjust:") || !Number.isFinite(actualMicros) || actualMicros < 0) return null;
   try {
     const r = await call<{ entry_id: string | null; created: boolean; delta_micros: number | string | null; refused: string | null }>("socia_cost_adjust", {
       p_id: id, p_actual_micros: Math.round(actualMicros), p_units: units ? cleanUnits(units) : null, p_key: key.slice(0, 200),
-    }, svc);
+    }, svc, undefined, Math.max(1, timeoutMs));
     if (!("row" in r) || !r.row) return null;
     return { id: r.row.entry_id, created: Boolean(r.row.created), deltaMicros: r.row.delta_micros == null ? null : Number(r.row.delta_micros), refused: r.row.refused };
   } catch (err) {
@@ -315,11 +339,11 @@ export async function adjustCost(id: string, actualMicros: number, key: string, 
 }
 
 /** Overdue reservations to uncertain, old unreadable uncertain rows settled as unknown (socia_cost_sweep). Null when it couldn't run. */
-export async function sweepLedger(opts: { limit?: number; unknownAfterSeconds?: number } = {}, svc: Svc | null = null): Promise<{ toUncertain: number; settledUnknown: number } | null> {
+export async function sweepLedger(opts: { limit?: number; unknownAfterSeconds?: number; timeoutMs?: number } = {}, svc: Svc | null = null): Promise<{ toUncertain: number; settledUnknown: number } | null> {
   try {
     const r = await call<{ to_uncertain: number; settled_unknown: number }>("socia_cost_sweep", {
       p_limit: Math.min(5000, Math.max(1, opts.limit ?? 500)), p_unknown_after_seconds: Math.max(60, opts.unknownAfterSeconds ?? 172_800),
-    }, svc);
+    }, svc, undefined, Math.max(1, opts.timeoutMs ?? WRITE_TIMEOUT_MS));
     if (!("row" in r) || !r.row) return null;
     return { toUncertain: Number(r.row.to_uncertain ?? 0), settledUnknown: Number(r.row.settled_unknown ?? 0) };
   } catch (err) {

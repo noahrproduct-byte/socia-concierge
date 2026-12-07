@@ -265,15 +265,11 @@ describe("Vizard in the cost ledger with the guard in shadow (the default): the 
     expect(Number(row.micro_usd)).toBe(750_000);
   });
 
-  it("records a submit outside any scope, its cost unknown, never as 0", async () => {
+  it("records a submit outside any scope, its cost unknown, never as 0 (the recorder's own row; the placeholder reservation is released)", async () => {
     const job = await clipJob("00000000-0000-4000-8000-0000000000d2", "https://youtu.be/shadow-2");
     h.inner = { submitJob: async () => ({ providerJobId: "vz-shadow-2" }) };
     await submitClipJob(svc(), job);
-    // Outside a scope nothing names the job: the row is found by its unknown cost and no-estimate flag.
-    await vi.waitFor(async () => {
-      const all = await rows<Settled & { would_refuse: string | null }>("cost_ledger", "status, micro_usd, cost_unknown, user_id, ref_id, units, would_refuse", "provider", "vizard");
-      expect(all.filter((r) => r.status === "settled" && r.cost_unknown && r.micro_usd === null && r.would_refuse === "no_estimate")).toHaveLength(1);
-    }, { timeout: 3000, interval: 20 });
+    expect((await settled("vizard:vz-shadow-2", 1))[0]).toMatchObject({ user_id: null, micro_usd: null, cost_unknown: true });
   });
 
   it("records nothing for a refused submission (its reservation is released, at 0)", async () => {

@@ -34,6 +34,13 @@ export const SWEEP_BUDGET_MS = 20_000;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Svc = any;
 
+/** `p`, or `fallback` once `ms` have passed (or when it fails): no read waits past the sweep's deadline. */
+function bounded<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([Promise.resolve(p).catch(() => fallback), new Promise<T>((r) => { timer = setTimeout(() => r(fallback), Math.max(0, ms)); })])
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 export type Decision = { action: "settle"; micros: number | null; basis: string } | { action: "release" } | { action: "leave" };
 
 type GenJob = { id: string; user_id: string; workspace_id: string | null; kind: string; model: string; status: string; provider_request_id: string | null; input?: { durationSec?: number; quotedUsd?: number } | null; credits_reserved?: number | null; idea?: { id?: unknown } | null };
@@ -71,45 +78,49 @@ export type SweepResult = { toUncertain: number; settledUnknown: number; reconci
 
 /** The sweep, then the reconciliation and corrections. Null when the ledger can't be reached. */
 export async function sweepAndReconcile(now = Date.now(), svc: Svc | null = null, budgetMs = SWEEP_BUDGET_MS): Promise<SweepResult> {
-  const started = Date.now();
-  const late = () => Date.now() - started > budgetMs;
+  // One deadline for every step: each database call is given only what is left of it.
+  const deadline = Date.now() + budgetMs;
+  const left = () => deadline - Date.now();
+  const late = () => left() <= 0;
   try {
     const client = svc ?? createServiceClient();
     if (!client) return null;
-    let swept = await sweepLedger({}, client);
-    // One more try after a deadlock (or any failure): the sweep's statements are safe to repeat.
-    if (!swept && !late()) swept = await sweepLedger({}, client);
+    // (The store tries a deadlocked call once more by itself, within the time it is given.)
+    const swept = await sweepLedger({ timeoutMs: left() }, client);
     if (!swept) return null;
     const out = { ...swept, reconciled: { settled: 0, released: 0, left: 0 }, corrected: 0, outOfTime: false };
-    const rows = await pendingReservations({ olderThan: new Date(now - RECONCILE_AFTER_MS), limit: 100, providers: ["higgsfield", "vizard"] }, client);
+    if (late()) return { ...out, outOfTime: true };
+    const rows = await bounded(pendingReservations({ olderThan: new Date(now - RECONCILE_AFTER_MS), limit: 100, providers: ["higgsfield", "vizard"] }, client), left(), [] as PendingRow[]);
     for (const r of rows) {
       if (late()) { out.outOfTime = true; break; }
       const id = jobIdOf(r);
       const age = now - new Date(r.created_at).getTime();
       let d: Decision = { action: "leave" };
       if (id && r.provider === "higgsfield") {
-        const [{ data }, rec] = await Promise.all([
+        const [{ data }, rec] = await bounded(Promise.all([
           client.from("generation_jobs").select("id, user_id, workspace_id, kind, model, status, provider_request_id, input, credits_reserved, idea").eq("id", id).maybeSingle(),
           client.from("cost_ledger").select("id").eq("idempotency_key", `generation_job:${id}`).eq("status", "settled").limit(1),
-        ]);
+        ]), left(), [{ data: null }, { data: null }] as never);
+        if (late()) { out.outOfTime = true; break; }
         d = decideGeneration((data as GenJob | null) ?? null, age, Boolean((rec?.data ?? []).length));
       } else if (id && r.provider === "vizard") {
-        const [{ data }, rec] = await Promise.all([
+        const [{ data }, rec] = await bounded(Promise.all([
           client.from("clip_jobs").select("id, user_id, workspace_id, status, provider_job_id, source_minutes, options, credits_reserved").eq("id", id).maybeSingle(),
           // A recorder's row for this job's project (no reservation key: lib/clipper/cost.ts recorded it itself).
           client.from("cost_ledger").select("id").eq("provider", "vizard").eq("ref_kind", "clip_job").eq("ref_id", id).eq("status", "settled").is("reservation_key", null).limit(1),
-        ]);
+        ]), left(), [{ data: null }, { data: null }] as never);
+        if (late()) { out.outOfTime = true; break; }
         d = decideClip((data as ClipJob | null) ?? null, age, Boolean((rec?.data ?? []).length));
       } else if (age > GIVE_UP_MS) {
         d = { action: "settle", micros: null, basis: "no_job" };
       }
       if (d.action === "settle") {
-        if (await settleCost(r.id, d.micros, { price_basis: d.basis, estimated: true }, null, client)) out.reconciled.settled++;
+        if (await settleCost(r.id, d.micros, { price_basis: d.basis, estimated: true }, null, client, Math.max(1, left()))) out.reconciled.settled++;
       } else if (d.action === "release") {
-        if (await releaseCost(r.id, { price_basis: "recorded_or_never_accepted" }, client)) out.reconciled.released++;
+        if (await releaseCost(r.id, { price_basis: "recorded_or_never_accepted" }, client, Math.max(1, left()))) out.reconciled.released++;
       } else out.reconciled.left++;
     }
-    if (!late()) out.corrected = await correctTranscriptionBounds(client, late);
+    if (!late()) out.corrected = await correctTranscriptionBounds(client, late, left);
     else out.outOfTime = true;
     return out;
   } catch (e) {
@@ -119,18 +130,19 @@ export async function sweepAndReconcile(now = Date.now(), svc: Svc | null = null
 }
 
 /** Transcriptions settled at the 4-hour bound for a clip job: corrected to the job's length (adjustment rows). */
-async function correctTranscriptionBounds(client: Svc, late: () => boolean): Promise<number> {
+async function correctTranscriptionBounds(client: Svc, late: () => boolean, left: () => number): Promise<number> {
   let n = 0;
   try {
-    const { data } = await client.from("cost_ledger").select("id, ref_id, units").eq("provider", "assemblyai").eq("status", "settled").eq("ref_kind", "clip_job")
-      .order("settled_at", { ascending: false }).limit(50);
+    const { data } = await bounded(client.from("cost_ledger").select("id, ref_id, units").eq("provider", "assemblyai").eq("status", "settled").eq("ref_kind", "clip_job")
+      .order("settled_at", { ascending: false }).limit(50) as Promise<{ data: unknown }>, left(), { data: null });
     const bound = ((data ?? []) as { id: string; ref_id: string | null; units: { estimate_basis?: string } | null }[]).filter((r) => r.units?.estimate_basis === "longest_audio");
     for (const r of bound) {
       if (late() || !r.ref_id) break;
-      const { data: job } = await client.from("clip_jobs").select("source_minutes").eq("id", r.ref_id).maybeSingle();
+      const { data: job } = await bounded(client.from("clip_jobs").select("source_minutes").eq("id", r.ref_id).maybeSingle() as Promise<{ data: unknown }>, left(), { data: null });
+      if (late()) break;
       const minutes = Number((job as { source_minutes?: number } | null)?.source_minutes);
       if (!(minutes > 0)) continue;
-      const a = await adjustCost(r.id, transcriptionMicros(minutes * 60), `adjust:clip_length:${r.id}`, { audio_seconds: Math.round(minutes * 60), price_basis: "list_price" }, client);
+      const a = await adjustCost(r.id, transcriptionMicros(minutes * 60), `adjust:clip_length:${r.id}`, { audio_seconds: Math.round(minutes * 60), price_basis: "list_price" }, client, Math.max(1, left()));
       if (a?.created) n++;
     }
   } catch {

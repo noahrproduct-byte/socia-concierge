@@ -9,7 +9,7 @@ vi.mock("next/server", () => ({
 }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => h.service }));
 
-import { LOG_EVERY_MS, MISSING_RETRY_MS, RESERVE_TIMEOUT_MS, adjustCost, attributeCost, guardReserve, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, resetLedgerState, settleCost, sweepLedger } from "./store";
+import { COOL_DOWN_MS, LOG_EVERY_MS, MISSING_RETRY_MS, RESERVE_TIMEOUT_MS, adjustCost, attributeCost, guardReserve, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, resetLedgerState, settleCost, sweepLedger } from "./store";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const entry = { ownerId: OWNER, provider: "vizard" as const, feature: "clipper", source: "user" as const, micros: 600_000, units: { clip_minutes: 12 }, key: "vizard:1" };
@@ -254,6 +254,39 @@ describe("the guard's store calls", () => {
     const p = guardReserve(entry, { limits: [], mode: "enforce", ttlSeconds: 60 }, hung);
     await vi.advanceTimersByTimeAsync(RESERVE_TIMEOUT_MS + 1);
     expect(await p).toEqual({ ok: null, failure: "error" });
+  });
+
+  it("tries a deadlocked call once more, and corrects an attribution with its own adjust call (M3)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let n = 0;
+    const svc = { rpc: async (fn: string) => {
+      n++;
+      if (fn === "socia_cost_record" && n === 1) return { data: null, error: { message: "deadlock detected", code: "40P01" } };
+      if (fn === "socia_cost_attribute") return { data: [{ entry_id: "a1", changed: true, needs_adjust: true }], error: null };
+      if (fn === "socia_cost_adjust") return { data: [{ entry_id: "j", created: true, delta_micros: 3, refused: null }], error: null };
+      return { data: [{ entry_id: "r9", entry_status: "settled", created: true, refused: null }], error: null };
+    } };
+    expect(await recordCost(entry, svc)).toEqual({ id: "r9", created: true });
+    expect(n).toBe(2);
+    const calls: string[] = [];
+    const spy = { rpc: async (fn: string, args: Record<string, unknown>) => { calls.push(`${fn}:${args.p_key ?? ""}`); return svc.rpc(fn); } };
+    expect(await attributeCost("a1", OWNER, "caption", undefined, null, spy, 333)).toBe(true);
+    expect(calls).toEqual(["socia_cost_attribute:", "socia_cost_adjust:adjust:attr:a1"]);
+  });
+
+  it("after a reservation times out, tries none for the cool-down: a slow database costs one wait, not one per call (S3)", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const hung = { calls: 0, rpc() { this.calls++; return new Promise(() => {}); } };
+    const opts = { limits: [], mode: "shadow" as const, ttlSeconds: 60 };
+    const p = guardReserve(entry, opts, hung);
+    await vi.advanceTimersByTimeAsync(RESERVE_TIMEOUT_MS + 1);
+    expect(await p).toEqual({ ok: null, failure: "error" });
+    expect(await guardReserve(entry, opts, hung)).toEqual({ ok: null, failure: "error" });
+    expect(hung.calls).toBe(1);
+    vi.setSystemTime(Date.now() + COOL_DOWN_MS + 1);
+    void guardReserve(entry, opts, hung);
+    expect(hung.calls).toBe(2);
   });
 
   it("names an owner, adjusts, sweeps, and settles a named reservation through the recorder", async () => {

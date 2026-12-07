@@ -25,7 +25,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { CLIP_MODEL_FACTOR, CLIP_SOURCE_USD_PER_MINUTE } from "@/lib/credits/config";
 import { vizardEntry, vizardUnknownEntry } from "@/lib/costLedger/core";
 import { recordCostLater } from "@/lib/costLedger/store";
-import { classifyFailure, guardMode, isCostRefused, later, releaseTicket, reserveFor, settleTicket, uncertainTicket, type Ticket } from "@/lib/costLedger/guard";
+import { RESERVE_BUDGET_MS, classifyFailure, costContext, guardMode, isCostRefused, later, releaseTicket, reserveFor, settleTicket, uncertainTicket, type Ticket } from "@/lib/costLedger/guard";
 import { RETRY_POLICY } from "@/lib/costLedger/retries";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ClipperError, type ClipperProvider, type ClipperSource } from "./provider";
@@ -37,7 +37,15 @@ type Accepted = { id: string; clipModel: string | null; settled: boolean };
 type Scope = { job: ClipCostJob | null; accepted: Accepted[]; svc: unknown; owner: Owner };
 
 const scopes = new AsyncLocalStorage<Scope>();
-const PRICE = { usdPerMinute: CLIP_SOURCE_USD_PER_MINUTE, factor: CLIP_MODEL_FACTOR };
+const PRICE: { usdPerMinute: number; factor: Record<string, number> } = { usdPerMinute: CLIP_SOURCE_USD_PER_MINUTE, factor: CLIP_MODEL_FACTOR };
+/** The most of the guard's pre-call budget the job lookup may take. */
+export const LOOKUP_MS = 500;
+
+/** `p`, or `fallback` after `ms` (or when it fails). */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p.catch(() => fallback), new Promise<T>((r) => { timer = setTimeout(() => r(fallback), ms); })]).finally(() => { if (timer) clearTimeout(timer); });
+}
 
 function accepted(providerJobId: string, clipModel: string | null, settled: boolean): void {
   const scope = scopes.getStore();
@@ -82,16 +90,26 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
     async submitJob(source, options) {
       const scope = scopes.getStore();
       const clipModel = options?.clipModel ?? null;
-      const job = scope?.job ?? (scope && guardMode() !== "off" ? await findQueuedJob(scope.owner, source, scope.svc) : null);
+      const model = clipModel === "clip_v2" ? "clip_v2" : "clip_v1";
+      // The job the create route just saved, looked up inside the guard's one pre-call budget (at most
+      // LOOKUP_MS of it); not looked up at all with the guard off.
+      const began = Date.now();
+      const job = scope?.job ?? (scope && guardMode() !== "off" ? await within(findQueuedJob(scope.owner, source, scope.svc), LOOKUP_MS, null) : null);
+      // Without the job, the price bound comes from what the route knows: the source's minutes (cost context).
+      const knownSeconds = costContext()?.mediaSeconds;
+      const bound = !job && typeof knownSeconds === "number" && knownSeconds > 0
+        ? Math.round(Math.max(1, Math.ceil(knownSeconds / 60)) * PRICE.usdPerMinute * (PRICE.factor[model] ?? 1) * 1_000_000)
+        : null;
       let ticket: Ticket | null = null;
       try {
         const e = job ? vizardEntry(job, "pending", PRICE) : null;
         ticket = await reserveFor({
-          provider: "vizard", feature: "clipper", model: clipModel === "clip_v2" ? "clip_v2" : "clip_v1", source: "user",
+          provider: "vizard", feature: "clipper", model, source: "user",
           ownerId: job?.user_id ?? scope?.owner.ownerId ?? null, workspaceId: job?.workspace_id ?? scope?.owner.workspaceId ?? null,
-          estimateMicros: e?.micros ?? null, estimateBasis: "socia_placeholder", creditsPaid: true, credits: job?.credits_reserved ?? null,
+          estimateMicros: e?.micros ?? bound, estimateBasis: e ? "socia_placeholder" : "route_minutes", creditsPaid: true, credits: job?.credits_reserved ?? null,
           key: job ? `vizard:clip_job:${job.id}` : null, attempts: job ? RETRY_POLICY.vizard_submit.attempts : undefined,
           units: e?.units, ref: job ? { kind: "clip_job", id: job.id } : null,
+          budgetMs: RESERVE_BUDGET_MS - (Date.now() - began),
         });
       } catch (e) {
         if (isCostRefused(e)) {
@@ -111,10 +129,12 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
         throw e;
       }
       try {
+        // Only a reservation made knowing the job holds the exact cost. One made without it is a placeholder:
+        // released, and the project is recorded with its job as before (recordAccepted, or the unknown row).
         const settled = Boolean(ticket?.id && job);
         if (settled) later(() => settleTicket(ticket, vizardEntry(job!, out.providerJobId, PRICE).micros, { clip_minutes: Math.max(1, Math.ceil(job!.source_minutes)), estimated: true, price_basis: "socia_placeholder" }));
-        else if (ticket?.id) later(() => settleTicket(ticket, null, { price_basis: "unknown" }));
-        accepted(out.providerJobId, clipModel, Boolean(ticket?.id));
+        else later(() => releaseTicket(ticket, { price_basis: "recorded_separately" }));
+        accepted(out.providerJobId, clipModel, settled);
       } catch (e) {
         console.error("[clipper] cost not recorded:", (e as Error)?.message ?? e);
       }
