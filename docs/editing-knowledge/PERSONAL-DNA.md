@@ -879,7 +879,7 @@ for captions only, not for other on-screen text (9). Since the nine places for w
 of these can be kept in a look's own words there and nowhere else: a layout that was seen
 (`composition.treatmentSeen`), the picture's main colour (`color.seen`), and how key words stand out in each
 kind of text (`typography.headlineSeen` and the rest). No cut uses those places (see "Findings from what a look
-saw").
+saw"; the one place of the nine a cut uses in part is the captions', `captions.seen`).
 
 **What the editor does with each piece (`lib/editingDna/support.ts`).** One mark for each path of the schema, read
 from what the decision system already does, never kept beside it: the rules that set a cut
@@ -894,9 +894,9 @@ That is how Phase 2 was built, and this change does not touch it.
 
 | Mark | What it means | Paths, of 93 |
 | --- | --- | --- |
-| Set by rule | A rule reads it to set an editor field from a confirmed preference | 9: the font, text background and shadow of all text; caption style, placement, background and key words; the outline of all text, which is read only as part of the text background's rule and sets nothing by itself; and the video's length, in part, which is held where the cut is shaped and not by the rules that set the look (see "A confirmed length holds a cut's length") |
+| Set by rule | A rule reads it to set an editor field from a confirmed preference | 10: the font, text background and shadow of all text; caption style, placement, background and key words; the outline of all text, which is read only as part of the text background's rule and sets nothing by itself; the video's length, in part, which is held where the cut is shaped and not by the rules that set the look (see "A confirmed length holds a cut's length"); and the captions as seen in the brand's own videos, in part: three of its parts are carried into the caption background, placement and key words and set by their rules, and no capability stands for the place itself (see "The captions as seen, carried into the editor's settings") |
 | Editor only | The editor has the operation, in whole or in part, or has code for it that has not been checked; no rule sets it from a preference | 20: among them shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part), speed ramps and beat sync (not checked) |
-| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot. (For the nine places that hold what a look saw, less still: nothing of the preference reaches a cut at all, so there is nothing to win, tell or record.) | 16: free text position, a look set field by field for each of the six kinds of text, and the nine places that hold what a look at the brand's own videos saw, in the look's own words (see "Findings from what a look saw") |
+| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot. (For the places that hold what a look saw, less still: nothing of the preference reaches a cut at all, so there is nothing to win, tell or record.) | 15: free text position, a look set field by field for each of the six kinds of text, and eight of the nine places that hold what a look at the brand's own videos saw, in the look's own words (all but the captions'; see "Findings from what a look saw") |
 | Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 48: among them text size, colour and case, shot types, composition, music style, hooks and structure, and the five measured ranges added for patterns in the picture and the sound (the picture's brightness, contrast, strength of colour and colour balance, and the sound's loudness): the editor has no setting that aims at a measured value |
 
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
@@ -911,10 +911,15 @@ holds the value (`supportFor`):
 - One project's instruction keeps the path's mark and says, at every path, that it is that project's only: "set
   on that project's cuts only" where a rule sets the path, "read for that project's cuts only" elsewhere.
 - Otherwise the mark is the path's own.
+- One path is the exception to all three: the captions as seen (`captions.seen`). A rule sets it in part, but only
+  from what the customer stated and confirmed, by carrying parts of it into other places (see "The captions as
+  seen, carried into the editor's settings"). Held any other way (rejected, observed, inferred, one project's
+  instruction) it reaches no cut in any form, so its mark is unsupported, as for the other eight places that hold
+  what a look saw. And a stated value there none of which would be carried is marked unsupported too.
 
 A rejection sets nothing. On a cut it applies to (one made for a format or platform decides a path only on
 cuts known to be for it: `README.md`, the format filters), the editing model is told to avoid the value, and a source of the same or lower priority that says the
-same thing is not used. (One exception: a rejection at one of the nine places that hold what a look saw reaches no
+same thing is not used. (One exception: a rejection at one of the nine places that hold what a look saw, the captions' among them, reaches no
 cut in any form and is not told to the model; see "Findings from what a look saw".) The second review of this part found one case where that was false in Phase 2's rules:
 with "no text background" stated, an outline the customer had rejected was read as an outline they had confirmed
 whenever the rejection was all that was left at the path, and the outline was switched on. Fixed here in
@@ -953,18 +958,19 @@ path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
 | Level | Label | Worked out from | What a cut is given (held on a real cut) |
 | --- | --- | --- | --- |
 | `applied` | Supported and directly applied | Set by rule, the rule using the whole path | The preference wins its path's decision and a rule sets the editor's field from it, as far as the value is one of the editor's own choices and the person did not choose a look for the cut |
-| `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence (for the video's length, where the cut is shaped: `personalize.ts` skips it and says so); the whole value is also a line of the knowledge the editing model is given |
+| `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence (for the video's length, where the cut is shaped: `personalize.ts` skips it and says so); the whole value is also a line of the knowledge the editing model is given. The captions as seen are the exception to the second half: the parts a look's word names an editor choice for are set by the rules of the caption background, placement and key words, as those settings, and the rest of what was seen is given to nobody |
 | `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
-| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | At free text position and the six looks for each kind of text: nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value. At the nine places for what a look saw: the preference is taken out before the cut's knowledge is put together, so the path has no decision, no line and no rule |
+| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | At free text position and the six looks for each kind of text: nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value. At the eight places for what a look saw other than the captions': the preference is taken out before the cut's knowledge is put together, so the path has no decision, no line and no rule. (The captions as seen are at this level too whenever nothing of the value would be carried: see "The captions as seen, carried into the editor's settings") |
 
 At the schema's 93 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
-shadow of all text; caption style), at `partly` at 5 (the text outline; caption placement, key words and
-background; the video's length), at `saved` at 16 (free text position, the six looks for each kind of text, and
-the nine places for what a look saw) and
-at `guidance` at the other 68. `supportLevel.test.ts` puts a stated preference at every one of the 93 paths through a real cut's
+shadow of all text; caption style), at `partly` at 6 (the text outline; caption placement, key words and
+background; the video's length; the captions as seen), at `saved` at 15 (free text position, the six looks for each kind of text, and
+the eight places for what a look saw other than the captions') and
+at `guidance` at the other 68. Those are the levels of the paths. The captions as seen are the one path whose level is read from the
+value and the brand as well: `saved` where nothing of the value would be carried on a cut. `supportLevel.test.ts` puts a stated preference at every one of the 93 paths through a real cut's
 knowledge and rules and holds each level to what happened.
 
-What a cut is given at `saved` (at the seven paths that are not for what a look saw; at those nine it is given
+What a cut is given at `saved` (at the seven paths that are not for what a look saw; at the eight that are it is given
 nothing, see "Findings from what a look saw"). The package's constraint saying the path cannot be set is of low priority in the
 knowledge block (`contextBlock.ts`) and is left out when the block is full; with the preferences of one brand it
 was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). A confirmed preference's own line is of
@@ -976,14 +982,16 @@ second. The value stays whole in the profile and in the package's record of what
 holds on every cut: the editor cannot do it, it does not change a video today, and it is kept for when the editor
 can. A rejection at such a path is another line ("Avoid: ..."), which does name the value: the model is told to
 stay away from something the editor cannot do anyway, and the rejection's own sentence says only that saying no
-to it does not change a video today. That is so at seven of the sixteen `saved` paths (free text position and the
-six looks for each kind of text). At the other nine, the places for what a look saw, neither a preference nor a
-rejection reaches a cut in any form: no line, no value, no "Avoid" (see "Findings from what a look saw").
+to it does not change a video today. That is so at seven of the fifteen `saved` paths (free text position and the
+six looks for each kind of text). At the other eight, places for what a look saw, neither a preference nor a
+rejection reaches a cut in any form: no line, no value, no "Avoid" (see "Findings from what a look saw"). At the ninth such place, the captions', a rejection reaches no cut either, and of a preference only the carried parts do.
 
 Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
 SOCIA observed or inferred are at `guidance` (a rejection: the model is told to avoid it; SOCIA's note: it can be
 given to the model as a hint), or at `saved` where the editor cannot do the thing at all. One project's
-instruction keeps the path's level and says it is that project's only. A preference for some kinds of video or
+instruction keeps the path's level and says it is that project's only. (The captions as seen are the exception:
+held any way but stated, one project's instruction included, they are at `saved`, because nothing is carried
+from them.) A preference for some kinds of video or
 some platforms is at `saved` whatever its path, because no cut names a kind of video or a platform, so retrieval
 leaves it out; a rejection is the exception, because retrieval still tells the model to avoid it, and its row now
 says so (`words.ts` `scopeWords`, which said "no cut reads this today" of a rejection too). (A rejection for some kinds
@@ -1001,7 +1009,7 @@ style is confirmed" on a profile that is not confirmed, and without those words 
 is used from the next new cut; and without them at `saved` whether it is confirmed or not, because confirming
 changes nothing for such an answer. Every finding SOCIA measures from the files but one is about a measure no
 rule sets, and is at `guidance`; the one is the video's length, at `partly` (see "A confirmed length holds a
-cut's length"). The nine findings from what a look saw are at `saved`. The form
+cut's length"). Eight of the nine findings from what a look saw are at `saved`; the captions' is at `partly` where a part of its value would be carried on a cut and at `saved` where none would (see "The captions as seen, carried into the editor's settings"). The form
 that adds a range says the same level (`rangeThings`).
 
 Staging is never contradicted. Nothing made on My Editing Style reaches a cut before the profile is confirmed,
@@ -1021,7 +1029,7 @@ My Editing Style, with its history, and removes and adds one at `saved` again. T
 the screen offers it only for
 ranges of the measured things, which are all at `guidance` but the video's length, at `partly`. A finding or a
 range at `applied` cannot be made from the screen today, because no finding and no measured range sits at such a
-path. At `saved` the screen makes one where a finding from what a look saw is answered, and nowhere else.
+path. At `saved` the screen makes one where a finding from what a look saw is answered, and nowhere else; an answer to the captions' finding can be at `partly`.
 
 On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
 sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
@@ -1275,11 +1283,12 @@ What is shown:
 - What a look at the brand's own videos saw, where a video that counts has been looked at (`seen`; absent
   otherwise): one finding for each kind of text and for the framing, the editing techniques and the colour, each
   with its parts, their counts and sentences, the whole's count and consistency word, the customer's answer, and
-  the level an answer would have (see "Findings from what a look saw").
+  the level an answer would have (see "Findings from what a look saw"; for the captions, the level is worked out from the value, the brand's other preferences and whether it has a caption setting or a style sheet note saved for its videos).
 - The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
   customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
   editor does with each part of it today as that preference: only what the customer stated, for the brand or for one project, is marked as set by
-  rule, and one project's instruction says it is set on that project's cuts only.
+  rule, and one project's instruction says it is set on that project's cuts only (at the captions as seen, one
+  project's instruction is marked unsupported: nothing is carried from it).
 
 What is left out: what a run cost, who owns a row, who took a video out, a file's fingerprint, row versions, a
 post's numbers, which project a one-project instruction belongs to, and where a piece of evidence points inside
@@ -1596,7 +1605,7 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
 - **Seen in this brand's videos** (only where a video that counts has been looked at; otherwise nothing about it
   is on the page): one row for each kind of text and for the framing, the editing techniques and the colour, each
   part with its own count, the same two answers, and the level "Learned and saved, but not yet supported by the
-  editor" with its sentence (see "Findings from what a look saw").
+  editor" with its sentence (see "Findings from what a look saw"); the captions' row is at "Partially supported" where a part of what was seen would be set on a cut, and its sentence names that part.
 - **Your preferences:** grouped by standing (what you said, what you do not want, what SOCIA noticed, for one
   project), each value in words, where it came from, what the editor does with it (since the four levels: a
   level's label and its sentence, `supportLevel.ts`, in place of the sentence below), and Remove behind a dialog
@@ -1605,7 +1614,7 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   `madeHere`; see "One style system for a cut"). The one exception is a preference SOCIA's editor cannot use in any
   part (its whole level is "saved"): confirming changes nothing for it, so its row does not say it is waiting for
   that, and its level's sentence says it does not change a video today. That covers something the customer wants
-  at such a place, and anything about what was seen, wanted or not. A "no" to any other thing the editor cannot do
+  at such a place, and anything about what was seen whose whole level is "saved", wanted or not (an answer about the captions that a cut would act on in part is at "partly" and keeps the line). A "no" to any other thing the editor cannot do
   keeps the line: once the style is confirmed the editing model is told to avoid it (`words.ts` `stageWords`).
   A preference from anywhere else that is simply in use has no
   such line; one that is set aside or replaced says how it stands (see "Staged until the profile is confirmed").
@@ -1676,7 +1685,7 @@ to the build, or by the build itself for a cut made from one of SOCIA's suggesti
 | | The existing behaviour | The confirmed profile governs |
 | --- | --- | --- |
 | When | The account is not switched on, or the brand has no profile, or the customer has not confirmed it, or anything needed to tell could not be read | The account is switched on, the brand has a profile and the customer confirmed it |
-| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: an answer at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it (see "Findings from what a look saw") |
+| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: what an answer says at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it in a look's words; three parts of a "That is my style" answer about the captions are first carried into the caption box, slot and key words, only where every condition of "The captions as seen, carried into the editor's settings" holds, and are read there (see "Findings from what a look saw" and "The captions as seen, carried into the editor's settings") |
 | The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed or inferred (its pacing as observed, the rest as inferred), below everything the customer stated, as on any account the knowledge system is on for |
 | What a person chose: a ready-made style, the sheet the owner approved, the brand's saved look, a video style the owner or an Admin saved | Used as before | Used as before |
 | Every other preference of the brand (Phase 2's: stated in the editor, read from the approved sheet) | Read as before | Read as before |
@@ -1720,8 +1729,8 @@ nobody saved is left out.
 - If the preferences cannot be read, the cut says the library could not be read, as before; it does not say that
   none were held back.
 
-Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (the eight paths in
-"What a profile can hold"), except a confirmed length, which holds the length of a post SOCIA suggests (next section); the editor's own screens do not say which system governed a cut; an edit made by hand
+Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (Phase 2's eight rule paths: the ten marked as set by rule under "What the editor does with each piece",
+without the video's length and the captions as seen), except a confirmed length, which holds the length of a post SOCIA suggests (next section), and, since item D2, three parts of a confirmed answer about the captions as seen, which are carried into three of those eight paths and set by their rules, on the conditions of "The captions as seen, carried into the editor's settings"; the editor's own screens do not say which system governed a cut; an edit made by hand
 in the editor after the cut is not looked at; nothing was rendered, and no cut was made on a real account.
 
 ## A confirmed length holds a cut's length
@@ -2329,7 +2338,7 @@ job that the server stops outright loses whatever it had not yet written. A
 video whose look was held back is not looked at later by the same run (its stills are gone with the read), and a
 later study does not read its file again, so **such a video stays unlooked at until its file is read again.**
 What was seen is read by the counting below, and from there by the My editing style screen and by an answer to a
-finding (see "Findings from what a look saw"); no cut reads it.
+finding (see "Findings from what a look saw"); no cut reads it. (A cut can read a confirmed ANSWER about the captions, which is a preference, in three of its parts; it never reads a look.)
 
 **What the text in a brand's videos has in common** (`textPatterns.ts`, `textPatternsLoad.ts`; part 14e, first
 half). **Read by `seenFindingsLoad.ts`, for the profile's route and page and for an answer to a finding; no cut
@@ -2379,7 +2388,7 @@ function for the confidence word):
 
 What it does not say: how text moves or when it appears (nothing of that is kept from a look); anything about a
 video that was not looked at; that a kind of text is absent from a video (the frames are a sample: the count
-says "seen in"). **No pattern here reaches a cut**; each is shown on My editing style as a part of a finding,
+says "seen in"). **No pattern here reaches a cut** (three parts of a confirmed answer about the captions can; a pattern is not an answer); each is shown on My editing style as a part of a finding,
 and what a customer can answer is made from these patterns without changing a count (see "Findings from what a look saw"). The
 loader builds every key it asks for from the brand's owner and a file one of the brand's own rows holds, so
 another customer's look at the same file, and a public post's row, are never read for a brand. Anything on a
@@ -2474,15 +2483,15 @@ the editor has a setting for), and nothing compares
 the two. The person is told when they hold both, under the finding and after answering (`answers.ts`
 `besideSeen`, `words.ts` `besideSeenWords`).
 
-**What the editor does with one: nothing, and it says so.** The capability map has an entry for it with no
-operation (`capabilities.ts` `look_as_seen`), all nine places need it, and so each is marked unsupported, at the
-customer's level "Learned and saved, but not yet supported by the editor". The customer is told an answer "does
+**What the editor does with one: nothing, except for three parts of the captions, and it says so.** The capability map has an entry for it with no
+operation (`capabilities.ts` `look_as_seen`), all nine places need it, and eight of them are marked unsupported, at the
+customer's level "Learned and saved, but not yet supported by the editor" (the ninth, the captions as seen, is the next part). The customer is told an answer "does
 not change your videos today", and that has to be true of the knowledge a cut gives the editing model as well as
 of the editor's settings. So what a preference says at one of these places is taken out before a cut's knowledge
 is put together (`retrieve.ts`, stage 1, `conflicts.ts` `withoutSeen`; counted as left out, inventory D64): a
 preference that says only that is not used at all, and one that also says something else is used for the rest.
-Nothing of it becomes an item, a decision, a constraint or a line of the block, wanted or rejected. With one to
-nine confirmed answers, or nine rejections, the block is character for character that of the brand without them,
+Nothing of it becomes an item, a decision, a constraint or a line of the block, wanted or rejected, in a look's words. With one to
+eight confirmed answers at the places other than the captions', or nine rejections, or an answer about the captions none of whose words names a choice the editor has, the block is character for character that of the brand without them,
 and so are the package's parts, decisions and constraints (`seenLeaves.test.ts`); what differs in the package is
 the count of what was left out and the number of preferences looked at. A request's own project settings are
 treated the same way (no caller sends any today).
@@ -2495,7 +2504,117 @@ nothing was changing what the editing model read.
 
 A "no" is treated the same way, and a second rule stands behind it where a rejection is weighed
 (`conflicts.ts` `rejectedWords`): it is never written as something for the model to avoid. Making the editor act
-on the parts it has the means for, and on a "no", is workstream D, item D2, and is not built.
+on the parts it has the means for is workstream D, item D2: built for the captions (the next part), and for nothing else. Acting on a "no" to what was seen is not built.
+
+**The captions as seen, carried into the editor's settings** (workstream D, item D2; `conflicts.ts`
+`SEEN_IN_EDITOR_TERMS`, `seenInEditorTerms`, `carriedFrom`). For three parts of the captions a look's word names
+one of the editor's own choices exactly, and for those the editor already has rules. Only those are carried:
+
+| What was seen | The editor's place | The value there |
+| --- | --- | --- |
+| background: none, box or pill | `captions.background` | that kind (the rule sets the caption box off for none, on for a box or a pill; it sets no colour, opacity or shape) |
+| position: top, middle or bottom | `captions.placement` | that slot |
+| highlight: none | `captions.highlight` | no key words |
+| highlight: by a colour | `captions.highlight` | key words, with the highlight's colour where the answer holds one |
+
+Nothing else is carried, because nothing else names a choice without a guess: a position between two slots
+("lower middle"), a band, a background behind each line, key words that stand out by weight, size or a
+background, and the typeface, weight, size, case, colour, outline, shadow, spacing and number of words on screen
+have no rule to go to. Those stay kept and reach no cut, as before.
+
+Carried only from a preference the customer stated and confirmed, which for these places means "That is my
+style" said to the captions' finding. Never from a "no", from something SOCIA noticed, or from one project's
+instruction. In stage 1 of retrieval the carried parts are written into the preference's value at the editor's
+own places, and from there they are what any confirmed preference for that setting is: they take part in the
+path's decision at the preference's rank, the setting's rule sets the editor's field as far as its own choices
+allow (`personalize.ts`), and they are a line of the knowledge the editing model is given, as that setting.
+What was seen is still taken out in a look's words. Counted, never named (inventory D65, beside D64).
+
+**What a carried part never replaces.** Another preference of the brand, this project's settings, a newer answer
+about what was seen, and what the brand saved for its videos' captions: the rules below. Against everything else
+it is weighed like any confirmed preference for that setting (`types.ts` `CONFLICT_PRIORITY`): it wins over a
+technique's value for the setting and over a reference's, a reference chosen for the edit included (no caller of
+a real cut sends references today). One rule decides it (`carriedFrom`), and a cut and the My
+editing style screen both ask that one function, so the screen cannot promise what a cut does not do:
+
+- nothing is carried while the brand's saved video settings say anything about captions, or may
+  (`existingStyle.ts` `savedOnCaptions`): the style sheet's captions choice, any caption field of the brand video
+  style, or any note of the person's own on the approved style sheet. A note is free words; nothing reads what
+  it is about, and it is given to the editing model as the person's choice, so a sheet with a note is taken to
+  speak of captions rather than guessed not to. The caption fields
+  include the ones that are not style values (a "lower" position, a highlight colour, a size, an animation, a
+  caption font, the caption edge) and a stored caption field that could not be read, since it is the owner's.
+  Those are applied by the editor itself and are in no decision, so a carried box, slot or highlight would
+  replace or switch off what was saved without anything weighing the two. Where the saved settings speak of
+  captions, they stand whole. Where they could not be read at all (the loader or the reader threw), they are
+  unknown, not empty, and nothing is carried. A cut's own loader is handed the saved settings the cut read
+  earlier, and that read (`lib/profile.ts`) answers "nothing" both where nothing is saved and where it failed,
+  while the editor reads the saved style by itself and may have it. So where the loader gives nothing and a part
+  would otherwise be carried, the stored settings are read once more by the store's own loader, which tells the
+  two apart (`retrieve.ts` `confirmNoBrandDetail`, set by `cut.ts`): saved caption settings found then, or a
+  read that fails, and nothing is carried;
+- a part is not carried into a place where the same preference, this project's settings (as they are used:
+  settings the schema refuses are not used, so they hold nothing), or any other active preference of the brand
+  says something, whatever that preference's standing or the videos it is for. One project's preference counts
+  only on a cut for that project: no other cut reads it, so there is nothing of it to compete with;
+- where two confirmed answers about what was seen name the same setting, only the one changed last is carried,
+  by the moment it was changed and then by its id.
+  (An answer replaces the one before it, so two exist only when two arrived together.)
+
+The note kept with an answer lists every kept part in the look's own words. The package's record of evidence
+holds a fixed sentence in its place for a preference that says nothing but what was seen, so the words of the parts that are not carried are
+nowhere in what a cut is given or keeps. The count of parts carried is taken before the cut's own filters (format, platform, project, and the style
+categories a request asks for): an answer for some kinds of video or some platforms is counted there and then
+used only on a cut for them, like any other preference, and the count's reason says so.
+
+**What the customer is told** (`support.ts`, `supportLevel.ts`, `profileView.ts`). The place is marked as set by
+rule in part, and a stated preference there is at "Partially supported" where at least one part of its value
+would be carried. The sentence names exactly those parts in plain words ("captions on a box", "captions at the
+bottom", "no key words highlighted"), names the settings that the brand's editing style already says something
+about and says what was seen is not used for those, says nothing is set while the brand has caption settings or style sheet notes saved for its videos (it names the
+notes because any note stops the carry, whatever it is about), and ends: "Anything else in it is kept and does not change your
+videos today." The notice after an answer says a rule sets part of it "depending on the cut": a cut's own
+rules can leave a part unset ("no key words" is set only on a cut the person typed nothing for (a brief they typed or accepted, about anything, holds it back), and key words are highlighted only where somebody speaks;
+no rule runs on a cut whose look the person chose). Where nothing would be carried the level is "Learned and saved, but not yet supported by the editor",
+with one of three sentences: where none of the answer's words names a choice the editor has, the same sentence as
+for any other thing the editor cannot do; where the brand's editing style already says something about each
+setting it names, a sentence saying so; where the brand has caption settings or style sheet notes saved for its
+videos, a sentence saying that (it says what is saved, and does not say a note is about captions). A finding is weighed
+as the answer it would become. The screen asks `carriedFrom` with what it has: the brand's standing preferences,
+and one yes or no on the saved video settings, read after the route's gate for this brand only
+(`savedStyleLoad.ts`, by the store's own loader and the reader a cut uses), and only for a profile whose page depends on it: one with a
+captions finding that has a value, or an active stated preference about the captions as seen. If that cannot be read, the profile is not shown in part: the level, the
+line that says whether confirming changes anything and the notice after an answer would each have to guess, so
+the page and the route answer as for any other row that could not be loaded, and the reason is logged. Which
+project a cut is for is not known on the screen, so one project's preferences and settings are not weighed
+there, and the sentence says "depending on the cut".
+
+Known limits. The second read of the stored settings is made only by a real cut's loaders; a caller that gives
+its own loaders without one keeps what its loader said. It is made on every cut of a brand with nothing saved
+and a part to carry, inside the one time limit a cut's knowledge has (1.5 seconds), so a slow second read costs
+that cut all of its knowledge, as any slow read there does. A brand video style stored with no caption field at
+all (only from data saved before the app saved the style whole) is drawn by the editor with fallback caption
+settings nobody chose; those are not taken as the brand's, so a carried part replaces them. The description in
+words kept with a video style the person confirmed ("Type: ...") does not stop the carry, though it may mention
+captions: it is SOCIA's reading that the person confirmed, given to the editing model as guidance, where a note
+on the style sheet is the person's own words. Detail a loader gives for another brand is unknown, and nothing
+is carried. A preference that holds what was seen and also a setting of its own (the product cannot make one)
+keeps its own evidence note in the package. A cut is still handed the brand's other saved settings
+as its own earlier read gave them, so on a failed read the package can lack the brand's saved style even though
+nothing is carried over it. The two routes that answer after a decision or a change (`app/api/editing-dna/preferences`) return that one
+preference's view; for an answer about the captions as seen they read the brand's standing preferences and the
+saved video settings first, as the profile does (`preferenceViewLoad.ts`), and where those cannot be read the
+view says nothing about what the editor does with it (the screen loads the whole profile again after every
+change and does not use it). A saved text background with no caption setting saved beside it is not taken to
+speak of captions, though captions with no edge of their own follow it; the app saves a brand video style whole,
+caption fields included, so such a style is not made by the product. On a carried
+highlight colour the cut's own note says "in the brand's highlight colour": it is the colour of the answer the
+customer confirmed. The screen weighs the preferences that stand on the page; a cut made before the editing style is
+confirmed reads none of what was made there, and the row says "Not used until you confirm your editing style"
+in front of the level. The highlight's colour is the one the answer holds, which for colours counted as a group
+is the group's most common colour and not every video's. A pill is set as the caption box, since the editor has
+no pill. Nothing of this has met a real look or a real customer's cut: like the findings, it is off for
+everyone.
 
 A value cannot be written at one of these places by hand: adding a preference or changing a preference's value
 there is refused (`decisions.ts` `seenByAnswer`). Only an answer to a finding writes one, with the value worked
@@ -2573,9 +2692,13 @@ The counting modules' notes (what the counts rest on, what could not be counted)
 video was looked at and nothing could be counted, the section says only that and where the reasons are. Once a
 finding is shown, the note that said typography and captions have no pattern is replaced by one that is still
 true. Where both the text and the picture were looked at, the lead gives the two numbers of videos apart, since
-they need not be the same videos. An
-answered finding's row in the preferences says its value part by part in plain words, and, being something the
-editor cannot use in any part, does not say "not used until you confirm": confirming changes nothing for it. If
+they need not be the same videos. The lead promises no brand that its answer will be used: it says an answer is
+saved, and the most the editor can act on ("at most the caption box, where captions sit, and whether and in
+what colour key words are highlighted"); what it is for one finding is on that finding's own line until it is answered. Removing an
+answer about the captions that a cut acts on in part is said, on a confirmed profile, to stop it being read; one
+the editor can use in no part is only said to be taken out. An
+answered finding's row in the preferences says its value part by part in plain words, and, where it is something the
+editor cannot use in any part, does not say "not used until you confirm": confirming changes nothing for it. (An answer about the captions that a cut would act on in part does say it.) If
 the looks cannot be read when the page loads, the profile is shown without the section and the failure is
 logged. The row's words for a kept value are the finding's own (a test holds every part and every value a look
 can give to the same words in both places), and the editing techniques' row is headed "Editing techniques", not
@@ -2584,7 +2707,7 @@ by the section it is kept in.
 What was seen is asked for only for the brand's own files that were read (`textPatternsLoad.ts` `lookKeys`), so a
 page load asks for as many files as were studied, not for every post on record, and the video rows are read once.
 
-Known limits: the answer is whole or nothing; a finding by kind of video does not exist (the patterns are
+Known limits of the findings: the answer is whole or nothing; a finding by kind of video does not exist (the patterns are
 counted for the brand as a whole only); nothing about how text moves, when it appears, cuts or transitions is in
 a look; a captions row can have eighteen parts (the other kinds of text seventeen), which is long, and nothing
 groups them yet; the names and the plain words were not
@@ -2701,7 +2824,7 @@ Limits of this pass, as built:
 ## Not built yet
 
 Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (no words, no transcript, no named song, no level of one against the other, no measured share of either), and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut; the counting of how often speech and music are likely is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any

@@ -30,7 +30,10 @@
 //     (patternStore.ts loadBrandPatterns); without it only the study patterns.
 //   - the brand's existing style: the brand_detail the cut already read
 //     (accountContext, which reads the profile for a default brand and the
-//     workspace for the others), so no second read and no wrong row.
+//     workspace for the others), so no wrong row. It is read a second time
+//     from the store in one case only: that read gave nothing and a part of
+//     the captions as seen would otherwise be carried into the editor's
+//     settings (retrieve.ts confirmNoBrandDetail).
 // The admin page builds its debug request with cutRequest too, so it shows
 // what a cut gets.
 //
@@ -150,7 +153,10 @@ export function cutBrief(parts: BriefParts | null | undefined, reference: boolea
 function depsFor(a: CutKnowledgeArgs, svc: Supa | null): RetrievalDeps | null {
   if (!svc || !a.wsId) return null;
   const base = storeDeps({ client: a.client, ownerId: a.ownerId, workspace: { id: a.wsId } }, svc, { patternScope: a.patternScope ?? null });
-  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null) };
+  // `brandDetail` is what the cut read, and that read answers "nothing" both where nothing is saved and where it
+  // failed (lib/profile.ts). So where it is empty, retrieval may ask the store's own loader once more before it
+  // carries a part of the captions as seen into the editor's settings (retrieve.ts confirmNoBrandDetail).
+  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null), confirmNoBrandDetail: base.loadBrandDetail };
 }
 
 /**

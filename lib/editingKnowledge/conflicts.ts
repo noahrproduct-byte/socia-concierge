@@ -107,8 +107,9 @@ export function blockedPath(path: string): { id: string; what: string; ref: stri
 }
 
 /**
- * What a rejection says, as the editing model is told to avoid it: each place with its value. What was SEEN in the
- * brand's videos is kept and reaches no cut, as a wish or as a "no" (style.ts SEEN_LEAVES): a customer who says it
+ * What a rejection says, as the editing model is told to avoid it: each place with its value. A "no" to what was
+ * SEEN in the brand's videos is kept and reaches no cut (style.ts SEEN_LEAVES; of a wish, three parts of the
+ * captions do, carriedFrom below): a customer who says it
  * is not their style is told that changes no video today, so it is never handed to the editing model as something
  * to avoid. Null: the rejection speaks only to such places, and no line is written for it. "" for a rejection with
  * no style value at all (its name alone is said).
@@ -122,10 +123,11 @@ export function rejectedWords(style: StyleSpec | null | undefined): string | nul
 
 /**
  * A style without what it says at the places that hold what was SEEN in the brand's videos (style.ts SEEN_LEAVES),
- * and how many such places it spoke to. Those places are kept in the profile and used by no cut yet, so retrieval
- * takes them out before anything is weighed (retrieve.ts): a confirmed one must cost a cut nothing, not a line of
- * the knowledge block and not a character of the package's room, or it would push other knowledge out while the
- * customer is told it changes no video. `style` is null where nothing else was said.
+ * and how many such places it spoke to. A cut has no use for a description in a look's words, so retrieval takes
+ * these places out before anything is weighed (retrieve.ts): what a customer is told changes no video must cost a
+ * cut nothing, not a line of the knowledge block and not a character of the package's room, or it would push other
+ * knowledge out. (What the editor CAN act on is put back in the editor's own places by seenInEditorTerms, below.)
+ * `style` is null where nothing else was said.
  */
 export function withoutSeen(style: StyleSpec | null | undefined): { style: StyleSpec | null; seen: number } {
   if (!style || typeof style !== "object") return { style: style ?? null, seen: 0 };
@@ -138,6 +140,104 @@ export function withoutSeen(style: StyleSpec | null | undefined): { style: Style
   }
   if (!seen) return { style, seen: 0 };
   return { style: Object.keys(out).length ? (out as StyleSpec) : null, seen };
+}
+
+/**
+ * The one place for what was seen that the editor can act on in part, and what that part is (Phase 3, workstream D,
+ * item D2). A look says of a brand's captions "no background", "at the top", "key words stand out by a colour"; three
+ * of those are, word for word, choices SOCIA's editor already has a rule for. Only those are carried over, and only
+ * where the look's word names the editor's choice exactly:
+ *   background  none, box or pill    -> captions.background { kind }    (the rule sets the caption box on or off)
+ *   position    top, middle, bottom  -> captions.placement { slot }     ("upper middle" and "lower middle" name no slot)
+ *   highlight   none                 -> captions.highlight { mode: "none" }
+ *               color                -> captions.highlight { mode: "selective", color } with the highlight's colour where one was kept
+ * Nothing else of the look is carried over: its typeface, weight, size, case, colour, outline, shadow, spacing and
+ * how many words are on screen have no rule in the editor, and a band, a box behind each line, or key words that
+ * stand out by weight, size or a background are not choices the editor has. Those stay kept and reach no cut.
+ */
+export const SEEN_IN_EDITOR_TERMS: Readonly<Record<string, { leaves: readonly string[]; only: string }>> = {
+  "captions.seen": {
+    leaves: ["captions.background", "captions.placement", "captions.highlight"],
+    only: "the caption box on or off (where no background, a box or a pill was seen), the top, middle or bottom of the frame (where that is where they were seen), and key words highlighted in a colour or not at all",
+  },
+};
+
+/**
+ * What a style says was seen, in the editor's own places, for the parts SEEN_IN_EDITOR_TERMS names. One style leaf
+ * for each part that is carried over; {} where none is. Never a guess: a word with no exact choice gives nothing.
+ */
+export function seenInEditorTerms(style: StyleSpec | null | undefined): Record<string, unknown> {
+  const seen = (style as { captions?: { seen?: Record<string, unknown> } } | null | undefined)?.captions?.seen;
+  const out: Record<string, unknown> = {};
+  if (!seen || typeof seen !== "object") return out;
+  if (seen.background === "none" || seen.background === "box" || seen.background === "pill") out["captions.background"] = { kind: seen.background };
+  if (seen.position === "top" || seen.position === "middle" || seen.position === "bottom") out["captions.placement"] = { slot: seen.position };
+  if (seen.highlight === "none") out["captions.highlight"] = { mode: "none" };
+  else if (seen.highlight === "color") out["captions.highlight"] = typeof seen.highlightColor === "string" && /^#[0-9a-f]{6}$/i.test(seen.highlightColor) ? { mode: "selective", color: seen.highlightColor.toLowerCase() } : { mode: "selective" };
+  return out;
+}
+
+/** A preference as the carry rule reads it. */
+export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string; projectId?: string | null };
+/** What decides, beyond the preference itself, whether a part of what was seen is carried into the editor's settings. */
+export type CarryContext = {
+  /** The brand's saved video settings say something about captions, or may: a caption setting, or any note on the style sheet (existingStyle.ts savedOnCaptions). */
+  savedCaptions: boolean;
+  /** The places this project's settings speak to: the settings as they are used, without what they say was seen. */
+  project?: ReadonlySet<string>;
+  /** The project the cut is for, where there is one. One project's preferences speak only on that project's cuts. */
+  projectId?: string | null;
+  /** The brand's active preferences; the one asked about may be among them. */
+  preferences: readonly CarrySource[];
+};
+/**
+ * Why a part is not carried: the brand has a caption setting or a style sheet note saved for its videos; the preference itself says
+ * something at that setting; this project's settings do; another preference of the brand does; or a newer answer
+ * about what was seen names the same setting.
+ */
+export type StoodAside = "saved_style" | "itself" | "project" | "another" | "newer";
+
+/** Changed later, by the moment and not by how it is written ("Z" or "+00:00"); the id decides between two of one moment. */
+const newerThan = (a: CarrySource, b: CarrySource) => {
+  const [ta, tb] = [Date.parse(a.updatedAt), Date.parse(b.updatedAt)];
+  const [x, y] = Number.isFinite(ta) && Number.isFinite(tb) ? [ta, tb] : [a.updatedAt, b.updatedAt];
+  return x > y || (x === y && a.id > b.id);
+};
+const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "confirmed";
+
+/**
+ * The parts of what one preference says was seen that a cut carries into the editor's own settings, and why each
+ * other part it names is not. The ONE rule for it: a cut's knowledge (retrieve.ts) and the level a person is shown
+ * (lib/editingDna/supportLevel.ts) both ask here, so the screen cannot promise what a cut does not do.
+ *
+ * Carried only from a preference the customer stated and confirmed, and never over another preference of the
+ * brand, this project's settings, a newer answer or what the brand saved for its captions (a technique's or a
+ * reference's value it outranks, like any confirmed preference):
+ *   - nothing while the brand's saved video settings say anything about captions. Not all of those are style values
+ *     (a "lower" position, a highlight colour, the caption edge are applied by the editor itself), and a carried box,
+ *     slot or highlight would override or switch off what was saved. So where there is one, or a note on the style sheet (free words that may be about captions), they stand whole;
+ *   - not into a place where the preference itself, this project's settings, or any other active preference of the
+ *     brand (its own, one SOCIA noticed, a rejection, for any kind of video or platform) says something. One
+ *     project's preference counts only on a cut for that project: no other cut reads it, so on any other cut there
+ *     is nothing of it to compete with;
+ *   - where two confirmed answers about what was seen name the same setting, only the one changed last is carried.
+ * Pure.
+ */
+export function carriedFrom(p: CarrySource, ctx: CarryContext): { carried: Record<string, unknown>; aside: Record<string, StoodAside> } {
+  const carried: Record<string, unknown> = {};
+  const aside: Record<string, StoodAside> = {};
+  if (!carries(p)) return { carried, aside };
+  const own = leaves(withoutSeen(p.value).style);
+  const others = ctx.preferences.filter((x) => x.id !== p.id && (x.projectId == null || x.projectId === (ctx.projectId ?? null)));
+  for (const [leaf, value] of Object.entries(seenInEditorTerms(p.value))) {
+    if (ctx.savedCaptions) aside[leaf] = "saved_style";
+    else if (own.has(leaf)) aside[leaf] = "itself";
+    else if (ctx.project?.has(leaf)) aside[leaf] = "project";
+    else if (others.some((x) => leaves(withoutSeen(x.value).style).has(leaf))) aside[leaf] = "another";
+    else if (others.some((x) => carries(x) && newerThan(x, p) && leaf in seenInEditorTerms(x.value))) aside[leaf] = "newer";
+    else carried[leaf] = value;
+  }
+  return { carried, aside };
 }
 
 export const EDITOR_PROVENANCE = (id: string, ref: string): Provenance => ({ library: "editor", entryId: id, source: `capability map: ${id} (${ref})`, evidence: "technical_fact", confidence: "high" });

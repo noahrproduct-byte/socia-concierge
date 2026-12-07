@@ -8,7 +8,7 @@ import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
-import { blockedPath } from "@/lib/editingKnowledge/conflicts";
+import { SEEN_IN_EDITOR_TERMS, blockedPath } from "@/lib/editingKnowledge/conflicts";
 import { INSIDE_SUPPORTED_PART, LENGTH_HELD_ELSEWHERE, LENGTH_ONLY, LENGTH_PATH, REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
 import { lengthAimOf } from "@/lib/editingKnowledge/lengthAim";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
@@ -55,13 +55,15 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.map((m) => m.path)).toEqual(schemaPaths());
     // These numbers are quoted in docs/editing-knowledge/PERSONAL-DNA.md. They change when the schema, the capability
     // map or the rules change, and the document changes with them.
-    expect([marks.length, supportCounts(marks)]).toEqual([93, { set_by_rule: 9, editor_only: 20, unsupported: 16, not_recorded: 48 }]);
+    expect([marks.length, supportCounts(marks)]).toEqual([93, { set_by_rule: 10, editor_only: 20, unsupported: 15, not_recorded: 48 }]);
     // The five added for what a file reading measures of the picture and the sound: the editor has no setting that
     // aims at a measured value, so none is recorded for them.
     for (const path of ["color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth", "audio.loudnessLufs"]) expect(supportOfPath(path).level, path).toBe("not_recorded");
     expect(marks.filter((m) => m.level === "set_by_rule").map((m) => m.path)).toEqual([
       "typography.font", "typography.background", "typography.outline", "typography.shadow",
       "captions.style", "captions.placement", "captions.highlight", "captions.background",
+      // What a look saw of the captions: set in part, through the three editor places its words can name (D2).
+      "captions.seen",
       "pacing.durationSec",
     ]);
     expect(marks.filter((m) => m.level === "unsupported").map((m) => [m.path, m.capability])).toEqual([
@@ -69,7 +71,7 @@ describe("every path the profile can hold has one mark", () => {
       ["typography.callToAction", "text_look_per_purpose"], ["typography.endCard", "text_look_per_purpose"], ["typography.animated", "text_look_per_purpose"],
       // What a look at the brand's own videos saw, in its own words (style.ts SEEN_LEAVES): the editor has no operation that takes it.
       ["typography.headlineSeen", "look_as_seen"], ["typography.supportingSeen", "look_as_seen"], ["typography.labelSeen", "look_as_seen"],
-      ["typography.callToActionSeen", "look_as_seen"], ["typography.endCardSeen", "look_as_seen"], ["captions.seen", "look_as_seen"],
+      ["typography.callToActionSeen", "look_as_seen"], ["typography.endCardSeen", "look_as_seen"],
       ["composition.seen", "look_as_seen"], ["composition.treatmentSeen", "look_as_seen"], ["color.seen", "look_as_seen"],
     ]);
   });
@@ -77,6 +79,13 @@ describe("every path the profile can hold has one mark", () => {
   it("each mark is read from the decision system, not kept beside it", () => {
     for (const m of schemaSupport()) {
       expect(SUPPORT_LEVELS, m.path).toContain(m.level);
+      // The one place for what was seen that the editor acts on in part: the resolver still blocks the place itself
+      // (nothing wins at captions.seen), and the rules act at the editor's places its words are carried into.
+      if (Object.hasOwn(SEEN_IN_EDITOR_TERMS, m.path)) {
+        expect([m.path, m.level, m.capability, m.status, blockedPath(m.path)?.id]).toEqual([m.path, "set_by_rule", null, null, "look_as_seen"]);
+        for (const leaf of SEEN_IN_EDITOR_TERMS[m.path].leaves) expect(leaf in RULE_PATHS, leaf).toBe(true);
+        continue;
+      }
       // Unsupported is exactly what the resolver refuses to let anything win.
       expect(m.level === "unsupported", m.path).toBe(blockedPath(m.path) != null);
       // Set by rule is exactly the paths a rule reads.
@@ -117,12 +126,16 @@ describe("every path the profile can hold has one mark", () => {
       "typography.outline": { kind: "with", path: "typography.background" },
       // The video's length: held where the cut is shaped (lib/editingKnowledge/lengthAim.ts), in part.
       "pacing.durationSec": { kind: "part", part: LENGTH_ONLY },
+      // What a look saw of the captions: the parts carried into the three editor places (conflicts.ts SEEN_IN_EDITOR_TERMS).
+      "captions.seen": { kind: "part", part: SEEN_IN_EDITOR_TERMS["captions.seen"].only },
     });
     for (const m of schemaSupport()) expect(Boolean(m.rule), m.path).toBe(m.level === "set_by_rule");
     // Held by anyone a rule does not set from, the mark is no longer "set by rule" and the note goes with it.
     for (const path of Object.keys(noted)) {
       for (const holder of ["rejected", "observed", "inferred", "pattern"] as const) expect("rule" in supportFor(path, holder), `${path} ${holder}`).toBe(false);
-      for (const holder of ["stated", "this_project_only"] as const) expect(supportFor(path, holder).rule, `${path} ${holder}`).toEqual(noted[path]);
+      // What was seen is carried only from what the customer stated for the brand (retrieve.ts: kind explicit), never
+      // from one project's instruction, so that one has no rule.
+      for (const holder of ["stated", "this_project_only"] as const) expect(supportFor(path, holder).rule, `${path} ${holder}`).toEqual(path === "captions.seen" && holder === "this_project_only" ? undefined : noted[path]);
     }
   });
 
@@ -150,6 +163,12 @@ describe("the mark of a value as one holder holds it", () => {
       const own = supportOfPath(path);
       for (const holder of HOLDERS) {
         const m = supportFor(path, holder);
+        if (Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) && holder !== "stated") {
+          // Held any other way than stated for the brand (a measured pattern included), what was seen reaches no cut: the place's own mark, the editor cannot do it.
+          expect([path, holder, m.level, m.capability, m.status, "rule" in m]).toEqual([path, holder, "unsupported", "look_as_seen", "none", false]);
+          if (holder === "this_project_only") expect(m.says.endsWith(ONE_PROJECT_READ), path).toBe(true);
+          continue;
+        }
         expect([m.path, m.capability, m.status], `${path} ${holder}`).toEqual([own.path, own.capability, own.status]);
         if (holder === "this_project_only") { expect(m, path).toEqual({ ...own, says: `${own.says} ${own.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` }); continue; }
         if (own.level !== "set_by_rule") { expect(m, `${path} ${holder}`).toEqual(own); continue; }

@@ -26,7 +26,9 @@
 //             no video either, and that is all its sentence says.) At the nine places that hold what a look saw
 //             (lib/editingKnowledge/style.ts SEEN_LEAVES) there is less still: what a preference says there is
 //             taken out before a cut's knowledge is put together (retrieve.ts, conflicts.ts withoutSeen), wanted
-//             or rejected, so the path has no decision, no line and no "Avoid". Also saved: a preference for some kinds of
+//             or rejected, so the path has no decision, no line and no "Avoid". (One of the nine, the captions
+//             as seen, is at "partly" instead where a part of a stated value would be carried into the caption
+//             box, slot or key words: lib/editingKnowledge/conflicts.ts carriedFrom.) Also saved: a preference for some kinds of
 //             video or some platforms (not a rejection), which no cut reads today, because no cut names a kind of
 //             video or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
 // Who holds a value changes its level as it changes its mark (./support.ts supportFor): a rule sets a cut only from
@@ -43,7 +45,9 @@
 // happens "when SOCIA makes a new cut this applies to"; the screen puts the staging line in front of them
 // (./words.ts NOT_USED_YET), and a finding's sentence is an "if".
 
-import { supportFor, type Holder, type SupportMark } from "./support";
+import { SEEN_IN_EDITOR_TERMS, seenInEditorTerms } from "@/lib/editingKnowledge/conflicts";
+import type { StyleSpec } from "@/lib/editingKnowledge/style";
+import { supportFor, type Aside, type Holder, type SupportMark } from "./support";
 import { leafName } from "./words";
 
 export const LEVELS = ["applied", "partly", "guidance", "saved"] as const;
@@ -77,6 +81,21 @@ const PROJECT = " This is for one project, so it applies to that project's video
 export const SAYS = {
   applied: `SOCIA's editor has a setting for this. ${WHEN}, a rule sets that setting from it as far as the editor's own choices allow, depending on the value and on the cut.`,
   partly: (part: string) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part: ${part}. The rest is given to the editing model as guidance and sets nothing.`,
+  /**
+   * The same for what was SEEN in the brand's videos. `part`: what a rule would set from this value (or, with no
+   * value, what it can set at all). `asideNames`: the settings it names that the brand's editing style already
+   * says something about (in the same preference, another one, or a newer answer about what was seen), so what
+   * was seen is not used for them. Anything else in it is given to nobody.
+   */
+  partlySeen: (part: string, asideNames: readonly string[] = []) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part, depending on the cut: ${part}.${asideNames.length ? ` This brand's editing style already says something about ${listed(asideNames)}, so what was seen is not used for ${asideNames.length > 1 ? "those" : "that"}.` : ""} Nothing is set while this brand has caption settings or style sheet notes saved for its videos. Anything else in it is kept and does not change your videos today.`,
+  /** Where every setting the value names is one the brand's editing style already says something about: nothing would be set. */
+  savedAside: "This brand's editing style already says something about each setting SOCIA's editor could set from this, so what was seen is not used for them and this does not change your videos today. It is kept in your editing style.",
+  /**
+   * Where the brand's saved video settings stop the carry (existingStyle.ts savedOnCaptions): a caption setting, or
+   * any note on the approved style sheet. A note may be about anything, so this says what is saved and does not
+   * say the note is about captions. They stand whole, and nothing would be set.
+   */
+  savedByStyle: "This brand has caption settings or style sheet notes saved for its videos, and those come first, so SOCIA's editor sets nothing from this and it does not change your videos today. It is kept in your editing style.",
   with: (other: string) => `SOCIA's editor uses this only together with the ${other}: a rule reads the two at once, and this sets nothing by itself. It is also given to the editing model as guidance.`,
   guidance: `${WHEN}, it is given to the editing model as guidance for the edit. It does not set anything in SOCIA's editor.`,
   rejected: `${WHEN}, the editing model is told to avoid this. It does not set anything in SOCIA's editor.`,
@@ -87,22 +106,57 @@ export const SAYS = {
   savedScoped: "No cut reads this today, so it does not change your videos. It is kept in your editing style.",
 } as const;
 
+const listed = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** What a rule would set from one carried part, in words (the three places of conflicts.ts SEEN_IN_EDITOR_TERMS). */
+function carriedWords(leaf: string, v: unknown): string {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (leaf === "captions.background") return o.kind === "none" ? "captions without a box" : "captions on a box";
+  if (leaf === "captions.placement") return o.slot === "middle" ? "captions in the middle" : `captions at the ${String(o.slot)}`;
+  return o.mode === "none" ? "no key words highlighted" : typeof o.color === "string" ? "key words highlighted in the highlight colour listed here" : "key words highlighted";
+}
+/** How a setting is named where what was seen is not used for it. */
+const HELD_NAMES: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "how key words are highlighted" };
+
 /**
  * The level of one path as one holder holds it. `scoped`: the preference is for some kinds of video or some
  * platforms only (no cut reads it today, except a rejection, which the model is told to avoid). Pure.
+ * `value`: the whole style the path is part of, where it is known. `aside`: the settings a cut would not carry it
+ * into, each with why, where they are known (the cut's own rule: conflicts.ts carriedFrom). Both matter only at a
+ * place whose parts are carried into the editor's settings (conflicts.ts SEEN_IN_EDITOR_TERMS): the level and the
+ * sentence are then about what would really be set.
  */
-export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false): PathLevel {
-  const mark = supportFor(path, holder);
+export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false, value?: StyleSpec | null, aside?: Aside): PathLevel {
+  const mark = supportFor(path, holder, value, aside);
   const level: Level = scoped && holder !== "rejected" ? "saved" : levelOfMark(mark);
   const whose = holder === "this_project_only" && level !== "saved" ? PROJECT : "";
   const says = scoped && holder !== "rejected" ? SAYS.savedScoped
     : holder === "rejected" ? (level === "saved" ? SAYS.savedRejected : SAYS.rejected)
     : holder === "observed" || holder === "inferred" ? (level === "saved" ? SAYS.savedNoted : SAYS.noted)
     : level === "applied" ? SAYS.applied
-    : level === "partly" ? (mark.rule?.kind === "with" ? SAYS.with(leafName(mark.rule.path)) : SAYS.partly(mark.rule?.kind === "part" ? mark.rule.part : ""))
-    : level === "saved" ? SAYS.saved
+    : level === "partly" ? (mark.rule?.kind === "with" ? SAYS.with(leafName(mark.rule.path)) : Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) ? seenPartly(path, value, aside, mark) : SAYS.partly(mark.rule?.kind === "part" ? mark.rule.part : ""))
+    : level === "saved" ? (holder === "stated" ? allAside(path, value, aside) ?? SAYS.saved : SAYS.saved)
     : SAYS.guidance;
   return { path, level, label: LEVEL_LABELS[level], says: `${says}${whose}` };
+}
+
+/** The carried parts of a value at a seen place: [leaf, value] for each part the look's word names an editor choice for. */
+const carriedOf = (path: string, value: StyleSpec | null | undefined): [string, unknown][] =>
+  (value == null ? [] : Object.entries(seenInEditorTerms(value)).filter(([leaf]) => SEEN_IN_EDITOR_TERMS[path]?.leaves.includes(leaf)));
+const isAside = (aside: Aside | undefined, leaf: string): boolean => Boolean(aside) && Object.hasOwn(aside!, leaf);
+/**
+ * Where the value names at least one setting and a cut would carry it into none of them: the sentence that says
+ * why. The brand's saved video settings where they are the reason for all of it; otherwise what else speaks to them.
+ */
+const allAside = (path: string, value: StyleSpec | null | undefined, aside: Aside | undefined): string | null => {
+  const c = Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) ? carriedOf(path, value) : [];
+  if (!c.length || !c.every(([leaf]) => isAside(aside, leaf))) return null;
+  return c.every(([leaf]) => aside![leaf] === "saved_style") ? SAYS.savedByStyle : SAYS.savedAside;
+};
+/** The "partly" sentence of a seen place: with a value, exactly what a rule would set from it; without, what it can set at all. */
+function seenPartly(path: string, value: StyleSpec | null | undefined, aside: Aside | undefined, mark: SupportMark): string {
+  if (value == null) return SAYS.partlySeen(mark.rule?.kind === "part" ? mark.rule.part : "");
+  const c = carriedOf(path, value);
+  return SAYS.partlySeen(listed(c.filter(([leaf]) => !isAside(aside, leaf)).map(([leaf, v]) => carriedWords(leaf, v))), c.filter(([leaf]) => isAside(aside, leaf)).map(([leaf]) => HELD_NAMES[leaf] ?? leaf));
 }
 
 /** The overall level of a value from its paths' levels: the weakest, said as such where the parts differ. Pure. */
@@ -124,15 +178,15 @@ export type FindingLevel = PathLevel & {
   /** Said after "That is my style" is saved, for a profile that is (true) or is not (false) confirmed. */
   onConfirm: { confirmed: string; notConfirmed: string };
 };
-export function findingLevel(path: string, confirmed = false): FindingLevel {
-  const stated = pathLevel(path, "stated");
+export function findingLevel(path: string, confirmed = false, value?: StyleSpec | null, aside?: Aside): FindingLevel {
+  const stated = pathLevel(path, "stated", false, value, aside);
   // "SOCIA's" keeps its capital after the lead; any other first word does not.
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).
   // On a profile that is confirmed the answer is used from the next new cut, so nothing is said about confirming.
   // At level "saved" nothing changes on a cut before or after the editing style is confirmed, so the "if" does not
   // wait for a confirmation either.
-  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
+  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.", Object.hasOwn(SEEN_IN_EDITOR_TERMS, path), stated.says) };
 }
 
 /**
@@ -140,9 +194,12 @@ export function findingLevel(path: string, confirmed = false): FindingLevel {
  * profile that is confirmed and one that is not: nothing made there is read by a cut before it is confirmed. At
  * level "saved" the two are the same, and say it does not change a video today. Pure.
  */
-export function savedLevelWords(level: Level, lead: string): { confirmed: string; notConfirmed: string } {
-  if (level === "saved") return { confirmed: `${lead} ${SAYS.saved}`, notConfirmed: `${lead} ${SAYS.saved}` };
-  return { confirmed: `${lead} From the next new cut on, ${DOES[level]}.`, notConfirmed: `${lead} Once you confirm your editing style, ${DOES[level]}.` };
+export function savedLevelWords(level: Level, lead: string, seen = false, savedSays: string = SAYS.saved): { confirmed: string; notConfirmed: string } {
+  // `savedSays`: why it changes nothing, where the caller has a more exact sentence than "the editor cannot do this yet".
+  if (level === "saved") return { confirmed: `${lead} ${savedSays}`, notConfirmed: `${lead} ${savedSays}` };
+  // For what was SEEN in the brand's videos, the part no rule sets is given to nobody: it is kept.
+  const does = seen && level === "partly" ? "a rule sets part of it in SOCIA's editor, depending on the cut, and anything else in it is kept and changes nothing" : DOES[level];
+  return { confirmed: `${lead} From the next new cut on, ${does}.`, notConfirmed: `${lead} Once you confirm your editing style, ${does}.` };
 }
 /** What a confirmed answer does on a cut, at each level a cut acts on, after "From the next new cut on, ". */
 const DOES: Record<Exclude<Level, "saved">, string> = {

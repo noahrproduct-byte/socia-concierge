@@ -4,7 +4,7 @@ import { refuseCrossSite } from "@/lib/crossSite";
 import { perUserLimit } from "@/lib/rateLimit";
 import { styleSpec } from "@/lib/editingKnowledge/style";
 import { changePreference, changeRange, keepPreference, resetPreference } from "@/lib/editingDna/decisions";
-import { preferenceView } from "@/lib/editingDna/profileView";
+import { preferenceViewFor } from "@/lib/editingDna/preferenceViewLoad";
 import { UUID, storeFailure } from "@/lib/editingDna/routeAnswers";
 import { dnaRequest, type DnaRequest } from "@/lib/editingDna/routeGate";
 
@@ -62,7 +62,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     : numbers?.success ? await changeRange(a.who.store, a.id, numbers.data.range, new Date(), { applyNow: numbers.data.now === true })
     : await changePreference(a.who.store, a.id, { name: parsed!.data!.name, value: parsed!.data!.value }, new Date(), { applyNow: parsed!.data!.now === true });
   if (!done.ok) return storeFailure("preference not changed", done);
-  return NextResponse.json({ preference: preferenceView(done.data) });
+  return NextResponse.json({ preference: await preferenceViewFor(a.who.store, done.data) });
 }
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
