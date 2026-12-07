@@ -134,15 +134,20 @@ describe("cost-ledger.sql", () => {
     expect((await reserve(A, 100_000, "other-owner", { account: 2_000_000 })).created).toBe(true);
   });
 
-  it("holds the system lock and then the owner's lock for the whole reservation", async () => {
+  it("locks the owner's totals rows for the whole reservation, with no global lock", async () => {
+    // A row this transaction locked (FOR UPDATE) or wrote carries its id in xmax or xmin.
     const held = await serial(() => asRequest(db, svc, async (tx) => {
-      await tx.query(RESERVE, reserveArgs(A, 1, "lock-probe", {}));
-      return (await tx.query<{ k: string }>(`select ((classid::bigint << 32) | objid::bigint)::text k from pg_locks
-        where locktype = 'advisory' and pid = pg_backend_pid()`)).rows.map((r) => r.k);
+      await tx.query(RESERVE, reserveArgs(A, 1, "lock-probe", { account: 1e12, system: 1e12, now: "2026-12-06T12:00:00Z" }));
+      const rows = (await tx.query<{ scope: string; bucket: string }>(`select scope, bucket from public.cost_ledger_totals
+        where xmax::text = (pg_current_xact_id()::xid)::text or xmin::text = (pg_current_xact_id()::xid)::text order by 1, 2`)).rows;
+      const advisory = (await tx.query<{ n: number }>(`select count(*)::int n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`)).rows[0].n;
+      return { rows, advisory };
     })); // rolled back
-    const [keys] = await rowsAs<{ sys: string; own: string }>(db, svc, `select hashtext('socia_cost:system')::bigint::text sys, hashtext('socia_cost:owner:' || $1)::bigint::text own`, [A]);
-    expect(held).toEqual(expect.arrayContaining([keys.sys, keys.own]));
-    // Even with no ceiling given at all: a caller that passes none still waits behind one that does.
+    expect(held.advisory).toBe(0);
+    const scopes = held.rows.map((r) => `${r.scope}|${r.bucket}`);
+    expect(scopes).toEqual(expect.arrayContaining([`account:${A}|pending`, `account:${A}|month:2026-12`, `account:${A}:user|pending`]));
+    // The shared system scope is read without a lock: only the pending stripe its own row goes to is written.
+    expect(held.rows.filter((r) => r.scope === "system" && r.bucket !== "pending")).toEqual([]);
   });
 
   it("has an index for each sum a ceiling takes, none led by user_id for the system total", async () => {
@@ -213,12 +218,14 @@ describe("cost-ledger.sql", () => {
   });
 
   it("applies a system ceiling across every account, by day or month", async () => {
-    const before = await total(null, true, "day", NOW);
+    // Today: the running totals count a settled row in the day it settled, so the check is made at the real now.
+    const today = new Date().toISOString();
+    const before = await total(null, true, "day", today);
     const room = 5000;
-    expect((await reserve(A, room, "sys:1", { system: before + room, period: "day" })).created).toBe(true);
-    expect((await reserve(B, 1, "sys:2", { system: before + room, period: "day" })).refused).toBe("system_ceiling");
+    expect((await reserve(A, room, "sys:1", { system: before + room, period: "day", now: today })).created).toBe(true);
+    expect((await reserve(B, 1, "sys:2", { system: before + room, period: "day", now: today })).refused).toBe("system_ceiling");
     // The next day the same reservation is still pending, so it still counts.
-    expect(await total(null, true, "day", "2026-12-07T00:00:01Z")).toBeGreaterThanOrEqual(room);
+    expect(await total(null, true, "day", new Date(Date.now() + 86_400_000).toISOString())).toBeGreaterThanOrEqual(room);
     await expect(reserve(B, 1, "sys:4", { period: "week" as never })).rejects.toThrow(/month or day/);
   });
 
