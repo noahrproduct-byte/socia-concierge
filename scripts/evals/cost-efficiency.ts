@@ -8,7 +8,7 @@
 //
 // Options: --out <dir> (default evals/out/cost-efficiency/<plan>, gitignored; the dry run writes to <dir>-dry-run),
 // --seed <n> (the judge's order, default 1). Every paid run, of every plan and folder, spends against one shared
-// ledger (evals/out/eval-spend-ledger.jsonl): --max-usd is one ceiling over all of them, and there is no option to
+// ledger (~/.socia/eval-spend-ledger.jsonl, outside every checkout): --max-usd is one ceiling over all of them, and there is no option to
 // start a new budget; raising the ceiling takes a higher --max-usd from Noah.
 //
 // A run prints the plan and the ceiling first, then sends each request once (a plain SDK client, maxRetries 0, streamed,

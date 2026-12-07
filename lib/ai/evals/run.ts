@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 // The cost evaluation's plans and its run (lib/ai/evals/costEval.ts has the pure parts). A plan is a list of tasks,
 // the arms each sends and how many of its cases; built, it is every request, with the most each call can cost.
 // The run sends them through the repo's guarded, resumable runner (lib/studioClips/evals/evalRun.ts runJobs): each
@@ -321,8 +322,13 @@ const parseJudge = (text: string): unknown => {
 
 export { ARM_LABEL };
 
-/** The one spend ledger every paid run of this evaluation uses, whatever the plan or folder (relative to the repo). */
-export const SHARED_LEDGER = "evals/out/eval-spend-ledger.jsonl";
+/**
+ * The one spend ledger every paid run of this evaluation uses, whatever the plan, output folder, checkout or
+ * folder the script is started from: a fixed place in the home folder of the person running it, outside every
+ * repository copy. It is local to that machine and that account; deleting the file resets the total, which is
+ * why the doc tells Noah where it is.
+ */
+export const SHARED_LEDGER = join(homedir(), ".socia", "eval-spend-ledger.jsonl");
 
 /** Where a run writes: the results (JSON), the report (markdown), the sheet (HTML) and its key (JSON), the journal and the ledger. */
 export const outputPaths = (dir: string) => ({

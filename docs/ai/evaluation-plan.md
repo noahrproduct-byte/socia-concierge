@@ -130,8 +130,8 @@ Why these are ceilings and not estimates:
 - **Prompt tokens.** Each request is built by the product's code. Its prompt is counted as one token for every byte of
   UTF-8 text it sends (system prompt, messages, the answer format's JSON), plus 1,000 tokens for the provider's own
   framing. A token always covers at least one byte in a byte-level tokenizer, so this cannot undercount, whatever the
-  text (emoji, accents, dense JSON). The one assumption: Anthropic's tokenizer is not published, so "at least one byte
-  per token" is the property the bound rests on. It is about twice the old 2-characters-a-token count for English.
+  text (emoji, accents, dense JSON). Three things the bound rests on: Anthropic's tokenizer is not published, so "at least one byte
+  per token" is assumed; the 1,000 tokens allowed for the provider's framing of the answer format is a fixed guess (what the API adds is not published); and the prices are the ones in `lib/aiSpend.ts`. The byte count overstates English about three to four times, which is the margin for the second. It is about twice the old 2-characters-a-token count for English.
   The provider's own counter is a network call, so it is not used.
 - **Cache writes.** A request with a cache marker is priced as if its whole prompt were a 1-hour cache write (2x
   input). No mix of reads, writes and plain input costs more.
@@ -147,9 +147,10 @@ printed figure is exactly the sum of the worst cases. Real spend should be well 
 fraction of their allowance, and English runs 3 to 4 characters a token), but nothing has been measured.
 
 **One ceiling for all runs.** Every paid run, whatever the plan or output folder, records its spend in one shared
-ledger, `evals/out/eval-spend-ledger.jsonl`. `--max-usd` is checked against the total in that ledger, so running the
-small plan and then the large one cannot spend $10 and then $25: both together stay under the one `--max-usd`. There
-is no way to start a fresh budget; raising the ceiling takes a higher `--max-usd` from Noah. The report prints the
+ledger, `~/.socia/eval-spend-ledger.jsonl`, in the home folder of whoever runs it, outside every copy of the repository, so the folder or checkout a run starts from makes no difference. `--max-usd` is checked against the total in that ledger, so running the
+small plan and then the large one cannot spend $10 and then $25: both together stay under the one `--max-usd`. No
+option starts a fresh budget; raising the ceiling takes a higher `--max-usd` from Noah. The ledger is a file on the
+machine that runs the test: a run on another machine or account starts its own, and deleting the file resets the total. The report prints the
 lifetime total.
 
 **Check before approving:** `lib/aiSpend.ts` prices Haiku at $0.10/$0.50 per million tokens, lower than its own
@@ -166,7 +167,7 @@ shown and their savings are overstated. Every ceiling here is only as right as t
 - Each request is sent once; model output varies between calls.
 - Speed is measured from this machine, streamed, one call at a time; production timings differ.
 - Prompt caching: one measured pair (the Planner), plus an estimate per task of its stable share and whether it passes
-  the 512-token minimum. Whether caching pays across customers depends on traffic within 5 minutes, which this cannot
+  the 512-token minimum. Whether caching pays across customers depends on traffic within the cache's lifetime (1 hour for the Planner), which this cannot
   measure.
 - The baselines are the registry's defaults. A paid run refuses while `SOCIA_MODEL_OVERRIDES` or any per-task model
   variable is set where it runs, and prints the model each baseline resolves to. Whether production itself sets any

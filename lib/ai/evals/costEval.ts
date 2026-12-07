@@ -8,7 +8,7 @@
 // without supporting evidence"; "provide the exact testing plan and maximum cost before executing it".
 //
 // Prices and the worst case come from the repo's spending guard (lib/studioClips/evals/spendGuard.ts, which prices
-// from lib/aiSpend.ts): input at 2 characters a token (never too few for English), the whole answer allowance, no
+// from lib/aiSpend.ts): input at one token per byte (never too few for English), the whole answer allowance, no
 // retry. Nothing here calls a model.
 import { DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, TASKS, effortFor, type Effort, type TaskId } from "@/lib/ai/tasks";
 import { priceOf, strictSizeOf, worstCaseUsd, type RequestSize } from "@/lib/studioClips/evals/spendGuard";
