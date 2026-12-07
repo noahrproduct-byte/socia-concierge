@@ -17,6 +17,7 @@ import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse, publicMessage } from "@/lib/dbError";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
+import { chosenKind, kindsForRequest } from "@/lib/editingDna/cutKinds";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -28,7 +29,8 @@ export const maxDuration = 300;
 //        pacing and text style. The reference arrives as what the browser
 //        measured (length, cut times, a few frames, timed speech); the video
 //        itself never reaches SOCIA and nothing of it is stored except the
-//        written breakdown on the cut.
+//        written breakdown on the cut. `kind` (optional): the kind of video the
+//        person chose, honoured only as said where it is read below.
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -52,7 +54,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; kind?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
   // Four parts, kept apart by who said them (lib/studioClips/briefParts.ts): `prompt` is what the person typed and
@@ -133,7 +135,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
     // For the editing knowledge (EDITING_KNOWLEDGE=1 only): the look the person chose and the brand's pattern scope.
     // The brief's parts reach it from buildFromBrief, kept apart as above.
-    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal };
+    // The kind of video the person said this cut is ("Kind of video" in Make a video your way), as a key: only where
+    // one of the kinds offered to this person for this brand right now (lib/editingDna/cutKinds.ts: the setting on,
+    // the confirmed profile governing, an owner or Admin, a kind with a preference in use). Anything else sent is
+    // ignored without a word and the cut is made as before; nothing is read unless a kind was sent and the profile
+    // governs. A kind is never read from the brief's words.
+    const kind = typeof body?.kind === "string" && personal.governs === "dna" ? chosenKind(body.kind, await kindsForRequest(ctx, personal)) : null;
+    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}) };
     const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).

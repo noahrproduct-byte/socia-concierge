@@ -876,8 +876,8 @@ SOCIA observed or inferred are at `guidance` (a rejection: the model is told to 
 given to the model as a hint), or at `saved` where the editor cannot do the thing at all. One project's
 instruction keeps the path's level and says it is that project's only. (The captions as seen are the exception:
 held any way but stated, one project's instruction included, they are at `saved`, because nothing is carried
-from them.) A preference for some kinds of video or
-some platforms is at `saved` whatever its path, because no cut names a kind of video or a platform, so retrieval
+from them.) A preference for some content formats or
+some platforms is at `saved` whatever its path, because no cut names a fixed content format or a platform, so retrieval
 leaves it out; a rejection is the exception, because retrieval still tells the model to avoid it, and its row now
 says so (`words.ts` `scopeWords`, which said "no cut reads this today" of a rejection too). (A rejection for some kinds
 of video at one of the nine places for what a look saw would be told to nobody, and its row would still say the
@@ -920,7 +920,7 @@ On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain 
 sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
 has said yes or where a preference of their own stands in the way; for a measured finding the fuller account of
 what the editor does stays under "Why SOCIA says this", with no label, because a finding is in use nowhere and a
-pattern of one kind of video cannot be answered at all; a finding from what a look saw has no fuller account
+kind's own pattern says the level an answer for that kind would have instead; a finding from what a look saw has no fuller account
 there, only its consistency rule and its parts), on each preference's row, and before a range is added. No pill, colour or
 icon: it is a fact about the editor, not a score. A preference that holds only words and no style value shows no
 level yet. Looked at in a browser on made-up data, at desktop
@@ -1100,11 +1100,10 @@ video"); listing a video for study never marks one as theirs.
   includes the kind's own videos, so a kind that is a large part of the brand can still differ from it: "differs"
   says only that the two stated ranges do not meet.
 
-Not done here: a kind's patterns are not preferences and are tied to no format of the style schema (its ten
-fixed formats and a brand's own kinds are still two different lists). (When this part was built no screen showed
-them; the My editing style screen now lists them under "By kind of video", where they cannot be answered.)
+Not done here: a kind's patterns are tied to no format of the style schema (its ten fixed formats and a brand's own
+kinds are still two different lists). An answer for a kind is scoped to the kind itself (below).
 
-### A preference for one kind of video (the scope; built, used by nothing yet)
+### A preference for one kind of video (the scope)
 
 The first step towards answering a kind's patterns: the editing knowledge system can hold and read a preference
 for one of the brand's own kinds of video. Such a preference is an ordinary `editing_preferences` row whose
@@ -1113,18 +1112,155 @@ for one of the brand's own kinds of video. Such a preference is an ordinary `edi
 A cut reads it only when its request names that exact key, and otherwise is exactly what it would be without it
 (inventory D66 in `README.md`, where the rule is written once). The kind's name is never given to the editing model.
 
-What is not there yet: nothing can write a kind entry, and no cut names a kind (`CUTS_NAME_KINDS.brief` is
-false; `CutKnowledgeArgs.kind` is passed by no caller). Writing one through the product is closed: no route takes
-`formats`; the store refuses to write a kind entry unless `EDITING_DNA_KINDS` is exactly `1`
-(`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, read at the moment of use, set nowhere); and the database refuses every kind entry
-until the owner runs `supabase/editing-dna-kinds.sql`, after `editing-knowledge.sql` (it replaces one check and
-touches no row). The database's check is the only thing between a kind entry and an owner's own session writing
-straight to the table, which the table's rules allow, so **that file must not be run until the screen words a
-kind row in every place**. The switch is there because the My editing style screen does not yet word such a row everywhere
-it could appear (its staging lines, its remove dialog and the dialogs about a preference in the way were written
-for preferences a cut reads); the row's own line and level are true already (`kindRows.test.ts`). The switch is
-set only once the screen words a kind row in every place. Answering a kind's
-findings on My Editing Style, and a cut that says its kind, follow in the next steps.
+A cut names a kind only where the person chose one in Make a video your way ("A cut that knows its kind",
+below). Writing a kind entry is closed three ways: no route takes `formats`, and the only writer (an answer for a kind,
+below) is behind the setting; the store refuses to write a kind entry unless `EDITING_DNA_KINDS` is exactly `1`
+(`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, read at the moment of use, set nowhere); and the database refuses
+every kind entry until the owner runs `supabase/editing-dna-kinds.sql`, after `editing-knowledge.sql` (it replaces
+one check and touches no row). The store's refusal covers the product's own writes only: an owner's session may
+write its own rows straight to the table, and there the database's check is the only thing that stops a kind
+entry. So that file is run, and the switch set, only by the owner's decision, once what "Before the owner runs
+the file and sets the switch" (below) lists is true.
+
+### Findings by kind, and answering for one kind (step 2; answers behind a setting that is off)
+
+**Findings from what a look saw, by kind** (`seenKindFindings.ts` `seenByKind`). The same counting as the brand's
+own findings, over a kind's own videos:
+
+- Which kind a video is in is `kinds.ts` `kindsOf`, the grouping `patternsByKind` now uses too, so a video is in
+  the same kind for its measures and for what was seen (the rules above; a kind exists only where a row names it).
+- `all` is exactly the brand's findings as they are without kinds. A kind's are `textPatternsFrom`,
+  `visualPatternsFrom` and `seenFindingsFrom`, unchanged, over the looked-at videos (`lookedVideos`,
+  `lookedVisualVideos`) that `kindsOf` puts in the kind. A counter is not run where none of the kind's videos was
+  looked at for it (its "none of the brand's videos" note would be wrong for a kind).
+- Each kind says on whose word its looked-at videos are in it (the same notes as its measures); with no finding of
+  its own, one sentence: "Too few videos of this kind were looked at to say what they have in common. The brand as
+  a whole is what there is for it." The counters' own notes are given where the brand's do not already say them.
+- A part of a kind's finding differs from the brand as a whole only where both have a usual value and the two
+  disagree: different words, or two colours farther apart than `COLOR_NEAR` on red, green or blue.
+- What was seen is read once (`seenFindingsLoad.ts` `brandSeenByKind`): the loaders are split into the read
+  (`brandTypography`, `brandVisualSeen`) and the count, so the brand's findings and every kind's come from one
+  reading. A page load makes the same reads as before: five reads of the profile's own tables together (profile,
+  video rows, preferences, marks, choices kept), four reads of the store of what was seen (the text on screen,
+  composition, techniques, colour; each asked in parts of 25 files), and one of the saved video settings only where
+  the profile holds something about the captions as seen. Counting by kind adds no read. The page and the profile
+  route share one loader (`profileLoad.ts`).
+
+**On the screen** ("By kind of video"): each kind shows its measured patterns and, where the brand's own findings
+from what a look saw are shown, its own, each with its parts and where it differs from the brand as a whole
+("Differs from the brand as a whole in: ..."; the earlier "from the brand's other kinds of video" was wrong, the
+rule compares with the whole brand). Everything is shown whether or not answers for a kind are on; with them off
+nothing by kind is offered, and a kind's "Why SOCIA says this" says that a kind's finding reaches no cut and
+cannot be answered yet.
+A kind's findings are folded shut under its name ("13 findings"), so the section reads as a list of kinds. What
+would otherwise be said under every kind or finding is said once above them: the level of an answer where every
+answerable finding has the same one (`sharedKindLevel`, `lib/editingDna/words.ts`; where two differ each finding
+says its own), and a note every kind carries (`sharedKindNotes`).
+
+**The setting** `EDITING_DNA_KINDS` (`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, server only), read at the moment
+of use: exactly "1" is on, anything else off. The routes and loaders read it and hand a boolean to the view; nothing
+the screen imports reads it. Off, no request that names a kind is honoured: the preferences route answers "Answers for one
+kind of video are not switched on yet. Nothing was changed." and nothing is read, locked or written; the numbers
+of an existing kind answer are not changed either. The same sentence is said where the database refuses the row
+because `supabase/editing-dna-kinds.sql` has not been run.
+
+**Answering for one kind** (`decisions.ts` `decidePattern` with `opts.kind`; the route's `{ confirm | reject: path,
+kind }` and `{ confirm: path, kind, parts }`):
+
+- The request names the kind as shown; the server works out its key (`kindKey`) and finds the kind in the brand's
+  rows at that moment. A kind the rows do not name is refused ("There is no kind of video by that name in this
+  brand's videos right now.") and never made. The finding is the kind's own (its measured pattern, or its finding
+  from what a look saw, with `parts` chosen from it exactly as for the brand), worked out on the server.
+- The answer is an ordinary preference: `formats: ["kind:<key>"]`, the finding's own name and value, the same two
+  sources as any answer (so staging holds it until the editing style is confirmed). Its evidence is the finding's
+  line and, second, on whose word the kind's videos are in it. The kind's name is kept nowhere in the preference
+  (its scope holds the key), so nothing a cut keeps or gives the editing model can name it; the name is shown on
+  the screen only.
+- A second answer for the same kind replaces the first; the brand-wide answer and other kinds' are not touched
+  (`answers.ts`: every function that finds answers takes the kind's key as its scope).
+- What of the customer's own stands in the way is judged with the scope (`collidesWith`): a brand-wide value of
+  theirs does not refuse a kind's yes; a kind's no to a value the brand says yes to is refused, naming theirs (the
+  two meet on the kind's videos). A kind entry and a fixed content format are taken never to meet (nothing writes
+  a fixed-format preference). The three-way choice for a conflict (keep mine, use discovered, customize) stays for
+  the brand as a whole, because its record is kept by path: sent with a kind it is refused with a sentence.
+
+**What a cut does with an answer for a kind.** Two levels, chosen by `cutsNameKinds` (`CUTS_NAME_KINDS.brief`, true
+since step 3, and the setting), handed to the view and never guessed, and by whether the profile is confirmed:
+
+- With the setting off (or, for a row not made on this page, before the profile is confirmed: no cut of the brand
+  names a kind until then), every answer for a kind, a "no" included, is at `saved`: "No cut names a kind of video
+  today, so no cut reads this and it does not change your videos. It is kept in your editing style."
+  (`supportLevel.ts` scope `kind_unread`).
+- Otherwise (`kind_read`): the level the same preference has for the whole brand, followed by "This is for one kind
+  of video: a cut reads it only when this kind is chosen under Kind of video in Make a video your way, which the
+  owner and Admins can do. Any other video, and a post SOCIA suggests, does not read it."; except that a kind's
+  length is guidance at most (the length is aimed at only on a post SOCIA suggests, which names no kind), and
+  anything about what was seen is `saved` (it is taken out before a cut's knowledge is put together, and a kind's
+  captions answer is never carried). An answer made on this page is held until the style is confirmed anyway, so
+  it is said at this level for then, after "Not used yet".
+
+A test holds each level against what retrieval does with the preference on a cut that names no kind, its own kind,
+another and an unknown one, under both values and before and after the confirmation
+(`lib/editingDna/kindScreenVsCut.test.ts`).
+
+A preference row for a kind says `Only for your videos of the kind "X".`, and where no video has that kind any
+more: "No video in this profile has that kind now. It is kept until you remove it." No staging line promises a use
+on confirmation while no cut names a kind.
+
+**Lines about whether a cut reads a preference.** One predicate, `profileView.ts` `readByCut` (the view's `read`),
+decides whether a line on a preference may say it is "in use", "read" or "changes the next cut": a preference for
+the whole brand, yes; one for some content formats or platforms, only a rejection (told to avoid "in case"); one
+for a kind of video, only while cuts name a kind and the profile is confirmed (or, for one made on this page, held
+until then anyway), and then on that kind's cuts only, and only while a video in the profile has that kind
+(otherwise no cut can name it: the chooser offers only kinds a video has); a malformed kind entry, never.
+Where it is false, the staging lines (`stageWords`), the remove dialog (`removeAsk`), what is said after a change
+(`savedWords`), the "now" dialogs (which then say no video changes, and offer "Save now", not "Save and use now")
+and what is said of replacing a preference in the way (`adoptDiscoveredAsk`, `customizeAsk`, `conflictSaved`) say
+only what happens to it in the editing style. This also corrects those lines for a fixed-format or platform-scoped
+preference that is not a rejection, which no cut reads either. Where a kind row is read, the lines name its kind
+("this brand's videos of the kind "X""). Held by `lib/editingDna/unreadRows.test.ts` against what retrieval does.
+
+### A cut that knows its kind (step 3; behind the same setting)
+
+The person says it; nothing else is read for it: never the brief's words, a title, a reference or a plan post.
+
+- **The chooser.** "Kind of video" in Make a video your way (`components/studio/KindOfVideo.tsx`, in
+  `BriefPanel.tsx` under Editing style), a select whose first choice, and the default, is "Not saying", with a
+  helper line under it (`KIND_HINT`). It is drawn only where `GET
+  /api/studio/style` sends `kinds` (name and key); otherwise the panel's markup is exactly what it was
+  (`BriefPanel.markup.test.ts`, against the base commit's own panel).
+- **Who sees it, and which kinds** (`lib/editingDna/cutKinds.ts`). Only where the setting is on, the brand's
+  confirmed profile governs its cuts, and the person is the owner or an Admin (My editing style is theirs; a Member
+  is offered nothing and a kind a Member sends is ignored). The kinds offered are the brand's own (`kindsOf` over its
+  video rows, by shown name) that have at least one preference a cut naming them would read: active, scoped to that
+  one kind, not set aside, not one project's or one platform's, and not one that holds only what a look saw. A kind
+  no video has now is not offered. Otherwise `GET /api/studio/style` is byte for byte what it was, and nothing more
+  is read. With the setting on, the kinds are read after the profile check (itself 1.5 s at most), within 1.5 s more:
+  the brand's preferences, and, only where one is for a kind, its video rows with the nine columns the grouping needs
+  (`store.ts` `listKindRows`: no measurements, observations or metrics). A read that takes longer offers no kinds.
+- **What a cut does with it.** `POST /api/studio/projects/[id]/brief` takes `kind` (a name or a key). It is honoured
+  only where it is one of the kinds offered to that person for that brand at that moment (`chosenKind`: a string of
+  at most 400 characters, normalised with `kindKey`, then looked up). Anything else is ignored without a word, the
+  cut is made exactly as with no kind, and nothing about the brand's kinds is read unless a kind was sent and the
+  profile governs. `buildFromBrief` takes the key only where the confirmed profile governs that very cut, keeps it on
+  the cut's brief (`EdlBrief.kind`, a record: nothing reads it back and it is never given to the model) and passes it
+  to retrieval (`CutKnowledgeArgs.kind`), where the kind's preferences are read (D66) and weighed like the brand's,
+  first at the same rank. Only on a decision a kind's own preference won does the rule given to the model say "At the
+  same priority the entry for this cut's kind of video comes first, then the newer one." (`conflicts.ts`
+  `SAME_RANK_KIND`); every other decision keeps its words. The kind's key and name are never in the package or the
+  block. A look chosen for the cut (a ready-made style, a reference) still keeps the rules from setting anything,
+  for a kind as for the brand.
+- **What never names a kind:** a suggested post (`buildOpportunity`), Quick Edit (it uses the same route but sends no
+  kind), "Make it again" (which reads no editing knowledge at all), a finishing-only prompt that keeps the whole
+  video, and every other way a cut is made.
+
+**Before the owner runs the file and sets the switch** (`supabase/editing-dna-kinds.sql`, `EDITING_DNA_KINDS=1`):
+steps 2 and 3 merged and reviewed; the privacy additions for Personal Editing DNA saying that a kind's name is stored
+on preferences, their history and the cut; and the owner's decision.
+
+Not done here: a "no" to some parts of a kind's finding; a three-way choice for a kind; the chooser anywhere but
+Make a video your way. Seen in a browser from the lab pages with a stand-in for the reads (the by-kind section; the
+chooser shown, a kind sent with the brief, no select where none is offered, phone width); not on a real account.
 
 ## Speech and music across a brand's videos (built, called by nothing)
 
@@ -1293,8 +1429,8 @@ made it, is Phase 2's own.
   seconds in 5 of 5 videos. That was the count when this was confirmed.").
 - **Only what the videos agree on can be answered.** Where there is no usual value there is nothing to confirm or
   reject, and the route says so.
-- **Only the brand as a whole.** A pattern of one kind of video cannot be confirmed yet: a brand's own kinds and
-  the style schema's ten formats are two different lists, and nothing ties one to the other.
+- **The brand as a whole, or one kind of video.** An answer for one of the brand's own kinds is scoped to that kind
+  and is made only while `EDITING_DNA_KINDS` is on: see "Patterns by kind of video".
 - **An answer is a preference made by answering.** The customer's answer to a pattern is a preference whose source
   says it was confirmed or rejected in My Editing Style, for the whole brand, that speaks to exactly that style
   path and nothing else (`lib/editingDna/answers.ts`). A preference the customer added or changed by hand is
@@ -1352,7 +1488,7 @@ made through these routes is read by a cut until the customer has confirmed the 
 already reads is changed or removed through them before then unless the request says "now" (see "Staged until
 the profile is confirmed").
 
-Not done here: nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
+Not done here: nothing by kind of video (that came later: "Patterns by kind of video"); no "reset everything" in one step; the Phase 2 resolver's
 handling of a rejected pace was not checked again. Two decisions for one brand are not made at the same moment
 (since part 13a's second review every decision on this page holds the brand's one lock: see "One decision at a
 time", below), so two answers to one pattern, or two adds of the same thing, no longer both get through; the
@@ -1507,8 +1643,8 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
 - **What SOCIA found:** each pattern with its sentence and how consistent it is, two answers ("That is my style",
   "Not my style") that can be changed, a line saying so when the customer's answer was given about a different
   value (the videos have changed since), and "Why SOCIA says this": the rule behind the consistency word, what was
-  measured, the videos that agree and differ (linked), and what the editor does with it today. Patterns by kind of
-  video are shown and cannot be answered. What SOCIA does not measure yet is said in the view's own notes.
+  measured, the videos that agree and differ (linked), and what the editor does with it today. Patterns and findings by kind of
+  video are shown, and answered for that kind only where answers for a kind are on ("Patterns by kind of video"). What SOCIA does not measure yet is said in the view's own notes.
 - **Seen in this brand's videos** (only where a video that counts has been looked at; otherwise nothing about it
   is on the page): one row for each kind of text and for the framing, the editing techniques and the colour, each
   part with its own count, the same two answers, and the level "Learned and saved, but not yet supported by the
@@ -1574,7 +1710,7 @@ How it behaves:
 
 Not done here: forms to add or change a preference of any other shape than a range (see "A range set by hand");
 anything about music, transitions or hooks (nothing measures them; typography, captions, framing, techniques and
-colour have findings from what a look saw, where a video has been looked at); visual previews; answers by kind of video; a cold start from uploads
+colour have findings from what a look saw, where a video has been looked at); visual previews; answers by kind of video while `EDITING_DNA_KINDS` is off; a cold start from uploads
 or chosen references; a link from the video editor. Checked in a browser from a fixture only (five states, 1440 and
 375 wide, light and dark, keyboard, a refused action); never signed in on a real account, so no action has been
 seen to succeed in a browser. The screen has no rendering test.
@@ -2046,8 +2182,7 @@ says the same thing for some kinds of video), the older sentence is still shown.
 the thing the finding is about; it cannot change the other things a preference says. The choice of "Keep my preference" is not written into the
 preference's own history (the preference is not touched); it is one row that is replaced by a later choice and
 removed when the preference is removed by the customer (where the preference goes because another takes its
-place, the row is left and no longer matches anything). A kind's own finding cannot be answered at all yet, so it has no three-way choice
-either. Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.
+place, the row is left and no longer matches anything). A kind's own finding has no three-way choice either (its record is kept by path for the brand: "Patterns by kind of video"). Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.
 
 ## Looking at a video's frames: the text on screen (part 14, built and not switched on)
 
@@ -2663,8 +2798,7 @@ page load asks for as many files as were studied, not for every post on record, 
 
 Known limits of the findings: an answer can leave parts out but not change one, and a "no" is to the whole finding
 only; which parts stand together is not worked out on the screen before the answer is sent (a set too few videos
-share is refused by the server, with its sentence); a finding by kind of video does not exist (the patterns are
-counted for the brand as a whole only); nothing about how text moves, when it appears, cuts or transitions is in
+share is refused by the server, with its sentence); findings by kind of video are counted and shown ("Patterns by kind of video"); nothing about how text moves, when it appears, cuts or transitions is in
 a look; a captions row can have eighteen parts (the other kinds of text seventeen), which is long, and nothing
 groups them yet; the names and the plain words were not
 read by a customer; and none of it has met a real model's answer.
@@ -2937,7 +3071,7 @@ Noah's word.
 ## Not built yet
 
 Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (transcripts and readings of how a video is told are built behind settings that are off, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either); transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); a cut that names a kind of video in use (patterns, findings, answers by kind and the brief's "Kind of video" chooser exist, behind a setting that is off: "Patterns by kind of video"), the rest of the My editing
 style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any

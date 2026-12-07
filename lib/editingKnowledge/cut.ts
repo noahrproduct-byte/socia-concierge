@@ -25,6 +25,9 @@
 //     yet, so today it is null and no format is assumed; the brand's niche is
 //     passed as its industry, which only orders what is listed and never sets
 //     the format (R9).
+//   - the brand's own kind of video: only on a cut made from a brief where the
+//     person chose one ("Kind of video", lib/editingDna/cutKinds.ts) and the
+//     confirmed profile governs; buildOpportunity and every other cut name none.
 //   - the pattern scope: the brand's niche scan scope (lib/context.ts
 //     nicheScopeId), so the brand's own scan patterns are read
 //     (patternStore.ts loadBrandPatterns); without it only the study patterns.
@@ -87,6 +90,12 @@ export type CutKnowledgeInputs = {
    * (lib/editingDna/cutAuthority.ts). Absent: decided where the cut is built.
    */
   personal?: { governs: "legacy" | "dna"; reason: string };
+  /**
+   * The kind of video the person said this cut is, as a key, already matched by the brief route against the kinds
+   * offered (lib/editingDna/cutKinds.ts chosenKind). Read only where the confirmed profile governs the cut; absent on
+   * every other way a cut is made.
+   */
+  kind?: string | null;
 };
 
 /**
@@ -113,7 +122,8 @@ export type CutKnowledgeArgs = {
   format?: ContentFormat | null;
   /**
    * The brand's own kind of video this cut is, as a key (kindScope.ts kindKey), only where the person said it
-   * (RetrieveInput.kind). No caller passes one yet (kindScope.ts CUTS_NAME_KINDS).
+   * (RetrieveInput.kind). Passed by buildFromBrief alone, from the brief route's "Kind of video" (kindScope.ts
+   * CUTS_NAME_KINDS); no other caller names one.
    */
   kind?: string | null;
   platform?: Platform | null;

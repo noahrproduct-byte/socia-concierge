@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DECISION_SOURCE } from "@/lib/editingDna/answers";
 import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
-import { SEEN_IN_EDITOR_TERMS, carriedFrom, type CarrySource } from "./conflicts";
+import { SAME_RANK, SAME_RANK_KIND, SEEN_IN_EDITOR_TERMS, carriedFrom, type CarrySource } from "./conflicts";
 import { contextBlock } from "./contextBlock";
 import { CUT_LIMITS, cutRequest, knowledgeForCut } from "./cut";
 import { keyWordsRule } from "./personalize";
@@ -162,7 +162,7 @@ describe("kind-scoped preferences never leak into a cut that does not name their
     // selects SOCIA's techniques for it and a kind selects none.
     const F = "documentary" as const;
     const bad: string[] = [];
-    let kindWins = 0, whole = 0;
+    let kindWins = 0, whole = 0, kindRules = 0;
     for (let seed = 1; seed <= BRANDS; seed++) {
       const b = brand(seed);
       const req = { ...request(seed), format: null };
@@ -175,10 +175,21 @@ describe("kind-scoped preferences never leak into a cut that does not name their
         // a format-scoped preference stands a brand-wide part aside; a kind-scoped one does neither. Everywhere else, and
         // everywhere for a brand with no such answer, they decide alike.
         const carryable = b.all.some((p) => (p.value as { captions?: { seen?: unknown } }).captions?.seen);
-        const at = (x: EditingContextPackage) => JSON.stringify(carryable ? x.decisions.filter((d) => !CARRY_PATHS.includes(d.path)) : x.decisions);
-        if (at(byKind) !== at(byFormat)) bad.push(`brand ${seed}, kind ${k}`);
+        // The one word that differs by design (step 3): where a kind's own entry won at the same rank, the rule says the
+        // entry for this cut's kind of video came first (conflicts.ts SAME_RANK_KIND), never the format; read back as
+        // the format's words for the comparison, and held exactly below.
+        const asFormatWords = (x: EditingContextPackage) => x.decisions.map((d) => ({ ...d, rule: d.rule.replace(SAME_RANK_KIND, SAME_RANK) }));
+        const at = (ds: EditingContextPackage["decisions"]) => JSON.stringify(carryable ? ds.filter((d) => !CARRY_PATHS.includes(d.path)) : ds);
+        if (at(asFormatWords(byKind)) !== at(byFormat.decisions)) bad.push(`brand ${seed}, kind ${k}`);
         if (!carryable) whole += 1;
         const mine = new Set(b.kindRows.filter((p) => p.formats[0] === `kind:${k}`).map((p) => p.id));
+        for (const d of byKind.decisions) {
+          if (carryable && CARRY_PATHS.includes(d.path)) continue;
+          const kindWords = d.rule.includes(SAME_RANK_KIND);
+          const formatWords = byFormat.decisions.find((x) => x.path === d.path)?.rule.includes(SAME_RANK) ?? false;
+          if (kindWords !== (mine.has(d.winner.provenance.entryId ?? "") && formatWords)) bad.push(`brand ${seed}: rule at ${d.path}: ${d.rule}`);
+          if (kindWords) kindRules += 1;
+        }
         kindWins += byKind.decisions.filter((d) => mine.has(d.winner.provenance.entryId ?? "")).length;
         // The item says it is for this cut's kind of video, and never names it.
         for (const i of byKind.parts.personal_dna) if (mine.has(i.provenance.entryId ?? "")) {
@@ -189,6 +200,7 @@ describe("kind-scoped preferences never leak into a cut that does not name their
     expect(bad).toEqual([]);
     expect(kindWins).toBeGreaterThan(50);
     expect(whole).toBeGreaterThan(100);
+    expect(kindRules).toBeGreaterThan(0);
   }, 240_000);
 });
 
