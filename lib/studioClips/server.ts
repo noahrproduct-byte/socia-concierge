@@ -47,7 +47,10 @@ import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
-import { personalizeEdl, personalizeNote } from "@/lib/editingKnowledge/personalize";
+import { LENGTH_PATH, personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
+import { decisionRecordFrom, readDecision } from "@/lib/creativeDecision/record";
+import type { CutDecision } from "@/lib/creativeDecision/types";
+import { brandContext } from "@/lib/prompt";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 
@@ -529,6 +532,10 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   const voiceover = mergeVoiceover(stored, (edited as { voiceover?: unknown }).voiceover ?? {});
   if (voiceover) edl.voiceover = voiceover;
   if (row.edl?.voiceAuto) edl.voiceAuto = row.edl.voiceAuto;
+  // How SOCIA decided the cut is the server's, like voiceAuto: the stored record stays through the person's edits, and
+  // a record sent from the browser is never taken (revalidateEdl keeps only the fields it lists; this says it again).
+  delete edl.decision;
+  if (row.edl?.decision) edl.decision = row.edl.decision;
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
@@ -593,6 +600,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
   // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
   if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
+  edl.decision = remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)) });
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -760,13 +768,18 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   }, forEdl);
   if (!edl.segments.length) throw new Error("These clips are too short to post.");
   // Its joins follow the footage's editing style (hard cuts for someone talking).
-  edl.editStyle = styleFor(usable, args.acct ?? { niche: null, location: null, goals: null, brand: null }, prompt).id;
+  const wholePick = styleFor(usable, args.acct ?? { niche: null, location: null, goals: null, brand: null }, prompt);
+  edl.editStyle = wholePick.id;
   // The whole video stays as it is, unless the prompt asked for the pauses or mistakes to come out.
   Object.assign(edl, finishCut(edl, forEdl, prompt, { tighten: Boolean(tighten) }));
   edl.captions = usable.some((r) => r.transcript?.words?.length) ? { source: "transcript" } : null;
   edl.cleanSound = true;
   edl.brief = { prompt, reference: null, referenceName: null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
   Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style), { brief: askedOf({ prompt }) }));
+  // What really happened (lib/creativeDecision/record.ts): the style was picked from the typed words and the speech,
+  // no model read the clips' cards and no library was read. The footage the cut understood is not counted: none was.
+  const record = decisionRecordFrom({ brief: edl.brief, pkg: null, personalized: null, style: { id: wholePick.id, ...(wholePick.basis ? { basis: wholePick.basis } : {}) }, genre: null });
+  edl.decision = { ...record, inputs: { ...record.inputs, brand: { status: "not_read", count: null, unit: null } } };
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -853,10 +866,12 @@ export async function buildFromBrief(client: Supa, args: {
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
-  const mine = personalized(themed, lookKept ? null : knowledge, forEdl);
+  const { edl: mine, done } = personalized(themed, lookKept ? null : knowledge, forEdl);
   Object.assign(edl, asNewCut(mine, { brief: asked }));
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
+  // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
+  edl.decision = briefLength(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? null, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)) }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -1015,16 +1030,44 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
  * so it is kept as is rather than passed to retrieval. A "make it again" keeps the cut's look and is
  * not personalised again.
  */
-function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForEdl[]): Edl {
-  if (!knowledge) return edl;
+function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForEdl[], keyWords?: KeyWordsRule): { edl: Edl; done: Pick<Personalized, "changes" | "skipped"> | null } {
+  if (!knowledge) return { edl, done: null };
   // Key words: the brand's "none" is applied only when the brief holds no words of the person's (knowledge.keyWords,
   // decided once from the brief's parts in lib/editingKnowledge/cut.ts); otherwise the model was told and its marks stay.
-  const p = personalizeEdl(edl, knowledge.pkg, { words: Object.fromEntries(forEdl.map((c) => [c.id, c.words])), keyWords: knowledge.keyWords });
-  if (!p.changes.length) return edl;
+  // `keyWords` replaces that rule only where the decision step read the person's words (lib/creativeDecision/decide.ts).
+  const p = personalizeEdl(edl, knowledge.pkg, { words: Object.fromEntries(forEdl.map((c) => [c.id, c.words])), keyWords: keyWords ?? knowledge.keyWords });
+  // What it changed and what it skipped, for the cut's decision record (lib/creativeDecision/record.ts).
+  const done = { changes: p.changes, skipped: p.skipped };
+  if (!p.changes.length) return { edl, done };
   const out: Edl = { ...edl, ...p.edl };
   if (!p.edl.emphasis) delete out.emphasis;
   out.notes = [...out.notes, personalizeNote(p.changes)];
-  return out;
+  return { edl: out, done };
+}
+
+/**
+ * A cut from a brief is never held to the brand's confirmed length (buildOpportunity alone holds it: lengthAim.ts), so
+ * where personalizeEdl said the length is held where the cut is shaped, on this cut the model only read it.
+ */
+const BRIEF_LENGTH_NOTE = "Not held on a cut made from a brief: the editing model read it as knowledge.";
+function briefLength(r: CutDecision): CutDecision {
+  return { ...r, properties: r.properties.map((p) => (p.path === LENGTH_PATH && p.execution === "elsewhere" ? { ...p, execution: "guidance" as const, notes: [...p.notes, BRIEF_LENGTH_NOTE].slice(0, 10) } : p)) };
+}
+
+/**
+ * The record of a cut made again from an earlier one ("make it again"), saying what really happened there: no library
+ * was read and the brand's preferences were not applied again (the look is the earlier cut's, kept as it was); the
+ * style is the earlier cut's, or the person's for "another style", or picked again for a cut that had none. A kept
+ * style keeps the earlier record's classification where there is one, and has none where there is not (who chose a
+ * style stored before records existed cannot be known).
+ */
+function remadeRecord(a: { brief: EdlBrief | null; pick: StylePick | null; kept: EditStyleId | null; previous: unknown; restyled: boolean; genre: string | null; clips: number; brandRead: boolean }): CutDecision {
+  const record = decisionRecordFrom({ brief: a.brief, pkg: null, personalized: null, style: a.pick ? { id: a.pick.id, ...(a.pick.basis ? { basis: a.pick.basis } : {}) } : null, genre: a.genre, footageClips: a.clips, brandRead: a.brandRead });
+  if (a.pick) return a.restyled && record.classification ? { ...record, classification: { ...record.classification, by: "person" } } : record;
+  const before = readDecision(a.previous)?.classification ?? null;
+  const classification = before && before.scheme === "edit_style" && before.value === a.kept ? before : null;
+  const others = a.genre ? [{ scheme: "house_genre" as const, value: a.genre, by: "model_genre" as const }] : [];
+  return { ...record, classification, otherClassifications: others };
 }
 
 async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null, aim: LengthAim | null = null): Promise<{ edl: Edl; model: string }> {
@@ -1085,13 +1128,15 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   edl.style = edl.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
   const themed = withDefaultTheme(edl, forEdl);
-  const mine = personalized(themed, knowledge, forEdl);
+  const { edl: mine, done } = personalized(themed, knowledge, forEdl);
   Object.assign(edl, asNewCut(mine));
   // What the cut runs against the brand's confirmed length, said once and last: after the joins, the theme and the
   // new cut's own clean-up, each of which can change how long it runs.
   if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
+  // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
+  edl.decision = decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? null, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)) });
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;

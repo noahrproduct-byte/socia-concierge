@@ -55,7 +55,7 @@ vi.mock("@/lib/editingDna/cutAuthority", async (orig) => {
   return { ...real, personalStyleFor: async (...a: Parameters<typeof real.personalStyleFor>) => { h.asked.push(a); return h.personal ?? real.personalStyleFor(...a); } };
 });
 
-import { buildFromBrief, buildOpportunity, type ProjectRow } from "./server";
+import { buildFromBrief, buildOpportunity, regenerateBuild, wholeFromBrief, type ProjectRow } from "./server";
 import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 import { styleLines, templateById } from "./styleTemplates";
 import type { ReferenceBreakdown } from "./reference";
@@ -400,7 +400,12 @@ describe("a cut that names a kind of video (slice \"kinds\", step 3)", () => {
       h.deps = deps({ prefs: [brandFont()] });
       const without = await brief(null, DNA);
       expect(none.text).toBe(without.text);
-      expect({ ...none.edl, id: undefined }).toEqual({ ...without.edl, id: undefined });
+      // The decision record is the one difference, and a true one: the kind's preference was read here and lost the
+      // font to the brand's, which the record keeps as a loser; there it was never read. The winner is the same value at the same rank (its entry id is the fixture's own).
+      expect({ ...none.edl, id: undefined, decision: undefined }).toEqual({ ...without.edl, id: undefined, decision: undefined });
+      const font = (e: Edl) => e.decision!.properties.find((p) => p.path === "typography.font")!;
+      const sum = (e: Edl) => { const f = font(e); return [f.value, f.source?.rank, f.source?.provenance.source, f.execution]; };
+      expect(sum(none.edl)).toEqual(sum(without.edl));
     });
 
     it("another kind: the kind is kept on the brief, its own preference is not read, the cut is the brand's", async () => {
@@ -699,10 +704,11 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
     }
     // Second check, on the source: in each build path the personalised cut is what asNewCut is given, and nothing
     // after it but the removal of turned-off key words and, on a post SOCIA suggests only, the note about a confirmed
-    // length (which assigns the cut's notes and nothing else); between them only comments.
+    // length (which assigns the cut's notes and nothing else); between them only comments. (personalized also returns
+    // what it did, for the decision record, which is written after these steps and changes nothing in them.)
     const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
     const LENGTH_LINE = "if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];";
-    const steps = src.match(/const mine = personalized\(themed[^\n]*\n\s*Object\.assign\(edl, asNewCut\(mine[^\n]*\n(?:\s*\/\/[^\n]*\n)*(?:\s*if \(aim\) edl\.notes = \[\.\.\.edl\.notes\.filter\(\(n\) => !isLengthNote\(n\)\), lengthNote\(aim, edlDurationSec\(edl\)\)\];\n(?:\s*\/\/[^\n]*\n)*)?\s*if \(mine !== themed && !mine\.emphasis\) delete edl\.emphasis;/g);
+    const steps = src.match(/const \{ edl: mine, done \} = personalized\(themed[^\n]*\n\s*Object\.assign\(edl, asNewCut\(mine[^\n]*\n(?:\s*\/\/[^\n]*\n)*(?:\s*if \(aim\) edl\.notes = \[\.\.\.edl\.notes\.filter\(\(n\) => !isLengthNote\(n\)\), lengthNote\(aim, edlDurationSec\(edl\)\)\];\n(?:\s*\/\/[^\n]*\n)*)?\s*if \(mine !== themed && !mine\.emphasis\) delete edl\.emphasis;/g);
     expect(steps).toHaveLength(2);
     // The first is buildFromBrief's, with no length note; the second buildOpportunity's, with it.
     expect(steps!.map((x) => [x.includes("asNewCut(mine, { brief: asked })"), x.includes(LENGTH_LINE)])).toEqual([[true, false], [false, true]]);
@@ -919,7 +925,10 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
         h.deps = deps({ prefs: [...BRAND_A, LEN(min, max)] });
         const withRange = await briefWith(o);
         const what = `${name} ${min}-${max}`;
-        expect(withRange.edl, what).toEqual(without.edl);
+        // The cut is the same; its decision record is not, and says why: the range was read and given to the model only.
+        expect({ ...withRange.edl, decision: undefined }, what).toEqual({ ...without.edl, decision: undefined });
+        expect(withRange.edl.decision!.properties.find((p) => p.path === "pacing.durationSec"), what).toMatchObject({ execution: "guidance" });
+        expect(without.edl.decision!.properties.find((p) => p.path === "pacing.durationSec"), what).toBeUndefined();
         expect(withRange.sent, what).toEqual(without.sent);
         expect([what, withRange.calls]).toEqual([what, without.calls]);
         expect(withRange.edl.targetSec, what).not.toEqual({ min, max });
@@ -1081,5 +1090,83 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
     expect(floor.match(/shaped\([^\n]*, person, aim\)/g)).toHaveLength(2);
     expect(floor).toContain("const len = edlDurationSec(aim ? shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person) : edl);");
     expect(floor).toContain("if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }");
+  });
+});
+
+// ===========================================================================
+// The decision record on the saved cut (roadmap 6a, wired by workstream D): written by both build paths from what
+// they did, carried through a person's save, and never taken from the browser.
+describe("the decision record on the saved cut", () => {
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+
+  it("both build paths write it from what they did: the package read, what personalisation applied, the readers that classified", async () => {
+    for (const kind of ["brief", "opportunity"] as const) {
+      const p = projectFor(WS_A);
+      const db = fakeDb(p);
+      if (kind === "brief") await buildFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      else await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      const r = saved(db.tables).decision!;
+      expect(r.madeBy, kind).toBe("separate_readers");
+      expect(r.inputs.personal_dna.status, kind).toBe("present");
+      expect(r.classification, kind).toMatchObject({ scheme: "edit_style", by: "pick_style" });
+      // The brand's confirmed font was applied by the editor, from what personalizeEdl returned.
+      expect(r.properties.find((x) => x.path === "typography.font"), kind).toMatchObject({ execution: "applied", value: expect.anything(), applied: { changed: true } });
+      expect(JSON.stringify(r), kind).not.toContain(TYPED);
+    }
+  });
+
+  it("a person's save keeps the stored record, and a record sent from the browser is never taken", async () => {
+    const p = projectFor(WS_A);
+    const db = fakeDb(p);
+    await buildFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const row = db.tables.studio_builds.at(-1)!;
+    row.id = "b-test";
+    const made = row.edl as Edl;
+    const stored = made.decision!;
+    const updates: Row[] = [];
+    const client = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } } as never;
+    const forged = { ...stored, madeBy: "decision_step" as const, properties: [] };
+    await saveBuildEdl(client, OWNER, WS_A, "b-test", { ...made, decision: forged, segments: made.segments.map((s, i) => (i === 0 ? { ...s, out: s.out - 0.2 } : s)) });
+    expect((updates[0].edl as Edl).decision).toEqual(stored);
+    // A cut with no record (made before it existed) is saved with none, whatever the browser sends.
+    row.edl = { ...made, decision: undefined };
+    await saveBuildEdl(client, OWNER, WS_A, "b-test", { ...made, decision: forged });
+    expect("decision" in (updates[1].edl as Edl)).toBe(false);
+  });
+
+  const updating = (db: ReturnType<typeof fakeDb>, updates: Row[]) => ({ from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } }) as never;
+
+  it("making a cut again writes what happened there: no library read, nothing personalised again, the style kept with the earlier record's reader, or the person's", async () => {
+    const p = projectFor(WS_A);
+    const db = fakeDb(p);
+    db.tables.studio_projects = [p as unknown as Row];
+    await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    const row = db.tables.studio_builds.at(-1)!;
+    row.id = "b-test";
+    const before = (row.edl as Edl).decision!;
+    const updates: Row[] = [];
+    await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", directive: "faster", acct: ACCT });
+    const again = (updates[0].edl as Edl).decision!;
+    expect(again.madeBy).toBe("separate_readers");
+    for (const k of ["personal_dna", "professional", "competitive"] as const) expect(again.inputs[k].status).toBe("not_read");
+    expect(again.properties).toEqual([]);
+    expect(again.classification).toEqual(before.classification);
+    await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", directive: "restyle", acct: ACCT, style: "calm" });
+    expect((updates[1].edl as Edl).decision!.classification).toEqual({ scheme: "edit_style", value: "calm", by: "person", basis: "asked" });
+  });
+
+  it("the whole video, finished as asked: the style's reader, and no model or library read", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    const p = projectFor(WS_A);
+    const db = fakeDb(p);
+    for (const r of db.tables.studio_clips) r.source_path = "TEST/path.mp4";
+    await wholeFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, prompt: "add captions", music: false, acct: ACCT });
+    const r = saved(db.tables).decision!;
+    expect(r.madeBy).toBe("separate_readers");
+    expect(r.classification).toMatchObject({ scheme: "edit_style", by: "pick_style" });
+    expect(r.inputs.brand).toEqual({ status: "not_read", count: null, unit: null });
+    expect(r.inputs.personal_dna.status).toBe("not_read");
+    expect(r.inputs.instruction).toEqual({ status: "present", count: 1, unit: "parts" });
+    expect(h.create).not.toHaveBeenCalled();
   });
 });

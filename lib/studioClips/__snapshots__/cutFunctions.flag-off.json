@@ -584,7 +584,74 @@
             }
           }
         },
-        "textLook": "clean"
+        "textLook": "clean",
+        "decision": {
+          "version": 1,
+          "madeBy": "separate_readers",
+          "inputs": {
+            "instruction": {
+              "status": "present",
+              "count": 1,
+              "unit": "parts"
+            },
+            "guidance": {
+              "status": "absent",
+              "count": 0,
+              "unit": "parts"
+            },
+            "footage": {
+              "status": "present",
+              "count": 2,
+              "unit": "clips"
+            },
+            "brand": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "personal_dna": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            },
+            "professional": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            },
+            "competitive": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            },
+            "objective": {
+              "status": "unknown",
+              "count": null,
+              "unit": null
+            },
+            "platform": {
+              "status": "unknown",
+              "count": null,
+              "unit": null
+            },
+            "capabilities": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            }
+          },
+          "classification": {
+            "scheme": "edit_style",
+            "value": "process",
+            "by": "pick_style",
+            "basis": "niche"
+          },
+          "otherClassifications": [],
+          "direction": null,
+          "properties": [],
+          "unsupported": [],
+          "cost": {}
+        }
       },
       "guide": [
         {
@@ -735,7 +802,74 @@
             }
           }
         },
-        "textLook": "clean"
+        "textLook": "clean",
+        "decision": {
+          "version": 1,
+          "madeBy": "separate_readers",
+          "inputs": {
+            "instruction": {
+              "status": "absent",
+              "count": 0,
+              "unit": "parts"
+            },
+            "guidance": {
+              "status": "absent",
+              "count": 0,
+              "unit": "parts"
+            },
+            "footage": {
+              "status": "present",
+              "count": 2,
+              "unit": "clips"
+            },
+            "brand": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "personal_dna": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            },
+            "professional": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            },
+            "competitive": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            },
+            "objective": {
+              "status": "unknown",
+              "count": null,
+              "unit": null
+            },
+            "platform": {
+              "status": "unknown",
+              "count": null,
+              "unit": null
+            },
+            "capabilities": {
+              "status": "not_read",
+              "count": null,
+              "unit": null
+            }
+          },
+          "classification": {
+            "scheme": "edit_style",
+            "value": "process",
+            "by": "pick_style",
+            "basis": "niche"
+          },
+          "otherClassifications": [],
+          "direction": null,
+          "properties": [],
+          "unsupported": [],
+          "cost": {}
+        }
       },
       "guide": [
         {
