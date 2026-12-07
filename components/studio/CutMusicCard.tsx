@@ -7,7 +7,9 @@ import type { ReactNode } from "react";
 import { Loader2, Music, RefreshCw } from "lucide-react";
 import type { MusicUnserved } from "@/lib/studioClips/types";
 
-export default function CutMusicCard({ name, unserved, retrying = false, onRetry = null, note = null }: {
+export default function CutMusicCard({ name, unserved, retrying = false, onRetry = null, note = null, canEdit = true }: {
+  /** The viewer can change the cut's music; without it, nothing points at a control they don't have. */
+  canEdit?: boolean;
   /** The stored soundtrack's name; null when the cut has no music. */
   name: string | null;
   /** Why the stored music was not served this time; null when it was (or the cut has none). */
@@ -27,7 +29,7 @@ export default function CutMusicCard({ name, unserved, retrying = false, onRetry
             {onRetry && <button type="button" className="ov-btn ghost small" disabled={retrying} onClick={onRetry}>{retrying ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />} Try again</button>}
           </div>
         ) : unserved === "not_available" ? (
-          <p role="status">{"This video's music isn't available to this account any more. Your video is unchanged. Pick another sound to replace it."}</p>
+          <p role="status">{canEdit ? "This video's music isn't available to this account any more. Your video is unchanged. Pick another sound to replace it." : "This video's music isn't available to this account any more. Your video is unchanged."}</p>
         ) : <p>“{name}” is in this video. Change the levels below, pick another sound from your playlist, or take it out.</p>}
       {note}
     </div>

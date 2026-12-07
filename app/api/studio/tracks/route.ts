@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireFeature } from "@/lib/planGuard";
 import { studioRequest, requireMutate, isMissingTable } from "@/lib/studioClips/auth";
-import { listTracks, registerTrack, MAX_TRACKS } from "@/lib/music/tracks";
+import { countTracks, listTracks, registerTrack, MAX_TRACKS } from "@/lib/music/tracks";
 import { errorResponse } from "@/lib/dbError";
 
 export const runtime = "nodejs";
@@ -38,8 +38,8 @@ export async function POST(req: Request) {
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "build_from_clips");
     if (denied) return denied;
     const wsId = ctx.workspace?.id ?? null;
-    const have = await listTracks(ctx.client, ctx.ownerId, wsId);
-    if (have.length >= MAX_TRACKS) return NextResponse.json({ error: `Your playlist holds ${MAX_TRACKS} sounds. Remove one to add another.` }, { status: 400 });
+    // Every ready record counts, shown or not (countTracks), as it always has.
+    if ((await countTracks(ctx.client, ctx.ownerId, wsId)) >= MAX_TRACKS) return NextResponse.json({ error: `Your playlist holds ${MAX_TRACKS} sounds. Remove one to add another.` }, { status: 400 });
     const made = await registerTrack(ctx.client, { ownerId: ctx.ownerId, wsId, uploaderId: viewerId, name: body?.name, sourceName: body?.sourceName, durationSec: body?.durationSec, ext: body?.ext });
     return NextResponse.json(made);
   } catch (e) {

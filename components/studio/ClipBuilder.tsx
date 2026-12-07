@@ -22,6 +22,7 @@ import { captionMotion, type CaptionOverride } from "@/lib/studioClips/captionMo
 import AudioPanel from "./AudioPanel";
 import MusicBox from "./MusicBox";
 import CutMusicCard from "./CutMusicCard";
+import { musicExportBlock } from "@/lib/studioClips/musicExport";
 import VoiceoverCard from "./VoiceoverCard";
 import FinishPanel from "./FinishPanel";
 import TextLayersPanel from "./TextLayersPanel";
@@ -807,6 +808,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         setExp({ phase: "error", progress: 0, message: `This browser can't render video: ${why || "WebCodecs is unavailable."} Open SOCIA in Chrome or Edge on a computer to make the video; your edit is saved and opens there as it is.`, postId: null });
         return;
       }
+      // Music that wasn't served this load: refused before anything is saved or rendered (lib/studioClips/musicExport.ts).
+      const musicBlock = musicExportBlock(edl, data?.musicUnserved);
+      if (musicBlock) { setExp({ phase: "error", progress: 0, message: musicBlock, postId: null }); return; }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
       // saved edit and the preview after a reload are one and the same.
       let toRender: Edl = edl;
@@ -1598,6 +1602,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
               />
               <CutMusicCard
                 name={edl.soundtrack?.name ?? null}
+                canEdit={data.canEdit}
                 // The stored music wasn't served by the latest load (BuildPlayerData.musicUnserved); the saved cut is unchanged.
                 unserved={musicNotPlaying ? data.musicUnserved!.reason : null}
                 retrying={musicRetry}

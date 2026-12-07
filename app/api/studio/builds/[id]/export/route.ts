@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { soundtrackOwned } from "@/lib/music/tracks";
+import { storedMusicBlock } from "@/lib/studioClips/musicExport";
 import { getEntitlements, releaseUsage } from "@/lib/entitlements";
 import { requireFeature, requireUsage } from "@/lib/planGuard";
 import { rateHit } from "@/lib/oauth/runtime";
@@ -33,6 +35,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
     if (!row) return buildMissing(ctx, id);
+    // The stored music is checked here, not taken from the browser: a cut whose music can't be served now isn't
+    // exported (nothing counted, nothing signed).
+    const musicBlock = row.edl?.soundtrack ? storedMusicBlock(await soundtrackOwned(ctx.client, row.edl.soundtrack, ctx.ownerId, row.project_id).catch(() => "unknown" as const)) : null;
+    if (musicBlock) return NextResponse.json({ error: musicBlock }, { status: 409 });
     const path = signedExportPath(viewerId, id);
     if (!path) return NextResponse.json({ error: "Exporting isn't set up on this server." }, { status: 503 });
     if (isOwnCutIdx(row.opportunity_idx)) {

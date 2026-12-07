@@ -110,16 +110,35 @@ export async function soundtrackOwned(client: Supa, st: { trackId?: unknown; pat
  * only when a file isn't in the owner's folder. When the team can't be read, tracks outside the owner's folder are in
  * neither list this time: never judged a former member's on a failed read.
  */
-async function sortTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<{ owned: TrackRow[]; former: TrackRow[]; known: boolean }> {
+async function sortTracks(client: Supa, ownerId: string, rows: TrackRow[], viewerId?: string | null): Promise<{ owned: TrackRow[]; former: TrackRow[]; known: boolean }> {
   if (!rows.length) return { owned: [], former: [], known: true };
-  const owner = ownerId.toLowerCase();
-  const team = rows.some((r) => trackUploaderOf(r.path) !== owner) ? await trackUploaders(client, ownerId) : { uploaders: new Set([owner]), known: true };
+  // The owner, and the person acting now (signed in to this brand, so on its team): their folders need no team read.
+  const sure = new Set([ownerId.toLowerCase(), ...(viewerId ? [viewerId.toLowerCase()] : [])]);
+  const team = rows.some((r) => !sure.has(trackUploaderOf(r.path) ?? "")) ? await trackUploaders(client, ownerId) : { uploaders: sure, known: true };
+  for (const id of sure) team.uploaders.add(id);
   return { owned: rows.filter((r) => trackOwnsPath(r, team.uploaders)), former: team.known ? rows.filter((r) => formerTeamTrack(r, team.uploaders)) : [], known: team.known };
 }
 
-/** The team couldn't be read, so whether this sound is the library's can't be told right now: nothing was changed; try again. */
+/** The team couldn't be read, so whether this sound is the library's can't be told right now. */
 export class TrackCheckUnavailable extends Error {
-  constructor() { super("This sound couldn't be checked just now. Nothing was changed. Try again."); this.name = "TrackCheckUnavailable"; }
+  constructor() { super("This sound couldn't be checked just now. Try again."); this.name = "TrackCheckUnavailable"; }
+}
+
+/** The ready records of a playlist, every one, as stored (whether or not each can be shown): what the limit counts. */
+async function readyRecords(client: Supa, ownerId: string, wsId: string | null): Promise<TrackRow[]> {
+  return viaTable<TrackRow[]>(
+    async () => {
+      const { data, error } = await scopeToWorkspace(client.from("studio_tracks").select(COLS).eq("user_id", ownerId).eq("ready", true).order("created_at", { ascending: false }).limit(MAX_TRACKS), wsId);
+      if (error) throw error;
+      return (data ?? []) as TrackRow[];
+    },
+    async () => storedList(await readDetail(client, ownerId, wsId)).filter((s) => s.ready).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((s) => rowOf(s, ownerId, wsId)),
+  );
+}
+
+/** How many sounds the playlist holds for its limit (MAX_TRACKS): every ready record, shown or not, as on main. */
+export async function countTracks(client: Supa, ownerId: string, wsId: string | null): Promise<number> {
+  return (await readyRecords(client, ownerId, wsId)).length;
 }
 
 const COLS = "id, user_id, workspace_id, name, source_name, path, duration_s, bytes, ready, created_at, last_used_at";
@@ -177,14 +196,7 @@ const rowOf = (s: Stored, ownerId: string, wsId: string | null): TrackRow => ({ 
  * tracks (formerTeamTrack), unsigned and marked unavailable, so every record in their library can be seen and removed.
  */
 export async function listTracks(client: Supa, ownerId: string, wsId: string | null, opts: { isOwner?: boolean } = {}): Promise<Track[]> {
-  const all = await viaTable<TrackRow[]>(
-    async () => {
-      const { data, error } = await scopeToWorkspace(client.from("studio_tracks").select(COLS).eq("user_id", ownerId).eq("ready", true).order("created_at", { ascending: false }).limit(MAX_TRACKS), wsId);
-      if (error) throw error;
-      return (data ?? []) as TrackRow[];
-    },
-    async () => storedList(await readDetail(client, ownerId, wsId)).filter((s) => s.ready).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((s) => rowOf(s, ownerId, wsId)),
-  );
+  const all = await readyRecords(client, ownerId, wsId);
   const { owned, former } = await sortTracks(client, ownerId, all);
   const urls = await signUrls(client, owned.map((r) => r.path)).catch(() => ({}) as Record<string, string>);
   const formerIds = new Set(opts.isOwner ? former.map((r) => r.id) : []);
@@ -193,13 +205,13 @@ export async function listTracks(client: Supa, ownerId: string, wsId: string | n
     .map((r) => (formerIds.has(r.id) ? { ...toTrack(r, null), unavailable: true as const } : toTrack(r, urls[r.path] ?? null)));
 }
 
-export async function loadTrack(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<TrackRow | null> {
+export async function loadTrack(client: Supa, ownerId: string, wsId: string | null, id: string, opts: { viewerId?: string | null } = {}): Promise<TrackRow | null> {
   // A record whose file isn't its own is not found (trackOwnsPath): confirm, rename, delete and the cut's music all
   // start here. When the team can't be read, a sound outside the owner's folder can't be told either way: that throws
   // TrackCheckUnavailable (an error to retry, not "not found"), and nothing is changed.
   const row = await loadTrackRecord(client, ownerId, wsId, id);
   if (!row) return null;
-  const sorted = await sortTracks(client, ownerId, [row]);
+  const sorted = await sortTracks(client, ownerId, [row], opts.viewerId);
   if (sorted.owned.length) return row;
   if (!sorted.known) throw new TrackCheckUnavailable();
   return null;
@@ -245,9 +257,12 @@ async function fileSize(client: Supa, path: string): Promise<number> {
   return Number((obj?.metadata as { size?: number } | undefined)?.size ?? 0);
 }
 
-/** The file is up: check it is there and not empty, then the track joins the playlist. */
-export async function confirmTrack(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<Track | null> {
-  const row = await loadTrack(client, ownerId, wsId, id);
+/**
+ * The file is up: check it is there and not empty, then the track joins the playlist. `viewerId`: the person
+ * confirming their own upload; a file in their own folder needs no team read, so a failed one can't stop it.
+ */
+export async function confirmTrack(client: Supa, ownerId: string, wsId: string | null, id: string, opts: { viewerId?: string | null } = {}): Promise<Track | null> {
+  const row = await loadTrack(client, ownerId, wsId, id, opts);
   if (!row) return null;
   const bytes = await fileSize(client, row.path);
   if (!bytes) throw new Error("The sound didn't arrive. Drop it again.");

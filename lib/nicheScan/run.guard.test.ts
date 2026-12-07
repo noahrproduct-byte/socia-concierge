@@ -7,7 +7,7 @@ import type { TrendingReel } from "../trendSignals";
 const ME = "aaaaaaaa-0000-4000-8000-000000000001";
 const OTHER = "bbbbbbbb-0000-4000-8000-000000000002";
 const NOW = Date.now();
-const state = { job: null as Record<string, unknown> | null, updates: [] as Record<string, unknown>[], where: [] as [string, unknown][], plan: "free", entCalls: 0 };
+const state = { job: null as Record<string, unknown> | null, updates: [] as Record<string, unknown>[], where: [] as [string, unknown][], plan: "free", entCalls: 0, wsFails: false };
 
 const query = () => {
   let upd: Record<string, unknown> | null = null;
@@ -26,7 +26,7 @@ const svc = { from: () => query() };
 vi.mock("../supabase/service", () => ({ createServiceClient: () => svc }));
 vi.mock("../workspaces", async (orig) => ({
   ...(await orig<typeof import("../workspaces")>()),
-  workspacesByIds: async (_s: unknown, ids: string[]) => new Map(ids.map((id) => [id, { id, ownerId: id === "ws-mine" || id === "ws-paused" ? ME : OTHER, suspended: id === "ws-paused", name: "x" }])),
+  workspacesByIdsRead: async (_s: unknown, ids: string[]) => (state.wsFails ? null : new Map(ids.map((id) => [id, { id, ownerId: id === "ws-mine" || id === "ws-paused" ? ME : OTHER, suspended: id === "ws-paused", name: "x" }]))),
 }));
 vi.mock("../entitlements", async (orig) => ({
   ...(await orig<typeof import("../entitlements")>()),
@@ -34,7 +34,7 @@ vi.mock("../entitlements", async (orig) => ({
   canUseFeature: (ent: { plan: string }) => ent.plan === "pro",
 }));
 
-const { ctxFor, refreshBrand, runSlice } = await import("./run");
+const { ctxFor, runSlice } = await import("./run");
 const { initialState, pickReels } = await import("./plan");
 
 const reel = (i: number): TrendingReel => ({
@@ -48,7 +48,7 @@ const job = (over: Record<string, unknown> = {}, result: unknown = initialState(
 });
 const failedWith = () => state.updates.find((u) => u.status === "failed")?.error;
 
-beforeEach(() => { state.updates = []; state.where = []; state.plan = "free"; state.entCalls = 0; });
+beforeEach(() => { state.updates = []; state.where = []; state.plan = "free"; state.entCalls = 0; state.wsFails = false; });
 
 describe("ctxFor", () => {
   it("refuses a workspace the user does not own, and logs it", async () => {
@@ -112,18 +112,13 @@ describe("runSlice refuses a job SOCIA could not have written, before any paid s
   });
 });
 
-describe("the weekly refresh", () => {
-  it("a paused brand's playbook, or one naming another customer's workspace, goes to the back of the list with no paid work", async () => {
-    const s = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    for (const ws of ["ws-paused", "ws-theirs"]) {
-      state.updates = []; state.where = [];
-      const key = `${ME}:${ws}:playbook:v1`;
-      expect(await refreshBrand(svc, { userId: ME, workspaceId: ws, key })).toBeNull();
-      expect(state.updates).toHaveLength(1);
-      expect(Object.keys(state.updates[0])).toEqual(["updated_at"]);
-      expect(state.where).toEqual([["niche", key]]);
-    }
+describe("a job whose workspace can't be read", () => {
+  it("is put back to run later, not failed, and nothing paid starts", async () => {
+    state.job = job();
+    state.wsFails = true;
+    await runSlice(svc, "job-1");
+    expect(failedWith()).toBeUndefined();
+    expect(state.updates.some((u) => "started_at" in u && u.started_at === null && !("status" in u))).toBe(true);
     expect(state.entCalls).toBe(0);
-    s.mockRestore();
   });
 });

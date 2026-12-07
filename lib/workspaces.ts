@@ -113,10 +113,15 @@ export async function listWorkspaces(supabase: Supa, userId: string): Promise<Wo
 
 /** Workspaces by id, for jobs that run across accounts (service role). Missing ids are absent. */
 export async function workspacesByIds(supabase: Supa, ids: string[]): Promise<Map<string, Workspace>> {
+  return (await workspacesByIdsRead(supabase, ids)) ?? new Map();
+}
+
+/** workspacesByIds, or null when the read failed: "not there" and "couldn't read" are told apart. */
+export async function workspacesByIdsRead(supabase: Supa, ids: string[]): Promise<Map<string, Workspace> | null> {
   const out = new Map<string, Workspace>();
   if (!ids.length) return out;
   const { data, error } = await supabase.from("workspaces").select(COLS).in("id", ids);
-  if (error) return out;
+  if (error) return null;
   for (const r of (data ?? []) as Row[]) out.set(r.id, { ...toWorkspace(r), role: "owner" });
   return out;
 }

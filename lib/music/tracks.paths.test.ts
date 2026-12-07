@@ -150,4 +150,20 @@ describe("when the team can't be read", () => {
     expect((await listTracks(client(), OWNER, null, { isOwner: true })).find((t) => t.id === T_MEMBER)?.url).toBeTruthy();
     log.mockRestore();
   });
+
+  it("a member confirming their own upload is not stopped by it: the same record is confirmed, nothing else is made", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    state.teamFails = true;
+    state.tracks[1].ready = false;
+    const t = await confirmTrack(client(), OWNER, null, T_MEMBER, { viewerId: MEMBER });
+    expect(t?.id).toBe(T_MEMBER);
+    expect(t?.url).toBe(`https://signed/${MEMBER}/library/music/${T_MEMBER}.mp3`);
+    expect(state.tracks).toHaveLength(3);
+    expect(state.removed).toEqual([]);
+    log.mockRestore();
+  });
+
+  it("says plainly that it couldn't be checked, without claiming nothing changed", () => {
+    expect(new TrackCheckUnavailable().message).toBe("This sound couldn't be checked just now. Try again.");
+  });
 });

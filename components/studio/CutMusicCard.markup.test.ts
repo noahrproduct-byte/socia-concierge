@@ -28,6 +28,11 @@ describe("CutMusicCard", () => {
     expect(html).not.toContain("<button");
   });
 
+  it("not_available for someone who can't edit: no pointer at a control they don't have", () => {
+    const html = draw({ name: "Sunset drive", unserved: "not_available", canEdit: false });
+    expect(text(html)).toBe("Music in this video This video's music isn't available to this account any more. Your video is unchanged.");
+  });
+
   it("served music and no music read as before", () => {
     expect(text(draw({ name: "Sunset drive", unserved: null }))).toBe("Music in this video “Sunset drive” is in this video. Change the levels below, pick another sound from your playlist, or take it out.");
     expect(text(draw({ name: null, unserved: null }))).toBe("Music in this video No sound in this video yet. Drop one below, or pick one from your playlist.");

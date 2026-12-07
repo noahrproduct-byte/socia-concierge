@@ -11,6 +11,8 @@ vi.mock("../supabase/service", () => ({ createServiceClient: () => db }));
 const alarms: { fingerprint: string; title: string }[] = [];
 vi.mock("../providerAlarm", async (orig) => ({ ...(await orig<typeof import("../providerAlarm")>()), raiseAdminAlarm: async (a: { fingerprint: string; title: string }) => { alarms.push(a); } }));
 let dueFails = false;
+let wsFails = false;
+const OTHER = "22222222-2222-2222-2222-222222222222";
 vi.mock("../entitlements", () => ({ getEntitlements: async () => ({ plan: "growth" }), canUseFeature: () => true }));
 
 const { refreshDue } = await import("./run");
@@ -47,6 +49,7 @@ const scansStarted = () => db.log.filter((q) => q.table === "intelligence_jobs" 
 beforeEach(() => {
   alarms.length = 0;
   dueFails = false;
+  wsFails = false;
   rows = ["wA", "wB", "wC"].map((w, i) => playbook(w, i));
   db = fakeDb((q: Q) => {
     if (q.table === "niche_trends" && q.op === "select" && filterOf(q, "niche", "like") && dueFails) return { data: null, error: { message: "column data->>checkedAt does not exist" } };
@@ -57,7 +60,8 @@ beforeEach(() => {
       if (r) r.data = (q.payload as { data: Record<string, unknown> }).data;
       return { data: null, error: null };
     }
-    if (q.table === "workspaces") return { data: ((filterOf(q, "id", "in") as string[] | undefined) ?? []).map((id) => ({ id, owner_id: U, name: id, is_default: false, plan_suspended_at: null, created_at: "2026-01-01" })), error: null };
+    if (q.table === "workspaces" && wsFails) return { data: null, error: { message: "timeout" } };
+    if (q.table === "workspaces") return { data: ((filterOf(q, "id", "in") as string[] | undefined) ?? []).map((id) => ({ id, owner_id: id === "wForeign" ? OTHER : U, name: id, is_default: false, plan_suspended_at: null, created_at: "2026-01-01" })), error: null };
     if (q.table === "intelligence_jobs" && q.op === "insert") return { data: { id: `job-${(q.payload as { workspace_id: string }).workspace_id}` }, error: null };
     return undefined;
   });
@@ -136,5 +140,32 @@ describe("the weekly niche research", () => {
     expect(alarms.map((a) => a.fingerprint)).toEqual(["niche-scan-due:2026-12-06"]);
     expect(err.mock.calls.some((c) => String(c[0]).includes("due playbooks unreadable"))).toBe(true);
     err.mockRestore();
+  });
+});
+
+describe("brands the weekly research can't run for (paused, gone, or not the key's user's)", () => {
+  it("a key naming another customer's workspace is stamped checked, its Read date untouched, and nothing runs", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rows = [playbook("wForeign", 0)];
+    const before = rows[0].updated_at;
+    const { gate } = fakeGate(() => ({ run: true, why: "in_use" }));
+    const out = await refreshDue(db, NOW, 2, gate);
+    expect(out.started).toBe(0);
+    expect(scansStarted()).toEqual([]);
+    expect(rows[0].updated_at).toBe(before);
+    expect(rows[0].data.checkedAt).toBe(NOW.toISOString());
+    log.mockRestore();
+  });
+
+  it("a workspaces read that fails changes nothing on the row and starts nothing; the next run tries again", async () => {
+    rows = [playbook("wA", 0)];
+    const before = JSON.stringify(rows[0]);
+    wsFails = true;
+    const { gate } = fakeGate(() => ({ run: true, why: "in_use" }));
+    expect((await refreshDue(db, NOW, 2, gate)).started).toBe(0);
+    expect(JSON.stringify(rows[0])).toBe(before);
+    expect(db.log.some((q) => q.table === "niche_trends" && q.op === "update")).toBe(false);
+    wsFails = false;
+    expect((await refreshDue(db, NOW, 2, fakeGate(() => ({ run: true, why: "in_use" })).gate)).started).toBe(1);
   });
 });
