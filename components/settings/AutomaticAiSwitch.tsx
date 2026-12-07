@@ -56,8 +56,8 @@ export default function AutomaticAiSwitch({ canEdit, initial }: { canEdit: boole
         <div className="anc-text">
           <b>Automatic AI analysis</b>
           <span>
-            {on === true && "On. While this brand is in use, SOCIA refreshes its niche research every week and drafts replies to new comments if your plan includes them."}
-            {on === false && "Off. SOCIA researches your niche and drafts comment replies for this brand only when you ask. Automatic replies and automatic trend discovery keep their own switches."}
+            {on === true && "On. While this brand is in use, SOCIA refreshes its niche research about once a week, when the accounts it follows have posted something new."}
+            {on === false && "Off. SOCIA researches this brand's niche only when you ask. Automatic replies and automatic trend discovery keep their own switches."}
             {on != null && ` Brands nobody has opened for ${ACTIVE_WINDOW_DAYS} days pause on their own and start again when someone opens them.`}
             {on != null && !canEdit && " The owner or an Admin can change this."}
             {on == null && loading && "Loading this setting."}

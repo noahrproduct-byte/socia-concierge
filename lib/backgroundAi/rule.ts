@@ -1,7 +1,7 @@
 // Should SOCIA spend money on automatic AI for this brand now? (Noah, 2026-12-06: "If I have ten connected
 // brands but actively manage only two, SOCIA should not automatically perform expensive AI research across
 // all ten.") One rule for every scheduled job that calls a paid model on its own: the weekly niche research,
-// automatic trend discovery, background comment drafting, forced weekly plans. Syncing, analytics
+// automatic trend discovery, forced weekly plans. Syncing, analytics
 // and publishing never come here: only paid AI is gated.
 //
 // A brand is in use when a person opened it in the last ACTIVE_WINDOW_DAYS (lib/backgroundAi/load.ts records
@@ -17,10 +17,9 @@ export const ACTIVE_WINDOW_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 /** The jobs this rule governs; each one's name in counts, logs and pause notes. */
-// Automatic comment replies are not here: the customer turns them on so they work while they are away, so they
-// never pause for a brand nobody opens (they still obey a paused brand, their own switch, the plan and ceilings).
-export type BackgroundJob = "niche_scan" | "trend_watch" | "inbox_drafts" | "weekly_plan";
-export const BACKGROUND_JOBS: BackgroundJob[] = ["niche_scan", "trend_watch", "inbox_drafts", "weekly_plan"];
+// Comments are not here at all: reading, drafting and automatic replies behave as they did before this rule.
+export type BackgroundJob = "niche_scan" | "trend_watch" | "weekly_plan";
+export const BACKGROUND_JOBS: BackgroundJob[] = ["niche_scan", "trend_watch", "weekly_plan"];
 
 /**
  * What SOCIA knows about a brand's use. `lastUsedAt`: the last time a person opened this brand.
@@ -182,14 +181,13 @@ export function pauseState(switchOn: boolean | null, note: PauseNote | null | un
 }
 
 /**
- * The one line a screen shows for a paused job: why, and when the result was made (`lastUpdated`, already
- * formatted by the screen, e.g. "Nov 20"). No em dashes, sentence case. Pure.
+ * The one line a screen shows for a paused job: why. When the result was made is the screen's own (the niche
+ * card's header says when it was read). No em dashes, sentence case. Pure.
  */
-export function pauseLine(state: PauseState, opts: { what?: string; next?: string; lastUpdated?: string | null } = {}): string | null {
+export function pauseLine(state: PauseState, opts: { what?: string; next?: string } = {}): string | null {
   if (!state) return null;
   const what = opts.what ?? "Automatic updates";
-  const tail = opts.lastUpdated ? ` Last updated ${opts.lastUpdated}.` : "";
   return state === "switched_off"
-    ? `${what} are off for this brand, so this updates only when you ask.${tail}`
-    : `${what} were paused because this brand hadn't been used lately. They restart with ${opts.next ?? "the next update"} now that you're back.${tail}`;
+    ? `${what} are off for this brand, so this updates only when you ask.`
+    : `${what} were paused because this brand hadn't been used lately. They restart with ${opts.next ?? "the next update"} now that you're back.`;
 }

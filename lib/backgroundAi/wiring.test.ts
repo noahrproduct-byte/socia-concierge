@@ -1,6 +1,6 @@
 // Where the active-brand rule is wired, and where it must never be: only paid AI is gated (Noah, 2026-12-06).
 // Syncing, snapshots, analytics, insights and publishing keep running for every brand.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -11,16 +11,19 @@ describe("the active-brand rule's reach", () => {
     expect(read("lib/nicheScan/run.ts")).toMatch(/openGate\(svc, "niche_scan"/);
     expect(read("app/api/jobs/niche-scan/route.ts")).toMatch(/refreshDue\(/);
     expect(read("app/api/jobs/niche-scan/route.ts")).not.toMatch(/duePlaybooks|refreshBrand/);
-    expect(read("lib/commentAuto.ts")).toMatch(/openGate\(svc, "inbox_drafts"/);
     expect(read("lib/trendWatchServer.ts")).toMatch(/openGate\(svc, "trend_watch"/);
     expect(read("lib/weeklyPlanJob.ts")).toMatch(/openGate\(svc, "weekly_plan"/);
   });
 
-  it("never pauses automatic comment replies: the customer turned them on to work while they are away", () => {
-    const src = read("lib/commentAuto.ts");
-    expect(src).not.toMatch(/auto_replies/);
-    expect(src).not.toMatch(/autoReplies/);
-    expect(read("app/(app)/comments/page.tsx")).not.toMatch(/backgroundAi/);
+  it("leaves comments entirely alone: nothing that reads, drafts or answers comments uses it", () => {
+    const files = [
+      ...readdirSync(join(process.cwd(), "lib")).filter((f) => f.startsWith("comment")).map((f) => `lib/${f}`),
+      "components/CommentsInbox.tsx", "app/(app)/comments/page.tsx", "app/api/jobs/comment-replies/route.ts",
+      ...readdirSync(join(process.cwd(), "app/api/comments")).map((d) => `app/api/comments/${d}/route.ts`),
+    ];
+    expect(files.length).toBeGreaterThan(5);
+    for (const p of files) expect(read(p), p).not.toMatch(/backgroundAi/);
+    expect(read("lib/backgroundAi/rule.ts")).not.toMatch(/inbox_drafts|auto_replies/);
   });
 
   it("never reaches syncing, snapshots, insights or publishing", () => {

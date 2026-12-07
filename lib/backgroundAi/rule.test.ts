@@ -154,11 +154,11 @@ describe("what a screen shows for a gated result", () => {
   });
 
   it("says why and when in one plain line, without em dashes", () => {
-    const inactive = pauseLine("inactive", { lastUpdated: "Nov 20" });
-    expect(inactive).toBe("Automatic updates were paused because this brand hadn't been used lately. They restart with the next update now that you're back. Last updated Nov 20.");
-    expect(pauseLine("switched_off", { lastUpdated: "Dec 6" })).toBe("Automatic updates are off for this brand, so this updates only when you ask. Last updated Dec 6.");
+    const inactive = pauseLine("inactive");
+    expect(inactive).toBe("Automatic updates were paused because this brand hadn't been used lately. They restart with the next update now that you're back.");
     expect(pauseLine("switched_off")).toBe("Automatic updates are off for this brand, so this updates only when you ask.");
-    expect(pauseLine(null, { lastUpdated: "Dec 6" })).toBeNull();
+    expect(pauseLine("inactive", { what: "Automatic trend updates" })).toMatch(/^Automatic trend updates were paused/);
+    expect(pauseLine(null)).toBeNull();
     expect(`${inactive}`).not.toMatch(/\u2014/);
   });
 });

@@ -90,7 +90,7 @@ describe("the gate a job asks before paid AI", () => {
 
   it("treats the default workspace as the default brand, active when the account was used anywhere", async () => {
     world({ opens: [opened("w2", 1)], firstOpen: iso(60), workspaces: [ws("w0", { is_default: true }), ws("w2")] });
-    const gate = openGate(db, "inbox_drafts", NOW);
+    const gate = openGate(db, "weekly_plan", NOW);
     expect(await gate.check({ ownerId: "u1", workspaceId: "w0" })).toEqual({ run: true, why: "default_brand" });
     expect(await gate.check({ ownerId: "u1", workspaceId: null })).toEqual({ run: true, why: "default_brand" });
   });
@@ -104,7 +104,7 @@ describe("the gate a job asks before paid AI", () => {
 
   it("doesn't spend when the brand's switch can't be read", async () => {
     world({ opens: [opened("default", 1)], firstOpen: iso(60), profileError: true });
-    const gate = openGate(db, "inbox_drafts", NOW);
+    const gate = openGate(db, "weekly_plan", NOW);
     expect(await gate.check({ ownerId: "u1", workspaceId: null })).toEqual({ run: false, reason: "unreadable" });
   });
 
@@ -118,7 +118,7 @@ describe("the gate a job asks before paid AI", () => {
 
   it("reads the switch only for brands in use, and honours it unless the customer turned the job on", async () => {
     world({ opens: [opened("w1", 1), opened("default", 1)], firstOpen: iso(60), workspaces: [ws("w1", { brand_detail: { backgroundAi: { off: true } } }), ws("w9")], profileDetail: { backgroundAi: { off: true } } });
-    const gate = openGate(db, "inbox_drafts", NOW);
+    const gate = openGate(db, "weekly_plan", NOW);
     expect(await gate.check({ ownerId: "u1", workspaceId: "w1" })).toEqual({ run: false, reason: "switched_off" });
     expect(await gate.check({ ownerId: "u1", workspaceId: null })).toEqual({ run: false, reason: "switched_off" });
     expect(await gate.check({ ownerId: "u1", workspaceId: "w1" }, { promised: true })).toEqual({ run: true, why: "in_use" });

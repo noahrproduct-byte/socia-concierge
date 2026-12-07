@@ -6,13 +6,10 @@
 // requests with an error, and the components show their own error states.
 import NicheScanCard from "@/components/NicheScanCard";
 import AutomaticAiSwitch from "@/components/settings/AutomaticAiSwitch";
-import CommentsInbox, { type SyncInfo } from "@/components/CommentsInbox";
 import ReelFeed from "@/components/discover/ReelFeed";
 import { PageTitle } from "@/components/system";
 import type { ScanView } from "@/lib/nicheScan/run";
 import type { Playbook } from "@/lib/nicheScan/playbook";
-import type { CommentDraft } from "@/lib/commentDrafts";
-import { DRAFT_PENDING } from "@/lib/commentDraftFlags";
 import { pauseLine, pauseState } from "@/lib/backgroundAi/rule";
 
 const DAY = 86_400_000;
@@ -33,30 +30,6 @@ const PLAYBOOK: Playbook = {
 };
 
 const view = (paused: ScanView["paused"]): ScanView => ({ jobId: null, progress: null, playbook: PLAYBOOK, playbookAt: ago(19), niche: "Pizza restaurant", paused });
-
-let n = 0;
-const comment = (author: string, text: string, draft: string | null, hoursAgo: number): CommentDraft => {
-  n++;
-  return {
-    id: `lab-${n}`, platform: n % 2 ? "instagram" : "facebook", account_id: "acc", post_id: "post", comment_id: `c${n}`, author, comment_text: text,
-    comment_created_at: new Date(NOW - hoursAgo * 3_600_000).toISOString(), post_caption: "Friday night pizza special",
-    draft, status: "drafted", sent_reply_id: null, error: draft == null ? DRAFT_PENDING : null,
-    created_at: new Date(NOW - hoursAgo * 3_600_000).toISOString(), updated_at: new Date(NOW - hoursAgo * 3_600_000).toISOString(),
-  } as CommentDraft;
-};
-
-const MIXED: CommentDraft[] = [
-  comment("@mia", "Is the special on Saturdays too?", "It's Fridays only for now, but we'd love to see you any night!", 2),
-  comment("@leo", "Best crust in town", "Thank you, Leo! The dough rests for three days, so that means a lot.", 5),
-  comment("@ana", "Do you have a gluten free base?", null, 30),
-  comment("@sam", "Love this place", null, 40),
-  comment("@kai", "What time do you close?", null, 52),
-];
-const UNDRAFTED: CommentDraft[] = [
-  comment("@jo", "Can I book for eight people?", null, 20),
-  comment("@raj", "Amazing pizza", null, 26),
-];
-const AFTER_CHECK: SyncInfo = { scanned: 14, newComments: 3, drafted: 2, capped: false, facebook: true, instagram: true, problems: [], pending: 3 };
 
 const TREND_PAUSED = pauseLine(pauseState(null, { since: ago(1) }, false), { what: "Automatic trend updates" });
 
@@ -101,13 +74,6 @@ export default function BackgroundLab() {
       </Section>
       <Section title="Automatic AI analysis: member, read only">
         <AutomaticAiSwitch canEdit={false} initial={{ on: true }} />
-      </Section>
-
-      <Section title="Comments: two drafted, three without a draft, after a check">
-        <CommentsInbox initial={MIXED} connected={{ facebook: true, instagram: true }} auto={{ enabled: false }} canChangeAuto initialSync={AFTER_CHECK} />
-      </Section>
-      <Section title="Comments: none drafted yet">
-        <CommentsInbox initial={UNDRAFTED} connected={{ facebook: true, instagram: true }} auto={{ enabled: false }} canChangeAuto />
       </Section>
 
       <Section title="Discover Trending: automatic discovery paused">

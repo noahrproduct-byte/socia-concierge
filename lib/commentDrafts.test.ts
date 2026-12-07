@@ -24,20 +24,14 @@ vi.mock("./comments", () => ({
 const { syncCommentDrafts, readDraft, autoSafe, steersModel, AUTO_REPLY_MAX } = await import("./commentDrafts");
 
 type Res = { data?: unknown; error: { message: string } | null };
-// The client's query builder as the sync uses it: the seen check ends in `in`, the waiting-for-a-draft read in
-// `limit` (none unless a test gives some), saves are upserts and updates.
-function db(opts: { read: Res; upsert: Res; pending?: Res & { count?: number } }) {
+function db(opts: { read: Res; upsert: Res }) {
   const upserts: unknown[] = [];
-  const updates: unknown[] = [];
   const q: Record<string, unknown> = {};
   Object.assign(q, {
-    select: () => q, eq: () => q, is: () => q, not: () => q, order: () => q,
-    in: () => Promise.resolve(opts.read),
-    limit: () => Promise.resolve(opts.pending ?? { data: [], count: 0, error: null }),
+    select: () => q, eq: () => q, in: () => Promise.resolve(opts.read),
     upsert: (row: unknown) => { upserts.push(row); return Promise.resolve(opts.upsert); },
-    update: (row: unknown) => { updates.push(row); const u: Record<string, unknown> = {}; Object.assign(u, { eq: () => u, then: (ok: (r: Res) => unknown) => Promise.resolve({ error: null }).then(ok) }); return u; },
   });
-  return { client: { from: () => q }, upserts, updates };
+  return { client: { from: () => q }, upserts };
 }
 const brand = { name: "Salvo's", niche: "restaurant", notes: null } as never;
 

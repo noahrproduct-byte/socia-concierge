@@ -48,13 +48,14 @@ describe("the niche card's pause state", () => {
     expect((await readScan(ctx, { continueRun: false })).paused).toBeNull();
   });
 
-  it("keeps the off line after a refresh by hand, with that refresh's date in the card's own format", async () => {
+  it("keeps the off line after a refresh by hand, and leaves the date to the card's header", async () => {
     switchOn = false;
     playbookAt = "2026-12-06T09:00:00Z";
     const view = await readScan(ctx, { continueRun: false });
     expect(view.paused).toBe("switched_off");
-    const day = new Date(playbookAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    expect(pausedLineFor(view)).toBe(`Automatic updates are off for this brand, so this updates only when you ask. Last updated ${day}.`);
+    expect(view.playbookAt).toBe(playbookAt);
+    expect(pausedLineFor(view)).toBe("Automatic updates are off for this brand, so this updates only when you ask.");
+    expect(pausedLineFor({ ...view, paused: "inactive" })).not.toMatch(/Last updated/);
     expect(pausedLineFor({ ...view, paused: null })).toBeNull();
   });
 });

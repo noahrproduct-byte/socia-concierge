@@ -17,7 +17,7 @@ import { recordAiUsage } from "./aiUsage";
 import { fetchFacebookComments, fetchInstagramComments, replyToComment, type CommentPlatform, type CommentRead, type SocialComment } from "./comments";
 import { getFbSnapshot } from "./facebookSync";
 import { getIgSnapshot } from "./instagramSync";
-import { DRAFT_PENDING, SUGGEST_SKIP } from "./commentDraftFlags";
+import { SUGGEST_SKIP } from "./commentDraftFlags";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -165,11 +165,7 @@ This brand replies to comments automatically. Start your output with AUTO: or RE
 export type SyncProblem = { platform: CommentPlatform | "socia"; message: string; postsChecked: number; postsFailed: number };
 
 const DRAFTS_UNSAVED = "SOCIA couldn't save reply drafts, so it didn't draft any. Check for new comments again in a few minutes; if this keeps happening, contact support.";
-export type SyncResult = {
-  scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[];
-  /** Comments still without a drafted reply after a sync that drafts; null when they couldn't be counted. */
-  pending?: number | null;
-};
+export type SyncResult = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[] };
 
 /** Read new comments across the workspace's connected platforms and draft
  *  replies for the ones SOCIA hasn't stored yet. */
@@ -178,11 +174,7 @@ export async function syncCommentDrafts(
   ownerId: string,
   workspaceId: string | null,
   brand: BrandVoice,
-  /**
-   * draft: false reads and stores new comments without any model call (the brand's scheduled drafting is paused,
-   * lib/backgroundAi): they wait in the inbox marked DRAFT_PENDING, and the next sync that drafts fills them in.
-   */
-  opts: { classify?: boolean; draft?: boolean } = {},
+  opts: { classify?: boolean } = {},
 ): Promise<SyncResult> {
   const [fb, ig] = await Promise.all([
     getFbSnapshot(supabase, ownerId, workspaceId ?? undefined).catch(() => null),
@@ -234,20 +226,11 @@ export async function syncCommentDrafts(
     for (const r of (data ?? []) as Array<{ platform: string; comment_id: string }>) seen.add(`${r.platform}:${r.comment_id}`);
   }
   const fresh = all.filter((c) => !seen.has(`${c.platform}:${c.commentId}`));
-  const drafting = opts.draft !== false;
+  const toDraft = fresh.slice(0, DRAFT_CAP_PER_SYNC);
 
-  // Comments stored earlier without a draft come first, so a busy brand's backlog drains instead of waiting
-  // behind every new comment.
-  const backlog = drafting ? await draftPending(supabase, ownerId, workspaceId, brand, opts.classify, DRAFT_CAP_PER_SYNC) : null;
-  let drafted = backlog?.drafted ?? 0;
-  const room = drafting ? Math.max(0, DRAFT_CAP_PER_SYNC - (backlog?.tried ?? 0)) : 0;
-
-  // New comments: drafted within what is left of this sync's drafts; the rest are stored without a draft (no
-  // model call), so none is lost if it scrolls out of the recent posts before the next sync.
-  let storedPending = 0;
-  for (const [i, c] of fresh.entries()) {
-    const draftThis = i < room;
-    const d: Drafted = draftThis ? await draftReply({ comment: c, brand, ownerId, classify: opts.classify }) : { text: null, skip: false };
+  let drafted = 0;
+  for (const c of toDraft) {
+    const d = await draftReply({ comment: c, brand, ownerId, classify: opts.classify });
     const row = {
       // Only when the brand replies automatically: comment-auto.sql added the column.
       ...(opts.classify ? { auto_ok: Boolean(d.auto) } : {}),
@@ -263,7 +246,7 @@ export async function syncCommentDrafts(
       post_caption: c.postCaption,
       draft: d.text,
       status: "drafted",
-      error: !draftThis ? DRAFT_PENDING : d.skip ? SUGGEST_SKIP : null,
+      error: d.skip ? SUGGEST_SKIP : null,
       updated_at: new Date().toISOString(),
     };
     const { error } = await supabase.from("comment_drafts").upsert(row, { onConflict: "user_id,platform,comment_id", ignoreDuplicates: true });
@@ -273,41 +256,9 @@ export async function syncCommentDrafts(
       problems.push({ platform: "socia", message: DRAFTS_UNSAVED, postsChecked: 0, postsFailed: 0 });
       break;
     }
-    if (draftThis) drafted++;
-    else storedPending++;
+    drafted++;
   }
-  return {
-    scanned: all.length, newComments: fresh.length, drafted, capped: drafting && fresh.length > room, facebook: fbConnected, instagram: igConnected, problems,
-    // What still has no draft after this sync, when it drafted (null when the backlog couldn't be counted).
-    ...(drafting ? { pending: backlog?.left == null ? null : backlog.left + storedPending } : {}),
-  };
-}
-
-/**
- * Draft up to `max` comments this brand stored as DRAFT_PENDING, oldest first. The brand's rows are found the
- * way the inbox lists them (listCommentDrafts): by workspace when there is one, else every row of the owner.
- * Returns how many were drafted, how many it tried, and how many are still waiting (null when uncounted).
- */
-async function draftPending(supabase: Supa, ownerId: string, workspaceId: string | null, brand: BrandVoice, classify: boolean | undefined, max: number): Promise<{ drafted: number; tried: number; left: number | null }> {
-  if (max <= 0) return { drafted: 0, tried: 0, left: null };
-  let q = supabase.from("comment_drafts").select("*", { count: "exact" }).eq("user_id", ownerId).eq("status", "drafted").eq("error", DRAFT_PENDING);
-  if (workspaceId) q = q.eq("workspace_id", workspaceId);
-  const { data, count, error } = await q.order("comment_created_at", { ascending: true }).limit(max);
-  if (error) return { drafted: 0, tried: 0, left: null };
-  const rows = (data ?? []) as CommentDraft[];
-  let n = 0;
-  for (const r of rows) {
-    const comment: SocialComment = {
-      platform: r.platform as CommentPlatform, accountId: r.account_id, postId: r.post_id, postCaption: r.post_caption, commentId: r.comment_id,
-      author: r.author, text: r.comment_text ?? "", createdAt: r.comment_created_at, likeCount: null,
-    };
-    const d = await draftReply({ comment, brand, ownerId, classify });
-    const { error: upErr } = await supabase.from("comment_drafts").update({
-      ...(classify ? { auto_ok: Boolean(d.auto) } : {}), draft: d.text, error: d.skip ? SUGGEST_SKIP : null, updated_at: new Date().toISOString(),
-    }).eq("user_id", ownerId).eq("id", r.id).eq("error", DRAFT_PENDING);
-    if (!upErr) n++;
-  }
-  return { drafted: n, tried: rows.length, left: typeof count === "number" ? Math.max(0, count - n) : null };
+  return { scanned: all.length, newComments: fresh.length, drafted, capped: fresh.length > toDraft.length, facebook: fbConnected, instagram: igConnected, problems };
 }
 
 /** The inbox: drafted first (newest comment first), then recent history. */
