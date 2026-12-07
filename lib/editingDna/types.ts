@@ -84,9 +84,10 @@ export type DnaObservation = z.infer<typeof dnaObservation>;
 
 /**
  * Numbers measured from the file (brief section 7), every one optional: a
- * number that could not be measured is absent, never guessed. The one
- * exception is said where it is: whether speech and music are likely, which
- * are detectors' judgements kept beside the measurements, not measurements. Seconds are
+ * number that could not be measured is absent, never guessed. The exceptions
+ * are said where they are: whether speech and music are likely, and where the
+ * text over the picture likely changes, which are detectors' judgements kept
+ * beside the measurements, not measurements. Seconds are
  * seconds; shares are 0..1 of the video's length. Without the file only
  * durationSec may be present, because platforms publish it.
  */
@@ -109,6 +110,13 @@ export const measurements = z.object({
    */
   blendTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
   blendSec: z.array(z.number().min(0).max(10)).max(2000).optional(),
+  /**
+   * NOT a measurement: moments, seconds from the start, ascending, where the text laid over the picture LIKELY changes
+   * inside a shot (it appears, goes or is replaced), as a detector judges from the picture alone (./textChanges.ts),
+   * with no reading of letters and no known accuracy. Never at a change of shot. Present, even when empty, only when
+   * it was looked for: absent never means that the text does not change.
+   */
+  likelyTextChanges: z.array(z.number().min(0).max(36_000)).max(400).optional(),
   /** Seconds of the file the cut scan covered, when it did not cover all of it. */
   cutScanSec: z.number().min(0).max(36_000).optional(),
   cuts: count.optional(),
@@ -151,6 +159,9 @@ export const measurements = z.object({
   if ((m.blendTimes == null) !== (m.blendSec == null) || (m.blendTimes && m.blendSec && m.blendTimes.length !== m.blendSec.length)) ctx.addIssue({ code: "custom", path: ["blendSec"], message: "Each blend has a time and a length." });
   if (m.blendTimes && m.blendTimes.some((t, i) => i > 0 && t <= m.blendTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "Blend times are in order, each once." });
   if (m.blendTimes && (!m.cutTimes || m.blendTimes.some((t) => !m.cutTimes!.includes(t)))) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "A blend is one of the changes of shot." });
+  if (m.likelyTextChanges && m.likelyTextChanges.some((t, i) => i > 0 && t <= m.likelyTextChanges![i - 1])) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are in order, each once." });
+  if (m.likelyTextChanges && !m.cutTimes) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are kept only beside the changes of shot, one by one." });
+  if (m.likelyTextChanges && m.cutTimes && m.likelyTextChanges.some((t) => m.cutTimes!.includes(t))) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "A change of text is never a change of shot." });
   const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
   if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });
   if (m.truePeakDb != null && m.loudnessLufs == null) ctx.addIssue({ code: "custom", path: ["loudnessLufs"], message: "A peak comes with a loudness." });
