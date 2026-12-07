@@ -11,6 +11,7 @@ import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { listPreferences } from "@/lib/editingKnowledge/store";
 import { createServiceClient } from "@/lib/supabase/service";
 import { profileView, type ProfileView } from "./profileView";
+import { savedCaptionsFor } from "./savedStyleLoad";
 import { seenFor } from "./seenFindingsLoad";
 import { dnaAccess } from "./routeGate";
 import { runDeps } from "./runDeps";
@@ -56,7 +57,8 @@ export async function editingStylePage(): Promise<EditingStylePage> {
     console.error("[editing-dna] editing style page not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return { show: "not_loaded" };
   }
-  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store, videos.data)), timeZone };
+  const [seen, savedCaptions] = await Promise.all([seenFor(who.store, videos.data), savedCaptionsFor(who.store)]);
+  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, seen, savedCaptions), timeZone };
 }
 
 /**

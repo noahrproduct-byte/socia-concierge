@@ -103,9 +103,9 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { hasRejected, leaves, rankIndex, resolveConflicts, seenInEditorTerms, withoutSeen, type Candidate, type Rejection } from "./conflicts";
+import { carriedFrom, hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type CarryContext, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
-import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
+import { patternForLibrary3, readExistingStyle, savedOnCaptions, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
 import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
@@ -191,6 +191,28 @@ export type RetrievalDeps = {
   today?: () => Date;
 };
 
+const NO_BRAND = "the request context names no brand (workspace and owner)";
+
+/**
+ * A brand's stored style fields (brand_detail), by the brandWorkspace seam of lib/context.ts: a default brand's live
+ * on the owner's profiles row, a second brand's on its workspace row. Throws where the context names no brand, the
+ * workspace is not its owner's, or the database refuses; null detail where nothing is stored.
+ */
+export async function loadBrandDetail(ctx: BrandCtx): Promise<{ workspaceId: string; detail: unknown }> {
+  const ws = ctx.workspace?.id;
+  if (!ws || !ctx.ownerId) throw new Error(NO_BRAND);
+  const { data, error } = await ctx.client.from("workspaces").select("id, is_default, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
+  if (error) throw new Error(error.message);
+  const row = data as { id: string; is_default?: boolean | null; brand_detail?: unknown } | null;
+  // Inventory D11: the brand's workspace is not this owner's, so its style cannot be read; said, not silent.
+  if (!row) throw new Error("the brand's workspace was not found for its owner");
+  if (!row.is_default) return { workspaceId: row.id, detail: row.brand_detail ?? null };
+  // The default brand: its brand fields are the owner's profile's, whatever the workspace row holds.
+  const prof = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
+  if (prof.error) throw new Error(prof.error.message);
+  return { workspaceId: row.id, detail: (prof.data as { brand_detail?: unknown } | null)?.brand_detail ?? null };
+}
+
 /**
  * Loaders over the store for one brand. Per-brand reads use the brand context
  * (every query filtered by workspace and owner, store.ts); techniques and the
@@ -211,7 +233,6 @@ export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string 
   // No brand in the context: the store would answer with nothing and no error (inventory D2, D5, D10), so each
   // per-brand loader throws instead and the package says the library could not be read.
   const noBrand = !ctx.workspace?.id || !ctx.ownerId;
-  const NO_BRAND = "the request context names no brand (workspace and owner)";
   return {
     loadPreferences: () => { if (noBrand) throw new Error(NO_BRAND); return unwrap(listPreferences(ctx)); },
     // Deprecated techniques too: retrieval drops them itself, so one the person names is recorded (inventory D8, D39).
@@ -223,20 +244,7 @@ export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string 
       inventory: "D13", stage: "load", library: "patterns", what: "the brand's scan patterns", count: null,
       reason: "no niche scan scope was given, so the brand's scan patterns were not read (SOCIA's study patterns were)",
     }],
-    loadBrandDetail: async () => {
-      const ws = ctx.workspace?.id;
-      if (!ws || !ctx.ownerId) throw new Error(NO_BRAND);
-      const { data, error } = await ctx.client.from("workspaces").select("id, is_default, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
-      if (error) throw new Error(error.message);
-      const row = data as { id: string; is_default?: boolean | null; brand_detail?: unknown } | null;
-      // Inventory D11: the brand's workspace is not this owner's, so its style cannot be read; said, not silent.
-      if (!row) throw new Error("the brand's workspace was not found for its owner");
-      if (!row.is_default) return { workspaceId: row.id, detail: row.brand_detail ?? null };
-      // The default brand: its brand fields are the owner's profile's, whatever the workspace row holds.
-      const prof = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
-      if (prof.error) throw new Error(prof.error.message);
-      return { workspaceId: row.id, detail: (prof.data as { brand_detail?: unknown } | null)?.brand_detail ?? null };
-    },
+    loadBrandDetail: () => loadBrandDetail(ctx),
   };
 }
 
@@ -488,42 +496,42 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // One part of it the editor does have rules for (conflicts.ts SEEN_IN_EDITOR_TERMS: the caption box, the caption
   // slot, key words). For a preference the customer stated and confirmed, that part is carried over into the editor's
   // own places, where it is weighed and acted on like any confirmed preference for that setting. It never competes
-  // with a setting somebody made:
-  //   - nothing is carried while the brand's saved video style says anything about captions. The owner's saved
-  //     caption settings are not all style values (a "lower" position, a highlight colour and the caption edge have
-  //     no place in the schema and are applied by the editor itself), and a carried box, slot or highlight would
-  //     override or switch off what they saved. So where the saved style speaks of captions at all, it stands whole;
-  //   - a part is not carried into a place where the preference itself, any other active preference of the brand
-  //     (its own, one SOCIA noticed, a rejection, for any kind of video or platform), or this request's project
-  //     settings already say something.
-  // Counted (D65).
+  // with a setting somebody made; the one rule for that is conflicts.ts carriedFrom, which the profile's screen asks
+  // too. Here it is given what a cut knows: whether the brand's saved video settings speak of captions
+  // (existingStyle.ts savedOnCaptions), the places this project's settings speak to (the settings as they are used
+  // below: parsed, without what they say was seen; settings the schema refuses are not used, so they hold nothing),
+  // and the brand's active preferences. Counted (D65).
   const active = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active");
-  const ownExisting = existing.filter((p) => p.workspaceId === brandId);
-  const savedCaptions = ownExisting.some((p) => Array.from(leaves(p.value).keys()).some((path) => path.startsWith("captions.")))
-    || (detail[0]?.workspaceId === brandId && read.dropped.some((d) => d.confirmed && d.field.includes(".captions.")));
-  const projectLeaves = leaves((input.projectOverrides && typeof input.projectOverrides === "object" ? input.projectOverrides : null) as StyleSpec | null);
-  const heldElsewhere = (leaf: string, but: string): boolean => projectLeaves.has(leaf) || active.some((p) => p.id !== but && leaves(withoutSeen(p.value).style).has(leaf));
+  const projectUsed = ((): StyleSpec | null => {
+    if (!input.projectOverrides || typeof input.projectOverrides !== "object") return null;
+    const parsed = styleSpec.safeParse(input.projectOverrides);
+    return parsed.success ? withoutSeen(parsed.data).style : null;
+  })();
+  const carryCtx: CarryContext = {
+    savedCaptions: detail[0]?.workspaceId === brandId && savedOnCaptions(read),
+    project: new Set(leaves(projectUsed).keys()),
+    preferences: active,
+  };
   let carried = 0;
   let stoodAside = 0;
   const mine = active.map((p) => {
     const rest = withoutSeen(p.value);
-    if (!rest.seen || p.kind !== "explicit" || p.confidence !== "confirmed") return { p, rest };
-    const add: Record<string, Record<string, unknown>> = {};
-    for (const [path, value] of Object.entries(seenInEditorTerms(p.value))) {
-      if (savedCaptions || leaves(rest.style).has(path) || heldElsewhere(path, p.id)) { stoodAside++; continue; }
-      const [section, leaf] = path.split(".");
-      (add[section] ??= {})[leaf] = value;
-      carried++;
-    }
-    if (!Object.keys(add).length) return { p, rest };
+    if (!rest.seen) return { p, rest };
+    const from = carriedFrom(p, carryCtx);
+    carried += Object.keys(from.carried).length;
+    stoodAside += Object.keys(from.aside).length;
+    if (!Object.keys(from.carried).length) return { p, rest };
     const merged: Record<string, Record<string, unknown>> = { ...(rest.style as Record<string, Record<string, unknown>> | null ?? {}) };
-    for (const [section, v] of Object.entries(add)) merged[section] = { ...(merged[section] ?? {}), ...v };
+    for (const [path, value] of Object.entries(from.carried)) {
+      const [section, leaf] = path.split(".");
+      merged[section] = { ...(merged[section] ?? {}), [leaf]: value };
+    }
     return { p, rest: { style: merged as StyleSpec, seen: rest.seen } };
   });
   tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
   tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && withoutSeen(x.p.value).style !== null).length });
   tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting", count: carried });
-  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "something already speaks to that setting (the brand's saved video style on captions, the same preference, another preference of the brand, or this project's settings), and that stands", count: stoodAside });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), so what was seen is not used for it", count: stoodAside });
   const prefs: Pref[] = [
     ...mine.filter((x) => !(x.rest.seen > 0 && x.rest.style === null)).map(({ p, rest }): Pref => ({
       id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,

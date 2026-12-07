@@ -176,6 +176,58 @@ export function seenInEditorTerms(style: StyleSpec | null | undefined): Record<s
   return out;
 }
 
+/** A preference as the carry rule reads it. */
+export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string };
+/** What decides, beyond the preference itself, whether a part of what was seen is carried into the editor's settings. */
+export type CarryContext = {
+  /** The brand's saved video settings say something about captions (existingStyle.ts savedOnCaptions). */
+  savedCaptions: boolean;
+  /** The places this project's settings speak to: the settings as they are used, without what they say was seen. */
+  project?: ReadonlySet<string>;
+  /** The brand's active preferences; the one asked about may be among them. */
+  preferences: readonly CarrySource[];
+};
+/**
+ * Why a part is not carried: the brand's saved video settings speak of captions; the preference itself says
+ * something at that setting; this project's settings do; another preference of the brand does; or a newer answer
+ * about what was seen names the same setting.
+ */
+export type StoodAside = "saved_style" | "itself" | "project" | "another" | "newer";
+
+const newerThan = (a: CarrySource, b: CarrySource) => a.updatedAt > b.updatedAt || (a.updatedAt === b.updatedAt && a.id > b.id);
+const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "confirmed";
+
+/**
+ * The parts of what one preference says was seen that a cut carries into the editor's own settings, and why each
+ * other part it names is not. The ONE rule for it: a cut's knowledge (retrieve.ts) and the level a person is shown
+ * (lib/editingDna/supportLevel.ts) both ask here, so the screen cannot promise what a cut does not do.
+ *
+ * Carried only from a preference the customer stated and confirmed, and never into a setting somebody made:
+ *   - nothing while the brand's saved video settings say anything about captions. Not all of those are style values
+ *     (a "lower" position, a highlight colour, the caption edge are applied by the editor itself), and a carried box,
+ *     slot or highlight would override or switch off what was saved. So where they speak of captions, they stand whole;
+ *   - not into a place where the preference itself, this project's settings, or any other active preference of the
+ *     brand (its own, one SOCIA noticed, a rejection, for any kind of video or platform) says something;
+ *   - where two confirmed answers about what was seen name the same setting, only the one changed last is carried.
+ * Pure.
+ */
+export function carriedFrom(p: CarrySource, ctx: CarryContext): { carried: Record<string, unknown>; aside: Record<string, StoodAside> } {
+  const carried: Record<string, unknown> = {};
+  const aside: Record<string, StoodAside> = {};
+  if (!carries(p)) return { carried, aside };
+  const own = leaves(withoutSeen(p.value).style);
+  const others = ctx.preferences.filter((x) => x.id !== p.id);
+  for (const [leaf, value] of Object.entries(seenInEditorTerms(p.value))) {
+    if (ctx.savedCaptions) aside[leaf] = "saved_style";
+    else if (own.has(leaf)) aside[leaf] = "itself";
+    else if (ctx.project?.has(leaf)) aside[leaf] = "project";
+    else if (others.some((x) => leaves(withoutSeen(x.value).style).has(leaf))) aside[leaf] = "another";
+    else if (others.some((x) => carries(x) && newerThan(x, p) && leaf in seenInEditorTerms(x.value))) aside[leaf] = "newer";
+    else carried[leaf] = value;
+  }
+  return { carried, aside };
+}
+
 export const EDITOR_PROVENANCE = (id: string, ref: string): Provenance => ({ library: "editor", entryId: id, source: `capability map: ${id} (${ref})`, evidence: "technical_fact", confidence: "high" });
 
 export type Resolution = {

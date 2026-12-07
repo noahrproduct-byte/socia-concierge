@@ -524,6 +524,19 @@ export function existingStylePreferences(detail: unknown, workspaceId: string): 
 }
 
 /**
+ * Whether what a brand saved for its videos says anything about captions: a caption value read from the style sheet
+ * or the brand video style, or a caption setting the person stored that is not a style value (a "lower" position, a
+ * highlight colour, a size, an animation, a caption font, the caption edge; a field that could not be read counts
+ * too, since it is theirs). Asked by the one rule for carrying what was seen into the editor's settings
+ * (conflicts.ts carriedFrom). `read`: this brand's own, from readExistingStyle. Pure.
+ */
+export function savedOnCaptions(read: { preferences: Pick<ExistingPreference, "value">[]; dropped: Pick<ExistingDrop, "confirmed" | "field" | "fields">[] }): boolean {
+  const caption = (f: unknown) => typeof f === "string" && /\.captions(\.|$)/.test(f);
+  return read.preferences.some((p) => isObj(p.value) && isObj((p.value as Record<string, unknown>).captions) && Object.keys((p.value as Record<string, Record<string, unknown>>).captions).length > 0)
+    || read.dropped.some((d) => d.confirmed && (caption(d.field) || (d.fields ?? []).some(caption)));
+}
+
+/**
  * The preferences, and every value of the existing style that was not translated, with where and why (ExistingDrop).
  * Never throws on stored data of any shape: each part (sheet, brand video style, video style) is read field by field.
  */
