@@ -43,7 +43,7 @@
 // happens "when SOCIA makes a new cut this applies to"; the screen puts the staging line in front of them
 // (./words.ts NOT_USED_YET), and a finding's sentence is an "if".
 
-import { SEEN_IN_EDITOR_TERMS } from "@/lib/editingKnowledge/conflicts";
+import { SEEN_IN_EDITOR_TERMS, seenInEditorTerms } from "@/lib/editingKnowledge/conflicts";
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import { supportFor, type Holder, type SupportMark } from "./support";
 import { leafName } from "./words";
@@ -79,8 +79,14 @@ const PROJECT = " This is for one project, so it applies to that project's video
 export const SAYS = {
   applied: `SOCIA's editor has a setting for this. ${WHEN}, a rule sets that setting from it as far as the editor's own choices allow, depending on the value and on the cut.`,
   partly: (part: string) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part: ${part}. The rest is given to the editing model as guidance and sets nothing.`,
-  /** The same for what was SEEN in the brand's videos: the rest of it is given to nobody. */
-  partlySeen: (part: string) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part: ${part}. A setting of your own for the same thing comes first. The rest is kept and does not change your videos today.`,
+  /**
+   * The same for what was SEEN in the brand's videos. `part`: what a rule would set from this value (or, with no
+   * value, what it can set at all). `heldNames`: the settings the brand already has a preference for, which stand.
+   * The rest of it is given to nobody.
+   */
+  partlySeen: (part: string, heldNames: readonly string[] = []) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part, depending on the cut: ${part}.${heldNames.length ? ` This brand already has a preference about ${listed(heldNames)}, and that one stands.` : ""} Nothing is set where the brand's saved video style has caption settings of its own. The rest is kept and does not change your videos today.`,
+  /** Where every setting the value names is one the brand already has a preference for: nothing would be set. */
+  savedHeld: "This brand already has a preference for each setting SOCIA's editor could set from this, and those stand, so this does not change your videos today. It is kept in your editing style.",
   with: (other: string) => `SOCIA's editor uses this only together with the ${other}: a rule reads the two at once, and this sets nothing by itself. It is also given to the editing model as guidance.`,
   guidance: `${WHEN}, it is given to the editing model as guidance for the edit. It does not set anything in SOCIA's editor.`,
   rejected: `${WHEN}, the editing model is told to avoid this. It does not set anything in SOCIA's editor.`,
@@ -95,18 +101,49 @@ export const SAYS = {
  * The level of one path as one holder holds it. `scoped`: the preference is for some kinds of video or some
  * platforms only (no cut reads it today, except a rejection, which the model is told to avoid). Pure.
  */
-export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false, value?: StyleSpec | null): PathLevel {
-  const mark = supportFor(path, holder, value);
+const listed = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** What a rule would set from one carried part, in words (the three places of conflicts.ts SEEN_IN_EDITOR_TERMS). */
+function carriedWords(leaf: string, v: unknown): string {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (leaf === "captions.background") return o.kind === "none" ? "captions without a box" : "captions on a box";
+  if (leaf === "captions.placement") return o.slot === "middle" ? "captions in the middle" : `captions at the ${String(o.slot)}`;
+  return o.mode === "none" ? "no key words highlighted" : typeof o.color === "string" ? "key words highlighted in the colour that was seen" : "key words highlighted";
+}
+/** How a setting the brand already has a preference for is named. */
+const HELD_NAMES: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "key words" };
+
+/**
+ * `value`: the whole style the path is part of, where it is known. `held`: the places the brand's OTHER preferences
+ * speak to, where they are known. Both matter only at a place whose parts are carried into the editor's settings
+ * (conflicts.ts SEEN_IN_EDITOR_TERMS): the level and the sentence are then about what would really be set.
+ */
+export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false, value?: StyleSpec | null, held?: ReadonlySet<string>): PathLevel {
+  const mark = supportFor(path, holder, value, held);
   const level: Level = scoped && holder !== "rejected" ? "saved" : levelOfMark(mark);
   const whose = holder === "this_project_only" && level !== "saved" ? PROJECT : "";
   const says = scoped && holder !== "rejected" ? SAYS.savedScoped
     : holder === "rejected" ? (level === "saved" ? SAYS.savedRejected : SAYS.rejected)
     : holder === "observed" || holder === "inferred" ? (level === "saved" ? SAYS.savedNoted : SAYS.noted)
     : level === "applied" ? SAYS.applied
-    : level === "partly" ? (mark.rule?.kind === "with" ? SAYS.with(leafName(mark.rule.path)) : Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) ? SAYS.partlySeen(mark.rule?.kind === "part" ? mark.rule.part : "") : SAYS.partly(mark.rule?.kind === "part" ? mark.rule.part : ""))
-    : level === "saved" ? SAYS.saved
+    : level === "partly" ? (mark.rule?.kind === "with" ? SAYS.with(leafName(mark.rule.path)) : Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) ? seenPartly(path, value, held, mark) : SAYS.partly(mark.rule?.kind === "part" ? mark.rule.part : ""))
+    : level === "saved" ? (holder === "stated" && allHeld(path, value, held) ? SAYS.savedHeld : SAYS.saved)
     : SAYS.guidance;
   return { path, level, label: LEVEL_LABELS[level], says: `${says}${whose}` };
+}
+
+/** The carried parts of a value at a seen place: [leaf, value] for each part the look's word names an editor choice for. */
+const carriedOf = (path: string, value: StyleSpec | null | undefined): [string, unknown][] =>
+  (value == null ? [] : Object.entries(seenInEditorTerms(value)).filter(([leaf]) => SEEN_IN_EDITOR_TERMS[path]?.leaves.includes(leaf)));
+/** Every setting the value names is one the brand already has a preference for (and it names at least one). */
+const allHeld = (path: string, value: StyleSpec | null | undefined, held: ReadonlySet<string> | undefined): boolean => {
+  const c = Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) ? carriedOf(path, value) : [];
+  return c.length > 0 && Boolean(held) && c.every(([leaf]) => held!.has(leaf));
+};
+/** The "partly" sentence of a seen place: with a value, exactly what a rule would set from it; without, what it can set at all. */
+function seenPartly(path: string, value: StyleSpec | null | undefined, held: ReadonlySet<string> | undefined, mark: SupportMark): string {
+  if (value == null) return SAYS.partlySeen(mark.rule?.kind === "part" ? mark.rule.part : "");
+  const c = carriedOf(path, value);
+  return SAYS.partlySeen(listed(c.filter(([leaf]) => !held?.has(leaf)).map(([leaf, v]) => carriedWords(leaf, v))), c.filter(([leaf]) => held?.has(leaf)).map(([leaf]) => HELD_NAMES[leaf] ?? leaf));
 }
 
 /** The overall level of a value from its paths' levels: the weakest, said as such where the parts differ. Pure. */
@@ -128,8 +165,8 @@ export type FindingLevel = PathLevel & {
   /** Said after "That is my style" is saved, for a profile that is (true) or is not (false) confirmed. */
   onConfirm: { confirmed: string; notConfirmed: string };
 };
-export function findingLevel(path: string, confirmed = false, value?: StyleSpec | null): FindingLevel {
-  const stated = pathLevel(path, "stated", false, value);
+export function findingLevel(path: string, confirmed = false, value?: StyleSpec | null, held?: ReadonlySet<string>): FindingLevel {
+  const stated = pathLevel(path, "stated", false, value, held);
   // "SOCIA's" keeps its capital after the lead; any other first word does not.
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).

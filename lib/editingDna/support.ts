@@ -44,7 +44,7 @@ export type SupportMark = {
   /** "typography.headline" */
   path: string;
   level: SupportLevel;
-  /** The capability the mark was read from; null when the map names none for the path. */
+  /** The capability the mark was read from; null when the map names none for the path, and for a place whose parts are carried into several other places' rules (conflicts.ts SEEN_IN_EDITOR_TERMS), where no one capability stands for it. */
   capability: CapabilityId | null;
   status: CapabilityStatus | null;
   /** What happens to this part of a profile on a cut, in words. */
@@ -133,15 +133,16 @@ export const ONE_PROJECT_READ = "This one is an instruction for one project, so 
  * way is never marked as set by rule. One project's instruction says, at every path, that it is that project's only.
  * Otherwise the mark is the path's own.
  */
-export function supportFor(path: string, holder: Holder, value?: StyleSpec | null): SupportMark {
+export function supportFor(path: string, holder: Holder, value?: StyleSpec | null, held?: ReadonlySet<string>): SupportMark {
   // What was seen is carried into the editor's settings only from what the customer stated and confirmed
   // (lib/editingKnowledge/retrieve.ts). Held any other way (rejected, noticed by SOCIA, one project's) it reaches no
   // cut at all, in any form, so its mark is the place's own: the editor cannot do it. The same where the value is
-  // given and none of its words names a choice the editor has (`value`: the whole style it is part of): then there
-  // is nothing to carry, and saying "partly" of it would promise a change that cannot come.
+  // given and nothing of it would be carried: none of its words names a choice the editor has (`value`: the whole
+  // style it is part of), or every setting it names is one the brand already has a preference for (`held`: the
+  // places the brand's other preferences speak to). Saying "partly" of it would promise a change that cannot come.
   const carried = own(SEEN_IN_EDITOR_TERMS, path);
-  const nothingToCarry = Boolean(carried) && value != null && !Object.keys(seenInEditorTerms(value)).some((leaf) => carried!.leaves.includes(leaf));
-  const m = carried && ((holder !== "stated" && holder !== "pattern") || nothingToCarry) ? markOfPath(path) : supportOfPath(path);
+  const nothingToCarry = Boolean(carried) && value != null && !Object.keys(seenInEditorTerms(value)).some((leaf) => carried!.leaves.includes(leaf) && !held?.has(leaf));
+  const m = carried && (holder !== "stated" || nothingToCarry) ? markOfPath(path) : supportOfPath(path);
   if (holder === "stated") return m;
   if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
   if (m.level !== "set_by_rule") return m;
@@ -149,8 +150,8 @@ export function supportFor(path: string, holder: Holder, value?: StyleSpec | nul
 }
 
 /** One mark for each path a style speaks to, in path order. With a holder, the marks are that holder's. Pure. */
-export function supportOf(style: StyleSpec | null | undefined, holder: Holder = "stated"): SupportMark[] {
-  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder, style));
+export function supportOf(style: StyleSpec | null | undefined, holder: Holder = "stated", held?: ReadonlySet<string>): SupportMark[] {
+  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder, style, held));
 }
 
 /** How many of the marks are at each level. Pure. */

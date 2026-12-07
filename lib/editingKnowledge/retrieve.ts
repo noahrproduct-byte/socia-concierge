@@ -487,14 +487,22 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   //
   // One part of it the editor does have rules for (conflicts.ts SEEN_IN_EDITOR_TERMS: the caption box, the caption
   // slot, key words). For a preference the customer stated and confirmed, that part is carried over into the editor's
-  // own places, where the same rules act on it as on any confirmed preference. Only into a place nothing else of the
-  // brand speaks to: where the brand holds any other preference at that place (its own, one SOCIA noticed, the
-  // saved video style, a rejection), that one stands and nothing is carried over there, so what was seen never
-  // competes with a setting somebody made in the editor's terms (D65).
+  // own places, where it is weighed and acted on like any confirmed preference for that setting. It never competes
+  // with a setting somebody made:
+  //   - nothing is carried while the brand's saved video style says anything about captions. The owner's saved
+  //     caption settings are not all style values (a "lower" position, a highlight colour and the caption edge have
+  //     no place in the schema and are applied by the editor itself), and a carried box, slot or highlight would
+  //     override or switch off what they saved. So where the saved style speaks of captions at all, it stands whole;
+  //   - a part is not carried into a place where the preference itself, any other active preference of the brand
+  //     (its own, one SOCIA noticed, a rejection, for any kind of video or platform), or this request's project
+  //     settings already say something.
+  // Counted (D65).
   const active = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active");
   const ownExisting = existing.filter((p) => p.workspaceId === brandId);
-  const heldElsewhere = (leaf: string, but: string): boolean =>
-    active.some((p) => p.id !== but && leaves(withoutSeen(p.value).style).has(leaf)) || ownExisting.some((p) => leaves(p.value).has(leaf));
+  const savedCaptions = ownExisting.some((p) => Array.from(leaves(p.value).keys()).some((path) => path.startsWith("captions.")))
+    || (detail[0]?.workspaceId === brandId && read.dropped.some((d) => d.confirmed && d.field.includes(".captions.")));
+  const projectLeaves = leaves((input.projectOverrides && typeof input.projectOverrides === "object" ? input.projectOverrides : null) as StyleSpec | null);
+  const heldElsewhere = (leaf: string, but: string): boolean => projectLeaves.has(leaf) || active.some((p) => p.id !== but && leaves(withoutSeen(p.value).style).has(leaf));
   let carried = 0;
   let stoodAside = 0;
   const mine = active.map((p) => {
@@ -502,8 +510,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     if (!rest.seen || p.kind !== "explicit" || p.confidence !== "confirmed") return { p, rest };
     const add: Record<string, Record<string, unknown>> = {};
     for (const [path, value] of Object.entries(seenInEditorTerms(p.value))) {
-      // Its own other leaves come first too: a preference that says a slot in the editor's terms keeps it.
-      if (leaves(rest.style).has(path) || heldElsewhere(path, p.id)) { stoodAside++; continue; }
+      if (savedCaptions || leaves(rest.style).has(path) || heldElsewhere(path, p.id)) { stoodAside++; continue; }
       const [section, leaf] = path.split(".");
       (add[section] ??= {})[leaf] = value;
       carried++;
@@ -514,9 +521,9 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     return { p, rest: { style: merged as StyleSpec, seen: rest.seen } };
   });
   tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
-  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && withoutSeen(x.p.value).style !== null).length });
-  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so the editor's rule for that setting acts on it", count: carried });
-  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "the brand holds another preference for the same setting, and that one stands", count: stoodAside });
+  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && withoutSeen(x.p.value).style !== null).length });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting", count: carried });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "something already speaks to that setting (the brand's saved video style on captions, the same preference, another preference of the brand, or this project's settings), and that stands", count: stoodAside });
   const prefs: Pref[] = [
     ...mine.filter((x) => !(x.rest.seen > 0 && x.rest.style === null)).map(({ p, rest }): Pref => ({
       id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
