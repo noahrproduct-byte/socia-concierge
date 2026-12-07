@@ -18,7 +18,7 @@ import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, Vide
 import type { RunView } from "@/lib/editingDna/runView";
 import { Preview, PreviewsProvider } from "./Previews";
 import { ColdStart } from "./ColdStart";
-import { coldStart, startSavedWords, startingStyles, type StartingStyle } from "@/lib/editingDna/coldStart";
+import { COLD_START, coldStart, startSavedWords, startingStyles, type StartingStyle } from "@/lib/editingDna/coldStart";
 import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, toldLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, TOLD_NOTHING_KEPT_WORDS, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
@@ -731,7 +731,10 @@ function Screen({ initial, rules, things, starting }: { initial: ProfileView; ru
       else refused.push({ choice: p.choice, error: r.error });
     }
     const loaded = await reload("cold-start");
-    if (loaded) say(saved ? "ok" : "error", startSavedWords(style, saved, refused, Boolean(loaded.confirmedAt)), "cold-start");
+    // What was saved and what was refused is said whether or not the page could be loaded again: the saves were made
+    // (or refused) by then. Everything saved is the "ok" tone; anything refused is not.
+    const words = startSavedWords(style, saved, refused, Boolean((loaded ?? view).confirmedAt));
+    say(saved === style.saves.length ? "ok" : "error", loaded ? words : `${words} ${COLD_START.notReloaded}`, "cold-start");
     setBusy(null);
   };
 

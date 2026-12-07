@@ -70,7 +70,9 @@ export function startingStyles(): StartingStyle[] {
 /** What My editing style says in this state. Sentence case, no dashes, nothing promised that is not done. */
 export const COLD_START = {
   title: "Start without videos of your own",
-  lead: "The last study found no published videos of this brand's own, so SOCIA has nothing of its own to learn from yet. You can start from one of the editor's ready-made styles instead.",
+  // The study reads a brand's Instagram videos (lib/editingDna/candidates.ts): none there, or Instagram not connected, ends the same way.
+  lead: "The last study found no videos of this brand's own to study. It looks at the brand's Instagram videos, so a brand with none there, or with Instagram not connected, has nothing of its own for SOCIA to learn from yet. You can start from one of the editor's ready-made styles instead.",
+  notReloaded: "The page could not be loaded again, so it may not show this until you load it again.",
   styleTitle: "Start from a ready-made style",
   styleLead: "These are the styles the Video editor offers. Picking one saves its choices as your own preferences, the same as adding them by hand. You can change or remove each one afterwards under Your preferences.",
   pick: "Ready-made style",
