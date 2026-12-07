@@ -29,7 +29,7 @@
 
 import { CAPABILITIES, isCapabilityId } from "./capabilities";
 import { hasKindScope } from "./kindScope";
-import { SEEN_LEAVES, STYLE_CAPABILITY, type StyleSpec } from "./style";
+import { STYLE_CAPABILITY, isFoundPath, type StyleSpec } from "./style";
 import { CONFLICT_PRIORITY, type ConflictRank, type Constraint, type Provenance, type StyleDecision } from "./types";
 
 export type Candidate = {
@@ -109,7 +109,7 @@ export function blockedPath(path: string): { id: string; what: string; ref: stri
 
 /**
  * What a rejection says, as the editing model is told to avoid it: each place with its value. A "no" to what was
- * SEEN in the brand's videos is kept and reaches no cut (style.ts SEEN_LEAVES; of a wish, three parts of the
+ * SEEN in the brand's videos, or found in what was heard in them, is kept and reaches no cut (style.ts FOUND_LEAVES; of a wish, three parts of the
  * captions do, carriedFrom below): a customer who says it
  * is not their style is told that changes no video today, so it is never handed to the editing model as something
  * to avoid. Null: the rejection speaks only to such places, and no line is written for it. "" for a rejection with
@@ -117,13 +117,14 @@ export function blockedPath(path: string): { id: string; what: string; ref: stri
  */
 export function rejectedWords(style: StyleSpec | null | undefined): string | null {
   const all = Array.from(leaves(style));
-  const said = all.filter(([p]) => !Object.hasOwn(SEEN_LEAVES, p));
+  const said = all.filter(([p]) => !isFoundPath(p));
   if (all.length && !said.length) return null;
   return said.map(([p, v]) => `${p} ${JSON.stringify(v)}`).join(", ");
 }
 
 /**
- * A style without what it says at the places that hold what was SEEN in the brand's videos (style.ts SEEN_LEAVES),
+ * A style without what it says at the places that hold what was SEEN in the brand's videos or found in what was heard
+ * in them (style.ts FOUND_LEAVES: SEEN_LEAVES and TOLD_LEAVES),
  * and how many such places it spoke to. A cut has no use for a description in a look's words, so retrieval takes
  * these places out before anything is weighed (retrieve.ts): what a customer is told changes no video must cost a
  * cut nothing, not a line of the knowledge block and not a character of the package's room, or it would push other
@@ -136,7 +137,7 @@ export function withoutSeen(style: StyleSpec | null | undefined): { style: Style
   const out: Record<string, Record<string, unknown>> = {};
   for (const [section, v] of Object.entries(style)) {
     if (!v || typeof v !== "object") continue;
-    const kept = Object.entries(v).filter(([leaf, value]) => { const is = value !== undefined && Object.hasOwn(SEEN_LEAVES, `${section}.${leaf}`); if (is) seen++; return !is; });
+    const kept = Object.entries(v).filter(([leaf, value]) => { const is = value !== undefined && isFoundPath(`${section}.${leaf}`); if (is) seen++; return !is; });
     if (kept.length) out[section] = Object.fromEntries(kept);
   }
   if (!seen) return { style, seen: 0 };
