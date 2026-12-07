@@ -10,18 +10,20 @@
 // Decided in software (rules): which reading of the footage was measured (the speech in the clips, retakes left out:
 // profiles.ts styleForFootage with no words and no business type), whose words may name a style (typed words only,
 // R1), the order the classification is taken in (the person, the footage measured, the footage as the model saw it,
-// then the plain default; never the business type, R9), whether the model's genre may shape the cut (only where it
+// then the plain default; never the business type, R9, except in the fallback below), whether the model's genre may shape the cut (only where it
 // agrees with that classification or names a shape and no style), the length asked (askedSeconds over the person's
 // words and settings), the rank of every property (lib/editingKnowledge/conflicts.ts resolveConflicts, the one ladder:
 // no second one is made here) and what the editor can execute (lib/editingKnowledge/capabilities.ts).
 //
 // Taken from the model's existing answer (./answer.ts, no added call): which style the person's own words name, and
-// what they ask of each property and over what part of the video. Where the answer does not say, today's readers
-// decide that part, and the record says which.
+// what they ask of each property and over what part of the video, each ask with the person's words it quotes. Where
+// the answer has no reading at all, today's readers decide (pickStyle, whose basis can be the business type, and the
+// genre acted on as before), and the record says so; where it gives asks, only those whose quote is in the person's
+// typed words are followed (groundedIn).
 //
 // Never read as the person's request: SOCIA's fuller version and guidance (the brief's `expanded` and `guide`), a
-// transcript, a reference, anything quoted as data. An answer's reading is taken only for a cut whose brief holds the
-// person's own words or settings, and a style only where they typed words.
+// transcript, a reference, the playbook, anything quoted as data. An ask is followed only when grounded in the
+// person's typed words, and a style only where they typed words.
 
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { decidedByRejection, resolveConflicts, type Candidate, type Rejection } from "@/lib/editingKnowledge/conflicts";
@@ -30,15 +32,15 @@ import type { ConflictRank, EditingContextPackage, EditAsset, Provenance, StyleD
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import { checkEmphasis } from "@/lib/clipper/emphasis";
 import { settingsOf, type BriefParts } from "@/lib/studioClips/briefParts";
-import type { RawEdl } from "@/lib/studioClips/edl";
+import { edlDurationSec, type RawEdl } from "@/lib/studioClips/edl";
 import { pickEmphasis } from "@/lib/studioClips/emphasis";
 import { EDIT_STYLES, GENRE_STYLE, askedSeconds, styleForFootage, type EditStyleId, type StyleBasis, type StylePick } from "@/lib/studioClips/profiles";
 import { captionsForEdl } from "@/lib/studioClips/timeline";
 import { isHouseGenre } from "@/lib/studioClips/houseStyle";
 import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { readAnswer, type Ask, type AskTarget } from "./answer";
-import { decisionRecordFrom, scrubEditorValue, scrubValue, type DecisionRecordArgs } from "./record";
-import { cutDecisionSchema, rankIndex, type Classification, type CutDecision, type Direction, type PropertyDecision, type Reader, type UnsupportedAsk } from "./types";
+import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, type DecisionRecordArgs } from "./record";
+import { LIMITS, rankIndex, type Classification, type CutDecision, type Direction, type PropertyDecision, type Reader, type UnsupportedAsk } from "./types";
 
 /**
  * The setting: CREATIVE_DECISION_ENGINE, read at the moment of use, exactly "1". Set nowhere. Not the switch by itself:
@@ -144,6 +146,20 @@ export function styleBeforeCut(input: Pick<DecideInput, "clips" | "brief" | "cho
   return m.basis === "footage" ? m.id : null;
 }
 
+/** Case, spacing and punctuation only: what a quote is compared after. */
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Whether the model's quote for an ask is in the person's own typed words (the brief's `prompt` only: never SOCIA's
+ * fuller version or guidance, the settings, a transcript or a reference), compared after case, spacing and punctuation
+ * only, as whole words. A presence check of the model's own citation, not a list of words to look for.
+ */
+export function groundedIn(quote: string | null | undefined, typed: string | null | undefined): boolean {
+  const q = plain(quote ?? "");
+  const t = plain(typed ?? "");
+  return q.length > 0 && ` ${t} `.includes(` ${q} `);
+}
+
 const genreStyle = (genre: string | null | undefined): EditStyleId | null => (genre && Object.prototype.hasOwnProperty.call(GENRE_STYLE, genre) ? GENRE_STYLE[genre as keyof typeof GENRE_STYLE] : null);
 
 // ---------------------------------------------------------------------------
@@ -165,8 +181,10 @@ export type Decided = {
   };
   /** Which parts came from the model's answer; a part it did not give was decided by today's reader. */
   fromAnswer: { style: boolean; asks: boolean };
-  /** Asks the answer gave for a cut whose brief holds nothing of the person's: never followed. */
-  ignoredAsks: number;
+  /** Asks whose quote is not in the person's own typed words: never followed, recorded as not grounded. */
+  ungrounded: Ask[];
+  /** Asks in the answer that did not parse (answer.ts readAnswer). */
+  dropped: number;
   /** What each reader said, for the record. */
   readers: Classification[];
 };
@@ -209,10 +227,14 @@ export function decideCut(input: DecideInput): Decided {
     genreKept = !seen || seen === style.id;
   }
 
-  const asks = said && answer?.asks ? answer.asks : [];
-  const ignoredAsks = !said && answer?.asks ? answer.asks.length : 0;
-  // Key words, S1: a saved "none" stays enforced unless the person's words are about key words. Only where the answer
-  // said what their words are about, and only for a brief that holds their words; otherwise as today.
+  // An ask is followed only when it is grounded: the model's quote for it is found in the person's own typed words
+  // (groundedIn). Every other ask (no quote, a paraphrase, words from SOCIA's text, a transcript, a reference or the
+  // playbook) changes nothing and is recorded as not grounded, never as the person's instruction.
+  const all = answer?.asks ?? [];
+  const asks = typed ? all.filter((a) => groundedIn(a.quote, input.brief?.prompt)) : [];
+  const ungrounded = all.filter((a) => !asks.includes(a));
+  // Key words, S1: a saved "none" stays enforced unless the person's own words (a grounded ask) are about key words.
+  // Only where the answer said what their words are about, and only for a brief that holds their words; else as today.
   const keyWords: KeyWordsRule | null = input.pkg && said && answer?.asks ? (asks.some((a) => a.target === "key_words") ? "stated" : "enforced") : input.keyWords;
   const s = EDIT_STYLES[style.id];
   return {
@@ -221,7 +243,8 @@ export function decideCut(input: DecideInput): Decided {
     direction: { id: style.id, settings: scrubEditorValue("direction", { joins: s.joins, speech: s.speech, text: s.text }) as Record<string, string>, by: style.by },
     settings: { keyWords, asks, lengthSec: askedSeconds(settingsOf(input.brief ?? { prompt: null })) },
     fromAnswer: { style: Boolean(answer?.style) && typed, asks: Boolean(answer?.asks) && said },
-    ignoredAsks,
+    ungrounded,
+    dropped: answer?.dropped ?? 0,
     readers,
   };
 }
@@ -245,7 +268,10 @@ export const NOTES = {
   modelDoes: "The editing model acts on this in its own answer (its cut, its lines, its ending); nothing after it sets it.",
   noField: "No field of the model's answer or the editor carries this: recorded, not done.",
   badRange: "The time range given was not a range inside the cut.",
-  ignored: "The answer named asks, but the brief holds no words or settings of the person's: SOCIA's guidance is never read as their request.",
+  notGrounded: "Not followed: the answer's quote for it is not in the person's own typed words, so it is not their instruction.",
+  malformed: "Asks in the answer that could not be read were dropped.",
+  clamped: "The range ran past the end of the cut; it was held to the cut's own length.",
+  ladderLost: "Not applied: the ladder's winner for this path is not the person's ask.",
 } as const;
 
 /** Targets the model's own answer carries out (its segments, its text lines, its ending). */
@@ -255,7 +281,7 @@ const NO_FIELD: readonly AskTarget[] = ["animation", "typography", "capitalisati
 const CAPABILITY: Partial<Record<AskTarget, keyof typeof CAPABILITIES>> = { key_words: "caption_word_highlight", typography: "font_per_line", capitalisation: "caption_case", animation: "text_look_per_purpose" };
 
 /** What an ask was, without its words: the record keeps how many words were named, never the words. */
-const askValue = (a: Ask): Record<string, unknown> => ({ operation: a.operation, scope: a.scope, ...(a.fromSec !== undefined ? { fromSec: a.fromSec } : {}), ...(a.toSec !== undefined ? { toSec: a.toSec } : {}), ...(a.amount ? { amount: a.amount } : {}), ...(a.words ? { keyWords: a.words.length } : {}) });
+const askValue = (a: Ask): Record<string, unknown> => ({ operation: a.operation, scope: a.scope, ...(a.quote !== undefined ? { quoteChars: a.quote.length } : {}), ...(a.fromSec !== undefined ? { fromSec: a.fromSec } : {}), ...(a.toSec !== undefined ? { toSec: a.toSec } : {}), ...(a.amount ? { amount: a.amount } : {}), ...(a.words ? { keyWords: a.words.length } : {}) });
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%]/gu, "");
 
@@ -319,44 +345,59 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
     if (a.target === "key_words") {
       const path = "captions.highlight";
       if (a.scope === "element") { notDone(path, a, "scope", NOTES.scope); continue; }
-      const r = a.scope === "range" ? range(a) : null;
-      if (a.scope === "range" && !r) { notDone(path, a, "scope", NOTES.badRange); continue; }
+      const notes: string[] = [];
+      // A range is checked against the cut's own length: wholly past the end, not done; overlapping the end, held to it.
+      let r: { from: number; to: number } | null = null;
+      if (a.scope === "range") {
+        const total = edlDurationSec(out) * 1000;
+        const asked = range(a);
+        if (!asked || asked.from >= total) { notDone(path, a, "scope", NOTES.badRange); continue; }
+        if (asked.to > total) notes.push(NOTES.clamped);
+        r = { from: asked.from, to: Math.min(asked.to, total) };
+      }
+      const mode = a.operation === "remove" && !r ? "none" as const : "selective" as const;
+      // One ladder, obeyed: the cut does what its winner says. Where the winner is not the person's ask (the editor
+      // cannot, or a stronger source), the ask is not applied and the record says so.
+      const d = keyWordsDecision(pkg, { mode });
+      const entry = (execution: PropertyDecision["execution"], applied?: PropertyDecision["applied"]): PropertyDecision => ({
+        path, kind: "style", value: { ...(scrubValue(path, { mode }) as object), ...askValue(a) },
+        source: { rank: d.winner.rank, provenance: { ...d.winner.provenance, source: keptSource(d.winner.provenance.source) } },
+        ...(/^(Rule \d|Only )/.test(d.rule) ? { rule: d.rule.slice(0, 600) } : {}),
+        // Filled from the package's own entry by decidedRecord.
+        losers: [], execution, ...(applied ? { applied } : {}), notes: notes.slice(0, 10),
+      });
+      if (!(d.winner.rank === "project_instruction" && d.winner.provenance.source === ASK_PROVENANCE.source)) {
+        notes.push(NOTES.ladderLost);
+        properties.push(entry(d.winner.rank === "capability_or_security" ? "unsupported" : "not_applied"));
+        continue;
+      }
       const before = out.emphasis ?? [];
       const spoken = said();
       const tokens = spoken.map((c) => c.text.trim());
-      const inside = new Set(r ? spoken.filter((c) => c.startMs >= r.from && c.startMs < r.to).map((c) => norm(c.text)) : []);
-      const outside = new Set(r ? spoken.filter((c) => c.startMs < r.from || c.startMs >= r.to).map((c) => norm(c.text)) : []);
+      const inside = new Set(r ? spoken.filter((c) => c.startMs >= r!.from && c.startMs < r!.to).map((c) => norm(c.text)) : []);
+      const outside = new Set(r ? spoken.filter((c) => c.startMs < r!.from || c.startMs >= r!.to).map((c) => norm(c.text)) : []);
       const named = a.words?.length ? checkEmphasis(a.words, tokens) : null;
-      const notes: string[] = [];
       let next: string[];
       if (a.operation === "keep") next = before;
       else if (a.operation === "remove") {
         next = r ? before.filter((w) => !inside.has(w)) : [];
         if (r && before.some((w) => inside.has(w) && outside.has(w))) notes.push(NOTES.outsideToo);
       } else if (r) {
-        const add = (named ?? before).filter((w) => inside.has(w));
-        const clean = add.filter((w) => !outside.has(w));
-        if (clean.length < add.length) notes.push(NOTES.outsideToo);
-        next = [...before, ...clean.filter((w) => !before.includes(w))];
+        // Inside the range: only the named words (else the numbers and names said there); outside it, as it was. A word
+        // said on both sides cannot be marked on one only, so it is left as it was outside and the record says so.
+        const want = named ?? pickEmphasis(out, words, []).filter((w) => inside.has(w));
+        const keep = before.filter((w) => !inside.has(w) || outside.has(w));
+        const add = want.filter((w) => inside.has(w) && !outside.has(w));
+        if (want.some((w) => inside.has(w) && outside.has(w)) || before.some((w) => inside.has(w) && outside.has(w) && !want.includes(w))) notes.push(NOTES.outsideToo);
+        next = [...keep, ...add.filter((w) => !keep.includes(w))];
       } else next = named ?? (before.length ? before : pickEmphasis(out, words, []));
       if (named && !named.length) notes.push(NOTES.noWordsSaid);
       if (a.operation === "remove" || (!next.length && a.operation !== "keep")) notes.push(NOTES.styleMarks);
-      const d = keyWordsDecision(pkg, { mode: a.operation === "remove" && !r ? "none" : "selective" });
       const changed = JSON.stringify(next) !== JSON.stringify(before);
       const executed = { ...out };
       if (next.length) executed.emphasis = next; else delete executed.emphasis;
       out = executed;
-      const winner = d.winner;
-      // The winner is the person's ask (rank 2); its value is the mode and the ask's shape, never the words named.
-      properties.push({
-        path, kind: "style", value: { ...(scrubValue(path, { mode: (winner.value as { mode?: string } | null)?.mode ?? "selective" }) as object), ...askValue(a) },
-        source: { rank: winner.rank, provenance: winner.provenance }, rule: d.rule,
-        // Filled from the package's own entry by decidedRecord.
-        losers: [],
-        execution: next.length || a.operation === "remove" || before.length ? "applied" : "not_applied",
-        applied: { field: "emphasis", from: { keyWords: before.length }, to: { keyWords: next.length }, changed, capability: "caption_word_highlight" },
-        notes: notes.slice(0, 10),
-      });
+      properties.push(entry(next.length || a.operation === "remove" || before.length ? "applied" : "not_applied", { field: "emphasis", from: { keyWords: before.length }, to: { keyWords: next.length }, changed, capability: "caption_word_highlight" }));
       continue;
     }
     if (a.target === "graphics") {
@@ -376,7 +417,9 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
     if (NO_FIELD.includes(a.target)) { notDone(path, a, "no_field", NOTES.noField); continue; }
     if (MODEL_DOES.includes(a.target)) properties.push(prop(path, a, "elsewhere", [NOTES.modelDoes]));
   }
-  if (decided.ignoredAsks) properties.push({ path: "instruction.ignored", kind: "execution", value: { asks: decided.ignoredAsks }, losers: [], execution: "not_applied", notes: [NOTES.ignored] });
+  // Not grounded in the person's typed words: recorded with no source (it is not their instruction), the quote counted.
+  for (const a of decided.ungrounded) properties.push({ path: "instruction.not_grounded", kind: "execution", value: { target: a.target, ...askValue(a) }, losers: [], execution: "not_applied", notes: [NOTES.notGrounded] });
+  if (decided.dropped) properties.push({ path: "instruction.malformed", kind: "execution", value: { asks: decided.dropped }, losers: [], execution: "not_applied", notes: [NOTES.malformed] });
   return { edl: out, properties, unsupported };
 }
 
@@ -409,33 +452,47 @@ function withPackageLosers(p: PropertyDecision, before: PropertyDecision | undef
   return { ...p, losers: losers.slice(0, 50), notes: [...p.notes, ...before.notes].slice(0, 10) };
 }
 
+/** Where a moved input (the lessons, the playbook) went, for the record: its length as given, and that it was shortened in the block. */
+export type MovedInputs = { lessons?: number; playbook?: number };
+const MOVED_NOTE = "Sent inside the knowledge block, shortened: retrieval quotes at most 600 characters, the block's data line sends 130, or up to 420 where it has room.";
+const LENGTH_PROVENANCE: Provenance = { library: "request", source: "the person's own words for this video", evidence: "inferred", confidence: "medium" };
+
 /**
  * The record of a cut the decision step decided: today's record of the package and of what personalisation did
  * (record.ts decisionRecordFrom), with the step's classification, direction and executions in place of the separate
- * readers'. Checked against the schema.
+ * readers'. Through the schema and the size limit of record.ts; null where it cannot be made. Never throws.
  */
-export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed } & Pick<DecisionRecordArgs, "block" | "knowledgeNotRead">): CutDecision {
-  const base = decisionRecordFrom({ brief: a.brief, pkg: a.pkg, ...(a.block ? { block: a.block } : {}), ...(a.knowledgeNotRead ? { knowledgeNotRead: a.knowledgeNotRead } : {}), personalized: a.personalized, lookKept: a.lookKept, style: { id: decided.style.id, basis: decided.style.basis }, genre: decided.genre.value, footageClips: a.footageClips, ...(a.brandRead !== undefined ? { brandRead: a.brandRead } : {}) });
-  const classification: Classification = { scheme: "edit_style", value: decided.style.id, by: decided.style.by, basis: decided.style.basis };
-  const others = decided.readers.filter((r) => !(r.scheme === classification.scheme && r.value === classification.value && r.by === classification.by));
-  const executedPaths = new Set(a.executed.properties.map((p) => p.path));
-  const notes = [CLASSIFIED_NOTE[decided.style.by], ...(others.some((o) => o.scheme === "edit_style" && o.value !== classification.value) ? [READER_OVERRIDDEN] : [])];
-  const properties: PropertyDecision[] = [
-    { path: "classification.edit_style", kind: "execution", value: decided.style.id, losers: [], execution: "applied", applied: { field: "editStyle", from: null, to: decided.style.id, changed: true }, notes },
-    ...(decided.genre.value ? [{ path: "classification.house_genre", kind: "execution" as const, value: decided.genre.value, losers: [], execution: decided.genre.kept ? "applied" as const : "not_applied" as const, notes: [decided.genre.kept ? GENRE_KEPT : GENRE_DROPPED] }] : []),
-    // The package's own decision on a path the person's words decided is replaced by the one that includes it as a loser.
-    ...base.properties.filter((p) => !executedPaths.has(p.path)),
-    ...a.executed.properties.map((p) => withPackageLosers(p, base.properties.find((b) => b.path === p.path && b.kind === "style"))),
-    ...(decided.settings.lengthSec ? [{ path: "length.asked", kind: "execution" as const, value: decided.settings.lengthSec, source: ASK_SOURCE, losers: [], execution: "guidance" as const, notes: [] }] : []),
-  ];
-  const record: CutDecision = {
-    ...base,
-    madeBy: "decision_step",
-    classification,
-    otherClassifications: others.slice(0, 5),
-    direction: decided.direction,
-    properties: properties.slice(0, 200),
-    unsupported: [...base.unsupported, ...a.executed.unsupported].slice(0, 50),
-  };
-  return cutDecisionSchema.parse(record) as CutDecision;
+export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed; moved?: MovedInputs } & Pick<DecisionRecordArgs, "block" | "knowledgeNotRead">): CutDecision | null {
+  try {
+    const base = decisionRecordFrom({ brief: a.brief, pkg: a.pkg, ...(a.block ? { block: a.block } : {}), ...(a.knowledgeNotRead ? { knowledgeNotRead: a.knowledgeNotRead } : {}), personalized: a.personalized, lookKept: a.lookKept, style: { id: decided.style.id, basis: decided.style.basis }, genre: decided.genre.value, footageClips: a.footageClips, ...(a.brandRead !== undefined ? { brandRead: a.brandRead } : {}) });
+    if (!base) return null;
+    const classification: Classification = { scheme: "edit_style", value: decided.style.id, by: decided.style.by, basis: decided.style.basis };
+    const others = decided.readers.filter((r) => !(r.scheme === classification.scheme && r.value === classification.value && r.by === classification.by));
+    const executedPaths = new Set(a.executed.properties.map((p) => p.path));
+    const notes = [CLASSIFIED_NOTE[decided.style.by], ...(others.some((o) => o.scheme === "edit_style" && o.value !== classification.value) ? [READER_OVERRIDDEN] : [])];
+    // What today's style reader would have set, against what the step set.
+    const today = decided.readers.find((r) => r.by === "pick_style")?.value ?? null;
+    const moved = (path: string, chars: number | undefined): PropertyDecision[] => (chars ? [{ path, kind: "execution", value: { chars, shortened: true }, losers: [], execution: "guidance", notes: [MOVED_NOTE] }] : []);
+    const properties: PropertyDecision[] = [
+      { path: "classification.edit_style", kind: "execution", value: decided.style.id, losers: [], execution: "applied", applied: { field: "editStyle", from: today, to: decided.style.id, changed: today !== decided.style.id }, notes },
+      ...(decided.genre.value ? [{ path: "classification.house_genre", kind: "execution" as const, value: decided.genre.value, losers: [], execution: decided.genre.kept ? "applied" as const : "not_applied" as const, notes: [decided.genre.kept ? GENRE_KEPT : GENRE_DROPPED] }] : []),
+      // The package's own decision on a path the person's words decided is replaced by the one that includes it as a loser.
+      ...base.properties.filter((p) => !executedPaths.has(p.path)),
+      ...a.executed.properties.map((p) => withPackageLosers(p, base.properties.find((b) => b.path === p.path && b.kind === "style"))),
+      ...(decided.settings.lengthSec ? [{ path: "length.asked", kind: "execution" as const, value: decided.settings.lengthSec, source: { rank: "project_instruction" as const, provenance: LENGTH_PROVENANCE }, losers: [], execution: "guidance" as const, notes: [] }] : []),
+      ...moved("input.lessons", a.moved?.lessons),
+      ...moved("input.playbook", a.moved?.playbook),
+    ];
+    return parsedRecord({
+      ...base,
+      madeBy: "decision_step",
+      classification,
+      otherClassifications: others.slice(0, 5),
+      direction: decided.direction,
+      properties: properties.slice(0, LIMITS.properties),
+      unsupported: [...base.unsupported, ...a.executed.unsupported].slice(0, LIMITS.unsupported),
+    });
+  } catch {
+    return null;
+  }
 }

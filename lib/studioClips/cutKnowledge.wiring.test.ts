@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   rollout: null as unknown,
   personal: null as null | { governs: "legacy" | "dna"; reason: string },
   asked: [] as unknown[][],
+  tamper: null as null | ((k: CutKnowledge) => void),
+  recordThrows: false,
 }));
 
 vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -42,6 +44,7 @@ vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
       // The account list (lib/editingKnowledge/flag.ts): unless a test sets h.rollout, the cut's owner owns the brand and is listed.
       const { rolloutClient } = await import("@/lib/editingKnowledge/testFixtures");
       const k = await real.knowledgeForCut(a, deps, { ...o, svc: h.rollout ?? rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) });
+      if (k && h.tamper) h.tamper(k);
       h.got.push(k);
       return k;
     },
@@ -58,6 +61,12 @@ const patternScopes: (string | null)[] = [];
 vi.mock("@/lib/editingDna/cutAuthority", async (orig) => {
   const real = await orig<typeof import("@/lib/editingDna/cutAuthority")>();
   return { ...real, personalStyleFor: async (...a: Parameters<typeof real.personalStyleFor>) => { h.asked.push(a); return h.personal ?? real.personalStyleFor(...a); } };
+});
+
+// The record's builders, made to throw on demand (a record must never cost a customer their cut).
+vi.mock("@/lib/creativeDecision/record", async (orig) => {
+  const real = await orig<typeof import("@/lib/creativeDecision/record")>();
+  return { ...real, decisionRecordFrom: (...a: Parameters<typeof real.decisionRecordFrom>) => { if (h.recordThrows) throw new Error("TEST record builder threw"); return real.decisionRecordFrom(...a); } };
 });
 
 import { buildFromBrief, buildOpportunity, regenerateBuild, wholeFromBrief, type ProjectRow } from "./server";
@@ -78,6 +87,7 @@ import type { VoiceoverAsk } from "./types";
 import { edlDurationSec } from "./edl";
 import { revalidateEdl } from "./edl";
 import { saveBuildEdl } from "./server";
+import { readDecision } from "@/lib/creativeDecision/record";
 import { isLengthNote, lengthAimOf, lengthNote } from "@/lib/editingKnowledge/lengthAim";
 
 type Row = Record<string, unknown>;
@@ -145,6 +155,7 @@ const TYPED = "A short video of me explaining our morning dish, then the plate."
 const SHEET = { direction: { pace: "calm" }, notes: ["TEST sheet note: slow push-ins and small clean words."], cutPauses: false };
 
 beforeEach(() => {
+  h.tamper = null; h.recordThrows = false;
   h.create.mockReset();
   h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
   h.deps = deps({ prefs: BRAND_A });
@@ -1240,7 +1251,7 @@ describe("what retrieval is given for the decision step (6d)", () => {
   it("on, with room in the block: both texts move into it, under the data heading, and are not sent beside it", async () => {
     vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
     h.deps = deps({ prefs: [] });
-    const { client } = fakeDb();
+    const { client, tables } = fakeDb();
     await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
     const text = sentTexts()[0];
     const block = text.split(BLOCK_HEADING)[1];
@@ -1248,6 +1259,10 @@ describe("what retrieval is given for the decision step (6d)", () => {
     expect(block).toContain("TEST-PLAYBOOK-LINE");
     expect(text).not.toContain("# How this account's earlier Content Studio posts did");
     expect(text).not.toContain(`# ${PLAY}`);
+    // The record says each moved, how long it was, and that the block sent it shortened.
+    const r = saved(tables).decision!;
+    expect(r.properties.find((p) => p.path === "input.lessons")).toMatchObject({ value: { chars: LEARNED.length, shortened: true }, execution: "guidance" });
+    expect(r.properties.find((p) => p.path === "input.playbook")).toMatchObject({ value: { chars: PLAY.length, shortened: true } });
   });
 });
 
@@ -1302,10 +1317,10 @@ describe("the decision step behind the switch (6c)", () => {
   it("S1: a brand's saved \"no key words\" stays enforced when the person's words are about something else, and is theirs to change when they are about key words", async () => {
     vi.stubEnv("EDITING_KNOWLEDGE", "1");
     h.deps = deps({ prefs: BRAND_A });
-    reply({ decision: { style: "none", asks: [{ target: "pace", operation: "change", scope: "whole" }] } });
+    reply({ decision: { style: "none", asks: [{ target: "pace", operation: "change", scope: "whole", quote: TYPED }] } });
     expect((await briefCut()).emphasis).toBeUndefined();
     // Their words are about key words: the brand's "none" is not enforced over them.
-    reply({ decision: { style: "none", asks: [{ target: "key_words", operation: "add", scope: "whole" }] } });
+    reply({ decision: { style: "none", asks: [{ target: "key_words", operation: "add", scope: "whole", quote: TYPED }] } });
     expect((await briefCut()).emphasis).toContain("morning");
     // As today when the answer does not say: the model was told, and its marks stay.
     reply({});
@@ -1341,18 +1356,18 @@ describe("instruction scope behind the switch (6e)", () => {
   beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
 
   it("captions off for the whole video are off; for a part they are recorded as not done, and the captions stay", async () => {
-    reply([{ target: "captions", operation: "remove", scope: "whole" }]);
+    reply([{ target: "captions", operation: "remove", scope: "whole", quote: TYPED }]);
     const off = await briefCut();
     expect([off.captions, off.captionsOff]).toEqual([null, true]);
     expect(off.decision!.properties.find((p) => p.path === "captions.shown")).toMatchObject({ execution: "applied" });
-    reply([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2 }]);
+    reply([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2, quote: TYPED }]);
     const part = await briefCut();
     expect(part.captions).toEqual({ source: "transcript" });
     expect(part.decision!.unsupported).toEqual([expect.objectContaining({ path: "captions.shown", reason: "scope" })]);
   });
 
   it("key words off, and graphics asked for: off is done; graphics are recorded as not done by the cut", async () => {
-    reply([{ target: "key_words", operation: "remove", scope: "whole" }, { target: "graphics", operation: "add", scope: "whole", amount: "many" }]);
+    reply([{ target: "key_words", operation: "remove", scope: "whole", quote: TYPED }, { target: "graphics", operation: "add", scope: "whole", amount: "many", quote: TYPED }]);
     const edl = await briefCut();
     expect(edl.emphasis).toBeUndefined();
     expect(edl.scenes).toBeUndefined();
@@ -1360,9 +1375,75 @@ describe("instruction scope behind the switch (6e)", () => {
   });
 
   it("asks read from SOCIA's text alone are never followed", async () => {
-    reply([{ target: "captions", operation: "remove", scope: "whole" }]);
+    reply([{ target: "captions", operation: "remove", scope: "whole", quote: TYPED }]);
     const edl = await briefCut(null, { expanded: "TEST SOCIA brief: no captions" });
     expect(edl.captions).toEqual({ source: "transcript" });
-    expect(edl.decision!.properties.find((p) => p.path === "instruction.ignored")).toMatchObject({ execution: "not_applied" });
+    expect(edl.decision!.properties.find((p) => p.path === "instruction.not_grounded")).toMatchObject({ execution: "not_applied" });
+  });
+});
+
+// ===========================================================================
+// Review of PR #516: a record never costs a customer their cut; the reason no package came is the first one given; an
+// empty package is not "not read".
+describe("the record is contained (review findings 1 and 2)", () => {
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+  const both = async () => {
+    const a = fakeDb(); await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const b = fakeDb(); await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    return [saved(a.tables), saved(b.tables)];
+  };
+
+  it("rows with an unlisted evidence word, a null version and an over-long capability: the cut is saved, with a record that reads them tolerantly", async () => {
+    h.tamper = (k) => {
+      const d = k.pkg.decisions[0];
+      d.winner.provenance = { ...d.winner.provenance, evidence: "TEST-unlisted" as never, version: null as never };
+      k.pkg.constraints.push({ kind: "unsupported_capability", text: "x", provenance: { library: "editor", entryId: "c".repeat(300), source: "capability map: x", evidence: "technical_fact", confidence: "high" } });
+    };
+    for (const edl of await both()) {
+      expect(edl.segments.length).toBeGreaterThan(0);
+      const r = readDecision(edl.decision)!;
+      expect(r).not.toBeNull();
+      const p = r.properties.find((x) => x.source?.provenance.evidence === "unknown")!;
+      expect(p.source!.provenance.version).toBeUndefined();
+      expect(r.unsupported.every((u) => (u.capability ?? "").length <= 80)).toBe(true);
+    }
+  });
+
+  it("a record builder that throws: the cut is saved exactly as it would be, with no record, and one log line with nothing of the cut", async () => {
+    const withRecord = await both();
+    h.recordThrows = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const without = await both();
+    without.forEach((edl, i) => {
+      expect("decision" in edl).toBe(false);
+      expect({ ...edl, id: undefined }).toEqual({ ...withRecord[i], decision: undefined, id: undefined });
+    });
+    const lines = log.mock.calls.map((c) => c.join(" ")).filter((l) => l.includes("decision record"));
+    expect(lines).toEqual(["[studio] the cut's decision record could not be made; the cut is saved without one.", "[studio] the cut's decision record could not be made; the cut is saved without one."]);
+  });
+
+  it("retrieval that times out and answers late: the reason kept is timed_out (a 1.7 s list read, a 2.5 s model call)", async () => {
+    const base = rolloutFixture({ listed: ["u-someone-else"], brands: { [WS_A]: OWNER } });
+    const slow = <T extends object>(o: T): T => new Proxy(o, { get(t, k) {
+      const v = (t as Record<string | symbol, unknown>)[k];
+      if (k === "maybeSingle") return async () => { await new Promise((r) => setTimeout(r, 1700)); return (v as () => Promise<unknown>).call(t); };
+      return typeof v === "function" ? (...a: unknown[]) => { const out = (v as (...x: unknown[]) => unknown).apply(t, a); return out && typeof out === "object" ? slow(out as object) : out; } : v;
+    } });
+    h.rollout = { from: (t: string) => slow(base.from(t)) };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.create.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 2500)); return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} }; });
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(saved(tables).decision!.inputs.personal_dna).toMatchObject({ status: "not_read", notRead: "timed_out" });
+  }, 20000);
+
+  it("a package read with nothing to show is not recorded as not read", async () => {
+    h.deps = deps({ prefs: [], techniques: [] });
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(h.got).toEqual([null]);
+    const r = saved(tables).decision!;
+    expect(r.inputs.personal_dna).toEqual({ status: "absent", count: 0, unit: "items" });
+    expect(sentTexts()[0]).not.toContain(BLOCK_HEADING);
   });
 });

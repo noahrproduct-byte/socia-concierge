@@ -1,5 +1,6 @@
 // "Nothing retrieved for" is said only of a section nothing was retrieved for: a section whose items were retrieved and
-// then removed by the package's own budget (pkg.budget.omitted) is named as left out for length instead.
+// then removed by the package's own budget (pkg.budget.omitted) is named as left out for length instead, on a cut
+// the decision step makes (namesBudgetCuts); otherwise the block is main's.
 import { describe, expect, it } from "vitest";
 import { EMPTY_LEAD, LEFT_LEAD, contextBlock } from "./contextBlock";
 import type { EditingContextPackage, PackageItem } from "./types";
@@ -20,8 +21,11 @@ describe("the block's empty sections", () => {
     expect(contextBlock(pkg([])).text).toContain(`${EMPTY_LEAD}Brand preferences; Data; Constraints.`);
   });
   it("a reference retrieved and then cut by the package's budget is left out for length, not 'nothing retrieved'", () => {
-    const text = contextBlock(pkg([{ part: "competitive", kind: "data", source: "TEST reference", rank: "competitive_pattern", role: "winning_value", wins: [], chars: 300, stage: "budget", reason: "character budget" }])).text;
+    const omitted: EditingContextPackage["budget"]["omitted"] = [{ part: "competitive", kind: "data", source: "TEST reference", rank: "competitive_pattern", role: "winning_value", wins: [], chars: 300, stage: "budget", reason: "character budget" }];
+    const text = contextBlock(pkg(omitted), { namesBudgetCuts: true }).text;
     expect(text).toContain(`${EMPTY_LEAD}Brand preferences; Constraints.`);
     expect(text).toContain(`${LEFT_LEAD}Data 1.`);
+    // Without the decision step the block is main's, word for word.
+    expect(contextBlock(pkg(omitted)).text).toBe(contextBlock(pkg([])).text);
   });
 });

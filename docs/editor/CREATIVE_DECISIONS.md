@@ -643,12 +643,12 @@ reader, a scheme, an unsupported reason, a unit, an input status or a not-read r
 `unknown`, and the rest of the record is read. A count that does not fit its status reads as unknown. A change that a
 reader of version 1 would misread is version 2, with its own reader.
 
-**Who writes it and who reads it.** Nothing writes it yet. Writing it on the two places a cut is saved
-(`buildFromBrief` and `buildOpportunity` in `lib/studioClips/server.ts`) would change what those functions save, which
-`lib/studioClips/cutKnowledge.wiring.test.ts` pins byte for byte, with editing knowledge off and between cuts that
-must save the same cut. That wiring is the decision step's (roadmap 6b to 6e), which also carries the record through
-a person's save (`saveBuildEdl` keeps only the fields it lists, so a record not carried there is dropped on the first
-edit; it is the server's, like `voiceAuto`, and is never taken from the browser). `decisionRecordFrom` builds the
+**Who writes it and who reads it.** The cut functions write it (section 18 says which, and which two carry none):
+`buildFromBrief`, `buildOpportunity`, `regenerateBuild` and `wholeFromBrief` in `lib/studioClips/server.ts`, and
+`saveBuildEdl` carries it through a person's save and never takes one from the browser. Its builders never throw: a
+value out of range is read tolerantly (an unknown word as `unknown`, a version that is not a whole number left out, a
+string over its length cut), a record that still does not parse is null, and every call site is guarded besides, so a
+cut with no record is saved exactly as it would have been, with one log line that carries nothing of the cut. `decisionRecordFrom` builds the
 record today's code can give from the package, the knowledge block's omissions, what `personalizeEdl` did and which
 reader classified. The record is data about the cut: no screen shows it and no step reads it yet. The learning work
 (roadmap 7a) joins it to post results by `properties[].path`; the evaluation work (8b, 8c) asserts on it and fills
@@ -658,8 +658,7 @@ reader classified. The record is data about the cut: no screen shows it and no s
 ## 18. The decision step as built
 
 Roadmap items 6b to 6e. The one description of the step; the code is `lib/creativeDecision/decide.ts` (the step) and
-`lib/creativeDecision/answer.ts` (what it takes from the model's answer). Where section 17 says nothing writes the
-record yet, this section supersedes it.
+`lib/creativeDecision/answer.ts` (what it takes from the model's answer).
 
 **The record on every saved cut.** `buildFromBrief` and `buildOpportunity` write `Edl.decision` just before the insert,
 from what they did (`personalized()` now returns what `personalizeEdl` changed and skipped). `saveBuildEdl` carries the
@@ -667,7 +666,8 @@ stored record through a person's save, like `voiceAuto`, and never takes one fro
 (`regenerateBuild`) gets a record of what happened there: no library read, nothing personalised again, the earlier
 record's classification where the style was kept (none where the earlier cut had no record), the person's where they
 chose another style. The whole video finished as asked (`wholeFromBrief`) gets a record of the style's reader, with no
-model and no library read. On a cut from a brief the brand's confirmed length reads as guidance (the model read it),
+model and no library read. The two cuts a person makes by hand in the editor (`manualBuild`, `clipBuild`) carry none:
+no reader decided anything there. On a cut from a brief the brand's confirmed length reads as guidance (the model read it),
 because a brief cut is never held to it; the record works that out itself (section 17, `madeFrom`). Both build paths
 pass the knowledge block's own omissions (`block`) and, where no package came, why: `off`, `timed_out` or `failed`
 (`knowledgeForCut`'s `onNull`); a package read with nothing to show passes no reason.
@@ -676,7 +676,10 @@ pass the knowledge block's own omissions (`block`) and, where no package came, w
 knowledge rollout is on for the brand's owner: `decisionStepFor` in `lib/editingKnowledge/cut.ts` asks the same function
 the package does (`editingKnowledgeFor` in `flag.ts`: `EDITING_KNOWLEDGE=1` and the owner on
 `public.editing_knowledge_accounts`), read at the moment of use, no cache, no second list. So it can be on for the two
-test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. Set nowhere. Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
+test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. The check has the same
+time limit as retrieval (1.5 s): slow or failing, the step is off for that cut and the cut proceeds. Set nowhere. With
+editing knowledge on for a listed account and the setting off, what the model is sent is byte for byte main's
+(`lib/studioClips/cutKnowledgeOn.parity.test.ts`, its expected file written by running the same test on main). Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
 apart from the record: `lib/studioClips/decisionRecord.snapshot.test.ts` proves every row of the pinned flag-off
 snapshot is the row before plus `edl.decision`, and the parity and key-word identity tests are unchanged.
 
@@ -693,20 +696,32 @@ person's words are rank 2, "explicit instruction for this project"); what the ed
 **Taken from the model's answer.** The cut's one `studio_edl` call gains an optional field, sent only with the switch
 on and only for a cut from a brief whose brief holds the person's words or settings: `decision: { style, asks[] }`.
 `style` is the editing style the person's own words name (`process`, `talking`, `demo`, `energetic`, `calm`) or `none`;
-each ask is `{ target, operation, scope, fromSec?, toSec?, amount?, words? }`, with `target` one of captions, key_words,
+each ask is `{ target, operation, scope, quote, fromSec?, toSec?, amount?, words? }`, with `target` one of captions, key_words,
 graphics, headline, overlays, end_card, animation, typography, capitalisation, pace, transitions, length, other;
-`operation` add, remove, change or keep; `scope` whole, range or element. The model is told to read it from the person's
-own words only. The software does not trust that alone: an answer's asks are never followed for a brief with nothing
-of the person's (recorded as `instruction.ignored`), and a style only where they typed words. Absent or malformed, each
+`operation` add, remove, change or keep; `scope` whole, range or element; `quote` the exact words of the person's that
+ask for it. The model is told to read it from the person's own words only. The software does not trust that alone: an
+ask is followed only when it is grounded, that is when its quote is found in the person's own typed words (the brief's
+`prompt` only: never SOCIA's fuller version or guidance, the settings they chose, a transcript, a reference or the
+playbook), compared after case, spacing and punctuation only, as whole words (`groundedIn`). This checks the model's
+own citation; it is not a list of words. An ask with no quote, a paraphrase, or a quote from anywhere else changes
+nothing in the cut and is recorded as `instruction.not_grounded`, with no source (it is not the person's instruction)
+and the quote's length, never its words. Asks that do not parse are dropped and counted (`instruction.malformed`). A
+style is taken only where the person typed words. Absent or malformed, each
 part reads as not said (`readAnswer`), and today's readers decide it: pickStyle's style and the genre acted on as before
-when the field is missing, the typed-word reading of pickStyle for the style alone when only the style is missing, and
+when the field is missing (so in that fallback the business type can decide the style, as it does today, and the record
+says `pick_style` with its basis, `niche` included), the typed-word reading of pickStyle for the style alone when only the style is missing, and
 today's key-words rule. No call is added, and no customer credit is charged.
 
 **What is done with the asks (6e).** Captions on or off for the whole video (G1). Key words off, on, or only the words
-named, for the whole video or a time range in seconds of the cut (G8; S1 to S3 as far as the cut can say them): a word
-said both inside and outside a range is left unmarked, because the editor marks a word wherever it is said, and the
-record says so. The key-words decision is resolved by `resolveConflicts` against the package's own sources for
-`captions.highlight`, so the person's words beat a brand's saved "no key words". Graphics none (G4); graphics asked for
+named, for the whole video or a time range in seconds of the cut (G8; S1 to S3 as far as the cut can say them). A range
+is checked against the cut's own length: one wholly past the end is not done (`unsupported`, `scope`), one that runs
+past the end is held to it and the record says so. Inside a range, "only these words" means: the words named, said
+inside the range, are marked, and the earlier marks said inside it are taken off; outside it nothing changes. A word
+said both inside and outside a range cannot be marked on one side only (the editor marks a word wherever it is said), so
+it is left as it was and the record says so. The key-words decision is resolved by `resolveConflicts` against the
+package's own sources for `captions.highlight`, so the person's words beat a brand's saved "no key words"; and the cut
+obeys that one ladder: where its winner is not the person's ask (the editor cannot, a stronger source), the ask is not
+applied and the record says why. Graphics none (G4); graphics asked for
 are recorded as not done by the cut (the editor's graphics control makes them after the cut). Captions in part of the
 video, any ask about one element, and every other ask over a part are recorded in `unsupported` with reason `scope`.
 Typography, capitalisation and animation (G5 to G7) are recorded with reason `no_field`. Lines, the ending, pace,
@@ -721,9 +736,13 @@ clip is said to be `unused` unless something decided it. The account's lessons (
 data items of the package with their provenance (`brand` and `competitive` parts), shown under the block's data heading;
 they are no longer sent as free text beside the block, except one the block left out for length, which is still sent as
 before. Inside the block each is shortened: retrieval quotes at most 600 characters of it, and the block's data line
-sends 130 characters of that, or up to 420 where the block has room (`LINE_MAX.data`), where it was sent whole before. The footage section of the package is filled from what was read; the classification and execution sections say
+sends 130 characters of that, or up to 420 where the block has room (`LINE_MAX.data`), where it was sent whole before;
+the record says each moved, with its length (`input.lessons`, `input.playbook`). The footage section of the package is filled from what was read; the classification and execution sections say
 why they are empty (retrieval classifies nothing; what the editor did is on the record). The block names a section as
-"Nothing retrieved" only when nothing was; one whose items the package's budget removed is named as left out for length. Retrieval's 1.5 second limit
+"Nothing retrieved" only when nothing was; one whose items the package's budget removed is named as left out for length
+(only on a cut the step makes: off, the block is main's, word for word). A package that was read with nothing to show is
+recorded as read (counts of 0), not as not read; why none came (`off`, `timed_out`, `failed`) is the first reason given,
+and a retrieval that answers after the time limit changes nothing. Retrieval's 1.5 second limit
 stands: if the package does not arrive, the cut is made without it and the record says the libraries were not read.
 
 **What the record says.** Off: `madeBy: "separate_readers"`, the classification by `pick_style` with its basis, the

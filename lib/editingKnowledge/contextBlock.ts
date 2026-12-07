@@ -352,7 +352,7 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
  * lines sent shorter than whole (BlockShortening). `fullerLines: false` sends every line at its fixed cut, as before
  * P25.5 (for the tests that compare the two: the kept and omitted lines must be the same).
  */
-export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean } = {}): ContextBlock {
+export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean; namesBudgetCuts?: boolean } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;
   if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [], shortened: [] };
   const lines: Line[] = [];
@@ -391,9 +391,10 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
       const mine = kept.filter((l) => l.section === key).sort((a, b) => a.order - b.order);
       const all = lines.filter((l) => l.section === key).length;
       const name = SECTION[key].replace(/^## /, "").replace(/ \(.*$/, "");
-      // Items retrieved and then removed by the package's own budget (pkg.budget.omitted) were retrieved: a section with
-      // only those is named as left out for length, never as "Nothing retrieved".
-      const cut = all ? 0 : (pkg.budget?.omitted ?? []).filter((o) => o.role !== "attached" && (BUDGET_PARTS[key] ?? []).includes(o.part)).length;
+      // Items retrieved and then removed by the package's own budget (pkg.budget.omitted) were retrieved: with
+      // `namesBudgetCuts` (a cut the decision step makes) a section with only those is named as left out for length,
+      // never as "Nothing retrieved". Without it the block is main's, word for word.
+      const cut = all || !opts.namesBudgetCuts ? 0 : (pkg.budget?.omitted ?? []).filter((o) => o.role !== "attached" && (BUDGET_PARTS[key] ?? []).includes(o.part)).length;
       if (mine.length) out.push(SECTION[key], ...mine.map((l) => l.text));
       else if (!all && !cut && key !== "decided") none.push(name);
       if (all > mine.length) left.push(`${name} ${all - mine.length}`);

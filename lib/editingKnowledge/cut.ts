@@ -144,6 +144,8 @@ export type CutKnowledgeArgs = {
   footage?: { summary: string; counts: NonNullable<RetrieveInput["footageCounts"]>; assets: EditAsset[] } | null;
   lessons?: string | null;
   playbook?: string | null;
+  /** The decision step makes this cut (decisionStepFor): the block names what the package's budget removed (contextBlock namesBudgetCuts). */
+  decisionStep?: boolean;
 };
 
 /**
@@ -240,10 +242,24 @@ export type KnowledgeNotRead = "off" | "timed_out" | "failed" | "empty";
  * (flag.ts editingKnowledgeFor: the master switch EDITING_KNOWLEDGE=1 and the owner listed), read now, no cache. With
  * the setting anything but "1" nothing is read, not even the list. `opts.svc` replaces the service-role client (tests).
  */
-export async function decisionStepFor(a: { ownerId: string; wsId: string | null }, opts: { svc?: Supa | null } = {}): Promise<boolean> {
+export async function decisionStepFor(a: { ownerId: string; wsId: string | null }, opts: { svc?: Supa | null; timeoutMs?: number } = {}): Promise<boolean> {
   if (!decisionEngineOn()) return false;
-  const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
-  return (await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on;
+  // The same discipline as retrieval: within the time limit or off, and a failure is off; the cut proceeds either way.
+  const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), limit); });
+  const work = (async () => {
+    try {
+      const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
+      return (await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on;
+    } catch (e) {
+      console.error("[creative-decision] the account check failed; the step is off for this cut:", (e as Error)?.message ?? "error");
+      return false;
+    }
+  })();
+  const on = await Promise.race([work, late]);
+  clearTimeout(timer);
+  return on;
 }
 
 /**
@@ -253,9 +269,12 @@ export async function decisionStepFor(a: { ownerId: string; wsId: string | null 
  * in tests; `opts.svc` replaces the service-role client (the account list check,
  * and the store when no `deps`). Tests only: production passes neither.
  */
-export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead) => void } = {}): Promise<CutKnowledge | null> {
-  // Why there is no package, for the cut's decision record (lib/creativeDecision/record.ts knowledgeNotRead).
-  const none = (why: KnowledgeNotRead): null => { opts.onNull?.(why); return null; };
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead, pkg?: EditingContextPackage) => void } = {}): Promise<CutKnowledge | null> {
+  // Why there is no package, for the cut's decision record (lib/creativeDecision/record.ts knowledgeNotRead). The first
+  // reason given is the one kept: retrieval that answers after the time limit has run out changes nothing. A package
+  // read with nothing to show is handed over with its reason, so the record can say it was read.
+  let told = false;
+  const none = (why: KnowledgeNotRead, pkg?: EditingContextPackage): null => { if (!told) { told = true; opts.onNull?.(why, pkg); } return null; };
   if (!editingKnowledgeMasterOn()) return none("off");
   const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
   const work = (async (): Promise<CutKnowledge | null> => {
@@ -269,8 +288,8 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       const d = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);
-      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
-      return block ? { pkg, block, keyWords, blockRecord } : none("empty");
+      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(a.decisionStep ? { namesBudgetCuts: true } : {}) });
+      return block ? { pkg, block, keyWords, blockRecord } : none("empty", pkg);
     } catch (e) {
       console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
       return none("failed");

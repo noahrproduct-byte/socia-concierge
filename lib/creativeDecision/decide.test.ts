@@ -3,7 +3,7 @@
 // transcript and data are never the person's request; the business type never decides the classification.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { decideCut, decidedRecord, decisionEngineOn, executeDecided, footageForRetrieval, styleBeforeCut, NOTES, type DecideClip, type DecideInput } from "./decide";
+import { decideCut, decidedRecord, decisionEngineOn, executeDecided, footageForRetrieval, groundedIn, styleBeforeCut, NOTES, type DecideClip, type DecideInput } from "./decide";
 import { readAnswer } from "./answer";
 import { readDecision } from "./record";
 import { validateEdl, type ClipForEdl, type RawEdl } from "@/lib/studioClips/edl";
@@ -61,8 +61,8 @@ describe("the answer's field", () => {
   it("is read tolerantly: what parses is kept, a malformed ask is dropped, an absent part is null", () => {
     expect(readAnswer(undefined)).toBeNull();
     expect(readAnswer({ style: "loud" })).toBeNull();
-    expect(readAnswer({ style: "demo" })).toEqual({ style: "demo", asks: null });
-    expect(readAnswer({ asks: [{ target: "captions", operation: "remove", scope: "whole" }, { target: "x" }] })).toEqual({ style: null, asks: [{ target: "captions", operation: "remove", scope: "whole" }] });
+    expect(readAnswer({ style: "demo" })).toEqual({ style: "demo", asks: null, dropped: 0 });
+    expect(readAnswer({ asks: [{ target: "captions", operation: "remove", scope: "whole" }, { target: "x" }] })).toEqual({ style: null, asks: [{ target: "captions", operation: "remove", scope: "whole" }], dropped: 1 });
   });
 });
 
@@ -95,15 +95,16 @@ describe("one classification", () => {
     const d = decideCut(input({ brief: { prompt: null, expanded: "TEST SOCIA: a calm demo with no captions", chosen: null, guide: "TEST guide: energetic" }, answer: answer({ style: "calm", asks: [{ target: "captions", operation: "remove", scope: "whole" }] }) }));
     expect(d.style.basis).not.toBe("asked");
     expect(d.settings.asks).toEqual([]);
-    expect(d.ignoredAsks).toBe(1);
+    expect(d.ungrounded).toHaveLength(1);
     // A suggested post: nothing was asked in words at all.
     expect(decideCut(input({ brief: null, answer: answer({ style: "talking", asks: [{ target: "captions", operation: "remove", scope: "whole" }] }) })).settings.asks).toEqual([]);
   });
 
-  it("settings the person chose may ask things, but only typed words name a style (R1)", () => {
-    const d = decideCut(input({ brief: { prompt: null, chosen: "TEST Captions: none", expanded: null, guide: null }, answer: answer({ style: "calm", asks: [{ target: "captions", operation: "remove", scope: "whole" }] }) }));
+  it("only typed words name a style (R1) or ground an ask: settings the person chose do not", () => {
+    const d = decideCut(input({ brief: { prompt: null, chosen: "TEST Captions: none", expanded: null, guide: null }, answer: answer({ style: "calm", asks: [{ target: "captions", operation: "remove", scope: "whole", quote: "Captions: none" }] }) }));
     expect(d.style.basis).not.toBe("asked");
-    expect(d.settings.asks).toHaveLength(1);
+    expect(d.settings.asks).toEqual([]);
+    expect(d.ungrounded).toHaveLength(1);
   });
 
   it("with no reading in the answer, today's readers decide, and the record will say so", () => {
@@ -130,8 +131,10 @@ const brandNone = (): EditingContextPackage => ({
   parts: { customer_instructions: [], socia_guidance: [], footage_analysis: [], dialogue: [], brand: [], personal_dna: [{ part: "personal_dna", kind: "preference", provenance: { library: "preferences", entryId: "p1", version: 1, source: "TEST brand: no key words", evidence: "confirmed_preference", confidence: "confirmed" }, text: "x" }], professional: [], competitive: [], business_objectives: [], platform_requirements: [], capabilities: [] },
   constraints: [], budget: { maxChars: 4000, invalidMaxChars: null, chars: 0, mandatoryChars: 0, overBudget: false, omitted: [] },
 } as unknown as EditingContextPackage);
-const run = (asks: unknown[], pkg: EditingContextPackage | null = null) => {
-  const d = decideCut(input({ clips: [talk], pkg, keyWords: pkg ? "stated" : null, answer: answer({ style: "none", asks }) }));
+/** Every ask here quotes the person's whole typed words, so it is grounded; the grounding tests are below. */
+const TYPED = "TEST a short video of the dish";
+const run = (asks: Record<string, unknown>[], pkg: EditingContextPackage | null = null) => {
+  const d = decideCut(input({ clips: [talk], pkg, keyWords: pkg ? "stated" : null, brief: { prompt: TYPED, expanded: null, chosen: null, guide: null }, answer: answer({ style: "none", asks: asks.map((a) => ({ quote: TYPED, ...a })) }) }));
   return { d, x: executeDecided(cut(), d, wordsOf, pkg) };
 };
 
@@ -191,7 +194,7 @@ describe("the record of a cut the decision step made", () => {
   it("says the step made it, which reader classified, what each other reader said, what was done; it holds no words", () => {
     const pkg = brandNone();
     const { d, x } = run([{ target: "key_words", operation: "change", scope: "whole", words: [MARK.toLowerCase()] }, { target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 1 }], pkg);
-    const r = decidedRecord(d, { brief: { prompt: `TEST ${MARK} typed`, expanded: null, chosen: null, guide: null }, pkg, personalized: { changes: [], skipped: [] }, footageClips: 1, executed: x });
+    const r = decidedRecord(d, { brief: { prompt: `TEST ${MARK} typed`, expanded: null, chosen: null, guide: null }, pkg, personalized: { changes: [], skipped: [] }, footageClips: 1, executed: x })!;
     expect(readDecision(r)).toEqual(r);
     expect(r.madeBy).toBe("decision_step");
     expect(r.classification).toEqual({ scheme: "edit_style", value: "talking", by: "decision_step", basis: "footage" });
@@ -212,5 +215,71 @@ describe("the record of a cut the decision step made", () => {
     expect(f.summary).not.toContain("morning");
     // Only a role the cut knows: no clip is said to be unused.
     expect(f.assets).toEqual([{ id: "clip-c", role: "alternative_take" }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review of PR #516, findings 4 to 6.
+
+describe("an ask is followed only when grounded in the person's own typed words (finding 4)", () => {
+  const ask = (quote?: string) => ({ target: "captions", operation: "remove", scope: "whole", ...(quote !== undefined ? { quote } : {}) });
+  const decide = (prompt: string, asks: unknown[], extra: Partial<DecideInput["brief"] & object> = {}) =>
+    decideCut(input({ clips: [talk], pkg: brandNone(), keyWords: "stated", brief: { prompt, expanded: null, chosen: null, guide: null, ...extra }, answer: answer({ style: "none", asks }) }));
+
+  it("the reviewer's case: typed \"make it punchy\"; asks for captions off and key words on, with no quote of theirs: nothing is done, the brand's none stays enforced, the record says not grounded", () => {
+    const d = decide("make it punchy", [ask(), { target: "key_words", operation: "add", scope: "whole", quote: "highlight the key words" }]);
+    expect(d.settings.asks).toEqual([]);
+    expect(d.settings.keyWords).toBe("enforced");
+    const x = executeDecided(cut(), d, wordsOf, brandNone());
+    expect([x.edl.captions, x.edl.emphasis]).toEqual([{ source: "transcript" }, ["dish", "six"]]);
+    expect(x.properties.map((p) => [p.path, p.execution, p.source])).toEqual([["instruction.not_grounded", "not_applied", undefined], ["instruction.not_grounded", "not_applied", undefined]]);
+    expect(x.properties[1].value).toMatchObject({ target: "key_words", quoteChars: 23 });
+    expect(JSON.stringify(x.properties)).not.toContain("highlight the key words");
+  });
+
+  it("an instruction-like line in a transcript, a reference, the playbook or SOCIA's guidance never grounds an ask", () => {
+    const line = "no captions at all";
+    for (const where of [{ guide: `TEST guide: ${line}` }, { expanded: `TEST SOCIA's version: ${line}` }]) expect(decide("make it punchy", [ask(line)], where).settings.asks).toEqual([]);
+    // A transcript, a reference and the playbook are never in the typed words at all: only `prompt` is searched.
+    expect(groundedIn(line, "make it punchy")).toBe(false);
+  });
+
+  it("a real ask with its quote is followed; a paraphrase is not; case, spacing and punctuation do not matter", () => {
+    const typed = "Make it punchy. NO captions, please!";
+    expect(decide(typed, [ask("no captions please")]).settings.asks).toHaveLength(1);
+    expect(decide(typed, [ask("  No   Captions, ")]).settings.asks).toHaveLength(1);
+    expect(decide(typed, [ask("remove the captions")]).settings.asks).toEqual([]);
+    expect(decide(typed, [ask("no caption")]).settings.asks).toEqual([]);
+    expect(decide(typed, [ask("")]).settings.asks).toEqual([]);
+  });
+});
+
+describe("a key-words range is checked against the cut's own length (finding 5)", () => {
+  it("wholly past the end: not done, the bad-range note; overlapping the end: held to it, and said", () => {
+    const past = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 30, toSec: 40 }]);
+    expect(past.x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(past.x.unsupported[0]).toMatchObject({ reason: "scope" });
+    expect(past.x.properties[0].notes).toEqual([NOTES.badRange]);
+    const over = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 0, toSec: 99 }]);
+    expect(over.x.properties[0]).toMatchObject({ execution: "applied" });
+    expect(over.x.properties[0].notes).toContain(NOTES.clamped);
+  });
+
+  it("inside a range, only the named words are marked; outside it, marks are as they were", () => {
+    // Words said only inside 0 to 5.4 s are none here (the sentence is said again later), so name a word of the cut's end.
+    const r = run([{ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 12, words: ["morning"] }]);
+    expect(r.x.edl.emphasis).toEqual(["morning"]);
+  });
+});
+
+describe("the key-words ladder is obeyed (finding 6)", () => {
+  it("where the winner is not the person's ask, the ask is not applied and the record says so", () => {
+    const pkg = brandNone();
+    // A capability limit on the path outranks everything (rule 1).
+    pkg.decisions = [{ path: "captions.highlight", winner: { rank: "capability_or_security", provenance: { library: "editor", entryId: "caption_word_highlight", source: "capability map: caption_word_highlight", evidence: "technical_fact", confidence: "high" }, value: null }, losers: [], rule: "Rule 1, security and feasibility: SOCIA's editor cannot do this, so it is not promised.", why: "x" } as StyleDecision];
+    const d = decideCut(input({ clips: [talk], pkg, keyWords: "stated", brief: { prompt: TYPED, expanded: null, chosen: null, guide: null }, answer: answer({ style: "none", asks: [{ target: "key_words", operation: "remove", scope: "whole", quote: TYPED }] }) }));
+    const x = executeDecided(cut(), d, wordsOf, pkg);
+    expect(x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(x.properties[0]).toMatchObject({ execution: "unsupported", notes: [NOTES.ladderLost] });
   });
 });
