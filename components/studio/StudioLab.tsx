@@ -37,8 +37,8 @@ const LAB_TRACKS: Track[] = [
   { id: "lab-t2", name: "Hype beat", sourceName: "hype.m4a", durationSec: 96, createdAt: "2026-11-19T10:00:00Z", lastUsedAt: null, url: null },
   { id: "lab-t3", name: "Calm keys", sourceName: "calm-keys.wav", durationSec: 60, createdAt: "2026-11-18T10:00:00Z", lastUsedAt: null, url: null },
 ];
-/** Loads of a cut on the ?music= screens, so a retried load can be answered differently. */
-let musicLoads = 0;
+/** "Try again" was pressed on a ?music=cannot_verify screen: the music is served from then on. */
+let musicRetried = false;
 let labPlaylists: Playlist[] = normalizePlaylists([{ id: "energetic", trackIds: ["lab-t2"] }]);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -133,12 +133,13 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     if (p.startsWith("/api/studio/builds/") && method === "GET") {
       const data = fx.playerData(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
       // ?music=cannot_verify | not_available (editor-loaded): the cut's stored music, not served, and why. A
-      // cannot_verify cut is served on the next load, so "Try again" can be seen working.
+      // cannot_verify cut is served once "Try again" asks (?retry=music), so the button can be seen working; every
+      // other load (the editor's first, development's second mount) keeps the state on screen.
       const music = new URLSearchParams(window.location.search).get("music");
       if (music === "cannot_verify" || music === "not_available") {
         data.build.edl = { ...data.build.edl, soundtrack: { trackId: "lab-t1", name: "Sunset drive", path: "lab/library/music/lab-t1.mp3", musicVolume: 0.6, originalVolume: 1 } };
-        musicLoads += 1;
-        if (music === "not_available" || musicLoads === 1) data.musicUnserved = { trackId: "lab-t1", reason: music };
+        if (url.search.includes("retry=music")) musicRetried = true;
+        if (music === "not_available" || !musicRetried) data.musicUnserved = { trackId: "lab-t1", reason: music };
       }
       return json(data);
     }

@@ -21,6 +21,7 @@ import CaptionStylesPanel from "./CaptionStylesPanel";
 import { captionMotion, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import AudioPanel from "./AudioPanel";
 import MusicBox from "./MusicBox";
+import CutMusicCard from "./CutMusicCard";
 import VoiceoverCard from "./VoiceoverCard";
 import FinishPanel from "./FinishPanel";
 import TextLayersPanel from "./TextLayersPanel";
@@ -273,9 +274,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   useEffect(() => () => { abort.current?.abort(); releaseCleanSounds(); }, []);
 
   /** The clips' links signed again (the same cut, fresh URLs), so a long session never plays or renders an expired link. */
-  const refreshSources = useCallback(async (opts: { keepLinks?: boolean } = {}): Promise<boolean> => {
+  const refreshSources = useCallback(async (opts: { keepLinks?: boolean; retryMusic?: boolean } = {}): Promise<boolean> => {
     if (fixture) return true;
-    const res = await fetch(`/api/studio/builds/${buildId}`).catch(() => null);
+    // retryMusic: the person asked to load the music again ("Try again"); the route ignores it, the studio lab reads it.
+    const res = await fetch(`/api/studio/builds/${buildId}${opts.retryMusic ? "?retry=music" : ""}`).catch(() => null);
     const j = res?.ok ? ((await res.json().catch(() => null)) as BuildPlayerData | null) : null;
     if (!j) return false;
     if (opts.keepLinks) {
@@ -422,6 +424,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.music) setTrackUrls((u) => ({ ...data.music, ...u })); }, [data?.music]);
   const musicUrl = edl?.soundtrack ? trackUrls[edl.soundtrack.trackId] ?? null : null;
+  /** The cut's stored music wasn't served by the latest load: nothing plays, so no levels are offered for it. */
+  const musicNotPlaying = Boolean(edl?.soundtrack && !musicUrl && data?.musicUnserved?.trackId === edl.soundtrack.trackId);
   // The voiceover's voiced lines, signed URL by storage path (lib/studioClips/voiceover.ts).
   const [voiceUrls, setVoiceUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.voice) setVoiceUrls((u) => ({ ...data.voice, ...u })); }, [data?.voice]);
@@ -1592,24 +1596,18 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 onLevel={(volume) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, volume } } : e)); setDirty(true); }}
                 onSwitch={(on) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, on } } : e)); setDirty(true); }}
               />
-              <div className="ov-card cba-current">
-                <b><Music size={14} /> Music in this video</b>
-                {edl.soundtrack ? <p>“{edl.soundtrack.name}” is in this video. Change the levels below, pick another sound from your playlist, or take it out.</p>
-                  : <p>No sound in this video yet. Drop one below, or pick one from your playlist.</p>}
-                {/* The stored music wasn't served this time (BuildPlayerData.musicUnserved); the saved cut is unchanged either way. */}
-                {edl.soundtrack && !musicUrl && data.musicUnserved?.trackId === edl.soundtrack.trackId && (data.musicUnserved.reason === "cannot_verify" ? (
-                  <div role="status">
-                    <p>{"This video's music couldn't be loaded just now. Nothing was removed."}</p>
-                    {!fixture && <button type="button" className="ov-btn ghost small" disabled={musicRetry} onClick={async () => { setMusicRetry(true); await refreshSources(); setMusicRetry(false); }}>{musicRetry ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />} Try again</button>}
-                  </div>
-                ) : (
-                  <p role="status">{"This video's music isn't available to this account any more. Your video is unchanged. Pick another sound to replace it."}</p>
-                ))}
-                {theme && theme.audio.mood !== "none" && <small className="sd-fx-note">{theme.name} suits {theme.audio.mood === "lofi" ? "lo-fi" : theme.audio.mood} music.</small>}
-              </div>
+              <CutMusicCard
+                name={edl.soundtrack?.name ?? null}
+                // The stored music wasn't served by the latest load (BuildPlayerData.musicUnserved); the saved cut is unchanged.
+                unserved={musicNotPlaying ? data.musicUnserved!.reason : null}
+                retrying={musicRetry}
+                onRetry={fixture ? null : async () => { setMusicRetry(true); await refreshSources({ retryMusic: true }); setMusicRetry(false); }}
+                note={theme && theme.audio.mood !== "none" ? <small className="sd-fx-note">{theme.name} suits {theme.audio.mood === "lofi" ? "lo-fi" : theme.audio.mood} music.</small> : null}
+              />
               <MusicBox
                 buildId={buildId}
                 edl={edl}
+                notPlaying={musicNotPlaying}
                 canEdit={data.canEdit && !busy}
                 fixture={Boolean(fixture)}
                 onTrackUrl={(id, url) => setTrackUrls((u) => ({ ...u, [id]: url }))}
