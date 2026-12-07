@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { watchedAnthropicFetch } from "./providerAlarm";
 import { markCall } from "./ai/callMeta";
 import { guardClaudeCall, guardedFetch } from "./costLedger/claude";
+import { timerOf } from "./ai/callTimeout";
 import { DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, effortFor as taskEffortFor, isTask, taskModel, type Effort as TaskEffort, type TaskId } from "./ai/tasks";
 
 // Reads ANTHROPIC_API_KEY from the environment. Every answer passes through a
@@ -53,7 +54,10 @@ export function retryOnMaxTokens(client: Anthropic): void {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (messages as any).createOnce = (params: any, options?: any) => {
     const clean = params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params;
-    return guardClaudeCall(clean, { allowRetry: false, signal: options?.signal ?? null }, () => raw(clean, options));
+    // A callTimeout signal stands still while the cost guard reserves, and runs its full time from the send.
+    const timer = timerOf(options?.signal);
+    timer?.pause();
+    return guardClaudeCall(clean, { allowRetry: false, signal: options?.signal ?? null }, () => { timer?.resume(); return raw(clean, options); });
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const retried = async (params: any, options?: any) => {
@@ -97,6 +101,8 @@ retryOnMaxTokens(anthropic);
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const createOnce = (params: any, options?: any): Promise<unknown> => (anthropic.messages as any).createOnce(params, options);
+
+export { callTimeout } from "./ai/callTimeout";
 
 // Opus 5.5 is the default: it succeeds Opus 5 at a lower price. The
 // deliverable quality is the whole product, so we don't downgrade for cost
