@@ -26,7 +26,7 @@ export const DECISION_VERSION = 1 as const;
 export const VALUE_MAX_CHARS = 2_000;
 /** The most a whole record may take, in characters of JSON. readDecision refuses a larger one before parsing it. */
 export const RECORD_MAX_CHARS = 200_000;
-export const LIMITS = { properties: 200, losers: 50, notes: 10, noteChars: 600, unsupported: 50, askers: 20, otherClassifications: 5, settings: 20 } as const;
+export const LIMITS = { properties: 200, losers: 50, notes: 10, noteChars: 600, unsupported: 50, askers: 20, otherClassifications: 5, settings: 20, editorRules: 60 } as const;
 
 /**
  * The size of a value as JSON, near enough (strings and keys by length, every other node a few characters), walked
@@ -243,6 +243,42 @@ const cost = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Editor rules
+// ---------------------------------------------------------------------------
+
+/**
+ * Why an editor rule applied to the cut: to `every_cut`, or by the cut's house `genre`, its editing `style`, or there
+ * being `speech` in it; `unknown` where the record has no scope for the rule (lib/creativeDecision/editorRules.ts).
+ */
+export const EDITOR_RULE_BY = ["every_cut", "genre", "style", "speech", "unknown"] as const;
+/**
+ * How the finished cut reads against the rule's evaluation lines (lib/editingKnowledge/techniqueChecks.ts
+ * checkTechnique), in its words: `met` (at least one line measured and met, none not met), `not_met` (a line measured
+ * and not met), `measured_not_judged` (a line was measured but no line could be judged), `not_checkable` (no line
+ * could be measured on this cut). Never `met` without a measured line: one its line counts do not back reads as `unknown`.
+ */
+export const EDITOR_RULE_CHECKS = ["met", "not_met", "measured_not_judged", "not_checkable", "unknown"] as const;
+const lineCount = z.number().int().min(0).max(50);
+const word = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
+const editorRule = z.object({
+  /** The technique in Library 2 (library "techniques", its id and version), as retrieval held it. */
+  provenance: provenanceSchema,
+  /** `yes`: the cut's classification says the editor applies it; `unknown`: the classification it needs is not known (speech not read yet). */
+  applies: open(["yes", "unknown"] as const),
+  by: open(EDITOR_RULE_BY),
+  /** The classification it rested on, as ids: the cut's house genre, its editing style, whether it has speech. */
+  on: z.object({ genre: word.optional().catch(undefined), style: word.optional().catch(undefined), speech: z.boolean().nullable().optional().catch(undefined) }),
+  check: open(EDITOR_RULE_CHECKS),
+  /** How many of its evaluation lines were met, not met, and not checkable on this cut. */
+  lines: z.object({ met: lineCount, notMet: lineCount, notCheckable: lineCount }),
+}).transform((r) => {
+  // A check its own line counts do not back reads as unknown, never as met (the record is never refused for it).
+  const fits = (r.check !== "met" || (r.lines.met > 0 && r.lines.notMet === 0)) && (r.check !== "not_met" || r.lines.notMet > 0);
+  return fits ? r : { ...r, check: "unknown" as const };
+});
+export type EditorRuleRecord = z.infer<typeof editorRule>;
+
+// ---------------------------------------------------------------------------
 // The record
 // ---------------------------------------------------------------------------
 
@@ -263,6 +299,12 @@ export const cutDecisionSchema = z.object({
   properties: z.array(propertyDecisionSchema).max(LIMITS.properties),
   unsupported: z.array(unsupportedAsk).max(LIMITS.unsupported),
   cost: cost,
+  /**
+   * The editor rules (Library 2 techniques marked reach "editor_rule") that applied to this cut by its classification,
+   * each with the finished cut's check against it. A record of what the editor's own rules did: it changes no cut.
+   * Written only by the decision step, and only where the package was read; absent on every other record.
+   */
+  editorRules: z.array(editorRule).max(LIMITS.editorRules).optional(),
   /** Set where the record had to be cut down to fit RECORD_MAX_CHARS: losers or properties past the room are left out. */
   truncated: z.literal(true).optional(),
 });

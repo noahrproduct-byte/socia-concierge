@@ -593,7 +593,8 @@ schema) and `lib/creativeDecision/record.ts` (building and reading one). A cut c
 | `direction` | A creative direction as ids (`lib/studioClips/editDirection.ts`) and who chose it; null where none was recorded |
 | `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say). Why is read from the ranks: a stronger source lost to a rejection, a weaker one to the stronger winner; only for a source at the winner's own rank, in a decision where a rejection struck something, is the decision's sentence read, and where its marks do not line up the answer is `unknown`; what the editor did with it; and SOCIA's own notes on it |
 | `unsupported` | What was asked that the editor cannot do: the path, the capability it lacks, why (`editor_cannot`, `scope`, `no_field`) and who asked, by rank |
-| `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place |
+| `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place. Where it is filled: `docs/editing-knowledge/EVALUATIONS.md`, "Cost and time on the record" |
+| `editorRules` | The editor rules that applied to the cut, each with its provenance, why it applied and the finished cut's check against it. Only on a record the decision step wrote with a package read; absent on every other (section 18, "Editor rules on the record") |
 | `truncated` | Present only where the record had to be cut down to fit its size limit (below) |
 
 What the editor did with a decision (`execution`): `applied`, only where `personalizeEdl` reports the change (with the
@@ -631,7 +632,7 @@ competitor's characteristics, and checks that no marker is in the record.
 
 **Bounds.** Each value (`value`, a loser's `value`, `applied.from`, `applied.to`) is at most 2,000 characters of JSON;
 a larger one is stored as `{ tooLarge: true }`. At most 200 properties, 50 losers a property, 10 notes of 600
-characters, 50 unsupported asks with 20 askers each, 5 other classifications, 20 direction settings. A whole record is
+characters, 50 unsupported asks with 20 askers each, 5 other classifications, 20 direction settings, 60 editor rules. A whole record is
 at most 200,000 characters: `decisionRecordFrom` cuts a larger one down (losers first, then properties from the end)
 and marks it `truncated`, and `readDecision` measures a stored record before it parses it, stopping as soon as the
 limit is passed, and reads a larger one as nothing.
@@ -786,6 +787,23 @@ On: `madeBy: "decision_step"`; the classification with its reader (`person`, `de
 genre shaped the cut; the direction as ids; each ask as an entry with its source (rank 2, the person's words as the
 model read them), its losers from the package, what the editor did, and an `unsupported` entry where it was not done;
 the length asked, as guidance. No words: an ask's words are counted, never stored.
+
+**Editor rules on the record.** Library 2 holds the rules SOCIA's editor already applies (the house style's rules for
+every genre and its sports montage genre, the pacing rules, the energetic, calm and dissolve rules of the editing
+styles, the speech edit, the cut check) as techniques marked `reach: "editor_rule"` (`lib/editingKnowledge/types.ts`
+`TECHNIQUE_REACHES`; 18 in the seed). Retrieval holds them apart as soon as the library is read: they are in the
+package's `editorRules` only, never in its items, decisions, evidence, budget or the knowledge block, and they lend no
+style value (`lib/editingKnowledge/seed/editorRulesReach.test.ts` shows every evaluation case's block, model request
+and package are byte for byte what they were without them). With the step on, the record's `editorRules` lists the ones
+that applied to the finished cut by its own classification (`lib/creativeDecision/editorRules.ts` `RULE_SCOPES`, ids
+only: the cut's house genre, its editing style, whether the clips it uses have speech; `applies: "unknown"` where the
+speech was never transcribed, or where a rule has no scope there), each with its library provenance and the result of
+`checkTechnique` on the finished cut in that function's words: `met` (a line measured and met, none not met), `not_met`,
+`measured_not_judged` (a line read a number no source lets it judge) or `not_checkable`, with how many lines were met,
+not met and not checkable. A check its line counts do not back reads as `unknown`, never `met`. It is a record of what
+the editor's own rules did; it changes no cut, and no line's words, no measured value and no text of the cut is kept.
+With the step off, or with no package, the field is absent. One held-back rule (`cuts-on-the-beat`) is not in the seed:
+beat alignment runs in the editor once music is added, so no classification of the cut says whether it applied.
 
 **Not built.** The browser's readers (`recommend` in `lib/studioClips/creative.ts`, `directionFor` in the prompt panel)
 and the brief route's `wholeAsk` run before the cut, as before, with the switch on or off; their output reaches the cut

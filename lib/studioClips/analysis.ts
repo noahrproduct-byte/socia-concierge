@@ -156,10 +156,16 @@ The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", 
 }
 
 /**
+ * One model call's usage as recordAiUsage is given it (lib/studioClips/evals/cutCost.ts UsageCall), handed back to a
+ * caller that keeps a cut's calls for its decision record's cost. Measurement only: nothing is recorded a second time.
+ */
+export type OnUsage = (call: { feature: AiFeature; res: unknown; meta: { task: TaskId } }) => void;
+
+/**
  * One structured call for a registry task (lib/ai/tasks.ts). With `cache`, the system prompt carries a 5-minute
  * cache breakpoint (lib/ai/cache.ts): only for instructions that are the same on every call of a fan-out.
  */
-export async function structured<T>(task: TaskId, system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature }, opts: { cache?: boolean } = {}): Promise<{ data: T; model: string }> {
+export async function structured<T>(task: TaskId, system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature; onUsage?: OnUsage }, opts: { cache?: boolean } = {}): Promise<{ data: T; model: string }> {
   const model = modelFor(task);
   const effort = TASKS[task].effort;
   const params = {
@@ -173,6 +179,8 @@ export async function structured<T>(task: TaskId, system: string, content: Conte
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
   recordAiUsage(usage.ownerId, usage.feature, res, { task });
+  // A callback that throws must not cost the caller its answer: the cost is measurement, never the cut.
+  try { usage.onUsage?.({ feature: usage.feature, res, meta: { task } }); } catch { /* measurement only */ }
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
@@ -349,9 +357,10 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
 /**
  * `decisionStep` (CREATIVE_DECISION_ENGINE=1, a cut from a brief only; lib/creativeDecision/decide.ts): the answer may
  * also carry the reading of the person's own words the decision step needs (lib/creativeDecision/answer.ts), in the same
- * call. Absent or false, the schema and the text are byte for byte what they were.
+ * call. Absent or false, the schema and the text are byte for byte what they were. `onUsage`: the call's usage, handed
+ * back for the cut's decision record (its `cost`); it changes nothing that is sent.
  */
-export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean } = {}): Promise<{ raw: RawEdl; model: string }> {
+export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean; onUsage?: OnUsage } = {}): Promise<{ raw: RawEdl; model: string }> {
   const decide = Boolean(opts.decisionStep && brief);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
@@ -409,6 +418,6 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
   const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
-  const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl" });
+  const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) });
   return { raw: data, model };
 }

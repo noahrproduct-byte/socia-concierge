@@ -106,7 +106,21 @@ const referenceRow = (r: ReturnType<typeof referenceInput.parse>) => ({
   observations: r.observations, source: r.source, source_ref: r.sourceRef, is_synthetic: r.isSynthetic,
 });
 
-const TECH_COLS = "id, name, category, description, purpose, use_cases, avoid_cases, industries, formats, platforms, objectives, examples, mistakes, capabilities, related, conflicts, evaluation, hook, style, evidence, evidence_class, confidence, status, version, reviewed_at, created_at, updated_at, is_synthetic";
+const TECH_COLS_BASE = "id, name, category, description, purpose, use_cases, avoid_cases, industries, formats, platforms, objectives, examples, mistakes, capabilities, related, conflicts, evaluation, hook, style, evidence, evidence_class, confidence, status, version, reviewed_at, created_at, updated_at, is_synthetic";
+/** With `reach` (types.ts TECHNIQUE_REACHES), the column supabase/editing-knowledge-seed.sql adds. */
+const TECH_COLS = `${TECH_COLS_BASE}, reach`;
+/**
+ * The database has no `reach` column yet (the seed SQL that adds it has not been run): every technique is then read as
+ * `text`, which is what each one was before the column existed, and no technique is read as an editor rule.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const noReach = (error: any): boolean => Boolean(error) && /\breach\b/.test(String(error?.message ?? "")) && /column|does not exist|schema cache/i.test(String(error?.message ?? ""));
+/** A read of techniques, with `reach` where the column exists and without it where it does not. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function readTechniques(run: (cols: string) => PromiseLike<{ data: any; error: any }>): Promise<{ data: any; error: any }> {
+  const first = await run(TECH_COLS);
+  return noReach(first.error) ? run(TECH_COLS_BASE) : first;
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const toTechnique = (r: any): Technique => ({
@@ -116,6 +130,8 @@ const toTechnique = (r: any): Technique => ({
   related: r.related ?? [], conflicts: r.conflicts ?? [], evaluation: r.evaluation ?? [], hook: r.hook ?? null, style: r.style ?? {},
   evidence: r.evidence ?? [], evidenceClass: r.evidence_class, confidence: r.confidence, status: r.status, version: r.version,
   reviewedAt: iso(r.reviewed_at), createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, isSynthetic: !!r.is_synthetic,
+  // Only a stored `editor_rule` is one; anything else (no column, null, a value this code does not know) is `text`.
+  ...(r.reach === "editor_rule" ? { reach: "editor_rule" as const } : {}),
 });
 
 const techniqueRow = (t: ReturnType<typeof techniqueInput.parse>) => ({
@@ -124,6 +140,8 @@ const techniqueRow = (t: ReturnType<typeof techniqueInput.parse>) => ({
   examples: t.examples, mistakes: t.mistakes, capabilities: t.capabilities, related: t.related, conflicts: t.conflicts,
   evaluation: t.evaluation, hook: t.hook, style: t.style, evidence: t.evidence, evidence_class: t.evidenceClass,
   confidence: t.confidence, status: t.status, reviewed_at: t.reviewedAt, is_synthetic: t.isSynthetic,
+  // Written only when the input names it, so a technique saved without one writes no column the database may lack yet.
+  ...(t.reach !== undefined ? { reach: t.reach } : {}),
 });
 
 function iso(v: unknown): string | null {
@@ -338,17 +356,19 @@ async function writeReference(ctx: BrandCtx, id: string, row: Record<string, unk
 // ---------------------------------------------------------------------------
 
 export async function getTechnique(svc: Supa, id: string): Promise<StoreResult<Technique>> {
-  const { data, error } = await svc.from("editing_techniques").select(TECH_COLS).eq("id", id).maybeSingle();
+  const { data, error } = await readTechniques((cols) => svc.from("editing_techniques").select(cols).eq("id", id).maybeSingle());
   if (error) return dbError(error);
   if (!data) return fail("not_found", "No technique has that id.");
   return { ok: true, data: toTechnique(data) };
 }
 
 export async function listTechniques(svc: Supa, filter: { category?: string; includeDeprecated?: boolean } = {}): Promise<StoreResult<Technique[]>> {
-  let q = svc.from("editing_techniques").select(TECH_COLS);
-  if (filter.category) q = q.eq("category", filter.category);
-  if (!filter.includeDeprecated) q = q.eq("status", "active");
-  const { data, error } = await q.order("id", { ascending: true });
+  const { data, error } = await readTechniques((cols) => {
+    let q = svc.from("editing_techniques").select(cols);
+    if (filter.category) q = q.eq("category", filter.category);
+    if (!filter.includeDeprecated) q = q.eq("status", "active");
+    return q.order("id", { ascending: true });
+  });
   if (error) return dbError(error);
   return { ok: true, data: (data ?? []).map(toTechnique) };
 }
@@ -367,9 +387,9 @@ export async function upsertTechnique(
   const cur = await svc.from("editing_techniques").select("id").eq("id", row.id).maybeSingle();
   if (cur.error) return dbError(cur.error);
   const { id, ...rest } = row;
-  const res = cur.data
-    ? await svc.from("editing_techniques").update({ ...rest, change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(TECH_COLS).single()
-    : await svc.from("editing_techniques").insert({ ...row, change_reason: opts.reason.trim(), change_by: opts.by || null }).select(TECH_COLS).single();
+  const res = await readTechniques((cols) => cur.data
+    ? svc.from("editing_techniques").update({ ...rest, change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(cols).single()
+    : svc.from("editing_techniques").insert({ ...row, change_reason: opts.reason.trim(), change_by: opts.by || null }).select(cols).single());
   if (res.error || !res.data) return dbError(res.error);
   return { ok: true, data: { ...toTechnique(res.data), created: !cur.data } };
 }
