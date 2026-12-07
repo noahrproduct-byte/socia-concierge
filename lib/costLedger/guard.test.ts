@@ -195,6 +195,28 @@ describe("enforce", () => {
   });
 });
 
+describe("numbered attempts", () => {
+  const released = { ok: true as const, id: "old", created: false, status: "released" as const, wouldRefuse: null, periodMicros: null, ceilingMicros: null };
+  const fresh = { ok: true as const, id: "new", created: true, status: "reserved" as const, wouldRefuse: null, periodMicros: 0, ceilingMicros: null };
+
+  it("allows the next attempt only after the last was released, and never more than the policy says", async () => {
+    const a = deps("enforce", [released, fresh]);
+    const t = await reserveFor({ ...spec, attempts: 3 }, a.d);
+    expect(t.id).toBe("new");
+    expect(a.reserved.map((r) => r.entry.key)).toEqual(["reserve:generation_job:j1#1", "reserve:generation_job:j1#2"]);
+    const b = deps("enforce", [released]);
+    await expect(reserveFor({ ...spec, attempts: 2 }, b.d)).rejects.toMatchObject({ reason: "retries_exhausted" });
+    // An attempt still open (or settled) is a duplicate, not a reason to try the next number.
+    const c = deps("enforce", [{ ...released, status: "reserved" }]);
+    await expect(reserveFor({ ...spec, attempts: 3 }, c.d)).rejects.toMatchObject({ reason: "duplicate" });
+    expect(c.reserved).toHaveLength(1);
+    // Shadow goes ahead past the bound, flagged.
+    const d = deps("shadow", [released, released, fresh]);
+    await reserveFor({ ...spec, attempts: 2 }, d.d);
+    expect(d.reserved[2].opts.flag).toBe("retries_exhausted");
+  });
+});
+
 describe("off", () => {
   it("reserves nothing and just runs the call", async () => {
     const { d, log } = deps("off");

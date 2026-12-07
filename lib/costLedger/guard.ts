@@ -44,6 +44,7 @@ import { raiseAdminAlarm } from "@/lib/providerAlarm";
 import { createServiceClient } from "@/lib/supabase/service";
 import { capUsdFor } from "@/lib/aiSpend";
 import type { CostProvider, CostSource, CostUnits } from "./core";
+import { attemptKey } from "./retries";
 import { guardReserve, markUncertain, releaseCost, settleCost, type CostLimit, type GuardReserved, type Moved } from "./store";
 
 export type GuardMode = "off" | "shadow" | "enforce";
@@ -164,6 +165,8 @@ export type GuardSpec = {
   key?: string | null;
   creditsPaid?: boolean; automation?: boolean; credits?: number | null;
   ttlSeconds?: number; units?: CostUnits; ref?: { kind: string; id: string } | null;
+  /** Numbered attempts allowed for this key (lib/costLedger/retries.ts RETRY_POLICY); unset = one, unnumbered. */
+  attempts?: number;
 };
 
 /** A reservation the call runs under. id null: nothing was reserved (off, not installed, or unreadable). */
@@ -205,12 +208,12 @@ async function defaultAccountCap(ownerId: string): Promise<number | null> {
 }
 
 export const defaultDeps: Deps = {
-  reserve: guardReserve,
+  reserve: (e, o) => guardReserve(e, o),
   settle: (id, micros, units) => settleCost(id, micros, units),
   release: (id, units) => releaseCost(id, units),
   uncertain: (id, units) => markUncertain(id, units),
   accountCapMicros: defaultAccountCap,
-  alarm: raiseAdminAlarm,
+  alarm: (a) => raiseAdminAlarm(a),
   mode: () => guardMode(),
   budgets: () => budgets(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -265,7 +268,23 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
     ref: spec.ref ?? null, key, credits: spec.credits ?? null,
   };
   const opts = { limits, mode: enforce ? ("enforce" as const) : ("shadow" as const), ttlSeconds: spec.ttlSeconds ?? TTL_SECONDS[spec.provider], flag };
-  let r: GuardReserved = await deps.reserve(entry, opts);
+  let r: GuardReserved;
+  const attempts = key && spec.attempts && spec.attempts > 0 ? Math.min(10, Math.floor(spec.attempts)) : 0;
+  if (attempts) {
+    // Numbered attempts (lib/costLedger/retries.ts): the next one only after the last was released.
+    r = { ok: null, failure: "error" };
+    let n = 1;
+    for (; n <= attempts; n++) {
+      r = await deps.reserve({ ...entry, key: attemptKey(key!, n) }, opts);
+      if (!(r.ok === true && !r.created && r.status === "released")) break;
+    }
+    if (n > attempts) {
+      if (enforce) throw new CostRefused("retries_exhausted");
+      r = await deps.reserve({ ...entry, key: `${key}#over:${randomUUID()}`.slice(0, 200) }, { ...opts, flag: "retries_exhausted" });
+    }
+  } else {
+    r = await deps.reserve(entry, opts);
+  }
 
   if (r.ok === null) {
     if (r.failure === "not_installed") return none();

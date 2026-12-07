@@ -302,7 +302,7 @@ export async function attributeCost(
   if (!id) return false;
   try {
     const { p_user, p_workspace, p_feature } = costRow({ ownerId, workspaceId, provider: "other", feature: feature ?? "", source: "user", micros: 0 });
-    if (!p_user) return false;
+    if (ownerId && !p_user) return false; // an owner that is not an account id names nothing; no owner (system work) names only the feature
     const r = await call<{ entry_id: string; changed: boolean }>("socia_cost_attribute", {
       p_id: id, p_user, p_workspace, p_feature: feature ? p_feature : null, p_units: units ? cleanUnits(units) : null,
     }, svc, OWNER_GONE);

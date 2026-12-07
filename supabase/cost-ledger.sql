@@ -431,8 +431,14 @@ begin
     return;
   end if;
   if p_reservation_key is not null and not v_gone then
-    select * into v_row from public.cost_ledger where idempotency_key = p_reservation_key;
-    if found then
+    -- The reservation is the key itself or one of its numbered attempts ('<key>#<n>', lib/costLedger/retries.ts):
+    -- the one still open, else the one settled, else the latest.
+    select * into v_row from public.cost_ledger
+     where idempotency_key = p_reservation_key or left(idempotency_key, char_length(p_reservation_key) + 1) = p_reservation_key || '#'
+     order by (status in ('reserved', 'uncertain')) desc, (status = 'settled') desc, created_at desc
+     limit 1;
+    -- Only released attempts: the call was billed after all, so it is recorded as its own row below.
+    if found and v_row.status <> 'released' then
       if v_row.user_id is distinct from p_user then
         return query select null::uuid, null::text, false, 'key_conflict'::text;
         return;

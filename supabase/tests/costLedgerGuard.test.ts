@@ -124,6 +124,22 @@ describe("socia_cost_guard_reserve", () => {
     await totalsMatchRows();
   });
 
+  it("finds the open numbered attempt of a job's reservation, and records anew when every attempt was released", async () => {
+    const first = await guard({ user: A, micros: 100, key: "reserve:higgsfield:job-3#1", provider: "higgsfield" });
+    await q(`select * from public.socia_cost_release($1)`, [first.entry_id]);
+    const second = await guard({ user: A, micros: 100, key: "reserve:higgsfield:job-3#2", provider: "higgsfield" });
+    const rec = async (job: string) => (await q<{ entry_id: string; created: boolean }>(
+      `select * from public.socia_cost_record($1, null, 'higgsfield', 'ai_studio', 'kling', 'user', null, 90, '{}'::jsonb, 'generation_job', $2, 'generation_job:' || $2, 1, false, 'reserve:higgsfield:' || $2)`, [A, job]))[0];
+    expect(await rec("job-3")).toMatchObject({ entry_id: second.entry_id, created: false });
+    expect((await row(first.entry_id!)).status).toBe("released");
+    // A key that only starts the same way is not an attempt of it.
+    await guard({ user: A, micros: 100, key: "reserve:higgsfield:job-30#1", provider: "higgsfield" });
+    const only = await guard({ user: A, micros: 100, key: "reserve:higgsfield:job-4#1", provider: "higgsfield" });
+    await q(`select * from public.socia_cost_release($1)`, [only.entry_id]);
+    expect((await rec("job-4")).created).toBe(true);
+    await totalsMatchRows();
+  });
+
   it("counts a cost recorded meanwhile in the next reservation's check (record moves the totals at once)", async () => {
     const owner = "00000000-0000-0000-0000-00000000d0e5";
     await db.exec(`insert into auth.users (id) values ('${owner}')`);
