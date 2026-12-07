@@ -6,13 +6,15 @@
 // What is read, for the brand the gate resolved (./routeGate.ts) and nothing
 // else: the profile, the video rows, the preferences, the marks and the
 // choices kept (five reads, together); then what a look saw in the brand's own
-// files, by kind of video too (./seenFindingsLoad.ts seenFor: the same video
-// rows handed on, and four reads of the store of what was seen); and, only
+// files, by kind of video too, and what was heard in them (./seenFindingsLoad.ts
+// seenFor: the same video rows handed on, and eight reads of the store of what
+// is known about a video); and, only
 // where the profile holds something about the captions as seen, whether the
 // brand has caption settings or style sheet notes saved (one read). Counting
 // by kind of video adds no read: it is counting over what these reads return.
 //
-// Where what was seen cannot be read, the profile is shown without it (logged).
+// Where what was seen or heard cannot be read, the profile is shown without
+// either (logged).
 // Where anything else cannot be read the profile is not shown in part: the
 // reason goes to the server's log only.
 

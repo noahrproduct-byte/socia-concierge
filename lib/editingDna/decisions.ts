@@ -34,7 +34,7 @@
 import {
   createPreference, getPreference, listPreferences, removePreference, updatePreference, type BrandCtx, type StoreResult,
 } from "@/lib/editingKnowledge/store";
-import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
+import { TOLD_LEAVES, type FoundFrom, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeIn, rangeValue } from "./ownRange";
@@ -60,11 +60,15 @@ export const DECISION_NOTES = {
    * value worked out from the looks on record. A value typed or sent for it was not seen by anyone, and would be
    * shown as if it had been.
    */
-  seenByAnswer: "What was seen in this brand's videos is saved by answering it under What SOCIA found, not written by hand.",
+  seenByAnswer: "What was seen or heard in this brand's videos is saved by answering it under What SOCIA found, not written by hand.",
   /** A finding from what a look saw none of whose parts can be kept: there is nothing to say yes or no to. (Its videos may well agree on a part; `noUsual` would say they do not.) */
   seenNothingKept: "Nothing of this can be kept as a usual look right now, so there is nothing to confirm or reject.",
+  /** The same for a finding from what was heard, which is not a look. */
+  toldNothingKept: "Nothing of this can be kept as usual right now, so there is nothing to confirm or reject.",
+  /** What was heard is counted for the brand as a whole only in this step (docs/editing-knowledge/PERSONAL-DNA.md, "Heard in a brand's videos"). */
+  toldBrandOnly: "What was heard in this brand's videos is answered for the brand as a whole, not for one kind of video.",
   /** What was seen in the brand's videos is kept where no browser session can read it; without the server's own reader there is nothing to answer from. */
-  seenNotRead: "SOCIA couldn't read what was seen in this brand's videos just now, so nothing was changed.",
+  seenNotRead: "SOCIA couldn't read what was seen or heard in this brand's videos just now, so nothing was changed.",
   /** Parts are chosen only of a finding from what a look saw; a measured finding is one value. */
   partsOnlySeen: "Only what was seen in this brand's videos can be answered part by part.",
   /** "Not my style" is said of the whole finding, never of some of its parts. */
@@ -122,6 +126,15 @@ export const REPLACED_BY_OWN = "Replaced by your own numbers, in My Editing Styl
 const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
 /** Where an answer about what was SEEN says its evidence came from: a model's reading of still frames, which is not a measurement. */
 export const SEEN_EVIDENCE_SOURCE = "Personal Editing DNA: a look at still frames of the brand's own videos";
+/**
+ * Where an answer about what was HEARD says its evidence came from, by what the finding was found in (style.ts
+ * TOLD_LEAVES `from`): counted from the transcripts and a model's reading of them; for the openings and the calls to
+ * action, also what a look saw in still frames, which is said only there. Kept as "inferred": none of it is a measurement.
+ */
+export const HEARD_EVIDENCE_SOURCE: Record<Exclude<FoundFrom, "look">, string> = {
+  transcript: "Personal Editing DNA: the transcripts of the brand's own videos and a model's reading of them",
+  both: "Personal Editing DNA: the transcripts of the brand's own videos, a model's reading of them and a look at still frames",
+};
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 /**
@@ -131,6 +144,8 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
  */
 type Finding = {
   path: string; what: string; says: string; value: StyleSpec; count: number; basis: "measured" | "seen";
+  /** For a finding from what was seen or heard: what it was found in (style.ts FOUND_LEAVES), which picks its evidence's source. */
+  from?: FoundFrom;
   /** For one kind of video: its key, and on whose word its videos are in it (null where the customer put every one there). Never its name. */
   kind?: { key: string; whose: string | null };
 };
@@ -181,35 +196,41 @@ const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(valu
  */
 /**
  * What SOCIA finds for one style path right now, worked out from the rows as they stand, where it can be answered.
- * A place that holds what was seen (lib/editingKnowledge/style.ts SEEN_LEAVES) is answered from the looks on record,
- * read with the server's own reader (`svc`); every other path from what the files measure.
+ * A place that holds what was seen or heard (lib/editingKnowledge/style.ts FOUND_LEAVES, ./seenFindings.ts isSeenPath)
+ * is answered from what is on record for the brand's files, read with the server's own reader (`svc`); every other
+ * path from what the files measure. What was heard is for the brand as a whole and whole only.
  */
 async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null, parts?: readonly string[], key?: string): Promise<StoreResult<Finding>> {
   if (isSeenPath(path)) {
+    const told = Object.hasOwn(TOLD_LEAVES, path);
+    // What was heard is counted for the brand as a whole only, and is answered whole (seenChoice says so too).
+    if (told && key !== undefined) return fail("invalid", DECISION_NOTES.toldBrandOnly);
+    if (told && parts) return fail("invalid", DECISION_NOTES.partsOnlySeen);
     if (!svc) return { ok: false, code: "db", error: DECISION_NOTES.seenNotRead };
     // For a kind: its own findings, counted from the same one reading as the brand's (./seenFindingsLoad.ts).
     let f: SeenFinding | undefined;
     let kind: Finding["kind"];
     if (key !== undefined) {
-      const seen = await brandSeenByKind(ctx, svc);
+      const seen = await brandSeenByKind(ctx, svc, undefined, { heard: "optional" });
       if (!seen.ok) return seen;
       const k = seen.data.kinds.find((x) => x.key === key);
       if (!k) return fail("not_found", DECISION_NOTES.noKind);
       f = k.findings.find((x) => x.path === path);
       kind = { key, whose: k.whose };
     } else {
-      const seen = await brandSeenFindings(ctx, svc);
+      // An answer to a look's finding does not need what was heard; an answer to a heard finding does.
+      const seen = await brandSeenFindings(ctx, svc, undefined, told ? {} : { heard: "optional" });
       if (!seen.ok) return seen;
       f = seen.data.findings.find((x) => x.path === path);
     }
     if (!f) return fail("not_found", DECISION_NOTES.noPattern);
-    if (!f.usual || !f.value) return fail("invalid", DECISION_NOTES.seenNothingKept);
-    if (!parts) return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen", ...(kind ? { kind } : {}) } };
+    if (!f.usual || !f.value) return fail("invalid", told ? DECISION_NOTES.toldNothingKept : DECISION_NOTES.seenNothingKept);
+    if (!parts) return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen", from: f.from, ...(kind ? { kind } : {}) } };
     // Some of the parts: chosen from the finding as it stands now, by the request's property keys only. The value,
     // the count and the line are worked out here, never taken from the request.
     const chosen = seenChoice(f, parts);
     if (!chosen.ok) return fail("invalid", chosen.error);
-    return { ok: true, data: { path, what: f.what, says: chosen.says, value: chosen.value, count: chosen.count, basis: "seen", ...(kind ? { kind } : {}) } };
+    return { ok: true, data: { path, what: f.what, says: chosen.says, value: chosen.value, count: chosen.count, basis: "seen", from: f.from, ...(kind ? { kind } : {}) } };
   }
   if (parts) return fail("invalid", DECISION_NOTES.partsOnlySeen);
   const rows = await listVideos(ctx);
@@ -228,10 +249,12 @@ async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null, parts?: 
   if (!pattern.usual || !pattern.value) return fail("invalid", DECISION_NOTES.noUsual);
   return { ok: true, data: { path, what: pattern.what, says: pattern.says, value: pattern.value, count: pattern.of, basis: "measured" } };
 }
-/** The preference an answer to a finding makes: its value and count are the finding's own, never the request's. */
-function answerOf(pattern: Finding, answer: "confirm" | "reject", now: Date) {
+/** The preference an answer to a finding makes: its value and count are the finding's own, never the request's. Exported for its tests. */
+export function answerOf(pattern: Finding, answer: "confirm" | "reject", now: Date) {
   const at = now.toISOString();
   const seen = pattern.basis === "seen";
+  // What a look saw, or what was heard: each says what it was found in, and neither is a measurement.
+  const source = !seen ? EVIDENCE_SOURCE : pattern.from && pattern.from !== "look" ? HEARD_EVIDENCE_SOURCE[pattern.from] : SEEN_EVIDENCE_SOURCE;
   return {
     name: sentence(pattern.what).slice(0, 120),
     value: pattern.value,
@@ -240,7 +263,7 @@ function answerOf(pattern: Finding, answer: "confirm" | "reject", now: Date) {
     source: answer === "confirm" ? DECISION_SOURCE.confirmed : DECISION_SOURCE.rejected,
     // What a look saw is a model's reading of stills, so it is never kept as a measurement.
     evidence: [
-      { kind: seen ? ("inferred" as const) : ("measured" as const), source: seen ? SEEN_EVIDENCE_SOURCE : EVIDENCE_SOURCE, note: `${pattern.says} That was the count when this was ${answer === "confirm" ? "confirmed" : "rejected"}.`.slice(0, 500), observedAt: at },
+      { kind: seen ? ("inferred" as const) : ("measured" as const), source, note: `${pattern.says} That was the count when this was ${answer === "confirm" ? "confirmed" : "rejected"}.`.slice(0, 500), observedAt: at },
       // For one kind of video: on whose word its videos are in it, kept with the answer. Never the kind's name, which
       // must not reach anything a cut keeps or gives the editing model (the scope holds its key).
       ...(pattern.kind ? [{ kind: "inferred" as const, source: KIND_EVIDENCE_SOURCE, note: pattern.kind.whose ?? KIND_ALL_YOURS, observedAt: at }] : []),
