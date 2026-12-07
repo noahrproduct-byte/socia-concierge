@@ -755,68 +755,106 @@ result."
 
 Phase 5, items 5a to 5d (2026-12-07). This section is the one explanation; the code comments point here.
 
-**Sources.** Only data SOCIA already holds. Nothing new is fetched, collected or asked of a model.
+### Before the knowledge switch is set for any account
+
+Nothing below is written for an account the editing knowledge switch is off for, which is every account today. Before
+the switch is set for one (`editing_knowledge_accounts`, with `EDITING_KNOWLEDGE=1`), the privacy page must first say
+what is kept about other accounts' Reels; that is the owner's decision, and `app/privacy/page.tsx` is not changed here.
+Today it says "Each new research run replaces the last playbook and patterns", which stays true of the scan with the
+switch off. With the switch on, this is what is kept:
+
+- **What, per competitor Reel** (a `reference_videos` row for the brand whose scan studied it): the public link, the
+  account's handle, the Reel's own code (`source_ref`, "instagram CODE"), when it was published, its published views,
+  likes and comments with the date they were read, its multiple of the account's usual (in a limitation line), the
+  pace ffmpeg measured, and the schema's own enumerated values: a text hook, the kind of ask, whether there were words
+  on screen, each marked "described" (a model's reading). The brand's own niche is the row's `industry`. Never the
+  account's display name, the words on screen, the caption, or any of a model's free-text descriptions: that wording
+  stays only in the playbook, which the next research run replaces.
+- **How long:** until the brand's next niche scan that finishes with the switch on (the weekly refresh starts one for
+  a playbook older than a week). A brand whose scans stop keeps its last scan's references until the brand is
+  deleted. Each scan removes the brand's earlier scan references (source `competitor`) that are not in it, after it
+  has saved its new patterns. If the switch is later turned off for the account, nothing removes what is already
+  there; a scan with the switch off neither writes nor removes.
+- **A copy in the history table.** Every insert and every delete of a `reference_videos` row also writes a full copy
+  of the row to `editing_knowledge_history` (Phase 2's triggers, "Versioning" above). Those copies are not removed with
+  the row and nothing prunes them. Changing that is SQL only the owner runs, and is not part of this work.
+- **YouTube:** no YouTube Short is kept as a reference. YouTube's developer policies have rules on refreshing or
+  deleting other channels' data that nothing in the repo addresses yet; until they are checked, the mapper gives no
+  reference for a Short. (A Short still counts in the scan's patterns, as on main, with no reference id.)
+
+### Sources
+
+Only data SOCIA already holds. Nothing new is fetched, collected or asked of a model.
 `lib/editingKnowledge/references/map.ts` maps each source (pure); `references/save.ts` is the one writer, through
 `store.ts` `saveReference`.
 
 | Source | `source` | What it gives | `availability` |
 |---|---|---|---|
-| Niche scan, a studied Reel (`WatchedReel`) | `competitor` | Published numbers; pace measured by ffmpeg (when the file was read); hook kind, ask and on-screen words a model read (only when frames inside the video were read) | metadata; thumbnail when a model saw the cover; footage when the pace was measured or frames were read |
-| Trend watch (`reel_watches`, `Watch`) | `discover` | A model's words about a few frames: opening, editing, format, on-screen words, people | footage only (no numbers, no cover) |
+| Niche scan, a studied Instagram Reel (`WatchedReel`) | `competitor` | Published numbers; pace measured by ffmpeg (when the file was read); hook kind, ask kind and words on screen or not, as a model read them (only when frames inside the video were read) | metadata; thumbnail when a model saw the cover; footage when the pace was measured or frames were read |
+| Trend watch (`reel_watches`, `Watch`) | `discover` | Words on screen or not, and how many people, as a model saw them | footage only (no numbers, no cover) |
 | "Make a video like this" (`ReelSource`) | `user_selected` | Views; nothing seen (the editor reads it in the person's browser) | metadata only, status `pending` |
 
-**Wired.** Only the niche scan: `lib/nicheScan/run.ts`, in its write step, saves the studied Reels as the brand's
-references just before it saves its patterns. Best effort: at most 30 s, four at a time; a save that fails is
-counted and skipped, and the scan's result is the same with or without them. The trend watch and "make a video like
-this" mappers are built and tested but have no caller yet (their writers live in `lib/trendWatchServer.ts` and the
-editor, outside this workstream).
+**Wired.** Only the niche scan: `lib/nicheScan/run.ts`, in its write step. It asks the switch exactly as a cut does
+(`flag.ts` `editingKnowledgeFor`: the server's master setting, then the brand owner on the account list, read at that
+moment; off when anything cannot be read). Off, the scan writes and removes nothing and does what it did before. On,
+it saves the studied Reels as the brand's references, saves its patterns naming them, then removes the brand's
+earlier scan references. All of this shares one 15 s deadline (`SCAN_REFERENCES.budgetMs`): every database call is
+raced against what is left of it, so the reference work returns by then whatever the database does, and an answer
+that comes later is ignored, never awaited. The write step is given 70 s (`STEP_MS.write`) for this, a model call and
+its own writes. What the deadline cuts short is done by the next scan. The trend watch and "make a video like this"
+mappers are built and tested but have no caller yet.
 
 **What a reference holds (5b).**
 - Measured, `basis: "measured"`: `pacing.durationSec`, `avgShotSec` (mean over the measured window, at most 30 s),
-  `cutsPerMin`, `openingShotSec` (the first cut), `shotLengthCv`, and one `shot` observation per measured shot.
-- A model's reading of frames, `basis: "described"` in the observations and said in `limitations`:
-  `hooks.kinds: ["text"]` when the hook's words are the words read on screen; `cta.kind` when the ask's words were
-  read on screen (send to = share, tag and comment for = comment, follow, visit, save); `shots.opening` for a trend
-  watch. A hook or ask from the caption alone is not the video's and is not kept.
-- `limitations`: how the pace was measured, what a model read and from what, the result against the account's
-  usual as a multiple when there is one, no sound, no format.
+  `cutsPerMin`, `openingShotSec` (the first cut), `shotLengthCv`, and one `shot` observation per measured shot. A
+  number that is not usable (not a number, negative, beyond an hour, a first cut after the measured length) drops
+  that value only, never the Reel and its published numbers.
+- A model's reading of frames, marked "described" and said in `limitations`: `hooks.kinds: ["text"]` when the hook's
+  words are words read on screen; `cta.kind` when the ask's words were read on screen (send to = share, tag and comment
+  for = comment, follow, visit, save); a fixed "words on screen" observation. A match needs at least 4 letters or
+  digits and whole words (`map.ts` `wordsOnScreen`), so a hook of emoji or punctuation, or one letter, never counts. A
+  hook or ask from the caption alone is not the video's and is not kept.
 
 **What a reference never holds.** Anything heard (SOCIA gets no audio of other accounts' videos). A visual value
 without footage: a cover-only or caption-only read keeps numbers only, and the database refuses otherwise
-(`reference_videos_metadata_only_check`). A content `format`: a Reel format is not one of the schema's formats,
-and a reference with a format lends its values to cuts in that format (retrieval rule 3), so these references reach
-a cut only as data (when the knowledge switch is on for the account). A performance class or baseline: these
-sources keep the multiple but not the account's sample size, so `performance` stays `unknown`.
+(`reference_videos_metadata_only_check`). A content `format`: a Reel format is not one of the schema's formats, and a
+reference with a format lends its values to cuts in that format (retrieval rule 3), so these references reach a cut
+only as data. A performance class or baseline: these sources keep the multiple but not the account's sample size, so
+`performance` stays `unknown`.
 
 **Brand and isolation.** A reference belongs to the brand whose scan produced it (owner and workspace of the scan's
-job). The job writes with the service role, which the database's workspace guard lets through, so the writer first
-checks that the workspace is the owner's and saves nothing otherwise. A brand with no workspace gets none. The same
-public Reel met by two brands is two rows, one each; a re-scan returns the existing row and writes nothing.
-Isolation is held by `supabase/tests/editingKnowledgeReferences.test.ts`.
+job). The job writes with the service role, which the database's workspace guard lets through, so the switch check
+and the writer both check that the workspace is the owner's and save nothing otherwise. A brand with no workspace gets
+none. The same public Reel met by two brands is two rows, one each; one brand's scan never removes another's. Held by
+`supabase/tests/editingKnowledgeReferences.test.ts`.
 
-**Patterns say where they come from (5c).** `lib/editPatterns/fromScan.ts`. Which patterns a scan makes is
-unchanged (the playbook's rule: 2 Reels from 2 accounts), because `edit_patterns` are read by live features with no
-switch. The competitive library is stricter: `patternStore.ts` `loadBrandPatterns` (retrieval, behind the knowledge
-switch) leaves out a scan pattern counted from fewer than 3 Reels (`LEND_MIN_REFERENCES`, by `observed.reels`; each
-Reel is a reference where it could be saved), as too thin to give a cut. Every pattern carries:
+**Patterns say where they come from (5c).** `lib/editPatterns/fromScan.ts`. Which patterns a scan makes is unchanged
+(the playbook's rule: 2 Reels from 2 accounts), because `edit_patterns` are read by live features with no switch. The
+competitive library is stricter: `patternStore.ts` `loadBrandPatterns` (retrieval, behind the knowledge switch) leaves
+out a scan pattern counted from fewer than 3 Reels (`LEND_MIN_REFERENCES`, by `observed.reels`), as too thin to give a
+cut. Every pattern carries:
 - `reference_ids`: the brand's reference ids of the Reels it was counted from, the agreeing ones first, then those
-  that went against it (a Reel whose reference could not be saved is counted but has no id);
+  that went against it (a Reel with no reference, because the switch is off, it is a Short or its save failed, is
+  counted but has no id);
 - how many agree: `observed.reels`, with `evidence` (top 6) and `observed.medianMultiplier`;
 - `contradictions`: every Reel of the same format that did worse than its account's usual, each with its multiple.
 Relative performance is the multiple on each piece of evidence and contradiction (views or likes against the
-account's own median; `null` without one). `patternStore.ts` reads `reference_ids` onto the pattern for the
-decision step and puts it in no text. Retrieval's pattern line is unchanged except that a pattern with
-contradictions gains its count (" N videos went against it."), as Phase 2 already wrote it. Before
-`editing-knowledge.sql` has added the columns, patterns are saved without them.
+account's own median; `null` without one). `patternStore.ts` reads `reference_ids` onto the pattern for the decision
+step and puts it in no text; a database without the column is read without it. An id has no foreign key: the scan
+removes the last scan's references only after its new patterns are saved, so a saved pattern does not name a removed
+one; if a pattern save fails, the old references stay until a scan saves both. A reader still takes an id with no row
+as a reference that was replaced. Retrieval's pattern line is unchanged except that a pattern with contradictions
+gains its count (" N videos went against it."), as Phase 2 already wrote it. Before `editing-knowledge.sql` has added
+the columns, patterns are saved without them.
 
 **A competitor video's look (5d).** `references/look.ts`. The typography and composition of a public Reel are read
-from the shared per-video store (`lib/videoObservations`) under its public key `ig:<short code>`: looked at once,
-by whichever brand meets it first, and read by every brand after; the row holds what was seen and nothing about any
+from the shared per-video store (`lib/videoObservations`) under its public key `ig:<short code>`: looked at once, by
+whichever brand meets it first, and read by every brand after; the row holds what was seen and nothing about any
 brand. A paid look goes only through the study's guarded path (`lookWithStills`), with the guards fixed in this file:
 `EDITING_DNA_LOOK=1` on the server, today's automatic-job AI ceiling (`lib/jobBudget.ts`), and at most 10 cents a
 video. A caller can only tighten them. One look asks for every look kind still open (typography, composition,
-techniques, colour) in one call, as a study's look does; 5d reads typography and composition. **Real looks are
-paid and deferred:** no job calls it, no server has the setting on, and it has been run only with stand-ins.
+techniques, colour) in one call, as a study's look does; 5d reads typography and composition. **Real looks are paid
+and deferred:** no job calls it, no server has the setting on, and it has been run only with stand-ins.
 
 ## Conflicts
 

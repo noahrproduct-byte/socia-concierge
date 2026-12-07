@@ -12,7 +12,7 @@ const budget = { spent: vi.fn(async (_job: string) => false), add: vi.fn(async (
 vi.mock("@/lib/jobBudget", async (orig) => ({ ...(await orig<typeof import("@/lib/jobBudget")>()), jobBudgetSpent: (job: string) => budget.spent(job), addJobSpend: (m: number) => budget.add(m) }));
 
 import { listReferences, type BrandCtx } from "@/lib/editingKnowledge/store";
-import { saveScanReferences } from "@/lib/editingKnowledge/references/save";
+import { removeStaleScanReferences, saveReferences, saveScanReferences } from "@/lib/editingKnowledge/references/save";
 import { lookAtCompetitorReel, readCompetitorLook, type CompetitorLookDeps } from "@/lib/editingKnowledge/references/look";
 import { loadBrandPatterns } from "@/lib/editingKnowledge/patternStore";
 import { scanPatterns } from "@/lib/editPatterns/fromScan";
@@ -53,42 +53,74 @@ const batching = (c: any): any => ({
 // As the niche scan's job runs: the service role, acting for the brand's owner, recorded as no person.
 const jobCtx = (ownerId: string, ws: string): BrandCtx => ({ client: svc, ownerId, workspace: { id: ws } });
 const EDIT = { durationSec: 12, measuredSec: 12, cuts: [2, 5, 9], cutsPer10s: 2.5, medianShotSec: 3, firstCutSec: 2 };
+// Marker strings in every free-text field the scan holds: none may reach a saved row.
+const MARKERS = ["MARKERNAME", "MARKERSCREEN", "MARKERSTYLE", "MARKERFRAMING", "MARKERCAPTION", "MARKERBASIS"];
 const reel = (code: string, handle: string, over: Partial<WatchedReel> = {}): WatchedReel => ({
-  id: code, url: `https://www.instagram.com/reel/${code}/`, platform: "instagram", account: `TEST ${handle}`, handle, thumb: null, caption: "TEST", publishedAt: "2026-12-01T09:00:00.000Z",
-  views: 9000, likes: 400, comments: 12, multiplier: 2, basis: "views vs this account's median", proven: true, format: "process",
-  onScreenText: "TEST watch this", textSeen: true, hook: "TEST watch this", cta: { kind: "none", text: null }, textStyle: null, framing: null, read: "frames", editing: EDIT, ...over,
+  id: code, url: `https://www.instagram.com/reel/${code}/`, platform: "instagram", account: `MARKERNAME ${handle}`, handle, thumb: null, caption: "MARKERCAPTION", publishedAt: "2026-12-01T09:00:00.000Z",
+  views: 9000, likes: 400, comments: 12, multiplier: 2, basis: "MARKERBASIS", proven: true, format: "process",
+  onScreenText: "MARKERSCREEN watch this", textSeen: true, hook: "watch this", cta: { kind: "none", text: null }, textStyle: "MARKERSTYLE bold", framing: "MARKERFRAMING close", read: "frames", editing: EDIT, ...over,
 });
 const WATCHED_A = [
   reel("TESTa00001", "test_one"), reel("TESTa00002", "test_two"), reel("TESTa00003", "test_three"),
   reel("TESTa00004", "test_slow", { weak: true, proven: false, multiplier: 0.4 }),
   reel("TESTa00005", "test_caption", { read: "caption", editing: null, onScreenText: null }),
+  reel("TESTy00001", "test_yt", { platform: "youtube", url: "https://www.youtube.com/shorts/TESTy00001" }),
 ];
+const refRows = (ws: string) => rowsAs<Record<string, unknown> & { id: string; content_url: string }>(db, { role: "service_role" }, "select * from public.reference_videos where workspace_id = $1 order by content_url", [ws]);
+// The switch as a cut reads it (lib/editingKnowledge/flag.ts): the master setting, and the owner on the account list.
+const listAccount = (uid: string) => db.query("insert into public.editing_knowledge_accounts (user_id, note) values ($1, 'TEST') on conflict do nothing", [uid]);
 
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
   svc = pgClient(db, { role: "service_role" });
 }, 180_000);
+afterAll(() => { vi.unstubAllEnvs(); });
+
+describe("the knowledge switch decides whether a scan writes any reference", () => {
+  it("off on the server: nothing is written, even for a listed account", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    await listAccount(U.A);
+    const r = await saveScanReferences(jobCtx(U.A, W.WA), WATCHED_A, "TEST pizza", NOW);
+    expect([r.on, r.created]).toEqual([false, 0]);
+    expect(await refRows(W.WA)).toEqual([]);
+  });
+
+  it("on on the server but the account not listed: nothing is written", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    const r = await saveScanReferences(jobCtx(U.B, W.WB), WATCHED_A, "TEST cafe", NOW);
+    expect([r.on, r.created]).toEqual([false, 0]);
+    expect(await refRows(W.WB)).toEqual([]);
+  });
+});
 
 describe("a niche scan leaves reference rows for its own brand (5a, 5b)", () => {
   let ids: Map<string, string>;
   beforeAll(async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
     const r = await saveScanReferences(jobCtx(U.A, W.WA), WATCHED_A, "TEST pizza", NOW);
-    expect([r.created, r.failed, r.skipped]).toEqual([5, 0, 0]);
+    // Five Instagram Reels; the YouTube Short gives none.
+    expect([r.on, r.created, r.failed, r.skipped]).toEqual([true, 5, 0, 0]);
     ids = r.ids;
   });
 
-  it("each with measured pace where the video was measured, and no visual value where it was not", async () => {
-    const rows = await rowsAs<{ content_url: string; workspace_id: string; user_id: string; availability: Record<string, boolean>; characteristics: Record<string, unknown>; observations: { basis: string; kind: string }[]; change_by: string | null }>(
-      db, { role: "service_role" }, "select content_url, workspace_id, user_id, availability, characteristics, observations, change_by from public.reference_videos order by content_url");
+  it("each with measured pace where the video was measured, no visual value where it was not, and no YouTube Short", async () => {
+    const rows = await refRows(W.WA) as unknown as { content_url: string; workspace_id: string; user_id: string; availability: Record<string, boolean>; characteristics: Record<string, unknown>; observations: { basis: string; kind: string }[] }[];
     expect(rows).toHaveLength(5);
+    expect(rows.some((r) => r.content_url.includes("youtube"))).toBe(false);
     expect(rows.every((r) => r.workspace_id === W.WA && r.user_id === U.A)).toBe(true);
     const measured = rows.find((r) => r.content_url.includes("TESTa00001"))!;
     expect(measured.characteristics.pacing).toMatchObject({ cutsPerMin: { min: 15, max: 15 }, openingShotSec: { min: 2, max: 2 }, avgShotSec: { min: 3, max: 3 } });
+    expect(measured.characteristics.hooks).toEqual({ kinds: ["text"] });
     expect(measured.observations.filter((o) => o.basis === "measured").map((o) => o.kind)).toEqual(["shot", "shot", "shot", "shot"]);
     const captionOnly = rows.find((r) => r.content_url.includes("TESTa00005"))!;
-    expect(captionOnly.availability.footage).toBe(false);
-    expect(captionOnly.characteristics).toEqual({});
-    expect(captionOnly.observations).toEqual([]);
+    expect([captionOnly.availability.footage, captionOnly.characteristics, captionOnly.observations]).toEqual([false, {}, []]);
+  });
+
+  it("no account name, no words on screen, no caption and no model description is in a saved row or its history", async () => {
+    const saved = JSON.stringify(await refRows(W.WA));
+    const history = JSON.stringify(await rowsAs(db, { role: "service_role" }, "select * from public.editing_knowledge_history where library = 'references'"));
+    for (const m of MARKERS) { expect(saved, m).not.toContain(m); expect(history, m).not.toContain(m); }
+    expect(saved).toContain("test_one");
   });
 
   it("the database refuses a visual value without footage, whatever writes it", async () => {
@@ -98,25 +130,39 @@ describe("a niche scan leaves reference rows for its own brand (5a, 5b)", () => 
     expect(r.refused).toBe(true);
   });
 
-  it("a second scan of the same Reels writes nothing new and gives the same ids", async () => {
-    const again = await saveScanReferences(jobCtx(U.A, W.WA), WATCHED_A, "TEST pizza", NOW);
-    expect([again.created, again.existing]).toEqual([0, 5]);
-    expect([...again.ids.entries()]).toEqual([...ids.entries()]);
-  });
-
   it("the patterns name the references they were counted from and what went against them (5c)", async () => {
     expect(await saveScanPatterns(batching(svc), SCOPE_A, scanPatterns(WATCHED_A, "TEST pizza", NOW, ids))).toBe(true);
     const [p] = (await loadBrandPatterns(svc, SCOPE_A, W.WA)).filter((x) => x.source === "scan");
-    // Four did better than usual (one of them read from its caption only, so counted but not measured); one went against it.
-    expect(p.observed).toMatchObject({ reels: 4, measured: 3 });
+    // Five did better than usual (one read from its caption only, so not measured; one a YouTube Short, counted as on
+    // main but with no reference, so no id); one went against it.
+    expect(p.observed).toMatchObject({ reels: 5, measured: 4 });
     expect(p.referenceIds).toEqual(["TESTa00001", "TESTa00002", "TESTa00003", "TESTa00005", "TESTa00004"].map((c) => ids.get(`https://www.instagram.com/reel/${c}/`)));
     expect(p.contradictions?.map((c) => c.account)).toEqual(["@test_slow"]);
+  });
+
+  it("a second scan replaces the first: only its own references are left, and its patterns name only those", async () => {
+    const second = [reel("TESTa00002", "test_two"), reel("TESTc00001", "test_c1"), reel("TESTc00002", "test_c2")];
+    const r = await saveScanReferences(jobCtx(U.A, W.WA), second, "TEST pizza", NOW);
+    expect([r.created, r.existing]).toEqual([2, 1]);
+    // As the scan does it: the new patterns first, then the last scan's references go.
+    expect(await saveScanPatterns(batching(svc), SCOPE_A, scanPatterns(second, "TEST pizza", NOW, r.ids))).toBe(true);
+    expect(await removeStaleScanReferences(jobCtx(U.A, W.WA), r.keep)).toEqual({ removed: 4, failed: 0, left: 0 });
+    const rows = await refRows(W.WA);
+    expect(rows.map((x) => x.content_url)).toEqual(["TESTa00002", "TESTc00001", "TESTc00002"].map((c) => `https://www.instagram.com/reel/${c}/`));
+    // The one Reel in both scans kept its row and id.
+    expect(r.ids.get("https://www.instagram.com/reel/TESTa00002/")).toBe(ids.get("https://www.instagram.com/reel/TESTa00002/"));
+    const live = new Set(rows.map((x) => x.id));
+    const named = (await loadBrandPatterns(svc, SCOPE_A, W.WA)).filter((x) => x.source === "scan").flatMap((x) => x.referenceIds ?? []);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.every((id) => live.has(id))).toBe(true);
   });
 });
 
 describe("no row crosses brands (isolation)", () => {
   beforeAll(async () => {
-    const r = await saveScanReferences(jobCtx(U.B, W.WB), [reel("TESTa00001", "test_one"), reel("TESTb00001", "test_b")], "TEST cafe", NOW);
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    await listAccount(U.B);
+    const r = await saveScanReferences(jobCtx(U.B, W.WB), [reel("TESTa00002", "test_two"), reel("TESTb00001", "test_b")], "TEST cafe", NOW);
     expect(r.created).toBe(2);
   });
 
@@ -126,17 +172,22 @@ describe("no row crosses brands (isolation)", () => {
     const a = await listReferences(A);
     const b = await listReferences(B);
     expect(a.ok && a.data.every((r) => r.workspaceId === W.WA)).toBe(true);
-    expect(b.ok && b.data.map((r) => r.contentUrl).sort()).toEqual(["https://www.instagram.com/reel/TESTa00001/", "https://www.instagram.com/reel/TESTb00001/"]);
+    expect(b.ok && b.data.map((r) => r.contentUrl).sort()).toEqual(["https://www.instagram.com/reel/TESTa00002/", "https://www.instagram.com/reel/TESTb00001/"]);
     // Even asked straight, a session sees no row of another brand.
     expect(await rowsAs(db, { role: "authenticated", uid: U.B }, "select id from public.reference_videos where workspace_id = $1", [W.WA])).toEqual([]);
     expect(await rowsAs(db, { role: "anon" }, "select id from public.reference_videos").catch(() => [])).toEqual([]);
+    // B's replacing scan never removes A's rows.
+    expect((await removeStaleScanReferences(jobCtx(U.B, W.WB), [])).removed).toBe(2);
+    expect(await refRows(W.WA)).toHaveLength(3);
   });
 
   it("a scan cannot write a reference into a brand its owner does not own", async () => {
-    // The job writes with the service role, which the database's workspace guard lets through: the writer checks.
+    // The switch check names the workspace's owner; and the writer checks again, as the service role passes the database's guard.
     const r = await saveScanReferences(jobCtx(U.B, W.WA), [reel("TESTx00001", "test_x")], "TEST", NOW);
-    expect([r.created, r.skipped]).toEqual([0, 1]);
+    expect(r.created).toBe(0);
     expect(await rowsAs(db, { role: "service_role" }, "select id from public.reference_videos where content_url like '%TESTx00001%'")).toEqual([]);
+    const direct = await saveReferences(jobCtx(U.B, W.WA), [{ platform: "instagram", contentUrl: "https://www.instagram.com/reel/TESTx00002/", availability: { metadata: true, thumbnail: false, footage: false, audio: false, transcript: false }, source: "competitor" }], "TEST");
+    expect([direct.created, direct.skipped]).toEqual([0, 1]);
   });
 
   it("another brand's patterns name none of this brand's references", async () => {

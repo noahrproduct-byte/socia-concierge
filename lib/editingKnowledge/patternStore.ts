@@ -8,7 +8,10 @@
 //     explanation, explanation_basis, reference_ids), so the explanations and
 //     counts reach the package. reference_ids (Phase 5, 5c: the brand's
 //     reference videos a scan pattern was counted from) is carried on the
-//     pattern for the decision step to read and is not put into any text;
+//     pattern for the decision step to read and is not put into any text; a
+//     database without that column is read without it. An id names a
+//     reference_videos row with no foreign key: one with no row is a reference
+//     the next scan replaced, and a reader takes it as gone;
 //   - only this brand's rows: a scope (owner, or owner:workspace) can hold a
 //     row stored for another of the owner's brands, so a row with a
 //     workspace_id other than this brand's is dropped here (never named);
@@ -39,6 +42,9 @@ export const LEND_MIN_REFERENCES = 3;
 
 const COLS = "id, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations, verified_at, contradictions, explanation, explanation_basis, reference_ids";
 
+const COLS_BEFORE_REFERENCES = COLS.replace(", reference_ids", "");
+const MISSING_REFERENCE_IDS = /reference_ids/i;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const toPattern = (r: any): BrandPattern => ({
   id: r.id, workspaceId: r.workspace_id ?? null,
@@ -61,7 +67,12 @@ const toPattern = (r: any): BrandPattern => ({
 export async function loadBrandPatterns(svc: Supa, scope: string | null, brandId: string | null): Promise<BrandPattern[]> {
   let scanned: BrandPattern[] = [];
   if (scope) {
-    const { data, error } = await svc.from("edit_patterns").select(COLS).eq("scope", scope).order("verified_at", { ascending: false });
+    let { data, error } = await svc.from("edit_patterns").select(COLS).eq("scope", scope).order("verified_at", { ascending: false });
+    // Before reference_ids exists (editing-knowledge.sql), the patterns are read without it, as
+    // lib/editPatterns/store.ts saves them without it: the library is not reported unreadable for that alone.
+    if (error && MISSING_REFERENCE_IDS.test(error.message ?? String(error))) {
+      ({ data, error } = await svc.from("edit_patterns").select(COLS_BEFORE_REFERENCES).eq("scope", scope).order("verified_at", { ascending: false }));
+    }
     if (error) throw new Error(error.message ?? String(error));
     scanned = ((data ?? []) as unknown[]).map(toPattern)
       .filter((p) => !p.workspaceId || (brandId !== null && p.workspaceId === brandId))

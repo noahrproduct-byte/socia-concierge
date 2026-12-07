@@ -34,6 +34,15 @@ describe("loadBrandPatterns", () => {
     expect(got.filter((p) => p.source === "study")).toHaveLength(studyPatterns().length);
   });
 
+  it("a database without reference_ids is read without it, not reported unreadable", async () => {
+    const asked: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const before: any = { from: () => ({ select: (cols: string) => { asked.push(cols); return { eq: () => ({ order: async () => (cols.includes("reference_ids") ? { data: null, error: { message: 'column edit_patterns.reference_ids does not exist' } } : { data: [row(1, MINE)], error: null }) }) }; } }) };
+    const got = await loadBrandPatterns(before, "owner", MINE);
+    expect(got.filter((p) => p.source === "scan").map((p) => [p.key, p.referenceIds])).toEqual([["test-1", []]]);
+    expect(asked.map((c) => c.includes("reference_ids"))).toEqual([true, false]);
+  });
+
   it("throws when the table cannot be read", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const broken: any = { from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: null, error: { message: "TEST outage" } }) }) }) }) };
