@@ -40,7 +40,15 @@
 //
 // A frame stays in the shot it is for: two moments in different shots never
 // share a frame, however close (a frame just before a cut and one just after
-// it show two different pictures).
+// it show two different pictures), except in a video so short that its
+// opening and ending are closer than the gap, which has room for one frame.
+// So frames in two shots can sit closer together than the gap, and more
+// moments are counted as left out than before. At the ceiling, a shot's only
+// frame is not taken out while another frame of the same kind can be, from a
+// shot that keeps one (a frozen copy of the plan before this change,
+// ./framePlan.main.fixture.ts, holds the test that no video now has fewer
+// shots with a frame). Where dissolves overlap one another, which the reader
+// never gives, more frames can fall inside one than before.
 //
 // Changes of text are placed last, and never move, replace or relabel a frame
 // chosen for anything else: before the ceiling is applied, the plan's other
@@ -82,7 +90,11 @@ export type FrameLimits = {
   maxFrames: number;
   /** The fewest, where the video is long enough to hold them `minGapSec` apart. */
   minFrames: number;
-  /** Two frames closer than this show the same thing; one is kept, with both reasons. */
+  /**
+   * Two moments of one shot closer than this show the same thing; one frame is kept, with both reasons. (Moments in
+   * two shots are never one frame, however close; except in a video whose opening and ending are themselves closer
+   * than this, which has room for one frame only.)
+   */
   minGapSec: number;
   /** How long after a cut a shot's frame is taken, so a dissolve or a whip has settled. */
   settleSec: number;
@@ -229,7 +241,10 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
   if (scanned < length) for (let t = Math.max(scanned, first) + L.longShotEverySec; t < last - L.minGapSec; t += L.longShotEverySec) add(t, "long_shot");
   // Which shot a moment is in, by the changes of shot themselves (a dissolve at its middle; past what the scan
   // covered, all one stretch). Two moments in different shots never share a frame: a frame stays in the shot it is for.
-  const shotAt = (t: number) => { let k = 0; while (k < cuts.length && cuts[k] <= t) k++; return k; };
+  const shotAt = (t: number) => { let [lo, hi] = [0, cuts.length]; while (lo < hi) { const mid = (lo + hi) >> 1; if (cuts[mid] <= t) lo = mid + 1; else hi = mid; } return lo; };
+  // Where the opening's and the ending's own moments (each moved out of a dissolve) fall.
+  const [openAt, endAt] = [chosen.find((c) => c.why === "opening")!.atSec, chosen.find((c) => c.why === "ending")!.atSec];
+  const tiny = Math.abs(endAt - openAt) < L.minGapSec;
 
   // One frame for moments of one shot that show the same thing: the earliest of them, with every reason.
   chosen.sort((a, b) => a.atSec - b.atSec || RANK[a.why] - RANK[b.why]);
@@ -238,7 +253,9 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
   let merged: Merged[] = [];
   for (const c of chosen) {
     const prev = merged[merged.length - 1];
-    if (prev && c.atSec - prev.atSec < L.minGapSec && shotAt(c.atSec) === shotAt(prev.atSec)) prev.why.add(c.why);
+    // (A video whose opening and ending are closer than the gap is one frame, as it always was: there is no room
+    // for two, whichever shots they are in.)
+    if (prev && c.atSec - prev.atSec < L.minGapSec && (tiny || shotAt(c.atSec) === shotAt(prev.atSec))) prev.why.add(c.why);
     else merged.push({ atSec: c.atSec, why: new Set([c.why]), ahead: false });
   }
   // The last frame is the ending's: where the ending joined an earlier moment, that moment is moved to the ending's.
@@ -272,6 +289,12 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
     const firstOnes = new Set(times.length <= share ? times.map((_, i) => i) : Array.from({ length: share }, (_, i) => Math.floor(((i + 0.5) * times.length) / share)));
     times.forEach((t, i) => {
       const ahead = firstOnes.has(i);
+      // A video with room for one frame only: the change joins it if it shows the change, and has none otherwise.
+      if (tiny) {
+        const only = merged.find((f) => f.atSec >= t);
+        if (only) { only.why.add("text_change"); only.ahead ||= ahead; } else crowded++;
+        return;
+      }
       // A change during a dissolve is the shot's after it, where it can first be seen whole.
       const during = within(t);
       const k = shotAt(during ? during.end : t);
@@ -305,7 +328,13 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
   // Too many: the least informative kind goes first. Within a kind, the one that leaves the smallest hole is taken
   // out, one at a time, so what is kept stays spread through the whole video. (Taking them all out at once by their
   // first gaps dropped everything from the end: a 90 second video with a cut a second kept the first 16 seconds.)
-  const shotOf = (t: number): number | null => { if (!shots.length || t >= scanned) return null; let n = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].start) n = i; return n; };
+  // The last shot whose own picture has begun by `t` (found by halving: a plan can weigh tens of thousands of moments).
+  const shotOf = (t: number): number | null => {
+    if (!shots.length || t >= scanned) return null;
+    let [lo, hi] = [0, shots.length - 1];
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (t >= shots[mid].start) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
   const rankOf = (f: { ahead: boolean }, w: FrameWhy) => (w === "text_change" && !f.ahead ? RANK_MORE_TEXT : RANK[w] >= RANK_KEEP ? RANK[w] + 1 : RANK[w]);
   // The frame of each shot that is kept before changes of text, where the plan without them covers every shot.
   const keepers = new Set<Merged>();
@@ -357,6 +386,15 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
     };
     const left: number[] = Array.from({ length: RANK_MORE_TEXT + 1 }, () => 0);
     for (let i = 0; i < n; i++) { left[rank[i]]++; push(heaps[rank[i]], { hole: hole(i), i }); }
+    // How many frames each shot still has: a shot's only frame is not taken out while another frame of the same kind
+    // can be, from a shot that keeps one (so a ceiling costs as few shots their frame as it can).
+    const shotOfFrame = kept.map((f) => shotOf(f.atSec));
+    const inShot = new Map<number, Set<number>>();
+    shotOfFrame.forEach((k, i) => { if (k != null) { if (!inShot.has(k)) inShot.set(k, new Set()); inShot.get(k)!.add(i); } });
+    const only = (i: number) => shotOfFrame[i] != null && inShot.get(shotOfFrame[i]!)!.size === 1;
+    // How many frames of each kind could go without leaving a shot with none.
+    const spare: number[] = Array.from({ length: RANK_MORE_TEXT + 1 }, () => 0);
+    for (let i = 0; i < n; i++) if (!only(i)) spare[rank[i]]++;
     let out = 0;
     let count = n;
     while (count > L.maxFrames) {
@@ -364,10 +402,25 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
       while (worst > 0 && left[worst] === 0) worst--;
       // An entry written before a neighbour went holds a hole that is no longer the frame's: it is passed over
       // (the frame's entry with its hole as it now stands was added when the neighbour went).
+      // A shot's only frame is set aside while another of the kind can go; set-aside entries are put back after.
+      const aside: Entry[] = [];
       let top = pop(heaps[worst]);
-      while (top && (!inPlan[top.i] || top.hole !== hole(top.i))) top = pop(heaps[worst]);
+      while (top && (!inPlan[top.i] || top.hole !== hole(top.i) || (spare[worst] > 0 && only(top.i)))) {
+        if (inPlan[top.i] && top.hole === hole(top.i)) aside.push(top);
+        top = pop(heaps[worst]);
+      }
+      if (!top) top = aside.shift();
+      for (const e of aside) push(heaps[worst], e);
       if (!top) break;
       const gone = top.i;
+      if (!only(gone)) spare[rank[gone]]--;
+      const k = shotOfFrame[gone];
+      if (k != null) {
+        const rest = inShot.get(k)!;
+        rest.delete(gone);
+        // The one frame left in that shot can no longer go without leaving it with none.
+        if (rest.size === 1) spare[rank[rest.values().next().value!]]--;
+      }
       inPlan[gone] = false;
       const [b, a] = [before[gone], after[gone]];
       if (b >= 0) after[b] = a;

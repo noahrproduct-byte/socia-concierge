@@ -210,6 +210,41 @@ describe("what the second review found", () => {
   });
 });
 
+describe("what the third review found", () => {
+  // A smooth picture (shading with no sharp edge: a blurred background, a sky, a wall) that moves slowly, with a
+  // caption at two or three times the font's size on it from 3 s to 6 s. Its background shifts evenly from one
+  // moment to the next; the light test once read the caption's squares as lit on that background alone and threw
+  // the caption away (found in 21 to 36 of 36 such cases a speed, where the first version found all 36).
+  const smooth = (dx: number, amp: number, per: number) => { const out = new Uint8Array(N); for (let y = 0; y < H; y++) for (let c = 0; c < W; c++) out[y * W + c] = Math.round(110 + amp * Math.sin((c + dx) / per) * Math.cos((y + dx / 2) / (per * 1.3))); return out; };
+  /** `words` at `size` times the font: light letters with a dark edge. */
+  const big = (P: Uint8Array, words: string, x: number, y: number, size: number) => {
+    const out = new Uint8Array(P);
+    const lit: [number, number][] = [];
+    [...words].forEach((ch, i) => FONT[ch].forEach((row, ry) => [...row].forEach((bit, rx) => { if (bit === "1") for (let u = 0; u < size; u++) for (let v = 0; v < size; v++) lit.push([x + (i * 6 + rx) * size + u, y + ry * size + v]); })));
+    for (const [px, py] of lit) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const [cx, cy] = [px + dx, py + dy]; if (cx >= 0 && cx < W && cy >= 0 && cy < H) out[cy * W + cx] = 16; }
+    for (const [px, py] of lit) if (px >= 0 && px < W && py >= 0 && py < H) out[py * W + px] = 235;
+    return out;
+  };
+  it("a caption over a smooth picture that moves slowly, or not at all, is found as it appears and as it goes", () => {
+    // (The review's full sweep, three amplitudes and three widths of shading a speed, also finds every one but one
+    // going at 4 pixels a frame: docs/editing-knowledge/PERSONAL-DNA.md. Two of each here, to keep the test short.)
+    for (const speed of [0, 0.5, 1, 1.5, 2, 3, 4, 6]) for (const amp of [15, 50]) for (const per of [12, 40]) for (const size of [2, 3]) {
+      const frames = Array.from({ length: 60 }, (_, i) => { const P = smooth(i * speed, amp, per); return i >= 18 && i < 36 ? big(P, "SALE NOW", 20, 250, size) : P; });
+      const got = find(frames);
+      const what = JSON.stringify({ speed, amp, per, size, got });
+      expect(got.some((t) => Math.abs(t - 3) <= 0.34), what).toBe(true);
+      expect(got.some((t) => Math.abs(t - 6) <= 0.34), what).toBe(true);
+    }
+  }, 120_000);
+
+  it("a flicker of the light of one or two in a hundred over a slow pan does not hide a caption that appears", () => {
+    for (const flicker of [0.01, 0.02]) {
+      const frames = Array.from({ length: 60 }, (_, i) => { const P = smooth(i, 30, 23).map((v) => Math.round(v * (1 + (i % 2 ? flicker : -flicker)))); return i >= 18 ? big(P, "SALE NOW", 20, 250, 2) : P; });
+      expect(find(frames), String(flicker)).toEqual([3]);
+    }
+  });
+});
+
 describe("a search that has to stop", () => {
   it("stops when told, between moments, and keeps nothing it found: a stop that throws is a stop", () => {
     const frames = video([...hold(A, 18), ...hold(written(A, ...CAPTION), 18)]);
@@ -267,3 +302,4 @@ describe("text that fades", () => {
     }
   });
 });
+
