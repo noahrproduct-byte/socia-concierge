@@ -37,7 +37,7 @@
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
-import { fileKey, type ObservationKind } from "@/lib/videoObservations/keys";
+import { fileKey, type LookKind } from "@/lib/videoObservations/keys";
 import { LOOK_VERSION } from "@/lib/videoObservations/look";
 import { claimObservation, failObservation, readObservationStates } from "@/lib/videoObservations/store";
 import { looksNeeded } from "./capabilities";
@@ -156,7 +156,7 @@ export async function lookAtReadVideos(ctx: BrandCtx, deps: LookAgainDeps, opts:
 }
 
 /** A failed try, at no cost, on each kind that could be claimed: the look could not be made at all this time. */
-async function markFailed(look: Pick<StudyLookDeps, "svc" | "now">, key: string, kinds: readonly ObservationKind[], error: string): Promise<void> {
+async function markFailed(look: Pick<StudyLookDeps, "svc" | "now">, key: string, kinds: readonly LookKind[], error: string): Promise<void> {
   for (const k of kinds) {
     try {
       const claim = await claimObservation(look.svc as Svc, key, k, LOOK_VERSION[k], look.now());

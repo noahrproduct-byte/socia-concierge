@@ -2819,7 +2819,7 @@ once on 2026-12-05 and refused before any work, because the account behind the k
 billed and it was not tried again. So what a real answer looks like is still not known. All of it sits behind
 `EDITING_DNA_LOOK`, which no server sets.
 
-**Three more kinds of observation** (`lib/videoObservations/visual.ts`, `keys.ts` `OBSERVATION_KINDS`). Beside
+**Three more kinds of observation** (`lib/videoObservations/visual.ts`, `keys.ts` `LOOK_KINDS`). Beside
 the text on screen, a look can now keep, each as its own row of the store with its own version:
 
 - `composition`, frame by frame: how the subject is framed, what the subject is, the camera's angle, where the
@@ -2856,9 +2856,10 @@ another time (`openKinds`). On the larger model at 16 frames not even the text a
 
 **Where each kind of analysis stands for one video** (`lib/editingDna/capabilities.ts`). No new table: a
 capability's state is worked out, when asked, from the video's own row (technical measurements) and the store's
-rows for the video (the four looked kinds). The states: current, missing, outdated (done at an older version of
-the reader or of the kind's shape), in progress, failed, gave up, not possible (there is no file SOCIA read), and
-not built. Audio is whether speech and music are likely, from the video's own reading: not possible when the video
+rows for the video (the four looked kinds, and the transcript and storytelling: "Heard in a brand's videos",
+below). The states: current, missing, outdated (done at an older version of the reader or of the kind's shape), in
+progress, failed, gave up, not possible (there is no file SOCIA read), and not built (no capability is in it
+today). Audio is whether speech and music are likely, from the video's own reading: not possible when the video
 was not read or its file has no sound track; outdated when it was read by a reader older than version 4, which
 listened to the sound and did not keep these; current when a reading by version 4 or later holds both; missing when
 it holds one or neither. (A version 4 reading is outdated for its technical measurements, since version 5 also
@@ -2866,8 +2867,8 @@ looks for changes of text, and current for audio: what it holds about the sound 
 video, was longer than 300 seconds, was too short for the speech detector or could not be read, the video's
 length is not known, the speech detector ran out of time, or a detector gave something outside what is recorded.
 Some of these can never change for the same file, so "missing" is not a promise that a later reading has it. Nothing runs audio by itself; it
-comes with a reading, and no reading is made again because the reader changed. Storytelling has no analyser yet
-and says "not built", so nothing reads its absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
+comes with a reading, and no reading is made again because the reader changed. The transcript and storytelling
+stand on their own rows ("Heard in a brand's videos", below). `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
 Not the ones that are current, being done, given up on or not possible. Nothing shows these states to a customer
 yet.
 
@@ -2911,9 +2912,165 @@ Limits of this pass, as built:
 - only Instagram videos have a file that can be fetched again (the same as the study);
 - past 500 studied brands a call stops looking for work, newest first.
 
+## Heard in a brand's videos: transcripts and storytelling (built in part, not switched on)
+
+The words said in a customer's own videos, and a model's reading of those words for how each video is told, on the
+shared store of what is known about a video. Built: the shapes (below), and the pass that makes them, behind three
+settings that are off on every server. Nothing has been transcribed or read for real, nothing is counted from them
+and nothing is shown.
+
+**Two heard kinds** (`lib/videoObservations/keys.ts`). `LOOK_KINDS` are the four a look gives, unchanged;
+`HEARD_KINDS` are `transcript` and `storytelling`; `OBSERVATION_KINDS` is both. A heard kind is held only under a
+customer's own file (`mayHold`): the store refuses it under a public post's key in claim, read, note, finish and
+fail, and `supabase/video-observations.sql` refuses such a row by itself (`video_observations_heard_owned`).
+`noteTry` (`store.ts`) notes on the try that is still on record what it was made from, so a try abandoned after its
+sound was sent leaves the recogniser's job behind for the next try to collect.
+
+**A transcript** (`transcript.ts`, version 1): each word with its start and end in seconds and the recogniser's
+confidence, the recogniser's name, the language it gave, how long the sound it heard was and how long the video is,
+and where it came from (`transcribed`, or `editor_clip` for an editor clip of the same file). No speaker labels, no
+second copy of the text. `transcriptFrom` keeps nothing, and the try fails, when the answer is not in the shape a
+recogniser's answer comes in, a word has no text or ends before it starts, the words are not in the order they
+were said, no length is given for the sound or the video, the sound heard is not the video's length (nor, when
+given, the length of the sound sent) by the reader's own rule each way, a word ends after the video, or there are
+more than 3,000 words. No words is a finished transcript that says no words were recognised, never that nobody
+speaks.
+
+**What is counted from it** (`speech.ts`, never stored): `segmentsOf` cuts the words into numbered segments at a
+sentence's closing mark, a gap of 0.6 s or more, or 14 words. `speechFacts` counts the words, when the first starts
+and the last ends, the spoken time (gaps under 0.3 s joined), its share of the video, words a minute of spoken time
+(not given under 10 words or 3 s), and pauses (gaps of 0.7 s or more) a minute and the longest. These thresholds
+are SOCIA's own. Each number is counted from the transcript, never measured. A recogniser writes down sung words
+too, so the words are taken as said (`restsOnSpeech`) only with at least 10 of them and the reader's speech
+detector judging speech likely.
+
+**A reading of how it is told** (`story.ts`, version 1): the model is sent the numbered segments and answers in
+segment numbers and fixed lists' words only (`vocab.ts`: `HOOK_ANGLES`, the eight hook kinds of the style schema
+that say what a hook does; `STORY_ROLES`; `ASK_KINDS`, the schema's call to action kinds but none). An answer not
+exactly in that shape is a failed try. `storyFrom` works out every time from the words' own times and keeps word
+positions and seconds, never a segment number, a time the model gave, or free text. It drops, with a note, a hook
+or part or call to action in a segment that was not sent, a part that ends before it begins or overlaps or comes
+before the part before it, a hook ending after the first third of the video, and a call to action said with no
+segment; an answer of which nothing can be placed is a failed try. A reading is a likelihood, never a measurement.
+
+**Cost** (`cost.ts`): `estimateTranscript` at the recogniser's price ($0.21 an audio hour), `estimateText` at one
+token for every 3 characters plus a few a segment, with the whole of the answer's ceiling. A reading counts its
+text with `countedChars`: a character of plain Latin text as one, any other character (Japanese, Chinese, Korean,
+Arabic, an accented letter, an emoji) at one token for each of its bytes in UTF-8, which a token is never shorter
+than, so that part of the count cannot run low. The 3-character rule for plain Latin text is SOCIA's own generous
+rule, not a documented bound.
+
+**Where each stands** (`lib/editingDna/capabilities.ts`): the transcript is an eighth capability, not possible when
+the video was not read, has no fingerprint or footage, has no sound track, is over 300 s, or its sound did not cover
+the video (the reading keeps neither its silence nor its music); otherwise worked out from its rows as a look is.
+Storytelling is worked out from its rows the same way, and is not possible when the transcript is, or, given what
+the words rest on, when they are not taken as said. `heardNeeded` gives the transcript when it is missing,
+outdated or failed with its wait over, and the storytelling the same way only once the transcript is current and
+its words are taken as said. Only the pass below reads it.
+
+**The settings** (read at the moment of use; any value but these is off; none is set on any server):
+
+| Setting | Allows | Cost |
+| --- | --- | --- |
+| `EDITING_DNA_TRANSCRIPT=reuse` | copying a transcript an editor clip of the same file, of the same customer, already has; collecting and deleting a job already sent | none |
+| `EDITING_DNA_TRANSCRIPT=1` | that, and paying the recogniser for the rest | $0.21 an audio hour; at most $0.02 a video by its estimate (`EDITING_DNA_TRANSCRIPT_MAX_USD` can only lower it) |
+| `EDITING_DNA_STORY=1` | one model call a video, on its transcript | at most $0.02 a video by its estimate (`EDITING_DNA_STORY_MAX_USD` can only lower it) |
+
+To stop spending, lower the transcript setting to `reuse`, not off: under `reuse` a job already sent is still collected
+and its copy deleted, at no new cost. With the setting off nothing runs at all, so a job noted on a row stays noted
+(and its copy at the recogniser stays) until `reuse` or `1` is set again.
+
+A transcript of 60 s costs $0.0035 (300 s, the longest heard: $0.0175); a study of 60 one-minute videos, $0.21, at
+worst $1.05. A reading at Sonnet-class prices is about 1,500 tokens in ($0.003) for a minute of speech; its answer is
+given as much room as the two-cent ceiling then allows, up to 4,000 tokens (about 1,700 for a minute of speech),
+because the model's thinking, which cannot be turned off on this model family, counts against the same limit. A
+reading whose answer would get less than 1,000 tokens is not started: about four minutes or more of dense speech in
+plain Latin letters, and much less in a script counted by its bytes (past about 1,000 to 1,200 Japanese or Chinese
+characters at Sonnet-class prices, fewer when the recogniser gives one character a word).
+At most $0.02 a reading by its estimate, usually much less. Every cost goes to the day's total for automatic jobs
+(`addJobSpend`), never to a customer's monthly ceiling or credits.
+
+**The pass** (`lib/editingDna/listenAgain.ts`, run by the job after the looks: `runJob.ts` `pickUpListens`, through the
+same pages of brands). The job runs every two minutes, and also when a customer starts their brand's run
+(`/api/editing-dna/run` kicks it): then the pass runs for every brand under the same guards, not only the customer's.
+For a brand's videos that count, it runs what `heardNeeded` gives, the transcript first and then the reading, at
+most 3 videos a brand a call; and, whatever a row's state, a job sent and not collected and a copy at the recogniser
+not yet deleted. Before each step: the setting, the time left in the call (95 s for a transcript that may be paid
+for), and the day's ceiling for automatic jobs (a total that cannot be read counts as reached). A brand switched off
+is passed over; media that could not be loaded, or a fault of this server, writes nothing and stops the pass.
+
+**A transcript** (`lib/videoObservations/listen.ts` `transcribeVideo`):
+
+1. A transcript on record is given back.
+2. A job an earlier try sent and did not collect is always followed to an end, whatever the row's count of tries
+   (that count limits new sends, never the collecting of one already paid for), and under `reuse` too: it is asked
+   about again every two hours at most, and given up on a day after it was sent (or after 18 tries in all), when it
+   is deleted at the recogniser and noted as given up on.
+3. A job that answered is never asked about again, and a refused answer is never sent again.
+4. A new job is sent only when none is noted, or the one noted ended in the recogniser's error or was given up on,
+   and only within the row's three tries (six hours apart).
+5. An editor clip of the same file (`studio_clips.transcript`, by this customer and the fingerprint) is copied at no
+   cost if its length covers the video; a job noted before stays on the row.
+6. Paying: the estimate from the video's length; the sound, from the very file that was read (`readFile.ts`
+   `soundOfFile`: the reader's addresses, no redirect, its size limit, the fingerprint checked before anything is
+   taken; one channel, 16 kHz, 16-bit WAV; refused when it does not cover the video or the video is over 300 s); the
+   estimate again from the sound's own length; the claim; the sound into the private bucket at
+   `<owner>/dna/<fingerprint>.wav`, signed for 10 minutes; the estimate noted on the try and added to the day's total
+   BEFORE the send; the send (20 s at most); the job's id noted at once (a note that fails is tried once more; if it
+   still fails, SOCIA asks the recogniser to delete the job, up to three times in that try, and the try fails; if no
+   delete works, the job is not known here, as in the limits below); the wait, at most 150 s, each ask
+   15 s at most.
+7. The answer is kept only if the length the recogniser reports is within one second of the sound sent (it reports
+   whole seconds: AssemblyAI's `audio_duration` is an integer; to be confirmed against a first real answer) and the
+   sound covers the video. The row gets the job's real cost once; the day's total gets what it is above the estimate
+   (the total only adds, so an estimate above the real cost is not taken back: at most a second of audio).
+8. Once a job's answer is final, kept or refused, or the job is given up on, the recogniser's copy is deleted
+   (`DELETE /v2/transcript/{id}`, once a try, 15 s, no retry; a 404 counts as gone): after a kept transcript is on
+   the row, never before; not after a wait that ran out (the job is collected later) nor the recogniser's error (it
+   holds no transcript). Best effort: a delete that fails fails nothing and costs nothing; the row says
+   `removed: "failed"`, the log says so with no content, and later calls ask again, three times in all, whatever the
+   row's state. After three failures the copy stays at the recogniser.
+
+The sound is removed from the bucket whatever happens.
+
+**A reading** (`tell.ts` `tellStory`, the call in `askStory.ts`): only where the transcript has at least 10 words and
+the reader judged speech likely; then the room for the answer and the estimate (above), the claim, and exactly one
+call (`createOnce`, no retries, 30 s, effort low, model `ANTHROPIC_MODEL_DNA_STORY`, else the look's). The fixed
+instructions go first and the transcript's numbered segments last. An answer cut off or not in the shape asked for is
+a failed try, paid for, and nothing is asked again.
+
+**Nothing paid twice**, as built: one row per video, kind and version, final once done; the claim before any paid call
+(of two requests, one is sent); the job's id noted at once, and a job noted is collected, never sent again, whatever
+the row's tries; a job that answered is never polled again; a job's real cost on the row once; a try waits well
+under the 10 minutes after which it could be taken over; one customer's brands share a key, two customers never do.
+What remains possible: the platform can stop the call between the recogniser accepting a send and its id being noted
+(a window of one database write, or two failed writes of the job's id followed by three failed deletes), or a send
+can time out after the recogniser accepted it. Such a job is not known
+here: it is paid for (at most $0.0175, the 300 s maximum; its estimate is already on the day's total), its copy is
+not deleted, and a later try may send the sound again. The app's AssemblyAI module sets nothing at submit time that
+would let a job be found again, and the repository shows no way to list jobs, so this cannot be closed from here. A
+send that throws is counted the same way; a try that dies before its job was noted leaves the sound in the bucket
+until the next send of the same file overwrites and removes it. Where that try was the video's last, there is no
+next send: once its claim is 10 minutes old (no call can still be working on it), the next pass over the brand with
+the setting at `reuse` or `1` removes the file and closes the try at no cost (`soundLeft`). With the setting off no
+pass runs, and the file stays until it is set again.
+
+**What goes where**: the recogniser (AssemblyAI, already the editor's) gets a signed address of the WAV, whose path
+holds the customer's id and the file's fingerprint, and the app's usual options (punctuation, language detection, no
+speaker labels); never the Instagram address. The model (Anthropic) gets the fixed instructions and the transcript's
+words in numbered segments: no times, nothing about the brand or the customer. The WAV is removed from the bucket
+after every try, and the recogniser's copy of the transcript as in step 8, best effort. The transcript is kept under
+the customer's own key while the file is in one of their profiles. Nothing heard, and no address of the sound, is
+logged or written in an error.
+
+**Before any setting is set**: run `supabase/video-observations.sql` (never run on any database a customer uses; it
+makes the store and the constraint that keeps heard rows under a customer's own file); a line on the privacy page
+naming AssemblyAI and Anthropic for this use; one real transcript checked against the whole-seconds rule above; and
+Noah's word.
+
 ## Not built yet
 
-Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (no words, no transcript, no named song, no level of one against the other, no measured share of either), and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (transcripts and readings of how a video is told are built behind settings that are off, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either); transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
 how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); a cut that names a kind of video in use (patterns, findings, answers by kind and the brief's "Kind of video" chooser exist, behind a setting that is off: "Patterns by kind of video"), the rest of the My editing
 style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules

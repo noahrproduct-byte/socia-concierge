@@ -36,7 +36,7 @@
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import { estimateLook } from "@/lib/videoObservations/cost";
-import { OBSERVATION_KINDS, fileKey, notNow, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_KINDS, fileKey, notNow, type LookKind } from "@/lib/videoObservations/keys";
 import { LOOK_VERSION, lookAtVideo, lookBudget, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
 import { readObservation } from "@/lib/videoObservations/store";
 import { planFrames, type Planned } from "./framePlan";
@@ -118,14 +118,14 @@ async function held(deps: StudyLookDeps): Promise<"off" | "no_time" | "job_budge
  * video may cost (the first kind that would take the look over it, and those after it, are left for another time). None when the store cannot
  * be read: a row that cannot be read is not taken for "never seen".
  */
-export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now" | "maxUsd">, key: string, frames: number): Promise<ObservationKind[]> {
-  const open: ObservationKind[] = [];
-  for (const k of OBSERVATION_KINDS) {
+export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now" | "maxUsd">, key: string, frames: number): Promise<LookKind[]> {
+  const open: LookKind[] = [];
+  for (const k of LOOK_KINDS) {
     const row = await readObservation(deps.svc, key, k, LOOK_VERSION[k]);
     if (!row.ok) return [];
     if (!notNow(row.data, deps.now())) open.push(k);
   }
-  const fit: ObservationKind[] = [];
+  const fit: LookKind[] = [];
   for (const k of open) {
     // In the kinds' own order, the text on screen first: when the next one does not fit, the look stops there, so a
     // dearer model is never paid for the frames only to be asked about the least of what they show.
@@ -168,7 +168,7 @@ export async function lookWithStills(deps: StudyLookDeps, a: { key: string | nul
   // video, from what is then left of the call.
   let sent = 0;
   let answered = false;
-  let asked: ObservationKind[] = kinds;
+  let asked: LookKind[] = kinds;
   const ask: LookDeps["ask"] = async (prompt, frames, opts) => {
     const ms = Math.min(STUDY_LOOK.askMs, deps.leftMs() - STUDY_LOOK.afterMs);
     if (ms < STUDY_LOOK.minAskMs) throw new Error(STUDY_LOOK_NOTES.noTimeToAsk);
@@ -190,7 +190,7 @@ export async function lookWithStills(deps: StudyLookDeps, a: { key: string | nul
   const unknown = sent > 0 && !answered;
   const counted = unknown ? Math.round(estimateLook({ frames: sent, model: deps.model, ...lookBudget(asked) }).usd * 1_000_000) : r.costMicros;
   if (counted > 0) await deps.addSpend(counted).catch(() => undefined);
-  const of = (status: string) => (Object.keys(r.kinds) as ObservationKind[]).filter((k) => r.kinds[k]!.status === status);
+  const of = (status: string) => (Object.keys(r.kinds) as LookKind[]).filter((k) => r.kinds[k]!.status === status);
   const failed = of("failed");
   const errors = Array.from(new Set(failed.map((k) => (r.kinds[k] as { error: string }).error)));
   const why = of("not_now").map((k) => (r.kinds[k] as { why: string }).why);

@@ -9,7 +9,8 @@ const work: Promise<unknown>[] = [];
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<unknown>) => { work.push(fn()); } }));
 const pickUpRuns = vi.fn(async (..._a: unknown[]) => [] as unknown[]);
 const pickUpLooks = vi.fn(async (..._a: unknown[]) => [] as unknown[]);
-vi.mock("@/lib/editingDna/runJob", () => ({ pickUpRuns: (...a: unknown[]) => pickUpRuns(...a), pickUpLooks: (...a: unknown[]) => pickUpLooks(...a) }));
+const pickUpListens = vi.fn(async (..._a: unknown[]) => [] as unknown[]);
+vi.mock("@/lib/editingDna/runJob", () => ({ pickUpRuns: (...a: unknown[]) => pickUpRuns(...a), pickUpLooks: (...a: unknown[]) => pickUpLooks(...a), pickUpListens: (...a: unknown[]) => pickUpListens(...a) }));
 const runDeps = vi.fn((svc: unknown) => ({ svc }));
 vi.mock("@/lib/editingDna/runDeps", () => ({ runDeps: (svc: unknown) => runDeps(svc) }));
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   work.length = 0;
   pickUpRuns.mockClear();
   pickUpLooks.mockClear();
+  pickUpListens.mockClear();
   runDeps.mockClear();
   process.env.CRON_SECRET = "test-cron-secret";
   process.env.EDITING_KNOWLEDGE = "1";
@@ -53,6 +55,7 @@ describe("the job's door", () => {
     }
     expect(work).toEqual([]);
     expect(pickUpRuns).not.toHaveBeenCalled();
+    expect(pickUpListens).not.toHaveBeenCalled();
     expect(runDeps).not.toHaveBeenCalled();
   });
 
@@ -106,6 +109,39 @@ describe("the job's door", () => {
       expect(opts.began).toBeGreaterThanOrEqual(before);
       expect(opts.began).toBeLessThanOrEqual(Date.now());
       expect(logged.map((l) => l.slice(1))).toEqual([["ws-looked", "v2", "failed", "TEST the model did not answer"], ["ws-looked", "v4", "no_file", "TEST no file"], ["ws-nomedia", "no_media", "TEST media not loaded"]]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("after the looks, in the same call, videos already read are heard, with the same dependencies and the call's own start; only SOCIA's own notes of what went wrong are logged", async () => {
+    const logged: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a); });
+    try {
+      const order: string[] = [];
+      pickUpRuns.mockImplementationOnce(async () => { order.push("runs"); return []; });
+      pickUpLooks.mockImplementationOnce(async () => { order.push("looks"); return []; });
+      pickUpListens.mockImplementationOnce(async () => {
+        order.push("listens");
+        return [
+          { brand: { ownerId: "o", wsId: "ws-heard" }, outcome: "heard", needed: 3, heard: [{ video: "v1", kind: "transcript", status: "transcribed", costUsd: 0.0007 }, { video: "v1", kind: "storytelling", status: "told" }, { video: "v2", kind: "transcript", status: "copied" }, { video: "v3", kind: "transcript", status: "failed", note: "TEST the recogniser could not transcribe the sound." }, { video: "v4", kind: "storytelling", status: "not_possible" }] },
+          { brand: { ownerId: "o", wsId: "ws-off" }, outcome: "off" },
+          { brand: { ownerId: "o", wsId: "ws-nomedia" }, outcome: "no_media", error: "TEST media not loaded" },
+          { brand: { ownerId: "o", wsId: "ws-server" }, outcome: "heard", stopped: "server", heard: [{ video: "v5", kind: "transcript", status: "server", note: "TEST no tool" }] },
+        ];
+      });
+      const before = Date.now();
+      await call("Bearer test-cron-secret");
+      await Promise.all(work);
+      expect(order).toEqual(["runs", "looks", "listens"]);
+      const [deps, opts] = pickUpListens.mock.calls[0] as [unknown, { began: number }];
+      expect(deps).toBe(pickUpRuns.mock.calls[0][0]);
+      expect(opts.began).toBeGreaterThanOrEqual(before);
+      expect(opts.began).toBeLessThanOrEqual(Date.now());
+      expect(logged.map((l) => l.slice(1))).toEqual([
+        ["ws-heard", "v3", "transcript", "failed", "TEST the recogniser could not transcribe the sound."],
+        ["ws-nomedia", "no_media", "TEST media not loaded"],
+        ["ws-server", "TEST no tool"],
+        ["ws-server", "v5", "transcript", "server", "TEST no tool"],
+      ]);
     } finally { spy.mockRestore(); }
   });
 
