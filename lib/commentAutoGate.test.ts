@@ -1,6 +1,5 @@
-// Automatic replies and background comment drafting ask the active-brand rule (lib/backgroundAi) before any
-// model call: automatic replies as a promise the customer made (kept while the brand is in use), drafting for
-// the other brands as SOCIA's own work.
+// Background comment drafting for brands without automatic replies asks the active-brand rule (lib/backgroundAi)
+// before any model call. Automatic replies never do: the customer turned them on to work while they are away.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb, type Q } from "./backgroundAi/fakeDb.test-util";
 import type { Decision } from "./backgroundAi/rule";
@@ -50,29 +49,40 @@ beforeEach(() => {
 });
 
 describe("automatic replies and comment drafting", () => {
-  it("keep automatic replies for a brand in use and pause them for one nobody opens", async () => {
-    const autoGate = fakeGate((b) => (b.ownerId === "u1" ? { run: true, why: "in_use" } : { run: false, reason: "inactive" }));
+  it("answer for every brand with automatic replies on, even when nobody has opened it lately", async () => {
     const inbox = fakeGate(() => ({ run: false, reason: "inactive" }));
-    await runAutoReplies(db, NOW, 60_000, { autoReplies: autoGate.gate, inboxDrafts: inbox.gate });
-    expect(autoGate.asked.map((a) => [a.b.ownerId, a.opts?.promised])).toEqual([["u1", true], ["u2", true]]);
+    const out = await runAutoReplies(db, NOW, 60_000, { inboxDrafts: inbox.gate });
+    // The rule is never asked about them: the customer turned them on to work while they are away.
+    expect(inbox.asked.map((a) => a.b.ownerId)).not.toContain("u1");
+    expect(inbox.asked.map((a) => a.b.ownerId)).not.toContain("u2");
+    expect(drafted).toEqual(["u1:w1", "u2:w2"]);
+    expect(out.ran).toBe(2);
+  });
+
+  it("still stop automatic replies for a paused brand", async () => {
+    db = fakeDb((q: Q) => {
+      if (q.table === "comment_auto_settings") return { data: auto, error: null };
+      if (q.table === "instagram_connections") return { data: connected, error: null };
+      if (q.table === "workspaces") return { data: [{ id: "w2", owner_id: "u2", name: "w2", is_default: false, plan_suspended_at: "2026-11-01", created_at: "2026-01-01" }], error: null };
+      return undefined;
+    });
+    await runAutoReplies(db, NOW, 60_000, { inboxDrafts: fakeGate(() => ({ run: false, reason: "inactive" })).gate });
     expect(drafted).toEqual(["u1:w1"]);
   });
 
   it("draft for the other brands only when the rule lets them through, and never twice for an automatic brand", async () => {
-    const autoGate = fakeGate(() => ({ run: false, reason: "inactive" }));
     const inbox = fakeGate((b) => (b.ownerId === "u3" ? { run: true, why: "in_use" } : { run: false, reason: "switched_off" }));
-    await runAutoReplies(db, NOW, 60_000, { autoReplies: autoGate.gate, inboxDrafts: inbox.gate });
+    await runAutoReplies(db, NOW, 60_000, { inboxDrafts: inbox.gate });
     // u1 and u2 have automatic replies: the inbox pass leaves them to that switch.
     expect(inbox.asked.map((a) => a.b.ownerId)).toEqual(["u3", "u4"]);
     expect(inbox.asked.every((a) => !a.opts?.promised)).toBe(true);
-    expect(drafted).toEqual(["u3:w3"]);
+    expect(drafted).toEqual(["u1:w1", "u2:w2", "u3:w3"]);
   });
 
-  it("make no model call at all when nothing is in use", async () => {
+  it("make no background drafting call for brands without automatic replies when none is in use", async () => {
     const no = (): Decision => ({ run: false, reason: "inactive" });
-    const out = await runAutoReplies(db, NOW, 60_000, { autoReplies: fakeGate(no).gate, inboxDrafts: fakeGate(no).gate });
-    expect(drafted).toEqual([]);
-    expect(out.ran).toBe(0);
+    const out = await runAutoReplies(db, NOW, 60_000, { inboxDrafts: fakeGate(no).gate });
+    expect(drafted).toEqual(["u1:w1", "u2:w2"]);
     expect(out.inboxesSynced).toBe(0);
   });
 });

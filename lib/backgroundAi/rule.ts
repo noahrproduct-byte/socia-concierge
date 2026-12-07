@@ -1,7 +1,7 @@
 // Should SOCIA spend money on automatic AI for this brand now? (Noah, 2026-12-06: "If I have ten connected
 // brands but actively manage only two, SOCIA should not automatically perform expensive AI research across
 // all ten.") One rule for every scheduled job that calls a paid model on its own: the weekly niche research,
-// automatic trend discovery, comment drafting and automatic replies, forced weekly plans. Syncing, analytics
+// automatic trend discovery, background comment drafting, forced weekly plans. Syncing, analytics
 // and publishing never come here: only paid AI is gated.
 //
 // A brand is in use when a person opened it in the last ACTIVE_WINDOW_DAYS (lib/backgroundAi/load.ts records
@@ -17,8 +17,10 @@ export const ACTIVE_WINDOW_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 /** The jobs this rule governs; each one's name in counts, logs and pause notes. */
-export type BackgroundJob = "niche_scan" | "trend_watch" | "auto_replies" | "inbox_drafts" | "weekly_plan";
-export const BACKGROUND_JOBS: BackgroundJob[] = ["niche_scan", "trend_watch", "auto_replies", "inbox_drafts", "weekly_plan"];
+// Automatic comment replies are not here: the customer turns them on so they work while they are away, so they
+// never pause for a brand nobody opens (they still obey a paused brand, their own switch, the plan and ceilings).
+export type BackgroundJob = "niche_scan" | "trend_watch" | "inbox_drafts" | "weekly_plan";
+export const BACKGROUND_JOBS: BackgroundJob[] = ["niche_scan", "trend_watch", "inbox_drafts", "weekly_plan"];
 
 /**
  * What SOCIA knows about a brand's use. `lastUsedAt`: the last time a person opened this brand.

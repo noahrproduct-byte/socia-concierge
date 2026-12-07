@@ -11,10 +11,16 @@ describe("the active-brand rule's reach", () => {
     expect(read("lib/nicheScan/run.ts")).toMatch(/openGate\(svc, "niche_scan"/);
     expect(read("app/api/jobs/niche-scan/route.ts")).toMatch(/refreshDue\(/);
     expect(read("app/api/jobs/niche-scan/route.ts")).not.toMatch(/duePlaybooks|refreshBrand/);
-    expect(read("lib/commentAuto.ts")).toMatch(/openGate\(svc, "auto_replies"/);
     expect(read("lib/commentAuto.ts")).toMatch(/openGate\(svc, "inbox_drafts"/);
     expect(read("lib/trendWatchServer.ts")).toMatch(/openGate\(svc, "trend_watch"/);
     expect(read("lib/weeklyPlanJob.ts")).toMatch(/openGate\(svc, "weekly_plan"/);
+  });
+
+  it("never pauses automatic comment replies: the customer turned them on to work while they are away", () => {
+    const src = read("lib/commentAuto.ts");
+    expect(src).not.toMatch(/auto_replies/);
+    expect(src).not.toMatch(/autoReplies/);
+    expect(read("app/(app)/comments/page.tsx")).not.toMatch(/backgroundAi/);
   });
 
   it("never reaches syncing, snapshots, insights or publishing", () => {

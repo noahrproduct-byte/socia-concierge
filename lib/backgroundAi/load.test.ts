@@ -74,7 +74,7 @@ describe("the gate a job asks before paid AI", () => {
 
   it("never runs for a paused workspace or one that isn't the owner's", async () => {
     world({ opens: [opened("w1", 1), opened("w3", 1)], firstOpen: iso(60), workspaces: [ws("w1", { plan_suspended_at: "2026-11-01" }), ws("w3", { owner_id: "someone-else" })] });
-    const gate = openGate(db, "auto_replies", NOW);
+    const gate = openGate(db, "trend_watch", NOW);
     expect(await gate.check({ ownerId: "u1", workspaceId: "w1" }, { promised: true })).toEqual({ run: false, reason: "paused" });
     expect(await gate.check({ ownerId: "u1", workspaceId: "w3" }, { promised: true })).toEqual({ run: false, reason: "paused" });
     expect(await gate.check({ ownerId: "u1", workspaceId: "gone" }, { promised: true })).toEqual({ run: false, reason: "paused" });
