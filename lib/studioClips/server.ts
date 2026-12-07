@@ -24,7 +24,9 @@ import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/edi
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
-import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
+import { QUIET_ROOM_VOLUME, teachEdit } from "./teach";
+import { reuseForNewClip } from "./transcriptReuse";
+import { noteReused } from "@/lib/analysisCache";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
 import { studioLearnedLine } from "./learnLoad";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -210,14 +212,12 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   const fit: FitResult = checkClipFits(ent, totals, ownerBytes, { bytes: input.bytes, durationSec: input.durationSec });
   if (!fit.ok) return "plan" in fit ? { ok: false, status: 403, body: fit.plan as unknown as Record<string, unknown> } : { ok: false, status: 400, body: { error: fit.message } };
 
-  // Reuse: the same footage analysed earlier (any project of this owner).
-  let reuse: Pick<ClipRow, "facts" | "transcript" | "card"> | null = null;
-  try {
-    const { data } = await client.from("studio_clips").select("facts, transcript, card").eq("user_id", ownerId).eq("fingerprint", input.fingerprint).not("card", "is", null).order("created_at", { ascending: false }).limit(1);
-    reuse = ((data ?? []) as ClipRow[])[0] ?? null;
-    // A card from before SOCIA looked closely is read again: the facts and the transcript still hold.
-    if (reuse && !cardIsCurrent(reuse.card)) reuse = { ...reuse, card: null };
-  } catch { reuse = null; }
+  // Reuse: the same footage analysed earlier (any project of this owner). A copy that was only transcribed (at the
+  // Video editor, with no card) lends its transcript too (lib/studioClips/transcriptReuse.ts). A card from before
+  // SOCIA looked closely is read again: the facts and the transcript still hold.
+  const reuse = await reuseForNewClip(client, ownerId, input.fingerprint);
+  if (reuse?.transcript) noteReused(ownerId, "transcribe", { purpose: "studio_clip", seconds: Math.round(input.durationSec) });
+  if (reuse?.card) noteReused(ownerId, "studio_clip", { task: "studio_clip" });
 
   const row: Record<string, unknown> = {
     project_id: project.id, user_id: ownerId, position: nextPosition(existing), fingerprint: input.fingerprint,
@@ -234,7 +234,7 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   // New footage makes an existing Content Yield stale: back to collecting
   // (the old results stay readable until the next Understand replaces them).
   await updateProject(client, project.id, project.status === "ready" ? { status: "collecting" } : {}).catch(() => null);
-  return { ok: true, clip: rowToClip(clip, {}), folder: clipFolder(viewerId, project.id, clip.id), reused: Boolean(reuse), expiresAt: clip.expires_at ?? "" };
+  return { ok: true, clip: rowToClip(clip, {}), folder: clipFolder(viewerId, project.id, clip.id), reused: Boolean(reuse?.hadCard), expiresAt: clip.expires_at ?? "" };
 }
 
 export type CompleteInput = { sourcePath: string; frames: { t: number; path: string }[]; audioPath: string | null; facts: ClipFacts | null; /** the uploaded file's size and type when it was converted on the device (HEVC, or over the limit) */ bytes?: number | null; mime?: string | null };
