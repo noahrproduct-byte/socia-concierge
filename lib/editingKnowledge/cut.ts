@@ -51,6 +51,7 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { BLOCK_MAX, contextBlock, type ContextBlock } from "./contextBlock";
 import { editingKnowledgeFor, editingKnowledgeMasterOn } from "./flag";
+import { decisionEngineOn } from "@/lib/creativeDecision/decide";
 import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
@@ -224,6 +225,18 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     ...(a.lessons?.trim() ? { lessons: a.lessons } : {}),
     ...(a.playbook?.trim() ? { playbook: a.playbook } : {}),
   };
+}
+
+/**
+ * Whether the decision step (lib/creativeDecision/decide.ts) makes this cut: CREATIVE_DECISION_ENGINE exactly "1" AND
+ * the editing knowledge is on for the brand's owner, by the same function and the same account list as the package
+ * (flag.ts editingKnowledgeFor: the master switch EDITING_KNOWLEDGE=1 and the owner listed), read now, no cache. With
+ * the setting anything but "1" nothing is read, not even the list. `opts.svc` replaces the service-role client (tests).
+ */
+export async function decisionStepFor(a: { ownerId: string; wsId: string | null }, opts: { svc?: Supa | null } = {}): Promise<boolean> {
+  if (!decisionEngineOn()) return false;
+  const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
+  return (await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on;
 }
 
 /**

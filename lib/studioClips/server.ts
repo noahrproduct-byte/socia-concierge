@@ -46,11 +46,11 @@ import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
-import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
+import { cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { LENGTH_PATH, personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision } from "@/lib/creativeDecision/types";
-import { decideCut, decidedRecord, decisionEngineOn, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
+import { decideCut, decidedRecord, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
 import { LESSONS_SOURCE } from "@/lib/editingKnowledge/contextBlock";
 import { PLAYBOOK_SOURCE } from "@/lib/editingKnowledge/retrieve";
 import { brandContext } from "@/lib/prompt";
@@ -844,7 +844,7 @@ export async function buildFromBrief(client: Supa, args: {
   if (kind) brief.kind = kind;
   // The decision step (CREATIVE_DECISION_ENGINE=1 only, lib/creativeDecision/decide.ts): retrieval is also given the
   // footage, the clips' roles and the account's lessons and playbook. Off, nothing here changes.
-  const engine = decisionEngineOn();
+  const engine = await decisionStepFor({ ownerId, wsId });
   const offered = usable.filter((r) => opp.clipIds.includes(r.id));
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(engine ? decisionInputs(offered, all, takes, acct) : {}) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}) } : acct;
@@ -1186,7 +1186,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval, and it names no
   // kind of video (its `knowledge` takes the pattern scope only). The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
-  const engine = decisionEngineOn();
+  const engine = await decisionStepFor({ ownerId, wsId });
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(engine ? decisionInputs(used, picked, takes, acct) : {}) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}) } : acct;
   // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this

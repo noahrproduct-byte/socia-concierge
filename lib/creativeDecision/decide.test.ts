@@ -35,6 +35,28 @@ describe("the switch", () => {
   });
 });
 
+describe("the account check (cut.ts decisionStepFor): the setting AND the editing knowledge rollout for the owner", () => {
+  const svc = (listed: string[]) => {
+    let reads = 0;
+    const from = (t: string) => { reads++; const q: Record<string, unknown> = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: t === "workspaces" ? { owner_id: "u-1" } : listed.includes("u-1") ? { user_id: "u-1" } : null, error: null }) }; return q; };
+    return { client: { from }, reads: () => reads };
+  };
+  it("on for a listed owner; off for an unlisted one; off with the setting unset, with nothing read", async () => {
+    const { decisionStepFor } = await import("@/lib/editingKnowledge/cut");
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    expect(await decisionStepFor({ ownerId: "u-1", wsId: "w-1" }, { svc: svc(["u-1"]).client })).toBe(true);
+    expect(await decisionStepFor({ ownerId: "u-1", wsId: "w-1" }, { svc: svc([]).client })).toBe(false);
+    vi.stubEnv("EDITING_KNOWLEDGE", "0");
+    expect(await decisionStepFor({ ownerId: "u-1", wsId: "w-1" }, { svc: svc(["u-1"]).client })).toBe(false);
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const s = svc(["u-1"]);
+    expect(await decisionStepFor({ ownerId: "u-1", wsId: "w-1" }, { svc: s.client })).toBe(false);
+    expect(s.reads()).toBe(0);
+  });
+});
+
 describe("the answer's field", () => {
   it("is read tolerantly: what parses is kept, a malformed ask is dropped, an absent part is null", () => {
     expect(readAnswer(undefined)).toBeNull();
@@ -182,12 +204,13 @@ describe("the record of a cut the decision step made", () => {
     expect(JSON.stringify(r).toLowerCase()).not.toContain(MARK.toLowerCase());
   });
 
-  it("footage for retrieval: counts and SOCIA's subject lines, never a transcript's words; roles as far as the cut knows", () => {
+  it("footage for retrieval: counts and SOCIA's subject lines, never a transcript's words; roles only where the cut knows them", () => {
     const f = footageForRetrieval({ clips: [talk, quiet], allClipIds: ["clip-a", "clip-b", "clip-c", "clip-d"], repeats: new Set(["clip-c"]) });
     expect(f.counts).toEqual({ clips: 2, seconds: 50, withSpeech: 1, silent: 1, unread: 0, repeats: 1 });
     expect(f.summary).toContain("a person at a counter");
     expect(f.summary).not.toContain(MARK);
     expect(f.summary).not.toContain("morning");
-    expect(f.assets).toEqual([{ id: "clip-a", role: "unused" }, { id: "clip-b", role: "unused" }, { id: "clip-c", role: "alternative_take" }, { id: "clip-d", role: "unused" }]);
+    // Only a role the cut knows: no clip is said to be unused.
+    expect(f.assets).toEqual([{ id: "clip-c", role: "alternative_take" }]);
   });
 });

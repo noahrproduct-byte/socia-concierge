@@ -843,7 +843,7 @@ empty it (`supabase/tests/editingKnowledgeRollout.test.ts`).
 | Disable one account | `delete from public.editing_knowledge_accounts where user_id = '<account id>';` | the next cut |
 | Off for everyone, no redeploy | `delete from public.editing_knowledge_accounts;` | the next cut |
 | Off for everyone, master | remove `EDITING_KNOWLEDGE` (or set it to anything but `1`) in the server's environment and redeploy | after the redeploy, minutes |
-| The creative decision step (roadmap 6b to 6e, `docs/editor/CREATIVE_DECISIONS.md` section 18) | `CREATIVE_DECISION_ENGINE=1` in the server's environment, read at the moment of use; anything else, or unset, is off. Set nowhere. No account list: on for every cut on that server, so it stays unset until its paid evaluation | after the redeploy, minutes |
+| The creative decision step (roadmap 6b to 6e, `docs/editor/CREATIVE_DECISIONS.md` section 18) | `CREATIVE_DECISION_ENGINE=1` in the server's environment, read at the moment of use (anything else, or unset, is off; set nowhere), and only for an account the editing knowledge is on for: the same master switch and account list as above, through `editingKnowledgeFor` (`lib/editingKnowledge/cut.ts` `decisionStepFor`). Adding or removing an account row turns it on or off for that account's next cut | the setting after a redeploy; an account row on the next cut |
 
 A cut already past the check keeps what it read. The account id is the `auth.users` id (Supabase: Authentication,
 Users, or `select id from auth.users where email = '<email>'`).

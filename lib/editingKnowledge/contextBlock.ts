@@ -93,6 +93,9 @@ export const INTRO_NO_KEY_WORDS = "Not the person's request. The editor applies 
 /** The line that states the brand's "no key words" to the model when the person's words may ask for some (personalize.ts keyWordsRule). */
 export const KEY_WORDS_LINE = "- Key words: the brand prefers none; mark some only if the person's words ask.";
 
+/** The package parts whose items each section shows, for what the package's budget removed before the block. */
+const BUDGET_PARTS: Partial<Record<keyof typeof SECTION, readonly string[]>> = { personal: ["personal_dna"], guidance: ["professional"], data: ["competitive", "footage_analysis", "dialogue"] };
+
 /** The line naming the library sections that are empty for this cut. */
 export const EMPTY_LEAD = "## Nothing retrieved for: ";
 /** The line naming what was retrieved but left out to keep the block short, with how many lines. */
@@ -388,9 +391,13 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
       const mine = kept.filter((l) => l.section === key).sort((a, b) => a.order - b.order);
       const all = lines.filter((l) => l.section === key).length;
       const name = SECTION[key].replace(/^## /, "").replace(/ \(.*$/, "");
+      // Items retrieved and then removed by the package's own budget (pkg.budget.omitted) were retrieved: a section with
+      // only those is named as left out for length, never as "Nothing retrieved".
+      const cut = all ? 0 : (pkg.budget?.omitted ?? []).filter((o) => o.role !== "attached" && (BUDGET_PARTS[key] ?? []).includes(o.part)).length;
       if (mine.length) out.push(SECTION[key], ...mine.map((l) => l.text));
-      else if (!all && key !== "decided") none.push(name);
+      else if (!all && !cut && key !== "decided") none.push(name);
       if (all > mine.length) left.push(`${name} ${all - mine.length}`);
+      else if (cut) left.push(`${name} ${cut}`);
     }
     // Empty sections, and what the length budget left out, are named, so the model knows they are not forgotten.
     if (none.length) out.push(`${EMPTY_LEAD}${none.join("; ")}.`);

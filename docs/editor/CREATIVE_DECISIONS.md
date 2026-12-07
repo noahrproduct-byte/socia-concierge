@@ -634,8 +634,11 @@ chose another style. The whole video finished as asked (`wholeFromBrief`) gets a
 model and no library read. On a cut from a brief the brand's confirmed length is recorded as guidance (the model read
 it), not as held where the cut is shaped, because a brief cut is never held to it.
 
-**The switch.** `CREATIVE_DECISION_ENGINE`, read on the server at the moment of use (`decisionEngineOn`), on only when it
-is exactly `1`. Set nowhere. Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
+**The switch.** A cut uses the step only when `CREATIVE_DECISION_ENGINE` is exactly `1` on the server AND the editing
+knowledge rollout is on for the brand's owner: `decisionStepFor` in `lib/editingKnowledge/cut.ts` asks the same function
+the package does (`editingKnowledgeFor` in `flag.ts`: `EDITING_KNOWLEDGE=1` and the owner on
+`public.editing_knowledge_accounts`), read at the moment of use, no cache, no second list. So it can be on for the two
+test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. Set nowhere. Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
 apart from the record: `lib/studioClips/decisionRecord.snapshot.test.ts` proves every row of the pinned flag-off
 snapshot is the row before plus `edl.decision`, and the parity and key-word identity tests are unchanged.
 
@@ -675,12 +678,14 @@ when their words are about key words.
 
 **What retrieval is given (6d).** With the switch on, both build paths give retrieval a footage summary (counts, and
 each clip's subject from its card; never a word of a transcript), the counts, and each clip's role as far as the cut
-knows it (`alternative_take` for a repeated take; `unused` stands for every other clip, the role being unknown, as the
-request's roles have no "unknown"). The account's lessons (`learnedText`) and the niche playbook (`playbookText`) become
+knows one for: `alternative_take` for a repeated take. Every other clip's role is not known and it is given none; no
+clip is said to be `unused` unless something decided it. The account's lessons (`learnedText`) and the niche playbook (`playbookText`) become
 data items of the package with their provenance (`brand` and `competitive` parts), shown under the block's data heading;
 they are no longer sent as free text beside the block, except one the block left out for length, which is still sent as
-before. The footage section of the package is filled from what was read; the classification and execution sections say
-why they are empty (retrieval classifies nothing; what the editor did is on the record). Retrieval's 1.5 second limit
+before. Inside the block each is shortened: retrieval quotes at most 600 characters of it, and the block's data line
+sends 130 characters of that, or up to 420 where the block has room (`LINE_MAX.data`), where it was sent whole before. The footage section of the package is filled from what was read; the classification and execution sections say
+why they are empty (retrieval classifies nothing; what the editor did is on the record). The block names a section as
+"Nothing retrieved" only when nothing was; one whose items the package's budget removed is named as left out for length. Retrieval's 1.5 second limit
 stands: if the package does not arrive, the cut is made without it and the record says the libraries were not read.
 
 **What the record says.** Off: `madeBy: "separate_readers"`, the classification by `pick_style` with its basis, the
@@ -695,7 +700,8 @@ the length asked, as guidance. No words: an ask's words are counted, never store
 **Not built.** The browser's readers (`recommend` in `lib/studioClips/creative.ts`, `directionFor` in the prompt panel)
 and the brief route's `wholeAsk` run before the cut, as before, with the switch on or off; their output reaches the cut
 as the settings the person chose. The pace and join words read in `finishCut` (`paceAsked`, `decideJoins`) are kept: they
-recognise an explicit instruction in the person's own words (R7). A cut made again does not use the step. The kind of
+recognise an explicit instruction in the person's own words (R7). A cut made again does not use the step. Where the classification came from the model's genre, the cut's notes carry no
+style sentence (no new customer-facing text was added; the house-style note says what the genre did). The kind of
 video scopes retrieval only and is not stored in the record. No time range for captions, no static graphics, no
 per-element typography or case. Nothing here has been run against a model: the answer's field, its rules and every
 reading in it are untested until a paid evaluation (docs/editing-knowledge/EVALUATIONS.md), and nobody may claim

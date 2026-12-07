@@ -45,6 +45,11 @@ vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
       h.got.push(k);
       return k;
     },
+    // The decision step's account check, over the same in-memory account list as above (h.rollout, else the owner listed).
+    decisionStepFor: async (a: { ownerId: string; wsId: string | null }) => {
+      const { rolloutClient } = await import("@/lib/editingKnowledge/testFixtures");
+      return real.decisionStepFor(a, { svc: h.rollout ?? rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) });
+    },
   };
 });
 const patternScopes: (string | null)[] = [];
@@ -1199,7 +1204,8 @@ describe("what retrieval is given for the decision step (6d)", () => {
       else await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct, knowledge: { patternScope: SCOPE } });
       const a = h.seen[0];
       expect(a.footage!.counts, kind).toEqual({ clips: 2, seconds: 14, withSpeech: 1, silent: 1, unread: 0, repeats: 0 });
-      expect(a.footage!.assets.map((x) => x.role), kind).toEqual(["unused", "unused"]);
+      // No clip here is a repeated take, and no other role is known: no role is claimed.
+      expect(a.footage!.assets, kind).toEqual([]);
       // The clips' words are never in the summary (the fixture's transcript says "every single morning").
       expect(a.footage!.summary, kind).not.toMatch(/every single morning/);
       const pkg = h.got[0]!.pkg;
@@ -1240,7 +1246,7 @@ describe("the decision step behind the switch (6c)", () => {
   const schemas = () => h.create.mock.calls.map((c) => Object.keys((c[0] as P).output_config.format.schema.properties));
   const briefCut = async () => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } }); return saved(tables); };
   const postCut = async () => { const { client, tables } = fakeDb(); await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } }); return saved(tables); };
-  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); });
+  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
 
   it("a brief: one call asking for the reading; the person's words as read decide the style; the disagreeing genre does not shape the cut; the record explains", async () => {
     reply({ genre: "food_reel", decision: { style: "demo", asks: [] } });
@@ -1293,12 +1299,24 @@ describe("the decision step behind the switch (6c)", () => {
     expect((await briefCut()).emphasis).toContain("morning");
   });
 
-  it("with editing knowledge off, the step still decides, and the record says no library was read", async () => {
-    delete process.env.EDITING_KNOWLEDGE;
+  it("on only for an account the editing knowledge rollout is on for: off with the setting and an unlisted owner, off with the owner listed and the setting unset", async () => {
     reply({ decision: { style: "calm", asks: [] } });
-    const r = (await briefCut()).decision!;
-    expect(r.classification).toMatchObject({ value: "calm", by: "decision_step" });
-    expect(r.inputs.personal_dna).toEqual({ status: "not_read", count: null, unit: null });
+    expect((await briefCut()).decision!.madeBy).toBe("decision_step");
+    // The setting "1", the owner not on the list (another account is): the cut is the separate readers' and the model is not asked.
+    h.rollout = rolloutFixture({ listed: ["u-someone-else"], brands: { [WS_A]: OWNER } });
+    h.create.mockClear();
+    const unlisted = await briefCut();
+    expect(unlisted.decision!.madeBy).toBe("separate_readers");
+    expect(schemas()[0]).not.toContain("decision");
+    // The owner listed, EDITING_KNOWLEDGE=1, the setting unset: off (decide.test.ts shows nothing is read for it).
+    h.rollout = null;
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const unset = await briefCut();
+    expect(unset.decision!.madeBy).toBe("separate_readers");
+    // The setting "1" and the owner listed, but the master switch off: off.
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    delete process.env.EDITING_KNOWLEDGE;
+    expect((await briefCut()).decision!.madeBy).toBe("separate_readers");
   });
 });
 
@@ -1307,7 +1325,7 @@ describe("the decision step behind the switch (6c)", () => {
 describe("instruction scope behind the switch (6e)", () => {
   const reply = (asks: unknown[]) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, decision: { style: "none", asks } }) }], usage: {} });
   const briefCut = async (prompt: string | null = TYPED, extra: Partial<BriefParts> = {}) => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt, ...extra, reference: null, knowledge: { patternScope: SCOPE } } as never); return saved(tables); };
-  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); });
+  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
 
   it("captions off for the whole video are off; for a part they are recorded as not done, and the captions stay", async () => {
     reply([{ target: "captions", operation: "remove", scope: "whole" }]);

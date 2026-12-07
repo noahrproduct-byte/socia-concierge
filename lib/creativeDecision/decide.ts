@@ -39,7 +39,10 @@ import { readAnswer, type Ask, type AskTarget } from "./answer";
 import { decisionRecordFrom } from "./record";
 import { cutDecisionSchema, rankIndex, type Classification, type CutDecision, type Direction, type PropertyDecision, type Reader, type UnsupportedAsk } from "./types";
 
-/** The switch: CREATIVE_DECISION_ENGINE, read at the moment of use, on only when it is exactly "1". Set nowhere. */
+/**
+ * The setting: CREATIVE_DECISION_ENGINE, read at the moment of use, exactly "1". Set nowhere. Not the switch by itself:
+ * a cut uses the step only where the editing knowledge rollout is on for its account too (cut.ts decisionStepFor).
+ */
 export function decisionEngineOn(): boolean {
   return process.env.CREATIVE_DECISION_ENGINE === "1";
 }
@@ -92,9 +95,8 @@ export type FootageCounts = { clips: number; seconds: number; withSpeech: number
 
 /**
  * The footage for retrieval: counts, and what each clip is from SOCIA's card (its subject), never a word of a
- * transcript; and each clip's role as far as the cut knows it. The cut knows two roles: a repeated take of a line
- * (`alternative_take`) and a clip it was not offered (`unused`). For every other clip the role is not known, and
- * `unused` stands for that, as the request's types have no "unknown" role.
+ * transcript; and the role of each clip the cut really knows one for. Today that is a repeated take of a line
+ * (`alternative_take`); every other clip's role is not known and it is given none (never `unused`, which would be a claim).
  */
 export function footageForRetrieval(input: Pick<DecideInput, "clips" | "allClipIds" | "repeats">): { summary: string; counts: FootageCounts; assets: EditAsset[] } {
   const clips = input.clips;
@@ -110,7 +112,7 @@ export function footageForRetrieval(input: Pick<DecideInput, "clips" | "allClipI
   const line = (c: DecideClip) => `clip ${c.position + 1}, ${Math.round(c.durationSec)} s, ${speech(c) ? "speech" : c.unread ? "sound not read yet" : "no speech"}${c.card?.subject ? `: ${c.card.subject.replace(/\s+/g, " ").trim().slice(0, 80)}` : ""}`;
   const summary = `${counts.clips} clip${counts.clips === 1 ? "" : "s"}, ${counts.seconds} s; ${counts.withSpeech} with speech, ${counts.silent} without, ${counts.unread} not read yet${counts.repeats ? `; ${counts.repeats} repeated take${counts.repeats === 1 ? "" : "s"} left out` : ""}. ${clips.map(line).join("; ")}.`;
   const ids = input.allClipIds ?? clips.map((c) => c.id);
-  const assets: EditAsset[] = ids.map((id) => ({ id, role: input.repeats?.has(id) ? "alternative_take" : "unused" }));
+  const assets: EditAsset[] = ids.filter((id) => input.repeats?.has(id)).map((id) => ({ id, role: "alternative_take" }));
   return { summary, counts, assets };
 }
 
