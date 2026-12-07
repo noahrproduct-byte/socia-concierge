@@ -31,7 +31,8 @@ export type RawMeasure = {
   blends?: { atSec: number; lengthSec: number }[] | null;
   /**
    * Where the text over the picture likely changes inside a shot (./textChanges.ts): a detector's likelihood, not a
-   * measurement. Null or absent when it was not looked for. Kept only beside cuts that were kept.
+   * measurement. Null or absent when it was not looked for. Kept only beside cut times that were kept one by one
+   * (without them nothing could say a change of text is not at a change of shot).
    */
   textChanges?: number[] | null;
   /** How many seconds from the start the cut scan covered; absent = the whole picture. */
@@ -68,6 +69,7 @@ export const MEASURE_LIMITS = {
   // As for speech: no figure of how often it is right, because none was measured (nothing was marked by a person to
   // measure it against). What it misses and what it takes for text follows from its rule (./textChanges.ts).
   text: "Where the text over the picture changes inside a shot is a detector's likelihood, not a measurement, and how often it is right is not known. Text that moves, is on screen for under half a second or changes near a change of shot can be missed, and text in the scene can be taken for it.",
+  textNoCuts: "The changes of shot were too many to keep one by one, so where the text likely changes was not kept either.",
   manyText: (n: number) => `${n} likely changes of text were found, more than SOCIA keeps, so none was kept.`,
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
   // No figure of how often it is right is given, and nothing is said of which way it errs: the detector's own
@@ -169,7 +171,8 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
       if (looked) { m.blendTimes = cuts.filter((t) => blends.has(t)); m.blendSec = m.blendTimes.map((t) => blends.get(t)!); }
     } else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
     // Where the text likely changes, where that was looked for: inside the scanned part, never at a change of shot.
-    if (Array.isArray(raw.textChanges)) {
+    if (Array.isArray(raw.textChanges) && !m.cutTimes) limitations.push(MEASURE_LIMITS.textNoCuts);
+    else if (Array.isArray(raw.textChanges)) {
       const text = Array.from(new Set(raw.textChanges.filter((t) => Number.isFinite(t)).map(r2).filter((t) => within(t) && !cuts.includes(t)))).sort((a, b) => a - b);
       if (text.length <= MAX.textChanges) { m.likelyTextChanges = text; limitations.push(MEASURE_LIMITS.text); }
       else limitations.push(MEASURE_LIMITS.manyText(text.length));

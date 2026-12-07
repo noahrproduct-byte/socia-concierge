@@ -77,13 +77,16 @@ describe("text that changes inside a shot is found, at the first frame that show
     expect(find([...panning(A, 0, 18, CAPTION), ...panning(A, 18, 18, OTHER)])).toEqual([3]);
   });
 
-  it("a lower third that slides in and stays: found as it begins to cover the picture and again as it comes to rest", () => {
+  it("a lower third that slides in and stays: found once or twice, from when it begins to cover the picture to a little after it comes to rest", () => {
     const bar = (P: Uint8Array, left: number) => { const out = new Uint8Array(P); for (let y = 250; y < 270; y++) for (let x = Math.max(0, left); x < Math.min(W, left + 120); x++) out[y * W + x] = 20; return written(out, "SALE ENDS", left + 8, 256, { edge: null }); };
     const slide = [-120, -90, -60, -30].map((left) => bar(A, left));
     const got = find([...hold(A, 18), ...slide, ...hold(bar(A, 0), 18)]);
-    // The picture it covers goes while it slides (what goes cannot be told from text that goes), and it holds still
-    // from the frame it comes to rest: more than half a second apart, so two.
-    expect(got).toEqual([3.17, (18 + slide.length) / FPS].map((t) => Math.round(t * 100) / 100));
+    // Found while it slides in or as it comes to rest (3.67 s). The picture's own edges that it covers can also be
+    // given as going (what goes cannot be told from text that goes), so it can be given twice, and the second up to a
+    // third of a second after it came to rest.
+    expect(got.length).toBeGreaterThanOrEqual(1);
+    expect(got.length).toBeLessThanOrEqual(2);
+    expect(got.every((t) => t >= 3 && t <= (18 + slide.length) / FPS + 0.34)).toBe(true);
   });
 
   it("a change in the first half second is given at half a second, the first moment there is a picture before it to compare", () => {
@@ -149,6 +152,64 @@ describe("what is not a change of text is not found", () => {
   });
 });
 
+describe("what the second review found", () => {
+  // Every case below came from an independent review of this pass; each failed before it was fixed.
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const gauss = () => { let u = 0; while (!u) u = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd()); };
+  const grain = (X: Uint8Array, sigma: number) => X.map((v) => Math.max(0, Math.min(255, Math.round(v + sigma * gauss()))));
+  const dark = (X: Uint8Array, by: number) => X.map((v) => Math.round(v * (1 - by)));
+  const C1 = written(soft(1), "TEST WORDS", 50, 250);
+
+  it("a change of text closer than half a second to a cut, or to any part of a dissolve, is not given", () => {
+    // A caption goes 0.47 s before a cut the reader found: not given (it used to be, and its frame fell beside the shot's).
+    const goes = [...hold(written(A, ...CAPTION), 27), ...hold(A, 3), ...hold(B, 30)];
+    expect(find(goes, { cuts: [4.97] })).toEqual([]);
+    expect(find(goes, { cuts: [5.6] })).toEqual([4.5]);
+    // A dissolve is measured by its whole length, not its middle: 1.2 s long at 6 s runs from 5.4, so a change at 5 is too close.
+    const before = [...hold(written(A, ...CAPTION), 30), ...hold(A, 30)];
+    expect(find(before, { blends: [{ atSec: 6, lengthSec: 1.2 }] })).toEqual([]);
+    expect(find(before, { blends: [{ atSec: 6.3, lengthSec: 0.4 }] })).toEqual([5]);
+  });
+
+  it("a cut the reader missed between two soft pictures that hold still is the picture's, whatever text the second one has", () => {
+    expect(find([...hold(soft(1), 18), ...hold(written(soft(5), "SALE", 70, 100), 18)])).toEqual([]);
+    expect(find([...hold(C1, 18), ...hold(written(soft(5), "HELLO THERE", 30, 120), 18)])).toEqual([]);
+  });
+
+  it("a change of light is not a change of text: the picture dimmed at once or over one or two seconds with a caption held, or a sign's own part of the picture dimmed", () => {
+    expect(find([...hold(C1, 18), ...hold(dark(C1, 0.5), 18)])).toEqual([]);
+    for (const frames of [6, 12]) expect(find([...hold(C1, 18), ...Array.from({ length: frames }, (_, i) => dark(C1, (0.5 * (i + 1)) / frames)), ...hold(dark(C1, 0.5), 18)]), String(frames)).toEqual([]);
+    const busy = written(A, ...CAPTION);
+    expect(find([...hold(busy, 18), ...Array.from({ length: 6 }, (_, i) => dark(busy, (0.5 * (i + 1)) / 6)), ...hold(dark(busy, 0.5), 18)])).toEqual([]);
+    const sign = written(soft(1), "SALE NOW", 60, 100);
+    const lampOff = sign.map((v, i) => { const [x, y] = [i % W, Math.floor(i / W)]; return x >= 56 && x < 112 && y >= 96 && y < 112 ? Math.round(v * 0.5) : v; });
+    expect(find([...hold(sign, 18), ...hold(lampOff, 18)])).toEqual([]);
+    // A caption that appears is still found on the same picture.
+    expect(find([...hold(soft(1), 18), ...hold(C1, 18)])).toEqual([3]);
+    // And a caption that appears as the picture behind it finishes dimming (an end card) is found, once the dim is over.
+    const pic = soft(1);
+    expect(find([...hold(pic, 18), ...Array.from({ length: 3 }, (_, i) => dark(pic, (0.4 * (i + 1)) / 3)), ...hold(written(dark(pic, 0.4), "TEST WORDS", 50, 250), 18)])).toEqual([3.67]);
+  });
+
+  it("grain: no change is found in a caption or a still sharp picture under grain of 6 to 12 grey levels, and a caption that appears under it is still found", () => {
+    for (const sigma of [6, 8, 12]) {
+      expect(find(Array.from({ length: 72 }, () => grain(C1, sigma))), `caption, grain ${sigma}`).toEqual([]);
+      expect(find(Array.from({ length: 72 }, () => grain(written(A, ...CAPTION), sigma))), `busy, grain ${sigma}`).toEqual([]);
+      // Found once; under grain it can be given a frame or two late.
+      const got = find([...Array.from({ length: 18 }, () => grain(soft(1), sigma)), ...Array.from({ length: 18 }, () => grain(C1, sigma))]);
+      expect(got.length, `appears, grain ${sigma}`).toBe(1);
+      expect(got[0] >= 3 && got[0] <= 3.34, `appears, grain ${sigma}: ${got}`).toBe(true);
+    }
+  });
+
+  it("frames or options that are not what is asked for give nothing, and nothing throws", () => {
+    expect(findTextChanges(null as unknown as Uint8Array, { width: W, height: H, fps: FPS })).toEqual([]);
+    expect((findTextChanges as unknown as (f: Uint8Array) => unknown)(video(hold(A, 12)))).toEqual([]);
+    expect(findTextChanges(video(hold(A, 12)), { width: W, height: H, fps: FPS, cuts: "x" as never, blends: [null, { atSec: "x" }] as never })).toEqual([]);
+  });
+});
+
 describe("a search that has to stop", () => {
   it("stops when told, between moments, and keeps nothing it found: a stop that throws is a stop", () => {
     const frames = video([...hold(A, 18), ...hold(written(A, ...CAPTION), 18)]);
@@ -188,5 +249,21 @@ describe("the size of the frames", () => {
     const s = textFrameSize(1080, 1350)!;
     expect([s.width % 2, s.height % 2, Math.abs(s.width / s.height - 0.8) < 0.02, Math.abs(s.width * s.height - TEXT.area) / TEXT.area < 0.02]).toEqual([0, 0, true, true]);
     for (const [w, h] of [[0, 100], [100, Number.NaN], [null, 100], [-5, 10]] as [number, number][]) expect(textFrameSize(w, h)).toBeNull();
+  });
+});
+
+describe("text that fades", () => {
+  it("in or out over up to a second, on a soft, a busy or a moving picture: found once, from when the fade begins to just after it ends", () => {
+    const mixU = (X: Uint8Array, Y: Uint8Array, k: number) => X.map((v, i) => Math.round(v * (1 - k) + Y[i] * k));
+    for (const P of ["soft", "busy", "moving"]) for (const n of [1, 2, 3, 6]) {
+      const base = (i: number) => (P === "soft" ? soft(1) : P === "busy" ? A : moved(A, i * 3, i * 2));
+      const fadeIn = Array.from({ length: 48 }, (_, i) => { const k = Math.max(0, Math.min(1, (i - 17) / n)); return mixU(base(i), written(base(i), ...CAPTION), k); });
+      const fadeOut = Array.from({ length: 48 }, (_, i) => { const k = Math.max(0, Math.min(1, (i - 17) / n)); return mixU(written(base(i), ...CAPTION), base(i), k); });
+      for (const [what, frames] of [["in", fadeIn], ["out", fadeOut]] as const) {
+        const got = find(frames);
+        expect(got.length, `${P} ${what} ${n}`).toBe(1);
+        expect(got[0] >= 3 && got[0] <= (17 + n) / FPS + 0.2, `${P} ${what} ${n}: ${got}`).toBe(true);
+      }
+    }
   });
 });

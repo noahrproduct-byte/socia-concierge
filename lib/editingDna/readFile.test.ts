@@ -1171,6 +1171,14 @@ describe("reading a video's file", () => {
         expect(r.status).toBe("completed");
       });
 
+      it("a scan that was stopped, or a picture whose end could not be read, is not looked through for text either, and says so", async () => {
+        for (const o of [{ scan: { stopped: true, code: null } as Step }, { extent: { code: 1 } as Step }]) {
+          const q = timed(o);
+          const r = await data(q.read());
+          expect([q.textRuns().length, "likelyTextChanges" in r.measurements, r.limitations.includes(READ_NOTES.textNotTried)]).toEqual([0, false, true]);
+        }
+      });
+
       it("a read takes no longer than it could before, it looks through every video the dissolves are looked through in, and every note it can add fits what a row keeps", () => {
         expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs * 2 + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
         expect(TEXT.maxSec).toBeGreaterThanOrEqual(BLEND.maxSec);

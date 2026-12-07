@@ -21,12 +21,14 @@
 // are small (about 180 by 320 for a 9:16 video), grey, six a second. Over a
 // stretch of three frames (half a second), a pixel is
 //   - still when its grey level moves by no more than 14 (of 255);
+//   - nearly still when it moves by no more than 40 (grain and noise move a
+//     pixel that holds still);
 //   - a still stroke edge when it is still and, in every one of the frames,
 //     its grey level differs from one of its four nearest neighbours' by 90
 //     or more.
 // At a moment, with the stretch before it and the stretch after it:
-//   - a pixel that is still on both sides at about the same grey level (within
-//     30) has not changed;
+//   - a pixel that is nearly still on both sides at about the same average grey
+//     level (within 30) has not changed;
 //   - any other pixel APPEARED when it is a still stroke edge after, and WENT
 //     when it is one before;
 //   - the frame is cut into squares of 10 pixels a side, and a square holds
@@ -38,24 +40,36 @@
 //     three or more of them: a line of text, about a sixth of the frame wide in
 //     a 9:16 video, a short word at caption size.
 // What is refused, so that it is not taken for text:
-//   - a change of shot: a change any of whose moments has a stretch that
-//     reaches a cut or a dissolve the reader found (or comes within a tenth of
-//     a second of one) is not given at all. A new caption that comes with a new
-//     shot is the shot's, and the plan already looks just after it;
-//   - a change all over the picture: when more than half of the squares
-//     changed (a tenth of their pixels or more), the picture changed (a cut the
-//     reader missed, a flash), not its text;
-//   - a picture that comes to rest or starts to move: when the share of the
-//     frame that holds still changes by more than three tenths across the
-//     moment, whatever looks new may be the picture settling, and nothing is
-//     taken from that moment;
-//   - a change of light: a square whose still pixels that changed rise and fall
-//     together (their grey levels before and after correlate by 0.9 or more,
-//     over 20 pixels or more) is the same picture lit differently.
+//   - a change of shot. A change is not given when any of its moments has a
+//     stretch that comes within a tenth of a second of a cut or a dissolve the
+//     reader found, nor when it would be given closer than half a second to a
+//     cut or to any part of a dissolve (from its start to its end, not its
+//     middle). A new caption that comes with a new shot is the shot's, and the
+//     plan already looks just after it;
+//   - a change all over the picture between two pictures that hold still: when
+//     in more than half of the squares a tenth or more of the pixels hold still
+//     on both sides and are not what they were (a cut the reader missed between
+//     two still pictures, the whole picture held darker or lighter);
+//   - a picture that starts or stops moving, or a flash: when the share of the
+//     frame that holds still changes by more than three tenths across a moment,
+//     nothing is taken from that moment;
+//   - the light changing over the whole picture: when a tenth or more of the
+//     frame outside the squares where text may have changed nearly holds still
+//     on both sides, and there its grey levels after follow those before on one
+//     rising straight line (slope 0.3 to 3, missed by no more than 6 on
+//     average) that moves them by 4 or more on average, the moment is the
+//     light's. Grain moves pixels too, but at random, not along a line;
+//   - the light changing over part of the picture: a square whose pixels that
+//     hold still on both sides (20 or more) follow the same kind of line is the
+//     same picture lit differently, and holds no changed text;
+//   - a change that runs straight on from a moment refused as a change all
+//     over the picture or of its light (its stretches still hold part of it).
 // When: text that appeared is given at the first frame that shows it whole;
-// text that went, at the first frame without it. A change in the first half
-// second is given at half a second, the first moment with a stretch before it.
-// Changes closer together than half a second are one, at the first.
+// text that went, at the first frame without it (both found by when the change
+// is seen; with grain, or where the text slides or fades, a frame or two either
+// way). A change in the first half second is given at half a second, the first
+// moment with a stretch before it. Changes closer together than half a second
+// are one, at the first.
 //
 // What this does NOT find, and nothing here claims to:
 //   - text that moves with the picture or across it (a sign the camera pans
@@ -68,31 +82,37 @@
 //     letters, where one word overlaps the next) holds still that long; which
 //     words changed, and how many changes there really were, is not known. Where
 //     nothing holds still that long, nothing is found;
-//   - a change of text within about half a second of a cut or a dissolve the
-//     reader found, or at the moment the picture starts or stops moving (it can
-//     then also be given a few tenths of a second early);
+//   - a change closer than half a second to a cut or a dissolve the reader
+//     found, a change while the light over the picture changes (one right after
+//     can be found), and one at the moment the picture starts or stops moving;
 //   - small text (under about three squares of a line), thin or faint text, or
 //     text with little contrast against what is behind it;
+//   - text replaced by text in the same place that shares most of its strokes:
+//     a word in a solid box replaced by one whose strokes differ in about a
+//     quarter to a third of the box was missed in most tries in the review;
 //   - a change of colour, size or style of text that stays where it was: only
-//     where strokes appear or go is seen;
-//   - text that fades in or out over more than a few frames is found once it
-//     holds still, not when it began to come.
+//     where strokes appear or go is seen.
 // What it cannot tell apart, and so does not try to:
 //   - text added in the edit from text in the scene: a sign, a label, a screen
 //     in the picture that appears, goes or stops moving while the rest of the
 //     picture keeps doing what it did is taken for text that changed, and so is
 //     anything else drawn sharp, light against dark and close together (a
-//     graphic, a logo, a sticker, a fence or a grille that holds still);
+//     graphic, a logo, a clock, a sticker, a fence or a grille that holds still);
 //   - burned-in subtitles from any other edit text: all of it is text here;
 //   - what goes from what is covered: a band or a box that slides over the
-//     picture makes the picture's own edges go, which is given as a change
-//     (a lower third that slides in can be given twice: as it begins to cover
-//     the picture and as it comes to rest);
+//     picture makes the picture's own edges go, which can be given as a change
+//     (a lower third that slides in can be given twice, from when it begins to
+//     cover the picture to a third of a second after it comes to rest);
 //   - a change of text from a change of a graphic with fine detail.
+// Grain: on frames made for the tests, grain of 6, 8 and 12 grey levels (one
+// standard deviation, every pixel, every frame) gave no change on a held
+// caption or a still sharp picture, and a caption that appeared under it was
+// found. Heavier grain, and real camera noise, were not tried.
 // The thresholds are SOCIA's own. They were set on one real reel (Noah's hand
 // cut, 13 seconds: two captions, an end card, and dissolves) and on frames made
-// for the tests. They were not tuned on a customer's videos, and how often real
-// footage gives a false change, or misses a real one, is not known.
+// for the tests, and changed after an independent review attacked them with
+// frames of its own. They were not tuned on a customer's videos, and how often
+// real footage gives a false change, or misses a real one, is not known.
 
 export const TEXT = {
   /** The small grey frames the reader makes for this: about this many pixels each, in the video's own shape (180 by 320 for 9:16). */
@@ -109,16 +129,31 @@ export const TEXT = {
   edge: 90,
   /** The side of the squares the frame is cut into, in pixels. */
   square: 10,
-  /** A pixel that holds still on both sides of a moment, with grey levels no further apart than this, has not changed. */
+  /**
+   * A pixel has not changed across a moment when its average grey levels on the two sides are no further apart than
+   * `same`, and on each side it moves by no more than `nearlyStill` (grain and noise make a pixel that holds still
+   * move a little: a still edge that only flickers has neither appeared nor gone).
+   */
   same: 30,
-  /** A square is the same picture lit differently when at least this many of its pixels hold still on both sides and their grey levels correlate by this much or more. */
+  nearlyStill: 40,
+  /**
+   * A square is the same picture lit differently when at least `litPixels` of its pixels hold still on both sides,
+   * their grey levels after follow those before on one straight line (darker or lighter, with more or less
+   * contrast) to within `litFit` on average, and that line moves them by `litShift` or more on average (grain moves
+   * pixels too, but at random, not along a line).
+   */
   litPixels: 20,
-  alike: 0.9,
+  litFit: 6,
+  litShift: 4,
+  /** ... and the line rises: the picture after keeps at least this much, and at most this much, of the contrast it had (text that goes leaves a flat line). */
+  litSlope: [0.3, 3],
+  /** The picture as a whole is lit differently (the same test) only when at least this share of the frame nearly holds still on both sides outside where text may have changed. */
+  relitShare: 0.1,
   /** A square holds changed text when at least this share of its pixels appeared or went. */
   dense: 0.2,
   /** A change is kept only with at least this many such squares side by side in one row. */
   line: 3,
-  /** A square changed at all with this share of its pixels or more ... */
+  /** A square changed at all with this share of its pixels or more: pixels that hold still on both sides and are not what they were ... */
   some: 0.1,
   /** ... and a change over more than this share of the squares is the picture's, not its text's. */
   allOver: 0.5,
@@ -128,6 +163,8 @@ export const TEXT = {
   joinSec: 0.5,
   /** How far from a cut, or from either end of a dissolve, the stretches around a moment must stay, in seconds. */
   shotSec: 0.1,
+  /** ... and how far from a cut, or from a dissolve's whole length, a change given must be, in seconds. */
+  shotGapSec: 0.5,
 } as const;
 
 /** The size of the small frames for a picture of `width` by `height`: about TEXT.area pixels, the same shape, even sides. Null for a size that is not one. */
@@ -146,9 +183,10 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * `width` x `height` a frame, `fps` frames a second from the video's start). `cuts`: where the reader found the
  * picture change all at once; `blends`: the dissolves it found. No moment is given near either. `stop`: asked
  * between moments; once it says yes, the search ends and null is given (nothing found so far is kept). Never
- * throws; nothing for frames that cannot be read as given.
+ * throws; nothing for frames or options that cannot be read as given.
  */
 export function findTextChanges(frames: Uint8Array, a: { width: number; height: number; fps: number; cuts?: readonly number[] | null; blends?: readonly { atSec: number; lengthSec: number }[] | null; stop?: () => boolean }): number[] | null {
+  if (!(frames instanceof Uint8Array) || !a || typeof a !== "object") return [];
   const [w, h] = [Math.floor(a.width), Math.floor(a.height)];
   const n = w * h;
   const fps = a.fps;
@@ -176,7 +214,7 @@ export function findTextChanges(frames: Uint8Array, a: { width: number; height: 
   };
   // What each pixel does over the stretch of `hold` frames from frame `s`: 1 it holds still; 2 it is also a stroke's
   // edge in every frame. With its average grey level, and the share of the frame that holds still.
-  type Stretch = { flags: Uint8Array; mean: Uint8Array; still: number };
+  type Stretch = { flags: Uint8Array; mean: Uint8Array; range: Uint8Array; still: number };
   const stretches = new Map<number, Stretch>();
   const stretch = (s: number): Stretch => {
     let st = stretches.get(s);
@@ -198,21 +236,25 @@ export function findTextChanges(frames: Uint8Array, a: { width: number; height: 
       }
     }
     const mean = new Uint8Array(n);
+    const range = new Uint8Array(n);
     let still = 0;
     for (let p = 0; p < n; p++) {
       mean[p] = Math.round(sum[p] / hold);
-      if (hi[p] - lo[p] <= TEXT.still) { flags[p] = least[p] >= TEXT.edge ? 3 : 1; still++; }
+      range[p] = hi[p] - lo[p];
+      if (range[p] <= TEXT.still) { flags[p] = least[p] >= TEXT.edge ? 3 : 1; still++; }
     }
-    st = { flags, mean, still: still / n };
+    st = { flags, mean, range, still: still / n };
     stretches.set(s, st);
     return st;
   };
 
-  // The stretches of time a moment may not reach: each cut, and each dissolve from end to end, with a margin.
-  const shots: [number, number][] = [];
-  for (const c of a.cuts ?? []) if (Number.isFinite(c)) shots.push([c - TEXT.shotSec, c + TEXT.shotSec]);
-  for (const b of a.blends ?? []) if (Number.isFinite(b?.atSec) && Number.isFinite(b?.lengthSec)) shots.push([b.atSec - Math.max(0, b.lengthSec) / 2 - TEXT.shotSec, b.atSec + Math.max(0, b.lengthSec) / 2 + TEXT.shotSec]);
-  const nearShot = (t: number) => { const [from, to] = [(t - hold) / fps, (t + hold - 1) / fps]; return shots.some(([s, e]) => e >= from && s <= to); };
+  // Each change of shot as a stretch of time: a cut as a moment, a dissolve from end to end.
+  const changes: [number, number][] = [];
+  for (const c of Array.isArray(a.cuts) ? a.cuts : []) if (Number.isFinite(c)) changes.push([c, c]);
+  for (const b of Array.isArray(a.blends) ? a.blends : []) if (b && Number.isFinite(b.atSec) && Number.isFinite(b.lengthSec)) changes.push([b.atSec - Math.max(0, b.lengthSec) / 2, b.atSec + Math.max(0, b.lengthSec) / 2]);
+  // A moment whose two stretches come within TEXT.shotSec of one; and a change given within TEXT.shotGapSec of one.
+  const nearShot = (t: number) => { const [from, to] = [(t - hold) / fps, (t + hold - 1) / fps]; return changes.some(([s, e]) => e + TEXT.shotSec >= from && s - TEXT.shotSec <= to); };
+  const tooClose = (sec: number) => changes.some(([s, e]) => sec > s - TEXT.shotGapSec && sec < e + TEXT.shotGapSec);
 
   const [came, gone, both] = [new Uint16Array(across * down), new Uint16Array(across * down), new Uint16Array(across * down)];
   const [dense, some] = [TEXT.dense * q * q, TEXT.some * q * q];
@@ -225,29 +267,71 @@ export function findTextChanges(frames: Uint8Array, a: { width: number; height: 
     return false;
   };
   /**
-   * Whether, in square `c`, the pixels that hold still on both sides and changed their grey level rise and fall
-   * together: one picture, lit differently. (Pixels that did not change say nothing either way and are left out.)
+   * Whether square `c` is the same picture lit differently: its pixels that hold still on both sides follow one
+   * rising straight line from before to after (all darker or lighter, with more or less contrast) that moves them.
+   * Text that appears, goes or is replaced puts pixels far off any such line, or leaves a flat one.
    */
   const lit = (B: Stretch, A: Stretch, c: number): boolean => {
     const x0 = (c % across) * q;
     const y0 = Math.floor(c / across) * q;
-    let k = 0, sb = 0, sa = 0, sbb = 0, saa = 0, sab = 0;
+    let k = 0, sb = 0, sa = 0, sbb = 0, sab = 0;
     for (let y = y0; y < y0 + q; y++) for (let x = x0; x < x0 + q; x++) {
       const p = y * w + x;
       if (!(B.flags[p] & 1) || !(A.flags[p] & 1)) continue;
       const u = B.mean[p], v = A.mean[p];
-      if (Math.abs(u - v) <= TEXT.same) continue;
-      k++; sb += u; sa += v; sbb += u * u; saa += v * v; sab += u * v;
+      k++; sb += u; sa += v; sbb += u * u; sab += u * v;
     }
     if (k < TEXT.litPixels) return false;
-    const cov = sab / k - (sb / k) * (sa / k);
-    const vb = sbb / k - (sb / k) * (sb / k), va = saa / k - (sa / k) * (sa / k);
-    return vb > 0 && va > 0 && cov / Math.sqrt(vb * va) >= TEXT.alike;
+    const vb = sbb / k - (sb / k) * (sb / k);
+    // The line that best fits (one grey level throughout before: no slope can be told, so a flat one).
+    const slope = vb > 1 ? (sab / k - (sb / k) * (sa / k)) / vb : 0;
+    const off = sa / k - slope * (sb / k);
+    let miss = 0, shift = 0;
+    for (let y = y0; y < y0 + q; y++) for (let x = x0; x < x0 + q; x++) {
+      const p = y * w + x;
+      if (!(B.flags[p] & 1) || !(A.flags[p] & 1)) continue;
+      const fit = slope * B.mean[p] + off;
+      miss += Math.abs(A.mean[p] - fit);
+      shift += Math.abs(fit - B.mean[p]);
+    }
+    return shift / k >= TEXT.litShift && slope >= TEXT.litSlope[0] && slope <= TEXT.litSlope[1] && miss / k <= TEXT.litFit;
+  };
+  /**
+   * Whether the picture outside the squares where text may have changed was lit differently across a moment: at least
+   * TEXT.relitShare of the frame (nearly) holds still on both sides there, and after follows before on one rising
+   * straight line, to within TEXT.litFit, that moves it by TEXT.litShift or more on average (as for a square: `lit`).
+   */
+  const relit = (B: Stretch, A: Stretch): boolean => {
+    const text = (c: number) => came[c] >= dense || gone[c] >= dense;
+    let k = 0, sb = 0, sa = 0, sbb = 0, sab = 0;
+    const take = (fn: (p: number) => void) => {
+      for (let y = 0; y < down * q; y++) {
+        const row = Math.floor(y / q) * across;
+        for (let x = 0; x < across * q; x++) {
+          if (text(row + Math.floor(x / q))) continue;
+          const p = y * w + x;
+          if (B.range[p] > TEXT.nearlyStill || A.range[p] > TEXT.nearlyStill) continue;
+          fn(p);
+        }
+      }
+    };
+    take((p) => { const u = B.mean[p], v = A.mean[p]; k++; sb += u; sa += v; sbb += u * u; sab += u * v; });
+    if (k < TEXT.relitShare * n) return false;
+    const vb = sbb / k - (sb / k) * (sb / k);
+    if (!(vb > 1)) return false;
+    const slope = (sab / k - (sb / k) * (sa / k)) / vb;
+    const off = sa / k - slope * (sb / k);
+    let miss = 0, shift = 0;
+    take((p) => { const fit = slope * B.mean[p] + off; miss += Math.abs(A.mean[p] - fit); shift += Math.abs(fit - B.mean[p]); });
+    return shift / k >= TEXT.litShift && slope >= TEXT.litSlope[0] && slope <= TEXT.litSlope[1] && miss / k <= TEXT.litFit;
   };
   // The moments at which text appeared, and those at which text went, each as a frame number: the moment between
   // that frame and the one before it.
   const appears: number[] = [];
   const goes: number[] = [];
+  // The moments refused as a change of the whole picture or of its light: a change of text found right beside one is
+  // taken as part of it (the stretches of the moments after it still hold some of the change).
+  const refused = new Set<number>();
   for (let t = hold; t + hold <= count; t++) {
     // A stop that cannot answer is a stop.
     try { if (a.stop?.()) return null; } catch { return null; }
@@ -259,28 +343,37 @@ export function findTextChanges(frames: Uint8Array, a: { width: number; height: 
     came.fill(0);
     gone.fill(0);
     both.fill(0);
-    const bf = B.flags, af = A.flags, bm = B.mean, am = A.mean;
+    const bf = B.flags, af = A.flags, bm = B.mean, am = A.mean, br = B.range, ar = A.range;
     for (let y = 0; y < down * q; y++) {
       const row = Math.floor(y / q) * across;
       for (let x = 0; x < across * q; x++) {
         const p = y * w + x;
         const b = bf[p], f = af[p];
-        // A pixel that holds still on both sides at about the same grey level has not changed.
-        if ((b & 1) !== 0 && (f & 1) !== 0 && Math.abs(bm[p] - am[p]) <= TEXT.same) continue;
-        if ((f & 2) === 0 && (b & 2) === 0) continue;
+        // A pixel that (nearly) holds still on both sides at about the same grey level has not changed.
+        if (br[p] <= TEXT.nearlyStill && ar[p] <= TEXT.nearlyStill && Math.abs(bm[p] - am[p]) <= TEXT.same) continue;
         const c = row + Math.floor(x / q);
+        // A pixel that holds still on both sides and is not what it was changed from one still picture to another: it
+        // counts toward a change all over the picture.
+        if ((b & 1) !== 0 && (f & 1) !== 0) both[c]++;
         if (f & 2) came[c]++;
         if (b & 2) gone[c]++;
-        both[c]++;
       }
     }
-    // A change of light: in a square whose pixels that hold still on both sides are the same picture made brighter or
-    // darker (their grey levels before and after rise and fall together), nothing appeared or went. Only a square that
-    // changed enough to count is asked.
-    for (let c = 0; c < both.length; c++) if (both[c] >= some && lit(B, A, c)) { came[c] = 0; gone[c] = 0; both[c] = 0; }
+    // A change all over the picture is the picture's, not its text's: a cut the reader missed between two pictures
+    // that each hold still, or the whole picture held darker or lighter. (A flash, or a picture that starts or stops
+    // moving, is refused above: the share of the frame that holds still changes.)
     let changed = 0;
     for (const c of both) if (c >= some) changed++;
-    if (changed > TEXT.allOver * across * down) continue;
+    if (changed > TEXT.allOver * across * down) { refused.add(t); continue; }
+    // The light changing over the picture while it changes: the rest of the picture, where it (nearly) holds still,
+    // got darker or lighter as one picture does. Whatever looks like text going or coming then may be text dimming
+    // with it, and nothing is taken from this moment.
+    if (relit(B, A)) { refused.add(t); continue; }
+    // A change of light in part of the picture: a square that is the same picture lit differently changed no text.
+    // Only a square that could count is asked.
+    const lineBefore = aLine(came) || aLine(gone);
+    for (let c = 0; c < both.length; c++) if ((came[c] >= dense || gone[c] >= dense) && lit(B, A, c)) { came[c] = 0; gone[c] = 0; }
+    if (lineBefore && !aLine(came) && !aLine(gone)) refused.add(t);
     if (aLine(came)) appears.push(t);
     if (aLine(gone)) goes.push(t);
   }
@@ -295,11 +388,13 @@ export function findTextChanges(frames: Uint8Array, a: { width: number; height: 
     for (let i = 0; i < ts.length; i++) {
       const start = i;
       while (i + 1 < ts.length && ts[i + 1] === ts[i] + 1) i++;
-      if (!ts.slice(start, i + 1).some(nearShot)) out.push(ts[start] + late);
+      const beside = refused.has(ts[start] - 1) || refused.has(ts[i] + 1);
+      if (!beside && !ts.slice(start, i + 1).some(nearShot)) out.push(ts[start] + late);
     }
     return out;
   };
-  const all = [...runs(appears, 0), ...runs(goes, hold - 1)].sort((x, y) => x - y);
+  // And a change given closer than TEXT.shotGapSec to a cut, or to any part of a dissolve, is not given either.
+  const all = [...runs(appears, 0), ...runs(goes, hold - 1)].filter((t) => !tooClose(t / fps)).sort((x, y) => x - y);
   const out: number[] = [];
   for (const t of all) if (!out.length || t / fps - out[out.length - 1] >= TEXT.joinSec) out.push(t / fps);
   return out.map(r2);

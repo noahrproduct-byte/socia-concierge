@@ -38,12 +38,26 @@
 // fit is dropped in a fixed order (the least informative first) and counted,
 // never silently.
 //
+// A frame stays in the shot it is for: two moments in different shots never
+// share a frame, however close (a frame just before a cut and one just after
+// it show two different pictures).
+//
+// Changes of text are placed last, and never move, replace or relabel a frame
+// chosen for anything else: before the ceiling is applied, the plan's other
+// frames are exactly those of the plan without them. A change is looked at
+// in its own shot, a little after it; it joins a close frame of that shot
+// taken at or after the change (which shows it), is looked at just past a
+// close frame taken before the change (which does not), and has no frame of
+// its own where its shot has no room, which the plan says.
+//
 // A flood of changes of text (captions that change word by word can give one
 // every half second, a few hundred in a long video) cannot crowd out the
 // opening, the shots or the ending: at most a quarter of the ceiling's frames
 // (TEXT_SHARE; 4 of 16) are given to changes of text ahead of the shots, chosen
 // evenly from all of them, and any more are kept only where there is room once
-// every other kind of moment has its frame.
+// every other kind of moment has its frame. And where the plan without them
+// has a frame in every shot, one frame of each shot is kept before any change
+// of text, so a plan with them has a frame in every shot too.
 
 import type { Measurements } from "./types";
 
@@ -52,8 +66,14 @@ export type FrameWhy = (typeof FRAME_WHY)[number];
 
 /** Why a frame is kept before another when the ceiling is reached: the lower the number, the longer it is kept. */
 const RANK: Record<FrameWhy, number> = { opening: 0, ending: 1, text_change: 2, shot: 3, opening_hold: 4, ending_start: 5, long_shot: 6 };
+/**
+ * Where changes of text are known and the plan without them has a frame in every shot: one frame of each shot (the
+ * one of the best kind in it) is kept after the opening and the ending and before any change of text, so changes of
+ * text never cost a shot its only frame. (Ranks from here on are RANK's, moved one along to make room.)
+ */
+const RANK_KEEP = 2;
 /** The rank of a change of text past those that stand ahead of the shots: after every other kind. */
-const RANK_MORE_TEXT = 7;
+const RANK_MORE_TEXT = 8;
 /** The most of the ceiling's frames that changes of text are given ahead of the shots, as a share (never fewer than one). */
 export const TEXT_SHARE = 0.25;
 
@@ -104,6 +124,7 @@ export const FRAME_NOTES = {
   noCuts: "Where the picture changes was not measured for this video, so frames were spread through it instead of taken from each shot.",
   partCuts: (sec: number) => `Where the picture changes was measured over the first ${sec} seconds only; after that, frames were spread through the rest.`,
   noText: "Where on-screen text changes was not looked for, so text that appears inside a shot can be missed.",
+  textCrowded: (n: number) => `${n} ${n === 1 ? "change" : "changes"} of on-screen text had no frame of ${n === 1 ? "its" : "their"} own: every moment near in the same shot was already taken before the change.`,
   dropped: (n: number, max: number) => `${n} chosen ${n === 1 ? "moment was" : "moments were"} left out to stay within ${max} frames.`,
   notAll: (covered: number, known: number) => `${covered} of ${known} shots have a frame.`,
 } as const;
@@ -123,8 +144,7 @@ export function frameLimits(over: Partial<FrameLimits> = {}): FrameLimits {
   return out;
 }
 
-/** `more`: a change of text past those that stand ahead of the shots (TEXT_SHARE). */
-type Chosen = { atSec: number; why: FrameWhy; more?: boolean };
+type Chosen = { atSec: number; why: FrameWhy };
 
 /**
  * The frames to look at in one video.
@@ -184,7 +204,7 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
   };
   const chosen: Chosen[] = [];
   // Rounded first, then moved: a moment that only rounding would carry over a blend's edge is moved out as well.
-  const add = (atSec: number, why: FrameWhy, more = false) => chosen.push({ atSec: r2(clear(r2(inside(atSec)))), why, ...(more ? { more } : {}) });
+  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(clear(r2(inside(atSec)))), why });
   // A moment inside a shot, a little after it starts; the middle of a shot too short for that.
   const settled = (s: { start: number; end: number }) => (s.end - s.start > L.settleSec * 2 ? s.start + L.settleSec : (s.start + s.end) / 2);
 
@@ -207,34 +227,103 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
   }
   // Past what the scan covered, or with no cuts at all: spread through it, as often as a long shot is looked at.
   if (scanned < length) for (let t = Math.max(scanned, first) + L.longShotEverySec; t < last - L.minGapSec; t += L.longShotEverySec) add(t, "long_shot");
-  const text = opts.textChanges !== undefined ? opts.textChanges : m.likelyTextChanges ?? null;
-  if (Array.isArray(text)) {
-    const times = text.filter((t) => Number.isFinite(t) && t >= 0 && t <= length);
-    // The ones that stand ahead of the shots: all of them up to the share, else that many spread evenly through them.
-    const ahead = Math.max(1, Math.floor(L.maxFrames * TEXT_SHARE));
-    const first = new Set(times.length <= ahead ? times.map((_, i) => i) : Array.from({ length: ahead }, (_, i) => Math.floor(((i + 0.5) * times.length) / ahead)));
-    times.forEach((t, i) => add(t + L.settleSec, "text_change", !first.has(i)));
-  } else notes.push(FRAME_NOTES.noText);
+  // Which shot a moment is in, by the changes of shot themselves (a dissolve at its middle; past what the scan
+  // covered, all one stretch). Two moments in different shots never share a frame: a frame stays in the shot it is for.
+  const shotAt = (t: number) => { let k = 0; while (k < cuts.length && cuts[k] <= t) k++; return k; };
 
-  // One frame for moments that show the same thing: the earliest of them, with every reason.
+  // One frame for moments of one shot that show the same thing: the earliest of them, with every reason.
   chosen.sort((a, b) => a.atSec - b.atSec || RANK[a.why] - RANK[b.why]);
   // `ahead`: a change of text in it stands ahead of the shots.
-  const merged: { atSec: number; why: Set<FrameWhy>; ahead: boolean }[] = [];
+  type Merged = { atSec: number; why: Set<FrameWhy>; ahead: boolean };
+  let merged: Merged[] = [];
   for (const c of chosen) {
     const prev = merged[merged.length - 1];
-    const ahead = c.why === "text_change" && !c.more;
-    if (prev && c.atSec - prev.atSec < L.minGapSec) { prev.why.add(c.why); prev.ahead ||= ahead; }
-    else merged.push({ atSec: c.atSec, why: new Set([c.why]), ahead });
+    if (prev && c.atSec - prev.atSec < L.minGapSec && shotAt(c.atSec) === shotAt(prev.atSec)) prev.why.add(c.why);
+    else merged.push({ atSec: c.atSec, why: new Set([c.why]), ahead: false });
   }
   // The last frame is the ending's: where the ending joined an earlier moment, that moment is moved to the ending's.
   const tail = merged[merged.length - 1];
   if (tail.why.has("ending")) tail.atSec = merged.length > 1 ? last : tail.atSec;
 
+  // Too few for a video with room for more: spread the rest through the widest gaps (before any change of text is
+  // placed, so the frames chosen for anything else do not depend on the text).
+  while (merged.length < L.minFrames) {
+    let at = -1, gap = L.minGapSec * 2;
+    for (let i = 0; i + 1 < merged.length; i++) if (merged[i + 1].atSec - merged[i].atSec > gap) { gap = merged[i + 1].atSec - merged[i].atSec; at = i; }
+    if (at < 0) break;
+    // The middle of the gap, moved out of a blend if it falls in one; a moment that then sits on a frame already
+    // there adds nothing, and the plan stays short of the fewest instead of looking inside the blend.
+    const mid = r2(clear(r2((merged[at].atSec + merged[at + 1].atSec) / 2)));
+    if (mid - merged[at].atSec < L.minGapSec || merged[at + 1].atSec - mid < L.minGapSec) break;
+    merged.splice(at + 1, 0, { atSec: mid, why: new Set<FrameWhy>(["long_shot"]), ahead: false });
+  }
+
+  // Changes of text come last, and never move, replace or relabel a frame chosen for anything else. Each is looked
+  // at a little after it (`settleSec`), in the shot it happened in (no later than just before that shot ends). It
+  // joins a frame of the same shot that is close and was taken at or after the change, since that frame shows what
+  // changed; a frame taken before the change does not, so the change is then looked at just past that frame, or not
+  // at all where there is no room in its shot.
+  const text = opts.textChanges !== undefined ? opts.textChanges : m.likelyTextChanges ?? null;
+  let crowded = 0;
+  if (Array.isArray(text)) {
+    const times = text.filter((t) => Number.isFinite(t) && t >= 0 && t <= length).sort((a, b) => a - b);
+    // The ones that stand ahead of the shots: all of them up to the share, else that many spread evenly through them.
+    const share = Math.max(1, Math.floor(L.maxFrames * TEXT_SHARE));
+    const firstOnes = new Set(times.length <= share ? times.map((_, i) => i) : Array.from({ length: share }, (_, i) => Math.floor(((i + 0.5) * times.length) / share)));
+    times.forEach((t, i) => {
+      const ahead = firstOnes.has(i);
+      // A change during a dissolve is the shot's after it, where it can first be seen whole.
+      const during = within(t);
+      const k = shotAt(during ? during.end : t);
+      // The latest moment of the change's own shot: just before its own picture ends (a dissolve at its end included).
+      const shotEnd = shots.length && k < shots.length ? shots[k].end : length;
+      const latest = Math.floor((shotEnd - BLEND_EDGE_SEC) * 100) / 100;
+      const at = (x: number) => r2(clear(r2(inside(x))));
+      const fits = (x: number) => x >= t && shotAt(x) === k && (x <= latest || latest < t) && !within(x);
+      let want = at(t + L.settleSec);
+      if (!fits(want)) want = at(Math.max(t, Math.min(t + L.settleSec, latest)));
+      if (!fits(want)) { crowded++; return; }
+      const place = (x: number): boolean => {
+        const near = merged.filter((f) => Math.abs(f.atSec - x) < L.minGapSec && shotAt(f.atSec) === k);
+        const showing = near.filter((f) => f.atSec >= t).sort((a, b) => Math.abs(a.atSec - x) - Math.abs(b.atSec - x));
+        if (showing.length) { showing[0].why.add("text_change"); showing[0].ahead ||= ahead; return true; }
+        if (near.length) return false;
+        merged.push({ atSec: x, why: new Set<FrameWhy>(["text_change"]), ahead });
+        merged.sort((a, b) => a.atSec - b.atSec);
+        return true;
+      };
+      if (place(want)) return;
+      // Only frames from before the change are close: just past the latest of them, if that is still in the shot.
+      const before = Math.max(...merged.filter((f) => Math.abs(f.atSec - want) < L.minGapSec && shotAt(f.atSec) === k).map((f) => f.atSec));
+      const later = at(before + L.minGapSec);
+      if (!(fits(later) && place(later))) crowded++;
+    });
+    if (crowded) notes.push(FRAME_NOTES.textCrowded(crowded));
+  } else notes.push(FRAME_NOTES.noText);
+  merged = merged.filter((f) => f.why.size);
+
   // Too many: the least informative kind goes first. Within a kind, the one that leaves the smallest hole is taken
   // out, one at a time, so what is kept stays spread through the whole video. (Taking them all out at once by their
   // first gaps dropped everything from the end: a 90 second video with a cut a second kept the first 16 seconds.)
-  const rankOf = (f: { ahead: boolean }, w: FrameWhy) => (w === "text_change" && !f.ahead ? RANK_MORE_TEXT : RANK[w]);
-  const best = (f: { why: Set<FrameWhy>; ahead: boolean }) => Math.min(...Array.from(f.why).map((w) => rankOf(f, w)));
+  const shotOf = (t: number): number | null => { if (!shots.length || t >= scanned) return null; let n = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].start) n = i; return n; };
+  const rankOf = (f: { ahead: boolean }, w: FrameWhy) => (w === "text_change" && !f.ahead ? RANK_MORE_TEXT : RANK[w] >= RANK_KEEP ? RANK[w] + 1 : RANK[w]);
+  // The frame of each shot that is kept before changes of text, where the plan without them covers every shot.
+  const keepers = new Set<Merged>();
+  if (Array.isArray(text) && text.length && merged.length > L.maxFrames) {
+    const plain = planFrames(m, { limits: opts.limits, textChanges: [] });
+    if (plain.shots.known != null && plain.shots.covered === plain.shots.known) {
+      const kindOf = (f: Merged) => Math.min(...Array.from(f.why).filter((w) => w !== "text_change").map((w) => RANK[w]));
+      const bestIn = new Map<number, Merged>();
+      for (const f of merged) {
+        const k = shotOf(f.atSec);
+        if (k == null || !Number.isFinite(kindOf(f))) continue;
+        const had = bestIn.get(k);
+        if (!had || kindOf(f) < kindOf(had)) bestIn.set(k, f);
+      }
+      for (const f of bestIn.values()) keepers.add(f);
+    }
+  }
+  const best = (f: Merged) => Math.min(...Array.from(f.why).map((w) => rankOf(f, w)), keepers.has(f) ? RANK_KEEP : Infinity);
   const dropped: Partial<Record<FrameWhy, number>> = {};
   let kept = merged;
   if (kept.length > L.maxFrames) {
@@ -287,26 +376,14 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
       if (a < n) push(heaps[rank[a]], { hole: hole(a), i: a });
       left[worst]--;
       count--;
-      const w = FRAME_WHY.find((x) => kept[gone].why.has(x) && rankOf(kept[gone], x) === worst)!;
+      const w = worst === RANK_KEEP ? FRAME_WHY.filter((x) => kept[gone].why.has(x)).sort((a, b) => RANK[a] - RANK[b])[0] : FRAME_WHY.find((x) => kept[gone].why.has(x) && rankOf(kept[gone], x) === worst)!;
       dropped[w] = (dropped[w] ?? 0) + 1;
       out++;
     }
     notes.push(FRAME_NOTES.dropped(out, L.maxFrames));
     kept = kept.filter((_, i) => inPlan[i]);
   }
-  // Too few for a video with room for more: spread the rest through the widest gaps.
-  while (kept.length < L.minFrames) {
-    let at = -1, gap = L.minGapSec * 2;
-    for (let i = 0; i + 1 < kept.length; i++) if (kept[i + 1].atSec - kept[i].atSec > gap) { gap = kept[i + 1].atSec - kept[i].atSec; at = i; }
-    if (at < 0) break;
-    // The middle of the gap, moved out of a blend if it falls in one; a moment that then sits on a frame already
-    // there adds nothing, and the plan stays short of the fewest instead of looking inside the blend.
-    const mid = r2(clear(r2((kept[at].atSec + kept[at + 1].atSec) / 2)));
-    if (mid - kept[at].atSec < L.minGapSec || kept[at + 1].atSec - mid < L.minGapSec) break;
-    kept.splice(at + 1, 0, { atSec: mid, why: new Set<FrameWhy>(["long_shot"]), ahead: false });
-  }
 
-  const shotOf = (t: number): number | null => { if (!shots.length || t >= scanned) return null; let n = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].start) n = i; return n; };
   const frames: PlannedFrame[] = kept.map((f) => ({ atSec: f.atSec, why: FRAME_WHY.filter((w) => f.why.has(w)), shot: shotOf(f.atSec) }));
   const known = m.cutTimes && scanned >= length ? shots.length : null;
   const covered = known == null ? null : new Set(frames.map((f) => f.shot).filter((s) => s != null)).size;

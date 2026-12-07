@@ -419,8 +419,11 @@ describe("where the text over the picture likely changes", () => {
     for (const bad of [{ likelyTextChanges: [7, 3.5] }, { likelyTextChanges: [3.5, 3.5] }, { likelyTextChanges: [5] }, { likelyTextChanges: [-1] }, { cutTimes: undefined, cuts: undefined }, { likelyTextChanges: Array.from({ length: 401 }, (_, i) => i) }]) {
       expect(measurements.safeParse({ ...ok, ...bad }).success, JSON.stringify(bad).slice(0, 80)).toBe(false);
     }
-    // Cuts counted but too many to keep one by one: changes of text can still be kept.
-    expect(measurements.safeParse({ durationSec: 10, cuts: 3000, likelyTextChanges: [3] }).success).toBe(true);
-    for (const s of [MEASURE_LIMITS.text, MEASURE_LIMITS.manyText(400)]) expect(s.length).toBeLessThanOrEqual(300);
+    // Cuts counted but too many to keep one by one: nothing could check a change of text against them, so none is kept.
+    expect(measurements.safeParse({ durationSec: 10, cuts: 3000, likelyTextChanges: [3] }).success).toBe(false);
+    const many = measurementsFrom({ durationSec: 3000, cutTimes: Array.from({ length: 2500 }, (_, i) => i + 1), blends: [], textChanges: [1.5] });
+    expect(["likelyTextChanges" in many.measurements, many.limitations.includes(MEASURE_LIMITS.textNoCuts), many.limitations.includes(MEASURE_LIMITS.text)]).toEqual([false, true, false]);
+    expect(measurements.safeParse(many.measurements).success).toBe(true);
+    for (const s of [MEASURE_LIMITS.text, MEASURE_LIMITS.manyText(400), MEASURE_LIMITS.textNoCuts]) expect(s.length).toBeLessThanOrEqual(300);
   });
 });

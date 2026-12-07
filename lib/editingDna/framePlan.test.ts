@@ -108,6 +108,61 @@ describe("the frames chosen for one video come from what was measured in it", ()
     expect(roomy.frames.filter((f) => f.why.includes("text_change")).length).toBeGreaterThan(Math.floor(40 * TEXT_SHARE));
   });
 
+  it("a change of text never moves, replaces or relabels a frame chosen for anything else, and never costs a shot its frame (the second review's case)", () => {
+    // A caption goes at 4.5 seconds, just before a cut at 4.97: its frame would be 4.8, within half a second of the
+    // next shot's own frame (5.27), and the earliest of the two used to win, so the shot's frame showed the shot before.
+    const m = { durationSec: 12, cutTimes: [4.97, 6.5] };
+    const plain = planFrames(m, { textChanges: [] });
+    const p = planFrames(m, { textChanges: [4.5] });
+    expect(said(plain)).toContain("5.27 shot");
+    expect(said(p)).toContain("5.27 shot");
+    expect(said(p)).toContain("4.8 text_change");
+    expect(p.frames.find((f) => f.atSec === 4.8)!.shot).toBe(0);
+    expect([plain.shots, p.shots]).toEqual([{ known: 3, covered: 3 }, { known: 3, covered: 3 }]);
+    // A change just before a cut is looked at in its own shot, just before the cut, never after it in the next shot.
+    const late = planFrames({ durationSec: 10, cutTimes: [5] }, { textChanges: [4.8] });
+    expect(said(late)).toEqual(["0.2 opening", "3 opening_hold", "4.95 text_change", "5.3 shot+ending_start", "9.8 ending"]);
+    // A frame taken after the change, close to where the change would be looked at, shows it: the change joins it there.
+    expect(said(planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { textChanges: [6.1] }))).toContain("6.3 shot+text_change+ending_start");
+    // A frame taken before the change does not show it: the change is looked at just past it, in the same shot.
+    expect(said(planFrames({ durationSec: 10, cutTimes: [5] }, { textChanges: [3.1] }))).toEqual(["0.2 opening", "3 opening_hold", "3.5 text_change", "5.3 shot+ending_start", "9.8 ending"]);
+  });
+
+  it("whatever the cuts, the dissolves and the changes of text, the frames chosen for anything else are those of the plan without the text, and a plan with a frame in every shot keeps one in every shot", () => {
+    let seed = 11;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    for (let n = 0; n < 400; n++) {
+      const durationSec = r2(2 + rnd() * 60);
+      const cutTimes = Array.from(new Set(Array.from({ length: Math.floor(rnd() * 14) }, () => r2(rnd() * durationSec)))).filter((t) => t > 0 && t < durationSec).sort((a, b) => a - b);
+      const room = (t: number, i: number) => Math.min(t - (cutTimes[i - 1] ?? 0), (cutTimes[i + 1] ?? durationSec) - t) / 2 - 0.15;
+      const blends = cutTimes.map((t, i) => ({ t, len: Math.floor(Math.min(0.1 + rnd() * 1.2, room(t, i) * 2) * 100) / 100 })).filter((b) => b.len >= 0.1 && rnd() < 0.4);
+      const text = Array.from({ length: Math.floor(rnd() * (rnd() < 0.2 ? 120 : 8)) }, () => r2(rnd() * durationSec)).sort((a, b) => a - b);
+      const m = { durationSec, cutTimes, blendTimes: blends.map((b) => b.t), blendSec: blends.map((b) => b.len) };
+      const what = JSON.stringify({ ...m, text }).slice(0, 400);
+      for (const limits of [{ maxFrames: 60 }, {}]) {
+        const plain = planFrames(m, { limits, textChanges: [] });
+        // From the reader's measurements, and from a caller's own list: the same rule.
+        for (const p of [planFrames({ ...m, likelyTextChanges: text }, { limits }), planFrames(m, { limits, textChanges: text })]) {
+          if (limits.maxFrames === 60 && p.frames.length < 60) {
+            // Room for everything: every frame of the plan without the text is there, at the same moment, in the same
+            // shot, for the same reasons; any reason more is a change of text.
+            for (const f of plain.frames) {
+              const g = p.frames.find((x) => x.atSec === f.atSec);
+              expect(g, `${f.atSec} ${what}`).toBeDefined();
+              expect([g!.shot, g!.why.filter((w) => w !== "text_change")], what).toEqual([f.shot, f.why]);
+            }
+            for (const g of p.frames) if (!plain.frames.some((f) => f.atSec === g.atSec)) expect(g.why, what).toEqual(["text_change"]);
+          }
+          if (plain.shots.known != null && plain.shots.covered === plain.shots.known) expect(p.shots, what).toEqual(plain.shots);
+          const at = p.frames.map((f) => f.atSec);
+          expect(at, what).toEqual([...at].sort((a, b) => a - b));
+          expect(new Set(at).size, what).toBe(at.length);
+        }
+      }
+    }
+  });
+
   it("a flood of changes of text over the loosest limits on the longest video is still planned at once", () => {
     const flood = Array.from({ length: 400 }, (_, i) => (i + 1) * 0.45);
     const began = Date.now();

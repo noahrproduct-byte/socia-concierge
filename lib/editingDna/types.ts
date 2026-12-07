@@ -160,7 +160,7 @@ export const measurements = z.object({
   if (m.blendTimes && m.blendTimes.some((t, i) => i > 0 && t <= m.blendTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "Blend times are in order, each once." });
   if (m.blendTimes && (!m.cutTimes || m.blendTimes.some((t) => !m.cutTimes!.includes(t)))) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "A blend is one of the changes of shot." });
   if (m.likelyTextChanges && m.likelyTextChanges.some((t, i) => i > 0 && t <= m.likelyTextChanges![i - 1])) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are in order, each once." });
-  if (m.likelyTextChanges && m.cuts == null) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are looked for only in a picture that was scanned." });
+  if (m.likelyTextChanges && !m.cutTimes) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are kept only beside the changes of shot, one by one." });
   if (m.likelyTextChanges && m.cutTimes && m.likelyTextChanges.some((t) => m.cutTimes!.includes(t))) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "A change of text is never a change of shot." });
   const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
   if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });

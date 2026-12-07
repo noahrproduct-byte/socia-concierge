@@ -333,7 +333,8 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     if (!scan.stopped && scan.code !== 0) return fail("undecodable", "The file's picture could not be decoded to the end, so it was not measured.");
 
     const raw: RawMeasure = { durationSec: probe.durationSec, width: probe.width, height: probe.height, fps: probe.fps, cutTimes: null, hasAudio: probe.hasAudio };
-    if (scan.stopped) limitations.push(READ_NOTES.scanStopped);
+    // Neither leaves room for the passes for dissolves and for text: the second says so too.
+    if (scan.stopped) limitations.push(READ_NOTES.scanStopped, READ_NOTES.textNotTried);
     else {
       // Where the picture really ends, from the same stream's packets, without decoding. The cuts are kept only when
       // that could be read, and shot lengths are measured to there, not to the file's stated length.
@@ -342,7 +343,7 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
       const pictureSec = packets.code === 0 ? packetsEnd(list) : null;
       // The pass finished cleanly and found no picture data at all: there is no picture in this file to have read.
       if (packets.code === 0 && !/^0,\s*-?\d+,/m.test(list)) return fail("undecodable", "The file holds no picture data, so it was not measured.");
-      if (pictureSec == null) limitations.push(READ_NOTES.extentUnknown);
+      if (pictureSec == null) limitations.push(READ_NOTES.extentUnknown, READ_NOTES.textNotTried);
       else {
         raw.cutTimes = cutTimes(scan.err);
         raw.pictureSec = pictureSec;
