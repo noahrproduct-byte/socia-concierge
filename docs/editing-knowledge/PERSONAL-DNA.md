@@ -2723,7 +2723,12 @@ length; then the claim. (5) The sound is put in the private bucket at `<owner>/d
 minutes and sent; the job's id is noted on the try at once; the job is waited for at most 150 s. (6) The answer is
 kept only if its length matches the sound sent and the video. The recogniser reports a whole number of seconds
 (AssemblyAI's `audio_duration` is an integer), so a second's rounding is allowed: to be confirmed against a first
-real answer. The sound is removed from the bucket whatever happens.
+real answer. The sound is removed from the bucket whatever happens. (7) Once a job's answer is final, kept or refused,
+the recogniser's copy is deleted (`DELETE /v2/transcript/{id}`, once, 15 s, no retry; a 404 counts as gone): after a
+kept transcript is on the row, never before, and never for a job that timed out (it is collected next time) or ended
+in the recogniser's error. This is best effort: a delete that fails fails nothing, costs nothing, is noted on the row
+in one word (`removed: "failed"`) and logged with no content, and a later call asks once more, at most three times in
+all. A job that answered is never asked about again, and a refused answer is never sent again.
 
 **A reading** (`tell.ts` `tellStory`, the call in `askStory.ts`): only where the transcript has at least 10 words and
 the reader judged speech likely; then the estimate, the claim, and exactly one call (`createOnce`, no retries, 30 s,
@@ -2732,7 +2737,8 @@ segments last. An answer cut off or not in the shape asked for is a failed try, 
 
 **Nothing paid twice**: one row per video, kind and version, final once done; the claim before any paid call (of
 two requests, one is sent); a job's id noted as soon as it is sent and collected by the next try; a new job only when
-the one noted ended in the recogniser's own error; a job's cost written on the row once; a try waits well under the
+the one noted ended in the recogniser's own error (a deleted job is never polled, so it is never mistaken for one);
+a job's cost written on the row once; a try waits well under the
 10 minutes after which it could be taken over; one customer's brands share a key, two customers never do. A job sent
 and not answered adds its estimate to the day's total, once.
 
@@ -2740,12 +2746,11 @@ and not answered adds its estimate to the day's total, once.
 holds the customer's id and the file's fingerprint, and the app's usual options (punctuation, language detection, no
 speaker labels); never the Instagram address. The model (Anthropic) gets the fixed instructions and the transcript's
 words in numbered segments: no times, nothing about the brand or the customer. The WAV is removed from the bucket
-after every try. The transcript is kept under the customer's own key while the file is in one of their profiles.
+after every try, and the recogniser's copy of the transcript as in (7), best effort. The transcript is kept under the customer's own key while the file is in one of their profiles.
 Nothing heard, and no address of the sound, is logged or written in an error.
 
 **Before any setting is set**: a line on the privacy page naming AssemblyAI and Anthropic for this use; one real
-transcript checked against the whole-seconds rule above; deleting the recogniser's copy after it is stored (not
-built: the app's AssemblyAI module has no delete call and its exact shape is not in the code); and Noah's word.
+transcript checked against the whole-seconds rule above; and Noah's word.
 
 ## Not built yet
 

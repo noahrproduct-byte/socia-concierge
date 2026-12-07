@@ -11,6 +11,7 @@ import { estimateTranscript } from "@/lib/videoObservations/cost";
 import { OBSERVATION_LIMITS, fileKey, igKey } from "@/lib/videoObservations/keys";
 import { LISTEN_NOTES, TRANSCRIBE, soundPath, transcribeVideo, type ListenDeps, type Recogniser, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
 import { claimObservation, noteTry, readObservation } from "@/lib/videoObservations/store";
+import { copyToRemove } from "@/lib/videoObservations/listen";
 import { STORY, STORY_TRY_NOTES, estimateStory, storyPrompt, tellStory, type StoryAsk, type TellDeps } from "@/lib/videoObservations/tell";
 import { STORY_REFUSALS } from "@/lib/videoObservations/story";
 import type { Transcript } from "@/lib/videoObservations/transcript";
@@ -35,19 +36,21 @@ const raw = (count: number, heardSec = VIDEO_SEC, provider = "assemblyai") => ({
 });
 const WAV = new Uint8Array(44 + VIDEO_SEC * 32_000);
 
-type Made = { deps: ListenDeps; put: ReturnType<typeof vi.fn>; sign: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; poll: ReturnType<typeof vi.fn>; sound: ReturnType<typeof vi.fn>; held: ReturnType<typeof vi.fn>; clock: { at: number } };
-const make = (over: { mode?: TranscriptMode; held?: unknown; sound?: () => Promise<SoundFor>; poll?: (job: { id: string }) => Promise<TranscriptionPoll>; submit?: () => Promise<{ provider: string; id: string }>; put?: () => Promise<void>; leftMs?: () => number; at?: number } = {}): Made => {
+type Made = { deps: ListenDeps; put: ReturnType<typeof vi.fn>; sign: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; poll: ReturnType<typeof vi.fn>; drop: ReturnType<typeof vi.fn>; sound: ReturnType<typeof vi.fn>; held: ReturnType<typeof vi.fn>; clock: { at: number } };
+const make = (over: { mode?: TranscriptMode; held?: unknown; sound?: () => Promise<SoundFor>; poll?: (job: { id: string }) => Promise<TranscriptionPoll>; submit?: () => Promise<{ provider: string; id: string }>; put?: () => Promise<void>; drop?: (job: { id: string }) => Promise<{ ok: boolean }>; leftMs?: () => number; at?: number } = {}): Made => {
   const clock = { at: over.at ?? T0 };
   const put = vi.fn(over.put ?? (async () => undefined));
   const sign = vi.fn(async (_path: string, _sec: number) => SIGNED);
   const remove = vi.fn(async (_path: string) => undefined);
   const submit = vi.fn(over.submit ?? (async (_url: string) => ({ provider: "assemblyai", id: "TEST-job-1" })));
   const poll = vi.fn(over.poll ?? (async () => ({ status: "done", transcript: raw(20) }) as TranscriptionPoll));
+  // The recogniser's delete of its copy: "drop", to keep it apart from the bucket's remove.
+  const drop = vi.fn(over.drop ?? (async (_job: { id: string }) => ({ ok: true })));
   const sound = vi.fn(over.sound ?? (async (): Promise<SoundFor> => ({ ok: true, wav: WAV, seconds: VIDEO_SEC })));
   const held = vi.fn(async (_o: string, _f: string) => over.held ?? null);
-  const provider: Recogniser = { name: "assemblyai", submit, poll };
+  const provider: Recogniser = { name: "assemblyai", submit, poll, remove: drop };
   const deps: ListenDeps = { svc, now: () => new Date(clock.at), mode: () => over.mode ?? "pay", held, sound, bucket: { put, sign, remove }, provider: () => provider, sleep: async (ms) => { clock.at += ms; }, leftMs: over.leftMs ?? (() => 200_000) };
-  return { deps, put, sign, remove, submit, poll, sound, held, clock };
+  return { deps, put, sign, remove, submit, poll, drop, sound, held, clock };
 };
 const row = async (key: string, kind = "transcript", version = 1) => { const r = await readObservation(svc, key, kind as "transcript", version); if (!r.ok) throw new Error(r.error); return r.data; };
 const listen = (m: Made, f: string, over: object = {}) => transcribeVideo(m.deps, { key: keyOf(f), ownerId: OWNER, fingerprint: f, videoSec: VIDEO_SEC, ...over });
@@ -212,8 +215,8 @@ describe("paying the recogniser, once", () => {
     expect(m.remove).toHaveBeenCalledTimes(1);
     const next = make({ at: T0 + (OBSERVATION_LIMITS.retryAfterHours * 60 + 1) * 60_000, poll: async () => ({ status: "done", transcript: raw(20, 20) }) });
     const again = await listen(next, f);
-    // The same job is asked about again (it costs nothing), the same answer is refused, and nothing more is counted.
-    expect([again.status, next.submit.mock.calls.length, again.costMicros, again.spendMicros]).toEqual(["failed", 0, 0, 0]);
+    // A job that answered is never asked about again, nothing is sent again, and nothing more is counted.
+    expect([again.status, again.note, next.poll.mock.calls.length, next.submit.mock.calls.length, next.sound.mock.calls.length, again.costMicros, again.spendMicros]).toEqual(["failed", LISTEN_NOTES.refusedBefore, 0, 0, 0, 0, 0]);
     expect((await row(k))!.costMicros).toBe(transcriptionMicros(20));
   });
 
@@ -276,6 +279,117 @@ describe("the wrong file and the wrong sound are never used", () => {
     expect((await transcribeVideo(m.deps, { key: igKey("TESTreel0001")!, ownerId: OWNER, fingerprint: f, videoSec: VIDEO_SEC })).status).toBe("no_key");
     expect((await transcribeVideo(m.deps, { key: fileKey(U.A, f)!, ownerId: OWNER, fingerprint: f, videoSec: VIDEO_SEC })).status).toBe("no_key");
     expect([m.held, m.sound, m.submit].map((x) => x.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("the recogniser's copy is deleted once the answer is final", () => {
+  const later = T0 + (OBSERVATION_LIMITS.retryAfterHours * 60 + 1) * 60_000;
+
+  it("after a stored transcript: exactly once, and only after the transcript is on the row", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    let storedWhenDeleted: unknown = "not asked";
+    const m = make({ drop: async () => { storedWhenDeleted = (await row(k))?.status; return { ok: true }; } });
+    expect((await listen(m, f)).status).toBe("transcribed");
+    expect(m.drop.mock.calls).toEqual([[{ provider: "assemblyai", id: "TEST-job-1" }]]);
+    expect(storedWhenDeleted).toBe("ok");
+    expect(await row(k)).toMatchObject({ status: "ok", frames: { job: { ended: "answered", removed: "yes", removeTries: 1 } } });
+    // Asked again: on record, nothing to delete, nothing polled or sent.
+    const again = make();
+    expect((await listen(again, f)).status).toBe("already");
+    expect([again.drop, again.poll, again.submit].map((x) => x.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+
+  it("after a refused answer: exactly once, noted with the try; the job is never polled again and nothing is sent again", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    const m = make({ poll: async () => ({ status: "done", transcript: raw(20, 20) }) });
+    expect((await listen(m, f)).status).toBe("failed");
+    expect(m.drop).toHaveBeenCalledTimes(1);
+    expect(await row(k)).toMatchObject({ status: "failed", frames: { job: { ended: "answered", removed: "yes", removeTries: 1 } } });
+    const next = make({ at: later });
+    expect((await listen(next, f)).status).toBe("failed");
+    expect([next.drop, next.poll, next.submit, next.sound].map((x) => x.mock.calls.length)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("never when the try timed out waiting: the job may still answer and is collected next time, then deleted", async () => {
+    const f = fp();
+    const m = make({ poll: async () => ({ status: "processing" }) });
+    expect((await listen(m, f)).status).toBe("failed");
+    expect(m.drop).not.toHaveBeenCalled();
+    const next = make({ at: later });
+    expect((await listen(next, f)).status).toBe("transcribed");
+    expect([next.drop.mock.calls.length, next.submit.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("nor after the recogniser's own error, nor when a try was taken over before it could keep its transcript", async () => {
+    const f = fp();
+    const e = make({ poll: async () => ({ status: "error", error: "TEST" }) });
+    await listen(e, f);
+    expect(e.drop).not.toHaveBeenCalled();
+    const g = fp();
+    const k = keyOf(g);
+    const late = make({ poll: async () => { await claimObservation(svc, k, "transcript", 1, new Date(T0 + (OBSERVATION_LIMITS.staleClaimMinutes + 1) * 60_000)); return { status: "done", transcript: raw(20) }; } });
+    expect((await listen(late, g)).note).toBe(LISTEN_NOTES.lateWrite);
+    expect(late.drop).not.toHaveBeenCalled();
+  });
+
+  it("a delete that fails: the stored transcript stays, nothing is counted, it is noted and logged with no content, and a later try asks once more", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    const logs: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logs.push(a); });
+    let r;
+    try {
+      r = await listen(make({ drop: async () => ({ ok: false }) }), f);
+    } finally { spy.mockRestore(); }
+    expect([r.status, r.costMicros, r.spendMicros]).toEqual(["transcribed", transcriptionMicros(VIDEO_SEC), transcriptionMicros(VIDEO_SEC)]);
+    const stored = (await row(k))!;
+    expect(stored).toMatchObject({ status: "ok", costMicros: transcriptionMicros(VIDEO_SEC), observations: { words: expect.any(Array) }, frames: { job: { removed: "failed", removeTries: 1 } } });
+    expect(logs).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toMatch(/TESTWORD|storage\.test|TEST-job|[0-9a-f]{32}/);
+    expect(copyToRemove(stored.frames)).toBe(true);
+    // A later try: one more delete, no poll, no send, no cost; the transcript is untouched.
+    const next = make({ at: later });
+    expect(await listen(next, f)).toMatchObject({ status: "already", costMicros: 0, spendMicros: 0 });
+    expect([next.drop, next.poll, next.submit].map((x) => x.mock.calls.length)).toEqual([1, 0, 0]);
+    expect(await row(k)).toMatchObject({ status: "ok", attempts: 1, costMicros: transcriptionMicros(VIDEO_SEC), observations: stored.observations, frames: { job: { removed: "yes", removeTries: 2 } } });
+    expect((await listen(make({ at: later }), f)).status).toBe("already");
+  });
+
+  it("asked at most three times in all, and a delete that keeps failing never leads to a second send", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const drops: number[] = [];
+    try {
+      await listen(make({ drop: async () => ({ ok: false }) }), f);
+      for (let i = 1; i <= 4; i++) {
+        const m = make({ at: later * i, drop: async () => ({ ok: false }) });
+        await listen(m, f);
+        drops.push(m.drop.mock.calls.length);
+        expect([m.submit.mock.calls.length, m.poll.mock.calls.length]).toEqual([0, 0]);
+      }
+      // A refused answer whose delete keeps failing: polled never, sent never.
+      const g = fp();
+      await listen(make({ poll: async () => ({ status: "done", transcript: raw(20, 20) }), drop: async () => ({ ok: false }) }), g);
+      for (let i = 1; i <= 3; i++) {
+        const m = make({ at: T0 + later * i, drop: async () => ({ ok: false }) });
+        await listen(m, g);
+        expect([m.submit.mock.calls.length, m.poll.mock.calls.length, m.sound.mock.calls.length]).toEqual([0, 0, 0]);
+      }
+    } finally { spy.mockRestore(); }
+    expect(drops).toEqual([1, 1, 0, 0]);
+    expect(await row(k)).toMatchObject({ status: "ok", frames: { job: { removed: "failed", removeTries: 3 } } });
+  });
+
+  it("a delete that throws is caught like one that fails", async () => {
+    const f = fp();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect((await listen(make({ drop: async () => { throw new Error("TEST down"); } }), f)).status).toBe("transcribed");
+    } finally { spy.mockRestore(); }
+    expect(await row(keyOf(f))).toMatchObject({ status: "ok", frames: { job: { removed: "failed" } } });
   });
 });
 

@@ -25,7 +25,7 @@ import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
 import { fileKey } from "@/lib/videoObservations/keys";
-import { TRANSCRIBE, transcribeVideo, type ListenDeps, type Listened, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
+import { TRANSCRIBE, copyToRemove, transcribeVideo, type ListenDeps, type Listened, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
 import { restsOnSpeech } from "@/lib/videoObservations/speech";
 import { readObservationStates, readObservations } from "@/lib/videoObservations/store";
 import { STORY, tellStory, type TellDeps, type Told } from "@/lib/videoObservations/tell";
@@ -138,7 +138,9 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
     const told = transcript ? { words: transcript.words.length, speechLikely: c.video.measurements?.speechLikely } : undefined;
     const kinds = heardNeeded(c.video, states.data.filter((r) => r.videoKey === c.key), now, told)
       .filter((k) => (k === "transcript" ? h.transcriptMode() !== "off" : h.storyOn()));
-    return kinds.length ? [{ ...c, kinds, transcript }] : [];
+    // A stored transcript whose recogniser's copy could not be deleted before: asked to delete it once more.
+    const removeCopy = Boolean(transcript) && h.transcriptMode() !== "off" && copyToRemove(held.data.get(c.key)?.frames);
+    return kinds.length || removeCopy ? [{ ...c, kinds, transcript, removeCopy }] : [];
   });
 
   const heard: HeardAgain[] = [];
@@ -155,7 +157,7 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
     let began = false;
 
     const mode = h.transcriptMode();
-    if (c.kinds.includes("transcript") && mode !== "off") {
+    if ((c.kinds.includes("transcript") || c.removeCopy) && mode !== "off") {
       if (h.leftMs() < (mode === "pay" ? LISTEN_AGAIN.payMs : LISTEN_AGAIN.reuseMs)) { stopped = "no_time"; break; }
       if (await h.spent().catch(() => true)) { stopped = "job_budget"; break; }
       let r: Listened;
@@ -171,7 +173,8 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
       if (r.transcript) { transcript = r.transcript; fresh = r.status !== "already"; }
       // A video no editor clip had a transcript for, under "reuse", wrote nothing and cost one read: it does not take
       // one of the call's places, or the same few videos would be asked about at every call and the rest never.
-      if (r.status !== "nothing_held") began = true;
+      // A delete asked again of a transcript already stored ("already") costs nothing and takes no place either.
+      if (r.status !== "nothing_held" && r.status !== "already") began = true;
     }
 
     // The reading, once the words are on record and may be taken as said (a recogniser writes down lyrics too).

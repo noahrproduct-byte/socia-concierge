@@ -56,7 +56,7 @@ const studied = async (owner: string, n: number, prefix: string) => {
   throw new Error("the study did not end");
 };
 
-type Over = { mode?: TranscriptMode; story?: boolean; held?: unknown; spent?: () => Promise<boolean>; leftMs?: () => number; sound?: ListenAgainDeps["sound"]; fileFor?: ListenAgainDeps["fileFor"]; poll?: () => Promise<TranscriptionPoll> };
+type Over = { drop?: (job: { id: string }) => Promise<{ ok: boolean }>; mode?: TranscriptMode; story?: boolean; held?: unknown; spent?: () => Promise<boolean>; leftMs?: () => number; sound?: ListenAgainDeps["sound"]; fileFor?: ListenAgainDeps["fileFor"]; poll?: () => Promise<TranscriptionPoll> };
 const again = (n: number, prefix: string, over: Over = {}) => {
   const clock = { at: T0 + 3_600_000 };
   const submit = vi.fn(async (_url: string) => ({ provider: "assemblyai", id: `TEST-job-${submit.mock.calls.length}` }));
@@ -66,14 +66,15 @@ const again = (n: number, prefix: string, over: Over = {}) => {
   const held = vi.fn(async (_o: string, _f: string) => over.held ?? null);
   const ask = vi.fn<StoryAsk>(async () => ({ answer: ANSWER, model: MODEL, usage: USAGE }));
   const addSpend = vi.fn(async (_m: number) => undefined);
+  const drop = vi.fn(over.drop ?? (async (_job: { id: string }) => ({ ok: true })));
   const sound = vi.fn(over.sound ?? (async (_url: string, _a: { fingerprint: string }): Promise<SoundAgain> => ({ ok: true, wav: new Uint8Array(44 + SEC * 32_000), seconds: SEC, videoSec: SEC, cost: {} })));
   const heard: HeardDeps = {
     svc, transcriptMode: () => over.mode ?? "pay", storyOn: () => over.story ?? true, spent: over.spent ?? (async () => false), addSpend, leftMs: over.leftMs ?? (() => 250_000), now: () => new Date(clock.at),
-    held, bucket: { put, sign: async () => SIGNED, remove }, provider: () => ({ name: "assemblyai", submit, poll }), sleep: async (ms) => { clock.at += ms; },
+    held, bucket: { put, sign: async () => SIGNED, remove }, provider: () => ({ name: "assemblyai", submit, poll, remove: drop }), sleep: async (ms) => { clock.at += ms; },
     askWithin: () => ask, model: MODEL,
   };
   const deps: ListenAgainDeps = { heard, sound, fileFor: over.fileFor ?? instagramFiles(media(n, prefix)) };
-  return { deps, submit, poll, put, remove, held, ask, addSpend, sound };
+  return { deps, submit, poll, put, remove, held, ask, addSpend, sound, drop };
 };
 const run = async (b: BrandCtx, deps: ListenAgainDeps, opts: Parameters<typeof listenToReadVideos>[2] = {}) => { const r = await listenToReadVideos(b, deps, opts); if (!r.ok) throw new Error(r.error); return r.data; };
 const kept = async (owner: string, prefix: string, n: number) => {
@@ -133,6 +134,23 @@ describe("videos that were read before anything was heard", () => {
     // And never later: nothing is needed for it.
     const B = again(1, "TEST-SUNG");
     expect(await run(b, B.deps)).toEqual({ heard: [], needed: 0 });
+  });
+});
+
+describe("the recogniser's copy", () => {
+  it("is deleted after each stored transcript; one whose delete failed is asked again by the next call, without taking a place, sending or polling", async () => {
+    const b = await studied(U.B, 2, "TEST-hm");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const A = again(2, "TEST-hm", { story: false, drop: async () => ({ ok: false }) });
+      expect((await run(b, A.deps)).heard.map((h) => h.status)).toEqual(["transcribed", "transcribed"]);
+      expect(A.drop).toHaveBeenCalledTimes(2);
+      const B = again(2, "TEST-hm", { story: false });
+      const r = await run(b, B.deps, { max: 1 });
+      expect([r.heard.map((h) => h.status), B.drop.mock.calls.length, B.submit.mock.calls.length, B.poll.mock.calls.length, B.sound.mock.calls.length]).toEqual([["already", "already"], 2, 0, 0, 0]);
+      const C = again(2, "TEST-hm", { story: false });
+      expect([await run(b, C.deps), C.drop.mock.calls.length]).toEqual([{ heard: [], needed: 0 }, 0]);
+    } finally { spy.mockRestore(); }
   });
 });
 

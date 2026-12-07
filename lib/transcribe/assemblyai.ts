@@ -19,6 +19,8 @@ type AaiTranscript = {
 };
 
 const key = () => (process.env.ASSEMBLYAI_API_KEY ?? "").trim();
+/** How long a delete is waited for. */
+export const REMOVE_MS = 15_000;
 
 async function call<T>(path: string, init: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
@@ -78,5 +80,18 @@ export const assemblyAI: TranscriptionProvider = {
       createdAt: new Date().toISOString(),
     };
     return { status: "done", transcript };
+  },
+
+  // DELETE /v2/transcript/{transcript_id}: "Remove the data from the transcript and mark it as deleted". 200 with
+  // the transcript object is done. 404 is taken as done too: a transcript this module made that the provider no
+  // longer has is not there to delete. Sent once, no retry; nothing of the answer is read or logged.
+  async remove(job) {
+    try {
+      const res = await fetch(`${BASE}/transcript/${encodeURIComponent(job.id)}`, { method: "DELETE", headers: { authorization: key() }, signal: AbortSignal.timeout(REMOVE_MS) });
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: res.ok || res.status === 404 };
+    } catch {
+      return { ok: false };
+    }
   },
 };

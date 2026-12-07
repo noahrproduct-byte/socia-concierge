@@ -181,6 +181,22 @@ export async function noteTry(svc: Svc, key: string, kind: ObservationKind, vers
   return { ok: true, data: (data ?? []).length === 1 };
 }
 
+/**
+ * Replaces the note (`frames`) of an observation that is DONE, and nothing else about it: for what happened after it
+ * was kept (a transcript: whether the recogniser's copy was deleted). Nothing is written on a row that is not done.
+ * `data` is whether the note was written.
+ */
+export async function noteDone(svc: Svc, key: string, kind: ObservationKind, version: number, note: unknown): Promise<ObservationResult<boolean>> {
+  if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };
+  if (note == null || typeof note !== "object" || Array.isArray(note)) return { ok: false, error: NOT_A_NOTE };
+  const { data, error } = await svc.from("video_observations")
+    .update({ frames: note })
+    .eq("video_key", key).eq("kind", kind).eq("version", version).eq("status", "ok")
+    .select("video_key");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, data: (data ?? []).length === 1 };
+}
+
 /** Writes that the claimed try failed. What it cost is counted in the same way, whether or not it is still the try on record. */
 export async function failObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number }, failed: { error: string; costMicros: number; model?: string | null }): Promise<ObservationResult<boolean>> {
   if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };

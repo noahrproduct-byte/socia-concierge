@@ -37,4 +37,9 @@ export interface TranscriptionProvider {
   submit(audioUrl: string, opts?: { language?: string | null; speakers?: boolean }): Promise<TranscriptionJob>;
   /** One status check; callers decide how often to poll. */
   poll(job: TranscriptionJob): Promise<TranscriptionPoll>;
+  /**
+   * Deletes the provider's copy of a finished transcript, once, best effort: `ok` false when it could not be done.
+   * Never throws. Optional: a provider without it keeps its copy.
+   */
+  remove?(job: TranscriptionJob): Promise<{ ok: boolean }>;
 }

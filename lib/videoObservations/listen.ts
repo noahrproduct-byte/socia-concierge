@@ -28,7 +28,13 @@
 //      waited for within the time the call has;
 //   6. the answer is kept only if it is this sound's (./transcript.ts
 //      transcriptFrom), and the try is closed with what the job cost. The sound
-//      is removed from the bucket whatever happens.
+//      is removed from the bucket whatever happens;
+//   7. once a job has given its final answer (kept, or refused), the
+//      recogniser's copy is deleted, best effort: after the transcript is
+//      stored, never before. A delete that fails fails nothing and costs
+//      nothing; it is noted on the row, and tried again once by a later try
+//      (at most REMOVE_TRIES in all). A job that answered is never asked about
+//      again, so a deleted job is never read as one that failed.
 //
 // Nothing is counted against the customer's monthly AI allowance or credits.
 // What a try cost the day's automatic jobs (spendMicros) is handed back to the
@@ -43,7 +49,7 @@ import { covers } from "@/lib/editingDna/measure";
 import type { TranscriptionJob, TranscriptionPoll } from "@/lib/transcribe/types";
 import { estimateTranscript } from "./cost";
 import { fileKey, notNow, ownerOfKey, type NotNow } from "./keys";
-import { claimObservation, failObservation, finishObservation, noteTry, readObservation, type Claim } from "./store";
+import { claimObservation, failObservation, finishObservation, noteDone, noteTry, readObservation, type Claim } from "./store";
 import { TRANSCRIPT_VERSION, readTranscript, transcriptFrom, type Transcript } from "./transcript";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
@@ -76,6 +82,8 @@ export const TRANSCRIBE = {
   minWaitMs: 20_000,
   /** Kept back from what is left of the call for the writes after the answer. */
   afterMs: 5_000,
+  /** The most times the recogniser is asked to delete its copy of one job, over every try. */
+  removeTries: 3,
 } as const;
 
 export const LISTEN_NOTES = {
@@ -93,6 +101,7 @@ export const LISTEN_NOTES = {
   recogniserError: "The recogniser could not transcribe the sound.",
   notAnswered: "The recogniser did not answer in the time this call had. Its job is noted on the video, so the next try collects it and sends nothing.",
   lateWrite: "The transcript was made, but this try was no longer the one on record, so it was not kept; what it cost is counted.",
+  refusedBefore: "The recogniser's answer for this video was refused by an earlier try, so it is not asked for again and nothing is sent again.",
 } as const;
 
 /** What a try notes on its row while it waits (./store.ts noteTry), and closes with. */
@@ -101,8 +110,12 @@ export type TryNote = {
   sound?: { seconds: number };
   /** Where the sound was put in the private bucket (removed when the try ends). */
   wavPath?: string;
-  /** The recogniser's job. `ended`: "error" when the recogniser said it failed (a new job may be sent); "answered" when it answered. */
-  job?: { provider: string; id: string; ended?: "error" | "answered" };
+  /**
+   * The recogniser's job. `ended`: "error" when the recogniser said it failed (a new job may be sent); "answered" when
+   * it answered (it is never asked about again). `removed`: whether the recogniser's copy was deleted ("not_yet"
+   * before the first try to, "yes", or "failed"), and `removeTries` how many times that was asked.
+   */
+  job?: { provider: string; id: string; ended?: "error" | "answered"; removed?: "not_yet" | "yes" | "failed"; removeTries?: number };
   /** What has been added to the day's total for this job already, in millionths of a dollar. */
   counted?: number;
 };
@@ -115,8 +128,15 @@ export function noteOf(frames: unknown): TryNote {
   const s = f.sound as { seconds?: unknown } | undefined;
   if (s && typeof s.seconds === "number" && Number.isFinite(s.seconds) && s.seconds > 0) out.sound = { seconds: s.seconds };
   if (typeof f.wavPath === "string") out.wavPath = f.wavPath;
-  const j = f.job as { provider?: unknown; id?: unknown; ended?: unknown } | undefined;
-  if (j && typeof j.provider === "string" && typeof j.id === "string" && j.id) out.job = { provider: j.provider, id: j.id, ...(j.ended === "error" || j.ended === "answered" ? { ended: j.ended } : {}) };
+  const j = f.job as { provider?: unknown; id?: unknown; ended?: unknown; removed?: unknown; removeTries?: unknown } | undefined;
+  if (j && typeof j.provider === "string" && typeof j.id === "string" && j.id) {
+    out.job = {
+      provider: j.provider, id: j.id,
+      ...(j.ended === "error" || j.ended === "answered" ? { ended: j.ended } : {}),
+      ...(j.removed === "not_yet" || j.removed === "yes" || j.removed === "failed" ? { removed: j.removed } : {}),
+      ...(typeof j.removeTries === "number" && Number.isInteger(j.removeTries) && j.removeTries > 0 ? { removeTries: j.removeTries } : {}),
+    };
+  }
   if (typeof f.counted === "number" && Number.isFinite(f.counted) && f.counted > 0) out.counted = Math.round(f.counted);
   return out;
 }
@@ -136,7 +156,30 @@ export type Recogniser = {
   readonly name: string;
   submit: (audioUrl: string) => Promise<TranscriptionJob>;
   poll: (job: TranscriptionJob) => Promise<TranscriptionPoll>;
+  /** Deletes the recogniser's copy of a job that answered; `ok` false when it could not. Never throws. */
+  remove: (job: TranscriptionJob) => Promise<{ ok: boolean }>;
 };
+
+/**
+ * Whether the recogniser's copy of this note's job is still to be deleted: the job answered, its copy is not known to
+ * be deleted, and it has been asked fewer than TRANSCRIBE.removeTries times. Pure.
+ */
+export function copyToRemove(frames: unknown): boolean {
+  const j = noteOf(frames).job;
+  return Boolean(j && j.ended === "answered" && j.removed !== "yes" && (j.removeTries ?? 0) < TRANSCRIBE.removeTries);
+}
+
+/**
+ * Asks the recogniser, once, to delete its copy of an answered job, and gives back the note with the outcome. Never
+ * throws. A failure is logged with no content, and the note says so in one fixed word.
+ */
+async function removeCopy(provider: Recogniser | null, note: TryNote & { job: NonNullable<TryNote["job"]> }): Promise<TryNote & { job: NonNullable<TryNote["job"]> }> {
+  if (!provider || provider.name !== note.job.provider) return note;
+  let ok = false;
+  try { ok = (await provider.remove({ provider: note.job.provider, id: note.job.id }))?.ok === true; } catch { ok = false; }
+  if (!ok) console.error("[editing-dna heard] the recogniser's copy of a transcript could not be deleted; it is tried again later");
+  return { ...note, job: { ...note.job, removed: ok ? "yes" : "failed", removeTries: (note.job.removeTries ?? 0) + 1 } };
+}
 
 export type ListenDeps = {
   svc: Svc;
@@ -205,11 +248,35 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
   const read = await readObservation(deps.svc, a.key, "transcript", V);
   if (!read.ok) return nothing("error", { note: read.error });
   const why = notNow(read.data, deps.now());
-  if (why === "done") { const t = readTranscript(read.data?.observations); return t ? nothing("already", { transcript: t }) : nothing("error", { note: LISTEN_NOTES.stored }); }
+  if (why === "done") {
+    const t = readTranscript(read.data?.observations);
+    if (!t) return nothing("error", { note: LISTEN_NOTES.stored });
+    // The recogniser's copy of a stored transcript that could not be deleted before: asked once more.
+    if (copyToRemove(read.data?.frames)) {
+      const was = noteOf(read.data?.frames) as TryNote & { job: NonNullable<TryNote["job"]> };
+      const now = await removeCopy(deps.provider(), was);
+      if (now !== was) await noteDone(deps.svc, a.key, "transcript", V, now).catch(() => undefined);
+    }
+    return nothing("already", { transcript: t });
+  }
   if (why) return nothing("not_now", { why });
   const before = noteOf(read.data?.frames);
-  // A job an earlier try sent, and the recogniser did not say it failed: collected, never sent again.
-  const pending = before.job && before.job.ended !== "error" ? before.job : null;
+  // A job an earlier try sent and that has not ended: collected, never sent again.
+  const pending = before.job && !before.job.ended ? before.job : null;
+
+  // A job that answered an earlier try and whose answer was refused: never asked about again and never sent again.
+  // Its copy is deleted if it is not yet, and the try closes at no cost, so the video is given up on in the end.
+  if (before.job?.ended === "answered") {
+    const claim = await claimObservation(deps.svc, a.key, "transcript", V, deps.now());
+    if (!claim.claimed) return notClaimed(claim);
+    let note = before as TryNote & { job: NonNullable<TryNote["job"]> };
+    if (copyToRemove(note)) {
+      note = await removeCopy(deps.provider(), note);
+      await noteTry(deps.svc, a.key, "transcript", V, claim, note).catch(() => undefined);
+    }
+    await failObservation(deps.svc, a.key, "transcript", V, claim, { error: LISTEN_NOTES.refusedBefore, costMicros: 0 }).catch(() => undefined);
+    return nothing("failed", { note: LISTEN_NOTES.refusedBefore });
+  }
 
   if (pending && deps.mode() === "pay") {
     const provider = deps.provider();
@@ -333,15 +400,23 @@ async function collect(deps: ListenDeps, a: ListenInput, claim: { attempt: numbe
     if (r?.status === "done") {
       const heard = typeof r.transcript?.durationMs === "number" && r.transcript.durationMs > 0 ? r.transcript.durationMs / 1000 : soundSec ?? a.videoSec;
       const cost = transcriptionMicros(heard);
-      // A job that answered an earlier try has its cost on the row already: it is written once.
-      const rowCost = note.job.ended === "answered" ? 0 : cost;
+      // Only a job that has not answered is collected (a job that answered is never asked about again), so its cost
+      // is written on the row once, here.
+      const rowCost = cost;
       const spend = Math.max(0, cost - counted);
       const answered: TryNote = { ...note, job: { ...note.job, ended: "answered" }, counted: counted + spend };
       const kept = transcriptFrom(r.transcript, { videoSec: a.videoSec, source: "transcribed", soundSec, heardStepSec: TRANSCRIBE.heardStepSec });
-      if (!kept.ok) return close(false, kept.error, rowCost, spend, answered);
+      // Refused: it is never asked for again, so the recogniser's copy is deleted now, and the outcome noted with the try.
+      if (!kept.ok) return close(false, kept.error, rowCost, spend, await removeCopy(provider, answered as TryNote & { job: NonNullable<TryNote["job"]> }));
       // What it was made from, kept with it: the sound by its length and the job. The sound itself is gone.
-      const made: TryNote = { sound: answered.sound, job: answered.job, counted: answered.counted };
-      return close(true, null, rowCost, spend, made, kept.transcript);
+      const made = { sound: answered.sound, job: { ...note.job, ended: "answered" as const, removed: "not_yet" as const }, counted: answered.counted };
+      const out = await close(true, null, rowCost, spend, made, kept.transcript);
+      // Only once the transcript is stored: the recogniser's copy is deleted, and the outcome noted on the row.
+      if (out.status === "transcribed") {
+        const after = await removeCopy(provider, made);
+        await noteDone(deps.svc, a.key, "transcript", V, after).catch(() => undefined);
+      }
+      return out;
     }
     // The recogniser's own words are not kept: they can hold the address it was given.
     if (r?.status === "error") return close(false, LISTEN_NOTES.recogniserError, 0, 0, { ...note, job: { ...note.job, ended: "error" } });
