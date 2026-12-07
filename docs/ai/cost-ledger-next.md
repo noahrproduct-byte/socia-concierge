@@ -1,30 +1,39 @@
 # Cost ledger: notes for the reserve-and-settle slice
 
-The cost ledger (`supabase/cost-ledger.sql`, `lib/costLedger/`) records every paid provider call. Its
-reservation functions are built and tested, but no customer action calls them yet. These are the review notes
-to settle before any of them is put in front of an action, so they are not lost.
+The cost ledger (`supabase/cost-ledger.sql`, `lib/costLedger/`) records every paid provider call. These were the
+review notes to settle before its reservations were put in front of an action. Slice A2 (branch `reserve-settle`)
+puts the guard (`lib/costLedger/guard.ts`) in front of every paid provider call, in shadow mode by default
+(`COST_GUARD_MODE`). How each note was closed:
 
-1. **It fails open on every unrecorded reason.** `reserveCost` returns `allowed: true` for `not_installed`,
-   `no_service` and `error` alike. The slice must decide which to refuse on; `error` is the obvious one.
-2. **Unknown cost reserves nothing.** An entry with `micros: null` reserves 0, so a call whose price is
-   unknown passes every ceiling.
-3. **A repeated key skips the ceiling.** The second reserve with the same key returns the first row
-   (`created: false`) without checking the ceiling. That row may be `settled` or `released`; its `status` is
-   returned and must be read, never taken as a live reservation.
-4. **Recorder keys collide with natural reservation keys.** `recordCost` already uses `generation_job:<id>`
-   (and `vizard:<project>`). A reservation keyed the same way for the same job finds the recorded row, not a
-   new reservation. Reservations need their own key space (for example `reserve:generation_job:<id>`), or the
-   recorder must settle the reservation instead of recording.
-5. **One global lock.** Every reservation takes `socia_cost:system`, then the owner's lock, so reservations run
-   one at a time across all accounts. Fine for a few expensive jobs; not for every call.
-6. **No per-source or per-feature ceilings.** Only an account ceiling and a system ceiling exist. Nothing limits
-   `user`, `background` or `free` work separately, or a single feature.
-7. **Stale reservations never expire.** Nothing sweeps `reserved` or `uncertain` rows. `pendingReservations`
-   lists them; a job must settle, release or mark each one, or it counts forever.
-8. **A failed settle or release is not retried.** If `settleCost` or `releaseCost` fails, the reservation keeps
-   counting at its reserved amount and nothing tries again.
-9. **Record takes no lock.** `socia_cost_record` never waits, so a cost recorded while a reservation is summing
-   is not in that sum. A ceiling can be overshot by calls that were already paid for.
-10. **Month boundary.** A pending row counts in every period until it is settled; a settled row counts in the
-    period of `settled_at`. A reservation made on the 31st and settled on the 1st counts in the new month only.
-    Reports that group by `created_at` will place it in the old month.
+1. **It fails open on every unrecorded reason.** Closed. In enforce mode an erroring ledger (an error, a timeout
+   past 2 s, or no service key) refuses background and free work and lets user work through with an admin alarm
+   (a person is waiting, and `aiBudgetDenied`, credits and the rate limits still stand in front of it). Not
+   installed stays a no-op in every mode. In shadow nothing is refused.
+2. **Unknown cost reserves nothing.** Closed. Every wired call has an upper-bound estimate (Claude: prompt,
+   max_tokens and the retry; AssemblyAI: the audio's length or four hours; ElevenLabs: length or characters;
+   Higgsfield: the provider's quote; Vizard: minutes at the placeholder price; Microlink: plan share). With no
+   estimate, enforce refuses (`no_estimate`) and shadow reserves a provider-wide bound and says so on the row.
+3. **A repeated key skips the ceiling.** Closed. A repeated reservation key returns the earlier row and its
+   status; the guard never treats it as permission: enforce refuses (`duplicate`), shadow runs the call under its
+   own row flagged `duplicate`. Retries use numbered attempts (`#1`, `#2`), the next only after the last was
+   released, bounded by `lib/costLedger/retries.ts`.
+4. **Recorder keys collide with natural reservation keys.** Closed. Guard keys start with `reserve:` (enforced in
+   `socia_cost_guard_reserve`); `socia_cost_record` refuses that key space (`key_space`) and settles a reservation
+   only when told its key (`p_reservation_key`, matching its numbered attempts).
+5. **One global lock.** Closed. Running totals (`cost_ledger_totals`, kept by trigger) replace the sums. Account
+   scopes and the background source are row-locked (strict); the shared system scopes are striped and read without
+   a lock, so their ceiling can be passed by at most the reservations in flight at the same instant. No advisory
+   locks remain.
+6. **No per-source or per-feature ceilings.** Closed for sources: account per source per month and system per
+   source per day, plus system day and month. Per-feature ceilings are not built (deferred: no feature needs one
+   the source ceilings don't already give; the per-hour rate limits stay per feature).
+7. **Stale reservations never expire.** Closed. `expires_at` on every reservation; `socia_cost_sweep` (called by
+   the existing every-minute `/api/jobs/ai-poll`) turns overdue ones uncertain and settles old unreadable ones as
+   unknown; `lib/costLedger/sweep.ts` reconciles Higgsfield and Vizard rows against their jobs.
+8. **A failed settle or release is not retried.** Closed. Each move is tried three times; one that still fails
+   is caught by the sweep (expired, then uncertain, then settled at its reserved amount or reconciled).
+9. **Record takes no lock.** Closed. A record moves the running totals in its own transaction, through the same
+   row locks a strict reservation holds, so a strict ceiling also counts costs recorded meanwhile.
+10. **Month boundary.** Kept as the rule, documented: a pending row counts in every period until settled; a
+    settled row counts in the period of `settled_at`. Reports should group by `settled_at` (the admin page's
+    by-source figures read the totals, which do).

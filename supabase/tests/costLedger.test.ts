@@ -10,11 +10,13 @@
 // Postgres test path, so two reservations can never run at the same instant
 // here. Reservations fired together run one after the other (the queue below),
 // which proves the ceiling counts every pending reservation. That the locks
-// are taken is proven separately: inside a reservation's transaction, pg_locks
-// shows the system lock and the owner's lock held, so deleting either lock from
-// the function fails a test. What remains unproven here is Postgres itself
-// making a second session wait on those locks; that is Postgres's documented
-// advisory-lock behaviour, not SOCIA code.
+// are taken is proven separately: inside a reservation's transaction, the
+// owner's running-total rows carry that transaction's id (locked FOR UPDATE or
+// written), no advisory lock is held, and the shared system scope is never
+// read under a lock. What remains unproven here is Postgres itself making a
+// second session wait on those row locks, and the optimistic system scope's
+// overshoot bound under real concurrency; the first is Postgres's documented
+// row-lock behaviour, the second follows from it, neither is SOCIA code.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

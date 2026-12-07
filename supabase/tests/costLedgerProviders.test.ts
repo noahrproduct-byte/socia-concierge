@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 
@@ -77,9 +77,9 @@ async function genJob(id: string, over: Record<string, unknown> = {}): Promise<G
   return data as GenerationJobRow;
 }
 
-async function clipJob(id: string): Promise<ClipJobRow> {
+async function clipJob(id: string, url = "https://youtu.be/abcdefg"): Promise<ClipJobRow> {
   const { data, error } = await svc().from("clip_jobs").insert({
-    id, user_id: OWNER, source_kind: "youtube", source_url: "https://youtu.be/abcdefg", source_minutes: 12,
+    id, user_id: OWNER, source_kind: "youtube", source_url: url, source_minutes: 12,
     options: { clipModel: "clip_v2", maxClips: 3, lengths: ["auto"], captions: true, headline: true, lang: "en", clipType: "best" },
     provider: "vizard", status: "queued", credits_reserved: 113,
   }).select("*").single();
@@ -116,7 +116,10 @@ describe("generations in the cost ledger", () => {
   });
 });
 
-describe("Vizard in the cost ledger", () => {
+describe("Vizard in the cost ledger (the recorder, with the guard off)", () => {
+  beforeEach(() => { vi.stubEnv("COST_GUARD_MODE", "off"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("records a project the moment Vizard accepts it, even when the job was cancelled meanwhile", async () => {
     const job = await clipJob("00000000-0000-4000-8000-0000000000c1");
     h.inner = {
@@ -194,5 +197,82 @@ describe("outside Claude, nothing reaches ai_spend", () => {
     expect((await rows("cost_ledger", "id", "provider", "vizard")).length).toBe(4);
     const { data } = await svc().from("ai_spend").select("user_id");
     expect(data).toEqual([]);
+  });
+});
+
+describe("Vizard through the cost guard", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  type Guarded = { status: string; micro_usd: number | null; reserved_micro_usd: number; would_refuse: string | null; idempotency_key: string; guard_mode: string; user_id: string | null };
+  const reservations = (jobId: string) => rows<Guarded>("cost_ledger", "status, micro_usd, reserved_micro_usd, would_refuse, idempotency_key, guard_mode, user_id", "ref_id", jobId);
+
+  it("in shadow reserves before Vizard is asked and settles that row when it accepts: one row, no second record", async () => {
+    const job = await clipJob("00000000-0000-4000-8000-0000000000e1", "https://youtu.be/guard-1");
+    const seen: string[] = [];
+    h.inner = { submitJob: async () => { seen.push(...(await reservations(job.id)).map((r) => r.status)); return { providerJobId: "vz-guard-1" }; } };
+    await clipCostScope(job, () => submitClipJob(svc(), job), svc());
+    // While Vizard was being asked, the reservation was already there.
+    expect(seen).toEqual(["reserved"]);
+    await vi.waitFor(async () => expect((await reservations(job.id))[0]?.status).toBe("settled"), { timeout: 3000, interval: 20 });
+    const [row] = await reservations(job.id);
+    expect(row).toMatchObject({ idempotency_key: `reserve:vizard:clip_job:${job.id}#1`, micro_usd: 750_000, reserved_micro_usd: 750_000, guard_mode: "shadow", user_id: OWNER });
+    expect(await ledger("vizard:vz-guard-1")).toEqual([]);
+  });
+
+  it("in shadow lets the create route and the poller both submit, the second under a row flagged duplicate", async () => {
+    const job = await clipJob("00000000-0000-4000-8000-0000000000e2", "https://youtu.be/guard-2");
+    let n = 0;
+    h.inner = { submitJob: async () => ({ providerJobId: `vz-guard-2-${++n}` }) };
+    const route = clipCostScope(null, () => submitClipJob(svc(), job), null, { ownerId: OWNER });
+    const poller = clipCostScope(job, () => submitClipJob(svc(), job), svc());
+    const [r, p] = await Promise.all([route, poller]);
+    // The guard settled both, so the route has nothing left to record.
+    expect([...r.accepted, ...p.accepted]).toEqual([]);
+    await vi.waitFor(async () => expect((await reservations(job.id)).filter((x) => x.status === "settled")).toHaveLength(2), { timeout: 3000, interval: 20 });
+    expect((await reservations(job.id)).map((x) => x.would_refuse).sort()).toEqual(["duplicate", null]);
+  });
+
+  it("in enforce lets only one of them submit: the other leaves the job queued", async () => {
+    vi.stubEnv("COST_GUARD_MODE", "enforce");
+    const job = await clipJob("00000000-0000-4000-8000-0000000000e3", "https://youtu.be/guard-3");
+    let n = 0;
+    h.inner = { submitJob: async () => ({ providerJobId: `vz-guard-3-${++n}` }) };
+    const route = clipCostScope(null, () => submitClipJob(svc(), job), null, { ownerId: OWNER });
+    const poller = clipCostScope(job, () => submitClipJob(svc(), job), svc());
+    await Promise.all([route, poller]);
+    expect(n).toBe(1);
+    await vi.waitFor(async () => expect((await reservations(job.id)).map((x) => x.status)).toEqual(["settled"]), { timeout: 3000, interval: 20 });
+  });
+
+  it("releases the reservation when Vizard refuses the submission (busy)", async () => {
+    const job = await clipJob("00000000-0000-4000-8000-0000000000e4", "https://youtu.be/guard-4");
+    const { ClipperError } = await import("@/lib/clipper/provider");
+    h.inner = { submitJob: async () => { throw new ClipperError("busy", "4003", true); } };
+    await clipCostScope(job, () => submitClipJob(svc(), job), svc());
+    await vi.waitFor(async () => expect((await reservations(job.id)).map((x) => [x.status, Number(x.micro_usd)])).toEqual([["released", 0]]), { timeout: 3000, interval: 20 });
+  });
+});
+
+describe("the sweep and reconciliation (lib/costLedger/sweep.ts)", () => {
+  it("settles an overdue Vizard reservation whose job Vizard accepted, releases one never accepted, and leaves a queued one", async () => {
+    const { sweepAndReconcile } = await import("@/lib/costLedger/sweep");
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const reserveOld = async (jobId: string) => ((await svc().rpc("socia_cost_guard_reserve", {
+      p_user: OWNER, p_workspace: null, p_provider: "vizard", p_feature: "clipper", p_model: "clip_v2", p_source: "user", p_job: null,
+      p_reserve_micros: 750_000, p_units: {}, p_ref_kind: "clip_job", p_ref_id: jobId, p_key: `reserve:vizard:clip_job:${jobId}#1`, p_credits: null,
+      p_limits: [], p_mode: "shadow", p_ttl_seconds: 60, p_flag: null, p_now: hourAgo,
+    })).data as { entry_id: string }[])[0].entry_id;
+    const accepted = await clipJob("00000000-0000-4000-8000-0000000000f1", "https://youtu.be/sweep-1");
+    await svc().from("clip_jobs").update({ provider_job_id: "vz-sweep-1", status: "processing" }).eq("id", accepted.id);
+    const never = await clipJob("00000000-0000-4000-8000-0000000000f2", "https://youtu.be/sweep-2");
+    await svc().from("clip_jobs").update({ status: "failed" }).eq("id", never.id);
+    const queued = await clipJob("00000000-0000-4000-8000-0000000000f3", "https://youtu.be/sweep-3");
+    const [a, n, q] = [await reserveOld(accepted.id), await reserveOld(never.id), await reserveOld(queued.id)];
+    const out = await sweepAndReconcile(Date.now(), svc());
+    expect(out?.toUncertain).toBeGreaterThanOrEqual(3);
+    const status = async (id: string) => (await rows<{ status: string; micro_usd: number | null }>("cost_ledger", "status, micro_usd", "id", id))[0];
+    expect(await status(a)).toMatchObject({ status: "settled" });
+    expect(Number((await status(a)).micro_usd)).toBe(750_000);
+    expect(await status(n)).toMatchObject({ status: "released" });
+    expect(await status(q)).toMatchObject({ status: "uncertain" });
   });
 });
