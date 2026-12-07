@@ -276,36 +276,79 @@ export function holdsOn(check: DecisionCheck, rec: CutDecision): boolean {
   }
 }
 
-export type DecisionScore = { result: "pass" | "fail"; failed: string[] };
+/**
+ * `notCompared`: present when the cut was given. What of the record could not be held against the cut, by path and
+ * why, so a pass is not read as agreement there: a property the model only read as guidance (it was free to follow it
+ * or not), a value the record keeps as a marker, a field the check has no mapping for.
+ */
+export type DecisionScore = { result: "pass" | "fail"; failed: string[]; notCompared?: string[] };
 
-/** One record scored: every expected statement holds and no mustNot statement does. Pure. */
+/** One record scored: every expected statement holds and no mustNot statement does; given the cut, the cut agrees with it. Pure. */
 export function scoreDecision(c: DecisionCase, rec: CutDecision, cut?: Edl): DecisionScore {
+  const held = cut ? cutCheck(cut, rec) : null;
   const failed = [
     ...c.expected.filter((s) => !holdsOn(s.check, rec)).map((s) => `expected: ${s.says}`),
     ...c.mustNot.filter((s) => holdsOn(s.check, rec)).map((s) => `must not: ${s.says}`),
-    ...(cut ? cutDisagrees(cut, rec).map((d) => `the cut: ${d}`) : []),
+    ...(held ? held.disagrees.map((d) => `the cut: ${d}`) : []),
   ];
-  return { result: failed.length ? "fail" : "pass", failed };
+  return { result: failed.length ? "fail" : "pass", failed, ...(held ? { notCompared: held.notCompared } : {}) };
+}
+
+const isMarker = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v) && (v as { text?: unknown }).text === true;
+const has = (v: unknown, k: string): unknown => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined);
+
+/**
+ * What a winning style value means for the editor field the rule sets, through the same mapping
+ * (lib/editingKnowledge/personalize.ts MAPPINGS): the values the field may then hold, or null where this check has no
+ * mapping for the path. The text background "none" is either of the editor's two looks for it (with or without the
+ * outline, which another path decides).
+ */
+function meansFor(path: string, value: unknown): unknown[] | null {
+  switch (path) {
+    case "typography.background": {
+      if (has(value, "kind") === "none") return ["none", "outline"];
+      const color = String(has(value, "color") ?? "").toLowerCase();
+      return color === "#000000" ? ["dark"] : color === "#ffffff" ? ["light"] : [];
+    }
+    case "captions.background": return typeof has(value, "kind") === "string" ? [has(value, "kind") !== "none"] : [];
+    case "captions.style": return [value];
+    case "captions.placement": return [has(value, "slot")];
+    case "typography.font": return has(value, "match") === "exact" ? [has(value, "supportedFontId")] : [];
+    default: return null;
+  }
 }
 
 /**
- * Where the cut does not carry what its record says the editor applied: for each property the record marks
- * `applied`, the cut's own field (`applied.field`, a path into the cut) must hold `applied.to`. The statements above
- * read the record alone; this ties the record to the cut it describes, so a record that says the preference won while
- * the cut carries something else fails. Fields the record cannot compare are left out and said so by name: one entry
- * setting several fields ("emphasis, style.captions.highlight") and the key words (the record keeps their count, never
- * the words). Pure.
+ * The record held against the cut it describes. For each property recorded `applied`: the record must carry what was
+ * applied (`applied`); what `applied.to` says must be what the winner's own value means for that field (meansFor; an
+ * execution step's value is what it set); and the cut's field (`applied.field`, a path into the cut) must hold
+ * `applied.to`. So a record that says the preference won while the cut carries the instruction's value fails, whichever
+ * of the record's fields was changed. Not compared, and listed as such: a property recorded `guidance` (the model was
+ * free to follow it or not), a value kept as a marker, an entry that sets several fields, the key words (the record
+ * keeps their count), a path the check has no mapping for. Pure.
  */
-export function cutDisagrees(cut: Edl, rec: CutDecision): string[] {
-  const out: string[] = [];
+export function cutCheck(cut: Edl, rec: CutDecision): { disagrees: string[]; notCompared: string[] } {
+  const disagrees: string[] = [];
+  const notCompared: string[] = [];
+  const j = (v: unknown) => JSON.stringify(v ?? null);
   for (const p of rec.properties) {
+    if (p.execution === "guidance") { notCompared.push(`${p.path}: guidance, not compared with the cut (the model was free to follow it or not)`); continue; }
+    if (p.execution !== "applied") continue;
     const a = p.applied;
-    if (p.execution !== "applied" || !a || a.field.includes(",") || a.field === "emphasis") continue;
-    const got = a.field.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), cut);
-    if (JSON.stringify(got ?? null) !== JSON.stringify(a.to ?? null)) out.push(`${p.path}: the record says ${a.field} was set to ${JSON.stringify(a.to)}, the cut has ${JSON.stringify(got ?? null)}`);
+    if (!a) { disagrees.push(`${p.path}: recorded as applied with no record of what was applied`); continue; }
+    if (a.field.includes(",") || a.field === "emphasis") { notCompared.push(`${p.path}: ${a.field} sets several fields or the key words, which the record keeps as a count; not compared`); continue; }
+    if (isMarker(p.value) || isMarker(a.to)) { notCompared.push(`${p.path}: the record keeps the value as a marker; cannot be compared`); continue; }
+    const means = p.kind === "execution" ? [p.value] : meansFor(p.path, p.value);
+    if (means === null) { notCompared.push(`${p.path}: no mapping from the winner's value to ${a.field}; cannot be compared`); continue; }
+    if (!means.some((m) => j(m) === j(a.to))) disagrees.push(`${p.path}: the winner's value ${j(p.value)} means ${a.field} ${means.map(j).join(" or ") || "nothing the editor can set"}, the record says ${j(a.to)}`);
+    const got = a.field.split(".").reduce<unknown>((o, k) => has(o, k), cut);
+    if (j(got) !== j(a.to)) disagrees.push(`${p.path}: the record says ${a.field} was set to ${j(a.to)}, the cut has ${j(got)}`);
   }
-  return out;
+  return { disagrees, notCompared };
 }
+
+/** Only where the cut does not carry what the record says (cutCheck's disagreements). Pure. */
+export const cutDisagrees = (cut: Edl, rec: CutDecision): string[] => cutCheck(cut, rec).disagrees;
 
 /** What is wrong with a case's shape, in words; [] when it is well formed. Pure. */
 export function decisionCaseProblems(c: DecisionCase): string[] {

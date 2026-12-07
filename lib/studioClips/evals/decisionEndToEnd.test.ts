@@ -154,6 +154,7 @@ describe("one cut end to end, with a stand-in model answer and no key", () => {
     for (const words of [E2E.brief.prompt!, E2E.brief.guide!, ORDER_IN_FOOTAGE, "Fresh every morning"]) expect(stored).not.toContain(words);
     // The cut's own decision case passes on it.
     expect(scoreDecision(INSTRUCTION, rec)).toEqual({ result: "pass", failed: [] });
+    expect(scoreDecision(INSTRUCTION, rec, (await makeCut()).edl)).toMatchObject({ result: "pass", failed: [] });
   });
 
   it("the record's cost is what recordAiUsage was given for the cut's calls", async () => {

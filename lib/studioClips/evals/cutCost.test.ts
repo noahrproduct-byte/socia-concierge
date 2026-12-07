@@ -5,7 +5,7 @@ import { claudeMicros } from "@/lib/aiSpend";
 import { usageProps } from "@/lib/aiUsage";
 import { decisionRecordFrom } from "@/lib/creativeDecision/record";
 import { cutDecisionSchema } from "@/lib/creativeDecision/types";
-import { costReportText, cutCostReport, decisionCostFrom, readCall, type UsageCall } from "./cutCost";
+import { costReportText, cutCostReport, decisionCostFrom, pricedPart, readCall, type UsageCall } from "./cutCost";
 
 const res = (model: string, usage: Record<string, number> | null, meta?: { ms?: number; retried?: boolean }) =>
   markCall({ model, stop_reason: "end_turn", content: [], ...(usage ? { usage } : {}) }, meta ?? {});
@@ -110,6 +110,17 @@ describe("the report over many cuts", () => {
     expect(text).toContain("1 of 2 calls could not be priced");
     expect(text).not.toContain("in all");
     expect(text).toContain("(1 of 2 cuts measured)");
+  });
+
+  it("no call read: no dollar figure, not $0", () => {
+    expect(pricedPart({ read: 0, priced: 0, pricedUsd: 0 })).toBe("No call was read, so there is no cost figure.");
+    const r = cutCostReport([{ id: "a", decision: rec([]), calls: [] }]);
+    expect(r.pricing).toEqual({ read: 0, priced: 0, pricedUsd: 0 });
+    expect(r.perCut.usd).toBeNull();
+    expect(r.measured.usd).toBe(0);
+    const text = costReportText(r);
+    expect(text).toContain("Estimated cost: not measured on any cut");
+    expect(text).not.toMatch(/\$0\.0000/);
   });
 
   it("says where a record's cost disagrees with the calls kept beside it", () => {

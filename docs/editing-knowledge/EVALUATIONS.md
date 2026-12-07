@@ -515,9 +515,11 @@ A case's statements read the record alone: paths, ranks, libraries, losers and w
 unsupported list and the inputs' status. They never read a style value, so they hold when the record replaces
 free-text values by a marker, and on their own a record that says the preference won while the cut carries something
 else would still pass. So the scorer is also given the cut (`scoreDecision(c, record, cut)`, used by the tests and the
-runner): for every property the record marks applied, the cut's own field (`applied.field`) must hold the record's
-`applied.to` (`cutDisagrees`). Left out of that comparison, by name: an entry that sets several fields at once and the
-key words (the record keeps only their count).
+runner, `cutCheck`): for every property the record marks applied, the record must say what was applied; what it says
+(`applied.to`) must be what the winner's own value means for that field, through the rule's mapping; and the cut's own
+field must hold it. Listed as "not compared", so a pass is not read as agreement there: a property recorded as
+guidance (the model was free to follow it or not), a value kept as a marker, an entry that sets several fields at
+once, the key words (the record keeps only their count), and a path the check has no mapping for.
 
 Two ways a case's record is made (`Mode` in `decisions.ts`):
 

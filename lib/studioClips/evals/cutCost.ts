@@ -158,7 +158,8 @@ export function cutCostReport(cuts: CutCostInput[]): CutCostReport {
   for (const c of cuts) {
     if (!c.calls) continue;
     const read = c.calls.map(readCall);
-    const micros = sumAll(read.map((r) => r.micros));
+    // No call read, no figure: an empty list says nothing was kept, not that the cut cost $0.
+    const micros = read.length ? sumAll(read.map((r) => r.micros)) : null;
     if (micros !== null) usdPerCut.push(micros / 1_000_000);
     if (c.decision) {
       const want = decisionCostFrom(c.calls);
@@ -200,6 +201,7 @@ const line = (name: string, s: Spread, f: (n: number) => string, of: number) => 
  * Pure.
  */
 export function pricedPart(p: { read: number; priced: number; pricedUsd: number }): string {
+  if (!p.read) return "No call was read, so there is no cost figure.";
   if (p.priced === p.read) return `Estimated: ${usd(p.pricedUsd)} for all ${p.read} call${p.read === 1 ? "" : "s"}.`;
   return `Estimated cost not known: ${p.read - p.priced} of ${p.read} calls could not be priced (no input or output tokens given). ${p.priced ? `${usd(p.pricedUsd)} for the ${p.priced} of ${p.read} calls that could be priced; the rest is not in it.` : "No call could be priced."}`;
 }

@@ -40,8 +40,8 @@ async function main(): Promise<number> {
     for (const t of pooled.byTask) console.log(`- ${t.task} (${t.models.join(", ") || "model not given"}): ${t.calls} calls, ${t.usd !== null ? `$${t.usd.toFixed(4)}` : `not known (${t.priced} of ${t.read} priced, $${t.pricedUsd.toFixed(4)} for those)`}`);
     console.log(pricedPart(p));
     // A figure a cut only when every call was priced: a part divided by the cuts would read as the whole.
-    if (p.priced === p.read && cuts.length) console.log(`Estimated $${(p.pricedUsd / cuts.length).toFixed(4)} a cut over ${cuts.length} cuts, every task. Calls of other work in the window (a study, a caption) are in it too: read the tasks.`);
-    else if (cuts.length) console.log("No figure a cut: not every call could be priced.");
+    if (p.read && p.priced === p.read && cuts.length) console.log(`Estimated $${(p.pricedUsd / cuts.length).toFixed(4)} a cut over ${cuts.length} cuts, every task. Calls of other work in the window (a study, a caption) are in it too: read the tasks.`);
+    else if (cuts.length) console.log(p.read ? "No figure a cut: not every call could be priced." : "No figure a cut: no call was read.");
   }
   return 0;
 }

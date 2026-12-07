@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { cutDecisionSchema } from "@/lib/creativeDecision/types";
 import { DECISION_CASES } from "./decisions.cases";
-import { STAND_IN_ANSWER, cutAndRecord, cutDisagrees, decisionCaseProblems, decisionJobs, decisionRequest, flip, holdsOn, scoreDecision, type DecisionCase } from "./decisions";
+import { STAND_IN_ANSWER, cutAndRecord, cutCheck, cutDisagrees, decisionCaseProblems, decisionJobs, decisionRequest, flip, holdsOn, scoreDecision, type DecisionCase } from "./decisions";
 import { requestHash } from "./evalRun";
 import { LEVELS } from "./levels";
 
@@ -37,11 +37,35 @@ describe("the decision cases", () => {
     for (const c of DECISION_CASES) {
       const { decision: rec, edl } = cutAndRecord(await decisionRequest(c, "structured"), STAND_IN_ANSWER);
       expect(cutDecisionSchema.safeParse(rec).success, c.id).toBe(true);
-      expect(scoreDecision(c, rec, edl), c.id).toEqual({ result: "pass", failed: [] });
+      expect(scoreDecision(c, rec, edl), c.id).toMatchObject({ result: "pass", failed: [] });
       compared += rec.properties.filter((p) => p.execution === "applied" && p.applied && !p.applied.field.includes(",") && p.applied.field !== "emphasis").length;
     }
     // The comparison is not empty: applied fields were compared with the cut.
     expect(compared).toBeGreaterThan(5);
+  });
+
+  it("the reviewer's records: a winner whose value means something else fails, applied with no entry fails, guidance is not compared", async () => {
+    const c = DECISION_CASES.find((x) => x.id === "guidance-is-not-the-request")!;
+    const { decision: rec, edl } = cutAndRecord(await decisionRequest(c, "structured"), STAND_IN_ANSWER);
+    const bg = rec.properties.find((p) => p.path === "typography.background")!;
+    expect([bg.source!.rank, bg.execution, bg.applied!.to, edl.style!.textBox]).toEqual(["confirmed_preference", "applied", "light", "light"]);
+    // 1. The preference's light box won, applied.to changed to "dark" and the cut showing dark: the record contradicts itself.
+    const said = { ...rec, properties: rec.properties.map((p) => (p === bg ? { ...p, applied: { ...p.applied!, to: "dark" } } : p)) };
+    const darkCut = { ...edl, style: { ...edl.style!, textBox: "dark" as const } };
+    const s1 = scoreDecision(c, said, darkCut);
+    expect(s1.result).toBe("fail");
+    expect(s1.failed).toEqual([expect.stringMatching(/^the cut: typography\.background: the winner's value .* means style\.textBox "light", the record says "dark"$/)]);
+    // 2. Recorded applied with the applied entry removed.
+    const bare = { ...rec, properties: rec.properties.map((p) => (p === bg ? (({ applied: _a, ...rest }) => rest)(p) : p)) };
+    expect(scoreDecision(c, bare, edl).failed).toEqual(["the cut: typography.background: recorded as applied with no record of what was applied"]);
+    // 3. Recorded guidance: not compared with the cut, and said so.
+    const guided = { ...rec, properties: rec.properties.map((p) => (p === bg ? (({ applied: _a, ...rest }) => ({ ...rest, execution: "guidance" as const }))(p) : p)) };
+    const s3 = scoreDecision(c, guided, darkCut);
+    expect(s3.failed).not.toEqual(expect.arrayContaining([expect.stringMatching(/^the cut: typography\.background/)]));
+    expect(s3.notCompared).toContain("typography.background: guidance, not compared with the cut (the model was free to follow it or not)");
+    // A value kept as a marker is not passed silently.
+    const marked = { ...rec, properties: rec.properties.map((p) => (p === bg ? { ...p, value: { text: true, chars: 12 } } : p)) };
+    expect(cutCheck(edl, marked as typeof rec).notCompared).toContain("typography.background: the record keeps the value as a marker; cannot be compared");
   });
 
   it("fail when the cut does not carry what the record says won, whichever of the two is wrong", async () => {
