@@ -47,7 +47,8 @@
    label wraps under its box on a phone; a long typeface name breaks rather than pushing the row sideways. */
 .es-parts { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
 .es-parts-ask { margin: 0 0 var(--sp-1); padding: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); }
-.es-parts .es-part { align-items: flex-start; max-width: 68ch; }
+/* Up to eighteen parts in a row: at the primitive's own bold weight every line would shout, so the list reads at body weight. */
+.es-parts .es-part { align-items: flex-start; max-width: 68ch; font-weight: var(--fw-regular); }
 .es-parts .es-part input { margin-top: var(--sp-1); flex: none; }
 .es-parts .es-part > span { min-width: 0; overflow-wrap: anywhere; }
 .es-part-note { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
