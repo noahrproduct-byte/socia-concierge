@@ -328,7 +328,9 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
     const firstFrom = (x: number) => { let [lo, hi] = [0, merged.length]; while (lo < hi) { const mid = (lo + hi) >> 1; if (merged[mid].atSec < x) lo = mid + 1; else hi = mid; } return lo; };
     const nearOf = (x: number, k: number) => {
       const out: Merged[] = [];
-      for (let i = firstFrom(x - L.minGapSec); i < merged.length && merged[i].atSec < x + L.minGapSec; i++) if (Math.abs(merged[i].atSec - x) < L.minGapSec && shotAt(merged[i].atSec) === k) out.push(merged[i]);
+      // The window is a hair wider than the gap, so the one test that decides (the distance, as a difference) is the
+      // same whether a frame sits exactly the gap away or not: sums and differences of seconds do not always agree.
+      for (let i = firstFrom(x - L.minGapSec - 1e-6); i < merged.length && merged[i].atSec <= x + L.minGapSec + 1e-6; i++) if (Math.abs(merged[i].atSec - x) < L.minGapSec && shotAt(merged[i].atSec) === k) out.push(merged[i]);
       return out;
     };
     times.forEach((t, i) => {

@@ -30,8 +30,8 @@
 //     caption replaced in place, are found at the first frame that shows the
 //     change; a change in the first half second is given at half a second;
 //   - no change is given for: no text, text there all along, a cut or a
-//     dissolve (told or not, on the pictures tested), a change of text closer
-//     than half a second to a cut or any part of a dissolve, a still picture
+//     dissolve (told or not, on the pictures tested), a change of text less
+//     than half a second before a cut or a dissolve, a still picture
 //     made brighter, flashed or strobed, a picture that comes to rest or starts
 //     to move, text on screen under half a second;
 //   - on the pictures tested: a missed cut between two soft still pictures; a
@@ -65,11 +65,12 @@
 //       found at 3 pixels a frame); the same caption coming and going at once is found;
 //   (d) a missed cut between two soft pictures that differ in half the squares
 //       or fewer, with a caption in the second, is reported (5 of 6 such pairs);
-//   (e) grain above 12 grey levels misses an appearing caption (16 and 20 were
-//       tried);
+//   (e) heavy grain misses an appearing caption: at 16 grey levels it was found
+//       in 8 of 12 tries, at 20 in none;
 //   (f) timing: text that goes in the last half second of the video is given
-//       early; a fade in over 7 or 8 frames is given a frame before it is
-//       whole; a fade out is given when it begins.
+//       early; a fade in over 8 frames is given a frame before it is whole
+//       (over 7 frames it was given when whole); a fade out is given when it
+//       begins.
 // Also not found: text that moves with the picture or scrolls; small, thin or
 // faint text; text replaced in place by text sharing most of its strokes; a
 // change of colour or style in place. Not told apart: edit text from text in
@@ -160,7 +161,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * picture change all at once; `blends`: the dissolves it found. No moment is given near either. `stop`: asked
  * between moments; once it says yes, the search ends and null is given (nothing found so far is kept); a stop that
  * throws is a stop. Guarded: frames that are not bytes, missing options, sizes, counts and rates that are not
- * numbers or are out of range, and cut and dissolve lists holding things that are not numbers; each gives no change.
+ * numbers or are out of range: each gives no change. Entries of the cut and dissolve lists that are not numbers are
+ * skipped, and the search runs without them.
  */
 export function findTextChanges(frames: Uint8Array, a: { width: number; height: number; fps: number; cuts?: readonly number[] | null; blends?: readonly { atSec: number; lengthSec: number }[] | null; stop?: () => boolean }): number[] | null {
   if (!(frames instanceof Uint8Array) || !a || typeof a !== "object") return [];

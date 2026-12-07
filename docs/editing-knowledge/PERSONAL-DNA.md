@@ -538,7 +538,7 @@ whole picture or of its light. The header says it in full.
 with a caption held is reported as a change (a fade to black at the end of a reel over moving footage gives a false
 change); a change of light on part of a still picture is refused only sometimes; text fading in or out over five
 frames or more over a slow pan of a smooth picture is often missed; a missed cut between two similar soft pictures
-with a caption in the second is reported; grain above 12 grey levels misses an appearing caption; a fade out is
+with a caption in the second is reported; heavy grain misses an appearing caption (found in 8 of 12 tries at 16 grey levels, in none at 20); a fade out is
 given when it begins, and text going in the last half second is given early. It cannot tell edit text from text in
 the scene.
 
