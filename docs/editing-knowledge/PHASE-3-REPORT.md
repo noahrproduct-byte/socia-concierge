@@ -175,10 +175,9 @@ Nothing described or interpreted reaches a customer. A study as it runs today lo
 
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
-fills in: see sections 5 and 6). The schema can hold 93 style paths (79 before part 12b, 84 before the nine places for what a look saw).
-What the editor does with them today: set by a rule 10 (the ninth, the video's length, since workstream D's item
-D1; the tenth, the captions as seen, in three of its parts, since item D2), the editor has the operation but no rule sets it 20, the editor cannot 15 (eight of the nine places for what a look saw
-among them), not recorded in the capability map 48.
+fills in: see sections 5 and 6). The schema's style paths, and what the editor does with each today, are counted in `PERSONAL-DNA.md`, "What a
+profile can hold, and what the editor does with it" (79 before part 12b, 84 before the nine places for what a look
+saw, 93 before the four for what was heard).
 
 ## 8. Evidence and confidence
 
@@ -318,10 +317,10 @@ measure held on a cut, with the rest of pace still guidance only, is not yet per
 (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
-**Class: Editor cannot**, for fifteen of the profile's 93 paths: placing text freely (the editor has three slots),
+**Class: Editor cannot**, for the paths counted in `PERSONAL-DNA.md` ("What a profile can hold"): placing text freely (the editor has three slots),
 setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
 action, end card, animated text), and acting on a description of how the brand's own videos look in the words a
-look at their frames uses (eight places, added with the findings from what a look saw; the ninth, the captions as seen, is acted on in three of its parts and is counted with the paths a rule sets). A preference for any of
+look at their frames uses (eight places, added with the findings from what a look saw; the ninth, the captions as seen, is acted on in three of its parts and is counted with the paths a rule sets), and what was heard in them and how they are told (four places: "Heard in a brand's videos: counted and shown"). A preference for any of
 them is stored and reported as unsupported, never applied. The wider list of what the editor lacks, including Noah's ten, is in
 `EDITOR-CAPABILITY-BACKLOG.md`.
 
