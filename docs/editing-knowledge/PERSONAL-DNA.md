@@ -401,6 +401,12 @@ already uses. No model is asked anything.
     the job's own margin covers. Measured on this machine with
     the shipped ffmpeg on made-up sound: see "Speech and music across a brand's videos" below.
   - Neither is part of whether a reading is `completed`.
+- Where the text over the picture likely changes inside a shot (reader version 5, `textChanges.ts`). Not a
+  measurement: a detector's judgement, from the picture alone, of the moments where text laid over the picture
+  appears, goes or is replaced while the shot goes on, kept as `likelyTextChanges` (seconds) beside the
+  measurements, with a note that says what it is. It runs only after the pass for dissolves, in what is left of the
+  scan's own time, so a read takes no longer than before. It is used by the frame plan, nowhere else. See "Text
+  that changes inside a shot" below.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
   file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
   frame's size and rate are not part of that: a file may not state them. Neither are the look and the loudness,
@@ -484,8 +490,9 @@ there is a moment just outside it to take instead (the dissolves the reader give
 another, because two that touch or have a tenth of a second or less between them are kept as one change; so
 there is): the shot after a dissolve is looked at once its own picture has arrived, and a moment that falls
 inside one, the video's first moment included, is moved to just after it. The video's last moment is taken
-whatever is there. Dissolves came with reader version 3 (the version is now 4, which added whether speech and
-music are likely); a row read by an older reader shows as outdated for its technical measurements (`capabilities.ts`).
+whatever is there. Dissolves came with reader version 3 (the version is now 5: 4 added whether speech and music
+are likely, 5 where the text over the picture likely changes inside a shot); a row read by an older reader shows as
+outdated for its technical measurements (`capabilities.ts`).
 
 `blendTimes` is present, even when empty, only when dissolves were looked for and the changes of shot are kept
 one by one. It is left out, with the reason
@@ -515,6 +522,109 @@ short of the edit.
 The thresholds are SOCIA's own. They were set on that one real reel and on clips made for the purpose (dissolves
 of three lengths, a cut, a pan, a zoom, a push-in, a wipe, a slide, a change of brightness, fades, dips). They
 were not tuned on a customer's videos, and how often real footage gives a false dissolve is not known.
+
+## Text that changes inside a shot (`lib/editingDna/textChanges.ts`)
+
+**Why.** A look at a video's stills (below) is what finds the text on screen, and the frame plan chooses those
+stills from what the reader measured: a frame a little after each change of shot, and a few more inside a long
+shot. A caption that is replaced, appears or goes while the shot goes on has no change of shot to be caught by,
+and until reader version 5 the plan said so: "text that appears inside a shot can be missed". Noah's list for
+choosing frames (2026-12-05) includes "appearance of new text".
+
+**What it is.** A likelihood, not a measurement. Nothing reads a letter or knows that a shape is a letter: the
+detector finds a pattern that text laid over a picture usually makes and most of a picture does not, and anything
+else that makes the same pattern is taken for text too. It is kept as `likelyTextChanges`, under a name that says
+so, with a note on the reading: "Where the text over the picture changes inside a shot is a detector's likelihood,
+not a measurement, and how often it is right is not known. Text that moves, is on screen for under half a second
+or changes near a change of shot can be missed, and text in the scene can be taken for it." No accuracy is given
+anywhere, because none was measured: there are no videos whose changes of text a person has marked to measure it
+against.
+
+**How it is told.** Text added in an edit is drawn on top of the picture: it holds perfectly still while the
+picture under it moves or not, and its strokes are sharp, light against dark, packed close together along a line.
+The picture is decoded once more as small grey frames in its own shape (about 57,600 pixels: 180 by 320 for 9:16,
+320 by 180 for 16:9, 240 by 240 for a square), six a second. Over a stretch of three frames (half a second) a pixel
+is still when its grey level moves by no more than 14 of 255, and a still stroke edge when it is still and, in
+every frame, differs from one of its four nearest neighbours by 90 or more. At each moment, with the stretch
+before and the stretch after:
+
+- a pixel still on both sides at about the same grey level (within 30) has not changed; any other pixel appeared
+  when it is a still stroke edge after, and went when it is one before;
+- the frame is cut into squares of 10 pixels a side; a square holds changed text when a fifth or more of its pixels
+  appeared (or went);
+- a change is kept only where three or more such squares lie side by side in one row: a line of text, about a
+  sixth of the frame wide in a 9:16 video, a short word at caption size.
+
+What is refused, so that it is not taken for text: a change any of whose moments reaches a cut or a dissolve the
+reader found (a new caption that comes with a new shot is the shot's, and the plan already looks just after it); a
+change over more than half of the squares (the picture changed, not its text: a cut the reader missed, a flash); a
+moment across which the share of the frame that holds still changes by more than three tenths (the picture coming
+to rest or starting to move); and a square whose still pixels that changed rise and fall together, which is the
+same picture lit differently. Text that appeared is given at the first frame that shows it whole; text that went,
+at the first frame without it; a change in the first half second at half a second. Changes closer together than
+half a second are one, at the first.
+
+**What the reader does.** After the pass for dissolves, and only when that pass gave its answer (so a dissolve it
+could not look for is never the only thing between a change of text and a change of shot), in what is left of the
+scan's own 60 seconds: not begun with less than 3 seconds left, and the search itself stopped when the 60 seconds
+are used up. So a read takes no longer than it could before. Videos up to 180 seconds, as for dissolves. Each way it
+is not done is said in the reading: dissolves were not looked for, so neither was this; the file does not state the
+size of its picture; too little time was left; the pass did not finish or did not reach the end of the picture; or
+the search ran out of the scan's time. Then `likelyTextChanges` is absent; present (even empty) means it was looked
+for. The store refuses a list out of order, one beside a picture that was not scanned, or one with a change of text
+at a change of shot. It is not part of whether a reading is `completed`. On this machine (shared with other work),
+the shipped ffmpeg's pass over Noah's 13 second reel took 0.35 to 0.6 seconds and the search 0.11 to 0.3 seconds;
+how long either takes on the server is not measured.
+
+**In the frame plan.** A frame is taken 0.3 seconds after each change (`framePlan.ts`), and moved out of a dissolve
+like any other. Captions that change word by word can give a change every half second, a few hundred in a long
+video, so a flood cannot crowd out the opening, the shots or the ending: at most a quarter of the ceiling's frames
+(4 of 16) are given to changes of text ahead of the shots, chosen evenly from all of them, and any more are kept only
+where there is room once every other kind of moment has its frame. A video with no more changes than that keeps
+them all ahead of the shots, as the plan always did. The plan uses the stored times wherever a look is planned (a
+study's look, and a look at a video already read), because it reads them from the measurements it is given.
+
+**On the one real edit.** Noah's hand-cut reel (13.2 seconds, 2026-12-06, the shipped ffmpeg, the whole reader).
+What is really there, from stills taken six a second: a first caption ("when it comes out looking like this")
+from about 0.17 seconds, fading out at about 4.0 seconds; a second ("and you still have to share it") fading in by
+about 4.5 seconds and out at about 9.3 seconds, as the picture dissolves to a pizza box; and an end card ("Nashville,
+Tennessee", "Order now", "salvopizza.com") that fades in with the darkening picture at about 11.7 seconds, where the
+reader found a dissolve. Found: 0.5 (the first caption, given at half a second because it came earlier), 4, 4.5 and
+9.33: every change of text inside a shot, none that is not one. The end card is not given: it comes with a
+dissolve the reader found, and the shot's own frame just after that dissolve shows it. The 4 and 4.5 changes come
+with a soft change of shot at about 4.2 seconds that the reader does not find (above), so they are also where the
+plan now looks at the new shot. On this reel the frames they add show nothing the plan did not already see: the
+first caption is in the opening frame and the second in the frames the long first shot already had. So the plan is
+two frames longer (and its look a little dearer) for nothing new here. One reel proves little: it has two captions,
+clean, high-contrast and centred, and nothing that moves.
+
+**What it does not find, and does not claim to.**
+
+- Text that moves with the picture or across it: a sign the camera pans past, a title that drifts or scrolls, text
+  tracked onto something that moves.
+- Text on screen for under half a second, unless part of what is drawn holds still for longer. Captions that change
+  word by word several times a second are found as a run of changes no two closer than half a second, wherever part
+  of what is drawn (often the dark edge round the letters, where one word overlaps the next) holds still that long;
+  which words changed, and how many changes there really were, is not known.
+- A change within about half a second of a cut or a dissolve, or at the moment the picture starts or stops moving
+  (where it can also be given a few tenths of a second early).
+- Small text (under about three squares of a line), thin or faint text, text with little contrast against what is
+  behind it, and a change of colour, size or style of text that stays where it was.
+- Text that fades in over more than a few frames is found once it holds still, not when it began to come.
+
+What it cannot tell apart: text added in the edit from text in the scene (a sign, a label or a screen that appears,
+goes or stops moving is taken for text, and so is anything drawn sharp, light against dark and close together that
+holds still: a graphic, a logo, a sticker, a fence); burned-in subtitles from any other edit text; what goes from
+what is covered (a band that slides over the picture makes the picture's own edges go: a lower third that slides in
+can be given twice, as it begins to cover the picture and as it comes to rest); a change of text from a change of a
+graphic with fine detail.
+
+The thresholds are SOCIA's own. They were set on that one real reel and on frames made for the tests (text appearing
+on a still and on a moving picture, a caption replaced, a cut, a dissolve, a flash and a strobe, a picture coming to
+rest, a lower third sliding in, words built up and replaced several times a second). They were not tuned on a
+customer's videos, and how often real footage gives a false change, or misses a real one, is not known. Videos read
+by an older reader do not have it and are not read again because the reader changed: their plans say that where
+text changes was not looked for, as before.
 
 ## A run
 
@@ -2016,19 +2126,20 @@ niche scan are not moved onto this one here, and still pay separately for a Reel
 the opening; a later moment of a first shot long enough to hold a line (never later than a long shot's first
 extra frame would be); each shot a little after its cut (so a
 dissolve has settled); extra frames inside a long shot, where framing or text can change without a cut; a frame
-just after each place on-screen text was measured to change, when a caller has measured that; the start of the
-last shot and the ending. Two videos of the same length get different frames at different moments. The limits
+just after each moment where the reader found the text over the picture likely changes inside a shot (above, "Text
+that changes inside a shot"), or where a caller says it does; the start of the last shot and the ending. Two videos of the same length get different frames at different moments. The limits
 can be set (most and fewest frames, the gaps, what counts as a long shot) inside hard ends. Past the ceiling
-(16 by default) the least informative kind of moment goes first: the extra looks into long shots, then the start
-of the last shot, then the later moment of the first shot, then shots; a measured change of text, the ending and
+(16 by default) the least informative kind of moment goes first: changes of text past a quarter of the ceiling,
+then the extra looks into long shots, then the start of the last shot, then the later moment of the first shot,
+then shots; the changes of text up to a quarter of the ceiling (chosen evenly from all of them), the ending and
 the opening are kept longest. Within a kind, the one that leaves the smallest hole is taken out, one at a time,
 so what is kept stays spread through the whole video (the first version dropped everything from the end, and a
 90 second video with a cut a second kept only its first 16 seconds; the second review found the loosest limits
 on a ten hour video took about nine seconds to plan, and the same plan is now found at once). What was left out is counted and said. Where cuts were not measured, or only over the start, frames are spread
 through the rest and the plan says so. Of the seven things Noah listed, "different caption treatments" and
-"important visual moments" cannot be known before a frame has been looked at; the plan claims neither. **Not
-built: the pass that finds where on-screen text changes.** Without it the plan says text that appears inside a
-shot can be missed.
+"important visual moments" cannot be known before a frame has been looked at; the plan claims neither. Where the
+reader did not look for changes of text (a video read before reader version 5, or one whose reading says why not),
+the plan says that text that appears inside a shot can be missed.
 
 **Taking the stills** (`lib/videoObservations/stills.ts`). One short run of the shipped ffmpeg for each chosen
 moment, from the picture the measurements are of (a file can hold more than one), in the video's own shape and
@@ -2466,8 +2577,9 @@ rows for the video (the four looked kinds). The states: current, missing, outdat
 the reader or of the kind's shape), in progress, failed, gave up, not possible (there is no file SOCIA read), and
 not built. Audio is whether speech and music are likely, from the video's own reading: not possible when the video
 was not read or its file has no sound track; outdated when it was read by a reader older than version 4, which
-listened to the sound and did not keep these; current when a version 4 reading holds both; missing when it holds
-one or neither. Why is in the reading's notes, not in the state: among the reasons, the sound did not cover the
+listened to the sound and did not keep these; current when a reading by version 4 or later holds both; missing when
+it holds one or neither. (A version 4 reading is outdated for its technical measurements, since version 5 also
+looks for changes of text, and current for audio: what it holds about the sound is what a reading today holds.) Why is in the reading's notes, not in the state: among the reasons, the sound did not cover the
 video, was longer than 300 seconds, was too short for the speech detector or could not be read, the video's
 length is not known, the speech detector ran out of time, or a detector gave something outside what is recorded.
 Some of these can never change for the same file, so "missing" is not a promise that a later reading has it. Nothing runs audio by itself; it
