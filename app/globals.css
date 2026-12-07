@@ -11942,7 +11942,7 @@ p.cbm-muted { display: block; }
 }
 @media (min-width: 1100px) {
   .cbb:has(.sd-tool) { display: grid; grid-template-columns: minmax(0, 1fr) 460px; column-gap: var(--sp-3); align-items: start; }
-  .cbb:has(.sd-tool) > .cbb-head, .cbb:has(.sd-tool) > .cbb-err { grid-column: 1 / -1; }
+  .cbb:has(.sd-tool) > .cbb-head, .cbb:has(.sd-tool) > .cbb-err, .cbb:has(.sd-tool) > .sd-remember { grid-column: 1 / -1; }
   .cbb:has(.sd-tool) > .sd-main { grid-column: 1; }
   .cbb:has(.sd-tool) > .sd-tool { grid-column: 2; position: sticky; top: 72px; max-height: calc(100vh - 96px); overflow-y: auto; }
 }

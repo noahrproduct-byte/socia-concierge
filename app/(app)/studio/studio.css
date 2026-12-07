@@ -1665,6 +1665,15 @@
 .sd-join-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-nav); }
 .sd-join-head img, .sd-join-head .sd-ph { width: 28px; height: 36px; object-fit: cover; border-radius: var(--r-chip); display: block; }
 .sd-join-head small { color: var(--text-muted); }
+/* "Remember this" (components/studio/RememberPrompt.tsx): a quiet inline offer under the editor's head, on the same
+   surface as the other notes. No motion of its own; it wraps at any width. Full width beside the tool panel:
+   app/globals.css, with the head. */
+.sd-remember { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); font-size: var(--fs-nav); min-width: 0; overflow-wrap: anywhere; }
+.sd-remember p { margin: 0; }
+.sd-remember-title { font-weight: var(--fw-semibold); }
+.sd-remember-does { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-secondary); }
+.sd-remember-level { color: var(--text-primary); }
+.sd-remember-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 /* ---- One page: section chips and headings (components/studio/ClipBuilder.tsx) ---- */
 .sd-nav { position: sticky; top: 64px; z-index: 2; display: flex; gap: var(--sp-1); padding: var(--sp-1) 0; margin: 0 0 var(--sp-2); background: var(--bg); overflow-x: auto; -webkit-overflow-scrolling: touch; }

@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { perUserLimit } from "@/lib/rateLimit";
-import { FEEDBACK_KINDS } from "@/lib/editingDna/feedback";
 import { preferenceViewFor } from "@/lib/editingDna/preferenceViewLoad";
 import { storeFailure } from "@/lib/editingDna/routeAnswers";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
 import { rememberEdit } from "@/lib/editingLearning/remember";
+import { REMEMBER_BODY } from "@/lib/editingLearning/rememberRequest";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -29,14 +28,11 @@ export const maxDuration = 30;
 //       Editing DNA is not switched on for the account (the editor should then
 //       not offer the button);
 //   403 { error } a Member: only the owner and Admins change the brand's style.
-// Nothing here changes a cut, and no model is called.
+// Nothing here changes a cut, and no model is called. The request's shape is REMEMBER_BODY
+// (lib/editingLearning/rememberRequest.ts), the one the editor's "Remember this" builds its request with.
 
 const MEMBER = "Only the workspace owner or an admin can change this brand's editing style.";
-const body = z.object({
-  kind: z.enum(FEEDBACK_KINDS),
-  buildId: z.string().uuid(),
-  scope: z.enum(["brand", "project"]),
-}).strict();
+const body = REMEMBER_BODY;
 const BAD = "Send what to remember (one of the editor's settings), the cut it is on, and whether it is for the brand or for this project only.";
 
 export async function POST(req: Request) {

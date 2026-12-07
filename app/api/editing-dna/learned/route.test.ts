@@ -100,6 +100,16 @@ describe("what a request may say", () => {
     expect(await r.json()).toEqual({ preference: { view: PREF }, level: { level: "applied", label: "L", says: "S" }, said: "Saved." });
   });
 
+  it("remember: the request the editor's Remember this sends (lib/editingLearning/rememberRequest.ts) is taken as it is, for both scopes", async () => {
+    const { rememberBody } = await import("@/lib/editingLearning/rememberRequest");
+    for (const scope of ["brand", "project"] as const) {
+      rememberEdit.mockClear();
+      const r = await remember.POST(req(rememberBody("caption_position", CUT, scope)));
+      expect(r.status, scope).toBe(200);
+      expect(rememberEdit).toHaveBeenCalledWith(STORE, { kind: "caption_position", buildId: CUT, scope });
+    }
+  });
+
   it("a refusal is the store's own sentence; a failure of the database is one plain sentence", async () => {
     rememberEdit.mockResolvedValueOnce({ ok: false, code: "invalid", error: "SOCIA's editing style has no place for whether captions are shown, so it can't be remembered." });
     const bad = await remember.POST(req({ kind: "captions_shown", buildId: CUT, scope: "brand" }));
