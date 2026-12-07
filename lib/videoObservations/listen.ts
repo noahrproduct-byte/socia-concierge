@@ -354,6 +354,15 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
     }
   }
 
+  // A last try that stopped before it ended, with no later send to come, may have left its sound file behind: the
+  // file is removed and the try closed at no cost, once, whatever note the try left (a job that answered or was given
+  // up on included; its note stays on the row, so a copy still to be deleted is asked about by the next call).
+  if (row && soundLeft(row, before, now)) {
+    await deps.bucket.remove(soundPath(owner, a.fingerprint)).catch(() => undefined);
+    await failObservation(deps.svc, a.key, "transcript", V, { attempt: row.attempts }, { error: LISTEN_NOTES.leftUnfinished, costMicros: 0 }).catch(() => undefined);
+    return nothing("not_now", { why: "out_of_tries" });
+  }
+
   // 3. A refused answer: never asked about again and never sent again. Its copy is deleted if that is still to be
   //    done (whatever the row's tries); the try is closed at no cost while tries remain, so the row is given up on.
   if (row && before.job?.ended === "answered") {
@@ -375,14 +384,8 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
     await noteClosed(deps.svc, a.key, "transcript", V, { status: "failed", attempts: row.attempts }, after).catch(() => undefined);
   }
 
-  // 5. The row's count of tries, and its wait after a failed try, limit new sends (and copies). A last try that
-  //    stopped before it ended may have left its sound file behind with no later send to remove it: the file is
-  //    removed and the try closed, once.
+  // 5. The row's count of tries, and its wait after a failed try, limit new sends (and copies).
   const why = notNow(row, now);
-  if (why === "out_of_tries" && row && soundLeft(row, before, now)) {
-    await deps.bucket.remove(soundPath(owner, a.fingerprint)).catch(() => undefined);
-    await failObservation(deps.svc, a.key, "transcript", V, { attempt: row.attempts }, { error: LISTEN_NOTES.leftUnfinished, costMicros: 0 }).catch(() => undefined);
-  }
   if (why) return nothing("not_now", { why });
 
   // 6. An editor clip of the same file, of the same customer, already has a transcript: copied at no cost, if it

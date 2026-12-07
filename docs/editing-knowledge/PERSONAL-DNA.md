@@ -2785,8 +2785,8 @@ worst $1.05. A reading at Sonnet-class prices is about 1,500 tokens in ($0.003) 
 given as much room as the two-cent ceiling then allows, up to 4,000 tokens (about 1,700 for a minute of speech),
 because the model's thinking, which cannot be turned off on this model family, counts against the same limit. A
 reading whose answer would get less than 1,000 tokens is not started: about four minutes or more of dense speech in
-plain Latin letters, and much less in a script counted by its bytes (past about 1,200 Japanese or Chinese characters
-at Sonnet-class prices).
+plain Latin letters, and much less in a script counted by its bytes (past about 1,000 to 1,200 Japanese or Chinese
+characters at Sonnet-class prices, fewer when the recogniser gives one character a word).
 At most $0.02 a reading by its estimate, usually much less. Every cost goes to the day's total for automatic jobs
 (`addJobSpend`), never to a customer's monthly ceiling or credits.
 

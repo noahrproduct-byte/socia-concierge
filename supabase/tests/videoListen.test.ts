@@ -576,6 +576,19 @@ describe("a job already sent is followed to an end (review findings S1 to S3, P4
     // And never again.
     const again = make({ at: T0 + 40 * H });
     expect([(await listen(again, f)).why, again.remove.mock.calls.length, again.submit.mock.calls.length]).toEqual(["out_of_tries", 0, 0]);
+    // The same where the dead try's job had answered and been refused before it died (its note is on the row): the
+    // file is removed and the try closed, once, and the note is kept.
+    const g = fp();
+    const kg = keyOf(g);
+    for (const at of [T0, T0 + 7 * H]) await listen(make({ at, submit: async () => { throw new Error("TEST"); } }), g);
+    const c3 = await claimObservation(svc, kg, "transcript", 1, new Date(T0 + 14 * H));
+    if (!c3.claimed) throw new Error("TEST: not claimed");
+    await noteTry(svc, kg, "transcript", 1, c3, { sound: { seconds: 12 }, wavPath: soundPath(OWNER, g), job: { provider: "assemblyai", id: "TEST-answered", ended: "answered", removed: "yes" } });
+    const swept = make({ at: T0 + 14 * H + stale });
+    expect([(await listen(swept, g)).why, swept.remove.mock.calls, swept.submit.mock.calls.length, swept.poll.mock.calls.length]).toEqual(["out_of_tries", [[soundPath(OWNER, g)]], 0, 0]);
+    expect(await row(kg)).toMatchObject({ status: "failed", attempts: 3, error: LISTEN_NOTES.leftUnfinished, frames: { job: { id: "TEST-answered", ended: "answered" } } });
+    const after = make({ at: T0 + 40 * H });
+    expect([(await listen(after, g)).status, after.remove.mock.calls.length, after.submit.mock.calls.length]).toEqual(["not_now", 0, 0]);
     // A job noted and still open is not this case (it is collected, step 2); a row with tries left is not either.
     expect(soundLeft({ status: "pending", attempts: 3, claimedAt: new Date(T0).toISOString() }, { job: { provider: "assemblyai", id: "J" } }, new Date(T0 + stale))).toBe(false);
     expect(soundLeft({ status: "pending", attempts: 2, claimedAt: new Date(T0).toISOString() }, null, new Date(T0 + stale))).toBe(false);
