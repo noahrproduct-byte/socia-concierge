@@ -283,7 +283,9 @@ seed_ids(id, v) as (values
   ('sound-of-the-action', 1), ('strongest-line-first', 1), ('question-hook', 1), ('pov-premise-line', 1),
   ('matched-before-after', 1), ('niche-repeated-opening-lines', 1), ('product-reveal', 1), ('process-bookends', 1),
   ('one-action-shown-whole', 1), ('burst-then-hold', 1), ('hard-cuts-by-default', 1), ('caption-pages-mid-frame', 1),
-  ('selective-word-emphasis', 1)
+  ('selective-word-emphasis', 1), ('one-take-skit', 1), ('food-reel-two-second-beat', 1), ('food-reel-text-led', 1),
+  ('product-a-or-b', 1), ('talking-head-one-take', 1), ('two-act-story', 1), ('screen-demo-zoom-fade', 1),
+  ('demo-steps-held', 1), ('two-text-moments-at-most', 1)
 ),
 -- (end of the lists shared word for word by the precheck, baseline and postcheck)
 -- The constraint guards in the files look a name up across the whole database,
@@ -395,7 +397,7 @@ table_rows(ord, step, tbl, n, expected) as (
     (1, '1 edit-patterns.sql', 'public.edit_patterns', 'unchanged by the files'),
     (2, '2 editing-knowledge.sql', 'public.editing_preferences', 'unchanged by the files (only the app writes it, and not while EDITING_KNOWLEDGE is off)'),
     (3, '2 editing-knowledge.sql', 'public.reference_videos', 'unchanged by the files (only the app writes it, and not while EDITING_KNOWLEDGE is off)'),
-    (4, '2 editing-knowledge.sql', 'public.editing_techniques', 'the seed adds its 25 techniques; nothing else'),
+    (4, '2 editing-knowledge.sql', 'public.editing_techniques', 'the seed adds its 34 techniques; nothing else'),
     (5, '2 editing-knowledge.sql', 'public.editing_knowledge_history', 'grows by one row per technique the seed adds or updates'),
     (6, '4 editing-knowledge-rollout.sql', 'public.editing_knowledge_accounts', 'unchanged by the files (accounts are added by hand, later)'),
     (7, '0 requirements', 'public.workspaces', 'unchanged by the files (referenced only)'),
