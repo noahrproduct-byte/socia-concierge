@@ -1,6 +1,6 @@
 // Phase 4 research B (2026-12-07): music, audio editing, sound design, beat sync and audio hooks. Pure.
 //
-// Written from docs/plans/phase-4-research/research-B.md (researched 2026-12-07). Only the sources that file marks
+// Written from docs/video-editing/professional/research/research-B.md (researched 2026-12-07). Only the sources that file marks
 // OPENED, and the one book it cites for its well-known stated principle (marked as a book), are cited; a technique
 // whose only sources were search-only, failed or missing is not here (the integration report lists them). Every
 // URL, title, publisher, section and date is copied from the research file's sources register; each `note` is the
@@ -22,9 +22,9 @@ import type { Evidence } from "../../evidence";
 import type { TechniqueInput } from "../../types";
 import type { SeedTechnique } from "../techniques";
 
-const REVIEWED = "2026-12-07T00:00:00.000Z";
-const staged = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: REVIEWED, reach: "staged", ...technique } });
-const combination = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: REVIEWED, ...technique } });
+// No person has reviewed these entries: `reviewedAt` is null on every research entry (./index.ts RESEARCH_REVIEWED_AT).
+const staged = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: null, reach: "staged", ...technique } });
+const combination = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: null, ...technique } });
 
 /** The prefix that marks a book cited for its well-known stated principle, not read in full. */
 export const BOOK = "Book, cited for its well-known stated principle (not read in full)";
@@ -32,7 +32,8 @@ export const BOOK = "Book, cited for its well-known stated principle (not read i
 export const SYNTHESIS = "SOCIA's synthesis of its sourced members";
 
 type Source = Omit<Evidence, "note">;
-const src = (s: Source) => (note: string, kind: Evidence["kind"] = s.kind): Evidence => ({ ...s, kind, note });
+// `ref` is the page's address, or for the book its citation (the seed's test needs a reference on every source).
+const src = (s: Source) => (note: string, kind: Evidence["kind"] = s.kind): Evidence => ({ ...s, ref: s.ref ?? s.url ?? `${s.title}, ${s.publisher}`, kind, note });
 
 // The research file's sources register (section 1), OPENED rows and the one book.
 const S1 = src({ kind: "technical_fact", source: "EBU Tech, EBU R128", title: "EBU R128 publication page", publisher: "EBU Tech", url: "https://tech.ebu.ch/publications/r128", date: "v5.0, Nov 2023" });
@@ -53,6 +54,9 @@ const S13 = src({ kind: "technical_fact", source: "TikTok Business Help, Commerc
 const S14 = src({ kind: "technical_fact", source: "Meta for Creators, Reels best practices", title: "Reels best practices", publisher: "Meta for Creators", url: "https://creators.facebook.com/reels-best-practices-tips-tricks", section: "Tip 8" });
 const S15 = src({ kind: "professional_principle", source: "StudioBinder, film sound effect techniques", title: "Film sound effect techniques", publisher: "StudioBinder", url: "https://www.studiobinder.com/blog/film-sound-effect-techniques/" });
 const S19 = src({ kind: "professional_principle", source: `${BOOK}: Walter Murch, In the Blink of an Eye`, title: "In the Blink of an Eye (the Rule of Six)", publisher: "Walter Murch, Silman-James Press, 1995 (2nd ed. 2001)", date: "1995" });
+
+/** Two opened sources the held-back even-speech-level cites as added sources (../heldBack.ts). */
+export const B_SOURCES = { S4, S12 } as const;
 
 export const RESEARCH_B: SeedTechnique[] = [
   // -------------------------------------------------------------------------

@@ -8,15 +8,7 @@
 import { cutSpeaks } from "@/lib/music/taste";
 import { sentenceEnd } from "@/lib/studioClips/cutCheck";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
-
-export type ToolsB = {
-  measure: (spec: CheckSpec, rule: Rule) => Rule;
-  nc: (why: string) => Rule;
-  nope: (why: string) => Result;
-  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
-  PICTURE: Rule; SOUND: Rule; MEANING: Rule;
-};
+import type { CheckSpec, CheckTools, Cut, Rule } from "../techniqueChecks";
 
 /** A word that ends a sentence, as the cut check reads one (lib/studioClips/cutCheck.ts SENTENCE_END). */
 const SENTENCE_END = /[.!?…]["')\]]?$/;
@@ -25,7 +17,7 @@ const INSIDE_SEC = 0.02;
 const byIdOf = (clips: ClipForEdl[]) => new Map(clips.map((c) => [c.id, c]));
 const wordsOf = (clips: ClipForEdl[]) => Object.fromEntries(clips.map((c) => [c.id, c.words]));
 
-export function researchChecksB(t: ToolsB): Record<string, Record<string, Rule>> {
+export function researchChecksB(t: CheckTools): Record<string, Record<string, Rule>> {
   const { measure, nc, nope, judge } = t;
   const SPEECH_AT_JOINS: CheckSpec = { about: "speech", needs: ["clips", "joins"] };
   const SPEECH: CheckSpec = { about: "speech", needs: ["clips"] };

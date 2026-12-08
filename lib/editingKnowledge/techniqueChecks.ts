@@ -39,6 +39,14 @@ import { timeline } from "@/lib/studioClips/timeline";
 import { HOUSE_TRANSITIONS } from "@/lib/studioClips/houseStyle";
 import { presetOf } from "@/lib/textPresets";
 import { phase4Checks } from "./techniqueChecksPhase4";
+import { researchChecksA } from "./research/checks-a";
+import { researchChecksB } from "./research/checks-b";
+import { researchChecksB2 } from "./research/checks-b2";
+import { researchCChecks } from "./research/checks-c";
+import { d1Checks } from "./research/checks-d1";
+import { d2Checks } from "./research/checks-d2";
+import { integrationChecks } from "./research/checks-integration";
+import { RESEARCH_RENAMES, RESEARCH_TECHNIQUES } from "./seed/research/index";
 
 export type CheckStatus = "met" | "not_met" | "not_checkable";
 
@@ -158,6 +166,11 @@ export const MET_BY_ABSENCE: Record<string, Record<string, string>> = {
     "No dissolve runs over someone talking": "A prohibition on dissolves: every join was read and none is a soft join, so none runs over speech.",
     "No dissolve joins a shot to itself a moment later": "A prohibition on dissolves: every join was read and none is a dissolve.",
   },
+  // Phase 4 research (2026-12-07), "at most N" lines only.
+  "transition-chosen-for-meaning": { "The video uses at most two kinds of transition besides the cut": "\"At most two\" includes none: every join was read and each is a hard cut." },
+  "flash-rate-limit": { "No more than three flash joins fall within any one second": "\"No more than three\" includes none: every join was read and none is a flash." },
+  "join-with-meaning": { "No more than three flash joins fall within any one second": "\"No more than three\" includes none: every join was read and none is a flash." },
+  "offer-and-link-handoff": { "At most one ask is on screen: one text line marked as the ask, or the end card's ask": "\"At most one\" includes none: no line is marked as the ask and the end card carries none (the ask may be in the post caption)." },
 };
 
 // ---------------------------------------------------------------------------
@@ -444,6 +457,48 @@ const heroHold = measure(SHOTS, ({ edl }) => {
 });
 
 // ---------------------------------------------------------------------------
+// The tools the check files of other modules build with (./techniqueChecksPhase4.ts, ./research/checks-*.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a check file builds with: this file's own measure (so every measured line needs what it reads, in one place),
+ * its fixed reasons, and the two opening-line checks. One type for every check file; the research workstreams each had
+ * a local copy before the integration step (2026-12-07).
+ */
+export type CheckTools = {
+  measure: (spec: CheckSpec, rule: Rule) => Rule;
+  nc: (why: string) => Rule;
+  nope: (why: string) => Result;
+  met: (why: string, measured?: string, expected?: string) => Result;
+  notMet: (why: string, measured?: string, expected?: string) => Result;
+  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
+  PICTURE: Rule; SOUND: Rule; MEANING: Rule; NOT_A_CUT: Rule;
+  openingByTime: Rule; openingEndsBeforePayoff: Rule;
+};
+/** The real tools, for the check files and their tests. */
+export const CHECK_TOOLS: CheckTools = { measure, nc, nope, met, notMet, judge, PICTURE, SOUND, MEANING, NOT_A_CUT, openingByTime, openingEndsBeforePayoff };
+
+/**
+ * The research workstreams' checks (./research/checks-*.ts), keyed as the merged library has them: a check written for
+ * an entry merged into another (seed/research/index.ts RESEARCH_MERGES) is keyed by the entry kept, and only for the
+ * evaluation lines the kept entry still has (near-duplicate lines are said once there).
+ */
+function researchChecks(): Record<string, Record<string, Rule>> {
+  const lines = new Map(RESEARCH_TECHNIQUES.map((s) => [s.technique.id, new Set(s.technique.evaluation ?? [])]));
+  const out: Record<string, Record<string, Rule>> = {};
+  const sets = [researchChecksA(CHECK_TOOLS), researchChecksB(CHECK_TOOLS), researchChecksB2(CHECK_TOOLS), researchCChecks(CHECK_TOOLS), d1Checks(CHECK_TOOLS), d2Checks(CHECK_TOOLS), integrationChecks(CHECK_TOOLS)];
+  for (const set of sets) {
+    for (const [id0, rules] of Object.entries(set)) {
+      const id = RESEARCH_RENAMES.get(id0) ?? id0;
+      const has = lines.get(id);
+      if (!has) { out[id0] = { ...(out[id0] ?? {}), ...rules }; continue; }
+      for (const [line, rule] of Object.entries(rules)) if (has.has(line) && !out[id]?.[line]) out[id] = { ...(out[id] ?? {}), [line]: rule };
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // The checks, technique by technique, line by line
 // ---------------------------------------------------------------------------
 
@@ -681,12 +736,20 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
   },
 
   // ---- Phase 4 (2026-12-07): ./techniqueChecksPhase4.ts, built with the same tools ----
-  ...phase4Checks({ measure, nc, nope, met, notMet, judge, PICTURE, SOUND, MEANING, NOT_A_CUT, openingByTime, openingEndsBeforePayoff }),
+  ...phase4Checks(CHECK_TOOLS),
+
+  // ---- The Phase 4 research (2026-12-07): ./research/checks-*.ts, built with the same tools, keyed as merged ----
+  ...researchChecks(),
 };
 
 // ---------------------------------------------------------------------------
 // The check
 // ---------------------------------------------------------------------------
+
+/** What a rule reads, for the check files' tests: a measured rule's spec, "fixed" for one no cut can settle. */
+export function ruleSpec(rule: Rule): CheckSpec | "fixed" | undefined {
+  return FIXED.has(rule) ? "fixed" : MEASURED.get(rule);
+}
 
 /** What a line's check reads, for the tests: a measured line's spec, "fixed" for a line no cut can settle. */
 export function checkSpec(id: string, line: string): CheckSpec | "fixed" | undefined {

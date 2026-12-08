@@ -36,6 +36,8 @@
 import type { SeedTechnique } from "./techniques";
 import { P, PACE, REVIEWED_RULES } from "./techniques";
 import type { TechniqueInput } from "../types";
+import { A_SOURCES } from "./research/a";
+import { B_SOURCES } from "./research/b";
 
 const rule = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: REVIEWED_RULES, ...technique } });
 
@@ -193,7 +195,7 @@ const ENTRIES: { group: Group; seed: SeedTechnique }[] = [
     evidenceClass: "technical_fact",
     confidence: "medium",
   }) },
-  { group: "after", seed: rule(1, {
+  { group: "after", seed: rule(2, {
     id: "even-speech-level",
     name: "Speech brought to one even level",
     category: "audio_editing",
@@ -210,11 +212,14 @@ const ENTRIES: { group: Group; seed: SeedTechnique }[] = [
     evidence: [
       { kind: "technical_fact", source: "SOCIA audio cleanup (lib/studioClips/sound.ts)", ref: "lib/studioClips/sound.ts:1-9,16-35 (SOUND)", note: "targetDb -18, loudOverDb 5 at 3:1, quietUnderDb 8 lifted by up to 4 dB, ceilingDb -1, noiseCeilingDb -40; noise reduction and lowering background under speech are not done." },
       { kind: "technical_fact", source: "SOCIA audio cleanup (lib/studioClips/sound.ts)", ref: "lib/studioClips/sound.ts:58-62,101 (planSound)", note: "Nothing is planned with fewer than three audible windows, or when every change is under 0.5 dB; offered in the Look & sound panel (components/studio/FinishPanel.tsx)." },
+      // Phase 4 research B (integration, 2026-12-07): the professional basis, from the sources research-B.md T14 opened.
+      B_SOURCES.S4("The platform evens out loudness differences for viewers with stable volume, though not for every video: the edit still keeps one voice at one level.", "technical_fact"),
+      B_SOURCES.S12("Short-term (3 s) and integrated loudness meters let an editor see a voice's level swing from clip to clip.", "technical_fact"),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
   }) },
-  { group: "after", seed: rule(1, {
+  { group: "after", seed: rule(2, {
     id: "inspect-the-render",
     name: "Watch the finished file before it is saved",
     category: "quality_control",
@@ -230,6 +235,8 @@ const ENTRIES: { group: Group; seed: SeedTechnique }[] = [
     evaluation: ["The finished file has no render fault: its length and size match the cut, no black or frozen shot, sound present without dropouts", "Its sound does not clip and averages between -30 and -8 dB"],
     evidence: [
       { kind: "technical_fact", source: "SOCIA render check (lib/studioClips/renderCheck.ts)", ref: "lib/studioClips/renderCheck.ts:1-17,22-47 (RENDER)", note: "Noah's editing playbook, 2026-11-10, phase 2: inspect the rendered output. blackLuma 0.03, settleFrames 10, dropoutSec 0.4, level -30 to -8 dB; faults get one more try, clipping and level are told." },
+      // Phase 4 research A (integration, 2026-12-07).
+      { kind: "professional_principle", source: A_SOURCES.S28.publisher, ref: A_SOURCES.S28.url, title: A_SOURCES.S28.title, publisher: A_SOURCES.S28.publisher, url: A_SOURCES.S28.url, section: "Asset pre-check; Video; Audio", date: A_SOURCES.S28.date, note: "Quality control checks the start, middle and end of a delivered file for digital hits, ghosting, dropped or duplicate frames, and listens for crackle, pops and distortion." },
     ],
     evidenceClass: "technical_fact",
     confidence: "high",

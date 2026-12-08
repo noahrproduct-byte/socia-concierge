@@ -1,6 +1,6 @@
 // Phase 4 research, workstream D2: social editing, platform, formats, conversion and reference analysis. Pure.
 //
-// Built from docs/plans/phase-4-research/research-D2.md (read 2026-12-07). Every entry is staged (types.ts
+// Built from docs/video-editing/professional/research/research-D2.md (read 2026-12-07). Every entry is staged (types.ts
 // TECHNIQUE_REACHES): in the library, not released to cuts. A combination carries no reach of its own and follows its
 // members. Rules kept here:
 //   - Only sources the research file marks as opened are cited, copied as the file gives them (title, publisher, URL,
@@ -25,7 +25,7 @@ const READ = "2026-12-07T00:00:00.000Z";
 type Source = { title: string; publisher: string; url: string; date?: string };
 
 /** The research file's sources (its S-codes), copied as it gives them. Only the ones it marks as opened. */
-const S = {
+export const D2_SOURCES = {
   S1: { title: "Original content guidelines", publisher: "Instagram for Creators", url: "https://creators.instagram.com/original-content-guidelines/" },
   S2: { title: "What Creators Need To Know About Instagram Recommendations", publisher: "Instagram for Creators", url: "https://creators.instagram.com/blog/instagram-recommendations-eligibility-tips-creators", date: "2022-08-30, updated 2023-04-25" },
   S3: { title: "Reels Best Practices: Tips & tricks", publisher: "Meta for Creators", url: "https://creators.facebook.com/reels-best-practices-tips-tricks", date: "2022-06-17" },
@@ -52,14 +52,15 @@ const cite = (s: Source, kind: EvidenceKind, note: string): Evidence => ({
   title: s.title, publisher: s.publisher, url: s.url, ...(s.date ? { date: s.date } : {}),
 });
 
-const RESEARCH = "docs/plans/phase-4-research/research-D2.md";
+const RESEARCH = "docs/video-editing/professional/research/research-D2.md";
 /** A combination's own support: the research's synthesis of members that are each sourced. */
 const synthesis = (n: number, note: string): Evidence => ({
   kind: "hypothesis", source: "SOCIA's synthesis of its sourced members (Phase 4 research D2)", ref: `${RESEARCH} "Combinations" item ${n}`, note, observedAt: READ,
 });
 
-const staged = (technique: TechniqueInput): SeedTechnique => ({ seedVersion: 1, technique: { reviewedAt: READ, reach: "staged", ...technique } });
-const combo = (technique: TechniqueInput): SeedTechnique => ({ seedVersion: 1, technique: { reviewedAt: READ, ...technique } });
+// Read on READ; no person has reviewed these entries: `reviewedAt` is null on every research entry (./index.ts RESEARCH_REVIEWED_AT).
+const staged = (technique: TechniqueInput): SeedTechnique => ({ seedVersion: 1, technique: { reviewedAt: null, reach: "staged", ...technique } });
+const combo = (technique: TechniqueInput): SeedTechnique => ({ seedVersion: 1, technique: { reviewedAt: null, ...technique } });
 
 const ADS = "advertising guidance, not a rule for organic reach";
 
@@ -107,9 +108,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["One production feel holds from the first shot to the last", "The piece reads as made for the feed it is posted to, not pasted in from elsewhere"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(S.S8, "professional_principle", `TikTok asks for a do-it-yourself, not overly polished feel, vertical and at least 720p (${ADS}).`),
-      cite(S.S6, "professional_principle", `Meta asks for Reels made for the full-screen, sound-on environment (${ADS}).`),
-      cite(S.S3, "professional_principle", "Meta's 2022 Reels tips: use the app's own text and effects, and avoid third-party fonts and watermarks."),
+      cite(D2_SOURCES.S8, "professional_principle", `TikTok asks for a do-it-yourself, not overly polished feel, vertical and at least 720p (${ADS}).`),
+      cite(D2_SOURCES.S6, "professional_principle", `Meta asks for Reels made for the full-screen, sound-on environment (${ADS}).`),
+      cite(D2_SOURCES.S3, "professional_principle", "Meta's 2022 Reels tips: use the app's own text and effects, and avoid third-party fonts and watermarks."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -154,10 +155,10 @@ export const RESEARCH_D2: SeedTechnique[] = [
     ],
     evaluationBasis: ["software", "software", "audiovisual"],
     evidence: [
-      cite(S.S6, "research", `Meta reports that over 75% of Instagram Reels views are sound-on (${ADS}; platform-reported).`),
-      cite(S.S10, "research", `TikTok reports 88% of users it surveyed (2022) call sound vital to the experience (${ADS}; TikTok-commissioned, not independently checked).`),
-      cite(S.S12, "research", `Google says assets with sound on raise conversions by over 20% (${ADS}; platform-reported).`),
-      cite(S.S17, "professional_principle", "A third-party guide stresses that many people watch with the sound off; its figures are attributed to Instagram but could not be verified there."),
+      cite(D2_SOURCES.S6, "research", `Meta reports that over 75% of Instagram Reels views are sound-on (${ADS}; platform-reported).`),
+      cite(D2_SOURCES.S10, "research", `TikTok reports 88% of users it surveyed (2022) call sound vital to the experience (${ADS}; TikTok-commissioned, not independently checked).`),
+      cite(D2_SOURCES.S12, "research", `Google says assets with sound on raise conversions by over 20% (${ADS}; platform-reported).`),
+      cite(D2_SOURCES.S17, "professional_principle", "A third-party guide stresses that many people watch with the sound off; its figures are attributed to Instagram but could not be verified there."),
     ],
     evidenceClass: "research",
     confidence: "medium",
@@ -193,9 +194,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Each platform element kept in the edit has a job (a question, a poll, a label)", "Brand text is set in the edit itself, so it survives export to another platform"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(S.S3, "professional_principle", "Meta's 2022 Reels tips: use the app's text, filters and effects; avoid third-party fonts and watermarks."),
-      cite(S.S5, "technical_fact", `Reels ads exclude ads that use interactive stickers or camera filters (${ADS}).`),
-      cite(S.S8, "professional_principle", `TikTok lists transitions, stickers and graphics among ways to keep attention (${ADS}).`),
+      cite(D2_SOURCES.S3, "professional_principle", "Meta's 2022 Reels tips: use the app's text, filters and effects; avoid third-party fonts and watermarks."),
+      cite(D2_SOURCES.S5, "technical_fact", `Reels ads exclude ads that use interactive stickers or camera filters (${ADS}).`),
+      cite(D2_SOURCES.S8, "professional_principle", `TikTok lists transitions, stickers and graphics among ways to keep attention (${ADS}).`),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -231,9 +232,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The trend's structure is kept and the content is the brand's own", "No footage, watermark or voice from the source video is reused"],
     evaluationBasis: ["human", "audiovisual"],
     evidence: [
-      cite(S.S10, "research", `TikTok describes trends, memes and challenges as storytelling templates; 77% of users in its survey said they like brands using them (${ADS}; TikTok-commissioned).`),
-      cite(S.S4, "professional_principle", "Instagram: use Remix to riff on someone's Reel rather than reposting it."),
-      cite(S.S1, "technical_fact", "Instagram's original content rules: reposted or aggregated content may not be recommended."),
+      cite(D2_SOURCES.S10, "research", `TikTok describes trends, memes and challenges as storytelling templates; 77% of users in its survey said they like brands using them (${ADS}; TikTok-commissioned).`),
+      cite(D2_SOURCES.S4, "professional_principle", "Instagram: use Remix to riff on someone's Reel rather than reposting it."),
+      cite(D2_SOURCES.S1, "technical_fact", "Instagram's original content rules: reposted or aggregated content may not be recommended."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -270,9 +271,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The first frame shows the subject or the promise, not black, a fade-in or a logo", "Any cover text sits in the central area, clear of the edges"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(S.S3, "professional_principle", "Meta's 2022 Reels tips: add a cover before sharing."),
-      cite(S.S13, "technical_fact", "YouTube counts a view from the first frame, on a start or a replay; the older definition becomes the engaged view. The page text gives Aug 24 2026; other coverage dates the Shorts change to 2025-03-31: unresolved."),
-      cite(S.S17, "professional_principle", "A third-party guide: the Reel's cover is chosen at the share step."),
+      cite(D2_SOURCES.S3, "professional_principle", "Meta's 2022 Reels tips: add a cover before sharing."),
+      cite(D2_SOURCES.S13, "technical_fact", "YouTube counts a view from the first frame, on a start or a replay; the older definition becomes the engaged view. The page text gives Aug 24 2026; other coverage dates the Shorts change to 2025-03-31: unresolved."),
+      cite(D2_SOURCES.S17, "professional_principle", "A third-party guide: the Reel's cover is chosen at the share step."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -301,9 +302,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["After the hook, something new arrives before the viewer has a reason to leave", "Each change serves the story rather than drawing attention to itself"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(S.S10, "professional_principle", `TikTok: use editing to keep attention after the hook, with stimulation and faster scene changes; no interval given (${ADS}).`),
-      cite(S.S3, "professional_principle", "Meta's 2022 Reels tips: tell a story with a clear beginning, middle and end, or a strong payoff."),
-      cite(S.S18, "professional_principle", "Practitioners (vendor blog): effects should support the pacing rather than call attention to themselves."),
+      cite(D2_SOURCES.S10, "professional_principle", `TikTok: use editing to keep attention after the hook, with stimulation and faster scene changes; no interval given (${ADS}).`),
+      cite(D2_SOURCES.S3, "professional_principle", "Meta's 2022 Reels tips: tell a story with a clear beginning, middle and end, or a strong payoff."),
+      cite(D2_SOURCES.S18, "professional_principle", "Practitioners (vendor blog): effects should support the pacing rather than call attention to themselves."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -332,7 +333,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Where a loop is chosen, the last frame leads back into the first", "A loop never hides the payoff or an ask"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(S.S13, "technical_fact", "YouTube counts a view when a video starts or replays (first-frame counting); the page recommends nothing about loops. Date of the change unresolved."),
+      cite(D2_SOURCES.S13, "technical_fact", "YouTube counts a view when a video starts or replays (first-frame counting); the page recommends nothing about loops. Date of the change unresolved."),
     ],
     evidenceClass: "hypothesis",
     confidence: "low",
@@ -367,11 +368,11 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The master file carries no other platform's watermark", "For each target platform, length, music rights, text zone and caption have been checked"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(S.S2, "technical_fact", "Instagram: content with watermarks is less likely to be recommended."),
-      cite(S.S4, "technical_fact", "Instagram: watermarked or reposted Reels are less likely to be recommended."),
-      cite(S.S11, "technical_fact", "YouTube Shorts: Audio Library music is limited by length, and Shorts over one minute with an active copyright claim are blocked."),
-      cite(S.S5, "technical_fact", `Reels ads must not use third-party copyrighted music (${ADS}).`),
-      cite(S.S9, "technical_fact", `TikTok's safe area depends on dimension, caption length and extra formats; TikTok supplies templates (${ADS}).`),
+      cite(D2_SOURCES.S2, "technical_fact", "Instagram: content with watermarks is less likely to be recommended."),
+      cite(D2_SOURCES.S4, "technical_fact", "Instagram: watermarked or reposted Reels are less likely to be recommended."),
+      cite(D2_SOURCES.S11, "technical_fact", "YouTube Shorts: Audio Library music is limited by length, and Shorts over one minute with an active copyright claim are blocked."),
+      cite(D2_SOURCES.S5, "technical_fact", `Reels ads must not use third-party copyrighted music (${ADS}).`),
+      cite(D2_SOURCES.S9, "technical_fact", `TikTok's safe area depends on dimension, caption length and extra formats; TikTok supplies templates (${ADS}).`),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -413,9 +414,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Every text line is laid out inside the editor's safe zone", "Checked on a phone in each target app, no text, face or logo sits under the interface"],
     evaluationBasis: ["software", "audiovisual"],
     evidence: [
-      cite(S.S5, "technical_fact", `Keep the bottom 35% of a Reels ad free of text and key content (${ADS}).`),
-      cite(S.S9, "technical_fact", `TikTok's safe area depends on the ad's dimension, caption length and extra formats; use TikTok's downloadable templates; no single percentage is given (${ADS}).`),
-      cite(S.S12, "technical_fact", `Google names the Shorts interface buttons but gives no safe-area dimensions (${ADS}).`),
+      cite(D2_SOURCES.S5, "technical_fact", `Keep the bottom 35% of a Reels ad free of text and key content (${ADS}).`),
+      cite(D2_SOURCES.S9, "technical_fact", `TikTok's safe area depends on the ad's dimension, caption length and extra formats; use TikTok's downloadable templates; no single percentage is given (${ADS}).`),
+      cite(D2_SOURCES.S12, "technical_fact", `Google names the Shorts interface buttons but gives no safe-area dimensions (${ADS}).`),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -448,12 +449,12 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The cut runs 3 minutes (180 s) or less, the ceiling Instagram Reels and YouTube Shorts both state", "The length comes from the idea, not from a platform's ceiling"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(S.S2, "technical_fact", "A Reel must be 3 minutes or less to be eligible for recommendation."),
-      cite(S.S4, "technical_fact", "A Reel must be 3 minutes or less to be recommended."),
-      cite(S.S11, "technical_fact", "Shorts can be up to 3 minutes for square or vertical video, from 2024-10-15."),
-      cite(S.S5, "technical_fact", `Organic Reels reused as ads run under 90 s (${ADS}).`),
-      cite(S.S9, "technical_fact", `TikTok in-feed ads run up to 10 minutes (${ADS}).`),
-      cite(S.S12, "technical_fact", `Shorts ads may run 3 minutes, only the first 60 s play in the feed; 10 to 30 s suggested for action ads (${ADS}).`),
+      cite(D2_SOURCES.S2, "technical_fact", "A Reel must be 3 minutes or less to be eligible for recommendation."),
+      cite(D2_SOURCES.S4, "technical_fact", "A Reel must be 3 minutes or less to be recommended."),
+      cite(D2_SOURCES.S11, "technical_fact", "Shorts can be up to 3 minutes for square or vertical video, from 2024-10-15."),
+      cite(D2_SOURCES.S5, "technical_fact", `Organic Reels reused as ads run under 90 s (${ADS}).`),
+      cite(D2_SOURCES.S9, "technical_fact", `TikTok in-feed ads run up to 10 minutes (${ADS}).`),
+      cite(D2_SOURCES.S12, "technical_fact", `Shorts ads may run 3 minutes, only the first 60 s play in the feed; 10 to 30 s suggested for action ads (${ADS}).`),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -482,10 +483,10 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The canvas is vertical 9:16 and at least 720 px wide", "The picture is sharp and has no borders or blurred bars"],
     evaluationBasis: ["software", "audiovisual"],
     evidence: [
-      cite(S.S2, "technical_fact", "Use high-resolution vertical 9:16 video without borders; blurry or recycled content is less likely to be recommended."),
-      cite(S.S8, "technical_fact", `Vertical video at least 720p (${ADS}).`),
-      cite(S.S9, "technical_fact", `In-feed ad video at least 540x960 (${ADS}).`),
-      cite(S.S11, "technical_fact", "Square or vertical video up to 3 minutes is a Short."),
+      cite(D2_SOURCES.S2, "technical_fact", "Use high-resolution vertical 9:16 video without borders; blurry or recycled content is less likely to be recommended."),
+      cite(D2_SOURCES.S8, "technical_fact", `Vertical video at least 720p (${ADS}).`),
+      cite(D2_SOURCES.S9, "technical_fact", `In-feed ad video at least 540x960 (${ADS}).`),
+      cite(D2_SOURCES.S11, "technical_fact", "Square or vertical video up to 3 minutes is a Short."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -514,10 +515,10 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["No watermark, visibly recycled or blurry footage, or repost of a Reel already on Instagram is in the edit"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(S.S1, "technical_fact", "Accounts that mostly post unoriginal content over a rolling 30 days may not be recommended to new audiences; crediting the creator does not make it original."),
-      cite(S.S2, "technical_fact", "Watermarked, blurry or visibly recycled content is less likely to be recommended; recommendation reaches people who do not follow the account."),
-      cite(S.S4, "technical_fact", "Reposts of Reels already on Instagram, and watermarked or unoriginal content, are less likely to be recommended."),
-      cite(S.S11, "technical_fact", "Shorts over one minute with an active copyright claim are blocked globally."),
+      cite(D2_SOURCES.S1, "technical_fact", "Accounts that mostly post unoriginal content over a rolling 30 days may not be recommended to new audiences; crediting the creator does not make it original."),
+      cite(D2_SOURCES.S2, "technical_fact", "Watermarked, blurry or visibly recycled content is less likely to be recommended; recommendation reaches people who do not follow the account."),
+      cite(D2_SOURCES.S4, "technical_fact", "Reposts of Reels already on Instagram, and watermarked or unoriginal content, are less likely to be recommended."),
+      cite(D2_SOURCES.S11, "technical_fact", "Shorts over one minute with an active copyright claim are blocked globally."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -551,9 +552,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["No clip carries another app's watermark", "With the brand's contribution removed, what is left is not virtually the same video"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(S.S1, "technical_fact", "Borders, speed changes, watermarks or credits do not make content original; overlaid text beyond description, narration that recasts it, humour or commentary do; the remove-your-contribution test."),
-      cite(S.S2, "technical_fact", "Watermarked content is less likely to be recommended."),
-      cite(S.S4, "professional_principle", "Share, Collab or Remix someone else's Reel rather than reposting it."),
+      cite(D2_SOURCES.S1, "technical_fact", "Borders, speed changes, watermarks or credits do not make content original; overlaid text beyond description, narration that recasts it, humour or commentary do; the remove-your-contribution test."),
+      cite(D2_SOURCES.S2, "technical_fact", "Watermarked content is less likely to be recommended."),
+      cite(D2_SOURCES.S4, "professional_principle", "Share, Collab or Remix someone else's Reel rather than reposting it."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -587,10 +588,10 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The proposition is seen or heard within 3 s", "Where the objective is direct response, the brand and main message are in by 5 s"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(S.S2, "professional_principle", "Pull viewers in within the first 3 s."),
-      cite(S.S8, "professional_principle", `State the content proposition within 3 s and the hook within 6 s (${ADS}).`),
-      cite(S.S10, "research", `90% of ad recall impact comes in the first 6 s (TikTok-commissioned study, 2020; ${ADS}).`),
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: showing brand and main message within 5 s was 1.7x more likely in the top purchase-intent group. Second-hand, ads, association not cause; not cited as Meta's own page."),
+      cite(D2_SOURCES.S2, "professional_principle", "Pull viewers in within the first 3 s."),
+      cite(D2_SOURCES.S8, "professional_principle", `State the content proposition within 3 s and the hook within 6 s (${ADS}).`),
+      cite(D2_SOURCES.S10, "research", `90% of ad recall impact comes in the first 6 s (TikTok-commissioned study, 2020; ${ADS}).`),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: showing brand and main message within 5 s was 1.7x more likely in the top purchase-intent group. Second-hand, ads, association not cause; not cited as Meta's own page."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -619,9 +620,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Every track's source and licence allow it on each target platform, for the length it plays"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(S.S11, "technical_fact", "Most Audio Library songs may be used for up to 90 s in a 3-minute Short, some for 60 or 30 s; Shorts over one minute with an active copyright claim are blocked."),
-      cite(S.S5, "technical_fact", `Reels ads must not use third-party copyrighted music (${ADS}).`),
-      cite(S.S10, "professional_principle", `Use TikTok's Commercial Music Library for brand-ready tracks (${ADS}).`),
+      cite(D2_SOURCES.S11, "technical_fact", "Most Audio Library songs may be used for up to 90 s in a 3-minute Short, some for 60 or 30 s; Shorts over one minute with an active copyright claim are blocked."),
+      cite(D2_SOURCES.S5, "technical_fact", `Reels ads must not use third-party copyrighted music (${ADS}).`),
+      cite(D2_SOURCES.S10, "professional_principle", `Use TikTok's Commercial Music Library for brand-ready tracks (${ADS}).`),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -650,7 +651,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The edit's success is named against a metric the platform actually reports"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(S.S13, "technical_fact", "A view counts from the first frame; the engaged view counts after some seconds and underlies analytics such as retention and monetisation eligibility. The page gives Aug 24 2026; the Shorts date is unresolved."),
+      cite(D2_SOURCES.S13, "technical_fact", "A view counts from the first frame; the engaged view counts after some seconds and underlies analytics such as retention and monetisation eligibility. The page gives Aug 24 2026; the Shorts date is unresolved."),
     ],
     evidenceClass: "hypothesis",
     confidence: "low",
@@ -683,8 +684,8 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The chosen format's footage needs are met, and any missing footage is named"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: slice-of-life content for brand advertisers, the product repeated for direct response. Second-hand, ads, association not cause."),
-      cite(S.S10, "research", `A TikTok SMB study recommends showing the product on screen in the body of the video (${ADS}; TikTok-commissioned).`),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: slice-of-life content for brand advertisers, the product repeated for direct response. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S10, "research", `A TikTok SMB study recommends showing the product on screen in the body of the video (${ADS}; TikTok-commissioned).`),
     ],
     evidenceClass: "hypothesis",
     confidence: "low",
@@ -724,9 +725,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     ],
     evaluationBasis: ["audiovisual", "audiovisual", "human"],
     evidence: [
-      cite(S.S14, "professional_principle", "Practitioner guide: talking head with B-roll to break up the story, conversation not script, the customer's experience over company promotion, short answers."),
-      cite(S.S10, "professional_principle", `TikTok suggests featuring customers in brand content (${ADS}).`),
-      cite(S.S8, "professional_principle", `Feature creators, employees or customers (${ADS}).`),
+      cite(D2_SOURCES.S14, "professional_principle", "Practitioner guide: talking head with B-roll to break up the story, conversation not script, the customer's experience over company promotion, short answers."),
+      cite(D2_SOURCES.S10, "professional_principle", `TikTok suggests featuring customers in brand content (${ADS}).`),
+      cite(D2_SOURCES.S8, "professional_principle", `Feature creators, employees or customers (${ADS}).`),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -756,8 +757,8 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The product is seen in use, in a person's hands, not only on a shelf", "The main benefit is visible early"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(S.S10, "research", `A TikTok SMB study: show the product on screen in the body of the video (${ADS}; TikTok-commissioned).`),
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: product shown more than once 2.7x, context such as unique features 5.3x, a call to action 1.9x more likely in the top purchase-intent group. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S10, "research", `A TikTok SMB study: show the product on screen in the body of the video (${ADS}; TikTok-commissioned).`),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: product shown more than once 2.7x, context such as unique features 5.3x, a call to action 1.9x more likely in the top purchase-intent group. Second-hand, ads, association not cause."),
     ],
     evidenceClass: "research",
     confidence: "low",
@@ -787,7 +788,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The beats run in the order of the day", "The brand is at the centre of the day, not a cameo"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: featuring people in everyday activities was 1.5x more likely in the top purchase-intent group for brand ads. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: featuring people in everyday activities was 1.5x more likely in the top purchase-intent group for brand ads. Second-hand, ads, association not cause."),
     ],
     evidenceClass: "hypothesis",
     confidence: "low",
@@ -832,11 +833,11 @@ export const RESEARCH_D2: SeedTechnique[] = [
     ],
     evaluationBasis: ["human", "human", "audiovisual"],
     evidence: [
-      cite(S.S8, "professional_principle", `End with a clear call to action saying what to think, feel or do (${ADS}).`),
-      cite(S.S6, "professional_principle", `Keep the call to action inside the safe zone (${ADS}).`),
-      cite(S.S10, "professional_principle", `Use CTA cards or buttons rather than interrupting the content (${ADS}).`),
-      cite(S.S12, "technical_fact", `The CTA button appears at 3 s for Performance Max, App and Demand Gen, at 10 s for Video View and Reach (${ADS}).`),
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: including a call to action, shown or spoken, 1.9x. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S8, "professional_principle", `End with a clear call to action saying what to think, feel or do (${ADS}).`),
+      cite(D2_SOURCES.S6, "professional_principle", `Keep the call to action inside the safe zone (${ADS}).`),
+      cite(D2_SOURCES.S10, "professional_principle", `Use CTA cards or buttons rather than interrupting the content (${ADS}).`),
+      cite(D2_SOURCES.S12, "technical_fact", `The CTA button appears at 3 s for Performance Max, App and Demand Gen, at 10 s for Video View and Reach (${ADS}).`),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: including a call to action, shown or spoken, 1.9x. Second-hand, ads, association not cause."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -865,7 +866,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The brand is named or shown within 5 s", "Brand shots take no more than about a quarter of the runtime"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: brand and main message within 5 s (1.7x), brand shown more than once (1.8x), direct-response brand presence at most 25% of duration (4.8x) in the top purchase-intent group. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: brand and main message within 5 s (1.7x), brand shown more than once (1.8x), direct-response brand presence at most 25% of duration (4.8x) in the top purchase-intent group. Second-hand, ads, association not cause."),
     ],
     evidenceClass: "statistical_association",
     confidence: "low",
@@ -894,8 +895,8 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The product appears more than once: early, in use, and as the result"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: the product shown more than once was 2.7x more likely in the top purchase-intent group. Second-hand, ads, association not cause."),
-      cite(S.S10, "research", `Show the product on screen in the body (TikTok SMB study; ${ADS}).`),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: the product shown more than once was 2.7x more likely in the top purchase-intent group. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S10, "research", `Show the product on screen in the body (TikTok SMB study; ${ADS}).`),
     ],
     evidenceClass: "research",
     confidence: "low",
@@ -924,8 +925,8 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Proof comes just before the ask", "Every number or result shown is real and has a source"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(S.S8, "professional_principle", `Feature customers (${ADS}).`),
-      cite(S.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: adding context such as unique selling points or features, 5.3x. Second-hand, ads, association not cause."),
+      cite(D2_SOURCES.S8, "professional_principle", `Feature customers (${ADS}).`),
+      cite(D2_SOURCES.S7, "research", "Social Media Today's report of research it attributes to Meta and Toluna: adding context such as unique selling points or features, 5.3x. Second-hand, ads, association not cause."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -954,8 +955,8 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["At most one ask is on screen: one text line marked as the ask, or the end card's ask", "The caption carries the link or next step the video promised"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(S.S4, "professional_principle", "Keywords in captions, bio and hashtags help a post be found in search."),
-      cite(S.S6, "professional_principle", `Meta's CTA button and placement guidance (${ADS}).`),
+      cite(D2_SOURCES.S4, "professional_principle", "Keywords in captions, bio and hashtags help a post be found in search."),
+      cite(D2_SOURCES.S6, "professional_principle", `Meta's CTA button and placement guidance (${ADS}).`),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -984,7 +985,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["No text line marked as the ask comes in before the payoff shot starts"],
     evaluationBasis: ["software"],
     evidence: [
-      cite(S.S10, "research", `Use CTA cards rather than interrupting the content; linked to a 45% recall lift and 19% likeability (TikTok-commissioned 2020 analysis; ${ADS}).`),
+      cite(D2_SOURCES.S10, "research", `Use CTA cards rather than interrupting the content; linked to a 45% recall lift and 19% likeability (TikTok-commissioned 2020 analysis; ${ADS}).`),
     ],
     evidenceClass: "research",
     confidence: "medium",
@@ -1022,7 +1023,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Every shot of the reference is logged with its times, framing, text, sound and join", "The reference file itself is not kept"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(S.S15, "professional_principle", "Course text: analyse a film through its sound, cinematography, lighting and editing, and its structure; editing sets rhythm and pace."),
+      cite(D2_SOURCES.S15, "professional_principle", "Course text: analyse a film through its sound, cinematography, lighting and editing, and its structure; editing sets rhythm and pace."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1051,9 +1052,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["The first spoken word, first text, first cut and first sound event of the reference are timed", "The promise the opening makes is written down"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(S.S8, "professional_principle", `Proposition within 3 s, hook within 6 s (${ADS}).`),
-      cite(S.S10, "research", `90% of ad recall impact in the first 6 s (TikTok-commissioned 2020 study; ${ADS}).`),
-      cite(S.S15, "professional_principle", "Course text: study sound, cinematography and editing as separate elements."),
+      cite(D2_SOURCES.S8, "professional_principle", `Proposition within 3 s, hook within 6 s (${ADS}).`),
+      cite(D2_SOURCES.S10, "research", `90% of ad recall impact in the first 6 s (TikTok-commissioned 2020 study; ${ADS}).`),
+      cite(D2_SOURCES.S15, "professional_principle", "Course text: study sound, cinematography and editing as separate elements."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1082,8 +1083,8 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["No footage, voice, music or distinctive graphic of the reference is reused", "Each element is labelled idea or expression before editing"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(S.S16, "technical_fact", "US copyright does not protect ideas, systems or methods, though their expression may be protected (US law only; not legal advice)."),
-      cite(S.S1, "technical_fact", "Instagram asks for an original contribution; minor edits to someone else's content do not make it original."),
+      cite(D2_SOURCES.S16, "technical_fact", "US copyright does not protect ideas, systems or methods, though their expression may be protected (US law only; not legal advice)."),
+      cite(D2_SOURCES.S1, "technical_fact", "Instagram asks for an original contribution; minor edits to someone else's content do not make it original."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -1112,7 +1113,7 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Most of the footage, words and sound are the brand's own"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(S.S1, "technical_fact", "If someone could remove your contribution and the content would be virtually the same, add more; meaningful additions include text beyond description, narration or storyline, humour or a relatable take."),
+      cite(D2_SOURCES.S1, "technical_fact", "If someone could remove your contribution and the content would be virtually the same, add more; meaningful additions include text beyond description, narration or storyline, humour or a relatable take."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -1141,9 +1142,9 @@ export const RESEARCH_D2: SeedTechnique[] = [
     evaluation: ["Each element has a keep, adapt or replace decision with its reason", "Each replace row names the brand footage that fills it, or says the footage is missing"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(S.S16, "technical_fact", "Ideas and methods are not protected by US copyright, their expression may be (US law only; not legal advice)."),
-      cite(S.S1, "technical_fact", "Original contribution is what Instagram recommends."),
-      cite(S.S15, "professional_principle", "Film analysis separates structure, sound, cinematography and editing."),
+      cite(D2_SOURCES.S16, "technical_fact", "Ideas and methods are not protected by US copyright, their expression may be (US law only; not legal advice)."),
+      cite(D2_SOURCES.S1, "technical_fact", "Original contribution is what Instagram recommends."),
+      cite(D2_SOURCES.S15, "professional_principle", "Film analysis separates structure, sound, cinematography and editing."),
     ],
     evidenceClass: "hypothesis",
     confidence: "low",

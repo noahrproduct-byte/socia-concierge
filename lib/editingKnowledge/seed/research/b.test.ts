@@ -8,13 +8,17 @@ import { techniqueInput, TECHNIQUE_CATEGORIES } from "../../types";
 import { deriveSupport, isCapabilityId, supportClaimIssue } from "../../capabilities";
 import { combinationIssues } from "../../combinations";
 import { SEED_TECHNIQUES } from "../techniques";
+import { RESEARCH_TECHNIQUES } from "./index";
 import { HELD_BACK } from "../heldBack";
-import { researchChecksB, type ToolsB } from "../../research/checks-b";
-import type { Rule } from "../../techniqueChecks";
+import { researchChecksB } from "../../research/checks-b";
+import { CHECK_TOOLS, ruleSpec, type Rule } from "../../techniqueChecks";
 import { BOOK, RESEARCH_B, SYNTHESIS } from "./b";
 
 const mine = RESEARCH_B.map((s) => s.technique);
-const seed = SEED_TECHNIQUES.map((s) => s.technique);
+// SOCIA's own seed entries: since the integration step the seed also holds the research entries (./index.ts), which
+// this file's own checks read before the merge.
+const researchIds = new Set(RESEARCH_TECHNIQUES.map((s) => s.technique.id));
+const seed = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !researchIds.has(t.id));
 const held = HELD_BACK.map((s) => s.technique);
 const myIds = new Set(mine.map((t) => t.id));
 
@@ -87,19 +91,10 @@ describe("research B entries", () => {
   });
 
   it("every evaluation line has a check or a reason, and exactly the software lines are measured", () => {
-    const fixed = new Set<Rule>();
-    const measured = new Set<Rule>();
-    const tools: ToolsB = {
-      measure: (_spec, rule) => { measured.add(rule); return rule; },
-      nc: (why) => { const r: Rule = () => ({ status: "not_checkable", why }); fixed.add(r); return r; },
-      nope: (why) => ({ status: "not_checkable", why }),
-      judge: (yes, why, m, e) => ({ status: yes ? "met" : "not_met", why, measured: m, expected: e }),
-      PICTURE: () => ({ status: "not_checkable", why: "picture" }),
-      SOUND: () => ({ status: "not_checkable", why: "sound" }),
-      MEANING: () => ({ status: "not_checkable", why: "meaning" }),
-    };
-    for (const r of [tools.PICTURE, tools.SOUND, tools.MEANING]) fixed.add(r);
-    const checks = researchChecksB(tools);
+    // The real tools of ../../techniqueChecks.ts (since the integration step); ruleSpec says whether a rule is measured or fixed.
+    const measured = { has: (r: Rule) => { const x = ruleSpec(r); return x !== undefined && x !== "fixed"; } };
+    const fixed = { has: (r: Rule) => ruleSpec(r) === "fixed" };
+    const checks = researchChecksB(CHECK_TOOLS);
     expect(Object.keys(checks).sort()).toEqual([...myIds].sort());
     for (const t of mine) {
       const lines = checks[t.id];

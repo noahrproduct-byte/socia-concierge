@@ -10,14 +10,18 @@ import { minReadSec } from "@/lib/studioClips/pacing";
 import { TECHNIQUE_CATEGORIES, techniqueInput } from "../../types";
 import { combinationIssues } from "../../combinations";
 import { deriveSupport, isCapabilityId, supportClaimIssue } from "../../capabilities";
-import type { CheckSpec, Cut, Result, Rule } from "../../techniqueChecks";
+import { CHECK_TOOLS, ruleSpec, type Cut, type Rule } from "../../techniqueChecks";
 import { SEED_TECHNIQUES } from "../techniques";
+import { RESEARCH_TECHNIQUES } from "./index";
 import { HELD_BACK } from "../heldBack";
 import { BOOK, RESEARCH_C, REVIEWED_RESEARCH_C } from "./c";
-import { researchCChecks, type CheckTools } from "../../research/checks-c";
+import { researchCChecks } from "../../research/checks-c";
 
 const mine = RESEARCH_C.map((s) => s.technique);
-const seed = SEED_TECHNIQUES.map((s) => s.technique);
+// SOCIA's own seed entries: since the integration step the seed also holds the research entries (./index.ts), which
+// this file's own checks read before the merge.
+const researchIds = new Set(RESEARCH_TECHNIQUES.map((s) => s.technique.id));
+const seed = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !researchIds.has(t.id));
 const held = HELD_BACK.map((s) => s.technique);
 const ids = new Set(mine.map((t) => t.id));
 const seedIds = new Set(seed.map((t) => t.id));
@@ -60,7 +64,7 @@ describe("research C entries", () => {
         expect(e.ref?.trim(), `${t.id}: ${e.source}`).toBeTruthy();
         if (t.combination) {
           expect(e.source).toBe("SOCIA's synthesis of its sourced members");
-          expect(e.ref).toMatch(/^docs\/plans\/phase-4-research\/research-C2?\.md section \d, combination \d$/);
+          expect(e.ref).toMatch(/^docs\/video-editing\/professional\/research\/research-C2?\.md section \d, combination \d$/);
         } else if (e.url) {
           expect(e.url).toMatch(/^https:\/\//);
           expect(e.ref).toBe(e.url);
@@ -107,7 +111,9 @@ describe("research C entries", () => {
   });
 
   it("combinationIssues over the seed and these entries reports nothing", () => {
-    expect(combinationIssues([...seed, ...mine])).toEqual([]);
+    // This file's own entries (the seed's own hooks now name partners from other workstreams; the whole seed is checked in
+    // ../techniques.test.ts).
+    expect(combinationIssues([...seed, ...mine]).filter((i) => mine.some((t) => i.startsWith(`${t.id}:`)))).toEqual([]);
     // Every member of a combination here is in the seed (not an editor rule, which retrieval never makes eligible) or here.
     for (const t of mine.filter((x) => x.combination)) {
       for (const m of t.combination!.members) {
@@ -133,31 +139,9 @@ describe("research C entries", () => {
 // The checks
 // ---------------------------------------------------------------------------
 
-/** Stand-ins for ../../techniqueChecks.ts's tools, with the same gate: a measured rule first needs measurable shots
- * and what its spec needs, or it is not checkable. The integration step passes the real ones. */
-const FIXED = new WeakSet<Rule>();
-const nope = (why: string): Result => ({ status: "not_checkable", why });
-const tools: CheckTools = {
-  measure: (spec: CheckSpec, rule: Rule): Rule => (c) => {
-    if (!c.edl.segments.length || c.edl.segments.some((s) => !(s.out > s.in))) return nope("shots");
-    for (const n of spec.needs ?? []) {
-      if (n === "joins" && c.edl.segments.length < 2) return nope("joins");
-      if (n === "text" && !c.edl.text.some((x) => x.text.trim())) return nope("text");
-      if (n === "clips" && (!c.clips?.length || c.edl.segments.some((s) => !c.clips!.some((x) => x.id === s.clipId)))) return nope("clips");
-    }
-    return rule(c);
-  },
-  nc: (why) => { const r: Rule = () => nope(why); FIXED.add(r); return r; },
-  nope,
-  met: (why, measured, expected) => ({ status: "met", why, measured, expected }),
-  notMet: (why, measured, expected) => ({ status: "not_met", why, measured, expected }),
-  judge: (yes, why, measured, expected) => ({ status: yes ? "met" : "not_met", why, measured, expected }),
-  PICTURE: (() => { const r: Rule = () => nope("picture"); FIXED.add(r); return r; })(),
-  SOUND: (() => { const r: Rule = () => nope("sound"); FIXED.add(r); return r; })(),
-  MEANING: (() => { const r: Rule = () => nope("meaning"); FIXED.add(r); return r; })(),
-  NOT_A_CUT: (() => { const r: Rule = () => nope("not a cut"); FIXED.add(r); return r; })(),
-};
-const CHECKS = researchCChecks(tools);
+/** The real tools of ../../techniqueChecks.ts (since the integration step); ruleSpec says whether a rule is fixed. */
+const CHECKS = researchCChecks(CHECK_TOOLS);
+const FIXED = { has: (r: Rule) => ruleSpec(r) === "fixed" };
 
 const seg = (id: string, a: number, b: number, extra: Partial<EdlSegment> = {}): EdlSegment => ({ id, clipId: "a", in: a, out: b, role: "body", note: "", ...extra });
 const line = (id: string, text: string, at: number, end: number, extra: Partial<EdlText> = {}): EdlText => ({ id, text, at, end, role: "mid", ...extra });
@@ -211,22 +195,24 @@ describe("research C checks", () => {
     expect(run("motion-that-settles", L, cut(edl([seg("s1", 0, 7, zoom)])))).toBe("not_met");
   });
 
-  it("flash rate: met at three flashes in a second, not met at four, not checkable with none", () => {
+  it("flash rate: met at three flashes in a second, not met at four, met with none (\"no more than three\" includes none, MET_BY_ABSENCE since the integration step)", () => {
     const L = "No more than three flash joins fall within any one second";
     const flashes = (n: number, len: number) => edl(shots(n + 1, len, (i) => (i ? { transition: "flash" as const } : {})));
     expect(run("flash-rate-limit", L, cut(flashes(3, 0.3)))).toBe("met");
     expect(run("flash-rate-limit", L, cut(flashes(4, 0.25)))).toBe("not_met");
     expect(run("flash-rate-limit", L, cut(flashes(6, 0.5)))).toBe("met");
-    expect(run("flash-rate-limit", L, cut(edl(shots(4, 0.25))))).toBe("not_checkable");
+    expect(run("flash-rate-limit", L, cut(edl(shots(4, 0.25))))).toBe("met");
+    expect(run("flash-rate-limit", L, cut(edl(shots(1, 2))))).toBe("not_checkable");
     expect(run("join-with-meaning", L, cut(flashes(4, 0.25)))).toBe("not_met");
   });
 
-  it("transition kinds: met at two kinds besides the cut, not met at three, not checkable with only cuts", () => {
+  it("transition kinds: met at two kinds besides the cut, not met at three, met with only cuts (\"at most two\" includes none, MET_BY_ABSENCE since the integration step)", () => {
     const L = "The video uses at most two kinds of transition besides the cut";
     const kinds = ["fade", "whip", "slide"] as const;
     expect(run("transition-chosen-for-meaning", L, cut(edl(shots(4, 2, (i) => (i ? { transition: kinds[(i - 1) % 2] } : {})))))).toBe("met");
     expect(run("transition-chosen-for-meaning", L, cut(edl(shots(4, 2, (i) => (i ? { transition: kinds[i - 1] } : {})))))).toBe("not_met");
-    expect(run("transition-chosen-for-meaning", L, cut(edl(shots(4, 2))))).toBe("not_checkable");
+    expect(run("transition-chosen-for-meaning", L, cut(edl(shots(4, 2))))).toBe("met");
+    expect(run("transition-chosen-for-meaning", L, cut(edl(shots(1, 2))))).toBe("not_checkable");
   });
 
   it("text lines on screen together: different presets and slots, or not met; not checkable when none overlap", () => {

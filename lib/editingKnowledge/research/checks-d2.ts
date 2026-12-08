@@ -7,17 +7,7 @@
 import { cutSpeaks } from "@/lib/music/taste";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
-
-export type D2Tools = {
-  measure: (spec: CheckSpec, rule: Rule) => Rule;
-  nc: (why: string) => Rule;
-  nope: (why: string) => Result;
-  met: (why: string, measured?: string, expected?: string) => Result;
-  notMet: (why: string, measured?: string, expected?: string) => Result;
-  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
-  PICTURE: Rule; SOUND: Rule; MEANING: Rule; NOT_A_CUT: Rule;
-};
+import type { CheckSpec, CheckTools, Cut, Rule } from "../techniqueChecks";
 
 /** The ceiling Instagram Reels (recommendation) and YouTube Shorts both state: 3 minutes (research-D2 S2, S4, S11). */
 export const D2_CEILING_SEC = 180;
@@ -30,7 +20,7 @@ const wordsOf = (clips: ClipForEdl[]) => Object.fromEntries(clips.map((c) => [c.
 const askLines = (c: Cut) => c.edl.text.filter((t) => t.text.trim() && t.role === "cta" && !/\d/.test(t.text));
 const cardAsk = (c: Cut) => { const a = c.edl.endCard?.cta?.trim(); return a && !/\d/.test(a) ? a : null; };
 
-export function d2Checks(t: D2Tools): Record<string, Record<string, Rule>> {
+export function d2Checks(t: CheckTools): Record<string, Record<string, Rule>> {
   const { measure, nc, nope, met, notMet, judge, PICTURE, SOUND, MEANING, NOT_A_CUT } = t;
   const SHOTS: CheckSpec = { about: "shots" };
   const SPEECH: CheckSpec = { about: "speech", needs: ["clips"] };
@@ -72,10 +62,10 @@ export function d2Checks(t: D2Tools): Record<string, Record<string, Rule>> {
     return judge(under, st.duck ? "Ducking is on." : `The music is at ${st.musicVolume} and the clips at ${st.originalVolume}.`, st.duck ? "ducking on" : `music ${st.musicVolume}, clips ${st.originalVolume}`, "ducking on, or music below the clips");
   });
 
-  /** At most one ask on screen. With none on screen there is nothing for the line to be about (the ask may be in the post caption). */
+  /** At most one ask on screen. "At most one" includes none (../techniqueChecks.ts MET_BY_ABSENCE): the ask may be in the post caption. */
   const oneAsk = measure({ about: "text", needs: ["textValid"] }, (c) => {
     const n = askLines(c).length + (cardAsk(c) ? 1 : 0);
-    if (!n) return nope("No line is marked as the ask and the end card carries none, so there is no ask on screen to count.");
+    if (!n) return judge(true, "No line is marked as the ask and the end card carries none: no ask on screen, which \"at most one\" allows.", "0", "at most 1");
     return judge(n === 1, n === 1 ? "One ask is on screen." : `${n} asks are on screen.`, String(n), "at most 1");
   });
 

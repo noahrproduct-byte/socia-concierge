@@ -69,9 +69,9 @@ An L-cut lets a line or a laugh carry over the next picture. Fades and wipes mar
 film's climax, so the moment itself gets plain cuts. Honesty limits all of this: never a staged reaction, never a
 face paired with a cause it did not react to.
 
-**Techniques.** `emotion-first-cut-criterion`, `reaction-shot-carries-the-feeling`,
+**Techniques.** `rule-of-six-priority`, `reaction-shot-carries-the-feeling`,
 `shot-before-a-face-sets-the-reading`, `bigger-face-for-the-feeling`, `hold-the-feeling-moment`,
-`silence-at-the-feeling`, `l-cut-carries-feeling-over`, `restrained-transitions-for-feeling`. Combination: `a-feeling-held`.
+`silence-at-the-feeling`, `l-cut-voice-carries-over`, `restrained-transitions-for-feeling`. Combination: `a-feeling-held`.
 
 **What the editor can do.** The L-cut (`l_cut`, a shot's voice tail) and hard cuts (`transitions`) are fully supported.
 Holding a shot is supported, but the editor's own caps stand (`no-shot-drags`: 5 s without speech, 10 s with), so a
@@ -147,8 +147,8 @@ covered by a reaction, a cutaway or a change of framing. Lengths should vary rat
 except in a beat-led edit. Wide shots need more time than close ones: in popular films extreme long shots averaged
 about 8 seconds and extreme close-ups about 2.5.
 
-**Techniques.** `rule-of-six-priority`, `l-cut-for-a-spoken-line`, `j-cut-previews-the-next-shot`,
-`cover-a-jump-with-a-cutaway`, `vary-shot-length`, `hold-wide-shots-longer`. Combination: `talking-head-covered`.
+**Techniques.** `rule-of-six-priority`, `l-cut-voice-carries-over`, `j-cut-leads-the-next-shot`,
+`cut-to-a-different-angle-or-size`, `vary-shot-length`, `hold-wide-shots-longer`. Combination: `talking-head-covered`.
 Existing: `cut-on-action`, `sentence-whole-picture-over-voice`, `punch-in-for-variety`.
 
 **What the editor can do.** L-cuts fully (`l_cut`). Punch-ins fully, and the editor already frames alternate pieces

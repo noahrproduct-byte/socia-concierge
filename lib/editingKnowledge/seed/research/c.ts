@@ -1,7 +1,7 @@
 // Library 2, Phase 4 research workstream C: animation, typography, captions, composition, transitions, timeline and
 // fundamentals. Pure.
 //
-// Written from two research files: docs/plans/phase-4-research/research-C.md (first pass) and research-C2.md (second
+// Written from two research files: docs/video-editing/professional/research/research-C.md (first pass) and research-C2.md (second
 // pass, which deepens the first and settles some of its open questions; where the two differ the second pass wins and
 // the entry says so). Every source below is one the research marks as opened, or a book cited for its well-known stated
 // principle and marked as such (BOOK). A source the research saw only in a search summary, that failed to load, or for
@@ -22,8 +22,8 @@
 import type { TechniqueInput } from "../../types";
 import type { SeedTechnique } from "../techniques";
 
-/** The research entries' review date. Not REVIEWED_RULES: that one marks the entries that describe the editor's own rules. */
-export const REVIEWED_RESEARCH_C = "2026-12-07T12:00:00.000Z";
+/** No person has reviewed these entries: `reviewedAt` is null on every research entry (./index.ts RESEARCH_REVIEWED_AT). */
+export const REVIEWED_RESEARCH_C = null;
 
 const staged = (technique: Omit<TechniqueInput, "reach">): SeedTechnique => ({ seedVersion: 1, technique: { reviewedAt: REVIEWED_RESEARCH_C, reach: "staged", ...technique } });
 const combo = (technique: TechniqueInput): SeedTechnique => ({ seedVersion: 1, technique: { reviewedAt: REVIEWED_RESEARCH_C, ...technique } });
@@ -34,7 +34,8 @@ export const BOOK = "Book, cited for its well-known stated principle (not read i
 type Src = { source: string; ref: string; title?: string; publisher?: string; url?: string; section?: string; date?: string };
 const web = (publisher: string, url: string, more: Omit<Src, "source" | "ref" | "url" | "publisher"> = {}): Src => ({ source: publisher, ref: url, publisher, url, ...more });
 
-const SRC = {
+/** The research files' opened sources (the seed's own entries cite some as added sources, ../techniques.ts). */
+export const C_SOURCES = {
   adobe12: web("Adobe", "https://www.adobe.com/creativecloud/animation/discover/principles-of-animation.html", { title: "12 Principles of Animation" }),
   adobeMg: web("Adobe", "https://www.adobe.com/in/creativecloud/roc/blog/design/what-is-motion-graphics.html", { title: "What is motion graphics" }),
   adobeRamp: web("Adobe", "https://www.adobe.com/creativecloud/video/hub/guides/premiere-pro-speed-ramp.html", { title: "Create action speed ramps with Premiere" }),
@@ -111,9 +112,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No slow zoom on a shot moves at a constant speed", "No move looks mechanical", "The motion feels natural to a person watching"],
     evaluationBasis: ["software", "audiovisual", "human"],
     evidence: [
-      cite(SRC.adobe12, "professional_principle", "Ease in, ease out: motion speeds up at its start and slows before it stops. The page credits Johnston and Thomas, The Illusion of Life (1981)."),
-      cite(SRC.adobeMg, "professional_principle", "Timing: easing, acceleration and deceleration avoid abrupt starts and stops in motion graphics."),
-      cite(SRC.materialAndroid, "professional_principle", "Interface motion uses named easing curves by role; linear only for simple, non-stylised motion. Interface guidance, applied to video by analogy (second pass)."),
+      cite(C_SOURCES.adobe12, "professional_principle", "Ease in, ease out: motion speeds up at its start and slows before it stops. The page credits Johnston and Thomas, The Illusion of Life (1981)."),
+      cite(C_SOURCES.adobeMg, "professional_principle", "Timing: easing, acceleration and deceleration avoid abrupt starts and stops in motion graphics."),
+      cite(C_SOURCES.materialAndroid, "professional_principle", "Interface motion uses named easing curves by role; linear only for simple, non-stylised motion. Interface guidance, applied to video by analogy (second pass)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -147,10 +148,10 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each move's curve matches its role: arriving, leaving or moving", "Arrivals settle and exits do not linger", "The motion feels right to a person watching"],
     evaluationBasis: ["audiovisual", "audiovisual", "human"],
     evidence: [
-      cite(SRC.materialAndroid, "professional_principle", "A table of interpolators by use: decelerate for entering, accelerate for exiting, standard for moves on screen. Interface guidance."),
-      cite(SRC.material1, "professional_principle", "Easing by role: deceleration for incoming elements, acceleration for outgoing, standard for moves; sharp for elements that may return."),
-      cite(SRC.carbon, "professional_principle", "Entrance and exit curves in productive and expressive styles; standard easing for elements that stay."),
-      cite(SRC.atlassian, "professional_principle", "Ease-out for entering, ease-in for exiting, ease-in-out for repositioning."),
+      cite(C_SOURCES.materialAndroid, "professional_principle", "A table of interpolators by use: decelerate for entering, accelerate for exiting, standard for moves on screen. Interface guidance."),
+      cite(C_SOURCES.material1, "professional_principle", "Easing by role: deceleration for incoming elements, acceleration for outgoing, standard for moves; sharp for elements that may return."),
+      cite(C_SOURCES.carbon, "professional_principle", "Entrance and exit curves in productive and expressive styles; standard easing for elements that stay."),
+      cite(C_SOURCES.atlassian, "professional_principle", "Ease-out for entering, ease-in for exiting, ease-in-out for repositioning."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -184,11 +185,11 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each move lasts in proportion to its size", "No move reads as rushed or slow", "The pace of the motion feels right to a person watching"],
     evaluationBasis: ["audiovisual", "audiovisual", "human"],
     evidence: [
-      cite(SRC.material1, "professional_principle", "Durations by kind of transition on mobile, larger for full-screen moves; long transitions feel slow. Interface values."),
-      cite(SRC.materialAndroid, "professional_principle", "Duration tokens that rise with area or distance travelled; the page's tables are not consistent with each other."),
-      cite(SRC.carbon, "professional_principle", "Durations by size of move; related movements share a duration."),
-      cite(SRC.atlassian, "professional_principle", "Duration tiers from quick exits to full-screen overlays."),
-      cite(SRC.adobe12, "professional_principle", "Timing: the number of frames sets how fast and how heavy an action feels."),
+      cite(C_SOURCES.material1, "professional_principle", "Durations by kind of transition on mobile, larger for full-screen moves; long transitions feel slow. Interface values."),
+      cite(C_SOURCES.materialAndroid, "professional_principle", "Duration tokens that rise with area or distance travelled; the page's tables are not consistent with each other."),
+      cite(C_SOURCES.carbon, "professional_principle", "Durations by size of move; related movements share a duration."),
+      cite(C_SOURCES.atlassian, "professional_principle", "Duration tiers from quick exits to full-screen overlays."),
+      cite(C_SOURCES.adobe12, "professional_principle", "Timing: the number of frames sets how fast and how heavy an action feels."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -217,9 +218,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each text or graphic leaves faster than it arrived", "No exit overlaps the next entrance"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(SRC.atlassian, "professional_principle", "Exits run shorter than the matching entrance. Only the page's stated principles are used; its component table looked inconsistent to the researcher."),
-      cite(SRC.material1, "professional_principle", "Leaving elements take less time than entering ones."),
-      cite(SRC.materialAndroid, "professional_principle", "A fade out shorter than a fade in; the page lists two different figures for it."),
+      cite(C_SOURCES.atlassian, "professional_principle", "Exits run shorter than the matching entrance. Only the page's stated principles are used; its component table looked inconsistent to the researcher."),
+      cite(C_SOURCES.material1, "professional_principle", "Leaving elements take less time than entering ones."),
+      cite(C_SOURCES.materialAndroid, "professional_principle", "A fade out shorter than a fade in; the page lists two different figures for it."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -247,8 +248,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Expressive motion appears at no more than one or two moments", "The video does not feel busy to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.carbon, "professional_principle", "Two motion styles, productive and expressive; the expressive one is reserved for occasional, important moments."),
-      cite(SRC.appleMotion, "professional_principle", "Add motion with purpose; avoid gratuitous or excessive motion."),
+      cite(C_SOURCES.carbon, "professional_principle", "Two motion styles, productive and expressive; the expressive one is reserved for occasional, important moments."),
+      cite(C_SOURCES.appleMotion, "professional_principle", "Add motion with purpose; avoid gratuitous or excessive motion."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -277,8 +278,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No text line comes in while a punch-in or zoom is moving", "The eye lands first on the intended element", "Nothing competes for attention, to a person watching"],
     evaluationBasis: ["audiovisual", "audiovisual", "human"],
     evidence: [
-      cite(SRC.adobe12, "professional_principle", "Staging: placement, framing, light and removing clutter direct attention to what matters."),
-      cite(SRC.adobeMg, "professional_principle", "Hierarchy: movement, scale and timing steer viewers to the most important information first."),
+      cite(C_SOURCES.adobe12, "professional_principle", "Staging: placement, framing, light and removing clutter direct attention to what matters."),
+      cite(C_SOURCES.adobeMg, "professional_principle", "Hierarchy: movement, scale and timing steer viewers to the most important information first."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -305,8 +306,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every move can be given a purpose", "No move feels decorative to a person watching"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(SRC.adobeMg, "professional_principle", "Movement, scale and timing guide attention, and text is animated to emphasise key messages."),
-      cite(SRC.frameTighten, "professional_principle", "Ask whether each moment contributes and remove what distracts. Written about cuts; applied to motion by analogy."),
+      cite(C_SOURCES.adobeMg, "professional_principle", "Movement, scale and timing guide attention, and text is animated to emphasise key messages."),
+      cite(C_SOURCES.frameTighten, "professional_principle", "Ask whether each moment contributes and remove what distracts. Written about cuts; applied to motion by analogy."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -334,7 +335,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A pause or a dip comes just before the emphasised moment", "The emphasis lands harder, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.adobe12, "professional_principle", "Anticipation (the golfer's backswing) prepares an action; follow-through lets it settle after."),
+      cite(C_SOURCES.adobe12, "professional_principle", "Anticipation (the golfer's backswing) prepares an action; follow-through lets it settle after."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -363,7 +364,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each phrase comes in with its spoken word", "Every phrase is readable while it moves", "The type helps the delivery, to a person watching"],
     evaluationBasis: ["audiovisual", "audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeMg, "professional_principle", "Kinetic typography for titles, captions and explainers; motion and timing set the order things are read in."),
+      cite(C_SOURCES.adobeMg, "professional_principle", "Kinetic typography for titles, captions and explainers; motion and timing set the order things are read in."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -392,7 +393,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every speed change on a shot ramps in and out over more than 0 s", "The ramped motion has no judder", "The ramp marks a moment worth marking, to a person watching"],
     evaluationBasis: ["software", "audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeRamp, "professional_principle", "Ramps emphasise pivotal moments; without smoothing the speed change is instant."),
+      cite(C_SOURCES.adobeRamp, "professional_principle", "Ramps emphasise pivotal moments; without smoothing the speed change is instant."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -420,7 +421,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The highlighted thing is the one being named", "The viewer finds the detail at once, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeMg, "professional_principle", "Explainers and tutorials turn complex ideas into easy animations. General; callouts are not named on the page."),
+      cite(C_SOURCES.adobeMg, "professional_principle", "Explainers and tutorials turn complex ideas into easy animations. General; callouts are not named on the page."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -449,9 +450,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No shot carries a slow zoom or handheld shake for more than 5 s", "No large whole-frame motion runs long"],
     evaluationBasis: ["software", "audiovisual"],
     evidence: [
-      cite(SRC.wcagPause, "technical_fact", "Moving content that starts automatically, lasts more than five seconds and cannot be paused is a distraction. Web content; applied to video by analogy."),
-      cite(SRC.wcagAnim, "technical_fact", "Parallax, elements moving or scaling into place and blur can cause vestibular symptoms (Level AAA, web)."),
-      cite(SRC.appleMotion, "professional_principle", "Avoid gratuitous or excessive motion."),
+      cite(C_SOURCES.wcagPause, "technical_fact", "Moving content that starts automatically, lasts more than five seconds and cannot be paused is a distraction. Web content; applied to video by analogy."),
+      cite(C_SOURCES.wcagAnim, "technical_fact", "Parallax, elements moving or scaling into place and blur can cause vestibular symptoms (Level AAA, web)."),
+      cite(C_SOURCES.appleMotion, "professional_principle", "Avoid gratuitous or excessive motion."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -480,7 +481,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No more than three flash joins fall within any one second", "The picture itself has no more than three flashes in any second"],
     evaluationBasis: ["software", "audiovisual"],
     evidence: [
-      cite(SRC.wcagFlash, "technical_fact", "Content must not flash more than three times in any one second unless below the general and red flash thresholds; defines a general flash and the area limit. WCAG 2.2, web content."),
+      cite(C_SOURCES.wcagFlash, "technical_fact", "Content must not flash more than three times in any one second unless below the general and red flash thresholds; defines a general flash and the area limit. WCAG 2.2, web content."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -512,7 +513,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The video uses at most two kinds of transition besides the cut", "Each transition that is not a cut fits what the join means"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(SRC.adobeCuts, "professional_principle", "Each type of cut has a narrative purpose; the straight cut is the foundation of continuity editing."),
+      cite(C_SOURCES.adobeCuts, "professional_principle", "Each type of cut has a narrative purpose; the straight cut is the foundation of continuity editing."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -540,7 +541,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The shared shape, movement or sound lines up across the cut", "The join feels intended, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeCuts, "professional_principle", "A match cut links shots through similar visuals, movement or composition."),
+      cite(C_SOURCES.adobeCuts, "professional_principle", "A match cut links shots through similar visuals, movement or composition."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -567,7 +568,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The smash is a hard cut", "The contrast is strong and the setup is there, to a person watching"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(SRC.adobeCuts, "professional_principle", "Smash cuts work best when the contrast is strong and there is enough context."),
+      cite(C_SOURCES.adobeCuts, "professional_principle", "Smash cuts work best when the contrast is strong and there is enough context."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -599,8 +600,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A shot's sound starts before its picture", "The lead draws the viewer forward, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeJL, "professional_principle", "In a J-cut the next shot's audio starts before its video; it builds intrigue and smooths the transition."),
-      cite(SRC.frameSocial, "professional_principle", "J and L cuts let dialogue continue over other visuals."),
+      cite(C_SOURCES.adobeJL, "professional_principle", "In a J-cut the next shot's audio starts before its video; it builds intrigue and smooths the transition."),
+      cite(C_SOURCES.frameSocial, "professional_principle", "J and L cuts let dialogue continue over other visuals."),
     ],
     evidenceClass: "professional_principle",
     confidence: "high",
@@ -627,7 +628,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["After a shot is moved, its text is still on it"],
     evaluationBasis: ["software"],
     evidence: [
-      cite(SRC.appleFcp, "professional_principle", "Connected clips stay attached and in sync when the main clip moves; used for titles and B-roll; a held key keeps them in place."),
+      cite(C_SOURCES.appleFcp, "professional_principle", "Connected clips stay attached and in sync when the main clip moves; used for titles and B-roll; a held key keeps them in place."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -654,7 +655,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["An earlier version of the cut can be restored"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(SRC.frameTighten, "professional_principle", "Keep numbered copies of each pass, so cutting hard is safe."),
+      cite(C_SOURCES.frameTighten, "professional_principle", "Keep numbered copies of each pass, so cutting hard is safe."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -686,8 +687,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each cut serves the moment's feeling and story before its continuity"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(SRC.murch, "professional_principle", "The six criteria for a cut in order (emotion, story, rhythm, eye-trace, two-dimensional plane, three-dimensional space); give up the lower first. Cited by title; the book was not read in the research session."),
-      cite(SRC.premiumMurch, "professional_principle", "Paraphrases Murch: emotion weighted 51% and rhythm 10%, figures the author calls rough; favour the subjective over the spatial."),
+      cite(C_SOURCES.murch, "professional_principle", "The six criteria for a cut in order (emotion, story, rhythm, eye-trace, two-dimensional plane, three-dimensional space); give up the lower first. Cited by title; the book was not read in the research session."),
+      cite(C_SOURCES.premiumMurch, "professional_principle", "Paraphrases Murch: emotion weighted 51% and rhythm 10%, figures the author calls rough; favour the subjective over the spatial."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -714,7 +715,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each cut arrives as the viewer wants the next thing, to a person watching"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(SRC.premiumMurch, "professional_principle", "Paraphrasing Murch: give the audience what it needs just before it knows it needs it."),
+      cite(C_SOURCES.premiumMurch, "professional_principle", "Paraphrasing Murch: give the audience what it needs just before it knows it needs it."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -742,7 +743,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A cut out of a talking head falls at the end of a thought, near a blink"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(SRC.premiumMurch, "hypothesis", "Recounts Murch's blink observation; the author reports students find there is something to it. Anecdote."),
+      cite(C_SOURCES.premiumMurch, "hypothesis", "Recounts Murch's blink observation; the author reports students find there is something to it. Anecdote."),
     ],
     evidenceClass: "hypothesis",
     confidence: "low",
@@ -770,7 +771,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A subject keeps its screen direction across cuts unless the cross is shown"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(SRC.adobeCuts, "professional_principle", "Continuity editing includes match on action, eyeline matching and the 180-degree rule."),
+      cite(C_SOURCES.adobeCuts, "professional_principle", "Continuity editing includes match on action, eyeline matching and the 180-degree rule."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -803,9 +804,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each line's text holds its contrast against every frame behind it", "Every line reads easily, to a person watching on a phone"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.wcagContrast, "technical_fact", "Contrast ratios of 4.5 to 1 and 3 to 1 for large text; text over images must still meet them. Web content."),
-      cite(SRC.adobeTypeTips, "professional_principle", "Text over a photo with no overlay is a common failure (second pass)."),
-      cite(SRC.fcc, "technical_fact", "Captions must be legible (paragraph (j)(2); second pass)."),
+      cite(C_SOURCES.wcagContrast, "technical_fact", "Contrast ratios of 4.5 to 1 and 3 to 1 for large text; text over images must still meet them. Web content."),
+      cite(C_SOURCES.adobeTypeTips, "professional_principle", "Text over a photo with no overlay is a common failure (second pass)."),
+      cite(C_SOURCES.fcc, "technical_fact", "Captions must be legible (paragraph (j)(2); second pass)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -833,7 +834,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Two text lines on screen at the same time use different presets", "The eye reads the intended line first, to a person watching"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(SRC.adobeMg, "professional_principle", "Hierarchy: size, colour, position and motion guide viewers to the most important information first."),
+      cite(C_SOURCES.adobeMg, "professional_principle", "Hierarchy: size, colour, position and motion guide viewers to the most important information first."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -867,9 +868,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A line too long for its time is shortened rather than flashed", "Every line can be read in full, to a person watching"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite({ ...SRC.netflixGuide, section: "I.14 and II.17" }, "technical_fact", "Reading speed up to 20 characters a second for adult programmes, 17 for children's."),
-      cite(SRC.dcmpRate, "technical_fact", "Presentation rate ceilings of 130, 140 and 160 words a minute by level; every word counts, including speaker labels and sound cues (second pass)."),
-      cite(SRC.bps, "research", "A review of 190 studies puts adult silent reading at about 238 words a minute."),
+      cite({ ...C_SOURCES.netflixGuide, section: "I.14 and II.17" }, "technical_fact", "Reading speed up to 20 characters a second for adult programmes, 17 for children's."),
+      cite(C_SOURCES.dcmpRate, "technical_fact", "Presentation rate ceilings of 130, 140 and 160 words a minute by level; every word counts, including speaker labels and sound cues (second pass)."),
+      cite(C_SOURCES.bps, "research", "A review of 190 studies puts adult silent reading at about 238 words a minute."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -898,9 +899,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every line reads easily on a phone at arm's length"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(SRC.appleType, "professional_principle", "Follow platform minimums, go larger for thin weights, and test legibility in different contexts. Interface guidance."),
-      cite({ ...SRC.netflixGuide, section: "I.7" }, "technical_fact", "Caption size is set so that 42 characters fit across the screen."),
-      cite(SRC.fcc, "technical_fact", "Caption size must support legibility (paragraph (j)(2))."),
+      cite(C_SOURCES.appleType, "professional_principle", "Follow platform minimums, go larger for thin weights, and test legibility in different contexts. Interface guidance."),
+      cite({ ...C_SOURCES.netflixGuide, section: "I.7" }, "technical_fact", "Caption size is set so that 42 characters fit across the screen."),
+      cite(C_SOURCES.fcc, "technical_fact", "Caption size must support legibility (paragraph (j)(2))."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -928,9 +929,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Text in capitals is a label or a short hit, not a sentence", "Capital text looks well spaced, to a person watching"],
     evaluationBasis: ["human", "human"],
     evidence: [
-      cite(SRC.butterickCaps, "professional_principle", "Capitals suit short headings, labels and small sizes, not paragraphs, and need extra letterspacing."),
-      cite({ ...SRC.netflixGuide, section: "II.10" }, "technical_fact", "On-screen text is set in capitals, switching to sentence case for long passages."),
-      cite(SRC.dcmp, "professional_principle", "Mixed case is preferred; capitals are for shouting."),
+      cite(C_SOURCES.butterickCaps, "professional_principle", "Capitals suit short headings, labels and small sizes, not paragraphs, and need extra letterspacing."),
+      cite({ ...C_SOURCES.netflixGuide, section: "II.10" }, "technical_fact", "On-screen text is set in capitals, switching to sentence case for long passages."),
+      cite(C_SOURCES.dcmp, "professional_principle", "Mixed case is preferred; capitals are for shouting."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -958,8 +959,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The video's text and captions use at most two typefaces", "The pairing looks intended, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeTypeTips, "professional_principle", "A maximum of three fonts is a good rule of thumb; heading and body should contrast."),
-      cite(SRC.adobePairing, "professional_principle", "Pair two or three fonts and give each a role (header, accent, body). The page is Adobe Express's font-pairing guide."),
+      cite(C_SOURCES.adobeTypeTips, "professional_principle", "A maximum of three fonts is a good rule of thumb; heading and body should contrast."),
+      cite(C_SOURCES.adobePairing, "professional_principle", "Pair two or three fonts and give each a role (header, accent, body). The page is Adobe Express's font-pairing guide."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -990,9 +991,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No text line is longer than 80 characters", "Stacked lines have room between them and are not justified"],
     evaluationBasis: ["software", "audiovisual"],
     evidence: [
-      cite(SRC.wcagVisual, "technical_fact", "Lines no wider than 80 characters, not justified, line spacing at least 1.5 within paragraphs (Level AAA, web)."),
-      cite(SRC.butterickLine, "professional_principle", "Body text reads best at 45 to 90 characters a line."),
-      cite(SRC.adobeTypeTips, "professional_principle", "Line height of 1.125 to 1.2 times the font size generally improves readability."),
+      cite(C_SOURCES.wcagVisual, "technical_fact", "Lines no wider than 80 characters, not justified, line spacing at least 1.5 within paragraphs (Level AAA, web)."),
+      cite(C_SOURCES.butterickLine, "professional_principle", "Body text reads best at 45 to 90 characters a line."),
+      cite(C_SOURCES.adobeTypeTips, "professional_principle", "Line height of 1.125 to 1.2 times the font size generally improves readability."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1020,7 +1021,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No coloured text vibrates against what is behind it, to a person watching"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite({ ...SRC.adobeTypeTips, section: "Contrast" }, "professional_principle", "Avoid vibrating pairs such as red on green and blue on orange; lower the saturation of coloured text."),
+      cite({ ...C_SOURCES.adobeTypeTips, section: "Contrast" }, "professional_principle", "Avoid vibrating pairs such as red on green and blue on orange; lower the saturation of coloured text."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -1052,8 +1053,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Captions that carry sentences are not in capitals", "The captions read easily, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.dcmp, "professional_principle", "Mixed case is preferred for readability; capitals are for shouting."),
-      cite({ ...SRC.netflixGuide, section: "II.10" }, "technical_fact", "Dialogue in sentence case; on-screen text in capitals except long passages (second pass)."),
+      cite(C_SOURCES.dcmp, "professional_principle", "Mixed case is preferred for readability; capitals are for shouting."),
+      cite({ ...C_SOURCES.netflixGuide, section: "II.10" }, "technical_fact", "Dialogue in sentence case; on-screen text in capitals except long passages (second pass)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1082,8 +1083,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["In a cut where someone is heard, captions are on", "The caption words match what is said"],
     evaluationBasis: ["software", "audiovisual"],
     evidence: [
-      cite(SRC.wcagCaptions, "technical_fact", "Prerecorded media with audio needs captions: the dialogue, who is speaking and meaningful sound, in sync, not obscuring relevant content."),
-      cite(SRC.youtubeCaptions, "professional_principle", "Automatic captions should be reviewed (opened in the second pass; limited on the review process)."),
+      cite(C_SOURCES.wcagCaptions, "technical_fact", "Prerecorded media with audio needs captions: the dialogue, who is speaking and meaningful sound, in sync, not obscuring relevant content."),
+      cite(C_SOURCES.youtubeCaptions, "professional_principle", "Automatic captions should be reviewed (opened in the second pass; limited on the review process)."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -1110,11 +1111,11 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each sound that carries meaning has a cue", "Each unseen speaker is identified"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(SRC.wcagCaptions, "technical_fact", "Captions identify who is speaking and include meaningful non-speech audio."),
-      cite({ ...SRC.netflixGuide, section: "I.16 and I.9" }, "technical_fact", "Speaker identification, sound effects, and italics for voices off screen."),
-      cite(SRC.youtubeCaptions, "professional_principle", "Cues such as [applause] and [thunder] in manual captions (second pass)."),
-      cite(SRC.dcmp, "professional_principle", "Sound effects are captioned when needed for understanding or enjoyment; identifying speakers on and off screen is vital (second pass)."),
-      cite(SRC.waiCaptions, "professional_principle", "Deciding which sounds to include takes judgement (second pass)."),
+      cite(C_SOURCES.wcagCaptions, "technical_fact", "Captions identify who is speaking and include meaningful non-speech audio."),
+      cite({ ...C_SOURCES.netflixGuide, section: "I.16 and I.9" }, "technical_fact", "Speaker identification, sound effects, and italics for voices off screen."),
+      cite(C_SOURCES.youtubeCaptions, "professional_principle", "Cues such as [applause] and [thunder] in manual captions (second pass)."),
+      cite(C_SOURCES.dcmp, "professional_principle", "Sound effects are captioned when needed for understanding or enjoyment; identifying speakers on and off screen is vital (second pass)."),
+      cite(C_SOURCES.waiCaptions, "professional_principle", "Deciding which sounds to include takes judgement (second pass)."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -1142,7 +1143,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No caption page ends on an article, a conjunction or a preposition, or splits a name"],
     evaluationBasis: ["software"],
     evidence: [
-      cite({ ...SRC.netflixGuide, section: "I.10 and II.13" }, "technical_fact", "Line breaks after punctuation and before conjunctions and prepositions; keep articles with nouns, names together, verbs with their auxiliaries; 42 characters, two lines."),
+      cite({ ...C_SOURCES.netflixGuide, section: "I.10 and II.13" }, "technical_fact", "Line breaks after punctuation and before conjunctions and prepositions; keep articles with nouns, names together, verbs with their auxiliaries; 42 characters, two lines."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -1171,9 +1172,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every caption word is a word that was said", "The captions keep what the speaker meant, to a person reading them"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite({ ...SRC.fcc, section: "paragraph (j)(2), Accuracy" }, "technical_fact", "Captions match the speech without paraphrase, except where time constraints require it."),
-      cite({ ...SRC.netflixGuide, section: "I.1" }, "technical_fact", "Include as much of the original as possible; condense only for reading speed or sync, preferring deletion over rewording."),
-      cite(SRC.dcmpRate, "professional_principle", "Supports simple and complex editing that keeps the meaning; notes advocates favour verbatim; offers borrowing 15 frames instead."),
+      cite({ ...C_SOURCES.fcc, section: "paragraph (j)(2), Accuracy" }, "technical_fact", "Captions match the speech without paraphrase, except where time constraints require it."),
+      cite({ ...C_SOURCES.netflixGuide, section: "I.1" }, "technical_fact", "Include as much of the original as possible; condense only for reading speed or sync, preferring deletion over rewording."),
+      cite(C_SOURCES.dcmpRate, "professional_principle", "Supports simple and complex editing that keeps the meaning; notes advocates favour verbatim; offers borrowing 15 frames instead."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1200,8 +1201,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The premise is clear with the sound off, to a person watching on mute"],
     evaluationBasis: ["human"],
     evidence: [
-      cite(SRC.frameSocial, "professional_principle", "Many viewers scroll with sound muted, so openings need striking visuals and fast cuts (2017 practitioner post)."),
-      cite({ ...SRC.meta, section: "Creative Essentials" }, "technical_fact", "For Reels ads, audio drives engagement; the page gives no captions advice. Ads guidance."),
+      cite(C_SOURCES.frameSocial, "professional_principle", "Many viewers scroll with sound muted, so openings need striking visuals and fast cuts (2017 practitioner post)."),
+      cite({ ...C_SOURCES.meta, section: "Creative Essentials" }, "technical_fact", "For Reels ads, audio drives engagement; the page gives no captions advice. Ads guidance."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -1234,8 +1235,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every caption page is up at least 20 frames and starts within 2 frames of its audio", "There are at least 2 frames between consecutive pages"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(SRC.netflixTiming, "technical_fact", "Minimum page time, in-time on the audio, out-time after it, and the gaps between pages."),
-      cite({ ...SRC.fcc, section: "paragraph (j)(2), Synchronicity" }, "technical_fact", "Captions begin when the speech begins, end about when it ends, and stay up long enough to be read."),
+      cite(C_SOURCES.netflixTiming, "technical_fact", "Minimum page time, in-time on the audio, out-time after it, and the gaps between pages."),
+      cite({ ...C_SOURCES.fcc, section: "paragraph (j)(2), Synchronicity" }, "technical_fact", "Captions begin when the speech begins, end about when it ends, and stay up long enough to be read."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -1264,7 +1265,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No caption page starts or ends within half a second of a cut unless its speech crosses the cut"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite({ ...SRC.netflixTiming, section: "Shot Change Rules" }, "technical_fact", "Snap near-cut times to the cut; cross a cut only when the dialogue does."),
+      cite({ ...C_SOURCES.netflixTiming, section: "Shot Change Rules" }, "technical_fact", "Snap near-cut times to the cut; cross a cut only when the dialogue does."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -1293,10 +1294,10 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No caption page covers a face, on-screen text or a key graphic"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite({ ...SRC.fcc, section: "paragraph (j)(2), Placement" }, "technical_fact", "Captions must not block faces, featured text, graphics or credits, must not overlap, and must not run off the screen."),
-      cite(SRC.wcagCaptions, "technical_fact", "Captions should not obscure relevant information."),
-      cite(SRC.meta, "technical_fact", "Keep the bottom 35% of a 9:16 creative free of text and key elements. Ads guidance."),
-      cite(SRC.photoIcon, "professional_principle", "Keep faces clear of caption and app-interface areas (practitioner page)."),
+      cite({ ...C_SOURCES.fcc, section: "paragraph (j)(2), Placement" }, "technical_fact", "Captions must not block faces, featured text, graphics or credits, must not overlap, and must not run off the screen."),
+      cite(C_SOURCES.wcagCaptions, "technical_fact", "Captions should not obscure relevant information."),
+      cite(C_SOURCES.meta, "technical_fact", "Keep the bottom 35% of a 9:16 creative free of text and key elements. Ads guidance."),
+      cite(C_SOURCES.photoIcon, "professional_principle", "Keep faces clear of caption and app-interface areas (practitioner page)."),
     ],
     evidenceClass: "technical_fact",
     confidence: "medium",
@@ -1325,8 +1326,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every negation, number, price and name in the captions matches the audio"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(SRC.waiCaptions, "professional_principle", "Automatic captions are not sufficient unless confirmed fully accurate; recognition errors can reverse the meaning."),
-      cite(SRC.youtubeCaptions, "professional_principle", "Automatic captions are limited to the default language and not recommended for poor audio."),
+      cite(C_SOURCES.waiCaptions, "professional_principle", "Automatic captions are not sufficient unless confirmed fully accurate; recognition errors can reverse the meaning."),
+      cite(C_SOURCES.youtubeCaptions, "professional_principle", "Automatic captions are limited to the default language and not recommended for poor audio."),
     ],
     evidenceClass: "professional_principle",
     confidence: "high",
@@ -1354,8 +1355,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Numbers are written the same way in every caption and text line"],
     evaluationBasis: ["software"],
     evidence: [
-      cite({ ...SRC.dcmp, section: "Numbers (excerpt)" }, "professional_principle", "Experts do not agree on number rules; choose a standard and be consistent."),
-      cite({ ...SRC.netflixGuide, section: "I.11" }, "technical_fact", "Words for zero to ten, numerals from 11; numerals for ages and exact times; the rule may bend for space, reading speed or consistency."),
+      cite({ ...C_SOURCES.dcmp, section: "Numbers (excerpt)" }, "professional_principle", "Experts do not agree on number rules; choose a standard and be consistent."),
+      cite({ ...C_SOURCES.netflixGuide, section: "I.11" }, "technical_fact", "Words for zero to ten, numerals from 11; numerals for ages and exact times; the rule may bend for space, reading speed or consistency."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1387,8 +1388,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The subject's place in the frame is a choice: thirds, centre or edge", "The framing serves the shot, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.sbThirds, "professional_principle", "The rule of thirds and four cases for breaking it."),
-      cite(SRC.csu, "professional_principle", "Vertical suits subjects taller than wide and is intimate with little side distraction; centring works for reflections, patterns and symmetry (second pass)."),
+      cite(C_SOURCES.sbThirds, "professional_principle", "The rule of thirds and four cases for breaking it."),
+      cite(C_SOURCES.csu, "professional_principle", "Vertical suits subjects taller than wide and is intimate with little side distraction; centring works for reflections, patterns and symmetry (second pass)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1417,7 +1418,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The subject stays in the vertical frame throughout the shot", "No burnt-in text is cut off"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(SRC.frameSocial, "professional_principle", "Scale 1080p footage about 178 to 180% to fill vertical, reposition on x, keyframe about 200% for moving subjects (2017 practitioner post)."),
+      cite(C_SOURCES.frameSocial, "professional_principle", "Scale 1080p footage about 178 to 180% to fill vertical, reposition on x, keyframe about 200% for moving subjects (2017 practitioner post)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -1446,8 +1447,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Each punch-in has a reason that can be named", "The face stays clear of the text and is not clipped in the tight frame"],
     evaluationBasis: ["human", "audiovisual"],
     evidence: [
-      cite(SRC.adobeCuts, "professional_principle", "Jump cuts condense time or create unease and should not be overused; cut on motion."),
-      cite(SRC.frameSocial, "professional_principle", "A keyframed push on moving subjects."),
+      cite(C_SOURCES.adobeCuts, "professional_principle", "Jump cuts condense time or create unease and should not be overused; cut on motion."),
+      cite(C_SOURCES.frameSocial, "professional_principle", "A keyframed push on moving subjects."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -1474,7 +1475,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["No two text lines on screen at the same time sit in the same slot", "The eye has one place to go, to a person watching"],
     evaluationBasis: ["software", "human"],
     evidence: [
-      cite(SRC.adobe12, "professional_principle", "Staging: removing clutter and using framing to direct attention."),
+      cite(C_SOURCES.adobe12, "professional_principle", "Staging: removing clutter and using framing to direct attention."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1503,10 +1504,10 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A person's eyes sit near the upper third line, with headroom fitting the shot size"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(SRC.photoIcon, "professional_principle", "Headroom and lead room defined; eyes on the upper third, more headroom for an upward gaze."),
-      cite(SRC.filmSchool, "professional_principle", "Headroom is a relative choice that depends on shot size, lens, blocking and intent."),
-      cite(SRC.csu, "professional_principle", "In vertical video, let the eye fall near a top intersection."),
-      cite(SRC.techsmith, "professional_principle", "In vertical video, position yourself in the middle so you are not cut off when text is added."),
+      cite(C_SOURCES.photoIcon, "professional_principle", "Headroom and lead room defined; eyes on the upper third, more headroom for an upward gaze."),
+      cite(C_SOURCES.filmSchool, "professional_principle", "Headroom is a relative choice that depends on shot size, lens, blocking and intent."),
+      cite(C_SOURCES.csu, "professional_principle", "In vertical video, let the eye fall near a top intersection."),
+      cite(C_SOURCES.techsmith, "professional_principle", "In vertical video, position yourself in the middle so you are not cut off when text is added."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1533,8 +1534,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A subject looking or moving sideways has more room ahead than behind"],
     evaluationBasis: ["audiovisual"],
     evidence: [
-      cite(SRC.photoIcon, "professional_principle", "Lead room is the space in front of a facing or moving subject; more for faster or more turned subjects."),
-      cite(SRC.filmSchool, "professional_principle", "Lead room and headroom solve different problems."),
+      cite(C_SOURCES.photoIcon, "professional_principle", "Lead room is the space in front of a facing or moving subject; more for faster or more turned subjects."),
+      cite(C_SOURCES.filmSchool, "professional_principle", "Lead room and headroom solve different problems."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1562,9 +1563,9 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["Every text line sits in a slot the platform's interface leaves clear", "No caption or text line covers the face"],
     evaluationBasis: ["audiovisual", "audiovisual"],
     evidence: [
-      cite(SRC.meta, "technical_fact", "Keep the bottom 35% of a 9:16 creative free of text and key elements. Ads guidance."),
-      cite(SRC.techsmith, "professional_principle", "Centre yourself so text can be added; keep text simple and centred."),
-      cite(SRC.adobeVertical, "professional_principle", "Padding with bars leaves room for text."),
+      cite(C_SOURCES.meta, "technical_fact", "Keep the bottom 35% of a 9:16 creative free of text and key elements. Ads guidance."),
+      cite(C_SOURCES.techsmith, "professional_principle", "Centre yourself so text can be added; keep text simple and centred."),
+      cite(C_SOURCES.adobeVertical, "professional_principle", "Padding with bars leaves room for text."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1592,7 +1593,7 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["A wide shot whose point is its width is shown whole", "The bars look intended, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.adobeVertical, "professional_principle", "Avoid zooming too tight on converted landscape footage; follow the subject and fix by hand; add bars when cropping would cost quality."),
+      cite(C_SOURCES.adobeVertical, "professional_principle", "Avoid zooming too tight on converted landscape footage; follow the subject and fix by hand; add bars when cropping would cost quality."),
     ],
     evidenceClass: "professional_principle",
     confidence: "low",
@@ -1620,8 +1621,8 @@ export const RESEARCH_C: SeedTechnique[] = [
     evaluation: ["The focal layer is the sharpest and most contrasted in the frame", "The eye lands on the subject, to a person watching"],
     evaluationBasis: ["audiovisual", "human"],
     evidence: [
-      cite(SRC.sbDepth, "professional_principle", "Depth is built from layers; arranging them directs where the viewer looks."),
-      cite(SRC.premiumLayers, "professional_principle", "The sharpest layer anchors attention, a blurred background recedes, and deep focus spreads attention."),
+      cite(C_SOURCES.sbDepth, "professional_principle", "Depth is built from layers; arranging them directs where the viewer looks."),
+      cite(C_SOURCES.premiumLayers, "professional_principle", "The sharpest layer anchors attention, a blurred background recedes, and deep focus spreads attention."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1660,7 +1661,7 @@ export const RESEARCH_C: SeedTechnique[] = [
         "Local trades: product close-ups instead of screen callouts",
       ],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C.md section 3, combination 3", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C.md section 3, combination 3", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),
@@ -1690,7 +1691,7 @@ export const RESEARCH_C: SeedTechnique[] = [
       memberConflicts: [],
       adapt: ["Without a match, a plain cut with the sound leading", "A J-cut is not possible in the editor today; the bridge stays guidance"],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C.md section 3, combination 4", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C.md section 3, combination 4", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),
@@ -1720,7 +1721,7 @@ export const RESEARCH_C: SeedTechnique[] = [
       memberConflicts: [],
       adapt: ["The editor's own safe zone (safe-zone-for-text, an editor rule) applies to every line whatever the stack", "Calm brands: a smaller step between the two levels"],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C.md section 3, combination 5", note: "Grouped by the research from members that are each sourced on their own entries; safe-zone-for-text is left out as a member because, as an editor rule, retrieval never makes it eligible." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C.md section 3, combination 5", note: "Grouped by the research from members that are each sourced on their own entries; safe-zone-for-text is left out as a member because, as an editor rule, retrieval never makes it eligible." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),
@@ -1752,7 +1753,7 @@ export const RESEARCH_C: SeedTechnique[] = [
       memberConflicts: [],
       adapt: ["Access-led brands: verbatim", "Hype reels: shorter pages, keeping the minimum page time", "One-word bursts (caption-pages-mid-frame) sit below the page-time floor on purpose; word-by-word styles ignore the cut snap"],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C2.md section 4, combination 1", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C2.md section 4, combination 1", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),
@@ -1784,7 +1785,7 @@ export const RESEARCH_C: SeedTechnique[] = [
       memberConflicts: [{ a: "eyes-on-the-upper-third", b: "plan-the-text-zone-first", why: "Both want the upper frame when captions go at the top; the research resolves it by moving the caption, not the face." }],
       adapt: ["Talking head: a lower or upper caption slot", "Product reels: text away from the product"],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C2.md section 4, combination 2", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C2.md section 4, combination 2", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),
@@ -1816,7 +1817,7 @@ export const RESEARCH_C: SeedTechnique[] = [
       memberConflicts: [],
       adapt: ["Calm brands: quiet throughout, one expressive beat at the hook", "A sustained slow push (slow-push-or-hold) is in tension with the 5 s guard; the brand decides"],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C2.md section 4, combination 3", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C2.md section 4, combination 3", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),
@@ -1848,7 +1849,7 @@ export const RESEARCH_C: SeedTechnique[] = [
       memberConflicts: [],
       adapt: ["Capitals-only caption styles conflict with the case member; the brand's choice stands"],
     },
-    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/plans/phase-4-research/research-C2.md section 4, combination 4", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
+    evidence: [{ kind: "hypothesis", source: "SOCIA's synthesis of its sourced members", ref: "docs/video-editing/professional/research/research-C2.md section 4, combination 4", note: "Grouped by the research from members that are each sourced on their own entries; the group itself is not sourced." }],
     evidenceClass: "hypothesis",
     confidence: "low",
   }),

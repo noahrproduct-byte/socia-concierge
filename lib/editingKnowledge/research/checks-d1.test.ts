@@ -6,38 +6,14 @@
 import { describe, expect, it } from "vitest";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl, EdlSegment, EdlText } from "@/lib/studioClips/types";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
+import { CHECK_TOOLS, ruleSpec, type Cut, type Rule } from "../techniqueChecks";
 import { RESEARCH_D1 } from "../seed/research/d1";
-import { d1Checks, type D1Tools } from "./checks-d1";
+import { d1Checks } from "./checks-d1";
 
-const FIXED = new Set<Rule>();
-const MEASURED = new Map<Rule, CheckSpec>();
-const ok = (n: number) => typeof n === "number" && Number.isFinite(n);
-const nope = (why: string): Result => ({ status: "not_checkable", why });
-const met = (why: string, measured?: string, expected?: string): Result => ({ status: "met", why, ...(measured ? { measured } : {}), ...(expected ? { expected } : {}) });
-const notMet = (why: string, measured?: string, expected?: string): Result => ({ status: "not_met", why, ...(measured ? { measured } : {}), ...(expected ? { expected } : {}) });
-const nc = (why: string): Rule => { const r: Rule = () => nope(why); FIXED.add(r); return r; };
-const measure = (spec: CheckSpec, rule: Rule): Rule => {
-  const r: Rule = (c) => {
-    if (!c.edl.segments?.length) return nope("no shots");
-    if (c.edl.segments.some((s) => !ok(s.in) || !ok(s.out) || s.out - s.in <= 0)) return nope("unmeasurable shots");
-    for (const n of spec.needs ?? []) {
-      const lines = c.edl.text.filter((t) => t.text.trim());
-      if (n === "text" && !lines.length) return nope("no text");
-      if ((n === "text" || n === "textValid") && lines.some((t) => !ok(t.at) || !ok(t.end) || t.end - t.at <= 0)) return nope("bad text");
-      if (n === "joins" && c.edl.segments.length < 2) return nope("one shot");
-    }
-    return rule(c);
-  };
-  MEASURED.set(r, spec);
-  return r;
-};
-const tools: D1Tools = {
-  measure, nc, nope, met, notMet,
-  judge: (yes, why, measured, expected) => (yes ? met(why, measured, expected) : notMet(why, measured, expected)),
-  PICTURE: nc("picture"), SOUND: nc("sound"), MEANING: nc("meaning"),
-};
-const CHECKS = d1Checks(tools);
+// The real tools of ../techniqueChecks.ts (since the integration step); ruleSpec says whether a rule is measured or fixed.
+const CHECKS = d1Checks(CHECK_TOOLS);
+const FIXED = { has: (r: Rule) => ruleSpec(r) === "fixed" };
+const MEASURED = { has: (r: Rule) => { const x = ruleSpec(r); return x !== undefined && x !== "fixed"; } };
 
 const seg = (id: string, clipId: string, a: number, b: number, extra: Partial<EdlSegment> = {}): EdlSegment => ({ id, clipId, in: a, out: b, role: "body", note: "", ...extra });
 const line = (text: string, at: number, end: number): EdlText => ({ id: `t${at}`, text, at, end, role: "opening" });

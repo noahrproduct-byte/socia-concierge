@@ -3,7 +3,7 @@ The library entries it names are staged (`reach: "staged"`): in the library, not
 
 # Social editing, platforms, formats, conversion and reference analysis
 
-Built from `docs/plans/phase-4-research/research-D2.md` (pages read 2026-12-07). The entries are in
+Built from `docs/video-editing/professional/research/research-D2.md` (pages read 2026-12-07). The entries are in
 `lib/editingKnowledge/seed/research/d2.ts` and their checks in `lib/editingKnowledge/research/checks-d2.ts`.
 Platform guidance changes often: every figure here was read on 2026-12-07 and should be read again before anyone
 relies on it. Much of what the platforms publish is advertising guidance. Where a figure comes from an ads page, this
@@ -127,7 +127,7 @@ editor's 3 s hook rule (`hook-inside-three-seconds`) stands. Carried by `first-s
 
 **Music rights.** On Shorts most Audio Library songs may play up to 90 s in a 3-minute Short, some only 60 or
 30 s. Meta's Reels ads must not use third-party copyrighted music. TikTok points brands to its Commercial Music
-Library. No official page on business-account music limits was found. Carried by `platform-audio-rights`.
+Library. No official page on business-account music limits was found. Carried by `music-rights-by-platform`.
 
 **Metrics.** On YouTube a view counts from the first frame, on a start or a replay, and the engaged view counts
 after some seconds and underlies retention analytics and monetisation eligibility. The opening frame serves the

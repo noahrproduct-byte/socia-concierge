@@ -11,18 +11,7 @@
 
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl, EdlSegment } from "@/lib/studioClips/types";
-import type { CheckSpec, Result, Rule } from "../techniqueChecks";
-
-/** The tools ../techniqueChecks.ts passes in (the same names and shapes as ../techniqueChecksPhase4.ts reads). */
-export type D1Tools = {
-  measure: (spec: CheckSpec, rule: Rule) => Rule;
-  nc: (why: string) => Rule;
-  nope: (why: string) => Result;
-  met: (why: string, measured?: string, expected?: string) => Result;
-  notMet: (why: string, measured?: string, expected?: string) => Result;
-  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
-  PICTURE: Rule; SOUND: Rule; MEANING: Rule;
-};
+import type { CheckSpec, CheckTools, Rule } from "../techniqueChecks";
 
 /** The same allowance the editor's own rules use when they compare times. */
 const TOL = 0.05;
@@ -35,7 +24,7 @@ const textLines = (edl: Edl) => edl.text.filter((t) => t.text.trim());
 /** A framing as a key; no frame is the clip's own framing (as ../techniqueChecksPhase4.ts reads it). */
 const framing = (s: EdlSegment) => (s.frame ? `${s.frame.zoom},${s.frame.x},${s.frame.y}` : "1,0.5,0.5");
 
-export function d1Checks(t: D1Tools): Record<string, Record<string, Rule>> {
+export function d1Checks(t: CheckTools): Record<string, Record<string, Rule>> {
   const { measure, nc, nope, met, notMet, judge } = t;
   const JOINS: CheckSpec = { about: "joins", needs: ["joins"] };
   const TEXT: CheckSpec = { about: "text", needs: ["text"] };

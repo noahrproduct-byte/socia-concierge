@@ -7,23 +7,14 @@
 
 import { cutTimes } from "@/lib/studioClips/cutCheck";
 import type { EdlSegment } from "@/lib/studioClips/types";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
-
-/** The tools these checks use: the same names and shapes as ../techniqueChecksPhase4.ts receives. */
-export type ToolsA = {
-  measure: (spec: CheckSpec, rule: Rule) => Rule;
-  nc: (why: string) => Rule;
-  nope: (why: string) => Result;
-  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
-  PICTURE: Rule; SOUND: Rule;
-};
+import type { CheckTools, Cut, Rule } from "../techniqueChecks";
 
 /** One frame at the editor's 30 fps: the tolerance for source stretches that touch rather than overlap. */
 const FRAME = 1 / 30;
 /** A framing as a key; no frame is the clip's own framing (as ../techniqueChecksPhase4.ts reads it). */
 const framing = (s: EdlSegment) => (s.frame ? `${s.frame.zoom},${s.frame.x},${s.frame.y}` : "1,0.5,0.5");
 
-export function researchChecksA(t: ToolsA): Record<string, Record<string, Rule>> {
+export function researchChecksA(t: CheckTools): Record<string, Record<string, Rule>> {
   const { measure, nc, nope, judge, PICTURE, SOUND } = t;
 
   const HUMAN = nc("This is a person's judgement of fit or taste, which no software check reads.");

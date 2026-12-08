@@ -7,29 +7,11 @@ import { describe, expect, it } from "vitest";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
 import type { Edl, EdlSegment, EdlText } from "@/lib/studioClips/types";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
-import { d2Checks, type D2Tools } from "./checks-d2";
+import { CHECK_TOOLS, type Cut } from "../techniqueChecks";
+import { d2Checks } from "./checks-d2";
 
-const nope = (why: string): Result => ({ status: "not_checkable", why });
-const measure = (spec: CheckSpec, rule: Rule): Rule => (c) => {
-  if (!c.edl.segments.length || c.edl.segments.some((s) => !(s.out - s.in > 0))) return nope("shots");
-  if (spec.needs?.includes("clips")) {
-    if (!c.clips?.length) return nope("clips");
-    const ids = new Set(c.clips.map((x) => x.id));
-    if (c.edl.segments.some((s) => !ids.has(s.clipId))) return nope("clips");
-  }
-  if (spec.needs?.includes("textValid") && c.edl.text.some((t) => !Number.isFinite(t.at) || !Number.isFinite(t.end))) return nope("text");
-  return rule(c);
-};
-const fixed: Rule = () => nope("fixed");
-const tools: D2Tools = {
-  measure, nc: () => fixed, nope,
-  met: (why, measured, expected) => ({ status: "met", why, measured, expected }),
-  notMet: (why, measured, expected) => ({ status: "not_met", why, measured, expected }),
-  judge: (yes, why, measured, expected) => ({ status: yes ? "met" : "not_met", why, measured, expected }),
-  PICTURE: fixed, SOUND: fixed, MEANING: fixed, NOT_A_CUT: fixed,
-};
-const CHECKS = d2Checks(tools);
+// The real tools of ../techniqueChecks.ts (since the integration step).
+const CHECKS = d2Checks(CHECK_TOOLS);
 
 const clip = (over: Partial<ClipForEdl> & { id: string; position: number }): ClipForEdl => ({ durationSec: 600, words: null, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: false, ...over });
 const seg = (id: string, clipId: string, a: number, b: number, extra: Partial<EdlSegment> = {}): EdlSegment => ({ id, clipId, in: a, out: b, role: "body", note: "", ...extra });
@@ -89,11 +71,12 @@ describe("D2 checks: the ask", () => {
   const AFTER = "No text line marked as the ask comes in before the payoff shot starts";
   const ask = (at: number) => line(`c${at}`, "Book a table", at, at + 2, { role: "cta" });
   const withPayoff = (text: EdlText[]) => edl(shots(3, 5, (i) => (i === 2 ? { purpose: "payoff" } : {})), text);
-  it("one ask: met with one, not met with a line and a card ask, not checkable with none (an address is not an ask)", () => {
+  it("one ask: met with one, not met with a line and a card ask, met with none (\"at most one\" includes none; an address is not an ask)", () => {
     expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [ask(5)]))).status).toBe("met");
     expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [ask(5)], { endCard: { location: "", cta: "Order now", site: "" } }))).status).toBe("not_met");
     expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [ask(1), ask(5)]))).status).toBe("not_met");
-    expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [line("x", "12 High Street", 1, 3, { role: "cta" })]))).status).toBe("not_checkable");
+    expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [line("x", "12 High Street", 1, 3, { role: "cta" })]))).status).toBe("met");
+    expect(run("offer-and-link-handoff", ONE, cut(edl([], [ask(5)]))).status).toBe("not_checkable");
   });
   it("after the payoff: met when the ask comes in as the payoff starts or later, not met before it, not checkable without a payoff or an ask", () => {
     expect(run("dont-interrupt-the-payoff", AFTER, cut(withPayoff([ask(10)])))).toMatchObject({ status: "met" });

@@ -11,18 +11,7 @@ import { charCount, presetOf } from "@/lib/textPresets";
 import { FPS, timeline } from "@/lib/studioClips/timeline";
 import { cutTimes } from "@/lib/studioClips/cutCheck";
 import type { EdlSegment, EdlText } from "@/lib/studioClips/types";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
-
-/** The tools ../techniqueChecks.ts passes to ../techniqueChecksPhase4.ts, the same shape. */
-export type CheckTools = {
-  measure: (spec: CheckSpec, rule: Rule) => Rule;
-  nc: (why: string) => Rule;
-  nope: (why: string) => Result;
-  met: (why: string, measured?: string, expected?: string) => Result;
-  notMet: (why: string, measured?: string, expected?: string) => Result;
-  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
-  PICTURE: Rule; SOUND: Rule; MEANING: Rule; NOT_A_CUT: Rule;
-};
+import type { CheckSpec, CheckTools, Cut, Rule } from "../techniqueChecks";
 
 /** WCAG 2.3.1: more than three flashes in any one second fails (../seed/research/c.ts flash-rate-limit). */
 export const MAX_FLASHES_PER_SEC = 3;
@@ -88,7 +77,8 @@ export function researchCChecks(t: CheckTools): Record<string, Record<string, Ru
   const flashRate = measure(JOINS, (c) => {
     const times = cutTimes(c.edl);
     const flashes = c.edl.segments.slice(1).map((s, i) => ({ kind: s.transition ?? "cut", at: times[i] })).filter((j) => j.kind === "flash").map((j) => j.at).sort((a, b) => a - b);
-    if (!flashes.length) return nope("The cut has no flash join, so there is nothing for this line to be about.");
+    // "No more than three" includes none (../techniqueChecks.ts MET_BY_ABSENCE): every join was read and none is a flash.
+    if (!flashes.length) return judge(true, "Every join was read and none is a flash, so no second holds more than three.", "0 in one second", `at most ${MAX_FLASHES_PER_SEC}`);
     let most = 0, from = 0;
     for (let i = 0; i < flashes.length; i++) {
       const n = flashes.filter((x) => x >= flashes[i] && x < flashes[i] + 1).length;
@@ -100,7 +90,8 @@ export function researchCChecks(t: CheckTools): Record<string, Record<string, Ru
   /** "The video uses at most two kinds of transition besides the cut". */
   const twoKinds = measure(JOINS, (c) => {
     const kinds = Array.from(new Set(c.edl.segments.slice(1).map((s) => s.transition ?? "cut").filter((k) => k !== "cut")));
-    if (!kinds.length) return nope("Every join is a hard cut, so there is no other transition for this line to be about.");
+    // "At most two" includes none (../techniqueChecks.ts MET_BY_ABSENCE): every join was read and each is a hard cut.
+    if (!kinds.length) return judge(true, "Every join was read and each is a hard cut: no other kind of transition.", "0", "at most 2");
     return judge(kinds.length <= 2, `The cut uses ${kinds.length} kind${kinds.length === 1 ? "" : "s"} of transition besides the cut: ${kinds.join(", ")}.`, String(kinds.length), "at most 2");
   });
 

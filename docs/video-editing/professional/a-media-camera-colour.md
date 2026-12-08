@@ -3,7 +3,7 @@ The library entries it names are staged (`reach: "staged"`, in `lib/editingKnowl
 
 # Professional editing A: media, camera, colour, shot selection and quality control
 
-Written 2026-12-07 from the Phase 4 research file `docs/plans/phase-4-research/research-A.md`. The frame throughout is short vertical video for small businesses and creators. Every source below was opened and read by the researcher on 2026-12-07, except one book, which is cited only for its well-known stated principle and says so. Where the research found only one source, or a weak one, the chapter says so.
+Written 2026-12-07 from the Phase 4 research file `docs/video-editing/professional/research/research-A.md`. The frame throughout is short vertical video for small businesses and creators. Every source below was opened and read by the researcher on 2026-12-07, except one book, which is cited only for its well-known stated principle and says so. Where the research found only one source, or a weak one, the chapter says so.
 
 How to read it: each part lists the decisions a professional editor makes in that area, then the ideas behind them, then which library entries carry each decision, what SOCIA's editor can and cannot carry out today, and what is contested or has no source.
 
@@ -39,7 +39,7 @@ How it changes: a creator with a hundred phone clips needs a tighter log than a 
 
 ### Entries
 
-`log-before-cutting`, `unique-clip-identity`, `pick-the-take-by-delivery`, `duplicate-moments-play-once`, `proxies-only-when-playback-needs`, `normalise-mixed-sources`, `organise-b-roll-against-the-script`, `footage-rights-check`, `music-rights-by-account-type`. Combinations: `clean-ingest` (know it, name it, conform it, clear it) and `choosing-between-takes`. Existing seed entries they lean on: `one-take-per-line` and `voice-first-quiet-b-roll` (editor rules), `shot-needs-a-reason`.
+`log-before-cutting`, `unique-clip-identity`, `pick-the-take-by-delivery`, `duplicate-moments-play-once`, `proxies-only-when-playback-needs`, `normalise-mixed-sources`, `organise-b-roll-against-the-script`, `footage-rights-check`, `music-rights-by-platform`. Combinations: `clean-ingest` (know it, name it, conform it, clear it) and `choosing-between-takes`. Existing seed entries they lean on: `one-take-per-line` and `voice-first-quiet-b-roll` (editor rules), `shot-needs-a-reason`.
 
 ### What the editor can and cannot do today
 
@@ -81,7 +81,7 @@ How it changes: product and food lean on close-ups and true colour; place-led br
 
 ### Entries
 
-`shot-size-matches-purpose`, `shot-size-variety-in-sequence`, `camera-angle-carries-meaning`, `trim-the-shaky-parts-first`, `stabilise-only-when-it-helps`, `reframe-horizontal-for-vertical`, `vertical-composition-for-the-feed`, `keep-screen-direction`, `cut-to-a-different-angle-or-size`, `match-eyelines-and-looks`, `screen-recording-clean-then-guide`, `stock-footage-blends-and-is-cleared`, `shutter-and-motion-look-awareness`. Combinations: `the-vertical-frame`, `moving-without-drift`, `screen-demo`. Existing seed entries they lean on: `punch-in-for-variety`, `cut-on-action` and `safe-zone-for-text` (editor rules), `hero-shot-first`, `one-action-shown-whole`, `screen-demo-zoom-fade`, `slow-push-or-hold` (staged).
+`shot-size-matches-purpose`, `shot-size-variety-in-sequence`, `camera-angle-carries-meaning`, `trim-the-shaky-parts-first`, `stabilise-only-when-it-helps`, `reframe-horizontal-for-vertical`, `vertical-composition-for-the-feed`, `keep-screen-direction`, `cut-to-a-different-angle-or-size`, `match-eyelines-and-looks`, `screen-recording-clean-then-guide`, `stock-footage-blends-and-is-cleared`, `shutter-and-motion-look-awareness`. Combinations: `the-vertical-frame`, `moving-without-drift`, `screen-demo-that-explains`. Existing seed entries they lean on: `punch-in-for-variety`, `cut-on-action` and `safe-zone-for-text` (editor rules), `hero-shot-first`, `one-action-shown-whole`, `screen-demo-zoom-fade`, `slow-push-or-hold` (staged).
 
 ### What the editor can and cannot do today
 
@@ -154,7 +154,7 @@ How it changes: conversion content may put the clarity of the offer above mood; 
 
 ### Entries
 
-`six-criteria-priority`, `emotion-before-continuity`, `cutaway-adds-information`, `keep-the-eye-where-it-is`. Combination: `b-roll-that-works`. Existing seed entries: `shot-needs-a-reason`, `one-action-shown-whole`, `talking-head-one-take`.
+`rule-of-six-priority`, `emotion-before-continuity`, `cutaway-adds-information`, `eye-trace-continuity`. Combination: `b-roll-that-works`. Existing seed entries: `shot-needs-a-reason`, `one-action-shown-whole`, `talking-head-one-take`.
 
 ### What the editor can and cannot do today
 

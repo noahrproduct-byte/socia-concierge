@@ -3,7 +3,7 @@ The library entries it names are staged (`reach: "staged"` in `lib/editingKnowle
 
 # Motion, type and composition: what a professional editor decides
 
-Phase 4, research workstream C. Built from `docs/plans/phase-4-research/research-C.md` (first pass) and
+Phase 4, research workstream C. Built from `docs/video-editing/professional/research/research-C.md` (first pass) and
 `research-C2.md` (second pass). Where the two passes differ, the second wins, and this chapter says so. Software checks
 for the lines a cut's data can settle are in `lib/editingKnowledge/research/checks-c.ts`.
 
@@ -193,8 +193,8 @@ which is otherwise bridged with a neutral shot, a cutaway or a camera move that 
 
 ### Technique ids
 
-`cut-for-emotion-then-story-then-rhythm`, `give-the-viewer-what-they-need-before-they-ask`, `cut-on-the-thought`,
-`continuity-and-the-line`. Existing: `shot-needs-a-reason`, `cut-on-action`, `no-shot-drags`.
+`rule-of-six-priority`, `give-the-viewer-what-they-need-before-they-ask`, `cut-on-the-thought`,
+`keep-screen-direction`. Existing: `shot-needs-a-reason`, `cut-on-action`, `no-shot-drags`.
 
 ### What the editor can do today
 
@@ -315,7 +315,7 @@ The sound-off test asks whether the premise is clear on mute. The sources disagr
 
 `captions-present-in-sync-and-complete`, `non-speech-sound-and-speakers`, `caption-line-breaks-by-phrase`,
 `edit-captions-by-deletion-not-rewording` (supersedes the first pass's `captions-verbatim-or-edited`),
-`mixed-case-for-sentences`, `design-for-sound-off`, `caption-minimum-time-and-audio-alignment`,
+`mixed-case-for-sentences`, `native-sound-and-captions`, `caption-minimum-time-and-audio-alignment`,
 `caption-pages-respect-the-cut`, `captions-never-block-faces-or-featured-text`, `check-auto-captions-for-meaning-flips`,
 `numbers-consistent-in-captions`. Existing: `caption-pages-mid-frame`, `selective-word-emphasis`,
 `captions-vs-onscreen-text`, `caption-style-independent`, `text-clear-of-captions`. Combination:
@@ -370,8 +370,8 @@ background recedes, and text is one more layer that needs its own backing over a
 
 ### Technique ids
 
-`thirds-then-break-on-purpose`, `eyes-on-the-upper-third`, `lead-room-follows-the-gaze`, `plan-the-text-zone-first`,
-`reframe-landscape-to-vertical-by-subject`, `fit-with-bars-when-the-crop-loses-the-shot`, `punch-in-purpose`,
+`thirds-then-break-on-purpose`, `eyes-on-the-upper-third`, `lead-room-follows-the-gaze`, `safe-zone-by-platform-ui`,
+`reframe-horizontal-for-vertical`, `fit-with-bars-when-the-crop-loses-the-shot`, `punch-in-purpose`,
 `one-focal-point-per-moment`, `layers-direct-the-eye`. Existing: `safe-zone-for-text`, `punch-in-for-variety`,
 `text-clear-of-captions`, `slow-push-or-hold`. Combination: `subject-and-text-share-the-frame`.
 

@@ -9,29 +9,25 @@ import { TECHNIQUE_CATEGORIES, techniqueInput } from "../../types";
 import { combinationIssues } from "../../combinations";
 import { deriveSupport, isCapabilityId, SUPPORT_LEVELS } from "../../capabilities";
 import { SEED_TECHNIQUES } from "../techniques";
+import { RESEARCH_TECHNIQUES } from "./index";
 import { HELD_BACK } from "../heldBack";
 import { researchChecksA } from "../../research/checks-a";
-import type { Result, Rule } from "../../techniqueChecks";
+import { CHECK_TOOLS, ruleSpec, type Rule } from "../../techniqueChecks";
 import { BOOK_MARK, RESEARCH_A } from "./a";
 
 const mine = RESEARCH_A.map((s) => s.technique);
-const seed = SEED_TECHNIQUES.map((s) => s.technique);
+// SOCIA's own seed entries: since the integration step the seed also holds the research entries (./index.ts), which
+// this file's own checks read before the merge.
+const researchIds = new Set(RESEARCH_TECHNIQUES.map((s) => s.technique.id));
+const seed = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !researchIds.has(t.id));
 const held = HELD_BACK.map((s) => s.technique);
 const ids = new Set(mine.map((t) => t.id));
 const seedIds = new Set(seed.map((t) => t.id));
 const CATEGORIES = ["media_management", "cinematography", "color_grading", "shot_selection", "quality_control"];
 
 /** Tools that only say whether a rule is measured; enough to read the map's shape. */
-const MEASURED = new WeakSet<Rule>();
-const nope = (why: string): Result => ({ status: "not_checkable", why });
-const shapeTools = {
-  measure: (_: unknown, r: Rule) => { const m: Rule = (c) => r(c); MEASURED.add(m); return m; },
-  nc: (why: string): Rule => () => nope(why),
-  nope,
-  judge: (yes: boolean, why: string): Result => ({ status: yes ? "met" : "not_met", why }),
-  PICTURE: (() => nope("picture")) as Rule,
-  SOUND: (() => nope("sound")) as Rule,
-};
+// The real tools of ../../techniqueChecks.ts (since the integration step); ruleSpec says whether a rule is measured.
+const MEASURED = { has: (r: Rule) => { const x = ruleSpec(r); return x !== undefined && x !== "fixed"; } };
 
 describe("research workstream A entries", () => {
   it("every entry validates against the technique schema", () => {
@@ -115,7 +111,9 @@ describe("research workstream A entries", () => {
 
   it("the combinations hold together over the seed and this file, and name no editor rule as a member", () => {
     const library = [...seed, ...mine];
-    expect(combinationIssues(library)).toEqual([]);
+    // This file's own entries (the seed's own hooks now name partners from other workstreams; the whole seed is checked in
+    // ../techniques.test.ts).
+    expect(combinationIssues(library).filter((i) => mine.some((t) => i.startsWith(`${t.id}:`)))).toEqual([]);
     const byId = new Map(library.map((t) => [t.id, t]));
     for (const t of mine.filter((x) => x.combination)) for (const m of t.combination!.members) expect(byId.get(m.id)!.reach, `${t.id}: ${m.id}`).not.toBe("editor_rule");
   });
@@ -130,7 +128,7 @@ describe("research workstream A entries", () => {
 });
 
 describe("research workstream A checks", () => {
-  const checks = researchChecksA(shapeTools);
+  const checks = researchChecksA(CHECK_TOOLS);
 
   it("every evaluation line has a check or a reason, keyed by its exact words, and nothing else is keyed", () => {
     for (const t of mine) {

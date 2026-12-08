@@ -3,7 +3,7 @@ The library entries it names are staged (`reach: "staged"`): in the library, not
 
 # Music and sound: what a professional editor decides
 
-Phase 4, workstream B, 2026-12-07. Built from `docs/plans/phase-4-research/research-B.md`. The entries are in
+Phase 4, workstream B, 2026-12-07. Built from `docs/video-editing/professional/research/research-B.md`. The entries are in
 `lib/editingKnowledge/seed/research/b.ts`; the checks a cut's data can decide are in
 `lib/editingKnowledge/research/checks-b.ts`. Categories: music, audio_editing, sound_design, beat_sync, audio_hooks.
 
@@ -110,7 +110,7 @@ as it is. Entry: `breaths-reduced-not-removed`.
 sentence, which hides the join and keeps the listener oriented. In a J cut the next shot's sound arrives first, which
 builds a small question and makes the cut feel motivated. Neither has an opened source for its length; keep a tail
 short in short videos so a line does not outstay its picture. Entries: `l-cut-voice-carries-over`,
-`j-cut-audio-leads-picture`.
+`j-cut-leads-the-next-shot`.
 
 **Loudness is measured, and the social targets are not official.** Loudness is read as integrated LUFS and true
 peak by the ITU-R BS.1770 method. The figures differ by where the video plays, and each keeps its status:

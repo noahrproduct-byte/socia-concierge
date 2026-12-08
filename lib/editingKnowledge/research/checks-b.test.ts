@@ -5,18 +5,11 @@ import { describe, expect, it } from "vitest";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
 import type { Edl, EdlSegment } from "@/lib/studioClips/types";
 import type { Soundtrack } from "@/lib/music/taste";
-import type { Cut, Result, Rule } from "../techniqueChecks";
-import { researchChecksB, type ToolsB } from "./checks-b";
+import { CHECK_TOOLS, type Cut, type Result } from "../techniqueChecks";
+import { researchChecksB } from "./checks-b";
 
-const nc = (why: string): Rule => () => ({ status: "not_checkable", why });
-const tools: ToolsB = {
-  measure: (_spec, rule) => rule,
-  nc,
-  nope: (why) => ({ status: "not_checkable", why }),
-  judge: (yes, why, measured, expected) => ({ status: yes ? "met" : "not_met", why, measured, expected }),
-  PICTURE: nc("picture"), SOUND: nc("sound"), MEANING: nc("meaning"),
-};
-const checks = researchChecksB(tools);
+// The real tools of ../techniqueChecks.ts (since the integration step).
+const checks = researchChecksB(CHECK_TOOLS);
 
 const clip = (over: Partial<ClipForEdl> & { id: string }): ClipForEdl => ({ position: 0, durationSec: 60, words: null, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: false, ...over });
 const w = (text: string, startMs: number, endMs: number) => ({ text, startMs, endMs, confidence: 1 });

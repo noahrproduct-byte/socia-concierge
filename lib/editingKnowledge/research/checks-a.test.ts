@@ -1,28 +1,14 @@
 // The two measured checks of research workstream A (./checks-a.ts), on fixture cuts: "met" only with the data the
 // line is about, "not met" on a deliberately wrong cut, "not checkable" when the cut cannot settle it. The tools are
-// a small stand-in with ../techniqueChecks.ts's rule for measured lines (shots that can be measured, and two shots
-// for a line about joins); the integration step passes the real ones.
+// ../techniqueChecks.ts's own (CHECK_TOOLS), since the integration step.
 
 import { describe, expect, it } from "vitest";
 import type { Edl, EdlSegment, BrollItem } from "@/lib/studioClips/types";
-import type { CheckSpec, Cut, Result, Rule } from "../techniqueChecks";
+import { CHECK_TOOLS, type Cut } from "../techniqueChecks";
 import { researchChecksA } from "./checks-a";
 
-const nope = (why: string): Result => ({ status: "not_checkable", why });
-const measure = (spec: CheckSpec, rule: Rule): Rule => (c) => {
-  if (!c.edl.segments.length) return nope("no shots");
-  if (c.edl.segments.some((s) => !(s.out - s.in > 0))) return nope("a shot runs no time");
-  if (spec.needs?.includes("joins") && c.edl.segments.length < 2) return nope("one shot");
-  return rule(c);
-};
-const checks = researchChecksA({
-  measure,
-  nc: (why) => () => nope(why),
-  nope,
-  judge: (yes, why, measured, expected) => ({ status: yes ? "met" : "not_met", why, measured, expected }),
-  PICTURE: () => nope("picture"),
-  SOUND: () => nope("sound"),
-});
+// The real tools of ../techniqueChecks.ts (since the integration step): a measured line needs what it reads, as there.
+const checks = researchChecksA(CHECK_TOOLS);
 
 const seg = (id: string, clipId: string, a: number, b: number, extra: Partial<EdlSegment> = {}): EdlSegment => ({ id, clipId, in: a, out: b, role: "body", note: "", ...extra });
 const edl = (segments: EdlSegment[], broll: BrollItem[] = []): Edl => ({ version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 7, max: 60 }, segments, text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [], ...(broll.length ? { broll } : {}) });

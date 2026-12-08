@@ -25,6 +25,7 @@
 // Every write is validated with the zod schemas in ./types before it is sent;
 // the database checks the same rules again.
 
+import { combinationMemberIssues } from "./combinations";
 import { hasKindScope } from "./kindScope";
 import { KINDS_NOT_ON, kindsOn } from "./kindsFlag";
 import {
@@ -413,13 +414,29 @@ export async function upsertTechnique(
   const parsed = techniqueInput.safeParse(input);
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   if (!opts.reason?.trim()) return fail("invalid", "Say why the technique changed; the history keeps the reason.");
+  // A combination is checked against the library on write, as the seed's test checks the seed (combinations.ts
+  // combinationMemberIssues): every member is stored, none is a combination, and no two conflict unless it says why.
+  const combo = parsed.data.combination;
+  if (combo) {
+    const ids = combo.members.map((m) => m.id);
+    const read = await readTechniques((cols) => svc.from("editing_techniques").select(cols).in("id", ids));
+    if (read.error) return dbError(read.error);
+    const library = new Map<string, Technique>((read.data ?? []).map(toTechnique).map((t: Technique) => [t.id, t]));
+    const issues = combinationMemberIssues(parsed.data, library);
+    if (issues.length) return fail("invalid", issues.join(" "));
+  }
   const row = techniqueRow(parsed.data);
   const cur = await svc.from("editing_techniques").select("id").eq("id", row.id).maybeSingle();
   if (cur.error) return dbError(cur.error);
   const { id, ...rest } = row;
-  const res = await readTechniques((cols) => cur.data
-    ? svc.from("editing_techniques").update({ ...rest, change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(cols).single()
+  // An update with none of the detail fields clears what an earlier version stored there, so the stored technique is the
+  // one given. A database without the column has nothing to clear: the write is made again without it.
+  const clear = Boolean(cur.data) && !detailRow(parsed.data);
+  const write = (withClear: boolean) => readTechniques((cols) => cur.data
+    ? svc.from("editing_techniques").update({ ...rest, ...(withClear ? { detail: null } : {}), change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(cols).single()
     : svc.from("editing_techniques").insert({ ...row, change_reason: opts.reason.trim(), change_by: opts.by || null }).select(cols).single());
+  let res = await write(clear);
+  if (clear && missingCol(res.error, "detail")) res = await write(false);
   if (res.error || !res.data) return dbError(res.error);
   return { ok: true, data: { ...toTechnique(res.data), created: !cur.data } };
 }

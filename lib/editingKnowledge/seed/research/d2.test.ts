@@ -6,13 +6,17 @@ import { techniqueInput, TECHNIQUE_CATEGORIES, EVALUATION_BASES } from "../../ty
 import { combinationIssues } from "../../combinations";
 import { deriveSupport, isCapabilityId, supportClaimIssue, SUPPORT_LEVELS } from "../../capabilities";
 import { SEED_TECHNIQUES } from "../techniques";
+import { RESEARCH_TECHNIQUES } from "./index";
 import { HELD_BACK } from "../heldBack";
-import { d2Checks, type D2Tools } from "../../research/checks-d2";
-import type { Rule } from "../../techniqueChecks";
+import { d2Checks } from "../../research/checks-d2";
+import { CHECK_TOOLS } from "../../techniqueChecks";
 import { RESEARCH_D2 } from "./d2";
 
 const mine = RESEARCH_D2.map((s) => s.technique);
-const seed = SEED_TECHNIQUES.map((s) => s.technique);
+// SOCIA's own seed entries: since the integration step the seed also holds the research entries (./index.ts), which
+// this file's own checks read before the merge.
+const researchIds = new Set(RESEARCH_TECHNIQUES.map((s) => s.technique.id));
+const seed = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !researchIds.has(t.id));
 const held = HELD_BACK.map((s) => s.technique);
 const combos = mine.filter((t) => t.combination);
 const plain = mine.filter((t) => !t.combination);
@@ -107,7 +111,9 @@ describe("research D2 entries", () => {
   });
 
   it("combinations hold together over the seed and these entries, and no member is an editor rule", () => {
-    expect(combinationIssues([...seed, ...mine])).toEqual([]);
+    // This file's own entries (the seed's own hooks now name partners from other workstreams; the whole seed is checked in
+    // ../techniques.test.ts).
+    expect(combinationIssues([...seed, ...mine]).filter((i) => mine.some((t) => i.startsWith(`${t.id}:`)))).toEqual([]);
     const all = new Map([...seed, ...mine].map((t) => [t.id, t]));
     for (const t of combos) for (const m of t.combination!.members) expect(all.get(m.id)?.reach, `${t.id}: ${m.id}`).not.toBe("editor_rule");
   });
@@ -159,9 +165,8 @@ describe("research D2 entries", () => {
   });
 
   it("every evaluation line is keyed by the D2 checks, and nothing else is", () => {
-    const fake: Rule = () => ({ status: "not_checkable", why: "test" });
-    const tools: D2Tools = { measure: (_s, r) => r, nc: () => fake, nope: (why) => ({ status: "not_checkable", why }), met: (why) => ({ status: "met", why }), notMet: (why) => ({ status: "not_met", why }), judge: (y, why) => ({ status: y ? "met" : "not_met", why }), PICTURE: fake, SOUND: fake, MEANING: fake, NOT_A_CUT: fake };
-    const checks = d2Checks(tools);
+    // The real tools of ../../techniqueChecks.ts (since the integration step).
+    const checks = d2Checks(CHECK_TOOLS);
     expect(Object.keys(checks).sort()).toEqual(plain.map((t) => t.id).sort());
     for (const t of plain) expect(Object.keys(checks[t.id]).sort(), t.id).toEqual([...t.evaluation!].sort());
     // A line with a software basis is the only kind a measured check may stand for.

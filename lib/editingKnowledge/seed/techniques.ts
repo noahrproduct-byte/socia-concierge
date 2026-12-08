@@ -37,7 +37,13 @@
 // correction stays until the seed itself changes (and the history keeps the
 // correction either way).
 
+import type { Evidence, EvidenceKind } from "../evidence";
 import type { TechniqueInput } from "../types";
+import { RESEARCH_TECHNIQUES } from "./research/index";
+import { A_SOURCES } from "./research/a";
+import { C_SOURCES } from "./research/c";
+import { D1_SOURCES } from "./research/d1";
+import { D2_SOURCES } from "./research/d2";
 
 export type SeedTechnique = { seedVersion: number; technique: TechniqueInput };
 
@@ -77,7 +83,25 @@ const CUT = "SOCIA cut check (lib/studioClips/cutCheck.ts)";
 const SPEECH = "SOCIA speech edit (lib/studioClips/speech.ts)";
 const rule = (seedVersion: number, technique: TechniqueInput): SeedTechnique => ({ seedVersion, technique: { reviewedAt: REVIEWED_RULES, ...technique } });
 
-export const SEED_TECHNIQUES: SeedTechnique[] = [
+/**
+ * A source the Phase 4 research opened, added to one of the seed's own entries at the integration step (2026-12-07):
+ * the research files' notes "extends" and "source additions to existing entries" (docs/video-editing/professional/
+ * research/INTEGRATION-NOTES.md), copied from the research files' registers (./research/*.ts). `note` is the
+ * principle that source supports for the entry. Sources and cases are added only to editor rules (never sent, never in
+ * a package's parts or evidence). An entry sent as text gets only conflicts, hook partners and mistakes, none of which
+ * retrieval reads: its sources are in every package it is retrieved into (pinned by existingStyleCompat.snapshot.json),
+ * so the sources the research names for those entries wait for the consolidated testing stage
+ * (docs/video-editing/professional/README.md, "Open items").
+ */
+type Web = { title?: string; publisher?: string; url?: string; date?: string; section?: string; source?: string; ref?: string };
+const web = (p: Web, kind: EvidenceKind, note: string, section?: string): Evidence => ({
+  kind, source: (p.source ?? `${p.publisher}: ${p.title}`).slice(0, 200), ref: p.ref ?? p.url!, ...(p.title ? { title: p.title } : {}),
+  ...(p.publisher ? { publisher: p.publisher } : {}), ...(p.url ? { url: p.url } : {}), ...((section ?? p.section) ? { section: section ?? p.section } : {}),
+  ...(p.date ? { date: p.date } : {}), note,
+});
+
+/** SOCIA's own entries: the first 25, the rules the editor applies, the combinations and staged judgements below. */
+const OWN: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // Noah's product decisions of 2026-11-29 (product principles)
   // -------------------------------------------------------------------------
@@ -144,7 +168,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "high",
   }),
-  seed(1, {
+  seed(2, {
     id: "structured-font-matching",
     name: "Font matching as a structured record",
     category: "reference_analysis",
@@ -159,7 +183,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Storing a font family name as if confirmed when it was guessed", "Recording only a name, so the editor cannot find a close substitute"],
     capabilities: ["font_video_wide"],
     related: ["clean-default-text"],
-    conflicts: [],
+    conflicts: ["keep-adapt-replace-table"],
     evaluation: ["Every recorded font has a category and a match level", "An approximation is labelled as one wherever it is shown or used"],
     evidence: [
       { kind: "professional_principle", source: NOAH, ref: NOAH_REF, note: "Font matching is structured (category, weight, proportions, traits, supported fonts); an approximation is recorded as an approximation, never a confirmed match." },
@@ -356,7 +380,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // Hooks (brief section 7): structured, combinable
   // -------------------------------------------------------------------------
-  seed(2, {
+  seed(3, {
     id: "hero-shot-first",
     name: "The finished thing, in motion, first",
     category: "visual_hooks",
@@ -374,7 +398,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Opening on a logo or a title card", "A still hero shot with nothing moving"],
     capabilities: ["cut_trim_reorder"],
     related: ["process-bookends", "sound-of-the-action", "pov-premise-line"],
-    conflicts: ["product-reveal"],
+    conflicts: ["product-reveal", "shot-size-matches-purpose", "setup-and-payoff-shape", "payoff-placement", "curiosity-gap-hook"],
     evaluation: ["The result is on screen within the first 2 s", "Something moves in the opening shot"],
     hook: {
       kind: "visual",
@@ -384,7 +408,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       contrast: "The finished result before the raw ingredients or parts",
       expectation: "The viewer wants to see how it got there",
       payoff: "The making, then the result again",
-      combinesWith: [{ id: "sound-of-the-action", role: "sound", order: 1 }, { id: "pov-premise-line", role: "text", order: 1 }, { id: "question-hook", role: "text" }],
+      combinesWith: [{ id: "sound-of-the-action", role: "sound", order: 1 }, { id: "pov-premise-line", role: "text", order: 1 }, { id: "question-hook", role: "text" }, { id: "audio-led-opening", role: "sound", order: 1 }],
     },
     style: { shots: { opening: "The finished result, close, in motion" }, pacing: { openingShotSec: { min: 1.2, max: 2 } }, hooks: { kinds: ["visual", "demonstration"] } },
     evidence: [
@@ -394,7 +418,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  seed(2, {
+  seed(3, {
     id: "sound-of-the-action",
     name: "The action's own sound up front",
     category: "audio_hooks",
@@ -422,7 +446,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       expectation: "The viewer feels the moment before thinking about it",
       payoff: "The finished result",
       // pov-premise-line added 2026-12-07: it named this hook as a partner and the pairing is mutual.
-      combinesWith: [{ id: "hero-shot-first", role: "footage", order: 1 }, { id: "one-action-shown-whole", role: "footage" }, { id: "pov-premise-line", role: "text" }],
+      combinesWith: [{ id: "hero-shot-first", role: "footage", order: 1 }, { id: "one-action-shown-whole", role: "footage" }, { id: "pov-premise-line", role: "text" }, { id: "curiosity-gap-hook", role: "footage" }, { id: "demonstration-hook", role: "footage", order: 1 }, { id: "audio-led-opening", role: "sound", order: 1 }],
     },
     style: { hooks: { kinds: ["audio"] } },
     evidence: [
@@ -431,7 +455,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  seed(2, {
+  seed(3, {
     id: "strongest-line-first",
     name: "Start on the strongest line",
     category: "spoken_hooks",
@@ -452,7 +476,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       timing: { atSec: 0 },
       expectation: "The viewer wants the reasoning or the rest of the story",
       payoff: "The point explained in the rest of the take",
-      combinesWith: ["question-hook"],
+      combinesWith: ["question-hook", { id: "audio-led-opening", role: "sound", order: 1 }],
     },
     style: { hooks: { kinds: ["spoken"], styles: ["direct"] } },
     evidence: [
@@ -462,7 +486,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(2, {
+  seed(3, {
     id: "question-hook",
     name: "A question the video answers",
     category: "text_hooks",
@@ -488,7 +512,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       expectation: "The viewer guesses and waits for the answer",
       payoff: "The answer shown clearly",
       // matched-before-after added 2026-12-07: it named this hook as a partner and the pairing is mutual.
-      combinesWith: [{ id: "hero-shot-first", role: "footage" }, { id: "strongest-line-first", role: "spoken" }, { id: "matched-before-after", role: "footage" }],
+      combinesWith: [{ id: "hero-shot-first", role: "footage" }, { id: "strongest-line-first", role: "spoken" }, { id: "matched-before-after", role: "footage" }, { id: "curiosity-gap-hook", role: "footage" }],
     },
     style: { hooks: { kinds: ["curiosity", "text", "spoken"], styles: ["curiosity"] } },
     evidence: [
@@ -532,7 +556,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(2, {
+  seed(3, {
     id: "matched-before-after",
     name: "Matched before and after",
     category: "visual_hooks",
@@ -543,7 +567,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     industries: ["detailing", "barber", "beauty", "fitness", "cleaning", "renovation"],
     formats: ["promotional", "ugc", "behind_the_scenes"],
     objectives: ["proof", "attention"],
-    mistakes: ["A transition effect instead of a hard cut", "Holding the before longer than the after"],
+    mistakes: ["A transition effect instead of a hard cut", "Holding the before longer than the after", "Grading only the after, so the change shown is partly the grade"],
     capabilities: ["cut_trim_reorder", "text_slot", "text_timing"],
     related: ["hero-shot-first"],
     conflicts: [],
@@ -557,7 +581,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       contrast: "Only the subject changes between the two shots",
       expectation: "The viewer waits for the change",
       payoff: "The after, held longer",
-      combinesWith: [{ id: "question-hook", role: "text" }],
+      combinesWith: [{ id: "question-hook", role: "text" }, { id: "result-first-transformation-hook", role: "footage" }],
     },
     style: { transitions: { preferred: ["cut"] }, hooks: { kinds: ["transformation", "visual"] } },
     evidence: [
@@ -590,7 +614,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // Storytelling, cutting, transitions, captions (house style and studies)
   // -------------------------------------------------------------------------
-  seed(1, {
+  seed(2, {
     id: "product-reveal",
     name: "Product reveal",
     category: "storytelling",
@@ -603,7 +627,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["A build-up so long the viewer leaves before the reveal", "A reveal that is weaker than the build-up promised"],
     capabilities: ["cut_trim_reorder", "beat_sync"],
     related: ["matched-before-after", "process-bookends"],
-    conflicts: ["hero-shot-first"],
+    conflicts: ["hero-shot-first", "transformation-shape"],
     evaluation: ["Clear anticipation", "Satisfying payoff", "Appropriate pacing"],
     style: { storytelling: { structure: "Build toward the product, then reveal it as the payoff" } },
     evidence: [
@@ -640,7 +664,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(1, {
+  seed(2, {
     id: "one-action-shown-whole",
     name: "One satisfying action shown whole",
     category: "shot_selection",
@@ -658,7 +682,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Cutting away in the middle of the action", "Adding text over the action"],
     capabilities: ["cut_trim_reorder"],
     related: ["sound-of-the-action", "process-bookends"],
-    conflicts: ["burst-then-hold"],
+    conflicts: ["burst-then-hold", "shot-size-variety-in-sequence", "cut-to-a-different-angle-or-size"],
     evaluation: ["The action runs from start to finish on screen"],
     evidence: [
       { kind: "statistical_association", source: FOOD, ref: `${REFS} "What the food and restaurant Reels do" item 1`, note: "Most top restaurant Reels are one shot or two or three: a single satisfying action shown in full." },
@@ -772,7 +796,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
   // scoped to the format it is. The sports montage genre has no format in the
   // style schema and is held back with the rules for every cut (./heldBack.ts).
   // -------------------------------------------------------------------------
-  rule(1, {
+  rule(2, {
     id: "one-take-skit",
     name: "One-take skit",
     category: "formats",
@@ -785,7 +809,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Cutting a one-take skit into pieces", "A closing card after the payoff"],
     capabilities: ["cut_trim_reorder", "text_timing"],
     related: ["pov-premise-line"],
-    conflicts: [],
+    conflicts: ["organise-b-roll-against-the-script", "day-in-the-life-sequence"],
     evaluation: ["The cut is one segment", "It runs 7 to 12 s", "Nothing happens for the first 40 to 60 percent of the runtime, then the payoff"],
     style: { pacing: { durationSec: { min: 7, max: 12 }, cutsPerMin: { min: 0, max: 6 } }, shots: { cameraMovement: "static" }, transitions: { preferred: ["cut"] }, storytelling: { structure: "One locked shot: a wait of 40 to 60 percent of the runtime, then the payoff", ending: "The payoff frame, no closing card" } },
     evidence: [
@@ -857,7 +881,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     id: "product-a-or-b",
     name: "Owner compares product A and B",
     category: "formats",
@@ -871,7 +895,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Options without labels", "A closing card after the product"],
     capabilities: ["cut_trim_reorder", "text_timing", "text_slot"],
     related: ["question-hook"],
-    conflicts: [],
+    conflicts: ["product-demo-in-use"],
     evaluation: ["It runs 15 to 22 s", "The options are labelled A and B in text", "Detail shots run 1.6 to 1.8 s, with one side-by-side hold of up to 8 s"],
     style: { pacing: { durationSec: { min: 15, max: 22 }, cutsPerMin: { min: 16.2, max: 19.8 } }, transitions: { preferred: ["cut", "fade"] } },
     evidence: [
@@ -881,7 +905,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     id: "talking-head-one-take",
     name: "Talking head as one take",
     category: "formats",
@@ -897,7 +921,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Jump cuts inside one take", "More than three text lines"],
     capabilities: ["cut_trim_reorder", "punch_in", "transitions", "text_timing"],
     related: ["strongest-line-first"],
-    conflicts: [],
+    conflicts: ["cutaway-adds-information"],
     evaluation: ["It runs 40 to 45 s", "No jump cuts: one segment, or segments of one clip that pick up exactly where the last left off", "At most three text lines, each 2 to 4 words"],
     style: { pacing: { durationSec: { min: 40, max: 45 }, cutsPerMin: { min: 0, max: 0 } }, transitions: { preferred: ["cut", "zoom"] } },
     evidence: [
@@ -1071,7 +1095,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "ask-in-post-caption",
     name: "The ask goes in the post caption",
@@ -1084,7 +1108,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["\"Follow for more\" written over the video"],
     capabilities: ["text_timing"],
     related: ["ending-follows-brand", "end-on-the-payoff"],
-    conflicts: [],
+    conflicts: ["ask-placement-by-objective"],
     evaluation: ["No text line on screen is an ask; an address or a date as a label is fine"],
     evidence: [
       { kind: "statistical_association", source: HOUSE_SOURCE, ref: `${H}:65 (HOUSE_STYLE, the ask)`, note: `49 of 50 top reels keep the ask out of the frame. ${LIKES}` },
@@ -1093,7 +1117,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "end-on-the-payoff",
     name: "End on the payoff, no logo card",
@@ -1106,15 +1130,16 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["A logo card after the payoff"],
     capabilities: ["cut_trim_reorder"],
     related: ["ending-follows-brand", "one-take-skit"],
-    conflicts: [],
+    conflicts: ["brand-presence-early-but-capped", "proof-placement"],
     evaluation: ["No logo closes the video", "The last frame is the payoff"],
     evidence: [
       { kind: "professional_principle", source: HOUSE_SOURCE, ref: `${H}:66 (HOUSE_STYLE, no closing logo card)`, note: "No closing logo card outside sports; end on the payoff frame." },
+      web(D1_SOURCES.BL81, "research", "Resolution matters: the suspense version without its final page was rated lowest as a story (one summarised reader study of a 4-page story; weak)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "one-hero-hold",
     name: "One hero segment held 4 to 8 s",
@@ -1132,11 +1157,13 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidence: [
       { kind: "professional_principle", source: HOUSE_SOURCE, ref: `${H}:67 (HOUSE_STYLE, one hero segment)`, note: "One hero segment per post runs 4 to 8 s; everything else keeps the genre's beat." },
       { kind: "technical_fact", source: HOUSE_SOURCE, ref: `${H}:27 (HOUSE_PACING, heroHoldSec)`, note: "Each genre's hero hold: 0 s for talking heads and screen demos, 3 to 9 s elsewhere." },
+      web(D1_SOURCES.SBRhythm, "professional_principle", "Letting a shot breathe can be more effective than cutting quickly."),
+      web(D1_SOURCES.FrameSilence, "professional_principle", "Silence over sound directs focus to what remains: the hold and the quiet go together."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "cut-on-action",
     name: "Cut on action",
@@ -1153,11 +1180,13 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evaluation: ["Each cut lands on an action: a release, a pull, a flame, a reveal"],
     evidence: [
       { kind: "professional_principle", source: HOUSE_SOURCE, ref: `${H}:68 (HOUSE_STYLE, cut on action)`, note: "Cut on action: the release, the rim, the noodle pull, the flame, the reveal." },
+      web(D1_SOURCES.MZ11, "research", "In feature films, action discontinuities had the largest effect on perceived event boundaries; viewers bridge breaks in place and time when the action stays continuous."),
+      web(D1_SOURCES.SH08, "research", "About a quarter of edits between views of one scene went unnoticed, about a third with motion onset; continuity edits were missed more (abstract only)."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "hook-inside-three-seconds",
     name: "Hook inside 3 s",
@@ -1174,11 +1203,13 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evaluation: ["Motion, a question or the strongest spoken line is there within 3 s", "The video does not open on a logo or a title"],
     evidence: [
       { kind: "professional_principle", source: HOUSE_SOURCE, ref: `${H}:62 (HOUSE_STYLE, hook inside 3 s)`, note: "Hook inside 3 s: motion, a question, or the strongest spoken line. Never open on a logo or a title." },
+      web(D1_SOURCES.TikTok, "professional_principle", "TikTok's ads guidance: introduce the content proposition in the first 3 seconds and prioritise the hook in the first 6 (ads guidance, not a rule for organic reach)."),
+      web(D1_SOURCES.MetaSMT, "statistical_association", "Meta's analysis as reported second-hand: brand and message within 5 s went with higher purchase intent in ads. The 3, 5 and 6 s windows differ; the editor's 3 s rule stands."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "short-text-lines",
     name: "Short text lines, lower third",
@@ -1200,6 +1231,8 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     style: { typography: { slot: "bottom" } },
     evidence: [
       { kind: "professional_principle", source: HOUSE_SOURCE, ref: `${H}:70 (HOUSE_STYLE, text lines)`, note: "Text lines sit in the lower third, 2 to 4 words, sentence case, the key word first. The editor's text slots are top, middle and bottom of the safe zone; the bottom slot is read here as the lower third." },
+      web(C_SOURCES.wcagVisual, "technical_fact", "Visual presentation of text blocks: short lines and no justified text help reading (an accessibility success criterion for the web, applied by analogy)."),
+      web(C_SOURCES.butterickLine, "professional_principle", "Line length sets how comfortably a line reads; long lines tire the eye."),
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",
@@ -1227,7 +1260,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "no-shot-drags",
     name: "No shot drags",
@@ -1245,11 +1278,12 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidence: [
       { kind: "technical_fact", source: PACE, ref: `${P}:33-37,56 (PACING, silentMaxSec, followMaxSec, speechMaxSec, genreSilentMaxSec)`, note: "5 s silent, 3 s for the shot after the opening (Noah's pizza cut, 2026-11-11), 10 s with speech; 12 s for one-take skits, 9 s for before and afters." },
       { kind: "technical_fact", source: PACE, ref: `${P}:188-190 (pacingReport, drag)`, note: "\"No cut drags\": no cut longer than its cap." },
+      web(C_SOURCES.frameTighten, "professional_principle", "Cut as short as possible, remove filler and repetition, keep cutting until slightly too fast, then restore what helps the rhythm. A practitioner; weak to moderate."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "ending-room-to-land",
     name: "The ending has room to land",
@@ -1262,17 +1296,18 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["A last shot that ends as soon as it starts"],
     capabilities: ["cut_trim_reorder"],
     related: ["end-on-the-payoff"],
-    conflicts: [],
+    conflicts: ["loop-or-clean-end"],
     evaluation: ["The last shot runs at least the editing style's ending minimum (1.5 s by default)"],
     evidence: [
       { kind: "technical_fact", source: PACE, ref: `${P}:38 (PACING, endingMinSec)`, note: "The ending runs at least 1.5 s." },
       { kind: "technical_fact", source: STYLES_SOURCE, ref: `${S}:41-69 (EDIT_STYLES, endingMinSec)`, note: "1.5 s in the process, talking and energetic styles, 2 s in demo, 2.5 s in calm." },
       { kind: "technical_fact", source: PACE, ref: `${P}:191-193 (pacingReport, ending)`, note: "\"Room to land\": the last cut runs at least the style's ending minimum." },
+      web(D1_SOURCES.BL81, "research", "Resolution matters: the suspense version without its final page was rated lowest as a story (one summarised reader study of a 4-page story; weak)."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "text-time-to-read",
     name: "Text up long enough to read",
@@ -1285,16 +1320,18 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["A long line up for a second", "An opening line that comes in late"],
     capabilities: ["text_timing"],
     related: ["short-text-lines", "pov-premise-line"],
-    conflicts: [],
+    conflicts: ["text-lands-on-beat-markers"],
     evaluation: ["Every text line is up at least 0.8 s plus 45 ms a character (1 to 4 s)", "An opening line is on screen by 0.3 s"],
     evidence: [
       { kind: "technical_fact", source: PACE, ref: `${P}:40-44 (PACING, openingTextBySec, readBaseSec, readPerCharSec)`, note: "Opening line by 0.3 s; reading time 0.8 s plus 0.045 s a character, between 1 and 4 s." },
       { kind: "technical_fact", source: PACE, ref: `${P}:68-71,195-198 (minReadSec, pacingReport text)`, note: "\"Readable text\": every line up at least minReadSec of its words." },
+      web(C_SOURCES.netflixGuide, "professional_principle", "Subtitles at up to 20 characters a second for adult programmes. Checked against minReadSec: with its 0.8 s base the editor's minimum hold is at least characters divided by 20 seconds for every line up to 80 characters; only the 4 s cap is faster above that."),
+      web(C_SOURCES.dcmpRate, "professional_principle", "Caption presentation rates for educational media (findings only; the excerpt read gives no rule for short social video)."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "short-form-average-cut",
     name: "Short-form average cut length",
@@ -1307,7 +1344,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["An average shot over 4 s outside a one-take genre"],
     capabilities: ["cut_trim_reorder"],
     related: ["burst-then-hold", "energetic-quick-cuts", "calm-premium-long-shots"],
-    conflicts: [],
+    conflicts: ["hold-the-feeling-moment"],
     evaluation: ["Shots average 1 to 4 s, or the genre's own range"],
     style: { pacing: { avgShotSec: { min: 1, max: 4 } } },
     evidence: [
@@ -1317,7 +1354,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "energetic-quick-cuts",
     name: "Fast and energetic cutting",
@@ -1331,7 +1368,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Fast cuts with no build", "Cutting away from the action"],
     capabilities: ["cut_trim_reorder", "transitions"],
     related: ["cut-on-action", "sports-montage-build", "short-form-average-cut"],
-    conflicts: ["calm-premium-long-shots"],
+    conflicts: ["calm-premium-long-shots", "trim-the-shaky-parts-first", "calm-pace-cuts-on-bars", "reaction-shot-carries-the-feeling", "hold-the-feeling-moment", "emotional-face-hook", "social-native-vs-polished"],
     evaluation: ["Shots average 0.6 to 2.5 s", "Every join is a hard cut", "It opens on peak motion and ends on a strong frame"],
     style: { pacing: { avgShotSec: { min: 0.6, max: 2.5 }, rhythm: "fast" }, transitions: { preferred: ["cut"] } },
     evidence: [
@@ -1341,7 +1378,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "calm-premium-long-shots",
     name: "Calm and premium: fewer, longer shots",
@@ -1355,7 +1392,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["Hype words in the text", "More than one line of text"],
     capabilities: ["cut_trim_reorder", "transitions", "text_timing"],
     related: ["dissolve-only-without-speech", "short-form-average-cut", "hard-cuts-by-default"],
-    conflicts: ["energetic-quick-cuts"],
+    conflicts: ["energetic-quick-cuts", "problem-solution-shape", "emotional-arc-moves", "speed-up-toward-the-climax", "social-native-vs-polished", "hold-attention-after-hook"],
     evaluation: ["Shots average 2.5 to 6 s", "At most one text line", "The last shot runs at least 2.5 s"],
     style: { pacing: { avgShotSec: { min: 2.5, max: 6 }, rhythm: "slow" }, transitions: { preferred: ["fade"], frequency: "minimal" } },
     evidence: [
@@ -1487,7 +1524,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "punch-in-for-variety",
     name: "Punch in on jump cuts and inside one take",
@@ -1495,7 +1532,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     description: "Where two pieces of one clip are joined by a hard cut (a jump cut), every other piece is framed 8 percent closer, so each cut reads as a new angle. Where back-to-back pieces of one moving shot are joined into one stretch, the places it would have cut stay as punch-ins of 12 percent, at least 0.8 s apart, so the take keeps its rhythm with nothing skipped. A piece the person framed is never touched.",
     purpose: "A jump cut reads as a change of shot, the way an editor cuts a single take by hand.",
     useCases: ["A talking take cut into pieces", "A moving shot joined back into one stretch"],
-    avoidCases: ["Pieces the person framed themselves", "Two different clips (a new clip opens at its own framing)"],
+    avoidCases: ["Pieces the person framed themselves", "Two different clips (a new clip opens at its own framing)", "Hiding a jump with a dissolve or a flash, which does not hide it (cut-to-a-different-angle-or-size)"],
     objectives: ["flow", "retention"],
     mistakes: ["A run of jump cuts at one framing", "Skipping footage inside a moving take instead of punching in"],
     capabilities: ["punch_in"],
@@ -1506,11 +1543,14 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       { kind: "technical_fact", source: "SOCIA jump cuts (lib/studioClips/jumpCuts.ts)", ref: "lib/studioClips/jumpCuts.ts:8-14,40-55 (JUMP, varyJumpCuts)", note: "Alternate pieces of a run of jump cuts punch in to 1.08, centred a little above the middle; a piece the person framed is left alone." },
       { kind: "technical_fact", source: "SOCIA punch-ins (lib/studioClips/punch.ts)", ref: "lib/studioClips/punch.ts:8-10,28-30 (PUNCH_SCALE, PUNCH_MIN_GAP_SEC, joinedPunches)", note: "Joined pieces of one take keep the cut points as punch-ins of 1.12, at least 0.8 s apart (teach.ts joinContinuous)." },
       { kind: "technical_fact", source: "SOCIA cut functions (lib/studioClips/server.ts)", ref: "lib/studioClips/server.ts:1027-1028 (finishCut, varyJumpCuts)", note: "Every run of cuts from one shot alternates its framing (Noah's picks, 2026-11-12), in every cut SOCIA makes." },
+      web(A_SOURCES.S5, "professional_principle", "Move the camera by at least 30 degrees or change the size between shots of the same subject.", "30-Degree Rule"),
+      web(A_SOURCES.S6, "professional_principle", "Jump cuts should serve a purpose; otherwise cover them with B-roll or change the view.", "How to Avoid Unwanted Jump Cuts"),
+      web(A_SOURCES.S7, "professional_principle", "Audiences of vlogs and social video rarely notice jump cuts.", "Jump Cuts in Vlogs and Social Video"),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "text-starts-and-ends-with-its-shot",
     name: "Text starts and ends with its shot",
@@ -1524,7 +1564,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     capabilities: ["text_timing"],
     related: ["text-time-to-read", "change-one-element"],
     conflicts: [],
-    evaluation: ["No text line comes in under 0.9 s before a cut and runs on into the next shot, and none spills under 0.6 s past a cut"],
+    evaluation: ["No text line comes in under 0.9 s before a cut and runs on into the next shot, and none spills under 0.6 s past a cut, except a line from the first 0.05 s or one a fix would leave under 1 s"],
     evidence: [
       { kind: "technical_fact", source: CUT, ref: `${C}:49,55,57 (CHECK, spillSec, leadInSec, lineMinSec)`, note: "A line still up under 0.6 s after a cut flashes onto the next shot; one that comes in under 0.9 s before a cut belongs to the next shot (Noah, 2026-11-25, the pasta Reel); what is left must be at least 1 s." },
       { kind: "technical_fact", source: CUT, ref: `${C}:157-174,182-193 (fitTextToShots, endOpeningWithShot)`, note: "Every line is fitted to its shot this way, the opening included; a line placed well across a cut, or one that would be too short to read, is left alone." },
@@ -1557,7 +1597,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "technical_fact",
     confidence: "high",
   }),
-  rule(1, {
+  rule(2, {
     reach: "editor_rule",
     id: "safe-zone-for-text",
     name: "Text inside the platforms' clear zone",
@@ -1565,7 +1605,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     description: "Every text line is laid out inside one zone that Instagram Reels and TikTok both leave clear at 1080 by 1920: 250 px in from the top, 480 from the bottom, 60 from the left and 140 from the right, scaled to the frame. A line is never dragged out of it; one that cannot fit is not drawn.",
     purpose: "No line is covered by the app's top bar, the caption and username area or the column of buttons.",
     useCases: ["Every text line in a vertical cut"],
-    avoidCases: ["A frame shape the zone was not written for (it scales from 1080 by 1920)"],
+    avoidCases: ["A frame shape the zone was not written for (it scales from 1080 by 1920)", "Relying on the zone as a match for Meta's ads guidance: it keeps 25% of the bottom clear, Meta's ads page asks for 35%"],
     objectives: ["readability"],
     mistakes: ["A line under the right-hand buttons", "A line in the bottom caption area"],
     capabilities: ["text_preset", "text_slot"],
@@ -1575,6 +1615,9 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidence: [
       { kind: "technical_fact", source: "SOCIA text presets (lib/textPresets.ts)", ref: "lib/textPresets.ts:1-8,20-29 (SAFE_INSETS_REF, safeZoneFor)", note: "One zone clear on both Instagram Reels and TikTok at 1080x1920: insets top 250, bottom 480, left 60, right 140, scaled with the frame; positions are relative to it, never the raw frame." },
       { kind: "technical_fact", source: "SOCIA text renderer (lib/textRender.ts)", ref: "lib/textRender.ts:114-116 (layoutTextLayer, safeZoneFor)", note: "A line is laid out in its slot of the safe zone, never outside it; when it cannot fit it is not drawn or exported." },
+      web(A_SOURCES.S29, "technical_fact", "Meta asks for key messages to be kept in the safe zone of Reels ads and links a safe-zone checker (ads guidance)."),
+      web(D2_SOURCES.S5, "technical_fact", "Meta's Reels ads page asks for the bottom 35% of 9:16 creative to be kept free. Ads guidance; the editor's zone keeps the bottom 25% (480 of 1920 px) clear and stands, and organic Reels are not documented."),
+      web(A_SOURCES.S19, "technical_fact", "White text looked grey beside HDR video in Reels, so Meta brightens overlays: legibility depends on the clip beside it."),
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
@@ -1669,7 +1712,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  rule(1, {
+  rule(2, {
     reach: "staged",
     id: "slow-push-or-hold",
     name: "A slow push or glide instead of more cuts",
@@ -1683,7 +1726,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     mistakes: ["A still shot of a still room held for seconds", "A fast whip where a slow glide was wanted"],
     capabilities: ["punch_in"],
     related: ["calm-premium-long-shots", "punch-in-for-variety"],
-    conflicts: [],
+    conflicts: ["stabilise-only-when-it-helps"],
     evaluation: ["Shots of a place or product carry a slow push or glide rather than sitting still"],
     evidence: [
       { kind: "statistical_association", source: VIRAL, ref: `${VR} "Real estate (7)"`, note: "The real estate winners are not fast: 1 to 2.8 s a shot or one continuous walk; the camera work (gimbal glide, drone, FPV) does the work the cuts do in other niches. Ranked by likes; not shown to cause the result." },
@@ -1715,3 +1758,10 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     confidence: "low",
   }),
 ];
+
+/**
+ * The seed: SOCIA's own entries, then the Phase 4 research entries (./research/index.ts, every one staged or a
+ * combination of staged members). The generator, the coverage table, the support mapping, the combination checks and
+ * the store all read this one list.
+ */
+export const SEED_TECHNIQUES: SeedTechnique[] = [...OWN, ...RESEARCH_TECHNIQUES];

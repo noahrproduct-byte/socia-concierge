@@ -1,7 +1,7 @@
 // Phase 4 research D1 (2026-12-07): storytelling, emotion, attention, retention, cutting, visual hooks, spoken hooks
 // and text hooks, as library entries. Pure.
 //
-// From the research file docs/plans/phase-4-research/research-D1.md (Scout, 2026-12-07; not committed). Every source
+// From the research file docs/video-editing/professional/research/research-D1.md (Scout, 2026-12-07). Every source
 // below is one that file marks as fetched and read, cited by the title, publisher, address, part read and date it
 // records, copied as written there. Where only an abstract, a summary or a secondary report could be read, the
 // source's `section` says so. Sources the file says would not open are not cited.
@@ -25,7 +25,8 @@ import type { EvidenceKind } from "../../evidence";
 import type { TechniqueInput } from "../../types";
 import type { SeedTechnique } from "../techniques";
 
-const REVIEWED = "2026-12-07T00:00:00.000Z";
+// No person has reviewed these entries: `reviewedAt` is null on every research entry (./index.ts RESEARCH_REVIEWED_AT).
+const REVIEWED = null;
 
 type Src = { source: string; title?: string; publisher?: string; url: string; section?: string; date?: string };
 
@@ -60,7 +61,7 @@ export const D1_SOURCES = {
   LAFilm: { source: "Los Angeles Film School blog", title: "Cinematic silence", publisher: "Los Angeles Film School blog", url: "https://www.lafilm.edu/blog/cinematic-silence/", section: "Full; no date shown" },
   MurchDense: { source: "Designing Sound, on Walter Murch", title: "Walter Murch: womb tone and dense clarity / clear density", publisher: "Designing Sound", url: "https://designingsound.org/2009/10/15/walter-murch-special-womb-tone-and-dense-clarityclear-density/", section: "Excerpts only", date: "2009-10-15" },
   TikTok: { source: "TikTok for Business help (ads guidance)", title: "Creative best practices for performance ads", publisher: "TikTok for Business help", url: "https://ads.tiktok.com/help/article/creative-best-practices?lang=en", date: "last updated June 2025" },
-  MetaSMT: { source: "Social Media Today, reporting Meta's Reels-ad creative tips (a secondary report; Meta's own page not opened)", publisher: "Social Media Today", url: "https://www.socialmediatoday.com/news/meta-shares-reels-tips-for-marketers/806808/", section: "A secondary report", date: "2025-12-02" },
+  MetaSMT: { source: "Social Media Today, reporting Meta's Reels-ad creative tips (a secondary report; Meta's own page not opened)", title: "Meta shares Reels tips for marketers", publisher: "Social Media Today", url: "https://www.socialmediatoday.com/news/meta-shares-reels-tips-for-marketers/806808/", section: "A secondary report", date: "2025-12-02" },
 } as const satisfies Record<string, Src>;
 
 type SourceId = keyof typeof D1_SOURCES;
@@ -72,7 +73,7 @@ const cite = (id: SourceId, kind: EvidenceKind, note: string) => {
 const synthesis = (c: string, note: string) => ({
   kind: "hypothesis" as const,
   source: "SOCIA's synthesis of its sourced members (Phase 4 research D1)",
-  ref: `Phase 4 research file D1 (not committed), section 8, ${c}`,
+  ref: `docs/video-editing/professional/research/research-D1.md section 8, ${c}`,
   note,
 });
 

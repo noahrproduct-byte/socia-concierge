@@ -1,7 +1,7 @@
 // Phase 4 research, workstream A: media management, cinematography as an editor reads it, colour, shot selection and
 // quality control. Pure.
 //
-// Written 2026-12-07 from docs/plans/phase-4-research/research-A.md (researched the same day). Every web source here
+// Written 2026-12-07 from docs/video-editing/professional/research/research-A.md (researched the same day). Every web source here
 // is one that file records as fetched and read, copied with its title, publisher, URL, section and date exactly as
 // the file gives them; `note` is the principle it supports, in our words. Two other kinds of source appear: a book
 // cited only for its well-known stated principle (marked BOOK below, never read by the researcher), and one
@@ -60,6 +60,9 @@ const S30: Page = { title: "What is the 180-degree rule", publisher: "Adobe", ur
 const S31: Page = { title: "Pexels license", publisher: "Pexels", url: "https://www.pexels.com/license/", date: "no revision date" };
 const S32: Page = { title: "Post Workflow", publisher: "RTF 318 course wiki, University of Texas", url: "https://cloud.wikis.utexas.edu/wiki/spaces/rtf318/pages/80022730", date: "last updated 2012-05-09" };
 
+/** The opened pages the seed's own entries cite as added sources (../techniques.ts, "Phase 4 integration"). */
+export const A_SOURCES = { S5, S6, S7, S19, S25, S28, S29 } as const;
+
 /** How a book cited only for its well-known stated principle is marked in `ref` (the test reads this). */
 export const BOOK_MARK = "Book, cited for its well-known stated principle only; not read by the researcher";
 
@@ -75,9 +78,9 @@ const murch = (note: string): Evidence => ({
 const R1 = (note: string): Evidence => ({ kind: "technical_fact", source: "SOCIA capability map (lib/editingKnowledge/capabilities.ts)", ref: "lib/editingKnowledge/capabilities.ts (CAPABILITIES, color_grade)", note });
 
 /** A staged technique (types.ts TECHNIQUE_REACHES): in the library, not released to cuts. */
-const staged = (technique: Omit<TechniqueInput, "reach">): SeedTechnique => ({ seedVersion: 1, technique: { ...technique, reach: "staged" } });
+const staged = (technique: Omit<TechniqueInput, "reach">): SeedTechnique => ({ seedVersion: 1, technique: { ...technique, reviewedAt: null, reach: "staged" } });
 /** A combination: no reach of its own, staged while any member is. */
-const combo = (technique: Omit<TechniqueInput, "reach">): SeedTechnique => ({ seedVersion: 1, technique });
+const combo = (technique: Omit<TechniqueInput, "reach">): SeedTechnique => ({ seedVersion: 1, technique: { ...technique, reviewedAt: null } });
 
 const SYNTHESIS = "SOCIA's synthesis of its sourced members: the grouping and order are the researcher's reading of the members' own sources, not a technique any one source names.";
 

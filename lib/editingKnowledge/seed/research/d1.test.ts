@@ -7,15 +7,19 @@ import { TECHNIQUE_CATEGORIES, partnerId, techniqueInput } from "../../types";
 import { combinationIssues } from "../../combinations";
 import { deriveSupport, isCapabilityId, supportClaimIssue } from "../../capabilities";
 import { SEED_TECHNIQUES } from "../techniques";
+import { RESEARCH_TECHNIQUES } from "./index";
 import { HELD_BACK } from "../heldBack";
 import { D1_SOURCES, RESEARCH_D1 } from "./d1";
 
 const mine = RESEARCH_D1.map((s) => s.technique);
-const seed = SEED_TECHNIQUES.map((s) => s.technique);
+// SOCIA's own seed entries: since the integration step the seed also holds the research entries (./index.ts), which
+// this file's own checks read before the merge.
+const researchIds = new Set(RESEARCH_TECHNIQUES.map((s) => s.technique.id));
+const seed = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !researchIds.has(t.id));
 const held = HELD_BACK.map((s) => s.technique);
 const known = new Set([...seed, ...mine].map((t) => t.id));
 const byId = new Map(mine.map((t) => [t.id, t]));
-const urls = new Set(Object.values(D1_SOURCES).map((s) => s.url));
+const urls = new Set<string>(Object.values(D1_SOURCES).map((s) => s.url));
 
 describe("research D1 entries", () => {
   it("every entry parses against the technique input schema", () => {
@@ -119,7 +123,9 @@ describe("research D1 entries", () => {
   });
 
   it("combinationIssues over the seed and these entries reports nothing", () => {
-    expect(combinationIssues([...seed, ...mine])).toEqual([]);
+    // This file's own entries (the seed's own hooks now name partners from other workstreams; the whole seed is checked in
+    // ../techniques.test.ts).
+    expect(combinationIssues([...seed, ...mine]).filter((i) => mine.some((t) => i.startsWith(`${t.id}:`)))).toEqual([]);
   });
 
   it("hooks are structured: a kind, parts, timing, a payoff and partners with roles", () => {

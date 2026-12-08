@@ -70,28 +70,29 @@ describe("Test H: updating a professional technique", () => {
     const h = await listHistory(svc, "techniques", id);
     if (!h.ok) throw new Error(h.error);
     expect(h.data.map((e) => [e.change, e.version, e.snapshot.purpose, e.reason])).toEqual([
-      ["create", 1, base.technique.purpose, "SOCIA seed, version 1"],
+      // The seed's own version of the entry (product-reveal is at 2 since the Phase 4 integration step gave it a conflict).
+      ["create", 1, base.technique.purpose, `SOCIA seed, version ${base.seedVersion}`],
       ["correct", 1, base.technique.purpose, "Admin correction: clearer purpose"],
     ]);
   });
 
   it("re-running the same seed does not overwrite the correction", async () => {
     await db.exec(seedFile());
-    expect(await row(id)).toMatchObject({ version: 2, seed_version: 1, purpose: corrected });
+    expect(await row(id)).toMatchObject({ version: 2, seed_version: base.seedVersion, purpose: corrected });
     const h = await listHistory(svc, "techniques", id);
     expect(h.ok && h.data.length).toBe(2);
   });
 
   it("a higher seed version replaces it, and the history keeps the correction", async () => {
-    const next = SEED_TECHNIQUES.map((s) => (s.technique.id === id ? { ...s, seedVersion: 2 } : s));
+    const next = SEED_TECHNIQUES.map((s) => (s.technique.id === id ? { ...s, seedVersion: base.seedVersion + 1 } : s));
     await db.exec(seedSql(next));
-    expect(await row(id)).toMatchObject({ version: 3, seed_version: 2, purpose: base.technique.purpose });
+    expect(await row(id)).toMatchObject({ version: 3, seed_version: base.seedVersion + 1, purpose: base.technique.purpose });
     // Every other technique stayed at version 1.
     const others = await db.query<{ n: number }>("select count(*)::int as n from public.editing_techniques where id <> $1 and version <> 1", [id]);
     expect(others.rows[0].n).toBe(0);
     const h = await listHistory(svc, "techniques", id);
     if (!h.ok) throw new Error(h.error);
-    expect(h.data.at(-1)).toMatchObject({ change: "update", version: 2, reason: "SOCIA seed, version 2", snapshot: { purpose: corrected } });
+    expect(h.data.at(-1)).toMatchObject({ change: "update", version: 2, reason: `SOCIA seed, version ${base.seedVersion + 1}`, snapshot: { purpose: corrected } });
   });
 
   it("a deprecated technique is kept but not returned as active", async () => {
@@ -108,9 +109,9 @@ describe("Test H: updating a professional technique", () => {
   it("a higher seed version updates a deprecated technique's content but does not make it active again", async () => {
     const before = await row(id);
     expect(before.status).toBe("deprecated");
-    const next = SEED_TECHNIQUES.map((s) => (s.technique.id === id ? { ...s, seedVersion: 3, technique: { ...s.technique, purpose: corrected } } : s));
+    const next = SEED_TECHNIQUES.map((s) => (s.technique.id === id ? { ...s, seedVersion: base.seedVersion + 2, technique: { ...s.technique, purpose: corrected } } : s));
     await db.exec(seedSql(next));
-    expect(await row(id)).toMatchObject({ version: before.version + 1, seed_version: 3, purpose: corrected, status: "deprecated" });
+    expect(await row(id)).toMatchObject({ version: before.version + 1, seed_version: base.seedVersion + 2, purpose: corrected, status: "deprecated" });
     const active = await listTechniques(svc);
     expect(active.ok && active.data.map((t) => t.id)).not.toContain(id);
   });

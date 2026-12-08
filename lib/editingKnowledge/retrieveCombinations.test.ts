@@ -10,19 +10,29 @@ import { brandAPrefs, deps, seedTechniques, WS_A } from "./testFixtures";
 
 const ALL = seedTechniques();
 const COMBOS = ALL.filter((t) => t.combination).map((t) => t.id).sort();
+/** SOCIA's own two; every other combination in the seed is the Phase 4 research's, with staged members (seed/research). */
+const OWN = ["hero-shot-with-action-sound", "hero-shot-with-premise-line"];
 const PREFS = brandAPrefs();
 const without = ALL.filter((t) => !t.combination);
 const req = (o: Record<string, unknown> = {}) => ({ brandId: WS_A, brief: { prompt: "A cut of the kitchen and the finished pasta. Hero shot first with the action sound.", expanded: null, chosen: null, guide: null }, industry: "restaurant", platform: "instagram" as const, maxChars: CUT_LIMITS.packageChars, ...o });
 
-/** A package as JSON without what differs by design: timing, the groups, the rows read, and the D68 count. */
+/**
+ * A package as JSON without what differs by design: timing, the groups, the rows read, the D68 count, and the ids of
+ * staged entries that would have been eligible (a research combination with staged members is listed there).
+ */
 const sameness = (p: EditingContextPackage) => {
-  const { combinations: _c, stats, filtered, ...rest } = p;
-  void _c;
+  const { combinations: _c, staged: _s, stats, filtered, ...rest } = p;
+  void _c; void _s;
   return JSON.stringify({ ...rest, stats: { ...stats, latencyMs: 0, considered: 0 }, filtered: { ...filtered, counts: filtered.counts.filter((c) => c.inventory !== "D68") } });
 };
 
 describe("combinations in retrieval", () => {
-  it("the seed holds combinations", () => expect(COMBOS).toEqual(["hero-shot-with-action-sound", "hero-shot-with-premise-line"]));
+  it("the seed holds combinations: SOCIA's two, and the research's, each with a staged member", () => {
+    expect(COMBOS).toEqual(expect.arrayContaining(OWN));
+    expect(COMBOS.length).toBe(38);
+    const staged = new Set(ALL.filter((t) => t.reach === "staged").map((t) => t.id));
+    for (const t of ALL.filter((x) => x.combination && !OWN.includes(x.id))) expect(t.combination!.members.some((m) => staged.has(m.id)), t.id).toBe(true);
+  });
 
   for (const o of [{}, { format: "restaurant" }, { format: "talking_head" }, { format: "promotional", techniqueCategories: ["visual_hooks", "text_hooks"] }]) {
     it(`leave every item, decision, constraint and the knowledge block as without them (${JSON.stringify(o)})`, async () => {
@@ -32,7 +42,8 @@ describe("combinations in retrieval", () => {
       expect(on.stats.considered - off.stats.considered).toBe(COMBOS.length);
       expect(on.filtered.counts.filter((c) => c.inventory === "D68")).toEqual([expect.objectContaining({ library: "techniques", count: COMBOS.length })]);
       expect(contextBlock(on, { keyWords: "stated", maxChars: CUT_LIMITS.blockChars }).text).toBe(contextBlock(off, { keyWords: "stated", maxChars: CUT_LIMITS.blockChars }).text);
-      const sent = JSON.stringify({ ...on, combinations: undefined });
+      // Nothing of a combination is in the package but its group, or (a research one, with staged members) its id in `staged`.
+      const sent = JSON.stringify({ ...on, combinations: undefined, staged: undefined });
       for (const id of COMBOS) expect(sent, id).not.toContain(`"${id}"`);
       expect("combinations" in off).toBe(false);
     });
@@ -43,9 +54,9 @@ describe("combinations in retrieval", () => {
     expect("combinations" in p).toBe(false);
   });
 
-  it("for a restaurant cut, both hook combinations come back as groups, members in order, each marked selected", async () => {
+  it("for a restaurant cut, both hook combinations come back as groups, members in order, each marked selected (no research combination: their staged members are set aside)", async () => {
     const p = await retrieveEditingContext(req({ format: "restaurant" }), deps({ prefs: PREFS, techniques: ALL }));
-    expect(p.combinations?.map((g) => g.id)).toEqual(COMBOS);
+    expect(p.combinations?.map((g) => g.id)).toEqual(OWN);
     const g = p.combinations!.find((x) => x.id === "hero-shot-with-action-sound")!;
     expect(g.members).toEqual([
       { id: "hero-shot-first", role: "the opening picture", order: 1, selected: true },
