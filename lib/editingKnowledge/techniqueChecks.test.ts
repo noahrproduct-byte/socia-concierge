@@ -37,12 +37,14 @@ describe("the checks cover the library exactly", () => {
 
   it("says which lines a cut can settle: the counts of 2026-12-07", () => {
     const s = checkability(seed), h = checkability(held);
-    // Seed, 130 lines: 60 measured (can come back met); 2 measured, not judged (they read the cut and never come back
-    // met); 68 not checkable on any cut. Held back, 13 lines: 4 measured, 9 not checkable. (Before Phase 4,
+    // Seed, 481 lines: 110 measured (can come back met); 2 measured, not judged (they read the cut and never come back
+    // met); 369 not checkable on any cut. Held back, 13 lines: 4 measured, 9 not checkable. Of the seed's, the Phase 4
+    // research entries (integration step, 2026-12-07) hold 351: 50 measured, 301 not checkable. (Before the integration
+    // step: seed 60, 2, 68. Before Phase 4,
     // 2026-12-07: seed 51, 2, 61; held back 1, 0, 0. Before branch ws-rules moved 18 editor rules from the held-back
     // list into the seed: seed 23, 2, 53; held back 29, 0, 8.)
     const n = (x: ReturnType<typeof checkability>) => [x.measured.length, x.notJudged.length, x.fixed.length];
-    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [60, 2, 68], held: [4, 0, 9] });
+    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [110, 2, 369], held: [4, 0, 9] });
     expect(s.notJudged.map((x) => [x.id, x.line])).toEqual([
       ["sentence-whole-picture-over-voice", "Every sentence in the cut is heard from its first word to its last"],
       ["burst-then-hold", "Shot lengths vary"],
@@ -52,8 +54,8 @@ describe("the checks cover the library exactly", () => {
     const doc = readFileSync(join(process.cwd(), "docs", "editing-knowledge", "README.md"), "utf8").replace(/\s+/g, " ");
     expect(doc).toContain(`Of the seed's ${s.measured.length + s.notJudged.length + s.fixed.length} evaluation lines, ${s.measured.length} can be met on a cut, ${s.notJudged.length} are measured but never judged`);
     expect(doc).toContain(`and ${s.fixed.length} cannot be checked on any cut. Of the ${h.measured.length + h.fixed.length} held-back line${h.measured.length + h.fixed.length === 1 ? "" : "s"}, ${h.measured.length} can be met and ${h.fixed.length} cannot be checked.`);
-    expect(Object.values(MET_BY_ABSENCE).reduce((n, x) => n + Object.keys(x).length, 0)).toBe(7);
-    expect(doc).toContain("Only the seven lines in `MET_BY_ABSENCE` can be met by an absence");
+    expect(Object.values(MET_BY_ABSENCE).reduce((n, x) => n + Object.keys(x).length, 0)).toBe(10);
+    expect(doc).toContain("Only the ten lines in `MET_BY_ABSENCE` can be met by an absence");
     // Every reason a line is never checkable is written out, and none of them is a number.
     for (const f of [...s.fixed, ...h.fixed]) expect(f.why.length, `${f.id}: ${f.line}`).toBeGreaterThan(30);
   });

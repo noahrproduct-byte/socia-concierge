@@ -11,18 +11,8 @@ import { findTakes, type TakeClip } from "@/lib/studioClips/takes";
 import { QUIET_ROOM_VOLUME } from "@/lib/studioClips/teach";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
 import type { EdlSegment } from "@/lib/studioClips/types";
-import type { CheckSpec, Cut, Result, Rule } from "./techniqueChecks";
+import type { CheckSpec, CheckTools, Cut, Rule } from "./techniqueChecks";
 
-type Tools = {
-  measure: (spec: CheckSpec, rule: Rule) => Rule;
-  nc: (why: string) => Rule;
-  nope: (why: string) => Result;
-  met: (why: string, measured?: string, expected?: string) => Result;
-  notMet: (why: string, measured?: string, expected?: string) => Result;
-  judge: (yes: boolean, why: string, measured: string, expected: string) => Result;
-  PICTURE: Rule; SOUND: Rule; MEANING: Rule; NOT_A_CUT: Rule;
-  openingByTime: Rule; openingEndsBeforePayoff: Rule;
-};
 
 const wordsOf = (clips: ClipForEdl[]) => Object.fromEntries(clips.map((c) => [c.id, c.words]));
 const takeClip = (c: ClipForEdl): TakeClip => ({ id: c.id, position: c.position, durationSec: c.durationSec, words: c.words });
@@ -31,7 +21,7 @@ const framing = (s: EdlSegment) => (s.frame ? `${s.frame.zoom},${s.frame.x},${s.
 /** A piece the person framed: a frame that is neither the punch-in jumpCuts.ts sets nor the identity. */
 const personFramed = (s: EdlSegment) => Boolean(s.frame) && !isAutoFrame(s.frame) && framing(s) !== "1,0.5,0.5";
 
-export function phase4Checks(t: Tools): Record<string, Record<string, Rule>> {
+export function phase4Checks(t: CheckTools): Record<string, Record<string, Rule>> {
   const { measure, nc, nope, met, notMet, judge } = t;
   const SPEECH: CheckSpec = { about: "speech", needs: ["clips"] };
   const SHOTS: CheckSpec = { about: "shots" };
@@ -131,7 +121,7 @@ export function phase4Checks(t: Tools): Record<string, Record<string, Rule>> {
       "Each jump cut (two pieces of one clip joined by a hard cut) changes the framing, unless the person framed both pieces": jumpFraming,
     },
     "text-starts-and-ends-with-its-shot": {
-      "No text line comes in under 0.9 s before a cut and runs on into the next shot, and none spills under 0.6 s past a cut": textFits,
+      "No text line comes in under 0.9 s before a cut and runs on into the next shot, and none spills under 0.6 s past a cut, except a line from the first 0.05 s or one a fix would leave under 1 s": textFits,
     },
     "one-take-per-line": {
       "No two clips that say the same line are both in the cut": oneTake,

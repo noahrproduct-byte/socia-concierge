@@ -63,6 +63,10 @@ consolidated stage.
   technique categories is listed as covered or "no source yet". No invented entry.
 - 4b (I) Each technique's measurable checks run as software on a finished cut.
 - 4c (V) Evaluation levels 1 and 4.
+- Status (branch `p4-int`, 2026-12-07, not merged): the Phase 4 research is in the seed, staged: 270 entries (207 from
+  the research: 171 staged techniques and 36 combinations, after merging 19 duplicate techniques and 1 combination),
+  all 30 categories with entries; 481 evaluation lines, 110 measurable on a cut. Live and rendered checks not done; no
+  paid evaluation run; staged knowledge not released.
 
 **Phase 5, competitive editing intelligence**
 - 5a (I) Reference videos written from data SOCIA already holds (niche scan, watched Reels, "make a video like

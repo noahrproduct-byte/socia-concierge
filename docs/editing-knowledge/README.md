@@ -237,8 +237,12 @@ ordinary text technique in every respect (`lib/editingKnowledge/seed/stagedReach
 influence case byte for byte the same with and without the staged entries while it is off, and a staged technique
 selected and sent exactly as the same technique marked text while it is on). Releasing staged knowledge to cuts
 belongs to the consolidated testing stage: it changes what a cut's model reads, so it needs the paid evaluation first.
-The seed's three are the judgements that, as ordinary entries, changed pinned cases (`no-setup-opening`,
-`slow-push-or-hold`, `one-hue-one-accent`). Older code: code from before this branch reads `staged` as `text` and would
+SOCIA's own three are the judgements that, as ordinary entries, changed pinned cases (`no-setup-opening`,
+`slow-push-or-hold`, `one-hue-one-accent`); the other 171 staged entries are the Phase 4 research's techniques, and its
+36 combinations follow their staged members. With the setting on, a request for one category and one format gets that
+category's techniques in scope, within the existing budgets (measured in `stagedReach.test.ts`: for music and a
+restaurant cut, 7 eligible, 1 kept and 6 removed by the package budget and recorded, a 1927-character block against
+the 2000 budget). Older code: code from before this branch reads `staged` as `text` and would
 send it. The deploy-then-SQL order guarantees that cannot happen only while no older build reads the same database
 after the seed SQL is run: a rolled-back deploy or an older preview pointed at production would send them, exactly as
 it would read an `editor_rule` as text. So: deploy, then run the seed SQL, and do not roll the code back below this
@@ -247,8 +251,11 @@ reads all three as ordinary techniques and would send them in a cut's knowledge 
 
 ## Library 2 seed
 
-`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 63 techniques, each citing where it
-comes from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
+`lib/editingKnowledge/seed/techniques.ts` holds 270 entries: SOCIA's own 63 (below) and, since the Phase 4
+integration step (2026-12-07), 207 from the Phase 4 research, all staged or combinations of staged members, added in
+one place (`seed/research/index.ts`; the curriculum and the research record are in `docs/video-editing/professional/`,
+whose README says how they are sourced, merged and staged). SOCIA's own 63 each cite where they
+come from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
 2026-11-29 (as product principles), the house style and editing styles, the 2026-11-11 edit and
 food studies (`docs/studio/edit-references.md`), the niche playbook's hook rule and the brief's
 Product Reveal example. Nothing in it is new knowledge. The 9 added on 2026-12-07 describe the
@@ -265,7 +272,12 @@ seed, each with its reason (the coverage table below lists them): applied only o
 applied after the cut is made, or about text outside a cut.
 
 `supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
-`seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
+`seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). Which rows the next run overwrites, what that
+changes for a cut and why a rollback does not undo it: `PRODUCTION-ROLLOUT.md`, "What re-running the seed overwrites".
+An entry sent as text is pinned to main (`seed/textEntriesPinned.test.ts`): a staged entry or a combination may name
+one in `related`, `conflicts` or `combinesWith` without the text entry naming it back (`combinations.ts`
+`oneSidedAllowed`); the reverse links are added to the text entries when staged knowledge is released, in the
+consolidated testing stage. Between two entries of the same reach, and between text entries, links stay mutual. A test fails while
 the file and the seed differ. The SQL overwrites a stored technique only when its seed version is
 higher than the one it last took (`editing_techniques.seed_version`), so re-running changes
 nothing, an admin's correction stays until the seed itself is revised, and a technique an admin
@@ -283,16 +295,19 @@ finished cut by `checkTechnique` (`lib/editingKnowledge/techniqueChecks.ts`); th
 cannot settle them. A line is met only when what it is about is in the cut and was measured: shots that
 can be measured (at least one, times that are numbers, each longer than 0 s), and as the line needs,
 text lines, the clips given and transcribed, two shots, or a tempo. Anything missing makes the line not
-checkable, with the reason. Only the seven lines in `MET_BY_ABSENCE` can be met by an absence ("at most
-two text lines" with none; a prohibition with nothing to prohibit). Of the seed's 130 evaluation lines,
-60 can be met on a cut, 2 are measured but never judged (a sentence cut into at its start is not
-detected; no source gives a threshold for "shot lengths vary"), and 68 cannot be checked on any cut. Of
-the 13 held-back lines, 4 can be met and 9 cannot be checked.
+checkable, with the reason. Only the ten lines in `MET_BY_ABSENCE` can be met by an absence ("at most
+two text lines" with none; a prohibition with nothing to prohibit; three "at most N" lines of the Phase 4
+research). Of the seed's 481 evaluation lines, 110 can be met on a cut, 2 are measured but never judged (a
+sentence cut into at its start is not detected; no source gives a threshold for "shot lengths vary"), and
+369 cannot be checked on any cut. Of the 13 held-back lines, 4 can be met and 9 cannot be checked. The
+Phase 4 research entries hold 351 of the seed's lines: 50 can be met, 301 cannot be checked on any cut
+(they are about what is seen and heard, or a person's judgement; `docs/editing-knowledge/EVALUATIONS.md`,
+"Phase 8 criteria for subjective lines", groups them for the consolidated testing stage).
 
 <!-- technique-coverage:start -->
 <!-- Generated from lib/editingKnowledge/seed/coverage.ts. Do not edit by hand: UPDATE_COVERAGE_DOC=1 npx vitest run lib/editingKnowledge/seed/coverage.test.ts -->
 
-30 categories: 25 covered by 63 seed entries, 4 with sourced entries held back from the seed, 1 with no source yet. 24 seed entries are editor rules (`reach: "editor_rule"`, in *italics* below): rules the editor already applies to every cut or by its own genre and editing style, held apart by retrieval and never sent to the model, and recorded on a cut's decision record when the decision step makes it. 2 seed entries are combinations of techniques (marked "(combination)": returned by retrieval as a structured group when its members are eligible, never sent as text). 3 seed entries are staged (`reach: "staged"`, marked "(staged)": in the library, not yet released to cuts; retrieval sets them aside until `EDITING_KNOWLEDGE_STAGED` is "1"). 12 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`), for these reasons:
+30 categories: 30 covered by 270 seed entries, 0 with sourced entries held back from the seed, 0 with no source yet. 24 seed entries are editor rules (`reach: "editor_rule"`, in *italics* below): rules the editor already applies to every cut or by its own genre and editing style, held apart by retrieval and never sent to the model, and recorded on a cut's decision record when the decision step makes it. 38 seed entries are combinations of techniques (marked "(combination)": returned by retrieval as a structured group when its members are eligible, never sent as text). 174 seed entries are staged (`reach: "staged"`, marked "(staged)": in the library, not yet released to cuts; retrieval sets them aside until `EDITING_KNOWLEDGE_STAGED` is "1"). 12 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`), for these reasons:
 
 - Applied in the editor once music is on the cut (a track, its tempo or a reference's music), not when the cut is made, and no classification of the cut (genre, editing style, speech) says whether it applies, so it cannot be recorded as an editor rule that applied. (`cuts-land-on-musical-moments`, `cuts-on-the-beat`, `music-ducks-under-speech`, `music-levels-by-speech`, `music-starts-on-lift`)
 - Applied by the editor after the cut is made (a tool the person uses, the browser's look at the finished cut, or the export), so the cut's decision record cannot say it applied. (`caption-motion-in-emphasis-out`, `even-speech-level`, `grade-only-to-fix`, `inspect-the-render`, `text-clear-of-the-face`)
@@ -302,36 +317,36 @@ the 13 held-back lines, 4 can be met and 9 cannot be checked.
 
 | Category | Coverage | Seed entries | Held back |
 | --- | --- | --- | --- |
-| fundamentals | covered (1 entry) | `captions-vs-onscreen-text` |  |
-| media_management | covered (1 entry, an editor rule) | *`one-take-per-line`* |  |
-| timeline | covered (2 entries, 1 of them an editor rule) | `change-one-element`, *`text-starts-and-ends-with-its-shot`* |  |
-| cutting | covered (7 entries, 5 of them editor rules) | *`calm-premium-long-shots`*, *`cut-on-action`*, `demo-steps-held`, *`energetic-quick-cuts`*, *`opener-on-the-action`*, `sentence-whole-picture-over-voice`, *`short-form-average-cut`* |  |
-| shot_selection | covered (2 entries) | `one-action-shown-whole`, `shot-needs-a-reason` |  |
-| composition | covered (1 entry) | `text-clear-of-captions` | `text-clear-of-the-face` |
-| typography | covered (5 entries, 2 of them editor rules) | `clean-default-text`, `per-line-text-box`, *`short-text-lines`*, *`text-time-to-read`*, `two-text-moments-at-most` |  |
-| captions | covered (3 entries) | `caption-pages-mid-frame`, `caption-style-independent`, `selective-word-emphasis` |  |
-| audio_editing | covered (1 entry, an editor rule) | *`speech-pauses-tightened`* | `even-speech-level` |
-| music | sourced, held back (3 entries, not in the seed) |  | `music-ducks-under-speech`, `music-levels-by-speech`, `music-starts-on-lift` |
-| beat_sync | sourced, held back (2 entries, not in the seed) |  | `cuts-land-on-musical-moments`, `cuts-on-the-beat` |
-| sound_design | covered (2 entries, all editor rules) | *`action-sound-leads`*, *`voice-first-quiet-b-roll`* |  |
-| transitions | covered (2 entries, 1 of them an editor rule) | *`dissolve-only-without-speech`*, `hard-cuts-by-default` |  |
-| animation | sourced, held back (1 entry, not in the seed) |  | `caption-motion-in-emphasis-out` |
-| cinematography | covered (2 entries, 1 of them an editor rule) | *`punch-in-for-variety`*, `slow-push-or-hold` (staged) | `filming-direction-names-spot-and-camera` |
-| color_grading | covered (1 entry) | `one-hue-one-accent` (staged) | `grade-only-to-fix` |
-| visual_hooks | covered (3 entries) | `hero-shot-first`, `hero-shot-with-action-sound` (combination), `matched-before-after` |  |
-| spoken_hooks | covered (2 entries) | `no-setup-opening` (staged), `strongest-line-first` |  |
-| text_hooks | covered (4 entries) | `hero-shot-with-premise-line` (combination), `no-automatic-opening-headline`, `pov-premise-line`, `question-hook` |  |
-| audio_hooks | covered (1 entry) | `sound-of-the-action` |  |
-| storytelling | covered (5 entries, 2 of them editor rules) | *`end-on-the-payoff`*, *`ending-room-to-land`*, `process-bookends`, `product-reveal`, `two-act-story` |  |
-| retention | covered (4 entries, 3 of them editor rules) | `burst-then-hold`, *`fewer-segments-hold-longer`*, *`no-shot-drags`*, *`one-hero-hold`* |  |
-| attention | covered (1 entry, an editor rule) | *`hook-inside-three-seconds`* |  |
-| emotion | no source yet |  |  |
-| formats | covered (7 entries, 1 of them an editor rule) | `food-reel-text-led`, `food-reel-two-second-beat`, `one-take-skit`, `product-a-or-b`, `screen-demo-zoom-fade`, *`sports-montage-build`*, `talking-head-one-take` |  |
-| social_editing | sourced, held back (1 entry, not in the seed) |  | `native-text-voice` |
-| platform | covered (1 entry, an editor rule) | *`safe-zone-for-text`* |  |
-| conversion | covered (2 entries, 1 of them an editor rule) | *`ask-in-post-caption`*, `ending-follows-brand` |  |
-| reference_analysis | covered (2 entries) | `niche-repeated-opening-lines`, `structured-font-matching` |  |
-| quality_control | covered (1 entry, an editor rule) | *`clean-cut-no-glitches`* | `inspect-the-render` |
+| fundamentals | covered (3 entries) | `captions-vs-onscreen-text`, `cut-on-the-thought` (staged), `give-the-viewer-what-they-need-before-they-ask` (staged) |  |
+| media_management | covered (11 entries, 1 of them an editor rule) | `choosing-between-takes` (combination), `clean-ingest` (combination), `duplicate-moments-play-once` (staged), `footage-rights-check` (staged), `log-before-cutting` (staged), `normalise-mixed-sources` (staged), *`one-take-per-line`*, `organise-b-roll-against-the-script` (staged), `pick-the-take-by-delivery` (staged), `proxies-only-when-playback-needs` (staged), `unique-clip-identity` (staged) |  |
+| timeline | covered (5 entries, 1 of them an editor rule) | `anchor-overlays-to-their-shot` (staged), `change-one-element`, `j-cut-leads-the-next-shot` (staged), `keep-the-way-back` (staged), *`text-starts-and-ends-with-its-shot`* |  |
+| cutting | covered (10 entries, 5 of them editor rules) | *`calm-premium-long-shots`*, *`cut-on-action`*, `demo-steps-held`, *`energetic-quick-cuts`*, `hold-wide-shots-longer` (staged), *`opener-on-the-action`*, `rule-of-six-priority` (staged), `sentence-whole-picture-over-voice`, *`short-form-average-cut`*, `vary-shot-length` (staged) |  |
+| shot_selection | covered (6 entries) | `b-roll-that-works` (combination), `cutaway-adds-information` (staged), `emotion-before-continuity` (staged), `one-action-shown-whole`, `product-detail-moment` (combination), `shot-needs-a-reason` |  |
+| composition | covered (9 entries) | `eyes-on-the-upper-third` (staged), `fit-with-bars-when-the-crop-loses-the-shot` (staged), `layers-direct-the-eye` (staged), `lead-room-follows-the-gaze` (staged), `one-focal-point-per-moment` (staged), `punch-in-purpose` (staged), `subject-and-text-share-the-frame` (combination), `text-clear-of-captions`, `thirds-then-break-on-purpose` (staged) | `text-clear-of-the-face` |
+| typography | covered (15 entries, 2 of them editor rules) | `calm-colour-pairs` (staged), `caps-for-short-text-with-letterspacing` (staged), `clean-default-text`, `legible-type-kit` (combination), `one-or-two-typefaces-by-role` (staged), `open-leading-and-no-justification` (staged), `per-line-text-box`, `readable-text-stack` (combination), `reading-rate-budget` (staged), *`short-text-lines`*, `size-and-weight-tested-on-the-device` (staged), `text-contrast-over-footage` (staged), *`text-time-to-read`*, `two-level-text-hierarchy` (staged), `two-text-moments-at-most` |  |
+| captions | covered (14 entries) | `caption-line-breaks-by-phrase` (staged), `caption-minimum-time-and-audio-alignment` (staged), `caption-pages-mid-frame`, `caption-pages-respect-the-cut` (staged), `caption-style-independent`, `captions-never-block-faces-or-featured-text` (staged), `captions-present-in-sync-and-complete` (staged), `check-auto-captions-for-meaning-flips` (staged), `edit-captions-by-deletion-not-rewording` (staged), `mixed-case-for-sentences` (staged), `non-speech-sound-and-speakers` (staged), `numbers-consistent-in-captions` (staged), `selective-word-emphasis`, `sound-off-caption-stack` (combination) |  |
+| audio_editing | covered (8 entries, 1 of them an editor rule) | `breaths-reduced-not-removed` (staged), `clean-speech-bed` (combination), `dialogue-edit-points-crossfaded` (staged), `dialogue-room-tone-under-joins` (staged), `l-cut-voice-carries-over` (staged), `loudness-for-phones-and-platforms` (staged), *`speech-pauses-tightened`*, `split-edit-flow` (combination) | `even-speech-level` |
+| music | covered (10 entries) | `brand-safe-trend-sound` (combination), `music-chosen-by-mood-then-tempo` (staged), `music-complements-or-contrasts-picture` (staged), `music-ends-on-its-own-ending` (staged), `music-energy-follows-song-parts` (staged), `music-fits-and-finishes` (combination), `music-no-lyrics-under-speech` (staged), `music-or-no-music` (staged), `music-rights-by-platform` (staged), `music-trimmed-at-bar-boundaries` (staged) | `music-ducks-under-speech`, `music-levels-by-speech`, `music-starts-on-lift` |
+| beat_sync | covered (5 entries) | `calm-pace-cuts-on-bars` (staged), `cut-to-beat-vs-action-vs-sentence` (staged), `deliberate-off-beat-moment` (staged), `grid-for-the-feel` (combination), `text-lands-on-beat-markers` (staged) | `cuts-land-on-musical-moments`, `cuts-on-the-beat` |
+| sound_design | covered (6 entries, 2 of them editor rules) | *`action-sound-leads`*, `ambience-keeps-the-place` (staged), `mix-priority-one-lead-sound` (staged), `sound-effects-help-or-cheapen` (staged), `space-around-the-payoff` (combination), *`voice-first-quiet-b-roll`* |  |
+| transitions | covered (6 entries, 1 of them an editor rule) | *`dissolve-only-without-speech`*, `hard-cuts-by-default`, `join-with-meaning` (combination), `match-cut-on-a-real-match` (staged), `smash-cut-needs-contrast-and-context` (staged), `transition-chosen-for-meaning` (staged) |  |
+| animation | covered (15 entries) | `anticipation-before-emphasis` (staged), `callout-or-zoom-to-explain` (staged), `duration-scales-with-distance-and-size` (staged), `ease-never-linear` (staged), `entrance-decelerates-exit-accelerates` (staged), `exits-shorter-than-entrances` (staged), `flash-rate-limit` (staged), `kinetic-type-follows-the-speech` (staged), `limit-large-and-sustained-motion` (staged), `motion-has-a-job` (staged), `motion-that-settles` (combination), `one-thing-moves-at-a-time` (staged), `quiet-or-expressive-motion-tier` (staged), `screen-demo-that-explains` (combination), `speed-ramp-eased-not-stepped` (staged) | `caption-motion-in-emphasis-out` |
+| cinematography | covered (17 entries, 1 of them an editor rule) | `camera-angle-carries-meaning` (staged), `cut-to-a-different-angle-or-size` (staged), `keep-screen-direction` (staged), `match-eyelines-and-looks` (staged), `moving-without-drift` (combination), *`punch-in-for-variety`*, `reframe-horizontal-for-vertical` (staged), `screen-recording-clean-then-guide` (staged), `shot-size-matches-purpose` (staged), `shot-size-variety-in-sequence` (staged), `shutter-and-motion-look-awareness` (staged), `slow-push-or-hold` (staged), `stabilise-only-when-it-helps` (staged), `stock-footage-blends-and-is-cleared` (staged), `the-vertical-frame` (combination), `trim-the-shaky-parts-first` (staged), `vertical-composition-for-the-feed` (staged) | `filming-direction-names-spot-and-camera` |
+| color_grading | covered (11 entries) | `correct-before-grade` (staged), `correct-match-look-deliver` (combination), `hdr-iphone-footage-deliberate-conversion` (staged), `keep-delivery-in-range` (staged), `look-serves-the-brand-mood` (staged), `match-shots-to-a-home-base` (staged), `neutral-white-balance-first` (staged), `one-hue-one-accent` (staged), `set-exposure-and-levels-by-scope` (staged), `skin-on-the-skin-line` (staged), `technical-transform-before-creative-look` (staged) | `grade-only-to-fix` |
+| visual_hooks | covered (8 entries) | `demonstration-hook` (staged), `emotional-face-hook` (staged), `hero-shot-first`, `hero-shot-with-action-sound` (combination), `hook-works-without-sound` (staged), `matched-before-after`, `result-first-transformation-hook` (staged), `result-first-with-a-question` (combination) |  |
+| spoken_hooks | covered (5 entries) | `no-setup-opening` (staged), `spoken-line-matches-picture` (staged), `story-hook` (staged), `strongest-line-first`, `talking-head-covered` (combination) |  |
+| text_hooks | covered (6 entries) | `curiosity-gap-hook` (staged), `hero-shot-with-premise-line` (combination), `no-automatic-opening-headline`, `pov-premise-line`, `question-hook`, `text-states-the-proposition` (staged) |  |
+| audio_hooks | covered (3 entries) | `audio-led-opening` (staged), `sound-led-hook` (combination), `sound-of-the-action` |  |
+| storytelling | covered (18 entries, 2 of them editor rules) | `build-to-the-reveal` (combination), `delayed-reveal-with-clues` (staged), `emotional-arc-moves` (staged), *`end-on-the-payoff`*, `ending-answers-the-opening` (staged), *`ending-room-to-land`*, `one-idea-per-video` (staged), `one-turn-anecdote` (staged), `open-loop-to-the-reveal` (combination), `problem-solution-shape` (staged), `problem-to-proof` (combination), `process-bookends`, `product-reveal`, `setup-and-payoff-shape` (staged), `show-cause-before-effect` (staged), `transformation-shape` (staged), `transformation-told-result-first` (combination), `two-act-story` |  |
+| retention | covered (10 entries, 3 of them editor rules) | `burst-then-hold`, `fast-then-hold` (combination), *`fewer-segments-hold-longer`*, `hook-opening-promise-and-proof` (staged), *`no-shot-drags`*, *`one-hero-hold`*, `pace-from-content` (staged), `payoff-placement` (staged), `re-hook-at-the-lull` (staged), `speed-up-toward-the-climax` (staged) |  |
+| attention | covered (8 entries, 1 of them an editor rule) | `break-at-event-boundaries` (staged), `edit-rate-raises-arousal` (staged), `emphasis-on-a-key-line` (combination), `eye-trace-continuity` (staged), *`hook-inside-three-seconds`*, `steer-attention-with-direction` (staged), `uncluttered-frame-for-the-point` (staged), `visible-or-invisible-cut` (staged) |  |
+| emotion | covered (7 entries) | `a-feeling-held` (combination), `bigger-face-for-the-feeling` (staged), `hold-the-feeling-moment` (staged), `reaction-shot-carries-the-feeling` (staged), `restrained-transitions-for-feeling` (staged), `shot-before-a-face-sets-the-reading` (staged), `silence-at-the-feeling` (staged) |  |
+| formats | covered (11 entries, 1 of them an editor rule) | `day-in-the-life-sequence` (staged), `food-reel-text-led`, `food-reel-two-second-beat`, `format-choice-by-objective` (staged), `one-take-skit`, `product-a-or-b`, `product-demo-in-use` (staged), `screen-demo-zoom-fade`, *`sports-montage-build`*, `talking-head-one-take`, `testimonial-customer-voice` (staged) |  |
+| social_editing | covered (9 entries) | `first-frame-and-cover` (staged), `hold-attention-after-hook` (staged), `loop-or-clean-end` (staged), `native-sound-and-captions` (staged), `native-talking-head-pack` (combination), `one-master-checks-per-platform` (staged), `platform-native-elements` (staged), `social-native-vs-polished` (staged), `trend-as-template-not-copy` (staged) | `native-text-voice` |
+| platform | covered (9 entries, 1 of them an editor rule) | `aspect-and-resolution-floor` (staged), `cross-posting-pack` (combination), `downrank-and-exclusion-map` (staged), `first-seconds-by-platform` (staged), `length-targets-by-platform` (staged), `measure-what-the-platform-counts` (staged), `no-foreign-watermark-and-originality` (staged), `safe-zone-by-platform-ui` (staged), *`safe-zone-for-text`* |  |
+| conversion | covered (10 entries, 1 of them an editor rule) | *`ask-in-post-caption`*, `ask-placement-by-objective` (staged), `brand-presence-early-but-capped` (staged), `dont-interrupt-the-payoff` (staged), `ending-follows-brand`, `offer-and-link-handoff` (staged), `product-in-use-pack` (combination), `proof-placement` (staged), `proof-to-ask-pack` (combination), `show-product-more-than-once` (staged) |  |
+| reference_analysis | covered (8 entries) | `keep-adapt-replace-table` (staged), `niche-repeated-opening-lines`, `originality-contribution-test` (staged), `reference-adaptation-pack` (combination), `reference-hook-anatomy` (staged), `reference-shot-log` (staged), `separate-structure-from-expression` (staged), `structured-font-matching` |  |
+| quality_control | covered (7 entries, 1 of them an editor rule) | `av-sync-on-the-file` (staged), `check-export-spec-against-platform` (staged), `check-the-export-not-the-preview` (staged), *`clean-cut-no-glitches`*, `full-watch-of-the-export` (staged), `release-check` (combination), `text-on-a-phone-and-safe-zone` (staged) | `inspect-the-render` |
 <!-- technique-coverage:end -->
 
 ## Capability map
