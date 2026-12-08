@@ -149,7 +149,10 @@ export function mergeReels(have: TrendingReel[], add: TrendingReel[]): TrendingR
     .slice(0, READ_CAP);
 }
 
-/** A stored state, or null when it isn't one this version wrote. */
+/**
+ * A loose check of a state's shape, or null. Not for running a job: a step runs only from a state the server signed
+ * and the strict schema accepts (lib/nicheScan/state.ts openState); the card reads it with viewState.
+ */
 export function readState(v: unknown): ScanState | null {
   const s = v as ScanState | null;
   return s && s.v === 1 && PHASE_ORDER.includes(s.phase) && s.counts ? s : null;

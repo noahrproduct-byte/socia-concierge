@@ -3,6 +3,17 @@
 // claims it (the status route a person is polling, or the scheduled job,
 // supabase/niche-scan-cron.sql), its state saved after every step in
 // intelligence_jobs.result. Service role; server only.
+//
+// The saved state is untrusted (lib/nicheScan/state.ts; docs/security/
+// intelligence-jobs-2026-12-07.md): until supabase/intelligence-jobs-server-
+// only.sql runs, the brand owner's own session can rewrite the row. So a step
+// runs only from a state the server signed for this very job, and nothing in
+// it decides how much is read or paid for: the scan's size comes from the
+// plan at every step, the brand's discovery scope from the job's brand, the
+// accounts read from the brand's saved competitors and discovery results read
+// again, the niche from the brand's settings read again, and every external
+// read and paid call is counted in counters only the server writes
+// (SCAN_CAPS), never in the row's attempts, created_at or status.
 
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
@@ -28,12 +39,17 @@ import { nicheVetted } from "../discovery";
 import { storeInsights } from "../intel/insightStore";
 import { loadDiscoveryInputs, readStoredDiscovery, runFreshDiscovery } from "../discoveryRun";
 import {
-  NICHE_SCAN_KIND, SCAN_SIZES, STEP_MS, initialState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
-  type ScanAccount, type ScanProgress, type ScanSize, type ScanState, type ScanStatus,
+  NICHE_SCAN_KIND, SCAN_SIZES, STEP_MS, initialState, mergeReels, nextBatch, pickReels, progressView, stepFits,
+  type ScanAccount, type ScanProgress, type ScanReel, type ScanSize, type ScanState, type ScanStatus,
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
 import { studyBatch, writeTemplates } from "./study";
 import { automaticAiOn, openGate, pauseFor, type Gate } from "../backgroundAi/load";
+import { rateHit } from "../oauth/runtime";
+import { competitorsScopedEnabled, ensureDefaultWorkspace } from "../workspaces";
+import { ownAccounts } from "../ownAccounts";
+import { youtubeId } from "./frames";
+import { IG_HANDLE, YT_HANDLE, accountFits, openState, reelFits, sealState, viewState, type StateBinding, type StateRefusal } from "./state";
 import { competitorsChanged, pauseState, RECHECK_MS, type PauseState, type RunCounts } from "../backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,11 +63,41 @@ export const LEASE_MS = 280_000;
 export const MAX_SLICES = 16;
 /** A discovery run younger than this is reused instead of paying for a new one. */
 const DISCOVERY_REUSE_MS = 24 * 3_600_000;
-/** A job not finished after this long is marked failed. */
+/** A job not finished after this long is marked failed (by its signed start time when it runs). */
 const JOB_MAX_AGE_MS = 6 * 3_600_000;
 
-type JobRow = { id: string; user_id: string; workspace_id: string | null; status: ScanStatus; attempts: number; started_at: string | null; created_at: string; finished_at: string | null; result: unknown; error: string | null };
-const JOB_COLS = "id, user_id, workspace_id, status, attempts, started_at, created_at, finished_at, result, error";
+/**
+ * What a scan may do, counted in the server's own counters (api_rate_counters through lib/oauth/runtime.ts rateHit),
+ * never in the job's row. One UTC day, exactly: the nightly cleanup deletes counters whose window began more than a
+ * day ago, so a longer window would be wiped during its own day (lib/editingKnowledge/references/scanLook.ts
+ * LOOK_WINDOW_SEC). A per-job count therefore starts again at UTC midnight; a job lives at most JOB_MAX_AGE_MS by
+ * its signed start, so it spans at most two windows, and the brand and account day caps hold whatever it does.
+ * A counter that refuses or cannot be read refuses.
+ */
+export const SCAN_CAPS = {
+  windowSec: 86_400,
+  /** Scans started for one brand, and for one account across its brands, in a UTC day. */
+  startsPerBrandDay: 4,
+  startsPerOwnerDay: 12,
+  /** Per job: paid discovery runs, YouTube reads and paid template calls. */
+  discover: 1,
+  ytReads: 1,
+  templates: 1,
+} as const;
+/** Per job: Business Discovery batches (ten accounts each) and paid study calls the job's size allows. */
+export const igBatchesFor = (size: ScanSize): number => Math.ceil(SCAN_SIZES[size].igAccounts / 10);
+export const studyCallsFor = (size: ScanSize): number => Math.ceil((SCAN_SIZES[size].watch + SCAN_SIZES[size].weak) / SCAN_SIZES[size].batch);
+
+/** One more of `key`, within `limit`, in the server's counters. */
+const hit = (key: string, limit: number) => rateHit(`niche-scan:${key}`, SCAN_CAPS.windowSec, limit).catch(() => "unavailable" as const);
+/** One more of `key`, within `limit`. False when refused or unreadable. */
+async function take(key: string, limit: number): Promise<boolean> {
+  return (await hit(key, limit)) === "ok";
+}
+
+type JobRow = { id: string; user_id: string; workspace_id: string | null; kind: string; status: ScanStatus; attempts: number; started_at: string | null; created_at: string; finished_at: string | null; result: unknown; error: string | null };
+const JOB_COLS = "id, user_id, workspace_id, kind, status, attempts, started_at, created_at, finished_at, result, error";
+const bindingOf = (j: Pick<JobRow, "id" | "user_id" | "workspace_id" | "kind">): StateBinding => ({ id: j.id, user_id: j.user_id, workspace_id: j.workspace_id, kind: j.kind });
 
 /** The context a background step runs with: the brand's owner, through the service role. */
 async function ctxFor(svc: Supa, userId: string, workspaceId: string | null): Promise<Ctx | null> {
@@ -107,7 +153,8 @@ export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" 
   const wsId = ctx.workspace?.id ?? null;
   try {
     const job = await latestJob(svc, ctx.ownerId, wsId);
-    if (job && (job.status === "queued" || job.status === "running") && now.getTime() - Date.parse(job.created_at) < JOB_MAX_AGE_MS) {
+    // Only a scan the server started counts as running: a row the owner's session wrote has no signed state.
+    if (job && (job.status === "queued" || job.status === "running") && openState(bindingOf(job), job.result, now, JOB_MAX_AGE_MS).ok) {
       kick(job.id);
       return job.id;
     }
@@ -116,19 +163,29 @@ export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" 
       const { playbook } = await readStoredPlaybook(svc, nicheScopeId(ctx));
       if (standsFor(playbook, now, niche)) return null;
     }
-    const ent = await getEntitlements(svc, ctx.ownerId).catch(() => null);
-    const size: ScanSize = ent && canUseFeature(ent, "niche_intelligence") ? "full" : "lite";
-    const { data, error } = await svc.from("intelligence_jobs")
-      .insert({ user_id: ctx.ownerId, workspace_id: wsId, kind: NICHE_SCAN_KIND, trigger, status: "queued", attempts: 0, result: initialState(size, niche, now) })
-      .select("id").single();
-    if (error || !data) return null;
-    const id = String((data as { id: string }).id);
+    // At most so many scans a day for this brand and for this account, in counters the owner's session can't reset.
+    if (!(await take(`start:brand:${ctx.ownerId}:${wsId ?? "-"}`, SCAN_CAPS.startsPerBrandDay))) return null;
+    if (!(await take(`start:owner:${ctx.ownerId}`, SCAN_CAPS.startsPerOwnerDay))) return null;
+    const size = await planSize(svc, ctx.ownerId);
+    // The id is chosen here so the first state is signed for this very row.
+    const id = crypto.randomUUID();
+    const result = sealState({ id, user_id: ctx.ownerId, workspace_id: wsId, kind: NICHE_SCAN_KIND }, initialState(size, niche, now));
+    if (!result) return null;
+    const { error } = await svc.from("intelligence_jobs")
+      .insert({ id, user_id: ctx.ownerId, workspace_id: wsId, kind: NICHE_SCAN_KIND, trigger, status: "queued", attempts: 0, result });
+    if (error) return null;
     kick(id);
     return id;
   } catch (e) {
     console.error("[niche-scan] start", (e as Error)?.message ?? e);
     return null;
   }
+}
+
+/** The scan's size from the plan, read now: full only with niche intelligence; anything unreadable is the small one. */
+async function planSize(svc: Supa, ownerId: string): Promise<ScanSize> {
+  const ent = await getEntitlements(svc, ownerId).catch(() => null);
+  return ent && canUseFeature(ent, "niche_intelligence") ? "full" : "lite";
 }
 
 /** Claim a job for one invocation: only when nobody holds it. */
@@ -144,15 +201,56 @@ async function claim(svc: Supa, id: string, now: Date): Promise<JobRow | null> {
   return ((data ?? []) as JobRow[])[0] ?? null;
 }
 
-async function save(svc: Supa, id: string, state: ScanState): Promise<void> {
-  await svc.from("intelligence_jobs").update({ result: state }).eq("id", id);
+/** Save the state, signed for this job. False when it could not be signed (then nothing is saved). */
+async function save(svc: Supa, job: StateBinding, state: ScanState): Promise<boolean> {
+  const sealed = sealState(job, state);
+  if (!sealed) return false;
+  await svc.from("intelligence_jobs").update({ result: sealed }).eq("id", job.id);
+  return true;
 }
 
-async function finish(svc: Supa, id: string, state: ScanState, error?: string): Promise<void> {
+async function finish(svc: Supa, job: StateBinding, state: ScanState, error?: string): Promise<void> {
+  const sealed = sealState(job, state);
   await svc.from("intelligence_jobs").update({
-    status: error ? "failed" : "done", finished_at: new Date().toISOString(), started_at: null, result: state,
-    ...(error ? { error: error.slice(0, 500) } : {}),
-  }).eq("id", id);
+    status: error || !sealed ? "failed" : "done", finished_at: new Date().toISOString(), started_at: null,
+    ...(sealed ? { result: sealed } : {}),
+    ...(error || !sealed ? { error: (error ?? REFUSED.unsaved).slice(0, 500) } : {}),
+  }).eq("id", job.id);
+}
+
+/**
+ * Why a job was stopped without running, in fixed words (nothing from the row is echoed), each with its code first
+ * so the reasons can be counted in the table.
+ */
+export const REFUSED: Record<StateRefusal | "superseded" | "slices" | "unsaved" | "kind", string> = {
+  invalid: "state_invalid: The research's saved progress couldn't be read, so it stopped.",
+  unsigned: "state_unsigned: The research's saved progress wasn't written by SOCIA, so it stopped.",
+  too_old: "too_old: The research took too long and stopped.",
+  superseded: "superseded: A newer research for this brand took its place.",
+  slices: "slices: The research took too long and stopped.",
+  unsaved: "unsaved: The research's progress couldn't be saved, so it stopped.",
+  kind: "kind: Not a niche research job.",
+};
+
+/** End a job that is not run, leaving its row's state as it is (for anyone checking it), and say so in the log. */
+async function refuse(svc: Supa, id: string, why: keyof typeof REFUSED): Promise<void> {
+  console.warn("[niche-scan] refused", why, id);
+  await svc.from("intelligence_jobs").update({ status: "failed", finished_at: new Date().toISOString(), started_at: null, error: REFUSED[why] }).eq("id", id);
+}
+
+/** Whether a newer scan the server started is open for the same brand: then this one gives way (one scan per brand). */
+async function newerScanOpen(svc: Supa, job: JobRow, state: ScanState, now: Date): Promise<boolean> {
+  const base = svc.from("intelligence_jobs").select(JOB_COLS).eq("user_id", job.user_id).eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]);
+  const { data, error } = await (job.workspace_id ? base.eq("workspace_id", job.workspace_id) : base.is("workspace_id", null)).limit(20);
+  if (error) return false;
+  const mine = Date.parse(state.startedAt);
+  return ((data ?? []) as JobRow[]).some((o) => {
+    if (o.id === job.id) return false;
+    const other = openState(bindingOf(o), o.result, now, JOB_MAX_AGE_MS);
+    if (!other.ok) return false;
+    const at = Date.parse(other.state.startedAt);
+    return at > mine || (at === mine && o.id > job.id);
+  });
 }
 
 /** Let the next invocation pick the job up straight away. */
@@ -178,7 +276,8 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
       let doc = await readStoredDiscovery(ctx.client, ctx.ownerId, inputs.wsId, inputs.own);
       const age = doc?.ranAt ? now.getTime() - Date.parse(doc.ranAt) : Infinity;
       // A Free brand gets one discovery run and keeps it (the Discover page's rule); paid plans refresh a day-old one.
-      if (!doc || (state.size === "full" && age > DISCOVERY_REUSE_MS)) {
+      // A paid discovery run at most once a job, whatever the state says.
+      if ((!doc || (state.size === "full" && age > DISCOVERY_REUSE_MS)) && (await take(`discover:${jobId}`, SCAN_CAPS.discover))) {
         try {
           doc = await runFreshDiscovery(ctx, inputs);
           if (doc.sources.youtube === "failed") state.notes.push("YouTube search didn't answer this time.");
@@ -193,30 +292,37 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         ...tracked.filter((t) => t.platform === platform).map((t) => t.handle),
         ...(doc?.accounts ?? []).filter((a) => a.platform === platform && a.handle).map((a) => a.handle!),
       ].map(handleOf))].filter((h) => h && !isOwnAccount(inputs.own, { handle: h })).slice(0, max).map((handle) => ({ platform, handle }));
-      state.accounts = [...pick("instagram", cfg.igAccounts), ...(ytConfigured() ? pick("youtube", cfg.ytAccounts) : [])];
+      state.accounts = [...pick("instagram", cfg.igAccounts), ...(ytConfigured() ? pick("youtube", cfg.ytAccounts) : [])].filter(accountFits);
       state.counts.accounts = state.accounts.length;
       state.phase = "read";
       return state;
     }
     case "read": {
-      const ig = state.accounts.filter((a) => a.platform === "instagram");
+      // Only accounts the brand's saved competitors and its own discovery results name, read again now, and no more
+      // than the plan's size reads: a list in the state can't add an account or a read.
+      const allowed = await accountsAllowed(ctx, await discoveryScope(ctx));
+      const ig = state.accounts.filter((a) => a.platform === "instagram" && allowed.has(`instagram:${a.handle}`)).slice(0, cfg.igAccounts);
       if (state.igRead < ig.length) {
         // Business Discovery reads ten accounts per call (lib/igCompetitorData.ts caches each for six hours).
         const batch = ig.slice(state.igRead, state.igRead + 10).map((a) => a.handle);
-        const res = await igCompetitorRows(ctx.client, ctx.ownerId, batch).catch(() => null);
         state.igRead += batch.length;
+        if (!(await take(`ig:${jobId}`, igBatchesFor(state.size)))) { state.igRead = ig.length; return state; }
+        const res = await igCompetitorRows(ctx.client, ctx.ownerId, batch).catch(() => null);
         if (!res?.enabled) {
           if (!state.notes.some((n) => n.startsWith("Instagram"))) state.notes.push("Instagram accounts couldn't be read: SOCIA needs a connected Facebook Page or its research account.");
         } else {
           const accounts: TrendAccount[] = res.competitors.filter((c) => c.found).map((c) => ({ platform: "instagram", name: (c.displayName ?? `@${c.handle}`).trim(), handle: c.handle, avatar: c.profilePicture ?? null, posts: igPosts(c) }));
           state.counts.accountsRead += accounts.length;
-          state.reels = mergeReels(state.reels, rankTrendingReels(accounts, [], now));
+          state.reels = mergeReels(state.reels, rankTrendingReels(accounts, [], now).filter(reelFits));
         }
         state.counts.reelsRead = state.reels.length;
         return state;
       }
       if (!state.ytRead) {
-        const yt = state.accounts.filter((a) => a.platform === "youtube");
+        state.ytRead = true;
+        if (!(await take(`yt:${jobId}`, SCAN_CAPS.ytReads))) return state;
+        const yt = state.accounts.filter((a) => a.platform === "youtube" && allowed.has(`youtube:${a.handle}`)).slice(0, cfg.ytAccounts);
+        const scope = await discoveryScope(ctx);
         const stats = await Promise.all(yt.map((a) => channelStats(a.handle).catch(() => null)));
         const accounts: TrendAccount[] = stats.filter((s): s is NonNullable<typeof s> => Boolean(s?.found)).map((s) => ({ platform: "youtube", name: (s.title ?? `@${s.handle}`).trim(), handle: s.handle, avatar: s.avatar ?? null, posts: ytPosts(s) }));
         state.counts.accountsRead += accounts.length;
@@ -225,7 +331,7 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
           try {
             const { data } = await scopeToWorkspace(ctx.client.from("discovered_content")
               .select("content_url, platform, account_name, account_handle, title, thumbnail_url, views, likes, comments, published_at, content_type, multiplier, data_source, relevance_reasons")
-              .eq("user_id", ctx.ownerId), state.scope ?? null).in("content_type", ["short", "reel"]).limit(120);
+              .eq("user_id", ctx.ownerId), scope).in("content_type", ["short", "reel"]).limit(120);
             return ((data ?? []) as Record<string, unknown>[]).filter(nicheVetted).filter((r) => r.views != null || r.multiplier != null).map((r) => ({
               url: String(r.content_url), platform: String(r.platform), accountName: (r.account_name as string) ?? null, accountHandle: (r.account_handle as string) ?? null,
               title: (r.title as string) ?? null, thumb: (r.thumbnail_url as string) ?? null,
@@ -235,9 +341,8 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
             }));
           } catch { return []; }
         })();
-        state.reels = mergeReels(state.reels, rankTrendingReels(accounts, content, now));
+        state.reels = mergeReels(state.reels, rankTrendingReels(accounts, content, now).filter(reelFits));
         state.counts.reelsRead = state.reels.length;
-        state.ytRead = true;
         return state;
       }
       state.phase = "pick";
@@ -252,13 +357,22 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
       return state;
     }
     case "watch": {
-      const batch = nextBatch(state);
+      // No more Reels than the plan's size studies, in no more paid calls than that takes.
+      const studied = { ...state, picked: state.picked.slice(0, cfg.watch + cfg.weak) };
+      const batch = nextBatch(studied);
       if (!batch.length) { state.phase = "write"; return state; }
-      const watched = await studyBatch(ctx.ownerId, state.niche, batch);
+      if (!(await take(`study:${jobId}`, studyCallsFor(state.size)))) {
+        state.notes.push("SOCIA studied fewer Reels this time.");
+        state.picked = state.picked.filter((r) => r.id in state.watched);
+        state.counts.toWatch = state.picked.length;
+        state.phase = "write";
+        return state;
+      }
+      const watched = await studyBatch(ctx.ownerId, await nicheNow(ctx).catch(() => null), batch.map(forStudy));
       for (const w of watched) state.watched[w.id] = w;
       state.counts.watched = Object.keys(state.watched).length;
       state.counts.withFrames = Object.values(state.watched).filter((w) => (w as { read?: string }).read === "frames").length;
-      if (!nextBatch(state).length) state.phase = "write";
+      if (!nextBatch(studied).length) state.phase = "write";
       return state;
     }
     case "write": {
@@ -288,8 +402,13 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         }
         return state;
       }
-      const watched = Object.values(state.watched) as WatchedReel[];
-      const templates = watched.length ? await writeTemplates(ctx.ownerId, state.niche, watched).catch(() => ({ texts: [], hooks: [] })) : { texts: [], hooks: [] };
+      // Only studies of Reels this scan picked, under the niche the brand has now.
+      const pickedUrl = new Map(state.picked.map((r) => [r.id, r.url]));
+      const watched = (Object.values(state.watched) as WatchedReel[]).filter((w) => pickedUrl.get(w.id) === w.url);
+      state.niche = await nicheNow(ctx).catch(() => null);
+      const templates = watched.length && (await take(`templates:${jobId}`, SCAN_CAPS.templates))
+        ? await writeTemplates(ctx.ownerId, state.niche, watched).catch(() => ({ texts: [], hooks: [] }))
+        : { texts: [], hooks: [] };
       const playbook = buildPlaybook({ niche: state.niche, now, watched, read: state.picked, accountsRead: state.counts.accountsRead, texts: templates.texts, hooks: templates.hooks, notes: state.notes });
       playbook.scanned.reels = state.counts.reelsRead;
       await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: playbook, updated_at: playbook.builtAt }, { onConflict: "niche" });
@@ -320,6 +439,45 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
   }
 }
 
+/**
+ * The brand's discovery scope, from the job's own brand (never the state): the workspace discovery rows are kept
+ * under, as lib/discoveryRun.ts loadDiscoveryInputs decides it.
+ */
+async function discoveryScope(ctx: Ctx): Promise<string | null> {
+  if (!(await competitorsScopedEnabled(ctx.client).catch(() => false))) return null;
+  return ctx.workspace?.id ?? (await ensureDefaultWorkspace(ctx.client, ctx.ownerId).catch(() => null))?.id ?? null;
+}
+
+/** The accounts a scan of this brand may read, as "platform:handle": its saved competitors and its discovery results, read now, not its own. */
+async function accountsAllowed(ctx: Ctx, scope: string | null): Promise<Set<string>> {
+  const own = await ownAccounts(ctx.client, ctx.ownerId);
+  const [tracked, doc] = await Promise.all([
+    listTracked<{ platform: string; handle: string }>(ctx.client, ctx.ownerId, "platform, handle", { workspaceId: scope }).catch(() => []),
+    readStoredDiscovery(ctx.client, ctx.ownerId, scope, own).catch(() => null),
+  ]);
+  const out = new Set<string>();
+  for (const a of [...tracked, ...(doc?.accounts ?? [])] as { platform: string; handle?: string | null }[]) {
+    const h = a.handle ? handleOf(a.handle) : "";
+    if (!h || isOwnAccount(own, { handle: h })) continue;
+    if (a.platform === "instagram" && IG_HANDLE.test(h)) out.add(`instagram:${h}`);
+    if (a.platform === "youtube" && YT_HANDLE.test(h)) out.add(`youtube:${h}`);
+  }
+  return out;
+}
+
+/**
+ * A picked Reel as the study reads it. A YouTube Short's cover is the one YouTube publishes for its id, never a link
+ * from the state, and it has no file to read; an Instagram Reel's links are the ones this scan read from Instagram,
+ * and they are read only on Instagram's own servers (lib/nicheScan/frames.ts readableVideo, study.ts coverImage).
+ */
+function forStudy(r: ScanReel): ScanReel {
+  if (r.platform !== "instagram") {
+    const id = r.platform === "youtube" ? youtubeId(r.url) : null;
+    return { ...r, thumb: id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null, video: null };
+  }
+  return r;
+}
+
 /** One step, for its test (lib/nicheScan/lookStep.test.ts): which phase acts on a state's competitor looks. */
 export const scanStepForTest = step;
 
@@ -343,13 +501,22 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
   const now = new Date();
   const job = await claim(svc, jobId, now);
   if (!job) return null;
-  let state = readState(job.result) ?? initialState("lite", null, now);
-  if (job.attempts > MAX_SLICES || now.getTime() - Date.parse(job.created_at) > JOB_MAX_AGE_MS) {
-    await finish(svc, jobId, state, "The research took too long and stopped.");
-    return state.phase;
-  }
+  if (job.kind !== NICHE_SCAN_KIND) { await refuse(svc, jobId, "kind"); return null; }
+  // Only a state the server signed for this very job, started no longer than JOB_MAX_AGE_MS ago by its signed time.
+  const opened = openState(bindingOf(job), job.result, now, JOB_MAX_AGE_MS);
+  if (!opened.ok) { await refuse(svc, jobId, opened.reason); return null; }
+  let state = opened.state;
+  const binding = bindingOf(job);
+  if (await newerScanOpen(svc, job, state, now)) { await refuse(svc, jobId, "superseded"); return null; }
+  // Steps a job may have, counted by the server: resetting the row's attempts, created_at or status adds none.
+  const slice = await hit(`slice:${jobId}`, MAX_SLICES);
+  if (slice === "limited") { await refuse(svc, jobId, "slices"); return null; }
+  // A count that can't be read runs nothing; the job waits for the next invocation (and ends at its age).
+  if (slice !== "ok") { await release(svc, jobId); return null; }
   const ctx = await ctxFor(svc, job.user_id, job.workspace_id);
-  if (!ctx) { await finish(svc, jobId, state, "This brand is paused or was removed."); return state.phase; }
+  if (!ctx) { await finish(svc, binding, state, "This brand is paused or was removed."); return state.phase; }
+  // The plan decides how much the scan reads and studies, at every step.
+  state.size = await planSize(svc, ctx.ownerId);
   // The last slice a job may have: competitor looks still waiting are left, so the scan ends done.
   if (state.phase === "write" && state.look != null && job.attempts >= MAX_SLICES) {
     state.look = { done: [], reasons: { out_of_slices: 1 } };
@@ -370,16 +537,16 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
         }
       }
       state = await step(ctx, state, new Date(), jobId);
-      await save(svc, jobId, state);
+      if (!(await save(svc, binding, state))) { await finish(svc, binding, state, REFUSED.unsaved); return state.phase; }
     }
-    if (state.phase === "done") await finish(svc, jobId, state);
+    if (state.phase === "done") await finish(svc, binding, state);
     else await release(svc, jobId);
     return state.phase;
   } catch (e) {
     const msg = (e as Error)?.message ?? String(e);
     console.error("[niche-scan] step", state.phase, msg);
-    // A failed step is tried again by the next invocation, up to MAX_SLICES in all.
-    await save(svc, jobId, state).catch(() => null);
+    // A failed step is tried again by the next invocation, up to MAX_SLICES in all (the server's count).
+    await save(svc, binding, state).catch(() => null);
     await release(svc, jobId).catch(() => null);
     return state.phase;
   }
@@ -531,7 +698,8 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
     latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx)),
     pauseFor(ctx, "niche_scan"), automaticAiOn(ctx).catch(() => null),
   ]);
-  const state = readState(job?.result);
+  // For the card only (the owner's own view of their own row); a step runs only from a signed state (runSlice).
+  const state = viewState(job?.result);
   if (job && opts.continueRun !== false && (job.status === "queued" || job.status === "running")) {
     const held = job.started_at && Date.now() - Date.parse(job.started_at) < LEASE_MS;
     if (!held && createServiceClient()) scheduleBackground("niche-scan step", () => runSlice(svc, job.id));

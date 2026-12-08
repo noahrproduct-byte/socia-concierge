@@ -9,6 +9,7 @@
 
 import type { Ctx } from "../context";
 import { scopeToWorkspace } from "../workspaces";
+import { createServiceClient } from "../supabase/service";
 import { isMissingTableError } from "../publishing/db";
 import { cleanDraft, type InsightDraft, type StoredInsight } from "./insight";
 
@@ -129,9 +130,41 @@ export async function setInsightStatus(ctx: Ctx, id: string, status: "active" | 
   return !error && Boolean(data?.length);
 }
 
-/** A job record: created as running, finished with its result or error. */
+/**
+ * Whether the person in ctx may record a run for this brand: its owner, or an Admin the owner invited into this very
+ * workspace, checked now in the database through the service role. The job records are written with the service
+ * role (supabase/intelligence-jobs-server-only.sql takes the owner's own writes away), which passes row-level
+ * security, so this is the check the table's owner policy made, and the one lib/context.ts makes for an Admin.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function mayRecordRun(svc: any, ctx: Pick<Ctx, "viewerId" | "ownerId" | "workspace">): Promise<boolean> {
+  try {
+    const wsId = ctx.workspace?.id ?? null;
+    if (wsId) {
+      const { data, error } = await svc.from("workspaces").select("id").eq("id", wsId).eq("owner_id", ctx.ownerId).maybeSingle();
+      if (error || !data) return false;
+    }
+    if (ctx.viewerId === ctx.ownerId) return true;
+    if (!wsId) return false;
+    const { data, error } = await svc.from("workspace_members").select("role").eq("workspace_id", wsId).eq("user_id", ctx.viewerId).maybeSingle();
+    return !error && (data as { role?: string } | null)?.role === "admin";
+  } catch {
+    return false;
+  }
+}
+
+/** The client that writes job records for ctx's brand: the service role, after mayRecordRun. Null otherwise (no record is kept). */
+async function jobWriter(ctx: Ctx) {
+  const svc = createServiceClient();
+  if (!svc) return null;
+  return (await mayRecordRun(svc, ctx)) ? svc : null;
+}
+
+/** A job record: created as running, finished with its result or error. Written by the server only (jobWriter). */
 export async function startJob(ctx: Ctx, kind: string, trigger: "onboarding" | "manual" | "cron"): Promise<string | null> {
-  const { data, error } = await ctx.client
+  const db = await jobWriter(ctx);
+  if (!db) return null;
+  const { data, error } = await db
     .from("intelligence_jobs")
     .insert({ user_id: ctx.ownerId, workspace_id: wsOf(ctx), kind, trigger, status: "running", attempts: 1, started_at: new Date().toISOString() })
     .select("id")
@@ -141,8 +174,10 @@ export async function startJob(ctx: Ctx, kind: string, trigger: "onboarding" | "
 
 export async function finishJob(ctx: Ctx, id: string | null, outcome: { ok: true; result: unknown } | { ok: false; error: string }): Promise<void> {
   if (!id) return;
+  const db = await jobWriter(ctx);
+  if (!db) return;
   await scopeToWorkspace(
-    ctx.client.from("intelligence_jobs").update({
+    db.from("intelligence_jobs").update({
       status: outcome.ok ? "done" : "failed",
       finished_at: new Date().toISOString(),
       ...(outcome.ok ? { result: outcome.result } : { error: outcome.error.slice(0, 500) }),
