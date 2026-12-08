@@ -1001,20 +1001,39 @@ SOCIA's guidance for the cut. So a filled request carries, through the existing 
   with their technique, so the package keeps exactly the lines of the techniques the plan sends. The plan the server makes
   afterwards over the same package chooses the same items (its choice reads only the candidates, the decisions, the
   editor rules and whether the footage has speech).
-- **Protected, never removed for length:** the person's words and settings and the request's requirements (mandatory,
-  as before); the footage analysis, the brand line (and the account's lessons) and SOCIA's fuller version and guidance
-  (`PROTECTED_PARTS`, removal's `protected`, only on a filled request). Each is already bounded by its own quote limit
-  (inventory D60, D61); if these alone are over the budget they are all kept, everything else is left out, and the
-  package says so (`overBudget`, `protectedChars`). Confirmed preferences and brand requirements rank above every
-  technique, so they go only after every technique and reference.
-- **The order the rest goes, from the bottom:** unprotected supporting text (data lines, patterns), hypotheses,
-  competitive references, observed preferences, professional techniques, then preferences. Nothing protected goes.
-- **The block:** a protected package keeps its footage analysis and lessons lines with the requirements (priority 1),
-  so no technique or competitor line displaces them. SOCIA's guidance and the brand's industry line are never block
-  lines (the cut's own text carries them under their own headings).
+- **The order of importance, top never removed first** (`removal.ts` `protected` and `shed`, `retrieve.ts`
+  `PROTECTED_PARTS`, `SHED_ORDER`; only on a filled request):
+  1. the person's words and settings and the request's requirements (mandatory, as before);
+  2. the brand's requirements and its confirmed preferences (the person's own confirmed choices; the block shows them
+     first): never removed;
+  3. the footage analysis; 4. the brand line with the account's lessons; 5. SOCIA's fuller version and guidance: kept
+     ahead of everything below, each already bounded by its own quote limit (D60, D61; the industry line is quoted to
+     120 characters on a filled request, so it cannot grow with the niche);
+  6. everything unprotected, removed from the bottom of the one order: unprotected supporting text (data lines,
+     patterns), hypotheses, competitive references, observed preferences, professional techniques.
+- **When 1 to 5 alone exceed the budget**, the protected supporting sections are shed whole, section by section, from the
+  bottom of that list: SOCIA's fuller version and guidance first, then the lessons, then the footage analysis; never a
+  confirmed preference, a brand requirement, the industry line or the person's own parts. Each shed item is in
+  `budget.omitted` (stage `budget`, left out for length). If 1, 2 and the industry line alone are still over, they are
+  kept and the package says so (`overBudget`; `protectedChars` counts what is never removed).
+- **Why SOCIA's guidance can go first without loss.** It is never a knowledge block line (`contextBlock.ts`: the
+  person's words and SOCIA's guide are left out of the block on purpose). The model reads the fuller version and the
+  guidance in the cut's own text, each under its own heading (`reference.ts` `briefText`, `partsForModel`, sent by
+  `opportunityEdl`), whatever the package holds. Shedding it from the package takes away only its second, labelled copy
+  (`lib/studioClips/cutInputs.budget.test.ts` runs the real `buildFromBrief` and shows the model request still carries
+  it when the package shed it).
+- **The block:** a protected package keeps its footage analysis and lessons lines with the requirements (priority 1), so
+  no technique or competitor line displaces them; the confirmed preferences keep their priority 0. The industry line is
+  never a block line.
 - **The record:** on a filled request an input whose every item was left out for length is `left_out` (with how many),
   not `absent`, and one with some kept says how many more were left out (`leftOut`) (`record.ts` `withLeftOut`). Every
   other record, the step on with nothing filled included, keeps `absent`: so the pinned step-on rows are unchanged.
+
+The review of 2026-12-07 found the first version of this rule inverted the hierarchy: SOCIA's guidance was never
+removed, so at the real 4,000 budget with Brand A's four confirmed preferences, a 1,200-character prompt and every
+protected section at its quote limit, all four preferences were left out and the guidance kept. Now all four are kept
+(and shown in the block), the guidance is shed and recorded as left out for length, and the footage analysis and the
+brand line stay (`cutInputs.test.ts`, "the review's scenario").
 
 The started Reel's row is found among the brand's references as retrieval loads them: read once and handed to
 retrieval; a failed read fails again inside retrieval, which says so. A chosen reference lends only as retrieval already
@@ -1035,11 +1054,11 @@ and guidance, talking footage). Before is today's step-on request.
 | Cut | Format | Eligible | Selected | Techniques in the package | Planned / guided / executed | Guide (cap 1,200) | Block (cap 2,000) | Package (cap 4,000) | Left out for length, by section | Set aside (D70) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | kind "talking head": before | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,047 | 1,993 | 3,910 | none | 0 |
-| after | talking_head | 190 | 12 | 3 | 6 / 3 / 0 | 1,109 | 1,997 | 3,234 | none | 187 |
+| after | talking_head | 190 | 12 | 3 | 6 / 3 / 0 | 1,109 | 1,997 | 3,236 | none | 187 |
 | kind "product demo", a plan post's platform and objective (given to the function; no cut path has one): before | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,047 | 1,993 | 3,806 | none | 0 |
-| after | product_demo | 190 | 12 | 3 | 6 / 3 / 0 | 1,154 | 1,996 | 2,808 | none | 187 |
+| after | product_demo | 190 | 12 | 3 | 6 / 3 / 0 | 1,154 | 1,996 | 2,810 | none | 187 |
 | started from the competitor's Reel: before | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,001 | 1,975 | 3,692 | none | 0 |
-| after (the Reel lends one path, italics; the preferences win the rest) | none | 178 | 0 | 3 | 6 / 3 / 0 | 1,001 | 1,899 | 2,630 | none | 175 |
+| after (the Reel lends one path, italics; the preferences win the rest) | none | 178 | 0 | 3 | 6 / 3 / 0 | 1,001 | 1,899 | 2,632 | none | 175 |
 | nothing chosen: before and after, byte for byte | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,047 | 1,993 | 3,806 | none | 0 |
 
 Before this rule the talking-head cut lost 25 items for length (professional 12, capabilities 10, footage analysis 1,

@@ -531,7 +531,8 @@ knows before the model is asked, and carries a budget rule with it (`lib/editing
 `requestFor`; the source table and the rule are `docs/editor/CREATIVE_DECISIONS.md` section 20, the one explanation):
 the content format from the kind of video the person chose, where it is named as a format; the chosen reference's id
 from the brand's row for the Reel the person started from. A filled request's package carries only the techniques the
-technique plan sends, and never leaves out the footage analysis, the brand line or SOCIA's guidance for length. The
+technique plan sends, never removes the brand's confirmed preferences, and keeps the footage analysis, the brand line
+and SOCIA's guidance ahead of everything unprotected (shed whole, guidance first, only when those alone are over). The
 record names each filled field and its source (`Edl.decision.request`). With the step off, or nothing filled, nothing
 changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and why:
 
@@ -560,8 +561,9 @@ changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and
 Measured with no model (`lib/studioClips/evals/liveInputs.measure.test.ts`; both switches on; before is today's step-on
 request; the table and how to read it are in `CREATIVE_DECISIONS.md` section 20): with the kind "talking head" or
 "product demo" chosen, 12 techniques become selected (0 before); the package carries the 3 the plan sends (5 listed for
-reference before) and sets the rest aside (D70); nothing is left out for length (before this rule, 25 and 20 items,
-the footage analysis and the brand line among them); the guide is 1,109 and 1,154 characters (cap 1,200), the block
+reference before) and sets the rest aside (D70); on these cuts nothing is left out for length (before this rule, 25
+and 20 items, the footage analysis and the brand line among them; a long prompt with every protected section at its
+quote limit sheds SOCIA's guidance from the package, which the model still reads in the brief); the guide is 1,109 and 1,154 characters (cap 1,200), the block
 1,997 and 1,996 (cap 2,000). A cut with nothing chosen is unchanged, byte for byte. Nothing here was run against a model.
 
 ### Scope cases

@@ -2,7 +2,8 @@
 // the source table as built, nothing filled from words or the niche, the request unchanged where nothing is filled,
 // and a chosen reference lending only below every preference and the person's words. No model, no database.
 import { describe, expect, it } from "vitest";
-import { cutRequest, requestFor, type CutKnowledgeArgs } from "./cut";
+import { CUT_LIMITS, cutRequest, requestFor, type CutKnowledgeArgs } from "./cut";
+import { contextBlock } from "./contextBlock";
 import { KIND_FORMAT, filledInputs, requestRecordOf, sourcesOf } from "./cutInputs";
 import { LEND_MIN_REFERENCES } from "./patternStore";
 import { PROTECTED_PARTS, retrieveEditingContext } from "./retrieve";
@@ -149,33 +150,83 @@ describe("the budget rule of a filled request", () => {
     return retrieveEditingContext({ ...req!, maxChars }, d);
   };
 
-  it("the footage analysis, the brand line and SOCIA's guidance are never left out for length; everything else goes first, by rank", async () => {
-    // A budget too small for the techniques, the references and the preferences.
-    const pkg = await run({ ...WITH_GUIDANCE, sources: { kind: "talking head", startedReel: "TESTstart01" } }, 900);
-    for (const part of PROTECTED_PARTS) expect(pkg.parts[part].length, part).toBeGreaterThan(0);
-    expect(pkg.budget.omitted.filter((o) => PROTECTED_PARTS.includes(o.part))).toEqual([]);
-    expect(pkg.budget.omitted.some((o) => o.part === "professional" || o.part === "competitive")).toBe(true);
-    expect(pkg.budget.protectedChars).toBeGreaterThan(0);
-    // Nothing filled (the step on, nothing chosen): the budget is as before, and supporting text goes first.
-    const before = await run({ ...WITH_GUIDANCE, sources: {} }, 900);
-    expect(before.budget.protectedChars).toBeUndefined();
-    expect(before.budget.omitted.some((o) => PROTECTED_PARTS.includes(o.part))).toBe(true);
+  // The review's scenario (2026-12-07): the real 4,000 budget, Brand A's four confirmed preferences, a typed prompt of
+  // about 1,200 characters, and SOCIA's fuller version, its guidance, the lessons and the footage summary at their quote
+  // limits (600, 600, 600, 500).
+  const LONG = (w: string, n: number) => Array.from({ length: n }, (_, i) => `${w} ${i}`).join(" ");
+  const REVIEW: CutKnowledgeArgs = {
+    ...ARGS,
+    brief: { prompt: LONG("TEST the morning dish, the plate, the steam", 40).slice(0, 1200), expanded: LONG("TEST SOCIA's fuller version", 60), chosen: null, guide: LONG("TEST SOCIA's guidance", 60) },
+    footage: { ...FOOTAGE, summary: LONG("TEST clip described", 60) },
+    lessons: LONG("TEST lesson", 80),
+  };
+  const confirmedIn = (pkg: Awaited<ReturnType<typeof run>>) => pkg.parts.personal_dna.filter((i) => i.provenance.confidence === "confirmed").length;
+
+  it("the review's scenario, filled: all four confirmed preferences kept (and in the block); SOCIA's guidance shed whole, recorded as left out for length", async () => {
+    const pkg = await run({ ...REVIEW, sources: { kind: "talking head" } }, CUT_LIMITS.packageChars);
+    expect(confirmedIn(pkg)).toBe(4);
+    expect(pkg.budget.omitted.filter((o) => o.part === "personal_dna")).toEqual([]);
+    expect(pkg.parts.socia_guidance).toEqual([]);
+    const shed = pkg.budget.omitted.filter((o) => o.part === "socia_guidance");
+    expect(shed.map((o) => [o.stage, o.role])).toEqual([["budget", "supporting"], ["budget", "supporting"]]);
+    // Only as much as needed: the footage analysis and the brand line stay.
+    expect(pkg.parts.footage_analysis.length).toBe(1);
+    expect(pkg.parts.brand.length).toBe(2);
+    expect(pkg.stats.chars).toBeLessThanOrEqual(CUT_LIMITS.packageChars);
+    expect(pkg.budget.overBudget).toBe(false);
+    const block = contextBlock(pkg, { keyWords: "enforced", maxChars: CUT_LIMITS.blockChars, namesBudgetCuts: true });
+    for (const p of brandAPrefs()) expect(block.text, p.name).toContain(p.name);
+    // The record: guidance left out for length, never "absent" (decide.ts decidedRecord on a filled request).
+    expect(withLeftOut({ guidance: { status: "absent", count: 0, unit: "items" } } as unknown as CutDecision["inputs"], pkg).guidance).toEqual({ status: "left_out", count: 2, unit: "items" });
   });
 
-  it("what is never removed alone over the budget: kept, each within its own length, and said", async () => {
-    const pkg = await run({ ...WITH_GUIDANCE, sources: { kind: "talking head" } }, 50);
-    for (const part of PROTECTED_PARTS) expect(pkg.parts[part].length, part).toBeGreaterThan(0);
-    expect(pkg.budget.overBudget).toBe(true);
-    expect(pkg.constraints.some((c) => /footage analysis, the brand line and SOCIA's guidance alone are/.test(c.text))).toBe(true);
+  it("the same cut with nothing chosen is budgeted as before (byte for byte the unfilled request): no protection", async () => {
+    const pkg = await run({ ...REVIEW, sources: {} }, CUT_LIMITS.packageChars);
+    expect(pkg.budget.protectedChars).toBeUndefined();
+    expect(confirmedIn(pkg)).toBe(4);
+    expect(pkg.budget.omitted.some((o) => o.part === "socia_guidance")).toBe(true);
   });
 
-  it("removal never takes a protected unit, and refuses one that is ranked, mandatory or capped", () => {
+  it("with room, a filled request keeps everything protected and sheds nothing protected; unprotected text goes first, by rank", async () => {
+    const pkg = await run({ ...WITH_GUIDANCE, sources: { kind: "talking head", startedReel: "TESTstart01" } }, CUT_LIMITS.packageChars);
+    for (const part of PROTECTED_PARTS) expect(pkg.parts[part].length, part).toBeGreaterThan(0);
+    expect(confirmedIn(pkg)).toBe(4);
+    // Without the plan asked for, the twelve talking-head techniques are all selected: some go, nothing protected does.
+    expect(pkg.budget.omitted.filter((o) => [...PROTECTED_PARTS, "personal_dna"].includes(o.part))).toEqual([]);
+    // At a tight budget: the technique and the started Reel go, the confirmed preferences and the protected sections stay.
+    const tight = await run({ ...WITH_GUIDANCE, sources: { kind: "talking head", startedReel: "TESTstart01" } }, 1500);
+    expect(confirmedIn(tight)).toBe(4);
+    expect(tight.budget.omitted.some((o) => o.part === "professional" || o.part === "competitive")).toBe(true);
+  });
+
+  it("shedding goes whole section by whole section: SOCIA's guidance, then the lessons, then the footage analysis; never a confirmed preference or the industry line", async () => {
+    const pkg = await run({ ...REVIEW, sources: { kind: "talking head" } }, 2400);
+    expect(confirmedIn(pkg)).toBe(4);
+    expect(pkg.parts.socia_guidance).toEqual([]);
+    expect(pkg.parts.brand.map((i) => i.provenance.source)).toEqual(["the request's brand fields"]);
+    const tiny = await run({ ...REVIEW, sources: { kind: "talking head" } }, 50);
+    expect(confirmedIn(tiny)).toBe(4);
+    expect(tiny.parts.footage_analysis).toEqual([]);
+    expect(tiny.parts.brand.map((i) => i.provenance.source)).toEqual(["the request's brand fields"]);
+    expect(tiny.budget.overBudget).toBe(true);
+    expect(tiny.constraints.some((c) => /brand's requirements and confirmed preferences and the industry line alone are/.test(c.text))).toBe(true);
+    // The industry line is bounded on a filled request, so a long niche cannot grow what is never removed.
+    const long = await run({ ...REVIEW, industry: LONG("TEST niche", 200), sources: { kind: "talking head" } }, CUT_LIMITS.packageChars);
+    expect(long.parts.brand.find((i) => i.provenance.source === "the request's brand fields")!.text.length).toBeLessThan(260);
+  });
+
+  it("removal sheds protected sections whole, lowest first, and never a protected unit without a shed order", () => {
     const u = (label: string, over: object) => ({ label, rank: null, mandatory: false, chars: 100, capKey: null, value: null, ...over });
-    const order = [u("pref", { rank: "confirmed_preference" }), u("technique", { rank: "professional_principle" }), u("footage", { protected: true }), u("data", {})];
-    const out = removeFromBottom(order as never, { caps: {}, maxChars: 150 }, new Map());
-    expect(out.kept.map((x) => x.label)).toEqual(["footage"]);
-    expect(out.protectedChars).toBe(100);
-    expect(() => removeFromBottom([u("x", { protected: true, rank: "hypothesis" })] as never, { caps: {}, maxChars: 0 }, new Map())).toThrow(/Only uncapped supporting text is protected/);
+    const order = [u("pref", { rank: "confirmed_preference", protected: true }), u("technique", { rank: "professional_principle" }), u("footage", { protected: true, shed: 3 }), u("guide-a", { protected: true, shed: 1 }), u("guide-b", { protected: true, shed: 1 }), u("data", {})];
+    const room = removeFromBottom(order as never, { caps: {}, maxChars: 400 }, new Map());
+    expect(room.kept.map((x) => x.label)).toEqual(["pref", "footage", "guide-a", "guide-b"]);
+    const tight = removeFromBottom(order as never, { caps: {}, maxChars: 250 }, new Map());
+    expect(tight.kept.map((x) => x.label)).toEqual(["pref", "footage"]);
+    const none = removeFromBottom(order as never, { caps: {}, maxChars: 0 }, new Map());
+    expect(none.kept.map((x) => x.label)).toEqual(["pref"]);
+    expect([none.protectedChars, none.overBudget]).toEqual([100, true]);
+    expect(() => removeFromBottom([u("x", { protected: true, rank: "hypothesis", shed: 1 })] as never, { caps: {}, maxChars: 0 }, new Map())).toThrow(/only supporting text is shed/);
+    expect(() => removeFromBottom([u("x", { shed: 1 })] as never, { caps: {}, maxChars: 0 }, new Map())).toThrow(/Only a protected unit has a shed order/);
   });
 
   it("the record says an input was left out for length, never \"absent\", and only where the request was filled", () => {

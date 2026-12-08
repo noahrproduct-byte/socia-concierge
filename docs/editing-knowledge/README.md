@@ -490,11 +490,12 @@ Removal, in two stages:
   `budget.overBudget` is true and a `missing_data` constraint says so. Constraints (capability limits,
   rejections, missing data) are outside the budget and never cut.
 - **A filled request** (a cut the decision step makes whose request names a format, platform, objective or
-  chosen reference; `docs/editor/CREATIVE_DECISIONS.md` section 20 is the one explanation): the footage
-  analysis, the brand line and SOCIA's guidance are protected too (never removed; `budget.protectedChars`,
-  and the check exempts them, as it does mandatory items), and with the technique plan asked for, the
-  techniques it will not send are set aside before the caps and the budget (D70). Every other request is
-  budgeted exactly as above.
+  chosen reference; `docs/editor/CREATIVE_DECISIONS.md` section 20 is the one explanation): the brand's
+  requirements and confirmed preferences are never removed, the footage analysis, the brand line and
+  SOCIA's guidance are kept ahead of everything unprotected and shed whole, guidance first, only when the
+  protected parts alone exceed the budget (`budget.protectedChars` counts what is never removed; the check
+  exempts protected items while kept), and with the technique plan asked for, the techniques it will not
+  send are set aside before the caps and the budget (D70). Every other request is budgeted exactly as above.
 
 The function then checks, and throws if broken: no kept item has a real rank below a removed item's (any
 kind, value or not, winner or loser, chosen or not); no mandatory item was removed; no path is won by a

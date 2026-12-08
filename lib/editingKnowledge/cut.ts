@@ -265,8 +265,9 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
  * A started Reel's reference row is found among the brand's references as retrieval loads them: they are read once
  * here and that read is handed to retrieval (a read that fails is failed again inside retrieval, which says the
  * library could not be read), so nothing is read twice. Nothing filled: the request is cutRequest's, unchanged, and so
- * are the loaders. Filled: the loaders also protect the footage analysis, the brand line and SOCIA's guidance from the
- * budget and, where the plan was asked for, bound the package's techniques to those the plan sends (retrieve.ts
+ * are the loaders. Filled: the loaders also protect the brand's confirmed preferences and requirements, then the footage
+ * analysis, the brand line and SOCIA's guidance, from the budget and, where the plan was asked for, bound the package's
+ * techniques to those the plan sends (retrieve.ts
  * RetrievalDeps.protectSupport, planBound; docs/editor/CREATIVE_DECISIONS.md section 20).
  * Shared by knowledgeForCut and the decision runner (lib/studioClips/evals/decisions.ts stepRequest).
  */

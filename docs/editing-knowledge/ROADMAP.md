@@ -156,8 +156,8 @@ consolidated stage. Each item's state, tests, limits and cost are in its tracker
   the step makes (#529). On branch `ws-inputs`, a live cut's request carries its honest inputs (with the step on only;
   `docs/editor/CREATIVE_DECISIONS.md` section 20): the content format from a kind of video the person chose that is named
   as a format, and the started Reel's reference row; no technique category, platform or objective, which no cut path
-  knows. Such a request's package carries only the techniques the plan sends and never leaves out the footage
-  analysis, the brand line or SOCIA's guidance for length. 16 of the 21 decision, plan and scope cases are sent (3 still need what no live cut has, 2 a style
+  knows. Such a request's package carries only the techniques the plan sends, never removes the brand's confirmed
+  preferences, and keeps the footage analysis, the brand line and SOCIA's guidance ahead of everything unprotected. 16 of the 21 decision, plan and scope cases are sent (3 still need what no live cut has, 2 a style
   value read from words). Nothing run against a model.
 
 **Phase 7, continuous learning**
