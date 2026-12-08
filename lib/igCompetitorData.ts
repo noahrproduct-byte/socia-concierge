@@ -116,6 +116,16 @@ async function ownPageConnection(supabase: Supa, userId: string): Promise<{ igUs
   }
 }
 
+/**
+ * Whether a saved read is recent enough to reuse: read within FRESH_MS, and never a time in the future. The owner's
+ * session can write its own snapshot rows (supabase/schema.sql), so a future fetched_at would otherwise stay "fresh"
+ * for ever; it is read again through the normal path instead.
+ */
+export function savedFresh(fetchedAt: string | null | undefined, now: Date = new Date()): boolean {
+  const at = fetchedAt ? Date.parse(fetchedAt) : NaN;
+  return Number.isFinite(at) && at <= now.getTime() + 60_000 && now.getTime() - at < FRESH_MS;
+}
+
 /** Accounts read at once: Meta is asked a few at a time, not thirty in a burst. */
 const AT_ONCE = 6;
 
@@ -137,7 +147,7 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
     try {
       const { data } = await supabase.from("ig_competitor_snapshots").select("*").eq("user_id", userId).in("handle", wanted);
       for (const r of data ?? []) {
-        if (opts.cacheOnly || (Date.now() - new Date(r.fetched_at).getTime() < FRESH_MS && hasViewsField(r.media) && hasVideoField(r.media) && !shortRead(r.media, r.media_count))) {
+        if (opts.cacheOnly || (savedFresh(r.fetched_at) && hasViewsField(r.media) && hasVideoField(r.media) && !shortRead(r.media, r.media_count))) {
           // Worked out again from the saved posts, so a change to the maths shows without a new read.
           const media: IgCompetitorPost[] = Array.isArray(r.media) ? r.media : [];
           const stats = media.length ? discoveryStats({ followers: r.followers ?? null, media }) : null;
@@ -207,7 +217,7 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
 
 /** Whether a saved row is due to be read again. */
 export const igRowStale = (c: Pick<IgCompetitor, "found" | "fetchedAt"> & Partial<Pick<IgCompetitor, "media" | "mediaCount">>, now: Date = new Date()): boolean =>
-  !c.found || !c.fetchedAt || now.getTime() - Date.parse(c.fetchedAt) >= FRESH_MS || shortRead(c.media, c.mediaCount);
+  !c.found || !c.fetchedAt || !savedFresh(c.fetchedAt, now) || shortRead(c.media, c.mediaCount);
 
 /** igCompetitorRows, logged when slow (lib/timing.ts). */
 export const igCompetitorRows = timedFn("igCompetitorRows", igCompetitorRowsImpl);

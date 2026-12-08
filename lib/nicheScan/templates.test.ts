@@ -17,6 +17,6 @@ describe("the template writer's message", () => {
 
   it("lists each Reel with its account, its multiple and its lines", () => {
     const reels = [cleanWatched(scan("R1", "a", 2.5), { on_screen_text: "pov: the oven", hook: "pov" }, "cover"), cleanWatched(scan("R2", null, null), { on_screen_text: "pov: the dough" }, "cover")];
-    expect(templatesUserMessage(null, reels)).toBe("Niche: not set.\n\nVideos that took off:\n[R1] @a, 2.5× usual\n  on-screen: pov: the oven\n  opening line: pov\n[R2] Account name\n  on-screen: pov: the dough\n  opening line: (none)");
+    expect(templatesUserMessage(null, reels)).toBe("Niche: not set.\n\nVideos that took off:\n[R1] \"@a\", 2.5× usual\n  on-screen (quoted data): \"pov: the oven\"\n  opening line (quoted data): \"pov\"\n[R2] \"Account name\"\n  on-screen (quoted data): \"pov: the dough\"\n  opening line (quoted data): (none)");
   });
 });

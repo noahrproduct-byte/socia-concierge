@@ -12,6 +12,8 @@ const alarms: { fingerprint: string; title: string }[] = [];
 vi.mock("../providerAlarm", async (orig) => ({ ...(await orig<typeof import("../providerAlarm")>()), raiseAdminAlarm: async (a: { fingerprint: string; title: string }) => { alarms.push(a); } }));
 let dueFails = false;
 vi.mock("../entitlements", () => ({ getEntitlements: async () => ({ plan: "growth" }), canUseFeature: () => true }));
+// The day's scan starts are counted in the server's counters (lib/nicheScan/run.ts SCAN_CAPS); none is near its cap here.
+vi.mock("../oauth/runtime", () => ({ rateHit: async () => "ok" }));
 
 const { refreshDue } = await import("./run");
 
