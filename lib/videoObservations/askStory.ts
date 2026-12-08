@@ -12,6 +12,7 @@
 //   - it does not interpret the answer: ./story.ts decides what is kept.
 
 import { FAST_MODEL, createOnce, effortFor } from "@/lib/anthropic";
+import { callTimeout } from "@/lib/ai/callTimeout";
 // Read only when an answer comes back, never while this module loads (a test of the look may stand in for that module).
 import * as lookCall from "./askModel";
 import { STORY, STORY_INSTRUCTIONS, type StoryAsk, type TellDeps } from "./tell";
@@ -38,7 +39,8 @@ export const askStoryWithin = (timeoutMs: number): StoryAsk => async (prompt, op
     ...(Object.keys(effort).length ? { output_config: effort } : {}),
     messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
   };
-  const res = await createOnce(body, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms) });
+  // The signal's time runs from the send, after the cost guard's reservation (lib/anthropic.ts callTimeout).
+  const res = await createOnce(body, { timeout: ms, maxRetries: 0, signal: callTimeout(ms) });
   const m = res as { model?: string; usage?: { input_tokens?: number; output_tokens?: number } | null; stop_reason?: string; content?: { type: string; text?: string }[] };
   return { answer: lookCall.answerFrom(m.stop_reason, m.content?.find((b) => b.type === "text")?.text), model: m.model ?? STORY_MODEL, usage: m.usage ?? null };
 };

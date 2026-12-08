@@ -126,7 +126,7 @@ export async function transcribeClips(client: Supa, provider: TranscriptionProvi
     const url = urls[r.audio_path!];
     if (!url) continue;
     try {
-      jobs.set(r.id, await provider.submit(url));
+      jobs.set(r.id, await provider.submit(url, { ownerId: r.user_id, costSeconds: r.duration_s, costNoWait: true }));
       // Billed by audio length: counted toward the owner's monthly AI ceiling.
       recordTranscription(r.user_id, "studio_clip", r.duration_s ?? 0);
     }

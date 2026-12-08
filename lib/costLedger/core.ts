@@ -26,6 +26,8 @@ export type CostUnits = {
   requests?: number; images?: number; seconds?: number;
   retried?: boolean; estimated?: boolean;
   price_basis?: string; purpose?: string; tier?: string;
+  /** The guard's estimate (lib/costLedger/guard.ts): the request's max_tokens and where the estimate came from. */
+  max_tokens?: number; estimate_basis?: string;
 };
 
 /** One provider operation, as the code describing it knows it. */
@@ -53,9 +55,9 @@ export type CostEntry = {
 export type CostCeilings = { accountMicros?: number | null; systemMicros?: number | null; period?: "month" | "day" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NUM_UNITS = ["tokens_in", "tokens_out", "cache_read", "cache_write", "cache_write_5m", "cache_write_1h", "duration_ms", "web_searches", "audio_seconds", "characters", "clip_minutes", "requests", "images", "seconds"] as const;
+const NUM_UNITS = ["tokens_in", "tokens_out", "cache_read", "cache_write", "cache_write_5m", "cache_write_1h", "duration_ms", "web_searches", "audio_seconds", "characters", "clip_minutes", "requests", "images", "seconds", "max_tokens"] as const;
 const BOOL_UNITS = ["retried", "estimated"] as const;
-const TEXT_UNITS = ["price_basis", "purpose", "tier", "task", "stop_reason"] as const;
+const TEXT_UNITS = ["price_basis", "purpose", "tier", "task", "stop_reason", "estimate_basis"] as const;
 
 const text = (v: unknown, max: number): string | null => {
   if (typeof v !== "string") return null;

@@ -10,6 +10,7 @@ import { PAGE_ART_MAX_CHARS } from "./sceneArt";
 import { microlinkEntry } from "@/lib/costLedger/core";
 import { recordCostLater } from "@/lib/costLedger/store";
 import { currentJob } from "@/lib/jobBudget";
+import { isCostRefused, later, reserveFor, settleTicket, uncertainTicket, type Ticket } from "@/lib/costLedger/guard";
 
 const TIMEOUT_MS = 14_000;
 const SERVICE = "https://api.microlink.io/";
@@ -26,17 +27,28 @@ export function publicPage(v: unknown): { url: string; host: string } | null {
 
 /**
  * The page as a JPEG data URL, or null when it could not be photographed in time, or is too large to keep.
- * Each request the service answers goes into the cost ledger for `ownerId` (lib/costLedger), as an estimate.
+ * Each request is reserved through the cost guard (lib/costLedger/guard.ts) before it is sent, for `ownerId`, at
+ * its share of Microlink's plan (an estimate): settled when the service answers, uncertain when it doesn't in
+ * time. With nothing reserved (the guard off, the ledger not installed), an answered request is recorded as before.
  */
 export async function pageCapture(address: string, ownerId: string | null = null): Promise<{ src: string; host: string } | null> {
   const page = publicPage(address);
   if (!page) return null;
   const q = new URLSearchParams({ url: page.url, screenshot: "true", meta: "false", embed: "screenshot.url", "screenshot.type": "jpeg", "viewport.width": "720", "viewport.height": "860", "viewport.deviceScaleFactor": "1" });
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   const key = process.env.MICROLINK_API_KEY;
   // Set once the service has answered (a request it served); recorded after the timeout window, never inside it.
   let answered = false;
+  const entry = microlinkEntry(ownerId, Boolean(key), currentJob());
+  let ticket: Ticket | null = null;
+  try {
+    ticket = await reserveFor({ provider: "microlink", feature: entry.feature, ownerId, estimateMicros: entry.micros, estimateBasis: "plan_share", units: entry.units });
+  } catch (e) {
+    if (isCostRefused(e)) return null; // enforce only: the picture is left out, as when the service can't be reached
+    throw e;
+  }
+  // The service's 14 s start once the reservation is made, so the wait for it never shortens them.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(`${SERVICE}?${q.toString()}`, { signal: ctl.signal, redirect: "follow", headers: key ? { "x-api-key": key } : undefined });
     answered = true;
@@ -57,6 +69,8 @@ export async function pageCapture(address: string, ownerId: string | null = null
     return null;
   } finally {
     clearTimeout(timer);
-    if (answered) recordCostLater(microlinkEntry(ownerId, Boolean(key), currentJob()));
+    if (ticket?.id) later(() => (answered ? settleTicket(ticket, entry.micros, entry.units) : uncertainTicket(ticket)));
+    // Nothing reserved: recorded as before, under the reservation's key when one was tried (a late one adds nothing).
+    else if (answered) recordCostLater(entry, null, ticket?.key ? { reservationKey: ticket.key } : {});
   }
 }
