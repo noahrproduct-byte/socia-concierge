@@ -538,7 +538,7 @@ export const RESEARCH_B: SeedTechnique[] = [
       "If an action has a peak, cut on the action",
       "Keep a small tolerance: a join a little off reads as drift only on a steady beat",
     ],
-    timingNotes: ["Rule of Six weights (book, as summarised): emotion first, story second, rhythm third at 10 percent; contested by writers who weight eye-trace higher in fast cuts", "No external source gives a beat tolerance; the editor's own (cuts-on-the-beat) stand"],
+    timingNotes: ["Rule of Six order (book, as summarised, not read): emotion first, story second, rhythm third; no weight is used; contested by writers who weight eye-trace higher in fast cuts", "No external source gives a beat tolerance; the editor's own (cuts-on-the-beat) stand"],
     parameters: [{ name: "What leads", note: "Sentence, beat or action, per cut" }],
     adapts: {
       brand: "Energetic brands and sports montages are beat-led; service and talking videos are sentence-led.",
@@ -555,7 +555,7 @@ export const RESEARCH_B: SeedTechnique[] = [
     ],
     evaluationBasis: ["software", "human"],
     evidence: [
-      S19("The Rule of Six ranks a cut's criteria: emotion, story, rhythm, eye-trace, plane of the screen, space; rhythm is third (10 percent), so cutting on the beat is not the first priority. Weights confirmed in several search summaries, the book not read; contested by writers who weight eye-trace higher in fast cuts."),
+      S19("The Rule of Six ranks a cut's criteria: emotion, story, rhythm, eye-trace, plane of the screen, space; rhythm is third, so cutting on the beat is not the first priority. The book was not read and no weight is used; contested by writers who weight eye-trace higher in fast cuts."),
     ],
     evidenceClass: "professional_principle",
     kind: "creative_preference",

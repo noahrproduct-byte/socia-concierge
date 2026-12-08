@@ -178,9 +178,8 @@ losing a good moment.
 ### The concepts
 
 Murch ranks what a cut must serve: emotion, then story, then rhythm, then where the eye goes, then the flat plane of
-the screen, then the space of the action. When a cut cannot serve all of them, the lower ones are given up first. An
-opened page gives his weights for emotion (51%) and rhythm (10%) and notes he called them rough; no other weight is
-recorded here. For hook-led social video, rhythm and story usually carry more than eye-trace; a tutorial whose layout
+the screen, then the space of the action. When a cut cannot serve all of them, the lower ones are given up first. The
+book was not read; the weights relayed from it are rough by his own account, and none is used here. For hook-led social video, rhythm and story usually carry more than eye-trace; a tutorial whose layout
 must be followed moves space up.
 
 A good cut arrives as the viewer forms the question it answers, so it feels both surprising and obvious. Murch also
@@ -203,7 +202,7 @@ would need blink detection.
 
 ### Contested or unsourced
 
-- Murch's other weights are not stated on an opened page and are not recorded.
+- Murch's weights are not used: the book was not read and the relays call them rough.
 - "Leave a beat after the key line" and "tighten until slightly too fast, then restore" are not entries here: the first
   has no source with a recorded address in this workstream's files, and the research asks for the second to extend
   `shot-needs-a-reason` and `no-shot-drags` instead.

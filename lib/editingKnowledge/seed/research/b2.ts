@@ -9,7 +9,7 @@
 //   - Kind and confidence are no higher than the file's own strength for each entry: most are weak (one practitioner,
 //     a vendor, a forum) or moderate. Weak is `low` here, moderate `medium`; nothing is `high`.
 //   - Contested figures are recorded with both sides and their dates, never one chosen: the share of muted viewing
-//     (Meta 2024 and TikTok 2021 say most viewing is sound on; Digiday 2016 and a 2019 survey say much of it was muted).
+//     (Meta 2024 gives a viewing share, most Reels views sound on; TikTok 2021 that most users call sound essential, not a viewing share; Digiday 2016 and a 2019 survey report much viewing muted).
 //   - Meta's rule for business accounts and music is NOT stated as a fact: the help page that would say it did not
 //     load, and only a search snippet says certain business accounts lack the licensed library. A person must open it.
 //   - Every technique is `reach: "staged"`; a combination has no reach of its own and follows its members. None is
@@ -272,7 +272,7 @@ export const RESEARCH_B2: SeedTechnique[] = [
     name: "Take the music out for a moment before the payoff",
     category: "sound_design",
     kind: "creative_preference",
-    description: "Let the music build, stop it just before the payoff, keep a faint bed (room tone, a small natural sound) rather than digital silence, and come back with the line, the hit or the reveal. Once, at most twice, a video.",
+    description: "Let the music build, stop it just before the payoff, keep a faint bed (room tone, a small natural sound) rather than digital silence, and come back with the line, the hit or the reveal. Used sparingly (SOCIA's caution: no source gives a frequency).",
     purpose: "Give the next moment weight by making the one before it quiet.",
     rationale: "Removing layers makes what remains stand out; a score that builds and then stops makes the pause itself the event.",
     useCases: ["A reveal, a key line, a result or a punchline follows", "After a loud or busy section"],
@@ -298,23 +298,23 @@ export const RESEARCH_B2: SeedTechnique[] = [
   // B2-8
   staged({
     id: "deliberate-off-beat-moment",
-    name: "Break the pattern on purpose, once",
+    name: "Break the beat pattern on purpose",
     category: "beat_sync",
     kind: "hypothesis",
-    description: "In a cut built on the beat, place one cut or text change at one marked moment (a reveal, a punch line) on a strong accent or just off the pulse, so the break stands out. Keep it small and single; judge it by eye. Working editors describe cutting on strong accents and varying the rest; nothing measured. SOCIA's editor's own beat alignment (cuts-on-the-beat, held back) has no exemption for one cut.",
-    purpose: "Use one deliberate break in the pattern for emphasis.",
-    rationale: "A pattern repeated until it is predictable becomes background; one deliberate break stands out.",
+    description: "In a cut built on the beat, place a cut or text change at a marked moment (a reveal, a punch line) on a strong accent or just off the pulse, so the break stands out. Keep it small and rare (SOCIA's caution; the source says only that editors make a few beat cuts at key points); judge it by eye. Working editors describe cutting on strong accents and varying the rest; nothing measured. SOCIA's editor's own beat alignment (cuts-on-the-beat, held back) has no exemption for one cut.",
+    purpose: "Use a deliberate break in the pattern for emphasis.",
+    rationale: "A pattern repeated until it is predictable becomes background; a deliberate break stands out.",
     useCases: ["A beat-cut montage that has run long", "A reveal where the pattern should break"],
     avoidCases: ["The break would split a word or an action", "A calm video that already avoids the grid", "A cut where every join must stay on the beat (the editor's cuts-on-the-beat, held back)"],
     requires: ["The grid, so the break is a choice"],
-    steps: ["Cut the bulk on the chosen unit (calm-pace-cuts-on-bars)", "Pick one moment and place the cut on a strong accent instead, or just off the pulse, once", "Keep the break small"],
+    steps: ["Cut the bulk on the chosen unit (calm-pace-cuts-on-bars)", "Pick the moment and place the cut on a strong accent instead, or just off the pulse; used sparingly (SOCIA's caution: the source says only \"a few\" at key points)", "Keep the break small"],
     timingNotes: ["No number in any source"],
     mistakes: ["A break that looks like an error", "Several breaks, so none reads as one"],
     related: ["calm-pace-cuts-on-bars", "music-energy-follows-song-parts"],
     conflicts: [],
     capabilities: [],
     support: { level: "guidance_only", needs: ["An exemption from the beat grid for one cut"] },
-    evaluation: ["At most one cut breaks the beat pattern, at a moment chosen for it", "The break reads as intended, not as a mistake"],
+    evaluation: ["Each cut that breaks the beat pattern falls at a moment chosen for it", "The break reads as intended, not as a mistake"],
     evaluationBasis: ["human", "human"],
     evidence: [cite("N29", "professional_principle", "Working editors cut on strong accents rather than metronomically, with a few beat cuts at key points. A forum thread of 2006; weak. Do not turn this into a rule.")],
     evidenceClass: "hypothesis",
@@ -390,7 +390,7 @@ export const RESEARCH_B2: SeedTechnique[] = [
     avoidCases: ["A sound-only hook with nothing on screen to carry it"],
     timingNotes: [
       "Contested, recorded with both sides and their dates: Meta (7 Nov 2024) says over 75% of Instagram Reels views are sound on, with no basis given; TikTok (2021, promotional) reports 88% say sound is essential and 73% would stop for ads with audio",
-      "Against: a 2019 US survey (Verizon Media and Publicis, via trade press, no method) says 83% watch mobile video sound off at least some of the time; Digiday (2016) reports publishers' data of up to 85% of Facebook feed views without sound",
+      "Against: a 2019 US survey (Verizon Media and Publicis Media, via trade press, no method) calls sound-off mobile viewing common (its percentages are not used: the record and the page word them differently); Digiday (2016) reports publishers' data of up to 85% of Facebook feed views without sound",
       "YouTube: a trade article (10 Feb 2026) says captions switch on when a viewer mutes, and not for Shorts; YouTube's own Shorts caption page does not mention it, so it is unconfirmed",
       "No current official per-platform share of muted viewing was found",
     ],
@@ -405,7 +405,7 @@ export const RESEARCH_B2: SeedTechnique[] = [
       cite("N23", "statistical_association", "Reports TikTok and Kantar: 88% say sound is essential, 73% would stop and look at ads with audio. Trade press, secondhand, 2021, no sample size."),
       cite("N24", "hypothesis", "Quotes YouTube: captions turn on when a viewer mutes the device; says it does not work for Shorts. Secondhand; YouTube's own page was not found."),
       cite("N25", "technical_fact", "YouTube's help page on automatic captions for Shorts does not mention muted playback, so the trade report above is unconfirmed."),
-      cite("N26", "statistical_association", "A 2019 US survey (Verizon Media and Publicis Media): 92% watch mobile video sound off at least sometimes, 83% watch sound off, 80% more likely to finish with captions. No sample size or method in the article."),
+      cite("N26", "statistical_association", "A 2019 US survey (Verizon Media and Publicis Media), reported by trade press: many US consumers watch mobile video with the sound off, and captions help them finish it. The percentages are not recorded here, as the research record and the page word them differently. No sample size or method in the article."),
       cite("N27", "statistical_association", "As much as 85% of Facebook video views were sound off, per publishers' own data (2016)."),
       cite("N28", "research", "Captions with audio improve comprehension, attention and memory across more than 100 studies. It does NOT study muted viewing; cited for captions only."),
     ],
@@ -468,20 +468,20 @@ export const RESEARCH_B2: SeedTechnique[] = [
     id: "grid-for-the-feel",
     name: "A beat grid chosen for the feel",
     category: "beat_sync",
-    description: "Choose the grid unit for the feel, put text on the same markers, allow one deliberate exception, and let the sentence lead whenever someone speaks.",
+    description: "Choose the grid unit for the feel, put text on the same markers, allow a deliberate exception at a chosen moment, and let the sentence lead whenever someone speaks.",
     purpose: "One rhythm plan for cuts and text over music.",
     useCases: ["Music-led videos with text and several shots"],
     avoidCases: ["Speech-led videos, where the sentence decides the cuts", "A track with no steady beat"],
     mistakes: ["A different unit for cuts and for text"],
     conflicts: [],
-    evaluation: ["Cuts and text follow one chosen unit of the music, with at most one deliberate exception"],
+    evaluation: ["Cuts and text follow one chosen unit of the music, with exceptions only at moments chosen for them"],
     evaluationBasis: ["audiovisual"],
     combination: {
       members: [
         { id: "cut-to-beat-vs-action-vs-sentence", role: "decide what the cuts follow (the sentence leads when someone speaks)", order: 1 },
         { id: "calm-pace-cuts-on-bars", role: "set the grid unit", order: 2 },
         { id: "text-lands-on-beat-markers", role: "text on the same markers, never under its reading time", order: 3 },
-        { id: "deliberate-off-beat-moment", role: "the one exception", order: 4 },
+        { id: "deliberate-off-beat-moment", role: "the deliberate exception, at a chosen moment", order: 4 },
       ],
       effectiveWhen: ["The music has a clear pulse", "The video is led by music, not speech"],
       memberConflicts: [],

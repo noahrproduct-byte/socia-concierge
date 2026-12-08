@@ -16,10 +16,7 @@ seed, staged: in the library, not released to cuts.
 | [D2: social editing, platforms, formats, conversion, reference analysis](d2-social-platform-formats.md) | social_editing, platform, formats, conversion, reference_analysis | `research/research-D2.md` |
 
 Research B2 (the second music and sound pass) was built into entries at the integration step
-(`lib/editingKnowledge/seed/research/b2.ts`); chapter B predates it, so its additions (choosing music by feeling then
-tempo, music that agrees with or plays against the picture, song parts as anchors, trimming on bars, ending on the
-track's own ending, the grid unit, one deliberate off-beat moment, text on beat markers) are in the entries and in
-`research/research-B2.md`, not yet in the chapter.
+(`lib/editingKnowledge/seed/research/b2.ts`), and chapter B covers it.
 
 ## The research record
 

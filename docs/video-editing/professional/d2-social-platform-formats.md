@@ -32,10 +32,13 @@ paid work, not a measured effect on a given brand. The skill is choosing a point
 the whole piece: a lit hero shot beside a shaky phone shot with no reason reads as a mistake.
 Carried by `social-native-vs-polished`.
 
-**Sound on and sound off.** Meta, TikTok and Google all report that most viewing is with sound, and their ads pages
-put sound at the centre. A third-party guide stresses silent viewing. The two positions differ in emphasis, not in
-the advice: carry the message in the audio and in text, caption all speech, and make the first 3 s understandable
-muted. Carried by `native-sound-and-captions`.
+**Sound on and sound off.** Only Meta's page gives a viewing share: over 75% of Instagram Reels views are sound on
+(November 2024 ads post, no method given). TikTok's 88% is the share of users it surveyed who call sound vital, not a
+viewing share; Google's Shorts ads page says sound raises conversions by over 20%. A third-party guide stresses silent
+viewing, and older third-party figures report much viewing with the sound off (Digiday 2016, publishers' Facebook feed
+data; a 2019 US survey reported by trade press). The figures measure different things and are contested; the advice
+does not depend on them: carry the message in the audio and in text, caption all speech, and make the first 3 s
+understandable muted. Carried by `native-sound-and-captions`.
 
 **Platform elements.** A poll or a question sticker can have a job; a sticker for decoration is noise. Brand text
 set in the edit survives export, an in-app element does not. Organic and ad rules differ: Meta's Reels ads page

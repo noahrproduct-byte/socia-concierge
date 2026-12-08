@@ -64,7 +64,7 @@ export function researchChecksB2(t: CheckTools): Record<string, Record<string, R
       "Before a payoff, the music stops or drops to a bed and returns at it": SOUND,
     },
     "deliberate-off-beat-moment": {
-      "At most one cut breaks the beat pattern, at a moment chosen for it": nc("Which cut was meant to break the pattern is not recorded; an off-beat cut cannot be told from a mistake."),
+      "Each cut that breaks the beat pattern falls at a moment chosen for it": nc("Which cut was meant to break the pattern is not recorded; an off-beat cut cannot be told from a mistake."),
       "The break reads as intended, not as a mistake": HUMAN,
     },
     "text-lands-on-beat-markers": {
@@ -85,7 +85,7 @@ export function researchChecksB2(t: CheckTools): Record<string, Record<string, R
       "The track suits the feeling, fits the length without a heard splice, and ends on its own ending": SOUND,
     },
     "grid-for-the-feel": {
-      "Cuts and text follow one chosen unit of the music, with at most one deliberate exception": NO_BARS,
+      "Cuts and text follow one chosen unit of the music, with exceptions only at moments chosen for them": NO_BARS,
     },
     "brand-safe-trend-sound": {
       "The sound is from a library the account may use, fits the feeling, and the opening reads muted": RIGHTS,

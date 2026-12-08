@@ -2,7 +2,7 @@
 // at the entry kept, every source of a merged entry carried, nobody's review claimed, research B2 built under the same
 // rules, and the owner's six combinations present.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { partnerId, techniqueInput } from "../../types";
@@ -126,5 +126,19 @@ describe("research/merged.ts, the checks' static copy of the merges", () => {
       expect([...(LINES_NOT_KEPT[m.keep] ?? [])], m.keep).toEqual(lines);
     }
     expect(Object.keys(LINES_NOT_KEPT).every((k) => RESEARCH_MERGES.some((m) => m.keep === k))).toBe(true);
+  });
+});
+
+describe("the committed curriculum and research record (docs/video-editing/)", () => {
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : [p]; });
+  it("holds no machine path, no session path or id, and no email address", () => {
+    for (const f of files(join(process.cwd(), "docs", "video-editing"))) {
+      // A UUID inside a web address is part of a cited page's address; anywhere else it is taken for a session id.
+      const text = readFileSync(f, "utf8").replace(/https?:\/\/\S+/g, "");
+      expect(text, f).not.toMatch(/\/Users\//);
+      expect(text, f).not.toMatch(/\/private\/tmp/);
+      expect(text, f).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/);
+      expect(text, f).not.toMatch(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);
+    }
   });
 });

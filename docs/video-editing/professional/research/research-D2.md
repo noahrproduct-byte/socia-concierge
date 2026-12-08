@@ -1,5 +1,13 @@
 # Phase 4 research D2: social editing, platform, formats, conversion, reference analysis
 
+> **Correction, 2026-12-07 (integration step, after a source-fidelity review).** Three places below (the
+> `native-sound-and-captions` rationale and sources, and Combinations item 2) say platforms report most viewing is
+> sound-on and that three official platforms agree. Only Meta's page (S6) gives a viewing share (over 75% of Instagram
+> Reels views sound on); TikTok's figure (S10) is 88% of surveyed users calling sound vital, not a viewing share;
+> Google's (S12) is over 20% more conversions with sound. The other side (sound-off viewing in older third-party data)
+> is recorded in research-B2.md. The record below is left as written; the library entry and chapter carry the
+> correction.
+
 Read 2026-12-07 by Scout. Every page below was opened by me on that date unless marked "not opened". Platform guidance changes; re-read before relying on a figure. "Official" = the platform's own page. Capability names are from `lib/editingKnowledge/capabilities.ts` on `ws-rules` (names read; limits not re-audited). Existing seed entries not duplicated: ending-follows-brand, ask-in-post-caption, one-take-skit, food-reel-two-second-beat, food-reel-text-led, product-a-or-b, talking-head-one-take, screen-demo-zoom-fade, sports-montage-build, matched-before-after, product-reveal, process-bookends, niche-repeated-opening-lines, structured-font-matching, hook-inside-three-seconds, short-text-lines, text-clear-of-captions. The repo candidates named in the brief (safe-zone-for-text, platform-limits, native-text-voice) are deepened, not repeated: where I give platform numbers they extend those.
 
 ## Sources (S-codes used below)

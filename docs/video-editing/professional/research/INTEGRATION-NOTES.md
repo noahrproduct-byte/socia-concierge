@@ -1,5 +1,7 @@
 # Phase 4 integration notes (from the builders' reports; for the integration step)
 
+> Committed 2026-12-07 at the integration step: the owner's name was replaced with "the owner"; nothing else changed.
+
 ## B (commit 56eb4531, branch p4-b): 14 techniques, 3 combinations, 3 checks
 - Dropped for no opened source: music-mood-tempo-fit, music-energy-arc-follows-cut, music-edited-to-length-on-phrases, silence-as-a-beat, beat-grid-by-bar-for-calm, text-and-motion-on-the-beat, irregular-timing-on-purpose, sound-bookend, platform-trending-sound-check, opening-works-on-mute. Second research pass B2 running (research-B2.md).
 - Extends even-speech-level (held back): add YouTube Help stable volume and Apple FCP MultiMeter sources.
@@ -17,7 +19,7 @@
 - Register `d2Checks({...})` in TECHNIQUE_CHECKS; tests used stand-in tools: re-run with the real `measure`.
 - Links wanted: reference-music technique conflicting with platform-audio-rights; a spoken-ask technique for ask-placement-by-objective; grade-only-to-fix beside social-native-vs-polished.
 - Missing: canvas/export-size capability (aspect-and-resolution-floor is guidance only though the cut stores width and height); cover frame; native stickers; watermark/reuse detection; product detection; loop-point crossfade; reference structure template; per-platform safe zone; track licence data; spoken ask. No style leaf for production feel.
-- FINDING FOR NOAH: editor safe zone bottom inset is 480 px of 1920 (25%); Meta's official ads guidance keeps the bottom 35% (672 px) clear. The editor's text zone runs 192 px into that area. Meta's figure is ads guidance; organic Reels UI not documented; no official top/side figures. The comment in lib/textPresets.ts claiming the zone is clear on Reels and TikTok has no support in the research.
+- FINDING FOR THE OWNER: editor safe zone bottom inset is 480 px of 1920 (25%); Meta's official ads guidance keeps the bottom 35% (672 px) clear. The editor's text zone runs 192 px into that area. Meta's figure is ads guidance; organic Reels UI not documented; no official top/side figures. The comment in lib/textPresets.ts claiming the zone is clear on Reels and TikTok has no support in the research.
 
 ## A (commit d1210974, branch p4-a): 40 staged entries, 8 combinations, 2 checks
 - Register `researchChecksA(...)` in TECHNIQUE_CHECKS (or the "missing" test fails).

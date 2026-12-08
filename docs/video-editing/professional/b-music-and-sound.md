@@ -3,6 +3,8 @@ The library entries it names are staged (`reach: "staged"`): in the library, not
 
 # Music and sound: what a professional editor decides
 
+> Brought up to date 2026-12-07 at the integration step with the second audio pass (`research/research-B2.md`).
+
 Phase 4, workstream B, 2026-12-07. Built from `docs/video-editing/professional/research/research-B.md`. The entries are in
 `lib/editingKnowledge/seed/research/b.ts`; the checks a cut's data can decide are in
 `lib/editingKnowledge/research/checks-b.ts`. Categories: music, audio_editing, sound_design, beat_sync, audio_hooks.
@@ -38,10 +40,13 @@ working order, not a law.
 
 **Rights come first.** Before taste, the track has to be one the account may use. TikTok is explicit: a business
 account that taps Add Sound sees only the Commercial Music Library, and those sounds may be used for organic or paid
-posts. Meta says Reels has a music library to browse; whether business accounts get fewer tracks there is reported
-only by secondary sites, because the official help page would not load, so a person must confirm it. Music SOCIA
-mixes into an exported file is not the platform's in-app library: its licence has to cover social use on its own.
-Entry: `music-rights-by-platform` (technical requirement, medium confidence).
+posts; general-library songs used to promote a business risk infringement. On Instagram and Facebook the royalty-free
+Sound Collection is the library for ads and for replacing copyrighted music in a Reel before it runs as an ad (Meta's
+developer page; Instagram's 2020 announcement adds that recorded music has licence limits). Whether business accounts
+get fewer tracks for organic posts is not confirmed: the help page would not load and only a search snippet says so,
+so a person must confirm it. A trending sound is used only where the account may use it. Music SOCIA mixes into an
+exported file is not the platform's in-app library: its licence has to cover social use on its own. Entry:
+`music-rights-by-platform` (merged at integration from the first and second passes and two other workstreams).
 
 **Lyrics compete with speech.** In a meta-analysis of 65 reading studies, background music slightly lowered
 comprehension, and music with lyrics did so about as much as someone talking nearby, while instrumental music was
@@ -52,15 +57,19 @@ low confidence).
 
 **No music is a choice.** Where the action has a satisfying sound or the speaker carries the point, try the cut
 without a track, or with the place's own ambience, and compare. Ambient sound makes a setting feel real (sourced).
-The idea that taking music away moves attention to what remains came only from a page the researcher could not
-open, so it is not cited. Never leave a video with no sound at all: that reads as broken. Entry:
+Taking sound away moves attention to what remains (Frame.io Insider's silence article, opened in the second pass:
+see silence below). Never leave a video with no sound at all: that reads as broken. Entry:
 `music-or-no-music` (creative preference, low confidence).
 
-**Mood, tempo, energy arc, length, trending sounds.** These are real decisions and every editor makes them, but
-the research could not source them to an opened page: mood and tempo cues came only from a secondary citation, the
-energy arc and cutting on phrases had no opened source, and the reach lift claimed for trending sounds came from a
-vendor article nobody opened. They have no library entry. Treat any number for them (BPM bands, a percentage lift)
-as unsourced.
+**Mood, tempo, the track's sections, length and ending (second pass).** Choose a track by the feeling first, then
+by tempo and energy: in listening studies tempo is the main cue to arousal and mode to positivity, though the studies
+used no video and results vary (`music-chosen-by-mood-then-tempo`). Whether the music agrees with the picture or
+plays against it is a choice, made plainly (`music-complements-or-contrasts-picture`, one practitioner). Editing
+tools treat song parts, bars and beats as units; placing the reveal on a section change is practitioner convention,
+recorded as a hypothesis (`music-energy-follows-song-parts`). A track is shortened by cutting between bars or song
+parts and rejoining, keeping its ending, rather than stretched (`music-trimmed-at-bar-boundaries`, Apple's
+documentation and two practitioners), and ends on its own final hit rather than a fade (`music-ends-on-its-own-ending`).
+No BPM band and no reach lift for trending sounds is sourced; treat any such number as unsourced.
 
 **What changes by brand and platform.** Calm and premium brands lean on sparse or no music; food and fitness lean on
 energy; education and services need clear speech above all. Platform affects rights (business libraries) far more
@@ -167,9 +176,12 @@ is practitioner opinion and is labelled so. Premium brands use few and quiet; pl
 background running under the scene, changing only when the place does, holds it together. Entry:
 `ambience-keeps-the-place`.
 
-**Silence as a beat** (dropping the music just before a reveal) is a real technique, but its only source was a page
-the researcher could not open. No entry. If used, keep the room's sound under it: digital silence sounds broken, and
-on a phone it is indistinguishable from muted.
+**Silence as a beat** (dropping the music just before a reveal or at the moment that matters) is sourced in the
+second pass: Frame.io Insider (silence is a constructed layer of low background sound; removing sound directs focus),
+a composer in The Conversation (a score that builds to a stop) and LA Film School. All are film practice, none is
+about videos under a minute, and none gives a duration. Keep the room's sound under it: digital silence sounds
+broken, and on a phone it is indistinguishable from muted. Used sparingly (SOCIA's caution, not a sourced figure).
+Entry: `silence-at-the-feeling` (merged with the second pass's `silence-before-payoff`).
 
 ### What the editor can and cannot do today
 
@@ -192,15 +204,19 @@ stand. It has no sound effect track, no ambience bed, and no general order of ev
 ### Concepts
 
 **Rhythm is one criterion among several.** Murch's Rule of Six (book, cited for its well-known principle) ranks the
-reasons for a cut: emotion, story, rhythm, eye-trace, the plane of the screen, space. Rhythm is third, at about
-10 percent, so a cut on the beat is not the first priority. Some writers weight eye-trace above rhythm in fast
+reasons for a cut: emotion, story, rhythm, eye-trace, the plane of the screen, space. Rhythm is third (the order
+only: no weight is used, as the book was not read), so a cut on the beat is not the first priority. Some writers weight eye-trace above rhythm in fast
 cutting; the ranking is contested. In practice: where someone speaks, cut on the sentence and move a cut onto the
 beat only where it breaks no word; in a montage with no speech, cut on beats or bars; where an action peaks, cut on
 the action. A grid built from half or double the real tempo is a common mistake. Entry:
 `cut-to-beat-vs-action-vs-sentence`.
 
-**Unsourced here:** cutting on bars rather than beats for calmer pacing (the only source would not load), putting
-text and punch-ins on the beat, and irregular timing for contrast. No entries; no tolerance from an external source.
+**The grid unit, text on the beat, one break (second pass).** Cutting on bars or phrases gives a steadier feel than
+every beat; tools offer all three and working editors cut on strong accents rather than metronomically
+(`calm-pace-cuts-on-bars`, style, weak sources). Text can start on beat markers, never under its reading time
+(`text-lands-on-beat-markers`, a method, its effect unmeasured). A deliberate off-beat cut at a chosen moment is a
+practitioner idea recorded as a hypothesis (`deliberate-off-beat-moment`). No tolerance comes from an external
+source.
 
 ### What the editor can and cannot do today
 
@@ -229,11 +245,16 @@ sourced (a J cut builds intrigue); using it as an opening hook is SOCIA's synthe
 first line beats a musical hit: the voice leads. Entry: `audio-led-opening`, which pairs with the seed's
 `sound-of-the-action` and `hero-shot-first` in the combination `sound-led-hook`.
 
-**The opening must also work on mute.** Many feeds start muted, so captions and the first frame have to carry the
-hook too. The research found no opened page that says so or gives a muted-viewing share (the one report it opened
-was empty), so there is no entry and no percentage may be quoted.
+**The opening must also work on mute.** Captions and the first frame carry the hook as well as the sound. How much
+viewing is muted is contested, by platform and year (second pass): Meta (November 2024) says over 75% of Instagram
+Reels views are sound on, with no method given; TikTok (2021, promotional) that 88% of users call sound essential;
+on the other side, Digiday (2016) reports publishers' data of up to 85% of Facebook feed views without sound, and a
+2019 US survey reported by trade press calls sound-off mobile viewing common. No current official per-platform share
+was found. Entry: `hook-works-without-sound` (merged with the second pass's `opening-must-read-without-sound`).
 
-**Sound bookends** (the opening sound returning at the end) had no source. No entry.
+**Sound bookends** (a music section or a line that returns to the opening, so a loop is seamless) have one weak
+practitioner source (Contra, 2025) and a visual-only one (StudioBinder). Recorded as a hypothesis inside
+`loop-or-clean-end`.
 
 ### What the editor can and cannot do today
 
@@ -252,8 +273,12 @@ Each is SOCIA's synthesis of its sourced members and says so.
 - `sound-led-hook`: `audio-led-opening` with `sound-of-the-action` as the sound and `hero-shot-first` as the
   picture.
 
-The research's music-led montage, space-around-a-payoff and rights gate combinations are not in the library: most
-of their members are unsourced or held back (see the integration report).
+- Second pass: `music-fits-and-finishes` (choose, cut on bars, end on the track's ending), `grid-for-the-feel` (one
+  grid unit for cuts and text, exceptions only at chosen moments, the sentence leading where someone speaks) and
+  `brand-safe-trend-sound` (the rights gate first). Across workstreams: `space-around-the-payoff` and
+  `build-to-the-reveal`.
+
+The music-led montage is not in the library: its members are the editor's held-back music rules.
 
 ## 8. What a cut's data can check
 

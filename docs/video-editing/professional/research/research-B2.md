@@ -1,5 +1,9 @@
 # Phase 4 research B2: second pass on music, beat_sync, sound_design and audio_hooks
 
+> **Correction, 2026-12-07 (integration step, after a source-fidelity review).** N26's percentages are worded differently
+> on the page than below (the page has no "at least some of the time"); the library entry therefore records the 2019
+> survey without its percentages. The record below is left as written.
+
 Researched 2026-12-07. Format: RESEARCH-FORMAT.md. Follows research-B.md (first pass); nothing in its entries T1 to T26 is repeated, only deepened where a newly opened source changes its evidence. Short-form vertical video for small businesses and creators.
 
 ## 0. How to read this file

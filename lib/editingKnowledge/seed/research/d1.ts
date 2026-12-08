@@ -6,6 +6,9 @@
 // records, copied as written there. Where only an abstract, a summary or a secondary report could be read, the
 // source's `section` says so. Sources the file says would not open are not cited.
 //
+// Kind (the integration step, 2026-12-07): an entry whose only sources are research on films, television or lab material,
+// with no practice source, is a `hypothesis` for short-form video, whatever its research basis.
+//
 // What this knowledge is: the research on emotion and attention comes from feature films, television and lab
 // material, and the platform figures from ads pages. Applied to short-form social video each is a hypothesis, or the
 // entry says so in its rationale. The hook types are SOCIA's and the researcher's synthesis, never an established
@@ -119,7 +122,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("Loew94", "research", "Curiosity arises from a perceived gap in knowledge that the person wants to close (summary of the paper's argument)."),
     ],
     evidenceClass: "research",
-    kind: "creative_preference",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -240,7 +243,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("BL81", "research", "Withholding the outcome (suspense) made a story liked more than giving it away; one summarised reader study."),
     ],
     evidenceClass: "research",
-    kind: "creative_preference",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -267,7 +270,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("Zacks07", "research", "Viewers perceive event boundaries where features of the situation change (actions, goals, time, place, objects, people) and update their picture of events there. Supports the mechanism only."),
     ],
     evidenceClass: "hypothesis",
-    kind: "creative_preference",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -296,7 +299,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("Loew94", "research", "Curiosity is the wish to close a knowledge gap; an ending that closes it satisfies it (summary)."),
     ],
     evidenceClass: "research",
-    kind: "creative_preference",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -324,7 +327,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("MZ11", "research", "In film viewing, discontinuities in action had the largest effect on perceived event boundaries; viewers bridge breaks in place and time when action stays continuous."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "medium",
   }),
   staged({
@@ -470,7 +473,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("CA16", "research", "Larger faces were read faster; clutter slowed small faces far more; in 24 films extreme long shots averaged about 8 s and extreme close-ups about 2.5 s."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -583,7 +586,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("Cut16", "research", "Cuts are nearly all transitions in popular movies; fades, dissolves and wipes mark narrative breaks and are least frequent in the climax."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "low",
   }),
 
@@ -644,7 +647,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("MZ11", "research", "Action discontinuities had the largest effect on perceived event boundaries; continuous action bridges breaks in place and time."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "medium",
   }),
   staged({
@@ -671,7 +674,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("Zacks07", "research", "Breaks at event boundaries improved memory for events and their order; mid-event breaks impaired it; deleting boundary footage hurt memory (reviewed studies)."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -726,7 +729,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("CA16", "research", "Clutter impaired reading of small faces more than large ones; filmmakers hold cluttered wide shots longer."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "low",
   }),
   staged({
@@ -1072,7 +1075,7 @@ export const RESEARCH_D1: SeedTechnique[] = [
       cite("Cut16", "research", "Shot scale rises and falls within scenes: wide first, closer, then pulling back at the end."),
     ],
     evidenceClass: "research",
-    kind: "established_principle",
+    kind: "hypothesis",
     confidence: "medium",
   }),
 
