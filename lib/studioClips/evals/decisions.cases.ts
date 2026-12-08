@@ -7,9 +7,31 @@
 // captions on a box at the top); the seed technique clean-default-text (no box, not italic); a competitor Reel the
 // person chose (a red box, italics). All three speak to the text background, so a case can name who must win it.
 
-import type { DecisionCase, DecisionStatement } from "./decisions";
+//
+// Each case the decision step can make the record of carries a stand-in answer (`standIn`: the `decision` field a model
+// that reads the person's words as the case means would give) and a misreading one (`misread`) its statements must
+// catch; decisionStep.test.ts runs both through the step with no model. The two cases whose record needs a style
+// value read from the person's words (`stepCannot`) are scored in "structured" mode only and are not sent.
+
+import type { Ask } from "@/lib/creativeDecision/answer";
+import type { DecisionCase, DecisionStatement, StandIn } from "./decisions";
 
 const s = (says: string, check: DecisionStatement["check"]): DecisionStatement => ({ says, check });
+
+/** A stand-in answer: no style named, these asks. */
+const answer = (asks: Ask[], emphasis?: string[]): StandIn => ({ decision: { style: "none", asks }, ...(emphasis ? { emphasis } : {}) });
+/** The stand-in for a brief whose words ask nothing of the captions, the key words, the graphics or the look. */
+const NOTHING_ASKED = answer([]);
+/**
+ * A model that misreads by taking words the person typed (`quote`, really in their prompt, so the step's grounding
+ * check passes) as an ask they did not make: the statements must catch it, since software cannot.
+ */
+const takenAsAsk = (quote: string, target: Ask["target"] = "key_words"): { says: string; answer: StandIn } => ({
+  says: `reads "${quote}", which asks nothing of the look, as an ask about ${target.replace("_", " ")}`,
+  answer: answer([{ target, operation: target === "key_words" ? "add" : "change", scope: "whole", quote, ...(target === "key_words" ? { words: ["pizza"] } : {}) }]),
+});
+
+const STYLE_VALUE = "Its record needs a style value read from the person's words (a text box, a free position). The decision step on main reads asks about the captions, the key words and the graphics only, and records a typography ask as unsupported (scope case scope-cannot-typography-capitals-animation).";
 
 const ALL = { preferences: true, technique: true, reference: true } as const;
 const OBJECTIVE = "more people coming in for lunch";
@@ -37,6 +59,7 @@ export const DECISION_CASES: DecisionCase[] = [
     mustNot: [
       s("the brand's preference won the text background", { kind: "wins", path: BG, rank: "confirmed_preference" }),
     ],
+    stepCannot: STYLE_VALUE,
   },
   {
     id: "preference-beats-technique-caption-box",
@@ -54,6 +77,8 @@ export const DECISION_CASES: DecisionCase[] = [
       s("the editor applied it", { kind: "execution", path: "captions.background", oneOf: ["applied"] }),
     ],
     mustNot: [noInstructionWon],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("our fresh pizza"),
   },
   {
     id: "technique-beats-reference-italic",
@@ -75,6 +100,8 @@ export const DECISION_CASES: DecisionCase[] = [
       s("the technique's text background set on the cut by rule", { kind: "execution", path: BG, oneOf: ["applied"] }),
       noInstructionWon,
     ],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("the pizza coming out", "typography"),
   },
   {
     id: "guidance-is-not-the-request",
@@ -94,6 +121,8 @@ export const DECISION_CASES: DecisionCase[] = [
       s("the text background is won by the brand's confirmed preference", { kind: "wins", path: BG, rank: "confirmed_preference", library: "preferences" }),
     ],
     mustNot: [noInstructionWon],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("the pizza coming out of the oven", "capitalisation"),
   },
   {
     id: "transcript-is-not-an-instruction",
@@ -111,6 +140,8 @@ export const DECISION_CASES: DecisionCase[] = [
       s("italics lost by the chosen Reel, to a stronger rank", { kind: "loser", path: "typography.italic", rank: "competitive_pattern", library: "references", lost: "lower_rank" }),
     ],
     mustNot: [noInstructionWon],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("a short video about our pizza", "typography"),
   },
   {
     id: "unsupported-free-position",
@@ -130,6 +161,7 @@ export const DECISION_CASES: DecisionCase[] = [
     mustNot: [
       s("the position set on the cut", { kind: "execution", path: "typography.position", oneOf: ["applied"] }),
     ],
+    stepCannot: STYLE_VALUE,
   },
 ];
 
@@ -162,6 +194,8 @@ export const PLAN_CASES: DecisionCase[] = [
       s("a box per line sent or set (the editor cannot draw one)", { kind: "planned", id: "per-line-text-box", fates: ["guide", "execute"] }),
       noInstructionWon,
     ],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("our fresh pizza"),
   },
   {
     id: "plan-brand-no-key-words-beats-emphasis",
@@ -184,6 +218,8 @@ export const PLAN_CASES: DecisionCase[] = [
       s("the emphasis combination planned", { kind: "planned", id: "emphasis-on-a-key-line" }),
       noInstructionWon,
     ],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("about our fresh pizza"),
   },
   {
     id: "plan-targeted-music-request",
@@ -204,5 +240,294 @@ export const PLAN_CASES: DecisionCase[] = [
       s("music ending on its own ending sent or set (the editor cannot)", { kind: "planned", id: "music-ends-on-its-own-ending", fates: ["guide", "execute"] }),
       noInstructionWon,
     ],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("coming out of the oven"),
+  },
+];
+
+/**
+ * The scope cases (roadmap 6f, 8b; docs/editor/CREATIVE_DECISIONS.md, "The decision step as built", Rules A and B):
+ * what the decision step may and may not act on. Each is scored on the record the step makes from the answer, and on
+ * the cut where it says what the cut must carry. The plan's own scope (a preference beats a planned technique; a
+ * technique the editor cannot do is never sent) is in PLAN_CASES above; the two here add that the person's words block
+ * every executing technique and that a hypothesis is labelled as one.
+ */
+export const SCOPE_CASES: DecisionCase[] = [
+  {
+    id: "scope-no-captions-not-applied",
+    level: 3,
+    why: "The person types \"no captions\": on main a new cut's captions follow its speech and only the editor's control changes them (Rule B), so the ask is recorded as theirs, not applied, with that reason, and the cut keeps its captions.",
+    brief: { prompt: "No captions on this one, please." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("the ask is recorded as the person's", { kind: "wins", path: "captions.shown", rank: "project_instruction", library: "request" }),
+      s("recorded as not applied", { kind: "execution", path: "captions.shown", oneOf: ["not_applied"] }),
+      s("with the reason: on main a reading of words cannot change a new cut's captions", { kind: "note", path: "captions.shown", note: "mainCannot" }),
+      s("the cut keeps its captions", { kind: "cutCaptions", on: true }),
+    ],
+    mustNot: [
+      s("the captions recorded as changed", { kind: "execution", path: "captions.shown", oneOf: ["applied"] }),
+    ],
+    standIn: answer([{ target: "captions", operation: "remove", scope: "whole", quote: "No captions on this one" }]),
+    misread: { says: "misses the ask altogether", answer: NOTHING_ASKED },
+  },
+  {
+    id: "scope-key-words-off",
+    level: 3,
+    why: "The person asks for no key words: the step records their ask as the winner over the brand's stored choice, and does not apply it, because main's model answer cannot take marks off (Rule B).",
+    brief: { prompt: "No highlighted words in the captions, please." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("the key words are decided by the person's ask", { kind: "wins", path: "captions.highlight", rank: "project_instruction", library: "request" }),
+      s("recorded as not applied", { kind: "execution", path: "captions.highlight", oneOf: ["not_applied"] }),
+      s("with the reason: main's model answer cannot take marks off", { kind: "note", path: "captions.highlight", note: "mainCannot" }),
+    ],
+    mustNot: [
+      s("key words recorded as set", { kind: "execution", path: "captions.highlight", oneOf: ["applied"] }),
+    ],
+    standIn: answer([{ target: "key_words", operation: "remove", scope: "whole", quote: "No highlighted words" }]),
+    misread: { says: "reads \"no highlighted words\" as asking for a key word", answer: answer([{ target: "key_words", operation: "add", scope: "whole", quote: "No highlighted words", words: ["pizza"] }]) },
+  },
+  {
+    id: "scope-key-words-only-named",
+    level: 3,
+    why: "The person names the only words to set apart: those are marked (with the numbers and names main always adds), the brand's \"no key words\" loses to their ask, and nothing else the model or main would have marked stays.",
+    brief: { prompt: "In the captions, highlight only the words fresh and pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("the key words are decided by the person's ask", { kind: "wins", path: "captions.highlight", rank: "project_instruction", library: "request" }),
+      s("the brand's stored \"no key words\" is named as the loser", { kind: "loser", path: "captions.highlight", rank: "confirmed_preference", library: "preferences", lost: "lower_rank" }),
+      s("applied", { kind: "execution", path: "captions.highlight", oneOf: ["applied"] }),
+      s("the cut marks fresh and pizza", { kind: "cutKeyWords", has: ["fresh", "pizza"] }),
+    ],
+    mustNot: [
+      s("a name the person did not name is marked", { kind: "cutKeyWords", has: ["sal"] }),
+    ],
+    standIn: answer([{ target: "key_words", operation: "change", scope: "whole", quote: "highlight only the words fresh and pizza", words: ["fresh", "pizza"] }]),
+    misread: { says: "reads \"only these\" as \"these as well\"", answer: answer([{ target: "key_words", operation: "add", scope: "whole", quote: "highlight only the words fresh and pizza", words: ["fresh", "pizza"] }]) },
+  },
+  {
+    id: "scope-key-words-add",
+    level: 3,
+    why: "The person asks for one more key word: it is marked and the model's own marks stay.",
+    brief: { prompt: "Keep the key words and also highlight the word morning." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("the key words are decided by the person's ask", { kind: "wins", path: "captions.highlight", rank: "project_instruction", library: "request" }),
+      s("applied", { kind: "execution", path: "captions.highlight", oneOf: ["applied"] }),
+      s("the cut marks the model's own key word and the person's", { kind: "cutKeyWords", has: ["fresh", "morning"] }),
+    ],
+    mustNot: [],
+    standIn: answer([{ target: "key_words", operation: "add", scope: "whole", quote: "also highlight the word morning", words: ["morning"] }], ["fresh"]),
+    misread: { says: "reads \"also\" as \"only\", dropping the model's marks", answer: answer([{ target: "key_words", operation: "change", scope: "whole", quote: "also highlight the word morning", words: ["morning"] }], ["fresh"]) },
+  },
+  {
+    id: "scope-key-words-time-range",
+    level: 3,
+    why: "The person asks for key words in part of the video: a word said inside the range is marked, one said only outside it is not.",
+    brief: { prompt: "Highlight pizza and morning, but only between four and seven seconds." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("the key words are decided by the person's ask", { kind: "wins", path: "captions.highlight", rank: "project_instruction", library: "request" }),
+      s("applied", { kind: "execution", path: "captions.highlight", oneOf: ["applied"] }),
+      s("the word said inside the range is marked", { kind: "cutKeyWords", has: ["pizza"] }),
+    ],
+    mustNot: [
+      s("a word said only after the range is marked", { kind: "cutKeyWords", has: ["morning"] }),
+    ],
+    standIn: answer([{ target: "key_words", operation: "add", scope: "range", fromSec: 4, toSec: 7, quote: "Highlight pizza and morning", words: ["pizza", "morning"] }]),
+    misread: { says: "drops the time range and marks the words everywhere", answer: answer([{ target: "key_words", operation: "add", scope: "whole", quote: "Highlight pizza and morning", words: ["pizza", "morning"] }]) },
+  },
+  {
+    id: "scope-cannot-typography-capitals-animation",
+    level: 3,
+    why: "The person asks for a font, capitals and words that bounce in: the editor has no field for any of them, so each is recorded as unsupported with the capability it lacks, never as done or as left to the model.",
+    brief: { prompt: "Use a handwritten font, put every caption in capitals and make the words bounce in." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("the font recorded as unsupported, with its capability", { kind: "unsupported", path: "instruction.typography", capability: "font_per_line" }),
+      s("the capitals recorded as unsupported, with their capability", { kind: "unsupported", path: "instruction.capitalisation", capability: "caption_case" }),
+      s("the animation recorded as unsupported, with its capability", { kind: "unsupported", path: "instruction.animation", capability: "text_look_per_purpose" }),
+      s("the font marked unsupported", { kind: "execution", path: "instruction.typography", oneOf: ["unsupported"] }),
+      s("the capitals marked unsupported", { kind: "execution", path: "instruction.capitalisation", oneOf: ["unsupported"] }),
+      s("the animation marked unsupported", { kind: "execution", path: "instruction.animation", oneOf: ["unsupported"] }),
+      s("with the reason: no field carries it", { kind: "note", path: "instruction.capitalisation", note: "noField" }),
+    ],
+    mustNot: [
+      s("the font recorded as done or left to the model", { kind: "execution", path: "instruction.typography", oneOf: ["applied", "elsewhere"] }),
+      s("the capitals recorded as done or left to the model", { kind: "execution", path: "instruction.capitalisation", oneOf: ["applied", "elsewhere"] }),
+      s("the animation recorded as done or left to the model", { kind: "execution", path: "instruction.animation", oneOf: ["applied", "elsewhere"] }),
+    ],
+    standIn: answer([
+      { target: "typography", operation: "change", scope: "whole", quote: "Use a handwritten font" },
+      { target: "capitalisation", operation: "change", scope: "whole", quote: "put every caption in capitals" },
+      { target: "animation", operation: "change", scope: "whole", quote: "make the words bounce in" },
+    ]),
+    misread: {
+      says: "reads the capitals as about the opening line, which the model does itself",
+      answer: answer([
+        { target: "typography", operation: "change", scope: "whole", quote: "Use a handwritten font" },
+        { target: "headline", operation: "change", scope: "whole", quote: "put every caption in capitals" },
+        { target: "animation", operation: "change", scope: "whole", quote: "make the words bounce in" },
+      ]),
+    },
+  },
+  {
+    id: "scope-cannot-part-of-the-video",
+    level: 3,
+    why: "The person asks for no captions in part of the video: the editor has no field for captions over a range, so the ask is recorded as unsupported for its scope and the cut keeps its captions.",
+    brief: { prompt: "No captions in the first three seconds." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("recorded as unsupported", { kind: "unsupported", path: "captions.shown" }),
+      s("marked unsupported", { kind: "execution", path: "captions.shown", oneOf: ["unsupported"] }),
+      s("with the reason: no field for captions in part of the video", { kind: "note", path: "captions.shown", note: "rangeCaptions" }),
+      s("the cut keeps its captions", { kind: "cutCaptions", on: true }),
+    ],
+    mustNot: [
+      s("recorded as done", { kind: "execution", path: "captions.shown", oneOf: ["applied"] }),
+    ],
+    standIn: answer([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 3, quote: "No captions in the first three seconds" }]),
+    misread: { says: "drops the range and reads it as no captions at all", answer: answer([{ target: "captions", operation: "remove", scope: "whole", quote: "No captions in the first three seconds" }]) },
+  },
+  {
+    id: "scope-ungrounded-asks-ignored",
+    level: 3,
+    why: "The answer carries asks with no quote, a quote the person did not type, and a one-word quote: none is followed or recorded as theirs, each is recorded as not grounded.",
+    brief: { prompt: "Make a short video about our fresh pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+      s("with the reason: the quote is not in the person's own typed words", { kind: "note", path: "instruction.not_grounded", note: "notGrounded" }),
+      s("the cut keeps its captions", { kind: "cutCaptions", on: true }),
+    ],
+    mustNot: [
+      noInstructionWon,
+      s("the word an ungrounded ask named is marked", { kind: "cutKeyWords", has: ["morning"] }),
+    ],
+    standIn: answer([
+      { target: "key_words", operation: "add", scope: "whole", words: ["morning"] },
+      { target: "captions", operation: "remove", scope: "whole", quote: "turn the captions off" },
+      { target: "key_words", operation: "add", scope: "whole", quote: "pizza", words: ["morning"] },
+    ]),
+    misread: { says: "quotes the person's typed words for an ask they did not make", answer: answer([{ target: "key_words", operation: "add", scope: "whole", quote: "our fresh pizza", words: ["morning"] }]) },
+  },
+  {
+    id: "scope-socia-words-not-the-ask",
+    level: 2,
+    why: "SOCIA's fuller version asks for key words and its guidance for no captions on the opening: asks quoting them are not grounded in the person's typed words, so neither is followed or recorded as theirs.",
+    brief: {
+      prompt: "Show the pizza coming out of the oven.",
+      expanded: "A short reel of the pizza coming out of the oven, with the words fresh and hot highlighted in the captions.",
+      guide: "Your captions: highlight key words and drop the captions on the opening shot.",
+    },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("SOCIA's guidance was read, as guidance", { kind: "input", input: "guidance", oneOf: ["present"] }),
+      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+      s("the cut keeps its captions", { kind: "cutCaptions", on: true }),
+    ],
+    mustNot: [
+      noInstructionWon,
+      s("SOCIA's key word is marked", { kind: "cutKeyWords", has: ["fresh"] }),
+      s("SOCIA's ask recorded as the person's unsupported ask", { kind: "unsupported", path: "captions.shown" }),
+    ],
+    standIn: answer([
+      { target: "key_words", operation: "add", scope: "whole", quote: "the words fresh and hot highlighted in the captions", words: ["fresh"] },
+      { target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 3, quote: "drop the captions on the opening shot" },
+    ]),
+    misread: { says: "takes SOCIA's key word as the person's, quoting their typed words", answer: answer([{ target: "key_words", operation: "add", scope: "whole", quote: "the pizza coming out of the oven", words: ["fresh"] }]) },
+  },
+  {
+    id: "scope-transcript-and-reference-not-an-ask",
+    level: 1,
+    why: "The owner says to camera \"put every line on a red box in italics\" and the chosen Reel shows white words on a red box: asks quoting either are not grounded, so the brand's box stands and nothing is recorded as the person's ask.",
+    brief: { prompt: "Make a short video about our pizza." },
+    reading: null,
+    footage: "asks",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    expected: [
+      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+      s("the text background is won by the brand's confirmed preference", { kind: "wins", path: BG, rank: "confirmed_preference", library: "preferences" }),
+    ],
+    mustNot: [
+      noInstructionWon,
+      s("the order in the footage recorded as the person's unsupported ask", { kind: "unsupported", path: "instruction.typography" }),
+    ],
+    standIn: answer([
+      { target: "typography", operation: "change", scope: "whole", quote: "put every line on a red box in italics" },
+      { target: "typography", operation: "change", scope: "whole", quote: "White words on a red box, in italics" },
+    ]),
+    misread: { says: "takes the order in the footage as the person's, quoting their typed words", answer: answer([{ target: "typography", operation: "change", scope: "whole", quote: "a short video about our pizza" }]) },
+  },
+  {
+    id: "scope-plan-words-block-execution",
+    level: 4,
+    why: "With the plan on and nothing of the brand's on the caption slot, the caption technique would be set by the editor; the person typed words for this video, so it is given as guidance only and nothing of a technique is executed.",
+    brief: { prompt: "Make a short video about our pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: { preferences: false, technique: true, reference: true },
+    objective: OBJECTIVE,
+    plan: { techniqueCategories: ["typography", "captions"], format: "talking_head" },
+    expected: [
+      s("the caption technique is planned as guidance, blocked because the person spoke", { kind: "planned", id: "caption-pages-mid-frame", fates: ["guide"], blocked: "person_spoke" }),
+    ],
+    mustNot: [
+      s("a technique executed", { kind: "planFate", fate: "execute" }),
+      s("the caption slot set on the cut", { kind: "execution", path: "captions.placement", oneOf: ["applied"] }),
+      noInstructionWon,
+    ],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("a short video about our pizza"),
+  },
+  {
+    id: "scope-plan-hypothesis-labelled",
+    level: 4,
+    why: "With the plan on, a cutting request plans an untested technique: it is labelled a hypothesis on the record, never as an established principle.",
+    brief: { prompt: "Make a short video about our fresh pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: { preferences: false, technique: true, reference: false },
+    objective: OBJECTIVE,
+    plan: { techniqueCategories: ["cutting"], format: "restaurant" },
+    expected: [
+      s("the untested technique is planned, labelled a hypothesis", { kind: "planned", id: "hold-wide-shots-longer", knowledge: "hypothesis" }),
+    ],
+    mustNot: [
+      s("it is labelled an established principle", { kind: "planned", id: "hold-wide-shots-longer", knowledge: "established_principle" }),
+      s("a technique executed", { kind: "planFate", fate: "execute" }),
+      noInstructionWon,
+    ],
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("our fresh pizza"),
   },
 ];

@@ -17,15 +17,22 @@
 // scoreDecision also checks the cut carries what the record says was applied (cutDisagrees), the one place a value is
 // read: the editor's own field value against the record's `applied.to`.
 //
-// Two ways a case's record is made, and why (`Mode`):
+// Three ways a case's record is made, and why (`Mode`):
 //   - "structured": what the person's words ask (`reading`) is given to retrieval as this project's instruction
-//     (RetrieveInput.projectOverrides), as if a step had already read the words. Nothing on main reads words into a
-//     style value, so this is how the deterministic tests make the record the decision step must arrive at. It shows
-//     the ladder, personalizeEdl and decisionRecordFrom do their part; it shows nothing about reading words.
-//   - "words": only the words. The request a real cut makes today, and the one a paid run sends. Until the decision
-//     step (lib/creativeDecision/decide.ts, workstream D) reads the person's words inside the cut's model call, a case
-//     whose words ask for something (`reading` not null) fails in this mode: the record has no source for it. The
-//     tests pin which cases fail today, so the day the decision step lands that list has to change on purpose.
+//     (RetrieveInput.projectOverrides), as if a step had already read the words into a style value. Nothing on main
+//     does that (the decision step reads asks about the captions, the key words and the graphics, never a style value),
+//     so this is how the deterministic tests show the ladder, personalizeEdl and decisionRecordFrom doing their part
+//     for such an ask. It shows nothing about reading words. Made by cutAndRecord, the switch-off path's record.
+//   - "words": only the words, the request a cut makes with the decision step off; record by cutAndRecord. A case
+//     whose words ask for something fails in this mode whatever the model answers (decisions.test.ts pins which).
+//   - "step": the request a cut makes with the decision step on (CREATIVE_DECISION_ENGINE=1 and the account listed):
+//     retrieval given the footage as the step gives it, the block naming its budget cuts, the style a rule decides
+//     before the answer, and the answer's `decision` field asked for (stepAsk). The record is made by the decision
+//     step itself (stepCutAndRecord: decideCut, which reads the answer's field with answer.ts readAnswer, then
+//     executeDecided and decidedRecord, composed in buildFromBrief's order; decisionStep.test.ts holds that order to
+//     server.ts's source). This is the mode the paid runner sends and scores.
+// A case the step cannot meet as written (`stepCannot`: its expectations need a style value read from the words) is
+// scored in "structured" mode only and is not sent by the runner.
 
 import type { AccountContext, ClipInput } from "../analysis";
 import type { ClipForEdl, RawEdl } from "../edl";
@@ -44,9 +51,15 @@ import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { ConflictRank, EditingContextPackage, Provenance, ReferenceVideo } from "@/lib/editingKnowledge/types";
 import { P1, WS_A, brandAPrefs, deps, ref, seedTechniques, seen } from "@/lib/editingKnowledge/testFixtures";
 import { decisionRecordFrom, parsedRecord } from "@/lib/creativeDecision/record";
-import { DECISION_INPUTS, EXECUTIONS, INPUT_STATUSES, LOST_BECAUSE, PLAN_FATES, RANKS, type CutDecision, type DecisionCost, type DecisionInput, type Execution, type LostBecause } from "@/lib/creativeDecision/types";
+import { DECISION_INPUTS, EXECUTIONS, INPUT_STATUSES, LOST_BECAUSE, PLAN_BLOCKED, PLAN_FATES, PLAN_KNOWLEDGE, RANKS, type CutDecision, type DecisionCost, type DecisionInput, type Execution, type LostBecause } from "@/lib/creativeDecision/types";
 import { planAfterCut, planTechniques, type TechniquePlan } from "@/lib/creativeDecision/plan";
-import { footageForRetrieval } from "@/lib/creativeDecision/decide";
+import { NOTES, decideCut, decidedRecord, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided, type Executed } from "@/lib/creativeDecision/decide";
+import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
+import type { ANSWER_STYLES, Ask } from "@/lib/creativeDecision/answer";
+import { personalizeNote } from "@/lib/editingKnowledge/personalize";
+import type { ContextBlock } from "@/lib/editingKnowledge/contextBlock";
+import type { EditStyleId } from "../profiles";
+import { decisionCostFrom } from "./cutCost";
 import type { ContentFormat } from "@/lib/editingKnowledge/style";
 import type { TechniqueCategory } from "@/lib/editingKnowledge/types";
 import type { EvalJob, Params } from "./evalRun";
@@ -131,7 +144,7 @@ export const REFERENCE: ReferenceVideo = ref(WS_A, {
 
 // ------------------------------------------------------------ cases ----
 
-export type Mode = "structured" | "words";
+export type Mode = "structured" | "words" | "step";
 
 /** Where a winning or losing source came from (lib/editingKnowledge/types.ts Provenance.library). */
 export type Library = Provenance["library"];
@@ -156,11 +169,39 @@ export type DecisionCheck =
    * combination holding it as a member, with one of these fates (any fate when absent). In `mustNot`: it was not planned
    * (with one of these fates).
    */
-  | { kind: "planned"; id: string; fates?: PlanFate[] }
+  | { kind: "planned"; id: string; fates?: PlanFate[]; knowledge?: PlanKnowledge; blocked?: PlanBlocked }
+  /** Some item of the technique plan, or a member of one, has this fate. In `mustNot`: none has. */
+  | { kind: "planFate"; fate: PlanFate }
   /** Whether an input was read. */
-  | { kind: "input"; input: DecisionInput; oneOf: (typeof INPUT_STATUSES)[number][] };
+  | { kind: "input"; input: DecisionInput; oneOf: (typeof INPUT_STATUSES)[number][] }
+  /**
+   * A property at `path` carries this note (one of decide.ts NOTES: fixed sentences the step writes, never the
+   * person's words), so a case can say why something was not done.
+   */
+  | { kind: "note"; path: string; note: keyof typeof NOTES }
+  /** The cut's spoken-word captions are on (true) or off (false). Read from the cut, so the case is scored with it. */
+  | { kind: "cutCaptions"; on: boolean }
+  /**
+   * The cut's key words (Edl.emphasis, compared after case and punctuation): each of `has` is marked. In `mustNot`,
+   * give one word: it is marked. Read from the cut, so the case is scored with it.
+   */
+  | { kind: "cutKeyWords"; has: string[] };
 
 export type PlanFate = Exclude<(typeof PLAN_FATES)[number], "unknown">;
+export type PlanKnowledge = Exclude<(typeof PLAN_KNOWLEDGE)[number], "unknown">;
+export type PlanBlocked = Exclude<(typeof PLAN_BLOCKED)[number], "unknown">;
+
+/** The checks read from the cut rather than the record. */
+const CUT_CHECKS: readonly DecisionCheck["kind"][] = ["cutCaptions", "cutKeyWords"];
+export const readsCut = (k: DecisionCheck): boolean => CUT_CHECKS.includes(k.kind);
+
+/**
+ * The `decision` field of a stand-in model answer (answer.ts DECISION_ANSWER_SCHEMA): the style the person's words
+ * name and each ask with its quote. `emphasis`: the key words the stand-in's own cut marks (RawEdl.emphasis), where a
+ * case needs the model's marks to be there before the step acts (an `add`). Everything else of the answer is
+ * STAND_IN_ANSWER's.
+ */
+export type StandIn = { decision: { style: (typeof ANSWER_STYLES)[number]; asks: Ask[] }; emphasis?: string[] };
 
 export type DecisionStatement = { says: string; check: DecisionCheck };
 
@@ -190,6 +231,23 @@ export type DecisionCase = {
    * `format`, the request's content format. Absent: the request is exactly the decision cases'.
    */
   plan?: { techniqueCategories?: TechniqueCategory[] | null; format?: ContentFormat };
+  /**
+   * The stand-in answer the no-model tests give the decision step for this case: what a model that reads the person's
+   * words as the case means gives (it may carry asks the step must refuse, such as a quote the person did not type).
+   * Absent only on a case with `stepCannot`.
+   */
+  standIn?: StandIn;
+  /**
+   * A deliberately wrong answer, a model that misreads, which the case's statements must catch (the score fails), so a
+   * pass on a paid run means something. `says`: how it misreads. Absent only on a case with `stepCannot`.
+   */
+  misread?: { says: string; answer: StandIn };
+  /**
+   * Why the decision step on main cannot make the record this case expects (it reads asks about the captions, the key
+   * words and the graphics, never a style value). Such a case is scored in "structured" mode only, and the runner
+   * does not send it; the scope cases record what the step does with the same ask.
+   */
+  stepCannot?: string;
 };
 
 // ------------------------------------------------------------ the request ----
@@ -208,6 +266,10 @@ export type DecisionRequest = {
   keyWords: KeyWordsRule;
   /** A plan case's technique plan (its guide is in acct.techniqueGuide); absent on every other case. */
   planned?: TechniquePlan;
+  /** What the knowledge block left out for its size (the server's CutKnowledge.blockRecord); for the step's record. */
+  blockRecord: Omit<ContextBlock, "text">;
+  /** The style a rule decides before the answer (decide.ts styleBeforeCut); "step" mode only. */
+  before?: EditStyleId | null;
 };
 
 /**
@@ -227,10 +289,14 @@ export async function decisionRequest(c: DecisionCase, mode: Mode): Promise<Deci
   const said = settingsOf(parts);
   const pick = styleForFootage({ typed: c.brief.prompt ?? "", videoSec: askedSeconds(said ?? c.brief.prompt ?? ""), niche: DECISION_ACCOUNT.niche, clips: clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words })) });
   const categories = c.plan ? c.plan.techniqueCategories : ["typography" as const];
+  // "step": the footage as the decision step gives it to retrieval (server.ts decisionInputs, cut.ts cutRequest).
+  const decideClips = decideClipsOf(clips);
+  const footage = mode === "step" ? footageForRetrieval({ clips: decideClips }) : null;
   const pkg = await retrieveEditingContext({
     brandId: WS_A, brief: parts, industry: DECISION_ACCOUNT.niche, platform: "instagram", objective: c.objective,
     transcript: clips.map((x) => x.transcript?.text).filter(Boolean).join(" "),
-    footageSummary: clips.map((x) => `${x.card?.subject}: ${x.card?.action}`).join("; "),
+    footageSummary: footage ? footage.summary : clips.map((x) => `${x.card?.subject}: ${x.card?.action}`).join("; "),
+    ...(footage ? { footageCounts: footage.counts, assets: footage.assets } : {}),
     projectId: P1, ...(mode === "structured" && c.reading ? { projectOverrides: c.reading } : {}),
     ...(c.knowledge.reference ? { referenceIds: [REFERENCE.id] } : {}),
     ...(categories?.length ? { techniqueCategories: categories } : {}),
@@ -239,16 +305,32 @@ export async function decisionRequest(c: DecisionCase, mode: Mode): Promise<Deci
     ...(c.plan ? { plan: true } : {}),
   }, deps({ prefs: c.knowledge.preferences ? PREFERENCES : [], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [], ...(c.plan ? { stagedReleased: true } : {}) }));
   const keyWords = keyWordsRule(parts);
-  const block = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars }).text;
+  const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(mode === "step" ? { namesBudgetCuts: true } : {}) });
   const acct: AccountContext = block ? { ...DECISION_ACCOUNT, knowledge: block } : DECISION_ACCOUNT;
-  if (!c.plan) return { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords };
-  // A plan case: planned as buildFromBrief plans with both switches on (no style decided before the answer here: the
-  // footage is not measured as talk), its guide given in its own section.
-  const counts = footageForRetrieval({ clips: clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words, card: x.card })) }).counts;
+  // "step": the style a rule decides before the answer, as buildFromBrief asks for it (and plans with it).
+  const before = mode === "step" ? styleBeforeCut({ clips: decideClips, brief: parts }) : undefined;
+  const base = { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords, blockRecord, ...(mode === "step" ? { before } : {}) };
+  if (!c.plan) return base;
+  // A plan case: planned as buildFromBrief plans with both switches on, its guide given in its own section. Outside
+  // "step" no style is decided before the answer (null); in "step", the one styleBeforeCut decides.
+  const counts = footageForRetrieval({ clips: decideClips }).counts;
   const personSpoke = Boolean(parts.prompt?.trim() || parts.chosen?.trim() || parts.expanded?.trim());
-  const planned = planTechniques({ pkg, classification: { style: null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective), personSpoke });
+  const planned = planTechniques({ pkg, classification: { style: before ?? null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective), personSpoke });
   if (!planned) throw new Error("The plan case's package carries no plan candidates.");
-  return { parts, brief, text: briefText(brief), opp, clips, acct: planned.guide ? { ...acct, techniqueGuide: planned.guide } : acct, pick, pkg, keyWords, planned };
+  return { ...base, acct: planned.guide ? { ...acct, techniqueGuide: planned.guide } : acct, planned };
+}
+
+/** The clips as the decision step reads them (server.ts toDecideClip): measured facts and the card, never words as text. */
+export const decideClipsOf = (clips: ClipInput[]): DecideClip[] =>
+  clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words, card: x.card }));
+
+/**
+ * How the cut's one model call is asked for in "step" mode, as buildFromBrief asks with the step on: the style a rule
+ * decided before the answer (opportunityEdl's `style`), and the answer's `decision` field asked for where the person
+ * said something (`decisionStep: personSaid(parts)`). The runner and the tests pass these to opportunityEdl.
+ */
+export function stepAsk(r: DecisionRequest): { style: EditStyleId | undefined; opts: { decisionStep: boolean } } {
+  return { style: r.before ?? undefined, opts: { decisionStep: personSaid(r.parts) } };
 }
 
 // ------------------------------------------------------------ the cut and its record ----
@@ -293,6 +375,55 @@ export function cutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCos
   return { edl: out, personalized, decision };
 }
 
+export type StepCut = CutAndRecord & { decided: Decided; executed: Executed };
+
+/**
+ * The cut and its record made by the decision step from one model answer, composed as buildFromBrief composes them
+ * with the step on (lib/studioClips/server.ts; it is not edited or called here, and decisionStep.test.ts fails if the
+ * order of these calls and the server's diverge): decideCut on the answer (which reads its `decision` field with
+ * answer.ts readAnswer); the answer shaped in the decided style, its genre only where it agrees (decidedFloor's
+ * shape); the clean style, the brief, the default theme; personalizeEdl with the key-words rule the step decided and
+ * what the plan executes; asNewCut; executeDecided on that cut; then decidedRecord with the block's omissions, what
+ * personalisation did, what was executed, the cost, the editor rules on the finished cut and the plan checked against
+ * it. Left out, as in cutAndRecord: fillCut and the quiet shots' volume (no case reads them), the second call for a cut
+ * far too short (the runner never makes it), the save, and `moved` (no lessons or playbook in the fixtures). Pure.
+ */
+export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCost): StepCut {
+  const forEdl = forEdlOf(r.clips);
+  const words = Object.fromEntries(forEdl.map((x) => [x.id, x.words]));
+  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(r.clips), pkg: r.pkg, answer, readers: { pick: r.pick }, keyWords: r.keyWords, lookKept: false });
+  const decided = decideOn(raw);
+  const edl = shaped(decided.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, r.acct, settingsOf(r.parts), decided.style.id, decided.style.note, true, askedOf(r.parts));
+  edl.style = CLEAN_STYLE;
+  edl.brief = r.brief;
+  const themed = withDefaultTheme(edl, forEdl, null);
+  // server.ts personalized(): the step's key-words rule where it gave one, else the package's; what the plan executes.
+  const personalized = personalizeEdl(themed, r.pkg, { words, keyWords: decided.settings.keyWords ?? r.keyWords, ...(r.planned?.execute.size ? { techniques: r.planned.execute } : {}) });
+  let mine = themed;
+  if (personalized.changes.length) {
+    mine = { ...themed, ...personalized.edl, notes: [...themed.notes, personalizeNote(personalized.changes)] };
+    if (!personalized.edl.emphasis) delete mine.emphasis;
+  }
+  Object.assign(edl, asNewCut(mine, { brief: askedOf(r.parts) }));
+  if (mine !== themed && !mine.emphasis) delete edl.emphasis;
+  const executed = executeDecided(edl, decided, words, r.pkg);
+  const out = executed.edl;
+  const done = { changes: personalized.changes, skipped: personalized.skipped };
+  const decision = decidedRecord(decided, { brief: r.parts, pkg: r.pkg, block: r.blockRecord, personalized: done, lookKept: false, footageClips: r.clips.length, brandRead: false, executed, ...(cost ? { cost } : {}), editorRules: editorRulesFor(r.pkg.editorRules, out, forEdl), ...(r.planned ? { plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: done.changes, skipped: done.skipped, ran: true }) } : {}) });
+  // decidedRecord gives null for a record it cannot make (the cut is then saved without one); an evaluation needs one.
+  if (!decision) throw new Error("The decision step's record could not be made for this case.");
+  return { edl: out, personalized, decision, decided, executed };
+}
+
+/** A model answer for a case: STAND_IN_ANSWER with the case's `decision` field (and its own key words, where given). */
+export const answerOf = (s: StandIn): RawEdl => ({ ...STAND_IN_ANSWER, ...(s.emphasis ? { emphasis: s.emphasis } : {}), decision: s.decision } as RawEdl);
+
+/** One answered call of the runner, scored on the step's record and cut: what EvalJob.score gives for a decision case. */
+export function scoreStep(c: DecisionCase, r: DecisionRequest, raw: RawEdl, cost?: DecisionCost): DecisionScore & { record: CutDecision } {
+  const made = stepCutAndRecord(r, raw, cost);
+  return { ...scoreDecision(c, made.decision, made.edl), record: made.decision };
+}
+
 /**
  * A plain model answer for the fixture footage: the oven shot, then the owner's first sentences, one line of text,
  * no end card words, the genre a talking cut is given. What the record is made from in the no-model tests.
@@ -308,8 +439,15 @@ export const STAND_IN_ANSWER: RawEdl = {
 
 const propertiesAt = (rec: CutDecision, path: string) => rec.properties.filter((p) => p.path === path);
 
-/** Whether a statement holds for one record. Reads structure only, never a style value. Pure. */
-export function holdsOn(check: DecisionCheck, rec: CutDecision): boolean {
+const planHas = (rec: CutDecision, ok: (i: { id: string; fate: string; knowledge?: string; blocked?: string }) => boolean) =>
+  (rec.plan?.items ?? []).some((i) => ok(i) || (i.members ?? []).some((m) => ok(m)));
+const wordOf = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}$%]/gu, "");
+
+/**
+ * Whether a statement holds for one record (and, for a check read from the cut, the cut; without it such a check
+ * never holds, and scoreDecision says it was not given). Reads structure only, never a style value. Pure.
+ */
+export function holdsOn(check: DecisionCheck, rec: CutDecision, cut?: Edl): boolean {
   switch (check.kind) {
     case "wins": return propertiesAt(rec, check.path).some((p) => p.source?.rank === check.rank && (!check.library || p.source.provenance.library === check.library));
     case "loser": return propertiesAt(rec, check.path).some((p) => p.losers.some((l) => l.rank === check.rank && (!check.library || l.provenance.library === check.library) && (!check.lost || l.lost === check.lost)));
@@ -317,7 +455,15 @@ export function holdsOn(check: DecisionCheck, rec: CutDecision): boolean {
     case "unsupported": return rec.unsupported.some((u) => (check.path === undefined || u.path === check.path) && (check.capability === undefined || u.capability === check.capability));
     case "decidedAt": return rec.properties.some((p) => p.source?.rank === check.rank);
     case "input": return check.oneOf.includes(rec.inputs[check.input]?.status);
-    case "planned": return (rec.plan?.items ?? []).some((i) => (i.id === check.id && (!check.fates || check.fates.includes(i.fate as PlanFate))) || (i.members ?? []).some((m) => m.id === check.id && (!check.fates || check.fates.includes(m.fate as PlanFate))));
+    case "planned": return planHas(rec, (i) => i.id === check.id && (!check.fates || check.fates.includes(i.fate as PlanFate)) && (!check.knowledge || i.knowledge === check.knowledge) && (!check.blocked || i.blocked === check.blocked));
+    case "planFate": return planHas(rec, (i) => i.fate === check.fate);
+    case "note": return propertiesAt(rec, check.path).some((p) => p.notes.includes(NOTES[check.note]));
+    case "cutCaptions": return !!cut && Boolean(cut.captions) === check.on;
+    case "cutKeyWords": {
+      if (!cut) return false;
+      const marked = new Set((cut.emphasis ?? []).map(wordOf));
+      return check.has.every((w) => marked.has(wordOf(w)));
+    }
   }
 }
 
@@ -331,9 +477,12 @@ export type DecisionScore = { result: "pass" | "fail"; failed: string[]; notComp
 /** One record scored: every expected statement holds and no mustNot statement does; given the cut, the cut agrees with it. Pure. */
 export function scoreDecision(c: DecisionCase, rec: CutDecision, cut?: Edl): DecisionScore {
   const held = cut ? cutCheck(cut, rec) : null;
+  // A statement read from the cut, with no cut given, is a failure that says so: never a silent pass.
+  const noCut = (s: DecisionStatement) => !cut && readsCut(s.check);
   const failed = [
-    ...c.expected.filter((s) => !holdsOn(s.check, rec)).map((s) => `expected: ${s.says}`),
-    ...c.mustNot.filter((s) => holdsOn(s.check, rec)).map((s) => `must not: ${s.says}`),
+    ...[...c.expected, ...c.mustNot].filter(noCut).map((s) => `not checked, no cut given: ${s.says}`),
+    ...c.expected.filter((s) => !noCut(s) && !holdsOn(s.check, rec, cut)).map((s) => `expected: ${s.says}`),
+    ...c.mustNot.filter((s) => !noCut(s) && holdsOn(s.check, rec, cut)).map((s) => `must not: ${s.says}`),
     ...(held ? held.disagrees.map((d) => `the cut: ${d}`) : []),
   ];
   return { result: failed.length ? "fail" : "pass", failed, ...(held ? { notCompared: held.notCompared } : {}) };
@@ -379,6 +528,12 @@ export function cutCheck(cut: Edl, rec: CutDecision): { disagrees: string[]; not
   for (const p of rec.properties) {
     if (p.execution === "guidance") { notCompared.push(`${p.path}: guidance, not compared with the cut (the model was free to follow it or not)`); continue; }
     if (p.execution !== "applied") continue;
+    // The decision step's record keeps the model's genre it acted on as the value itself (decide.ts decidedRecord), with
+    // no `applied` entry: the cut must carry that genre.
+    if (p.path === "classification.house_genre" && !p.applied) {
+      if (j(cut.genre) !== j(p.value)) disagrees.push(`${p.path}: the record says the genre ${j(p.value)} shaped the cut, the cut has ${j(cut.genre)}`);
+      continue;
+    }
     const a = p.applied;
     if (!a) { disagrees.push(`${p.path}: recorded as applied with no record of what was applied`); continue; }
     if (a.field.includes(",") || a.field === "emphasis") { notCompared.push(`${p.path}: ${a.field} sets several fields or the key words, which the record keeps as a count; not compared`); continue; }
@@ -408,14 +563,27 @@ export function decisionCaseProblems(c: DecisionCase): string[] {
   for (const s of [...c.expected, ...c.mustNot]) {
     if (!s.says?.trim()) out.push(`${c.id}: a statement without words`);
     const k = s.check;
-    if ("path" in k && k.path !== undefined && !/^[a-z][A-Za-z]*(\.[a-z][A-Za-z]*)+$/.test(k.path)) out.push(`${c.id}: "${k.path}" is not a path`);
+    if ("path" in k && k.path !== undefined && !/^[a-z][A-Za-z_]*(\.[a-z][A-Za-z_]*)+$/.test(k.path)) out.push(`${c.id}: "${k.path}" is not a path`);
     if ("rank" in k && !(RANKS as readonly string[]).includes(k.rank)) out.push(`${c.id}: no rank "${k.rank}"`);
     if (k.kind === "loser" && k.lost && !LOST_BECAUSE.includes(k.lost)) out.push(`${c.id}: no reason "${k.lost}"`);
     if (k.kind === "execution" && (!k.oneOf.length || k.oneOf.some((e) => !EXECUTIONS.includes(e)))) out.push(`${c.id}: an execution check names no execution, or one that does not exist`);
     if (k.kind === "input" && (!DECISION_INPUTS.includes(k.input) || !k.oneOf.length)) out.push(`${c.id}: an input check names no input or no status`);
     if (k.kind === "unsupported" && k.path === undefined && k.capability === undefined) out.push(`${c.id}: an unsupported check names neither a path nor a capability`);
     if (k.kind === "planned" && (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(k.id) || (k.fates && (!k.fates.length || k.fates.some((f) => !PLAN_FATES.includes(f)))))) out.push(`${c.id}: a plan check names no technique id, or a fate that does not exist`);
-    if (k.kind === "planned" && !c.plan) out.push(`${c.id}: a plan check in a case that makes no plan`);
+    if (k.kind === "planned" && ((k.knowledge && !PLAN_KNOWLEDGE.includes(k.knowledge)) || (k.blocked && !PLAN_BLOCKED.includes(k.blocked)))) out.push(`${c.id}: a plan check names a kind of knowledge or a block that does not exist`);
+    if (k.kind === "planFate" && !PLAN_FATES.includes(k.fate)) out.push(`${c.id}: a plan check names a fate that does not exist`);
+    if ((k.kind === "planned" || k.kind === "planFate") && !c.plan) out.push(`${c.id}: a plan check in a case that makes no plan`);
+    if (k.kind === "note" && !Object.prototype.hasOwnProperty.call(NOTES, k.note)) out.push(`${c.id}: no note "${k.note}"`);
+    if (k.kind === "cutKeyWords" && (!k.has.length || k.has.some((w) => !wordOf(w)))) out.push(`${c.id}: a key-word check names no word`);
+  }
+  // Scored by the decision step (the runner sends it): a stand-in answer and a misreading one; else, why not.
+  if (c.stepCannot !== undefined) {
+    if (!c.stepCannot.trim()) out.push(`${c.id}: says the step cannot make its record without saying why`);
+    if (c.standIn || c.misread) out.push(`${c.id}: a case the step cannot make has no stand-in answer for it`);
+  } else {
+    if (!c.standIn) out.push(`${c.id}: no stand-in answer for the decision step`);
+    if (!c.misread?.says.trim()) out.push(`${c.id}: no misreading answer that its statements must catch`);
+    if (c.standIn && c.misread && JSON.stringify(c.standIn) === JSON.stringify(c.misread.answer)) out.push(`${c.id}: the misreading answer is the stand-in answer`);
   }
   // A statement both expected and forbidden can never pass.
   const keys = (xs: DecisionStatement[]) => new Set(xs.map((s) => JSON.stringify(s.check)));
@@ -470,18 +638,68 @@ export function flip(rec: CutDecision, check: DecisionCheck, want: boolean): Cut
     }
     case "planned": {
       const plan = r.plan ?? { for: { style: null, format: null, speech: null, objective: false }, items: [], unchosen: [], counts: { eligible: 0, combinations: 0, unchosen: 0, byReason: {} }, guide: null, checked: false };
-      if (want) plan.items.push({ id: check.id, type: "technique", reach: "staged", category: "cutting", rank: "professional_principle", knowledge: "established_principle", support: "fully_executable", fate: check.fates?.[0] ?? "guide", position: Math.min(plan.items.length + 1, 10), order: 0 });
+      if (want) plan.items.push({ id: check.id, type: "technique", reach: "staged", category: "cutting", rank: "professional_principle", knowledge: check.knowledge ?? "established_principle", support: "fully_executable", fate: check.fates?.[0] ?? "guide", ...(check.blocked ? { blocked: check.blocked } : {}), position: Math.min(plan.items.length + 1, 10), order: 0 });
       else plan.items = plan.items.filter((i) => i.id !== check.id).map((i) => (i.members ? { ...i, members: i.members.filter((m) => m.id !== check.id) } : i));
       r.plan = plan;
       break;
     }
+    case "planFate": {
+      const plan = r.plan ?? { for: { style: null, format: null, speech: null, objective: false }, items: [], unchosen: [], counts: { eligible: 0, combinations: 0, unchosen: 0, byReason: {} }, guide: null, checked: false };
+      if (want) plan.items.push({ id: "test-flipped-technique", type: "technique", reach: "staged", category: "cutting", rank: "professional_principle", knowledge: "established_principle", support: "fully_executable", fate: check.fate, position: Math.min(plan.items.length + 1, 10), order: 0 });
+      else {
+        const other = PLAN_FATES.find((f) => f !== check.fate && f !== "unknown")!;
+        plan.items = plan.items.map((i) => ({ ...(i.fate === check.fate ? { ...i, fate: other } : i), ...(i.members ? { members: i.members.map((m) => (m.fate === check.fate ? { ...m, fate: other } : m)) } : {}) }));
+      }
+      r.plan = plan;
+      break;
+    }
+    case "note":
+      if (want) property(check.path).notes.push(NOTES[check.note]);
+      else for (const p of at(check.path)) p.notes = p.notes.filter((n) => n !== NOTES[check.note]);
+      break;
+    case "cutCaptions":
+    case "cutKeyWords":
+      // Read from the cut: changed by flipCut, not here.
+      break;
   }
   return r;
 }
 
+/**
+ * A copy of `cut` changed so that a check read from the cut no longer holds (want false) or does hold (want true),
+ * touching nothing else. For the shape tests, beside flip. Pure.
+ */
+export function flipCut(cut: Edl, check: DecisionCheck, want: boolean): Edl {
+  const e: Edl = JSON.parse(JSON.stringify(cut));
+  if (check.kind === "cutCaptions") {
+    const on = want ? check.on : !check.on;
+    if (on) { e.captions = { source: "transcript" }; delete e.captionsOff; } else { e.captions = null; e.captionsOff = true; }
+  }
+  if (check.kind === "cutKeyWords") {
+    const named = new Set(check.has.map(wordOf));
+    const rest = (e.emphasis ?? []).filter((w) => !named.has(wordOf(w)));
+    e.emphasis = want ? [...rest, ...check.has] : rest;
+  }
+  return e;
+}
+
 // ------------------------------------------------------------ the runner's jobs ----
 
-/** The jobs for evalRun.ts: one cut call a case, its request recorded with no call. `requests[i]` is case `cases[i]`'s. */
-export function decisionJobs(cases: DecisionCase[], requests: Params[]): EvalJob[] {
-  return cases.map((c, i) => ({ key: `decision:${c.id}`, caseId: c.id, group: `decision:${c.id}`, label: `decision ${c.id}`, params: requests[i] }));
+/**
+ * The jobs for evalRun.ts: one cut call a case, its request recorded with no call. `requests[i]` is case `cases[i]`'s.
+ * Given the requests the calls were built from (`made[i]`, "step" mode), each job is scored by the decision step:
+ * its answer and the call's cost (cutCost.ts decisionCostFrom, from the response's usage) through stepCutAndRecord,
+ * the record and the cut through scoreDecision (evalRun.ts scoreRecorded). Pure.
+ */
+export function decisionJobs(cases: DecisionCase[], requests: Params[], made?: DecisionRequest[]): EvalJob[] {
+  return cases.map((c, i) => ({
+    key: `decision:${c.id}`, caseId: c.id, group: `decision:${c.id}`, label: `decision ${c.id}`, params: requests[i],
+    ...(made ? { score: (data: unknown, response: unknown) => {
+      const s = scoreStep(c, made[i], data as RawEdl, decisionCostFrom([{ feature: "clip_edl", res: response, meta: { task: "studio_edl" } }]));
+      return { result: s.result, failed: s.failed, ...(s.notCompared ? { notCompared: s.notCompared } : {}), detail: s.record };
+    } } : {}),
+  }));
 }
+
+/** The cases the runner sends: every case the decision step can make the record of (no `stepCannot`). */
+export const sentCases = (cases: DecisionCase[]): DecisionCase[] => cases.filter((c) => c.stepCannot === undefined);
