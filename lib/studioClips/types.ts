@@ -678,9 +678,17 @@ export type BuildPlayerData = {
   remember?: import("@/lib/editingLearning/rememberPrompt").RememberGateView;
   /** The cut's soundtrack, playable: signed URL by track id (one entry, when the cut has music). */
   music?: Record<string, string>;
+  /**
+   * The cut's stored soundtrack, when it was not served this time, and why: `cannot_verify` (a read failed; loading
+   * again may work) or `not_available` (not this account's file, or a former teammate's). The stored cut is unchanged
+   * either way.
+   */
+  musicUnserved?: MusicUnserved;
   /** The voiceover's voiced lines: signed URL by storage path. */
   voice?: Record<string, string>;
 };
+
+export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };
 
 /** Output canvas for every build (vertical, Reels/TikTok/Shorts). */
 export const OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;

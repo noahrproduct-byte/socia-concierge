@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { soundtrackOwned } from "@/lib/music/tracks";
+import { storedMusicBlock } from "@/lib/studioClips/musicExport";
 import { requireFeature } from "@/lib/planGuard";
 import { getActiveConnection } from "@/lib/instagramSync";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
@@ -28,6 +30,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
     if (!row) return buildMissing(ctx, id);
+    // A cut whose stored music can't be served now is not saved as a draft: checked here, not taken from the browser.
+    const musicBlock = row.edl?.soundtrack ? storedMusicBlock(await soundtrackOwned(ctx.client, row.edl.soundtrack, ctx.ownerId, row.project_id).catch(() => "unknown" as const)) : null;
+    if (musicBlock) return NextResponse.json({ error: musicBlock }, { status: 409 });
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, buildFeature(isOwnCutIdx(row.opportunity_idx)));
     if (denied) return denied;
 

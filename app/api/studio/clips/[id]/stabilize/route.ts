@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
 import { scopeToWorkspace } from "@/lib/workspaces";
-import { signUrls } from "@/lib/studioClips/storage";
+import { clipOwnsPath, signUrls } from "@/lib/studioClips/storage";
 import { STAB_MAX_SEC, STAB_STALE_MS, isMissingStabColumn, listStable, stabilizeClip, stablePath, type StabRecord, type StabilizedMap } from "@/lib/studioClips/stabilize";
 import { isStabilizeStrength, type StabilizeStrength } from "@/lib/studioClips/types";
 import { errorResponse } from "@/lib/dbError";
@@ -33,9 +33,11 @@ async function loadRow(ctx: Ctx, id: string): Promise<{ row: Row | null; hasColu
 const folderOf = (sourcePath: string) => sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
 
 /** Signed links of every finished copy: the row's records, and whatever copies are in storage (the truth without the column). */
+// A clip row's paths can be edited by its owner's session, and these are listed and signed with the service role:
+// only a path inside the clip's own folder is ever used (clipOwnsPath), so a planted path reaches no one else's file.
 async function finishedUrls(ctx: Ctx, row: Row): Promise<Partial<Record<StabilizeStrength, string>>> {
-  const paths: Partial<Record<StabilizeStrength, string>> = row.source_path ? await listStable(ctx.client, folderOf(row.source_path)) : {};
-  for (const [k, r] of Object.entries(row.stabilized ?? {}) as [StabilizeStrength, StabRecord | undefined][]) if (r?.status === "done" && r.path) paths[k] = r.path;
+  const paths: Partial<Record<StabilizeStrength, string>> = row.source_path && clipOwnsPath(row, row.source_path) ? await listStable(ctx.client, folderOf(row.source_path)) : {};
+  for (const [k, r] of Object.entries(row.stabilized ?? {}) as [StabilizeStrength, StabRecord | undefined][]) if (r?.status === "done" && r.path && clipOwnsPath(row, r.path)) paths[k] = r.path;
   const list = Object.values(paths).filter((p): p is string => Boolean(p));
   if (!list.length) return {};
   const urls = await signUrls(ctx.client, list).catch(() => ({}) as Record<string, string>);
@@ -79,7 +81,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const { row, hasColumn } = await loadRow(ctx, id);
     if (!row) return NextResponse.json({ error: "That clip does not exist." }, { status: 404 });
-    if (!row.source_path) return NextResponse.json({ error: "This clip hasn't finished uploading." }, { status: 409 });
+    if (!row.source_path || !clipOwnsPath(row, row.source_path)) return NextResponse.json({ error: "This clip hasn't finished uploading." }, { status: 409 });
     if ((row.duration_s ?? 0) > STAB_MAX_SEC) return NextResponse.json({ error: `Clips up to ${STAB_MAX_SEC} seconds can be stabilized on the server. Trim this one first, or stabilize a shorter part.` }, { status: 413 });
     const existing = await finishedUrls(ctx, row);
     if (existing[strength]) return NextResponse.json({ status: "done", urls: existing });

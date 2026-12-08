@@ -3,7 +3,7 @@ import { requireUsage } from "@/lib/planGuard";
 import { studioRequest, requireMutate, isMissingTable } from "@/lib/studioClips/auth";
 import { storageClient } from "@/lib/studioClips/storage";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
-import { confirmTrack, deleteTrack, listTracks, registerTrack, MAX_TRACKS } from "@/lib/music/tracks";
+import { confirmTrack, countTracks, deleteTrack, registerTrack, MAX_TRACKS } from "@/lib/music/tracks";
 import { aiMusicName, aiMusicSeconds, musicPrompt } from "@/lib/music/aiMusic";
 import { composeMusic, musicConfigured, MusicError } from "@/lib/music/elevenMusic";
 import { recordMusic } from "@/lib/aiUsage";
@@ -48,8 +48,7 @@ export async function POST(req: Request) {
   try {
     const limited = await perUserLimit(ctx.ownerId, "ai-music", 10, "AI music");
     if (limited) return limited;
-    const have = await listTracks(ctx.client, ctx.ownerId, wsId);
-    if (have.length >= MAX_TRACKS) return NextResponse.json({ error: `Your library holds ${MAX_TRACKS} sounds. Remove one to make another.` }, { status: 400 });
+    if ((await countTracks(ctx.client, ctx.ownerId, wsId)) >= MAX_TRACKS) return NextResponse.json({ error: `Your library holds ${MAX_TRACKS} sounds. Remove one to make another.` }, { status: 400 });
 
     const u = await requireUsage(ctx.client, ctx.ownerId, "music_tracks", { feature: "build_from_clips" });
     if (u.denied) return u.denied;
@@ -60,7 +59,8 @@ export async function POST(req: Request) {
       made = await registerTrack(ctx.client, { ownerId: ctx.ownerId, wsId, uploaderId: viewerId, name: aiMusicName({ mood, bpm: reference?.bpm }), sourceName: "SOCIA AI music", durationSec: seconds, ext: "mp3" });
       const { error } = await storageClient(ctx.client).storage.from(STUDIO_BUCKET).upload(made.path, audio, { contentType: "audio/mpeg", upsert: true });
       if (error) throw error;
-      const track = await confirmTrack(ctx.client, ctx.ownerId, wsId, made.id);
+      // The file was just written to the viewer's own folder: confirmed without a team read (confirmTrack viewerId).
+      const track = await confirmTrack(ctx.client, ctx.ownerId, wsId, made.id, { viewerId });
       if (!track) throw new Error("The music was made but couldn't be listed.");
       return NextResponse.json({ track, seconds, usage: u.usage });
     } catch (e) {

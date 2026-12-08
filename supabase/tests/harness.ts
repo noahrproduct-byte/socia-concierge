@@ -74,6 +74,7 @@ export const MIGRATIONS = [
   "editing-dna-staging.sql",
   "video-observations.sql",
   "editing-dna-kinds.sql",
+  "niche-playbook-guard.sql",
 ];
 
 const SUPABASE_STANDIN = `

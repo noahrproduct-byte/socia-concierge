@@ -38,7 +38,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const l = await load(id, idx);
     if ("res" in l) return l.res;
-    const build = await loadBuild(l.r.ctx.client, l.r.ctx.ownerId, l.project.id, l.idx, await clipRows(l.r.ctx.client, l.project.id));
+    const build = await loadBuild(l.r.ctx.client, l.r.ctx.ownerId, l.project.id, l.idx, await clipRows(l.r.ctx.client, l.project.id, l.r.ctx.ownerId));
     if (!build) return NextResponse.json({ error: "Not built yet." }, { status: 404 });
     return NextResponse.json(guideOnly(build));
   } catch (e) {
@@ -55,7 +55,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const { ctx } = l.r;
     const forbidden = requireMutate(ctx);
     if (forbidden) return forbidden;
-    const existing = await loadBuild(ctx.client, ctx.ownerId, l.project.id, l.idx, await clipRows(ctx.client, l.project.id));
+    const existing = await loadBuild(ctx.client, ctx.ownerId, l.project.id, l.idx, await clipRows(ctx.client, l.project.id, ctx.ownerId));
     if (existing) return NextResponse.json(guideOnly(existing));
     if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "build_from_clips");

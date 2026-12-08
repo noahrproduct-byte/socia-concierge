@@ -35,6 +35,9 @@ async function invariants(db: Db): Promise<string[]> {
   if (cols.mem_uid) bad.push("members: user_id editable again");
   if (cols.alert_title) bad.push("alerts: content editable again");
 
+  const [guard] = await q<{ n: number }>(`select count(*)::int as n from pg_trigger where tgname = 'socia_guard_niche_playbook' and tgrelid = 'public.niche_trends'::regclass`);
+  if (!guard.n) bad.push("niche_trends: playbook guard is gone");
+
   const definers = await q<{ f: string }>(`select p.proname as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and p.prosrc like '%socia_is_privileged%'`);
   if (definers.length) bad.push(`guard triggers run as definer again: ${definers.map((r) => r.f).join(", ")}`);

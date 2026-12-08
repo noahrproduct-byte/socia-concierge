@@ -28,7 +28,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   try {
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
     if (!project) return projectMissing(ctx, id);
-    const rows = (await clipRows(ctx.client, id)).filter((c) => (c.status === "uploaded" || c.status === "ready") && c.audio_path && !c.transcript && c.facts?.audio?.hasAudio !== false);
+    const rows = (await clipRows(ctx.client, id, ctx.ownerId)).filter((c) => (c.status === "uploaded" || c.status === "ready") && c.audio_path && !c.transcript && c.facts?.audio?.hasAudio !== false);
     if (!rows.length) return NextResponse.json({ started: false, pending: 0 });
     const limited = await perUserLimit(ctx.ownerId, "studio_transcribe", 20, "transcriptions");
     if (limited) return limited;

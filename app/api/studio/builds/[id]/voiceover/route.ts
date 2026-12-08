@@ -58,7 +58,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (auto) {
       if (row.edl.voiceover) return NextResponse.json({ state: "has" });
       if (row.edl.voiceAuto) return NextResponse.json({ state: "tried" });
-      const need = await voiceNeedFor(ctx.client, row.edl, row.project_id);
+      const need = await voiceNeedFor(ctx.client, row.edl, row.project_id, ctx.ownerId);
       if (!need.need) return NextResponse.json({ state: "not_needed", why: need.why });
       why = need.why;
       // Tried once per cut whatever happens, so opening it again never spends another.

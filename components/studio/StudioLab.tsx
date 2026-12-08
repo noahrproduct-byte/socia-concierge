@@ -7,6 +7,7 @@
 // in public/ supplies the clips and their frames. Pick a screen with ?screen=:
 //   rate, rate-analysis, rate-improve, build, build-collect, build-yield,
 //   opportunity, editor, editor-text, editor-finish, edit, audio, guide.
+// editor-loaded&music=cannot_verify or &music=not_available opens the cut's Sound panel with its music not served.
 // "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
@@ -43,6 +44,8 @@ const LAB_TRACKS: Track[] = [
   { id: "lab-t2", name: "Hype beat", sourceName: "hype.m4a", durationSec: 96, createdAt: "2026-11-19T10:00:00Z", lastUsedAt: null, url: null },
   { id: "lab-t3", name: "Calm keys", sourceName: "calm-keys.wav", durationSec: 60, createdAt: "2026-11-18T10:00:00Z", lastUsedAt: null, url: null },
 ];
+/** "Try again" was pressed on a ?music=cannot_verify screen: the music is served from then on. */
+let musicRetried = false;
 let labPlaylists: Playlist[] = normalizePlaylists([{ id: "energetic", trackIds: ["lab-t2"] }]);
 /** The server's "Remember this" offers for where the captions sit, as the lab answers a save with them. */
 const LAB_OFFERS = LAB_REMEMBER_OFFERS as unknown as RememberOffer[];
@@ -142,8 +145,19 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/brief/enhance`) return json({ prompt: (init?.body ? (JSON.parse(String(init.body)) as { prompt?: string }).prompt : "") ?? "", added: [] });
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/brief` && method === "POST") return json({ build: fx.build(thumbs, durationSec, 0), breakdown: null });
     if (p.startsWith("/api/studio/builds/") && method === "GET") {
-      const d = fx.playerData(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
-      return json(remember ? { ...d, remember: { on: true, confirmed: remember === "confirmed" } } : d);
+      const data = fx.playerData(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
+      // ?music=cannot_verify | not_available (editor-loaded): the cut's stored music, not served, and why. A
+      // cannot_verify cut is served once "Try again" asks (?retry=music), so the button can be seen working; every
+      // other load (the editor's first, development's second mount) keeps the state on screen.
+      const music = new URLSearchParams(window.location.search).get("music");
+      if (music === "cannot_verify" || music === "not_available") {
+        data.build.edl = { ...data.build.edl, soundtrack: { trackId: "lab-t1", name: "Sunset drive", path: "lab/library/music/lab-t1.mp3", musicVolume: 0.6, originalVolume: 1 } };
+        if (url.search.includes("retry=music")) musicRetried = true;
+        if (music === "not_available" || !musicRetried) data.musicUnserved = { trackId: "lab-t1", reason: music };
+        // Served after "Try again": a link (the sample video's sound stands in), so the music plays and can be exported.
+        else data.music = { "lab-t1": fx.SAMPLE_URL };
+      }
+      return json(remember ? { ...data, remember: { on: true, confirmed: remember === "confirmed" } } : data);
     }
     if (p.startsWith("/api/studio/builds/") && method === "PATCH") {
       const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: Edl; byHand?: unknown } | null;
@@ -264,7 +278,7 @@ function Lab() {
         return <ClipsStudio key={screen} viewerId="lab" modeTabs={<StudioMode mode="clips" />} variant="build" />;
       // editor-loaded: the editor as the app opens it, the cut fetched from the API after the first render (the path a fixture never exercises).
       case "editor-loaded":
-        return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" onBack={noop} />;
+        return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" onBack={noop} initialPanel={new URLSearchParams(window.location.search).get("music") ? "audio" : undefined} />;
       case "editor": case "editor-text": case "editor-finish": {
         // ?theme=<id> opens the fixture with that theme applied (lib/studioClips/themes), for checking every theme on the sample.
         const data = fx.playerData(thumbs, duration, 0);

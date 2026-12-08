@@ -22,7 +22,7 @@ import { SCAN_LOOKS, cdnStills, metaRead, newLookState, reserveLook, runScanLook
 import { studyLookOn } from "../editingDna/studyLook";
 import { createServiceClient } from "../supabase/service";
 import { brandWorkspace, nicheScopeId, type Ctx } from "../context";
-import { workspacesByIds, scopeToWorkspace } from "../workspaces";
+import { workspacesByIdsRead, scopeToWorkspace } from "../workspaces";
 import { getEntitlements, canUseFeature } from "../entitlements";
 import { spendState } from "../aiSpend";
 import { onceEvery, scheduleBackground } from "../background";
@@ -99,11 +99,28 @@ type JobRow = { id: string; user_id: string; workspace_id: string | null; kind: 
 const JOB_COLS = "id, user_id, workspace_id, kind, status, attempts, started_at, created_at, finished_at, result, error";
 const bindingOf = (j: Pick<JobRow, "id" | "user_id" | "workspace_id" | "kind">): StateBinding => ({ id: j.id, user_id: j.user_id, workspace_id: j.workspace_id, kind: j.kind });
 
-/** The context a background step runs with: the brand's owner, through the service role. */
-async function ctxFor(svc: Supa, userId: string, workspaceId: string | null): Promise<Ctx | null> {
-  const ws = workspaceId ? (await workspacesByIds(svc, [workspaceId])).get(workspaceId) ?? null : null;
-  if (workspaceId && (!ws || ws.suspended)) return null;
-  return { viewerId: userId, ownerId: userId, workspace: ws, role: "owner", client: svc, isOwner: true };
+/**
+ * The context a background step runs with: the brand's owner, through the service role. The workspace must be one
+ * that user owns: a job row or playbook key naming another customer's workspace (written before the rows were
+ * server only) would otherwise read and write that brand's data as this user; that is skipped and logged.
+ * `unreadable`: the workspace couldn't be read, so nothing can be decided this run (try again next run).
+ */
+export async function ctxLookup(svc: Supa, userId: string, workspaceId: string | null): Promise<{ ctx: Ctx | null; unreadable: boolean }> {
+  if (!workspaceId) return { ctx: { viewerId: userId, ownerId: userId, workspace: null, role: "owner", client: svc, isOwner: true }, unreadable: false };
+  const found = await workspacesByIdsRead(svc, [workspaceId]).catch(() => null);
+  if (!found) return { ctx: null, unreadable: true };
+  const ws = found.get(workspaceId) ?? null;
+  if (ws && ws.ownerId !== userId) {
+    console.error("[niche-scan] skipped: the workspace is not this user's", JSON.stringify({ userId, workspaceId }));
+    return { ctx: null, unreadable: false };
+  }
+  if (!ws || ws.suspended) return { ctx: null, unreadable: false };
+  return { ctx: { viewerId: userId, ownerId: userId, workspace: ws, role: "owner", client: svc, isOwner: true }, unreadable: false };
+}
+
+/** ctxLookup's context; null when there is none or it couldn't be read. */
+export async function ctxFor(svc: Supa, userId: string, workspaceId: string | null): Promise<Ctx | null> {
+  return (await ctxLookup(svc, userId, workspaceId)).ctx;
 }
 
 async function latestJob(svc: Supa, ownerId: string, workspaceId: string | null): Promise<JobRow | null> {
@@ -519,7 +536,10 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
   if (slice === "limited") { await refuse(svc, jobId, "slices"); return null; }
   // A count that can't be read runs nothing; the job waits for the next invocation (and ends at its age).
   if (slice !== "ok") { await release(svc, jobId); return null; }
-  const ctx = await ctxFor(svc, job.user_id, job.workspace_id);
+  const look = await ctxLookup(svc, job.user_id, job.workspace_id);
+  // The workspace couldn't be read: nothing is decided now; the job is picked up again.
+  if (look.unreadable) { await release(svc, jobId); return null; }
+  const ctx = look.ctx;
   if (!ctx) { await finish(svc, binding, state, "This brand is paused or was removed."); return state.phase; }
   // The plan decides how much the scan reads and studies, at every step.
   state.size = await planSize(svc, ctx.ownerId);
@@ -730,9 +750,13 @@ export async function refreshDue(
       const d = await gate.check({ ownerId: b.userId, workspaceId: b.workspaceId }, { resultAt: b.updatedAt, changed: () => competitorsPostedSince(svc, b, b.updatedAt) });
       // Nothing can run while SOCIA can't see which brands are in use; nothing is stamped, so they're looked at again next run.
       if (!d.run && d.reason === "unreadable") return { started, counts: await gate.finish({ started, stopped: "unreadable" }) };
+      // A workspace that can't be read is left exactly as it is (not stamped), so it is looked at again next run. One
+      // that is paused, gone or not this user's is stamped checked like any other skip: its playbook's date is untouched.
+      const look = await ctxLookup(svc, b.userId, b.workspaceId);
+      if (look.unreadable) continue;
       await markChecked(svc, b, now);
-      if (!d.run) continue;
-      if (await refreshBrand(svc, b)) started++;
+      if (!d.run || !look.ctx) continue;
+      if (await startNicheScan(look.ctx, "cron", { force: true })) started++;
     }
     if (due.length < pageSize) break;
   }

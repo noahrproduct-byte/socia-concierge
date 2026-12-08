@@ -62,6 +62,9 @@ vi.mock("../ownAccounts", () => ({ ownAccounts: async () => ({ keys: new Set(), 
 vi.mock("../workspaces", async (orig) => ({
   ...(await orig<typeof import("../workspaces")>()),
   workspacesByIds: async (_s: unknown, ids: string[]) => new Map(ids.map((id) => [id, { id, ownerId: OWNER, name: "B", isDefault: false, suspended: false, niche: "pizza", brand_name: null, goals: null, brand_detail: null, niche_detail: null, niche_analyzed_at: null, createdAt: "2026-01-01" }])),
+  // The same workspaces through the read the job's context uses (lib/nicheScan/run.ts ctxLookup, which checks the
+  // workspace is the job's user's): each one owned by the user of the latest job made in it here.
+  workspacesByIdsRead: async (_s: unknown, ids: string[]) => new Map(ids.map((id) => [id, { id, ownerId: [...rows].reverse().find((r) => r.workspace_id === id)?.user_id ?? OWNER, name: "B", isDefault: false, suspended: false, niche: "pizza", brand_name: null, goals: null, brand_detail: null, niche_detail: null, niche_analyzed_at: null, createdAt: "2026-01-01" }])),
   competitorsScopedEnabled: async () => true,
   ensureDefaultWorkspace: async () => ({ id: WS }),
 }));

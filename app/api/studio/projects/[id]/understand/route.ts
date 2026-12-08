@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // function died) may be restarted.
     const fresh = project.status === "understanding" && project.progress && Date.now() - new Date(project.progress.updatedAt).getTime() < 90_000;
     if (fresh) return NextResponse.json({ error: "SOCIA is already understanding this footage.", running: true }, { status: 409 });
-    const clips = (await clipRows(ctx.client, id)).filter((c) => c.status === "uploaded" || c.status === "ready");
+    const clips = (await clipRows(ctx.client, id, ctx.ownerId)).filter((c) => c.status === "uploaded" || c.status === "ready");
     if (!clips.length) return NextResponse.json({ error: "Add at least one clip first." }, { status: 400 });
 
     const usage = await requireUsage(ctx.client, ctx.ownerId, "content_build", { feature: "build_from_clips" });
@@ -43,7 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
     const deadlineAt = Date.now() + BUDGET_MS;
     const run = async () => {
-      const result = await runUnderstand(ctx.client, { projectId: id, acct, deadlineAt });
+      const result = await runUnderstand(ctx.client, { projectId: id, ownerId: ctx.ownerId, acct, deadlineAt });
       if (!result.ok) await usage.release();
       console.log("[studio] understand", JSON.stringify({ project: id, ok: result.ok, posts: result.ok ? result.yield.opportunities.length : undefined, error: result.ok ? undefined : result.error }));
     };
