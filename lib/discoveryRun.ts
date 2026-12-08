@@ -28,6 +28,7 @@ import {
   type ScoredAccount, type ScoredContent, type TrendRollup,
 } from "./discovery";
 import { verifySuggestions, type Pick } from "./competitorAutoPick";
+import { cacheWriter, saveDiscovery } from "./competitorCaches";
 import { IG_HANDLE_RE, mainPlatform, STYLE_MEANS, type Platform } from "./discoverStyle";
 import { readStyleMemory } from "./discoverStyleLoad";
 import { youtubeRecentUploads } from "./youtubeData";
@@ -436,62 +437,16 @@ Output ONLY this JSON, no other text:
   const trends = rollUpTrends(content);
   const ranAt = new Date().toISOString();
 
-  // onConflict targets match the primary key in force (wsId: see the cache read).
+  // onConflict target of the run record matches the primary key in force (wsId: see the cache read).
   const wsCol: Record<string, unknown> = wsId ? { workspace_id: wsId } : {};
-  const accConflict = wsId ? "user_id,workspace_id,platform,platform_account_id" : "user_id,platform,platform_account_id";
-  const conConflict = wsId ? "user_id,workspace_id,content_url" : "user_id,content_url";
   const runConflict = wsId ? "user_id,workspace_id" : "user_id";
 
   // ---- persist (best effort; a failure must not fail the run) -----------
+  // Upsert, never replace, then prune by age (lib/competitorCaches.ts saveDiscovery). Written by the server only,
+  // from this run's own results, for the owner and workspace of this context, once the person asking is checked.
   if (accounts.length || content.length) {
-    try {
-      // Upsert, never replace. Web research returns a different slice of the
-      // market on every run, so deleting first meant a refresh could destroy
-      // the best finds — the four local pizzerias vanished exactly this way.
-      // Rows accumulate and last_checked carries their freshness; stale ones
-      // are pruned below by age, not by absence from one run.
-      if (accounts.length) {
-        await ctx.client.from("discovered_accounts").upsert(
-          accounts.map((a) => ({
-            user_id: ctx.ownerId, ...wsCol, platform: a.platform, platform_account_id: a.platformAccountId,
-            handle: a.handle, display_name: a.displayName, profile_image: a.profileImage,
-            profile_url: a.profileUrl, followers: a.followers, location: a.location,
-            category: a.category, classification: a.classification,
-            relevance_score: a.relevanceScore, relevance_reasons: a.relevanceReasons,
-            data_source: a.dataSource, last_checked: ranAt,
-          })),
-          { onConflict: accConflict },
-        );
-      }
-      if (content.length) {
-        await ctx.client.from("discovered_content").upsert(
-          content.map((c) => ({
-            user_id: ctx.ownerId, ...wsCol, content_url: c.contentUrl, platform: c.platform,
-            account_handle: c.accountHandle, account_name: c.accountName,
-            account_image: c.accountImage, thumbnail_url: c.thumbnailUrl, title: c.title,
-            published_at: c.publishedAt, content_type: c.contentType, views: c.views,
-            likes: c.likes, comments: c.comments, multiplier: c.multiplier,
-            relevance_score: c.relevanceScore, relevance_reasons: c.relevanceReasons,
-            trend_tags: c.trendTags, why_recommended: c.why, data_source: c.dataSource,
-            last_checked: ranAt,
-          })),
-          { onConflict: conConflict },
-        );
-      }
-
-      // Prune by age so the list stays current without a single unlucky run
-      // wiping good accounts. 30 days for accounts, 14 for content, since a
-      // "winning post" goes stale faster than a competitor does.
-      const accountCutoff = new Date(Date.now() - 30 * 86400000).toISOString();
-      const contentCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
-      let pruneAcc = ctx.client.from("discovered_accounts").delete().eq("user_id", ctx.ownerId).lt("last_checked", accountCutoff);
-      let pruneCon = ctx.client.from("discovered_content").delete().eq("user_id", ctx.ownerId).lt("last_checked", contentCutoff);
-      if (wsId) { pruneAcc = pruneAcc.eq("workspace_id", wsId); pruneCon = pruneCon.eq("workspace_id", wsId); }
-      await pruneAcc;
-      await pruneCon;
-    } catch {
-      /* tables may not exist yet — the result below still serves */
-    }
+    const writer = await cacheWriter(ctx).catch(() => null);
+    if (writer) await saveDiscovery(writer, { wsId, accounts, content, ranAt }).catch(() => false);
   }
   // The run is recorded even when it found nothing: the next visit reuses it
   // for six hours instead of paying for another run straight away.

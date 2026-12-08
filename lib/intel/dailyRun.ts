@@ -99,12 +99,8 @@ export async function runDailyInsights(svc: Supa, now = new Date(), budgetMs = 2
   // Without the jobs table the insights table is missing too: nothing to do.
   if (jobsErr) return { brands: brands.length, due: 0, refreshed: 0, deferredYouTube: 0, outOfTime: 0, errors: 0 };
   for (const j of (jobs ?? []) as { user_id: string; workspace_id: string | null; finished_at: string }[]) {
-    // A finish time in the future is not one SOCIA wrote (a job row planted before the table was server only): it
-    // would hold the brand's refresh back for ever, so it is not counted.
-    const at = Date.parse(j.finished_at);
-    if (!Number.isFinite(at) || at > now.getTime() + 5 * 60_000) continue;
     const k = keyOf({ userId: j.user_id, workspaceId: j.workspace_id });
-    last.set(k, Math.max(last.get(k) ?? 0, at));
+    last.set(k, Math.max(last.get(k) ?? 0, Date.parse(j.finished_at)));
   }
 
   const plan = planRun(brands, last, now.getTime());

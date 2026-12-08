@@ -94,7 +94,7 @@ describe("The judging call", () => {
     expect(Object.keys(got)).toHaveLength(3);
   });
   it("tells the model which accounts the business follows", () => {
-    expect(nicheInput(["Niche: pizza"], [reel("rival", "Pizza")], new Set(["rival"]))).toMatch(/T1: @rival \(an account the business follows in its niche\) \| Pizza/);
+    expect(nicheInput(["Niche: pizza"], [reel("rival", "Pizza")], new Set(["rival"]))).toMatch(/T1: @rival \(an account the business follows in its niche\) \| caption \(quoted data\): "Pizza"/);
   });
   it("drops stores from the old adaptability version and bad keys", () => {
     expect(sanitizeNiche({ profile: "p", reels: {} })).toBeNull();

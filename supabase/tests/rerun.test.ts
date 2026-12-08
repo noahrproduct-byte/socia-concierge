@@ -14,7 +14,7 @@ async function invariants(db: Db): Promise<string[]> {
   const bad: string[] = [];
   const q = async <T>(sql: string) => (await db.query<T>(sql)).rows;
 
-  for (const t of ["instagram_connections", "facebook_connections", "youtube_connections", "tiktok_connections", "facebook_pending_tokens", "competitor_dismissals", "studio_builds", "ai_spend", "ig_competitor_snapshots"]) {
+  for (const t of ["instagram_connections", "facebook_connections", "youtube_connections", "tiktok_connections", "facebook_pending_tokens", "competitor_dismissals", "studio_builds", "ai_spend"]) {
     const [r] = await q<{ a: boolean; n: boolean }>(`select has_table_privilege('authenticated', 'public.${t}', 'select') as a, has_table_privilege('anon', 'public.${t}', 'select') as n`);
     if (r.a || r.n) bad.push(`${t} readable by the browser`);
   }
@@ -35,11 +35,6 @@ async function invariants(db: Db): Promise<string[]> {
   if (cols.mem_uid) bad.push("members: user_id editable again");
   if (cols.alert_title) bad.push("alerts: content editable again");
 
-  for (const t of ["ig_competitor_snapshots"]) {
-    const [w] = await q<{ ins: boolean; upd: boolean; del: boolean }>(`select has_table_privilege('authenticated', 'public.${t}', 'insert') as ins,
-      has_table_privilege('authenticated', 'public.${t}', 'update') as upd, has_table_privilege('authenticated', 'public.${t}', 'delete') as del`);
-    if (w.ins || w.upd || w.del) bad.push(`${t} writable by the browser`);
-  }
   const [guard] = await q<{ n: number }>(`select count(*)::int as n from pg_trigger where tgname = 'socia_guard_niche_playbook' and tgrelid = 'public.niche_trends'::regclass`);
   if (!guard.n) bad.push("niche_trends: playbook guard is gone");
 

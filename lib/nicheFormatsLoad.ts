@@ -3,6 +3,7 @@
 // what the examples support, and cache the result per brand in niche_trends
 // until a newer research run. Server only.
 
+import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
 import type { Ctx } from "./context";
 import { brandWorkspace, nicheScopeId } from "./context";
 import { competitorScopeId } from "./workspaces";
@@ -41,7 +42,7 @@ export const formatsSchema = {
   required: ["formats"],
 } as const;
 
-const SYSTEM = `You are SOCIA, the intelligence layer of a social-media strategy product. You are given real public posts from accounts in one person's niche: their titles or captions, platform and creator. Group them into repeatable content formats the person could make.
+export const FORMATS_SYSTEM = `You are SOCIA, the intelligence layer of a social-media strategy product. You are given real public posts from accounts in one person's niche: their titles or captions, platform and creator. Group them into repeatable content formats the person could make.
 Rules:
 - A format is a structure someone can film again (for example "a dish made start to finish in one take", "staff answering a customer question"), not a topic or a single post. Name it in plain words, at most six words.
 - Each format cites the posts it is based on in example_ids, using the ids given. Only cite posts whose title or caption shows that structure. A format needs at least three posts from at least two different creators; leave out anything weaker. Return at most six formats, and no format when nothing repeats.
@@ -51,7 +52,13 @@ Rules:
 - filming: 2 to 4 practical notes for filming it with what they have.
 - length: a suggested length range in seconds for this kind of video.
 - adaptations: 1 to 3 concrete ideas for the person's own account, using their niche and profile. Original versions, never copies of a creator's video.
+- ${QUOTED_DATA_RULE}
 - Plain text, sentence case, no markdown, no em dashes.`;
+
+/** The posts the formats call reads: other accounts' names and captions as quoted data (QUOTED_DATA_RULE in SYSTEM). Pure. */
+export function formatsList(examples: Pick<FormatExample, "id" | "platform" | "account" | "title">[]): string {
+  return examples.map((e) => `[${e.id}] ${e.platform === "youtube" ? "YouTube" : "Instagram"}, ${accountQuoted(e.account)}, caption (quoted data): ${quoted(e.title, 500)}`).join("\n");
+}
 
 /** The brand's permitted examples: YouTube results from the last research run, and Instagram posts read through Business Discovery. */
 export async function loadExamples(ctx: Ctx, now: Date): Promise<{ examples: FormatExample[]; runAt: string | null }> {
@@ -74,7 +81,7 @@ export async function loadExamples(ctx: Ctx, now: Date): Promise<{ examples: For
     ...accounts.filter((a) => a.platform === "instagram" && a.handle).map((a) => a.handle!),
   ].slice(0, 8);
   // Cached Business Discovery reads (6 h); a stale one is refreshed the way the Discover page does.
-  const ig = igHandles.length ? await igCompetitorRows(ctx.client, ctx.ownerId, igHandles).catch(() => ({ competitors: [] })) : { competitors: [] };
+  const ig = igHandles.length ? await igCompetitorRows(ctx.client, ctx.ownerId, igHandles, false, { by: ctx }).catch(() => ({ competitors: [] })) : { competitors: [] };
   const ytIds = content.map((r) => (typeof r.content_url === "string" ? youtubeVideoId(r.content_url) : null)).filter((x): x is string => Boolean(x));
   const durations = ytIds.length && ytConfigured() ? await videoDurations(ytIds.slice(0, 100)).catch(() => new Map<string, number>()) : new Map<string, number>();
   const examples = examplesFrom({
@@ -94,10 +101,10 @@ export async function buildFormatsDoc(ctx: Ctx, examples: FormatExample[], runAt
     `Niche: ${profile?.niche ?? "not set"}${profile?.brand_name ? `; account: ${profile.brand_name}` : ""}${profile?.brand_detail?.location ? `; based in ${profile.brand_detail.location}` : ""}.`,
     ...growthLines(profile?.brand_detail?.growth),
   ].join("\n");
-  const list = examples.map((e) => `[${e.id}] ${e.platform === "youtube" ? "YouTube" : "Instagram"}, ${e.account}: ${e.title.replace(/\s+/g, " ")}`).join("\n");
+  const list = formatsList(examples);
   const model = modelFor("niche_formats");
   const res = await anthropic.messages.create({
-    model, max_tokens: TASKS.niche_formats.maxTokens, system: SYSTEM,
+    model, max_tokens: TASKS.niche_formats.maxTokens, system: FORMATS_SYSTEM,
     output_config: { format: { type: "json_schema", schema: formatsSchema }, ...effortFor(model, TASKS.niche_formats.effort) },
     messages: [{ role: "user", content: `# The person\n${who}\n\n# Posts in their niche\n${list}\n\nGroup these into repeatable formats.` }],
   } as never) as unknown as { content: { type: string; text?: string }[] };

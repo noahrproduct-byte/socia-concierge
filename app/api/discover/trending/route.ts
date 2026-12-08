@@ -42,7 +42,7 @@ export async function GET(req: Request) {
   if (snap?.username) own.keys.add(snap.username.toLowerCase().replace(/[^a-z0-9]/g, ""));
   const n = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
     nicheHandlesFrom(handles.tracked, [...handles.suggested, ...Object.keys(memory?.nicheFound ?? {})], memory, now));
-  const pool = await recentPool(now, { ownerId: ctx.ownerId });
+  const pool = await recentPool(now);
   const forBrand = trendingFor(pool.reels, { mine: own });
   const first = rankNiche(forBrand, pool.obs, { ...n, covered: pool.covered }, now);
   const watches = (await readWatches(first.niche.map((r) => reelKey(r.url) ?? r.url)).catch(() => null))?.ok;

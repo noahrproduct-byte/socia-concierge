@@ -162,7 +162,7 @@ export async function judgeTrending(ctx: Ctx, nicheHandles: Set<string>, now: Da
         n = { ...n, store: withTerms(n.store, n.profile, terms, now), terms };
       }
     }
-    const pool = await recentPool(now, { ownerId: ctx.ownerId });
+    const pool = await recentPool(now);
     const reels = toJudge(trendingFor(pool.reels, { mine }), pool.obs, n, now);
     if (!reels.length) return 0;
     const add = judgmentsFrom(await jsonCall(ctx, "trend_niche", NICHE_SYSTEM, NICHE_SCHEMA, nicheInput(n.business, reels, nicheHandles)), reels, now);

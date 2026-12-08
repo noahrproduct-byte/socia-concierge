@@ -330,8 +330,8 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
   let res: Awaited<ReturnType<typeof igCompetitorRows>> | null;
   try {
     const parts = await Promise.all([
-      fresh.length ? igCompetitorRows(ctx.client, ctx.ownerId, fresh, true, { max: fresh.length }) : null,
-      rest.length ? igCompetitorRows(ctx.client, ctx.ownerId, rest, false, { max: rest.length }) : null,
+      fresh.length ? igCompetitorRows(ctx.client, ctx.ownerId, fresh, true, { max: fresh.length, by: ctx }) : null,
+      rest.length ? igCompetitorRows(ctx.client, ctx.ownerId, rest, false, { max: rest.length, by: ctx }) : null,
     ]);
     const got = parts.filter((p): p is NonNullable<typeof p> => p != null);
     res = { enabled: got.every((p) => p.enabled), reason: got.find((p) => !p.enabled)?.reason, competitors: got.flatMap((p) => p.competitors) };
@@ -353,7 +353,7 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
     return { ...out, ok: true, reason: "nothing_read" };
   }
   // 2. The niche check on new Reels (a small text call, inside the owner's AI allowance).
-  const pool = await recentPool(now, { fresh: true, ownerId: ctx.ownerId });
+  const pool = await recentPool(now, { fresh: true });
   if (left() > JUDGE_NEEDS_MS) out.judged = await judgeTrending(ctx, nicheHandles, now);
 
   // 3. Rank, then watch the strongest new Reels.

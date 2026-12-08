@@ -73,7 +73,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
   const nicheHandles = Object.keys(memory.nicheFound).filter((h) => !tracked.includes(h));
   const handles = [...new Set([...tracked, ...suggested, ...styleSources, ...copyHandles, ...nicheHandles])].filter((h) => !triedRecently(memory, styleKey("instagram", h), now));
   const res = handles.length
-    ? await igCompetitorRows(ctx.client, ctx.ownerId, handles, false, { max: handles.length })
+    ? await igCompetitorRows(ctx.client, ctx.ownerId, handles, false, { max: handles.length, by: ctx })
     : { enabled: true, competitors: [] };
   const at = now.toISOString();
   const tried: Record<string, Tried> = {};
@@ -123,7 +123,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
       }
     }
     if (picks.length) {
-      const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length }).catch(() => null);
+      const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length, by: ctx }).catch(() => null);
       const got = (read?.competitors ?? []);
       for (const c of got) tried[styleKey("instagram", c.handle)] = c.found ? { at } : { at, miss: missKind(c.reasonKind) };
       const withMedia = got.filter((c) => c.found && c.media?.length);
@@ -162,7 +162,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
         }
       }
       if (picks.length) {
-        const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length }).catch(() => null);
+        const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length, by: ctx }).catch(() => null);
         for (const c of read?.competitors ?? []) {
           tried[styleKey("instagram", c.handle)] = c.found ? { at } : { at, miss: missKind(c.reasonKind) };
           if (!c.found || tooSmallToSuggest(c.followers ?? null) || c.followers == null) continue;

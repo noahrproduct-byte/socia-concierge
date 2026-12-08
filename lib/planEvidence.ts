@@ -27,6 +27,8 @@ import { isOwnAccount, ownAccounts } from "./ownAccounts";
 import { createServiceClient } from "./supabase/service";
 import { dismissedHandles } from "./competitorAutoPick";
 import { ownPostNumbers, type OwnPostRef } from "./planEvidenceFormat";
+import { accountOf, quoted } from "./quotedData";
+import { unmarked } from "./competitorCaches";
 export { ownPostNumbers, type OwnPostRef };
 import { goalMetric, type Goal } from "./growth";
 import { interactionsTotal } from "./engagement";
@@ -194,7 +196,8 @@ const medianOf = (xs: number[]): number | null => {
  * read; "" when the row holds none.
  */
 export function igSnapLine(r: IgSnapRow): string {
-  const media = Array.isArray(r.media) ? (r.media as { views?: unknown }[]) : [];
+  // The posts only: never the server's lone mark on an account with no posts (lib/competitorCaches.ts).
+  const media = unmarked(Array.isArray(r.media) ? (r.media as { views?: unknown }[]) : []);
   const views = media.map((m) => numOrNull(m?.views)).filter((v): v is number => v != null);
   const perWeek = numOrNull(r.posts_per_week);
   const eng = numOrNull(r.median_engagement);
@@ -302,23 +305,24 @@ export function competitorsBlock(accounts: CompetitorRow[], tracked: TrackedRow[
   };
   const accountLines: string[] = [];
   for (const a of [...accounts].sort((x, y) => (y.relevance_score ?? -1) - (x.relevance_score ?? -1)).slice(0, 10)) {
-    const handle = a.handle ? `@${a.handle.replace(/^@/, "")}` : a.display_name ?? "(unnamed)";
+    // Other accounts' names, places and categories as quoted data (lib/quotedData.ts).
+    const handle = a.handle || a.display_name ? accountOf(a.handle, a.display_name) : "(unnamed)";
     seen.add(`${a.platform}:${(a.handle ?? a.display_name ?? "").toLowerCase().replace(/^@/, "")}`);
     const read = igLine(a.platform, a.handle);
     const bits = [
       PLATFORM[a.platform] ?? a.platform,
       CLASS[a.classification ?? ""] ?? a.classification ?? null,
       read || (a.followers != null ? `${n(a.followers)} ${audienceWord(a.platform)}` : `${audienceWord(a.platform)} not published`),
-      a.location,
-      a.category,
+      a.location ? `location ${quoted(a.location, 80)}` : null,
+      a.category ? `category ${quoted(a.category, 80)}` : null,
     ].filter(Boolean);
-    accountLines.push(`- ${handle}${a.display_name && a.handle ? ` (${a.display_name})` : ""} · ${bits.join(" · ")}`);
+    accountLines.push(`- ${handle}${a.display_name && a.handle ? ` (name: ${quoted(a.display_name, 100)})` : ""} · ${bits.join(" · ")}`);
   }
   for (const t of tracked) {
     const key = `${t.platform}:${t.handle.toLowerCase().replace(/^@/, "")}`;
     if (seen.has(key)) continue;
     accountLines.push(
-      `- @${t.handle.replace(/^@/, "")} · ${PLATFORM[t.platform] ?? t.platform} · tracked by the user · ${igLine(t.platform, t.handle) || "no public numbers read for this account yet"}`,
+      `- ${accountOf(t.handle, t.handle)} · ${PLATFORM[t.platform] ?? t.platform} · tracked by the user · ${igLine(t.platform, t.handle) || "no public numbers read for this account yet"}`,
     );
   }
 
@@ -331,11 +335,11 @@ export function competitorsBlock(accounts: CompetitorRow[], tracked: TrackedRow[
     ].filter(Boolean);
     const tags = Array.isArray(w.trend_tags) ? (w.trend_tags as unknown[]).filter((t) => typeof t === "string").slice(0, 4).join(", ") : "";
     return [
-      `- "${(w.title ?? "(untitled)").slice(0, 90)}" by ${w.account_name ?? "unknown"} (${PLATFORM[w.platform] ?? w.platform}${w.published_at ? `, ${dayOf(w.published_at)}` : ""})`,
+      `- ${w.title ? quoted(w.title, 90) : "(untitled)"} by ${w.account_name ? quoted(w.account_name, 100) : "unknown"} (${PLATFORM[w.platform] ?? w.platform}${w.published_at ? `, ${dayOf(w.published_at)}` : ""})`,
       nums.length ? nums.join(", ") : "metrics not published",
       w.multiplier != null ? `${w.multiplier >= 10 ? w.multiplier.toFixed(0) : w.multiplier.toFixed(1)}× that creator's median` : null,
       tags ? `patterns: ${tags}` : null,
-      w.why_recommended ? `why it matters: ${w.why_recommended.slice(0, 160)}` : null,
+      w.why_recommended ? `why it matters (web-research note, quoted data): ${quoted(w.why_recommended, 160)}` : null,
     ]
       .filter(Boolean)
       .join(" · ");

@@ -106,11 +106,11 @@ describe("plan evidence: competitors", () => {
         },
       ],
     );
-    expect(b).toContain("- @rivalpizza (Rival Pizza) · Instagram · direct competitor · followers not published · Nashville, TN");
+    expect(b).toContain('- @rivalpizza (name: "Rival Pizza") · Instagram · direct competitor · followers not published · location "Nashville, TN"');
     expect(b).not.toContain("@rivalpizza · Instagram · tracked by the user");
     expect(b).toContain("- @someone · YouTube · tracked by the user · no public numbers read for this account yet");
     expect(b).toContain(
-      '- "I tried 5 crusts" by Pizza Guy (YouTube, 2026-08-20) · 45,000 views, 1,200 likes · 3.4× that creator\'s median · patterns: Comparison · why it matters: Format fits the account',
+      '- "I tried 5 crusts" by "Pizza Guy" (YouTube, 2026-08-20) · 45,000 views, 1,200 likes · 3.4× that creator\'s median · patterns: Comparison · why it matters (web-research note, quoted data): "Format fits the account"',
     );
     expect(b).toContain("Winning content SOCIA found in this niche (1");
   });
@@ -137,7 +137,7 @@ describe("plan evidence: the numbers SOCIA read from Instagram", () => {
       [],
       snaps,
     );
-    expect(b).toContain("- @rivalpizza (Rival Pizza) · Instagram · direct competitor · 4,310 followers, 3.5 posts a week");
+    expect(b).toContain('- @rivalpizza (name: "Rival Pizza") · Instagram · direct competitor · 4,310 followers, 3.5 posts a week');
     expect(b).not.toContain("followers not published");
     expect(b).toContain("- @DoughBros · Instagram · tracked by the user · 900 followers, 3.5 posts a week");
     expect(b).toContain("- @unread · Instagram · tracked by the user · no public numbers read for this account yet");

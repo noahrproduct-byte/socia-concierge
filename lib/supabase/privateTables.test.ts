@@ -14,10 +14,6 @@ describe("withPrivateTables", () => {
     expect(client.from("scheduled_posts")).toEqual({ via: "session", t: "scheduled_posts" });
   });
 
-  it("reaches the table other customers' feeds and paid jobs trust through the server role (competitor-snapshots-server-only.sql)", () => {
-    expect(client.from("ig_competitor_snapshots")).toEqual({ via: "service", t: "ig_competitor_snapshots" });
-  });
-
   it("keeps the session's auth and storage", async () => {
     expect(await client.auth.getUser()).toBe("me");
     expect(client.storage).toBe(session.storage);
@@ -44,7 +40,6 @@ describe("every token-table query names its owner", () => {
     "lib/igSyncJob.ts", // 30-minute Instagram, Facebook and TikTok refresh, every connection
     "lib/commentAuto.ts", // 30-minute comment inbox refresh, every connected brand
     "lib/metaDeletion.ts", // Meta's signed deletion callback, by app-scoped id
-    "lib/discoverTrending.ts", // Trending pool: every customer's saved Instagram reads, capped per owner
   ]);
   const files: string[] = [];
   const walk = (d: string) => {

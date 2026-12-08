@@ -1,8 +1,6 @@
-// Tables that hold platform OAuth tokens, SOCIA's video cuts, and data other
-// customers or paid jobs rely on (see the list). A browser session has no
-// access to them at all (supabase/security-hardening.sql, studio-cut-meter.sql
-// and competitor-snapshots-server-only.sql revoke every privilege from anon
-// and authenticated),
+// Tables that hold platform OAuth tokens, and SOCIA's video cuts. A browser
+// session has no access to them at all (supabase/security-hardening.sql and
+// studio-cut-meter.sql revoke every privilege from anon and authenticated),
 // so an XSS or a curious owner with devtools can't read a token, or take a
 // cut around the routes that count it, through Supabase REST.
 //
@@ -30,11 +28,6 @@ export const PRIVATE_TABLES: ReadonlySet<string> = new Set([
   // so the browser can't read or rewrite it around the routes that count it
   // (lib/studioClips/cutMeter.ts, supabase/studio-cut-meter.sql).
   "studio_builds",
-  // Instagram accounts' public data as SOCIA read it from Meta. Trending, the
-  // Dashboard's viral Reels and paid Reel watching use every customer's rows
-  // (lib/discoverTrending.ts), so only SOCIA's own read may write a row
-  // (supabase/competitor-snapshots-server-only.sql).
-  "ig_competitor_snapshots",
 ]);
 
 const WRAPPED = Symbol.for("socia.privateTables");
