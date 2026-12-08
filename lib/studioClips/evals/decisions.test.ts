@@ -1,8 +1,9 @@
 // The decision evaluation cases (decisions.ts, decisions.cases.ts), checked with no model: every case is well formed;
 // the record made for it (the real retrieval, ladder, personalizeEdl and decisionRecordFrom, with cutAndRecord's copy of
 // buildFromBrief's steps and a stand-in answer) passes, and the cut carries what the record says was applied, with the person's reading given as this project's instruction; every statement fails on a record
-// changed to break only it; and, from the words alone, exactly the cases whose words ask for something fail today,
-// because nothing on main reads words into the record (the decision step, workstream D, is to).
+// changed to break only it; and, from the words alone with the decision step off (the switch-off path's record,
+// cutAndRecord), exactly the cases whose words ask for something fail. The runner scores the decision step's record
+// instead (stepCutAndRecord); that is tested in decisionStep.test.ts.
 import { describe, expect, it } from "vitest";
 import { cutDecisionSchema } from "@/lib/creativeDecision/types";
 import { DECISION_CASES, PLAN_CASES } from "./decisions.cases";
@@ -112,7 +113,7 @@ describe("the decision cases", () => {
     expect(scoreDecision(guidance, taken).failed).toEqual(expect.arrayContaining([expect.stringMatching(/^must not: a property decided by an instruction/), expect.stringMatching(/^expected: the text background is won by the brand/)]));
   });
 
-  it("from the words alone, today, exactly the cases whose words ask for something fail: nothing on main reads them into the record", async () => {
+  it("from the words alone with the decision step off, exactly the cases whose words ask for something fail: that record has no reader of words", async () => {
     const failing: string[] = [];
     for (const c of DECISION_CASES) if ((scoreDecision(c, await recordFor(c, "words"))).result === "fail") failing.push(c.id);
     expect(failing).toEqual(DECISION_CASES.filter((c) => c.reading).map((c) => c.id));
