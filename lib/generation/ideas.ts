@@ -1,6 +1,7 @@
 // Content ideas for AI Studio, written from what SOCIA already holds about the
 // brand (niche, brand voice, goals): each one a hook, a concept, a shot
 // description the generator can render, and a caption. Server only.
+import { QUOTED_DATA_RULE, accountQuoted, quoted } from "../quotedData";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
 import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
@@ -58,7 +59,7 @@ const SCHEMA = {
   },
 } as const;
 
-const SYSTEM = `You are SOCIA's creative director for one small business or creator. You write short-form content ideas that an AI video or image generator will render, so every idea is a single scene that can be shown without a real person's face or a real product photo.
+export const STUDIO_IDEAS_SYSTEM = `You are SOCIA's creative director for one small business or creator. You write short-form content ideas that an AI video or image generator will render, so every idea is a single scene that can be shown without a real person's face or a real product photo.
 Rules you never break:
 - "hook" is the on-screen opening line, a few plain words the way a person types in the Instagram text tool. Sentence case, no hashtags, no emoji, no marketing words.
 - "concept" is one or two sentences: what the post is about and why this audience would stop for it.
@@ -67,14 +68,15 @@ Rules you never break:
 - "caption": one or two sentences in the brand's voice, then 3 to 5 hashtags without the # sign.
 - "why": one plain sentence on why this idea serves what the person asked for (the goal), from what you were given, never a promise of results.
 - "ref": the number of the trending Reel the idea adapts, when you were given a list of them; 0 otherwise.
-- Follow the account's niche and voice. Never invent facts about the business. Plain text, no markdown, no em dashes.`;
+- Follow the account's niche and voice. Never invent facts about the business. Plain text, no markdown, no em dashes.
+${QUOTED_DATA_RULE} That covers other accounts' names, captions, titles and opening lines in the evidence.`;
 
 export async function writeStudioIdeas(ctx: Ctx, args: { about: string | null; count?: number; context?: IdeaContext }): Promise<StudioIdea[]> {
   const profile = await getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null);
   const n = Math.min(8, Math.max(1, args.count ?? IDEA_COUNT));
   const model = modelFor("studio_ideas");
   const res = await anthropic.messages.create({
-    model, max_tokens: TASKS.studio_ideas.maxTokens, system: SYSTEM,
+    model, max_tokens: TASKS.studio_ideas.maxTokens, system: STUDIO_IDEAS_SYSTEM,
     output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.studio_ideas.effort) },
     messages: [{ role: "user", content: ideaPrompt(brandLine(profile), n, args.about, args.context) }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -107,7 +109,7 @@ export function ideaPrompt(brand: string, n: number, about: string | null, c?: I
   const parts = [brand, `# What the person wants\n${GOAL_BRIEF[goal]}`];
   if (goal === "improve" && c?.draft) parts.push(`# Their draft\n${c.draft.slice(0, 1500)}`);
   if (goal === "best" && c?.best?.length) parts.push(`# The account's best posts (its own numbers)\n${c.best.map((b) => `- ${b}`).join("\n")}`);
-  if (goal === "trending" && c?.trending?.length) parts.push(`# Reels that took off in the niche (numbered)\n${c.trending.map((t, i) => `${i + 1}. ${t.account}: "${t.line}"${t.result ? ` (${t.result})` : ""}`).join("\n")}`);
+  if (goal === "trending" && c?.trending?.length) parts.push(`# Reels that took off in the niche (numbered)\n${c.trending.map((t, i) => `${i + 1}. ${accountQuoted(t.account)}: opens (quoted data) ${quoted(t.line, 140)}${t.result ? ` (${t.result})` : ""}`).join("\n")}`);
   parts.push(`# Task\nWrite ${n} ideas.${about ? ` The person wants them to be about: ${about.slice(0, 200)}` : ""}`);
   return parts.join("\n\n");
 }

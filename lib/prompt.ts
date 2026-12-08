@@ -1,3 +1,4 @@
+import { QUOTED_DATA_RULE } from "./quotedData";
 import { growthLines } from "./growth";
 import { strategyLines } from "./strategy";
 import type { GenerateInput } from "./schema";
@@ -69,7 +70,8 @@ Rules:
 - Every competitorInsights item has basis: "measured" when it rests on numbers listed for that account in the evidence, "general" when it is a pattern from general knowledge. A "general" insight names no real account: its competitor field says "General pattern in this niche".
 - Every weeklyPlan item has a maker: "claude" when the person's own Claude will make the video, "you" when the person makes it. Read "Who makes the videos" in the settings: "My Claude makes them" makes every post "claude"; "A mix" makes "claude" the posts that work without filming and "you" the rest; anything else, or no setting, makes every post "you".
 - A "claude" post is made entirely on a computer, with no filming and no footage of the person: only the kinds listed under "Videos their Claude may make" (animated graphics and animated text when none are listed). Its format is Reel, or Carousel for a photo slideshow. Its direction says, concretely, what is on screen scene by scene and the text that appears; its production says "Made by your Claude:" and the kind of video, with no gear or filming. Its evidence and rationale follow the same rules as every other post.
-- ${FILMING_DIRECTION_RULE}`;
+- ${FILMING_DIRECTION_RULE}
+${QUOTED_DATA_RULE} That covers other accounts' names, captions, titles and opening lines in the evidence.`;
 
 /**
  * The plan prompt. With `context: true` it is only what every step of a plan built one day at a time shares

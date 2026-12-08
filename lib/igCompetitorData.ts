@@ -159,9 +159,10 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
         // A row without the server's mark (written before it existed, or by the owner's own session) is the brand's
         // own to read, but it is read again from Meta at the next live read rather than reused as fresh, so the
         // server's marked copy replaces it (docs/security/competitor-caches-2026-12-07.md).
-        if (opts.cacheOnly || (savedFresh(r.fetched_at) && hasViewsField(r.media) && hasVideoField(r.media) && !shortRead(r.media, r.media_count) && snapshotMarked(r))) {
+        // The posts without the server's mark (and without the lone mark of an account with no posts).
+        const media: IgCompetitorPost[] = unmarked<IgCompetitorPost>(r.media);
+        if (opts.cacheOnly || (savedFresh(r.fetched_at) && hasViewsField(media) && hasVideoField(media) && !shortRead(media, r.media_count) && snapshotMarked(r))) {
           // Worked out again from the saved posts, so a change to the maths shows without a new read.
-          const media: IgCompetitorPost[] = unmarked<IgCompetitorPost>(r.media);
           const stats = media.length ? discoveryStats({ followers: r.followers ?? null, media }) : null;
           cached.set(r.handle, {
             handle: r.handle, found: true, displayName: r.display_name, biography: r.biography, profilePicture: r.profile_picture,

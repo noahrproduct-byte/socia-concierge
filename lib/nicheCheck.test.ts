@@ -13,9 +13,9 @@ describe("niche check", () => {
   it("lists every candidate with its id, kind, name and text", () => {
     const p = nicheCheckPrompt("Niche: Climbing > Bouldering app.", items);
     expect(p).toContain("# The brand\nNiche: Climbing > Bouldering app.");
-    expect(p).toContain("C1 | channel | Magnus Midtbø | Climbing videos from a former pro climber.");
-    expect(p).toContain("C2 | channel | Papa Meat");
-    expect(p).toContain("V1 | video | CGTN | Watch: Panda gets tree-climbing lesson from human");
+    expect(p).toContain('C1 | channel | name (quoted data): "Magnus Midtbø" | description (quoted data): "Climbing videos from a former pro climber."');
+    expect(p).toContain('C2 | channel | name (quoted data): "Papa Meat"');
+    expect(p).toContain('V1 | video | name (quoted data): "CGTN" | title (quoted data): "Watch: Panda gets tree-climbing lesson from human"');
   });
 
   it("keeps only listed ids the model returned, and nothing when the answer is not usable", () => {

@@ -2,7 +2,7 @@
 // brand's memory of it (lib/discoverStyle.ts). The memory sits on the brand row
 // (brand_detail.discover), like the rater's log, so it needs no table. Server only.
 
-import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
+import { QUOTED_DATA_RULE, accountOf, quoted } from "./quotedData";
 import type { Ctx } from "@/lib/context";
 import { brandWorkspace } from "@/lib/context";
 import { updateWorkspace } from "@/lib/workspaces";
@@ -204,7 +204,16 @@ const fitSchema = {
   required: ["accounts"],
 } as const;
 
-const FIT_SYSTEM = `You sort other Instagram accounts for a business or creator, using the rules you are given:
+/** The accounts the fit call reads: handle, then name, bio and captions as quoted data (lib/quotedData.ts). Pure. */
+export function fitList(batch: Pick<FitCandidate, "handle" | "name" | "bio" | "captions">[]): string {
+  return batch.map((a, j) => [
+    `[${j}] ${accountOf(a.handle, a.handle)}${a.name ? ` (name, quoted data: ${quoted(a.name, 100)})` : ""}`,
+    a.bio ? `Bio (quoted data): ${quoted(a.bio, 300)}` : "Bio: none",
+    ...a.captions.slice(0, 4).map((c) => `Caption (quoted data): ${quoted(c, 160)}`),
+  ].join("\n")).join("\n\n");
+}
+
+export const FIT_SYSTEM = `You sort other Instagram accounts for a business or creator, using the rules you are given:
 - "competitor": a direct competitor, as the rules define it.
 - "niche": not a competitor, but its videos are about the same subject or show the same kind of products in action, so its Reels are worth copying.
 - "off": neither. An account whose video style is similar but whose subject is unrelated (sports, celebrities, news, comedy about something else) is always off.
@@ -226,11 +235,7 @@ export async function judgeFit(ownerId: string, brand: BrandForFit, accounts: Fi
   if (!about) return out;
   for (let i = 0; i < accounts.length; i += FIT_PER_CALL) {
     const batch = accounts.slice(i, i + FIT_PER_CALL);
-    const list = batch.map((a, j) => [
-      `[${j}] ${accountQuoted(`@${a.handle}`)}${a.name ? ` (name, quoted data: ${quoted(a.name, 100)})` : ""}`,
-      a.bio ? `Bio (quoted data): ${quoted(a.bio, 300)}` : "Bio: none",
-      ...a.captions.slice(0, 4).map((c) => `Caption (quoted data): ${quoted(c, 160)}`),
-    ].join("\n")).join("\n\n");
+    const list = fitList(batch);
     try {
       const model = modelFor("discover_fit");
       const res = (await anthropic.messages.create({
@@ -271,7 +276,12 @@ const reelSchema = {
   required: ["reels"],
 } as const;
 
-const REEL_SYSTEM = `You look at Reels from other Instagram accounts and decide which ones a brand could make its own version of.
+/** One Reel the Reel check reads: its account, and its caption as quoted data. Pure. */
+export function reelLine(j: number, r: Pick<ReelCandidate, "account" | "caption">): string {
+  return `[${j}] by ${accountOf(r.account, r.account)}. Caption (quoted data): ${r.caption ? quoted(r.caption, 300) : "none"}`;
+}
+
+export const REEL_SYSTEM = `You look at Reels from other Instagram accounts and decide which ones a brand could make its own version of.
 A Reel is copyable when the brand could remake it about its own product or subject:
 - it shows a product like the brand's in use, explains a feature, or gives a tip in the brand's space; or
 - it comes from a business of the same kind anywhere (for a restaurant: another restaurant's dish, kitchen, staff or customer moment), so the brand can film its own version at its own place; or
@@ -296,7 +306,7 @@ export async function judgeReels(ownerId: string, brand: BrandForFit & { style?:
     type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
     const content: Block[] = [{ type: "text", text: `${about}\n\nThe Reels:` }];
     batch.forEach((r, j) => {
-      content.push({ type: "text", text: `[${j}] by ${accountQuoted(`@${r.account}`)}. Caption (quoted data): ${r.caption ? quoted(r.caption, 300) : "none"}` });
+      content.push({ type: "text", text: reelLine(j, r) });
       const img = images[j];
       if (img) content.push({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } });
     });

@@ -13,7 +13,7 @@ import type { FeedReel } from "./discoverFeed";
 import { reelKey } from "./discoverStyle";
 import { MIN_VIEWS, WINDOW_DAYS, byLifecycle, patternsOf, trendRead, type Observation, type TrendStatus } from "./trendMomentum";
 import { formatKey, formatLines, type Watch, type WatchView } from "./trendWatch";
-import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
+import { QUOTED_DATA_RULE, accountOf as accountRef, quoted } from "./quotedData";
 
 /** The store's shape version: older stores (adaptability scores) are dropped and every Reel judged again. */
 export const NICHE_VERSION = 2;
@@ -207,7 +207,7 @@ export function nicheInput(business: string[], reels: FeedReel[], nicheHandles: 
     "# The business",
     business.length ? business.join("\n") : "Only its name is known.",
     "# Reels",
-    ...reels.map((r, i) => `T${i + 1}: ${accountQuoted(`@${accountOf(r)}`)}${nicheHandles.has(accountOf(r)) ? " (an account the business follows in its niche)" : ""} | caption (quoted data): ${r.title ? quoted(r.title, 200) : "none"}${r.structures.length ? ` | hook: ${r.structures.map((x) => quoted(x, 60)).join(", ")}` : ""}${r.topics.length ? ` | about: ${r.topics.map((x) => quoted(x, 60)).join(", ")}` : ""}`),
+    ...reels.map((r, i) => `T${i + 1}: ${accountRef(r.accountHandle, r.accountName)}${nicheHandles.has(accountOf(r)) ? " (an account the business follows in its niche)" : ""} | caption (quoted data): ${r.title ? quoted(r.title, 200) : "none"}${r.structures.length ? ` | hook: ${r.structures.map((x) => quoted(x, 60)).join(", ")}` : ""}${r.topics.length ? ` | about: ${r.topics.map((x) => quoted(x, 60)).join(", ")}` : ""}`),
   ].join("\n");
 }
 

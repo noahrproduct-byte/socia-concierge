@@ -4,6 +4,7 @@
 // source that can't run says so in `notes`, which reach both the model and
 // the person, so an answer never implies research that didn't happen.
 
+import { accountQuoted, quoted } from "../quotedData";
 import { channelAverages, researchVideos, videoById, youtubeVideoId, ytConfigured } from "@/lib/youtube";
 import { nicheReadFor } from "@/lib/intel/profileLoad";
 import { trendsEvidence } from "@/lib/trendSignals";
@@ -12,6 +13,11 @@ import { linkIn, type ResearchIntent, type SourcePlan } from "./intent";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
+
+/** The video the person linked, for the prompt: its title and channel are someone else's words, as quoted data. Pure. */
+export function linkedVideoBlock(ref: ResearchReference): string {
+  return `# The video the user linked\n${ref.url}\n${ref.readable ? `${ref.platform}: title (quoted data) ${quoted(ref.title, 200)} by ${accountQuoted(ref.creator)}, ${ref.durationSec ?? "?"}s, ${ref.views?.toLocaleString("en-US") ?? "views not published"} views.` : "Not readable."} ${ref.note}`;
+}
 
 export type ResearchReference = { url: string; platform: string; title: string | null; creator: string | null; views: number | null; durationSec: number | null; readable: boolean; note: string };
 
@@ -65,7 +71,7 @@ async function reference(url: string): Promise<ResearchReference> {
   const yt = youtubeVideoId(url);
   if (yt && ytConfigured()) {
     const v = await videoById(yt).catch(() => null);
-    if (v) return { url, platform: "youtube", title: v.title, creator: v.channelTitle, views: v.views, durationSec: v.durationSec, readable: true, note: `SOCIA read this video's public details from YouTube (title, description, tags, length, numbers). It did not watch the video itself.${v.description ? ` Description: "${v.description.slice(0, 400)}"` : ""}${v.tags.length ? ` Tags: ${v.tags.join(", ")}.` : ""}` };
+    if (v) return { url, platform: "youtube", title: v.title, creator: v.channelTitle, views: v.views, durationSec: v.durationSec, readable: true, note: `SOCIA read this video's public details from YouTube (title, description, tags, length, numbers). It did not watch the video itself.${v.description ? ` Description (quoted data): ${quoted(v.description, 400)}` : ""}${v.tags.length ? ` Tags (quoted data): ${v.tags.slice(0, 20).map((t) => quoted(t, 40)).join(", ")}.` : ""}` };
   }
   const platform = /instagram/i.test(url) ? "instagram" : /tiktok/i.test(url) ? "tiktok" : "youtube";
   return {
@@ -127,7 +133,7 @@ export async function gatherResearch(opts: {
     if (t) blocks.push(`# Hooks and topics leading in the brand's niche (SOCIA's grouping of other accounts' recent Reels)\n${t}`);
   }
   if (ref) {
-    blocks.push(`# The video the user linked\n${ref.url}\n${ref.readable ? `${ref.platform}: "${ref.title}" by ${ref.creator}, ${ref.durationSec ?? "?"}s, ${ref.views?.toLocaleString("en-US") ?? "views not published"} views.` : "Not readable."} ${ref.note}`);
+    blocks.push(linkedVideoBlock(ref));
     notes.push(ref.readable ? "Read the linked video's public details (not the video itself)." : ref.note);
   }
   return { evidence: blocks.join("\n\n"), examples, notes, reference: ref };

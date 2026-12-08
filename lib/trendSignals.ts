@@ -452,7 +452,7 @@ export function provenEvidence(list: ProvenReel[], isCompetitor?: (r: ProvenReel
       `${PLATFORM_NAME[r.platform] ?? r.platform} ${r.format} by ${accountQuoted(accountLabel(r))}${isCompetitor ? (isCompetitor(r) ? " (a competitor)" : " (another account in the niche)") : ""}`,
       r.line ? `opens: ${quoted(r.line, 200)}` : r.title ? `about: ${quoted(r.title, 100)}` : null,
       refResult(r) || null,
-      r.structures.length ? `hook structure: ${r.structures.join(", ")}` : null,
+      r.structures.length ? `hook structure: ${r.structures.map((x) => quoted(x, 60)).join(", ")}` : null,
       r.topics.length ? `topic: ${r.topics.join(", ")}` : null,
       r.track ? `track record ${r.track.score}/100` : null,
       // How its account's videos are made (Discover's read of its covers): what a filming example must match.

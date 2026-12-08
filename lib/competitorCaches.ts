@@ -15,8 +15,8 @@
 //     digest of everything other brands are shown from the row. Other brands' Trending takes only rows whose mark
 //     verifies (lib/discoverTrending.ts); a row the owner's session wrote has none it could make.
 //
-// The mark is kept inside the row's existing JSON (media[0].sig): no column, so it works before any SQL runs.
-// A row with no posts has nowhere to keep it, and is never taken by another brand (it has no Reels to show).
+// The mark is kept inside the row's existing JSON (media[0].sig; for an account with no posts, media is [{ sig }]):
+// no column, so it works before any SQL runs. A row with no posts is never taken by another brand (no Reels to show).
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -64,7 +64,7 @@ export const isServiceClient = (c: unknown): boolean => Boolean(c && typeof c ==
  *    user_id, checked against the session's verified user); the server's own client (a scheduled job, or an
  *    invited person whose context lib/context.ts already resolved) writes for the owner it names, as it always did.
  */
-export async function cacheWriter(who: AskingCtx | AskingClient, opts: { roles?: readonly ("admin" | "member")[] } = {}): Promise<CacheWriter | null> {
+export async function cacheWriter(who: AskingCtx | AskingClient): Promise<CacheWriter | null> {
   try {
     if (!who || typeof who.ownerId !== "string" || !who.ownerId) return null;
     const svc = createServiceClient();
@@ -79,8 +79,7 @@ export async function cacheWriter(who: AskingCtx | AskingClient, opts: { roles?:
       if (!wsId) return null;
       const { data, error } = await svc.from("workspace_members").select("role").eq("workspace_id", wsId).eq("user_id", who.viewerId).maybeSingle();
       const role = (data as { role?: string } | null)?.role;
-      const allowed = opts.roles ?? INVITED;
-      return !error && (role === "admin" || role === "member") && allowed.includes(role) ? issue(who.ownerId, wsId, role) : null;
+      return !error && INVITED.find((x) => x === role) ? issue(who.ownerId, wsId, role as "admin" | "member") : null;
     }
     if (isServiceClient(who.client)) return issue(who.ownerId, null, "server");
     const auth = (who.client as { auth?: { getUser?: () => Promise<{ data?: { user?: { id?: string } | null } }> } } | null)?.auth;
@@ -112,15 +111,44 @@ export type MarkedFields = {
   media: unknown; fetched_at: string;
 };
 
+/**
+ * Where the mark lives: on the first post, or, for an account with no posts, as the only entry of media, an object
+ * with the mark alone ({ sig }). Every reader of media goes through unmarked() or keeps only entries with a post's
+ * fields (a link, a time, counts), so the lone mark is never taken for a post (lib/competitorCaches.test.ts).
+ */
+const isMarkOnly = (m: unknown): boolean => Boolean(m && typeof m === "object" && !Array.isArray(m) && Object.keys(m).length === 1 && "sig" in (m as object));
+
 /** The posts without the mark, as the database holds them (through JSON: no undefined). */
 const postsOf = (media: unknown): unknown[] => {
   if (!Array.isArray(media)) return [];
-  return (JSON.parse(JSON.stringify(media)) as unknown[]).map((m, i) => {
+  return (JSON.parse(JSON.stringify(media)) as unknown[]).filter((m) => !isMarkOnly(m)).map((m, i) => {
     if (i !== 0 || !m || typeof m !== "object" || Array.isArray(m)) return m;
     const { sig: _sig, ...rest } = m as Record<string, unknown>;
     return rest;
   });
 };
+
+/** The most posts a marked row holds (Business Discovery is asked for 30): a row with more is never hashed. */
+export const MAX_MARKED_POSTS = 40;
+const MAX_TEXT = 4096;
+const shortText = (v: unknown) => v == null || typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.length <= MAX_TEXT);
+
+/**
+ * Whether a stored row is the size the server writes, checked before any hashing: at most MAX_MARKED_POSTS posts,
+ * each a flat object of a dozen fields whose texts fit, and a mark that looks like one. Cheap; a row an owner's
+ * session padded to cost the pool a large hash is refused here.
+ */
+function markable(r: Partial<MarkedFields>): string | null {
+  if (!Array.isArray(r.media) || !r.media.length || r.media.length > MAX_MARKED_POSTS) return null;
+  if (!shortText(r.handle) || !shortText(r.display_name) || !shortText(r.profile_picture) || !shortText(r.user_id)) return null;
+  for (const m of r.media) {
+    if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+    const vals = Object.values(m as Record<string, unknown>);
+    if (vals.length > 12 || !vals.every(shortText)) return null;
+  }
+  const sig = (r.media[0] as { sig?: unknown }).sig;
+  return typeof sig === "string" && /^[0-9a-f]{64}$/.test(sig) ? sig : null;
+}
 
 function mac(k: string, r: MarkedFields): string | null {
   // To the millisecond, whether the read time comes back as text (PostgREST) or as a Date (a direct Postgres client).
@@ -134,22 +162,25 @@ function mac(k: string, r: MarkedFields): string | null {
   return createHmac("sha256", k).update(`competitor-snapshot:v1:${r.user_id}:-:${r.handle}:${at}:${shown}`).digest("hex");
 }
 
-/** The posts as the server stores them: the mark on the first one. Null without a key or posts (nothing is marked). */
+/**
+ * The posts as the server stores them: the mark on the first one, or alone ([{ sig }]) for an account with no posts,
+ * so its read is reused for six hours like any other. Null without a key (nothing is marked).
+ */
 export function markedMedia(r: Omit<MarkedFields, "media"> & { media: IgCompetitorPost[] }): (IgCompetitorPost & { sig?: string })[] | null {
   const k = key();
-  if (!k || !r.media.length) return null;
+  if (!k) return null;
   const plain = postsOf(r.media) as IgCompetitorPost[];
   const sig = mac(k, { ...r, media: plain });
-  return sig ? [{ ...plain[0], sig }, ...plain.slice(1)] : null;
+  if (!sig) return null;
+  return plain.length ? [{ ...plain[0], sig }, ...plain.slice(1)] : [{ sig } as unknown as IgCompetitorPost & { sig: string }];
 }
 
 /** Whether a stored snapshot row carries the server's mark for exactly these fields. Constant-time; never logged. */
 export function snapshotMarked(r: Partial<MarkedFields> | null | undefined): boolean {
   try {
-    if (!r || !Array.isArray(r.media) || !r.media.length) return false;
-    const first = r.media[0] as { sig?: unknown } | null;
-    const sig = first && typeof first === "object" ? first.sig : null;
-    if (typeof sig !== "string" || !/^[0-9a-f]{64}$/.test(sig)) return false;
+    if (!r) return false;
+    const sig = markable(r);
+    if (!sig) return false;
     const k = key();
     if (!k) return false;
     const want = mac(k, r as MarkedFields);

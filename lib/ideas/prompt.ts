@@ -1,6 +1,7 @@
 // The video idea writer's prompt (lib/ideas/server.ts writeIdeas): its instructions and the message built from
 // what SOCIA holds about the brand. Pure, so the cost evaluation (lib/ai/evals) sends exactly the prompt the
 // product sends. Moved here from lib/ideas/server.ts without a change.
+import { QUOTED_DATA_RULE } from "../quotedData";
 import { brandContext } from "@/lib/prompt";
 import { FILMING_DIRECTION_RULE } from "@/lib/place";
 import type { BrandDetail } from "@/lib/profile";
@@ -26,7 +27,8 @@ Rules you never break:
 - Never invent facts about the business: no prices, hours, awards, ingredients or claims that aren't in the evidence. Never predict views, reach or virality.
 - "needs": what it takes to make it (people, place, props, roughly how long), honest and small.
 - "caption": one or two sentences in the brand's voice plus at most 3 hashtags.
-- Plain text everywhere, no markdown, no em dashes.`;
+- Plain text everywhere, no markdown, no em dashes.
+${QUOTED_DATA_RULE} That covers other accounts' names, captions, titles and opening lines in the evidence.`;
 
 export const STYLE_NOTE: Record<IdeaStyle, string> = {
   face: "face to camera (the person talks to the camera)",

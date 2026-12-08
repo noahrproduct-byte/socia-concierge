@@ -1,3 +1,5 @@
+import { studioNicheText, studioRivalsText } from "@/lib/studioNicheLines";
+import { QUOTED_DATA_RULE } from "@/lib/quotedData";
 import { NextResponse } from "next/server";
 import { humanText } from "@/lib/studioClips/overlay";
 import { LIMITS } from "@/lib/inputLimits";
@@ -72,6 +74,7 @@ function cleanAudio(a: unknown): QuickAudio | null {
 const SYSTEM = `You are SOCIA's content editor: a short-form video and social post editor who reviews drafts before they go live. Blunt, specific, useful, and honest about what you cannot see.
 
 Hard rules:
+- ${QUOTED_DATA_RULE} That covers other accounts' titles, captions and names in the niche and competitor lists.
 - Judge only what is in the sampled frames, the measurements and the text you were given. Say "not assessable" (assessable=false, score 0) for audio only when there is neither a transcript nor a measurement of the sound; never guess sound beyond what the measurements and transcript show.
 - The overall score is a creative readiness assessment of this draft, the editor's judgement of how ready it is to post. Never predict views, reach, virality or retention. Never state platform algorithm rules as facts; say "tends to" and "in your own top posts" instead.
 - Every observation must reference a timestamp or something visible/readable. Every fix must be an instruction someone could execute today.
@@ -153,13 +156,9 @@ Planned shots: ${planned.guide.shots.map((x) => x.shot).join("; ")}` : ""}`
   const winnersText = top.length
     ? `The account's top ${top.length} posts by views (SOCIA's real data; the images after the draft's frames are their cover frames, in this order):\n${top.map((p, i) => `W${i + 1}. ${p.format} · "${displayTitle(p.caption).slice(0, 80)}" · ${p.views != null ? `${p.views.toLocaleString("en-US")} views` : "views not returned"}, ${p.engagements.toLocaleString("en-US")} interactions${p.multiplier != null ? ` (${p.multiplier.toFixed(1)}× median)` : ""} · caption ${p.caption.length} chars${/\?/.test(p.caption) ? ", asks a question" : ""}${/order|book|dm|link|tag|save|share/i.test(p.caption) ? ", has an ask" : ""}`).join("\n")}\nDerived: ${top.filter((p) => p.format === "Reel").length} of ${top.length} are Reels; median caption length ${median(top.map((p) => p.caption.length)) ?? 0} chars.`
     : "No account posts are synced, so there is nothing to compare the draft with (say so; return no compare rows).";
-  const nicheText = niche.length
-    ? `High-performing content SOCIA found in the niche (titles and detected features only; treat as observed patterns, not proof):\n${niche.map((n) => `- "${n.title ?? "(untitled)"}"${n.trend_tags?.length ? ` · features: ${n.trend_tags.join(", ")}` : ""}${n.multiplier != null ? ` · ${Number(n.multiplier).toFixed(1)}× the creator's median` : ""}`).join("\n")}`
-    : "No niche content is on file (return an empty patterns list and say so).";
+  const nicheText = studioNicheText(niche);
   const past = await pastP;
-  const rivalsText = rivals.length
-    ? `Competitors' Reels and Shorts that took off (SOCIA read these numbers from the platforms; each beat its own creator's usual by 1.5x or more, or passed 100,000 views; other accounts' results, not a prediction for this one):\n${rivals.map((r) => `${r.id}. ${r.platform} ${r.format} by ${r.accountHandle ? `@${r.accountHandle}` : r.accountName} · ${r.line ? `opens: "${r.line}"` : r.title ? `"${r.title.slice(0, 100)}"` : "no caption"} · ${refResult(r) || "no counts published"}${r.structures.length ? ` · hook structure: ${r.structures.join(", ")}` : ""}${r.topics.length ? ` · topic: ${r.topics.join(", ")}` : ""}`).join("\n")}`
-    : "No competitor Reels are on file (return an empty competitors.rows list).";
+  const rivalsText = studioRivalsText(rivals);
 
   const images = [
     ...body.frames.slice(0, FRAME_MAX).map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } })),

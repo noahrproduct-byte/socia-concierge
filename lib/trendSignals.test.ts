@@ -147,7 +147,7 @@ describe("proven Reels", () => {
     const { provenEvidence, provenReels } = await import("./trendSignals");
     const block = provenEvidence(provenReels(reels, { fill: true }));
     expect(block).toContain("not a prediction for this one");
-    expect(block).toContain('- R1 | Instagram Reel by @a | opens: "POV: you walk in and the pizza is ready" | 240K views, 6.0x their usual | hook structure: POV');
+    expect(block).toContain('- R1 | Instagram Reel by @a | opens: "POV: you walk in and the pizza is ready" | 240K views, 6.0x their usual | hook structure: "POV"');
     expect(block).not.toContain("b1");
     expect(block.split("\n").filter((l) => l.startsWith("- R"))).toHaveLength(3);
     expect(provenEvidence([])).toBe("");

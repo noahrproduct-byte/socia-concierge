@@ -150,20 +150,35 @@ function snapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, 
   return rows;
 }
 
-/** The last read of the saved rows: rows checked (at most 2 x ROWS), how many carried the server's mark, and reads made. */
+/** The last read of the saved rows: rows looked at (at most 2 x ROWS), how many were used, and reads made. */
 export const lastSnapshotRead = { rows: 0, marked: 0, reads: 0 };
 
 type OwnedRow = SnapRow & { user_id?: string };
 
-/** A saved row as the pools may use it: only when the server marked it, without the mark. One check. Pure but for the key. */
-function markedRow(r: OwnedRow): SnapRow | null {
-  if (!snapshotMarked(r as never)) return null;
-  const { user_id: _owner, ...rest } = r;
-  return { ...rest, media: unmarked(r.media) };
+/**
+ * A checker of saved rows for one pool build: a row is used only when the server marked it, without the mark; a row
+ * with no posts has nothing to show and is left out. An owner whose rows failed the check FLOOD_ROWS times in this
+ * build has the rest of its rows refused without hashing, so planted rows cost at most FLOOD_ROWS hashes an owner.
+ */
+function rowChecker() {
+  const failed = new Map<string, number>();
+  const check = (r: OwnedRow): { row: SnapRow | null; failed: boolean } => {
+    const owner = typeof r.user_id === "string" ? r.user_id : "";
+    if ((failed.get(owner) ?? 0) >= FLOOD_ROWS || !snapshotMarked(r as never)) {
+      failed.set(owner, (failed.get(owner) ?? 0) + 1);
+      return { row: null, failed: true };
+    }
+    const { user_id: _owner, ...rest } = r;
+    const media = unmarked(r.media);
+    // An account with no posts has nothing to show another brand: left out, as before it could be marked.
+    return { row: media.length ? { ...rest, media } : null, failed: false };
+  };
+  return { check, failed };
 }
-/** Saved rows as the pools may use them: only the ones the server marked, without the mark. One check per row. */
+/** Saved rows as the pools may use them: only the ones the server marked, without the mark. At most one hash per row. */
 export function markedRows(rows: OwnedRow[]): SnapRow[] {
-  return rows.map(markedRow).filter((r): r is SnapRow => r !== null);
+  const { check } = rowChecker();
+  return rows.map((r) => check(r).row).filter((r): r is SnapRow => r !== null);
 }
 
 /**
@@ -187,19 +202,20 @@ async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createService
     if (error) throw error;
     return ((data ?? []) as OwnedRow[]).slice(0, ROWS);
   };
+  const { check, failed } = rowChecker();
   const first = await read([]);
-  const firstChecked = first.map((r) => ({ r, ok: markedRow(r) }));
-  let kept = firstChecked.flatMap((x) => (x.ok ? [x.ok] : []));
+  const firstChecked = first.map(check);
+  let kept = firstChecked.flatMap((x) => (x.row ? [x.row] : []));
+  const usable = firstChecked.filter((x) => !x.failed).length;
   let checked = first.length, reads = 1;
-  // A full window mostly unmarked: read once more without the owners who wrote many of them (never more than once).
-  if (first.length >= ROWS && kept.length < ROWS / 2) {
-    const bad = new Map<string, number>();
-    for (const { r, ok } of firstChecked) if (!ok && typeof r.user_id === "string") bad.set(r.user_id, (bad.get(r.user_id) ?? 0) + 1);
-    const flood = [...bad].filter(([id, n]) => n >= FLOOD_ROWS && /^[0-9a-f-]{36}$/i.test(id)).map(([id]) => id).slice(0, 50);
+  // A full window mostly failing the check (unmarked, or a mark that doesn't verify): read once more without the
+  // owners whose rows failed it FLOOD_ROWS times (never more than once).
+  if (first.length >= ROWS && usable < ROWS / 2) {
+    const flood = [...failed].filter(([id, n]) => n >= FLOOD_ROWS && /^[0-9a-f-]{36}$/i.test(id)).map(([id]) => id).slice(0, 50);
     if (flood.length) {
       const seen = new Set(first.map((r) => `${r.user_id}:${r.handle}`));
       const second = (await read(flood)).filter((r) => !seen.has(`${r.user_id}:${r.handle}`));
-      kept = [...kept, ...markedRows(second)].slice(0, ROWS);
+      kept = [...kept, ...second.map(check).flatMap((x) => (x.row ? [x.row] : []))].slice(0, ROWS);
       checked += second.length;
       reads++;
     }

@@ -14,6 +14,7 @@
 // to run, so the brand's own results decide (phase 4 tracks them).
 // Pure and browser-safe.
 
+import { accountQuoted, quoted } from "../quotedData";
 import { hookLine, hookStructures, type TrendExample, type TrendGroup, type TrendSignals } from "../trendSignals";
 import { tagsFor } from "../competitorPatterns";
 import { tagGroup } from "../discovery";
@@ -157,6 +158,6 @@ export function opportunitiesEvidence(list: Opportunity[]): string {
   if (!list.length) return "";
   return [
     "Growth opportunities SOCIA found by comparing this account with the accounts it learns from (seen on other accounts, untested on this one; a test to run, never a promise):",
-    ...list.map((o) => `- ${o.title}. Observed: ${o.observed} This account: ${o.you} How to try it: ${o.how}${o.examples.length ? ` Examples: ${o.examples.map((e) => `${e.account} "${e.line}"`).join("; ")}` : ""}`),
+    ...list.map((o) => `- ${o.title}. Observed: ${o.observed} This account: ${o.you} How to try it: ${o.how}${o.examples.length ? ` Examples (quoted data): ${o.examples.map((e) => `${accountQuoted(e.account)} ${quoted(e.line, 140)}`).join("; ")}` : ""}`),
   ].join("\n");
 }

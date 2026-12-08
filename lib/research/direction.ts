@@ -5,6 +5,8 @@
 // length and numbers (it doesn't watch the video), so it is called a style,
 // never a verified analysis. Pure and browser-safe.
 
+import { accountQuoted, quoted } from "../quotedData";
+
 export const CREATIVE_STYLES = [
   { id: "talking_head_story", label: "Talking-head story", edit: "Person to camera telling it as a story; few cuts, captions on every line" },
   { id: "talking_head_graphics", label: "Talking head with graphics", edit: "Person to camera with animated text, icons or screen inserts over the words" },
@@ -55,7 +57,8 @@ export function sanitizeDirection(v: unknown): CreativeDirection | null {
 /** The direction as a prompt block for every later message in the chat. */
 export function directionBlock(d: CreativeDirection | null): string {
   if (!d) return "";
-  const ref = (r: DirectionRef) => `${styleLabel(r.style)} (option ${r.letter}, like "${r.title}" by ${r.creator}): ${styleEdit(r.style)}${r.techniques.length ? `. Techniques to adapt: ${r.techniques.join("; ")}` : ""}`;
+  // The reference's title and creator are other people's words: quoted data (lib/quotedData.ts).
+  const ref = (r: DirectionRef) => `${styleLabel(r.style)} (option ${r.letter}, like the video titled ${quoted(r.title, 140)} by ${accountQuoted(r.creator)}): ${styleEdit(r.style)}${r.techniques.length ? `. Techniques to adapt: ${r.techniques.join("; ")}` : ""}`;
   const what = d.kind === "own" ? `In the person's own words: "${d.own}"`
     : d.kind === "combined" ? `Two styles combined:\n- ${ref(d.refs[0])}\n- ${ref(d.refs[1])}\nBlend them: take the structure of the first and the look of the second unless the person says otherwise.`
     : ref(d.refs[0]);

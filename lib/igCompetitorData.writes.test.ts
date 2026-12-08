@@ -10,6 +10,7 @@ import { fakeDb, filterOf, type FakeDb, type Q } from "./backgroundAi/fakeDb.tes
 const SERVICE = Symbol.for("socia.service-role-client");
 let svc: FakeDb;
 let reads: string[];
+let noPosts = false;
 vi.mock("./supabase/service", () => ({ createServiceClient: () => svc }));
 vi.mock("./igResearch", () => ({ researchConnection: async () => ({ igUserId: "socia-research", pageToken: "TEST" }) }));
 vi.mock("./reelObservations", () => ({ recordObservations: async () => 0 }));
@@ -18,7 +19,7 @@ vi.mock("./igBusinessDiscovery", () => ({
   discoveryStats: () => ({ postsPerWeek: 2, medianEngagement: 10, engagementRate: 0.01 }),
   businessDiscovery: async (_id: string, _t: string, handle: string) => {
     reads.push(handle);
-    return { ok: true, account: { username: handle, name: `Name of ${handle}`, biography: null, profilePicture: null, followers: 500, mediaCount: 40, media: [
+    return { ok: true, account: { username: handle, name: `Name of ${handle}`, biography: null, profilePicture: null, followers: 500, mediaCount: noPosts ? 0 : 40, media: noPosts ? [] : [
       { id: "1", caption: "Fresh dough", mediaType: "VIDEO", mediaUrl: "https://scontent.cdninstagram.com/v.mp4", thumbnailUrl: "https://scontent.cdninstagram.com/t.jpg", permalink: "https://www.instagram.com/reel/ABCD1234/", timestamp: "2026-12-05T10:00:00+0000", likes: 10, comments: 1, views: 900 },
     ] } };
   },
@@ -49,6 +50,7 @@ const saved = () => svc.log.filter((q) => q.table === "ig_competitor_snapshots" 
 
 beforeEach(() => {
   reads = [];
+  noPosts = false;
   svc = fakeDb(svcAnswer);
   Object.defineProperty(svc, SERVICE, { value: true });
 });
@@ -103,5 +105,27 @@ describe("a saved read without the server's mark", () => {
     const res = await igCompetitorRows(sessionOf(O, [{ ...fields, media: [post] }]), O, ["rival_pizza"], false, { cacheOnly: true });
     expect(reads).toEqual([]);
     expect(res.competitors[0]).toMatchObject({ found: true, handle: "rival_pizza" });
+  });
+});
+
+describe("an account with no posts", () => {
+  it("is read from Meta once and its saved read reused for six hours, like any other", async () => {
+    noPosts = true;
+    const by = { viewerId: O, ownerId: O, workspace: null };
+    await igCompetitorRows(sessionOf(O), O, ["quiet_account"], false, { by });
+    expect(reads).toEqual(["quiet_account"]);
+    const row = saved()[0] as unknown as Record<string, unknown>;
+    expect(row.media).toEqual([{ sig: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    // The saved row as the database gives it back, on every later call within six hours: no read of Meta.
+    const stored = { ...row, fetched_at: String(row.fetched_at).replace("Z", "+00:00") };
+    for (let i = 0; i < 5; i++) {
+      const res = await igCompetitorRows(sessionOf(O, [stored]), O, ["quiet_account"], false, { by });
+      expect(res.competitors[0]).toMatchObject({ found: true, handle: "quiet_account", media: [] });
+    }
+    expect(reads).toEqual(["quiet_account"]);
+    // Past six hours it is read again.
+    const old = { ...stored, fetched_at: new Date(Date.now() - 7 * 3_600_000).toISOString() };
+    await igCompetitorRows(sessionOf(O, [old]), O, ["quiet_account"], false, { by });
+    expect(reads).toEqual(["quiet_account", "quiet_account"]);
   });
 });

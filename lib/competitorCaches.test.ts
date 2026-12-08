@@ -88,11 +88,47 @@ describe("the server's mark on a snapshot row", () => {
     expect(snapshotMarked(forged)).toBe(false);
   });
 
-  it("is never there on a row with no posts, and is left out of what is shown", () => {
-    expect(markedMedia({ user_id: O, handle: "x", display_name: null, profile_picture: null, followers: null, fetched_at: AT, media: [] })).toBeNull();
-    expect(snapshotMarked({ user_id: O, handle: "x", display_name: null, profile_picture: null, followers: null, fetched_at: AT, media: [] })).toBe(false);
+  it("an account with no posts is marked too, by a lone mark that is never a post", () => {
+    const empty = { user_id: O, handle: "quiet_account", display_name: "Quiet", profile_picture: null, followers: 10, fetched_at: AT };
+    const media = markedMedia({ ...empty, media: [] })!;
+    expect(media).toHaveLength(1);
+    expect(Object.keys(media[0])).toEqual(["sig"]);
+    expect(snapshotMarked({ ...empty, media })).toBe(true);
+    expect(snapshotMarked({ ...empty, followers: 11, media })).toBe(false);
+    expect(snapshotMarked({ ...empty, media: [] })).toBe(false);
+    expect(unmarked(media)).toEqual([]);
     expect(unmarked(honest().media)[0]).not.toHaveProperty("sig");
     expect(unmarked(honest().media)).toEqual([post(1), post(2)]);
+  });
+
+  it("every reader of a row's posts ignores the lone mark", async () => {
+    const lone = markedMedia({ user_id: O, handle: "quiet_account", display_name: null, profile_picture: null, followers: 10, fetched_at: AT, media: [] })!;
+    const { igPosts } = await import("./trendSignalsLoad");
+    const { hasViewsField, hasVideoField, shortRead } = await import("./igCompetitorData");
+    const { igSnapLine } = await import("./planEvidence");
+    const { selectedCompetitorLines } = await import("./askContext");
+    const { competitorsChanged } = await import("./backgroundAi/rule");
+    const { cleanSnapRow } = await import("./discoverTrending");
+    // lib/igCompetitorData.ts reads the cache through unmarked(): fresh, and no posts.
+    expect([hasViewsField(unmarked(lone)), hasVideoField(unmarked(lone)), shortRead(unmarked(lone), 0)]).toEqual([true, true, false]);
+    // lib/trendSignalsLoad.ts cachedIgCompetitors -> igPosts: only entries with a link.
+    expect(igPosts({ handle: "quiet_account", found: true, media: lone as never })).toEqual([]);
+    // lib/planEvidence.ts igSnapLine (plans, Ask): no "(last 1)" post counted.
+    expect(igSnapLine({ user_id: O, handle: "quiet_account", display_name: null, followers: 10, posts_per_week: null, median_engagement: 4, media: lone, fetched_at: AT } as never)).not.toMatch(/last 1\b/);
+    // lib/askContext.ts: the selected competitor's most-liked posts.
+    const snaps = new Map([["quiet_account", { handle: "quiet_account", followers: 10, media: lone, fetched_at: AT } as never]]);
+    expect(selectedCompetitorLines(null, [], snaps, ["quiet_account"]).join("\n")).not.toMatch(/recent posts/);
+    // lib/nicheScan/run.ts competitorsPostedSince -> competitorsChanged: no post time.
+    expect(competitorsChanged(["quiet_account"], [{ handle: "quiet_account", fetched_at: "2026-12-01T00:00:00Z", media: lone }], "2026-12-02T00:00:00Z")).toBeNull();
+    // lib/discoverTrending.ts: never a post (and the row itself stays out of the pools).
+    expect(cleanSnapRow({ handle: "quiet_account", display_name: null, profile_picture: null, followers: 10, media: lone as never, fetched_at: AT }, new Date("2026-12-07T12:00:00Z"))!.media).toEqual([]);
+  });
+
+  it("refuses an oversized row before hashing it", () => {
+    const r = honest();
+    expect(snapshotMarked({ ...r, media: [...r.media, ...Array.from({ length: 40 }, (_, i) => post(10 + i))] })).toBe(false);
+    expect(snapshotMarked({ ...r, media: [{ ...r.media[0], caption: "x".repeat(5000) }, ...r.media.slice(1)] })).toBe(false);
+    expect(snapshotMarked({ ...r, media: [{ ...r.media[0], extra: { nested: true } }, ...r.media.slice(1)] })).toBe(false);
   });
 
   it("fails closed in production without the server's key: nothing marked, nothing trusted", () => {
@@ -130,11 +166,6 @@ describe("who may have the server write a brand's caches", () => {
     expect(await cacheWriter(ctx(AD, B, WB))).toBeNull();
     members = [];
     expect(await cacheWriter(ctx(M, O, W1))).toBeNull();
-  });
-
-  it("a path may allow fewer roles", async () => {
-    expect(await cacheWriter(ctx(M, O, W1), { roles: ["admin"] })).toBeNull();
-    expect((await cacheWriter(ctx(AD, O, W1), { roles: ["admin"] }))?.role).toBe("admin");
   });
 
   it("with no context: a session writes only for its own verified user; the server's own client for the owner it names", async () => {
