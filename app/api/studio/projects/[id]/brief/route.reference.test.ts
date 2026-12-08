@@ -13,8 +13,9 @@ vi.mock("@/lib/planGuard", () => ({ requireFeature: async () => ({ denied: null 
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: async () => null }));
 vi.mock("@/lib/studioClips/cutMeter", () => ({ markCutCounted: async () => {} }));
 vi.mock("@/lib/context", async (orig) => ({ ...(await orig<typeof import("@/lib/context")>()), brandWorkspace: () => null, nicheScopeId: () => "scope-1" }));
+const buildFromBrief = vi.fn(async (..._a: unknown[]) => ({ id: "build-1", edl: {}, title: "TEST" }));
 vi.mock("@/lib/studioClips/server", () => ({
-  accountContext: async () => ({ niche: "TEST", brand: null }), buildFromBrief: async () => ({ id: "build-1", edl: {}, title: "TEST" }), getProjectRow: async () => ({ id: "p-1" }),
+  accountContext: async () => ({ niche: "TEST", brand: null }), buildFromBrief: (...a: unknown[]) => buildFromBrief(...a), getProjectRow: async () => ({ id: "p-1" }),
   listBriefBuilds: async () => [], guideOnly: (b: unknown) => b, wholeFromBrief: async () => ({}),
 }));
 vi.mock("@/lib/studioClips/styleStore", () => ({ readPresets: async () => null }));
@@ -37,7 +38,7 @@ const post = async (body: object) => {
   return { status: res.status, answer: await res.json() };
 };
 
-afterEach(() => { vi.unstubAllEnvs(); scheduled.length = 0; saveStartedReference.mockClear(); });
+afterEach(() => { vi.unstubAllEnvs(); scheduled.length = 0; saveStartedReference.mockClear(); buildFromBrief.mockClear(); });
 
 describe("a cut started from a public Reel and the brand's references", () => {
   it("off on the server (every server today): nothing is scheduled, and the cut is as before", async () => {
@@ -75,5 +76,17 @@ describe("a cut started from a public Reel and the brand's references", () => {
     expect([out.status, out.answer.build.id]).toEqual([200, "build-1"]);
     // The work runs after the answer; its failure is the background runner's to log.
     await expect(scheduled[0].fn()).rejects.toThrow("TEST outage");
+  });
+
+  it("the Reel's code is handed to the cut as the Reel the person started from, whatever the switch; a file or no reference hands none", async () => {
+    // The cut reads it only with the decision step on (lib/editingKnowledge/cutInputs.ts); with it off it is never read.
+    const knowledgeOf = () => (buildFromBrief.mock.calls.at(-1)?.[1] as { knowledge: Record<string, unknown> }).knowledge;
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    await post({ reference: reference("TESTref001") });
+    expect(knowledgeOf().startedReel).toBe("TESTref001");
+    await post({ reference: reference(null) });
+    expect("startedReel" in knowledgeOf()).toBe(false);
+    await post({ prompt: "TEST a calm video of the morning bake" });
+    expect("startedReel" in knowledgeOf()).toBe(false);
   });
 });

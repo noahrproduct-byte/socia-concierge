@@ -10,8 +10,8 @@
 // plan. --plan adds the technique plan's cases (PLAN_CASES) and the scope cases about the plan, each made as a cut the
 // decision step makes with staged knowledge released (the plan's guide sent, the plan on the record). Not sent, and
 // listed with why: the cases whose record needs a style value read from the person's words (`stepCannot`), and the
-// cases that need what no live cut sends today (`liveCannot`: a content format, a technique category, the chosen
-// reference's id). A case not sent is never counted as passed.
+// cases that need what no live cut has today (`liveCannot`: a content format no live source gives, a technique
+// category, a chosen Reel whose values are lent). A case not sent is never counted as passed.
 //
 // Options, the same as the other two runners: --only <id>[,<id>...], --budget <usd> (default 10), --ledger <path>
 // (default: eval-spend-ledger.jsonl beside --out, shared with the other runners, so all three spend one budget; one run
@@ -20,9 +20,10 @@
 // (lib/studioClips/evals/evalRun.ts).
 //
 // What a run shows. Each case's request is the request buildFromBrief makes with the decision step on
-// (lib/studioClips/evals/decisions.ts stepRequest): the retrieval request from cut.ts cutRequest over the same
-// arguments buildFromBrief gives knowledgeForCut (so no format, no platform, no objective, no transcript, no chosen
-// reference and no technique category: no screen sends them), the step's inputs as server.ts decisionInputs makes them,
+// (lib/studioClips/evals/decisions.ts stepRequest): the retrieval request from cut.ts requestFor over the same
+// arguments buildFromBrief gives knowledgeForCut, filled as a live cut's is (lib/editingKnowledge/cutInputs.ts: the
+// talking_head format where the footage is measured as talk; no platform, objective, chosen reference, transcript or
+// technique category, which no case's live cut has), the step's inputs as server.ts decisionInputs makes them,
 // the block, the style a rule decides before the answer and the answer's `decision` field asked for; written by
 // opportunityEdl, against a recorder; the recorded request is sent once. The fixtures' libraries are in memory, and
 // the account's held-back preferences are not reproduced. Each answered call is scored by its job (evalRun.ts

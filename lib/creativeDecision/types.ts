@@ -390,6 +390,39 @@ export type PlanRecord = z.infer<typeof plan>;
 export type PlanItemRecord = z.infer<typeof planItem>;
 
 // ---------------------------------------------------------------------------
+// The retrieval request's honest inputs
+// ---------------------------------------------------------------------------
+
+/**
+ * Where each field of a live cut's retrieval request came from (lib/editingKnowledge/cut.ts filledInputs; the source
+ * table is docs/editor/CREATIVE_DECISIONS.md section 20). `none`: the field was not sent. Fixed words only.
+ *   format       `kind`: the kind of video the person chose, named as a content format; `footage_style`: the style a rule
+ *                decided before the answer (footage measured as talk), mapped to a format where the mapping is exact;
+ *   platform,    `plan_post`, `opportunity`, `brief`: the destination the cut is made for, set by the person or the plan
+ *   objective    (no cut path knows one today);
+ *   references   `started_reel`: the brand's reference row for the Reel the person started "make a video like this" from;
+ *   categories   always `none`: no structural source exists (the technique plan's caps select).
+ */
+export const REQUEST_SOURCES = {
+  format: ["kind", "footage_style", "none"],
+  platform: ["plan_post", "opportunity", "brief", "none"],
+  objective: ["plan_post", "opportunity", "brief", "none"],
+  references: ["started_reel", "none"],
+  categories: ["none"],
+} as const;
+export type RequestSources = { [K in keyof typeof REQUEST_SOURCES]: (typeof REQUEST_SOURCES)[K][number] };
+
+/** The request's filled fields as ids and counts, each with its source; the objective's words are never kept. */
+const requestRecord = z.object({
+  format: z.object({ value: word.nullable().catch(null), from: open([...REQUEST_SOURCES.format, "unknown"] as const) }),
+  platform: z.object({ value: word.nullable().catch(null), from: open([...REQUEST_SOURCES.platform, "unknown"] as const) }),
+  objective: z.object({ given: z.boolean(), from: open([...REQUEST_SOURCES.objective, "unknown"] as const) }),
+  references: z.object({ count, from: open([...REQUEST_SOURCES.references, "unknown"] as const) }),
+  categories: z.object({ count, from: open([...REQUEST_SOURCES.categories, "unknown"] as const) }),
+});
+export type RequestRecord = z.infer<typeof requestRecord>;
+
+// ---------------------------------------------------------------------------
 // The record
 // ---------------------------------------------------------------------------
 
@@ -422,6 +455,12 @@ export const cutDecisionSchema = z.object({
    * Ids and counts only. Written only by the decision step with staged knowledge released (both switches on).
    */
   plan: plan.optional(),
+  /**
+   * The retrieval request's fields a live cut filled from what the server knows (lib/editingKnowledge/cut.ts
+   * filledInputs), each with its source, so an evaluation can see why a technique was eligible. Written only by the
+   * decision step, and only where at least one field was filled; absent on every other record.
+   */
+  request: requestRecord.optional(),
   /** Set where the record had to be cut down to fit RECORD_MAX_CHARS: losers or properties past the room are left out. */
   truncated: z.literal(true).optional(),
 });

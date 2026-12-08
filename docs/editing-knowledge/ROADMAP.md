@@ -152,8 +152,12 @@ consolidated stage. Each item's state, tests, limits and cost are in its tracker
   checks (#521), and the technique plan with its guide (#527, `docs/editor/CREATIVE_DECISIONS.md` section 19). The
   step runs only with `CREATIVE_DECISION_ENGINE=1` and the knowledge switch on for the account; the plan also needs
   `EDITING_KNOWLEDGE_STAGED=1`. Neither setting is set anywhere, so every cut is made as before. For 6f, 38 creative
-  cases, six decision cases and three plan cases exist; no scope case exists, and the decision runner still scores
-  records made by today's steps, not by the step. Nothing run against a model.
+  cases, six decision cases, three plan cases and twelve scope cases exist, and the decision runner scores the record
+  the step makes (#529). On branch `ws-inputs`, a live cut's request carries its honest inputs (with the step on only;
+  `docs/editor/CREATIVE_DECISIONS.md` section 20): the content format from a kind of video named as a format or from
+  footage measured as talk, and the started Reel's reference row; no technique category, platform or objective, which
+  no cut path knows. 16 of the 21 decision, plan and scope cases are sent (3 still need what no live cut has, 2 a style
+  value read from words). Nothing run against a model.
 
 **Phase 7, continuous learning**
 - 7a (I) The decision record joined to post results: "results" evidence for each decision path.

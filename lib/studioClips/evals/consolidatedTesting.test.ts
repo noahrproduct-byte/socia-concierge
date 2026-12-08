@@ -52,13 +52,13 @@ describe("the consolidated testing runbook", () => {
     const six = doc.slice(doc.indexOf("### 6b. "), doc.indexOf("### 7. "));
     const all = [...PLAN_CASES, ...SCOPE_CASES.filter((c) => c.plan)];
     const plan = sentCases(all);
-    expect(plan).toHaveLength(2);
+    expect(plan).toHaveLength(4);
     expect(six).toContain(`--only ${plan.map((c) => c.id).join(",")}`);
     for (const c of all.filter((x) => !plan.includes(x))) expect(six, c.id).toContain(`\`${c.id}\``);
-    expect(six).toContain("--budget 15.75");
-    expect(cents(13.15 + 2.22 + 0.38)).toBe(cents(15.75));
-    expect(six).toMatch(/At most \$3\.85 \(by estimate: \$0\.38 for the two plan cases/);
-    expect(cents(Math.ceil((0.38 + 2 * 1.7348) * 100) / 100)).toBe(cents(3.85));
+    expect(six).toContain("--budget 16.12");
+    expect(cents(13.15 + 2.22 + 0.75)).toBe(cents(16.12));
+    expect(six).toMatch(/At most \$4\.22 \(by estimate: \$0\.75 for the four plan cases/);
+    expect(cents(Math.ceil((0.75 + 2 * 1.7348) * 100) / 100)).toBe(cents(4.22));
   });
 
   it("no step still waits on a workstream that is merged", () => {

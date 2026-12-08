@@ -1238,7 +1238,8 @@ code before the integration.
   the prompt before the cut, so it hands them over apart (`briefKnowledgeParts`): a ready-made style
   the person picked or the sheet they approved as `chosen`, a style SOCIA read from the account as
   `guide`. A caller that cannot tell passes nothing and the whole text goes as `guide`. A cut from a
-  suggested post sends no brief. No format is assumed (no screen sends one yet; the niche is the
+  suggested post sends no brief. No format is assumed (no screen sends one; with the decision step a
+  cut fills it only from the sources in `docs/editor/CREATIVE_DECISIONS.md` section 20; the niche is the
   industry and only orders). The pattern scope is the brand's niche scan scope (`nicheScopeId`), so the
   brand's scan patterns are read (`patternStore.ts`). The existing style is the `brand_detail` the cut
   already read (profile for a default brand). A failure, or no answer within 1.5 s

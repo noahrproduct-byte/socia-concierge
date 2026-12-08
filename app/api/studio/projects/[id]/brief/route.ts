@@ -146,7 +146,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // ignored without a word and the cut is made as before; nothing is read unless a kind was sent and the profile
     // governs. A kind is never read from the brief's words.
     const kind = typeof body?.kind === "string" && personal.governs === "dna" ? chosenKind(body.kind, await kindsForRequest(ctx, personal)) : null;
-    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}) };
+    // The public Reel the person started "make a video like this" from, by its code: read only by a cut the decision
+    // step makes, which looks for the brand's reference row for it (lib/editingKnowledge/cutInputs.ts). Off, unread.
+    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}), ...(reference?.code ? { startedReel: reference.code } : {}) };
     const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).

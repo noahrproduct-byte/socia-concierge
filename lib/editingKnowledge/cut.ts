@@ -21,10 +21,13 @@
 //     fuller version of the prompt) and `guide` (SOCIA's own guidance, such as
 //     the style it read from the account) go as SOCIA guidance only, never as
 //     the person's words (retrieve.ts).
-//   - the content format: only when the request names one. No screen sends one
-//     yet, so today it is null and no format is assumed; the brand's niche is
-//     passed as its industry, which only orders what is listed and never sets
-//     the format (R9).
+//   - the content format, the platform, the objective and the chosen reference:
+//     only with the decision step (decisionStepFor), filled by requestFor from
+//     what the server knows for this cut (cutInputs.ts filledInputs; the source
+//     table is docs/editor/CREATIVE_DECISIONS.md section 20), each with its
+//     source on the record. With the step off they are null and none is
+//     assumed; the brand's niche is passed as its industry, which only orders
+//     what is listed and never sets the format (R9).
 //   - the brand's own kind of video: only on a cut made from a brief where the
 //     person chose one ("Kind of video", lib/editingDna/cutKinds.ts) and the
 //     confirmed profile governs; buildOpportunity and every other cut name none.
@@ -55,6 +58,8 @@ import { decisionEngineOn } from "@/lib/creativeDecision/decide";
 import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
+import { filledInputs, anyFilled, type CutSources, type FilledInputs } from "./cutInputs";
+import type { TechniqueCategory } from "./types";
 import type { ContentFormat, Platform } from "./style";
 import type { EditAsset, EditingContextPackage } from "./types";
 
@@ -97,6 +102,12 @@ export type CutKnowledgeInputs = {
    * every other way a cut is made.
    */
   kind?: string | null;
+  /**
+   * The Instagram short code of the public Reel the person started "make a video like this" from (the brief route's
+   * reference code). Read only by a cut the decision step makes (cutInputs.ts filledInputs: the brand's reference row
+   * for that Reel); absent on every other way a cut is made.
+   */
+  startedReel?: string | null;
 };
 
 /**
@@ -129,6 +140,10 @@ export type CutKnowledgeArgs = {
   kind?: string | null;
   platform?: Platform | null;
   objective?: string | null;
+  /** The references the person chose for this edit, by id (RetrieveInput.referenceIds). Only from requestFor. */
+  referenceIds?: string[] | null;
+  /** Only techniques in these categories (RetrieveInput.techniqueCategories). No cut sends any (cutInputs.ts). */
+  techniqueCategories?: TechniqueCategory[] | null;
   projectId?: string | null;
   /**
    * Preferences this cut does not read, told by where they were stated, with why (recorded in the package's counts
@@ -151,6 +166,12 @@ export type CutKnowledgeArgs = {
    * technique plan's candidates (RetrieveInput.plan, package `planning`). Absent: the request is as it was.
    */
   plan?: boolean;
+  /**
+   * What the server knows for this cut before the model is asked, passed only by a cut the decision step makes: the
+   * request's format, platform, objective and chosen reference are then filled from it (requestFor, cutInputs.ts
+   * filledInputs). Absent: the request is as it was.
+   */
+  sources?: CutSources | null;
 };
 
 /**
@@ -228,11 +249,36 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     projectId: a.projectId ?? null,
     maxChars: CUT_LIMITS.packageChars,
     // Only when a decision step's cut sends them, so every other request is the object it was.
+    ...(a.referenceIds?.length ? { referenceIds: a.referenceIds } : {}),
+    ...(a.techniqueCategories?.length ? { techniqueCategories: a.techniqueCategories } : {}),
     ...(a.footage ? { footageSummary: a.footage.summary, footageCounts: a.footage.counts, assets: a.footage.assets } : {}),
     ...(a.lessons?.trim() ? { lessons: a.lessons } : {}),
     ...(a.playbook?.trim() ? { playbook: a.playbook } : {}),
     ...(a.plan ? { plan: true } : {}),
   };
+}
+
+/**
+ * The retrieval request for this cut and the loaders to answer it, with the decision step's honest inputs filled
+ * (cutInputs.ts filledInputs) where the cut passes `sources`; without them, cutRequest's request and the same loaders.
+ * A started Reel's reference row is found among the brand's references as retrieval loads them: they are read once
+ * here and that read is handed to retrieval (a read that fails is failed again inside retrieval, which says the
+ * library could not be read), so nothing is read twice. Nothing filled: the request is cutRequest's, unchanged.
+ * Shared by knowledgeForCut and the decision runner (lib/studioClips/evals/decisions.ts stepRequest).
+ */
+export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Promise<{ req: RetrieveInput | null; deps: RetrievalDeps; filled: FilledInputs | null }> {
+  if (!a.sources) return { req: cutRequest(a), deps, filled: null };
+  let d = deps;
+  let references: Awaited<ReturnType<RetrievalDeps["loadReferences"]>> | null = null;
+  if (a.sources.startedReel) {
+    let failed: unknown = null;
+    try { references = await deps.loadReferences(); } catch (e) { failed = e ?? new Error("the references could not be read"); }
+    const held = references;
+    d = { ...deps, loadReferences: held ? async () => held : async () => { throw failed; } };
+  }
+  const filled = filledInputs(a.sources, { brandId: a.wsId, references });
+  if (!anyFilled(filled)) return { req: cutRequest(a), deps: d, filled };
+  return { req: cutRequest({ ...a, format: filled.format, platform: filled.platform, objective: filled.objective, referenceIds: filled.referenceIds, techniqueCategories: filled.techniqueCategories }), deps: d, filled };
 }
 
 /**
@@ -275,7 +321,7 @@ export async function decisionStepFor(a: { ownerId: string; wsId: string | null 
  * in tests; `opts.svc` replaces the service-role client (the account list check,
  * and the store when no `deps`). Tests only: production passes neither.
  */
-export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead, pkg?: EditingContextPackage) => void } = {}): Promise<CutKnowledge | null> {
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead, pkg?: EditingContextPackage) => void; onInputs?: (filled: FilledInputs) => void } = {}): Promise<CutKnowledge | null> {
   // Why there is no package, for the cut's decision record (lib/creativeDecision/record.ts knowledgeNotRead). The first
   // reason given is the one kept: retrieval that answers after the time limit has run out changes nothing. A package
   // read with nothing to show is handed over with its reason, so the record can say it was read.
@@ -288,10 +334,13 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
       // The account that owns the brand decides, from the database; nothing from the request can turn it on.
       if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return none("off");
-      const req = cutRequest(a);
       const loaders = deps ?? depsFor(a, svc);
-      if (!req || !loaders) return none("off");
-      const d = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
+      if (!cutRequest(a) || !loaders) return none("off");
+      const held = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
+      const { req, deps: d, filled } = await requestFor(a, held);
+      if (!req) return none("off");
+      // What the request was filled with, for the cut's record, whether or not the block has anything to show.
+      if (filled) opts.onInputs?.(filled);
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);
       const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(a.decisionStep ? { namesBudgetCuts: true } : {}) });

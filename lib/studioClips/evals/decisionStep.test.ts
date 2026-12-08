@@ -63,21 +63,22 @@ async function run(cases: DecisionCase[], pick: (c: DecisionCase) => StandIn) {
 }
 
 describe("the decision runner, on the decision step", () => {
-  it("every case is well formed; which are not sent, and why, is pinned: two need a style value read from words, five need what no live cut sends", () => {
+  it("every case is well formed; which are not sent, and why, is pinned: two need a style value read from words, three need what no live cut sends", () => {
     expect(ALL_CASES.flatMap(decisionCaseProblems)).toEqual([]);
     expect(new Set(ALL_CASES.map((c) => c.id)).size).toBe(ALL_CASES.length);
     expect(ALL_CASES.filter((c) => c.stepCannot).map((c) => c.id)).toEqual(["instruction-beats-preference-text-box", "unsupported-free-position"]);
+    // Since 2026-12-07 a live cut's request carries its honest inputs (lib/editingKnowledge/cutInputs.ts): the two plan
+    // cases that needed only the talking_head format are sent, from footage measured as talk.
     expect(Object.fromEntries(ALL_CASES.filter((c) => c.liveCannot).map((c) => [c.id, c.liveCannot]))).toEqual({
       "preference-beats-technique-caption-box": ["category", "reference"],
       "technique-beats-reference-italic": ["category", "reference"],
-      "plan-brand-no-key-words-beats-emphasis": ["format"],
-      "plan-targeted-music-request": ["category", "format"],
-      "scope-plan-words-block-execution": ["category", "format"],
+      "plan-targeted-music-request": ["category"],
     });
-    expect(notSentBecause(ALL_CASES.find((c) => c.id === "plan-targeted-music-request")!)).toEqual([LIVE_CANNOT.category, LIVE_CANNOT.format]);
-    expect(STEP_CASES).toHaveLength(ALL_CASES.length - 7);
-    // A sent case may not name a format or a technique category: no live cut sends one.
-    expect(decisionCaseProblems({ ...PLAN_CASES[0], plan: { format: "talking_head", techniqueCategories: ["typography"] } }).join("\n")).toMatch(/names a content format[\s\S]*names a technique category/);
+    expect(notSentBecause(ALL_CASES.find((c) => c.id === "plan-targeted-music-request")!)).toEqual([LIVE_CANNOT.category]);
+    expect(STEP_CASES).toHaveLength(ALL_CASES.length - 5);
+    // A sent case may not name a technique category, nor a format no live source gives.
+    expect(decisionCaseProblems({ ...PLAN_CASES[0], plan: { format: "restaurant", techniqueCategories: ["typography"] } }).join("\n")).toMatch(/names a content format[\s\S]*names a technique category/);
+    expect(decisionCaseProblems({ ...PLAN_CASES[0], plan: { format: "talking_head" } })).toEqual([]);
     expect(decisionCaseProblems({ ...SCOPE_CASES[0], liveCannot: ["nope" as never] }).join("\n")).toContain("liveCannot names no reason, or one that does not exist");
     // A case with neither a stand-in nor a reason is caught, and so is a misreading answer that is the stand-in itself.
     const bare: DecisionCase = { ...SCOPE_CASES[0], standIn: undefined, misread: undefined };
@@ -97,6 +98,20 @@ describe("the decision runner, on the decision step", () => {
     expect(asks.some((a) => a.target === "key_words" && a.scope === "range")).toBe(true);
     for (const t of ["typography", "capitalisation", "animation"] as const) expect(asks.some((a) => a.target === t)).toBe(true);
     expect(asks.some((a) => a.quote === undefined)).toBe(true);
+  });
+
+  it("each sent case's request is filled as a live cut's: talking_head from footage measured as talk, nothing else, and its named format is that one", async () => {
+    for (const c of STEP_CASES) {
+      const r = await decisionRequest(c, "step");
+      const talk = c.footage !== "short";
+      expect(r.filled, c.id).toMatchObject({ format: talk ? "talking_head" : null, platform: null, objective: null, referenceIds: null, techniqueCategories: null, sources: { format: talk ? "footage_style" : "none", platform: "none", objective: "none", references: "none", categories: "none" } });
+      if (c.plan?.format) expect(r.filled?.format, c.id).toBe(c.plan.format);
+      // The record names the filled field and its source, only where one was filled.
+      const rec = stepCutAndRecord(r, answerOf(c.standIn!)).decision;
+      expect(rec.request ?? null, c.id).toEqual(talk ? { format: { value: "talking_head", from: "footage_style" }, platform: { value: null, from: "none" }, objective: { given: false, from: "none" }, references: { count: 0, from: "none" }, categories: { count: 0, from: "none" } } : null);
+    }
+    // Both talking and short footage are among the sent cases.
+    expect(new Set(STEP_CASES.map((c) => c.footage === "short"))).toEqual(new Set([true, false]));
   });
 
   it("asks for the answer's decision field, in the request the runner records, wherever the person said something", async () => {
@@ -305,7 +320,7 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(harness).toContain("const len = edlDurationSec(edl);");
   });
 
-  it("the retrieval request: the same arguments to cutRequest as buildFromBrief gives knowledgeForCut, field for field, and nothing a live cut does not send", () => {
+  it("the retrieval request: the same arguments to requestFor as buildFromBrief gives knowledgeForCut, field for field, its honest inputs from the same function, and nothing else", () => {
     const srv = literalParts(literalAfter(build, "knowledgeForCut({"));
     const hrn = literalParts(literalAfter(request, "const args: CutKnowledgeArgs = {"));
     // Each field and where its value comes from, the server's and the harness's.
@@ -321,13 +336,20 @@ describe("the harness and buildFromBrief compose the decision step the same way"
       holdBack: ["holdBackFor(personal)", "null"],
     };
     expect(Object.keys(srv.keys).sort()).toEqual(Object.keys(SOURCES).sort());
-    expect(Object.keys(hrn.keys).sort()).toEqual(Object.keys(SOURCES).sort());
+    // The harness names what the cut knows before the answer as a field; the server, as a spread with the step on (below).
+    expect(Object.keys(hrn.keys).sort()).toEqual([...Object.keys(SOURCES), "sources"].sort());
+    expect(hrn.keys.sources).toBe("sourcesOf(before, null, null)");
     for (const [k, [a, b]] of Object.entries(SOURCES)) {
       expect(srv.keys[k], `server ${k}`).toBe(a);
       expect(hrn.keys[k], `harness ${k}`).toBe(b);
     }
-    // The spreads: the kind of video (only where the confirmed profile governs: none here) and the step's inputs.
-    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})"]);
+    // The spreads: the kind of video (only where the confirmed profile governs: none here), the step's inputs and, with
+    // the step on, what the cut knows before the answer (cutInputs.ts sourcesOf: the style decided before it, the kind of
+    // video, the Reel the person started from; no case has a kind or a started Reel).
+    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})", "...(engine ? { sources: sourcesOf(before, kind, args.knowledge?.startedReel) } : {})"]);
+    // The style decided before the answer is decided before retrieval in both, from the same function and clips.
+    expect(build.indexOf("const before = engine ? safely(() => styleBeforeCut(")).toBeLessThan(build.indexOf("knowledgeForCut({"));
+    expect(request.indexOf("const before = styleBeforeCut(")).toBeLessThan(request.indexOf("const args: CutKnowledgeArgs = {"));
     expect(hrn.spreads).toEqual(["...inputs"]);
     // The step's inputs, as server.ts decisionInputs makes them.
     const si = literalParts(literalAfter(body(server, "function decisionInputs("), "return {"));
@@ -340,7 +362,8 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(hi.keys.footage).toBe("footageForRetrieval({ clips: decideClipsOf(offered), allClipIds: clips.map((x) => x.id), repeats: new Set<string>() })");
     expect(si.spreads).toEqual(["...(stagedReleased() ? { plan: true } : {})"]);
     expect(hi.spreads).toEqual(["...(c.plan ? { plan: true } : {})"]);
-    // Neither names a field no screen sends.
+    // Neither names a request field itself: the format, platform, objective and chosen reference are filled only by
+    // requestFor from `sources` (cutInputs.ts filledInputs), and no transcript or technique category is ever sent.
     for (const f of ["format", "platform", "objective", "transcript", "referenceIds", "techniqueCategories", "projectOverrides", "footageSummary"]) {
       expect(Object.keys({ ...srv.keys, ...si.keys }), f).not.toContain(f);
       expect(Object.keys({ ...hrn.keys, ...hi.keys }), f).not.toContain(f);
@@ -348,18 +371,21 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     // The request from those arguments is cutRequest's (shared code), and the package and block as knowledgeForCut makes them.
     const kfc = body(source("../../editingKnowledge/cut.ts"), "export async function knowledgeForCut(");
     for (const [a, b] of [
-      ["const req = cutRequest(a);", "const req = cutRequest(args);"],
-      ["retrieveEditingContext(req, d)", "retrieveEditingContext(req, libraries(c))"],
+      ["const { req, deps: d, filled } = await requestFor(a, held);", "const { req, deps: loaders, filled } = await requestFor(args, libraries(c));"],
+      ["retrieveEditingContext(req, d)", "retrieveEditingContext(req, loaders)"],
       ["const keyWords = keyWordsRule(a.brief);", "const keyWords = keyWordsRule(args.brief);"],
       ["contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(a.decisionStep ? { namesBudgetCuts: true } : {}) })", "contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(args.decisionStep ? { namesBudgetCuts: true } : {}) })"],
     ]) {
       expect(kfc, a).toContain(a);
       expect(request, b).toContain(b);
     }
-    // The plan, as techniquePlanFor makes it: no format, the style decided before the answer.
-    expect(body(server, "function techniquePlanFor(")).toContain("planTechniques({ pkg: k.pkg, classification: { style, format: null }, footage: inputs.footage?.counts ?? null, lookKept, personSpoke })");
-    expect(build).toContain("techniquePlanFor(knowledge, inputs, before, lookKept, personSaid(parts) || Boolean(parts.expanded?.trim()))");
-    expect(request).toContain("planTechniques({ pkg, classification: { style: before, format: null }, footage: inputs.footage?.counts ?? null, lookKept: false, personSpoke: personSaid(parts) || Boolean(parts.expanded?.trim()) })");
+    // The plan, as techniquePlanFor makes it: the filled request's format and objective, the style decided before the answer.
+    expect(body(server, "function techniquePlanFor(")).toContain("planTechniques({ pkg: k.pkg, classification: { style, format: filled?.format ?? null }, footage: inputs.footage?.counts ?? null, objective: Boolean(filled?.objective), lookKept, personSpoke })");
+    expect(build).toContain("techniquePlanFor(knowledge, inputs, before, lookKept, personSaid(parts) || Boolean(parts.expanded?.trim()), requested as FilledInputs | null)");
+    expect(request).toContain("planTechniques({ pkg, classification: { style: before, format: filled?.format ?? null }, footage: inputs.footage?.counts ?? null, objective: Boolean(filled?.objective), lookKept: false, personSpoke: personSaid(parts) || Boolean(parts.expanded?.trim()) })");
+    // The record names what the request was filled with, from the same function, where retrieval answered.
+    expect(build).toContain("request: requestRecordOf(knowledge || emptyPkg ? requested as FilledInputs | null : null)");
+    expect(body(mine, "export function stepCutAndRecord(")).toContain("request: requestRecordOf(r.filled ?? null)");
   });
 
   it("the key calls are given the same things", () => {
@@ -379,7 +405,7 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(build).toContain("decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept })");
     expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false })");
     // The record's arguments: every one the server gives that the fixtures can hold.
-    for (const k of ["brief:", "pkg:", "personalized:", "lookKept", "footageClips:", "brandRead:", "executed", "cost", "editorRules:"]) {
+    for (const k of ["brief:", "pkg:", "personalized:", "lookKept", "footageClips:", "brandRead:", "executed", "cost", "editorRules:", "request:"]) {
       expect(build.slice(build.indexOf("decidedRecord(")), k).toContain(k);
       expect(harness.slice(harness.indexOf("decidedRecord(")), k).toContain(k);
     }
