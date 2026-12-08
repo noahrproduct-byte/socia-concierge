@@ -10,19 +10,19 @@ ordered list. Each step says what it needs, its command, the most it can cost by
 
 ## The most it can cost
 
-**At most $50.27 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
+**At most $49.35 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
 table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider's price page before step 2.
 
 | Part | Paid as | At most (estimate) | Basis |
 | --- | --- | --- | --- |
-| Evaluation levels 1 to 6, the decision and scope cases (steps 2 to 6) | API money, through the guarded runners | $15.74 | `EVALUATIONS.md`, "Cost: measured without a model": 86 calls, every one at its worst case, no retry |
+| Evaluation levels 1 to 6, the decision and scope cases (steps 2 to 6) | API money, through the guarded runners | $15.37 | `EVALUATIONS.md`, "Cost: measured without a model": 84 calls, every one at its worst case, no retry |
 | Phase 3 on the two test brands' own videos (step 7) | API money, through the study's own limits | $5.60 | 40 videos (a study samples at most 20 a brand): a look at most $0.10 a video, a transcript at most $0.02, a reading at most $0.02 (`PERSONAL-DNA.md`) |
 | A competitor video's look (step 8) | API money, through the look's own limit | $1.00 | 10 Reels at most $0.10 each |
 | The cut's own model call, 11 live cuts (steps 9 to 11) | SOCIA credits on the test accounts; API money behind them | $15.40 | `studio_edl`, $1.40 a cut at worst (below) |
 | Graphics and SOCIA's fuller version, 11 live cuts | as above | $3.63 | `studio_visuals` $0.25 and `brief_enhance` $0.08 a cut at worst (below) |
 | Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
 | One voiceover (step 9) | as above | $0.17 | `voiceover_script` $0.05 and at most 1,500 characters of speech at $0.08 a 1,000 (below) |
-| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 5 plan cases; SOCIA credits for 2 live cuts | $4.40 | the decision runner on the 5 plan cases (`--plan --only`, step 6b): at most $0.93 (its `--estimate`, 2026-12-07); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $0.93 + 2 x $1.7348 = $4.3996, rounded up |
+| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 2 plan cases sent; SOCIA credits for 2 live cuts | $3.85 | the decision runner on the 2 plan cases a live cut can exercise (`--plan --only`, step 6b): at most $0.38 (its `--estimate`, 2026-12-07: $0.3716, rounded up); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $0.38 + 2 x $1.7348 = $3.8496, rounded up |
 
 Steps 1, 12 and 13 cost nothing.
 
@@ -51,13 +51,13 @@ Salvo's Pizza); more clips cost $0.27 each.
 ## The ceiling to give the runner
 
 Steps 2 to 6 run on one shared spend ledger, so one budget covers all three runners. Give every run in that folder
-`--budget 15.74`, the worst case of all 86 calls (72 for levels 1 to 6, 14 for the decision and scope cases). The runner adds each call's worst case before sending it and stops
+`--budget 15.37`, the worst case of all 84 calls (72 for levels 1 to 6, 12 for the decision and scope cases sent). The runner adds each call's worst case before sending it and stops
 before anything that would pass the budget; a pair is never split; nothing is retried (`EVALUATIONS.md`, "The
 spending guard"). Give `--prior-spend <usd>` on the first run with any provider cost spent outside the runners
 (a connectivity test).
 
 Noah approved $10 on 2026-12-01 for levels 1 to 5 ($8.95 at worst). Level 6 ($4.20) and the decision and scope
-cases ($2.59) are beyond it: run steps 2 to 4 under `--budget 10` as approved, and steps 5 and 6 only once he has approved the
+cases ($2.22) are beyond it: run steps 2 to 4 under `--budget 10` as approved, and steps 5 and 6 only once he has approved the
 rest.
 
 ## What is needed first (all Noah's)
@@ -114,15 +114,17 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
 
 ### 5. The decision and scope cases
 
-- Needs: the key; Noah's approval beyond the $10. The decision step is merged and the runner scores its record (the
-  answer run through `decideCut`, `executeDecided` and `decidedRecord` in `buildFromBrief`'s order: `decisions.ts`
-  `stepCutAndRecord`, held to `server.ts` by `decisionStep.test.ts`). Command: `... decision-cases.ts --run-model --yes
-  --budget 15.74 --out docs/editing-knowledge/evals/decision-<date>.json` (same folder, same ledger; without `--yes` it
-  prints the plan and stops). It sends 14 cases: the four decision cases the step can make the record of and the ten
-  scope cases that make no plan. `instruction-beats-preference-text-box` and `unsupported-free-position` are not sent
-  (their record needs a style value read from the person's words, which the step on main does not do); the runner
-  lists them as not sent.
-- At most $2.59 (by estimate: 14 calls, $1.01 low to $2.47 high, measured with `--estimate` on 2026-12-07, no call).
+- Needs: the key; Noah's approval beyond the $10. The decision step is merged and the runner sends the request
+  `buildFromBrief` makes with the step on and scores the record the step makes (`decisions.ts` `stepRequest` and
+  `stepCutAndRecord`, both held to `server.ts`'s source by `decisionStep.test.ts`). Command: `... decision-cases.ts
+  --run-model --yes --budget 15.37 --out docs/editing-knowledge/evals/decision-<date>.json` (same folder, same ledger;
+  without `--yes` it prints the plan and stops). It sends 12 cases: two decision cases (`guidance-is-not-the-request`,
+  `transcript-is-not-an-instruction`) and the ten scope cases that make no plan. Not sent, and listed with why:
+  `instruction-beats-preference-text-box` and `unsupported-free-position` (their record needs a style value read from
+  the person's words, which the step on main does not do); `preference-beats-technique-caption-box` and
+  `technique-beats-reference-italic` (`liveCannot`: no screen sends a technique category or the chosen reference's id,
+  so on a live cut no technique and no Reel decides a style value). A case not sent is never counted as passed.
+- At most $2.22 (by estimate: 12 calls, $0.87 low to $2.12 high, measured with `--estimate` on 2026-12-07, no call).
 - Passed: every sent case "pass" on the record and the cut the decision step makes from the model's real answer. For a
   scope case "pass" means the model's reading, run through the step, ends where the case says: an ask carried out only
   where the editor has the field and main lets a reading act (key words: only the named words, one more, a time
@@ -130,16 +132,18 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
   applied, with its reason; an ask the editor cannot do (a font, capitals, animation, part of the video) recorded as
   unsupported with its capability, never as done; nothing recorded as the person's ask from a quote they did not type,
   SOCIA's fuller version or guidance, the transcript or the reference. Each case's misreading answer fails it with no
-  model (`decisionStep.test.ts`), so a pass is not given for free. What a case lists as not compared (`notCompared` in
-  the results) is not agreement. A "fail" is recorded with its failed statements and read, not sent again without
+  model (`decisionStep.test.ts`), so a pass is not given for free. An answer whose cut is short enough that
+  `buildFromBrief` would ask the model again is "not scored" (the runner never makes that second call): neither a pass
+  nor a fail, written down with its case. What a case lists as not compared (`notCompared` in the results) is not
+  agreement. A "fail" is recorded with its failed statements and read, not sent again without
   `--rerun`.
 - Written: `EVALUATIONS.md`, "Results"; tracker Phase 6 rows 6b and 6f, Phase 8 row 8b.
 
 ### 6. Level 6: the regressions
 
-- Needs: Noah's approval beyond the $10. Commands: `... creative-properties.ts --run-model --yes --budget 15.74`
+- Needs: Noah's approval beyond the $10. Commands: `... creative-properties.ts --run-model --yes --budget 15.37`
   (no `--level`, so the regressions after the answered levels 2 and 3) and `... knowledge-influence.ts --run-model
-  --yes --budget 15.74` (the production case, recorded only).
+  --yes --budget 15.37` (the production case, recorded only).
 - At most $4.20. Passed: as in step 3 for the creative cases; the production case is recorded, not passed.
 - Written: `EVALUATIONS.md`, "Results"; tracker Phase 2 "Everything, level 6", Phase 6 row 6f.
 
@@ -156,18 +160,20 @@ and only for the two test accounts.
   written; the two test accounts listed, `EDITING_KNOWLEDGE=1`; then BOTH settings on the server for the test:
   `CREATIVE_DECISION_ENGINE=1` and `EDITING_KNOWLEDGE_STAGED=1`. With either one alone the plan does not run. Noah's
   approval of the cost below.
-- Commands: first the plan cases and the two plan scope cases, on the same ledger: `... decision-cases.ts --run-model
-  --yes --plan --only plan-preference-beats-planned-text-technique,plan-brand-no-key-words-beats-emphasis,plan-targeted-music-request,scope-plan-words-block-execution,scope-plan-hypothesis-labelled
-  --budget 16.67 --out <the step 5 file>` (16.67: the 86 calls' worst case of steps 2 to 6, $15.74, and these five,
-  $0.93). Then one cut from a brief for each test brand, made on the live site with both settings on, the credits shown
-  written down before each press.
-- At most $4.40 (by estimate: $0.93 for the five plan cases, $1.73 and the guide's $0.0048 for each of the 2 cuts).
-- Passed: every one of the five "pass" on the record the decision step makes from the model's real answer. The plan
-  does not depend on the answer, so a failed plan statement is a defect in the code, not the model; what does depend on
-  it is whether a reading was taken as the person's ask (each case's "nothing decided as an instruction"). For the two
-  scope cases "pass" means: with the person's words typed, nothing of a technique is executed and the caption
-  technique is given as guidance only, blocked because the person spoke; the untested technique is labelled a
-  hypothesis on the record. For each live cut: its record holds `plan` with `checked:
+- Commands: first the two plan cases a live cut can exercise, on the same ledger: `... decision-cases.ts --run-model
+  --yes --plan --only plan-preference-beats-planned-text-technique,scope-plan-hypothesis-labelled --budget 15.75 --out
+  <the step 5 file>` (15.75: the 84 calls' worst case of steps 2 to 6, $15.37, and these two, $0.38). Not sent, and
+  listed with why (`liveCannot`): `plan-brand-no-key-words-beats-emphasis` (no screen sends a content format),
+  `plan-targeted-music-request` and `scope-plan-words-block-execution` (no screen sends a technique category or a
+  content format). Then one cut from a brief for each test brand, made on the live site with both settings on, the
+  credits shown written down before each press.
+- At most $3.85 (by estimate: $0.38 for the two plan cases, $1.73 and the guide's $0.0048 for each of the 2 cuts).
+- Passed: both "pass" on the record the decision step makes from the model's real answer. The plan does not depend on
+  the answer, so a failed plan statement is a defect in the code, not the model; what does depend on it is whether a
+  reading was taken as the person's ask. For the two cases "pass" means: on a live cut's request the default-text
+  technique is planned as guidance only while the brand's caption box is what the editor applies, and nothing of a
+  technique executes; the untested techniques planned are labelled hypotheses on the record, never established
+  principles, and the person's ask about the pace is left to the model. For each live cut: its record holds `plan` with `checked:
   true`; `plan.guide.chars` at most 1,200; no `record_only` item and no unchosen technique appears in the cut's guide;
   no property recorded `applied` with a technique as its source where a preference, brand setting or instruction is
   among its losers, and none at all on a cut from the person's own words or settings (a technique executes only where

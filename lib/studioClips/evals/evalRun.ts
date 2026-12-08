@@ -51,8 +51,12 @@ export type Params = Record<string, unknown>;
  */
 export type EvalJob = { key: string; caseId: string; group: string; label: string; params: Params; score?: (data: unknown, response: unknown) => JobScore };
 
-/** An answered call scored by its job's `score`. `detail`: what the score was made from (a decision case: the record). */
-export type JobScore = { result: "pass" | "fail"; failed: string[]; notCompared?: string[]; detail?: unknown };
+/**
+ * An answered call scored by its job's `score`. `detail`: what the score was made from (a decision case: the record).
+ * "not scored", with `reason`: the answer cannot be scored as a live cut would be (a decision case whose cut would make
+ * buildFromBrief ask the model again); never counted as passed.
+ */
+export type JobScore = { result: "pass" | "fail" | "not scored"; failed: string[]; notCompared?: string[]; reason?: string; detail?: unknown };
 
 export type CallStatus = "sending" | "answered" | "cut off" | "unreadable" | "refused" | "failed";
 export type CostBasis = "reserved worst case (no answer recorded yet)" | "usage" | "worst case (no usage returned)" | "none (the request was refused before generation)";

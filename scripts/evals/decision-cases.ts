@@ -7,12 +7,11 @@
 //   ANTHROPIC_API_KEY=... npx tsx scripts/evals/decision-cases.ts --run-model --yes --out <results.json>   (runs)
 //
 // By default: the decision cases (decisions.cases.ts DECISION_CASES) and the scope cases (SCOPE_CASES) that make no
-// plan. --plan adds the technique plan's cases (PLAN_CASES) and the two scope cases about the plan: each request is made
-// as a cut the decision step makes with staged knowledge released, so it carries the plan's guide, and the record
-// holds the plan with each planned technique's check of the cut the model's answer made. The plan itself needs no
-// model; what a paid run adds there is whether the model followed the guide. The two cases whose record needs a style
-// value read from the person's words (`stepCannot`) are never sent: the decision step on main does not make that
-// record, and they are listed as not sent.
+// plan. --plan adds the technique plan's cases (PLAN_CASES) and the scope cases about the plan, each made as a cut the
+// decision step makes with staged knowledge released (the plan's guide sent, the plan on the record). Not sent, and
+// listed with why: the cases whose record needs a style value read from the person's words (`stepCannot`), and the
+// cases that need what no live cut sends today (`liveCannot`: a content format, a technique category, the chosen
+// reference's id). A case not sent is never counted as passed.
 //
 // Options, the same as the other two runners: --only <id>[,<id>...], --budget <usd> (default 10), --ledger <path>
 // (default: eval-spend-ledger.jsonl beside --out, shared with the other runners, so all three spend one budget; one run
@@ -20,14 +19,18 @@
 // Resume: the same command with the same --out reads the journal beside it and never sends an answered call again
 // (lib/studioClips/evals/evalRun.ts).
 //
-// What a run shows. Each case's request is the one a real cut makes with the decision step on
-// (lib/studioClips/evals/decisions.ts decisionRequest, mode "step": the brief's parts, the real retrieval over the
-// fixtures given the footage as the step gives it, the knowledge block, the style a rule decides before the answer, and
-// the answer's `decision` field asked for; written by opportunityEdl as buildFromBrief writes it, against a recorder;
-// the recorded request is sent once). Each answered call is scored by its job (evalRun.ts scoreRecorded): the answer
-// made into a cut and its record by the decision step itself (stepCutAndRecord: decideCut, which reads the field with
-// answer.ts readAnswer, executeDecided, decidedRecord, in buildFromBrief's order; decisionStep.test.ts holds that order
-// to server.ts), and the record and the cut scored (scoreDecision). Nothing has been run.
+// What a run shows. Each case's request is the request buildFromBrief makes with the decision step on
+// (lib/studioClips/evals/decisions.ts stepRequest): the retrieval request from cut.ts cutRequest over the same
+// arguments buildFromBrief gives knowledgeForCut (so no format, no platform, no objective, no transcript, no chosen
+// reference and no technique category: no screen sends them), the step's inputs as server.ts decisionInputs makes them,
+// the block, the style a rule decides before the answer and the answer's `decision` field asked for; written by
+// opportunityEdl, against a recorder; the recorded request is sent once. The fixtures' libraries are in memory, and
+// the account's held-back preferences are not reproduced. Each answered call is scored by its job (evalRun.ts
+// scoreRecorded): the answer made into a cut and its record by the decision step itself (stepCutAndRecord: decideCut,
+// which reads the field with answer.ts readAnswer, the shape, fillCut and finishCut, personalisation, executeDecided,
+// decidedRecord, in buildFromBrief's order; decisionStep.test.ts holds the request and the order to server.ts), and
+// the record and the cut scored. An answer whose cut is short enough that buildFromBrief would ask the model again is
+// "not scored": the runner never makes that second call. Nothing has been run.
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { exitOnStop, fail, flag, installRecorder, ledgerPath, list, money, optionRefusal, pendingJobs, plainSender, priorSpendArg, printPlan, refusal, value } from "./guarded";
@@ -39,9 +42,9 @@ async function main(): Promise<number> {
   // Loaded only past the checks above.
   const { DECISION_CASES: DECISIONS, PLAN_CASES, SCOPE_CASES } = await import("../../lib/studioClips/evals/decisions.cases");
   const ALL_CASES = flag("--plan") ? [...DECISIONS, ...SCOPE_CASES, ...PLAN_CASES] : [...DECISIONS, ...SCOPE_CASES.filter((c) => !c.plan)];
-  const { decisionJobs, decisionRequest, sentCases, stepAsk } = await import("../../lib/studioClips/evals/decisions");
+  const { decisionJobs, decisionRequest, notSentBecause, sentCases, stepAsk } = await import("../../lib/studioClips/evals/decisions");
   const DECISION_CASES = sentCases(ALL_CASES);
-  const notSent = ALL_CASES.filter((c) => !DECISION_CASES.includes(c));
+  const notSentAll = ALL_CASES.filter((c) => !DECISION_CASES.includes(c));
   const { DEFAULT_BUDGET_USD, PRICE_WARNING, estimate, priceOf, sizeOf } = await import("../../lib/studioClips/evals/spendGuard");
   const { journalPathFor, planRun, readJsonl, runJobs, scoreRecorded, spentWithPrior } = await import("../../lib/studioClips/evals/evalRun");
   const { byLevel, parseLevel } = await import("../../lib/studioClips/evals/levels");
@@ -52,7 +55,13 @@ async function main(): Promise<number> {
 
   const only = list("--only");
   const unknown = only?.filter((id) => !DECISION_CASES.some((c) => c.id === id)) ?? [];
-  if (unknown.length) { console.error(`No case to send with id ${unknown.join(", ")}${unknown.some((id) => notSent.some((c) => c.id === id)) ? " (a case the decision step cannot make the record of is never sent)" : ""}. Nothing was run.`); return 2; }
+  if (unknown.length) {
+    const why = unknown.map((id) => { const c = notSentAll.find((x) => x.id === id); return c ? `${id} is never sent (${notSentBecause(c).join("; ")})` : `no case ${id}`; });
+    console.error(`${why.join(". ")}. Nothing was run.`);
+    return 2;
+  }
+  // The cases not sent, only among those this run selects (--only, --level).
+  const notSent = notSentAll.filter((c) => !only && c.level <= (parseLevel(value("--level")).level ?? 6));
   const rerun = new Set(list("--rerun") ?? []);
   const budget = Number(value("--budget") ?? DEFAULT_BUDGET_USD);
   const maxCalls = value("--max-calls") ? Number(value("--max-calls")) : undefined;
@@ -75,7 +84,7 @@ async function main(): Promise<number> {
   const price = priceOf(model);
   const all = estimate(jobs.map((j) => sizeOf(j.params)), price);
   console.log(`${cases.length} decision and scope cases, in level order, ${jobs.length} model calls (one per case).`);
-  for (const c of notSent) console.log(`Not sent: ${c.id}. ${c.stepCannot}`);
+  for (const c of notSent) console.log(`Not sent: ${c.id}. ${notSentBecause(c).join("; ").replace(/\.$/, "")}.`);
 
   if (flag("--estimate")) {
     printPlan({ model, price, warning: PRICE_WARNING, all, pending: all, plan: null, budget, spentBefore: null, ledger: null });
@@ -98,18 +107,18 @@ async function main(): Promise<number> {
   // The results, rebuilt from the journal: each answered call scored by its job (the decision step's record and cut).
   const rows = scoreRecorded(jobs, journal).map(({ job, entry, status, score }) => {
     const c = cases.find((x) => x.id === job.caseId)!;
-    return { id: c.id, level: c.level, status, usd: entry?.usd ?? 0, record: score?.detail ?? null, score: score ? { result: score.result, failed: score.failed, notCompared: score.notCompared ?? [] } : null, request: entry?.request ?? null, response: entry?.response ?? null, error: entry?.error ?? null };
+    return { id: c.id, level: c.level, status, usd: entry?.usd ?? 0, record: score?.detail ?? null, score: score ? { result: score.result, failed: score.failed, notCompared: score.notCompared ?? [], ...(score.reason ? { reason: score.reason } : {}) } : null, request: entry?.request ?? null, response: entry?.response ?? null, error: entry?.error ?? null };
   });
-  for (const x of rows) console.log(`${x.id}: ${x.score ? (x.score.result === "pass" ? "pass" : `FAIL: ${x.score.failed.join("; ")}`) : x.status}`);
-  const scored = rows.filter((x) => x.score);
-  console.log(`\n${scored.filter((x) => x.score!.result === "pass").length} of ${scored.length} scored cases passed; ${rows.length - scored.length} not scored (not sent, failed or cut off).`);
+  for (const x of rows) console.log(`${x.id}: ${x.score ? (x.score.result === "pass" ? "pass" : x.score.result === "not scored" ? `NOT SCORED: ${x.score.reason}` : `FAIL: ${x.score.failed.join("; ")}`) : x.status}`);
+  const scored = rows.filter((x) => x.score && x.score.result !== "not scored");
+  console.log(`\n${scored.filter((x) => x.score!.result === "pass").length} of ${scored.length} scored cases passed; ${rows.length - scored.length} not scored (not sent, failed, cut off, or would trigger a second call); ${notSent.length} never sent (listed above).`);
   console.log(`Spent this run: ${money(report.spentThisRunUsd)}; in all: ${money(report.spentUsd)} of ${money(budget)}.${report.stopped ? `\n${report.stopped}` : ""}`);
 
   writeFileSync(out, JSON.stringify({
     writtenAt: new Date().toISOString(), model, price, priceWarning: PRICE_WARNING, budgetUsd: budget, journal, ledger,
     priorSpendUsd: report.priorSpendUsd, spentBeforeUsd: report.spentBeforeUsd, spentThisRunUsd: report.spentThisRunUsd, spentUsd: report.spentUsd, stopped: report.stopped,
     recordMadeBy: "the decision step (decideCut, executeDecided, decidedRecord), composed in buildFromBrief's order (decisions.ts stepCutAndRecord)",
-    notSent: notSent.map((c) => ({ id: c.id, why: c.stepCannot })),
+    notSent: notSent.map((c) => ({ id: c.id, why: notSentBecause(c), liveCannot: c.liveCannot ?? [] })),
     retries: "none: each request is sent once by a plain SDK client (maxRetries 0)",
     cases: rows,
   }, null, 2));

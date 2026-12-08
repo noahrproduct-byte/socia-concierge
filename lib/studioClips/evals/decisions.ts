@@ -43,7 +43,7 @@ import type { ClipCard, Edl, EdlBrief, Opportunity, TranscriptWord } from "../ty
 import { shaped, withDefaultTheme } from "../server";
 import { asNewCut } from "../newCut";
 import { CLEAN_STYLE } from "../style";
-import { CUT_LIMITS } from "@/lib/editingKnowledge/cut";
+import { CUT_LIMITS, cutBrief, cutRequest, type CutKnowledgeArgs } from "@/lib/editingKnowledge/cut";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { keyWordsRule, personalizeEdl, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
@@ -64,6 +64,18 @@ import type { ContentFormat } from "@/lib/editingKnowledge/style";
 import type { TechniqueCategory } from "@/lib/editingKnowledge/types";
 import type { EvalJob, Params } from "./evalRun";
 import { LEVELS, type Level } from "./levels";
+import { briefFloorSec, fillCut } from "../reference";
+import { edlDurationSec } from "../edl";
+import { HOUSE_PACING } from "../houseStyle";
+import { QUIET_ROOM_VOLUME } from "../teach";
+import { clipLabel } from "../types";
+import { editSpeech, paceAsked, speechNote } from "../speech";
+import { decideJoins, joinsNote } from "../joins";
+import { endOpeningWithShot, settleCut } from "../cutCheck";
+import { styleOf } from "../profiles";
+import { varyJumpCuts } from "../jumpCuts";
+import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "../shotSound";
+
 
 // ------------------------------------------------------------ fixtures ----
 //
@@ -248,7 +260,23 @@ export type DecisionCase = {
    * does not send it; the scope cases record what the step does with the same ask.
    */
   stepCannot?: string;
+  /**
+   * What a live cut does not send that this case's rule needs (LIVE_CANNOT): no live cut can exercise it today. Never
+   * sent in "step" mode, listed as not sent with the reason, never counted as passed; scored only in the older modes,
+   * which are not a live cut's request.
+   */
+  liveCannot?: LiveCannot[];
 };
+
+/** Why a case cannot be exercised by a live cut today, by what no screen sends (lib/editingKnowledge/cut.ts cutRequest). */
+export const LIVE_CANNOT = {
+  format: "no screen sends a content format",
+  category: "no screen sends a technique category",
+  reference: "no screen sends the chosen reference's id",
+} as const;
+export type LiveCannot = keyof typeof LIVE_CANNOT;
+/** The reasons a case is not sent in "step" mode, in words; [] when it is sent. */
+export const notSentBecause = (c: DecisionCase): string[] => [...(c.stepCannot !== undefined ? [c.stepCannot] : []), ...(c.liveCannot ?? []).map((k) => LIVE_CANNOT[k])];
 
 // ------------------------------------------------------------ the request ----
 
@@ -270,17 +298,20 @@ export type DecisionRequest = {
   blockRecord: Omit<ContextBlock, "text">;
   /** The style a rule decides before the answer (decide.ts styleBeforeCut); "step" mode only. */
   before?: EditStyleId | null;
+  /** Whether the cut reads the knowledge (knowledgeForCut gives none when the block is empty). */
+  read: boolean;
 };
 
 /**
- * The request a case makes, built the way buildFromBrief builds a cut (lib/studioClips/server.ts): the brief's parts,
- * the brief as an opportunity over every clip, the editing style from the footage and the typed words, and the
- * knowledge through the real retrieval (retrieveEditingContext, conflicts.ts, the package budget a cut uses) and the
- * real block (contextBlock at the cut's limit). The loaders are in memory and hold the fixtures above only. Two inputs
- * a cut on main does not send yet are sent here, because the decision step is to send them (6d): the chosen
- * reference's id and the technique category. No model.
+ * The request a case makes. "step": exactly the request buildFromBrief makes with the decision step on (stepRequest).
+ * "structured" and "words": the older evaluation request, NOT a live cut's: built like a cut, but retrieval is also
+ * given what no screen sends today (the platform, the objective, the transcript, the chosen reference's id, a technique
+ * category, a content format), so its techniques and the chosen Reel can decide style values, which they never do on a
+ * live cut. Kept for the ladder's own tests (decisions.test.ts, decisionEndToEnd.test.ts). The loaders are in memory and
+ * hold the fixtures above only. No model.
  */
 export async function decisionRequest(c: DecisionCase, mode: Mode): Promise<DecisionRequest> {
+  if (mode === "step") return stepRequest(c);
   const parts: BriefParts = { prompt: c.brief.prompt, expanded: c.brief.expanded ?? null, chosen: c.brief.chosen ?? null, guide: c.brief.guide ?? null };
   const brief: EdlBrief = { prompt: c.brief.prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: null, referenceName: null };
   const clips = decisionClips(c.footage);
@@ -289,34 +320,76 @@ export async function decisionRequest(c: DecisionCase, mode: Mode): Promise<Deci
   const said = settingsOf(parts);
   const pick = styleForFootage({ typed: c.brief.prompt ?? "", videoSec: askedSeconds(said ?? c.brief.prompt ?? ""), niche: DECISION_ACCOUNT.niche, clips: clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words })) });
   const categories = c.plan ? c.plan.techniqueCategories : ["typography" as const];
-  // "step": the footage as the decision step gives it to retrieval (server.ts decisionInputs, cut.ts cutRequest).
   const decideClips = decideClipsOf(clips);
-  const footage = mode === "step" ? footageForRetrieval({ clips: decideClips }) : null;
   const pkg = await retrieveEditingContext({
     brandId: WS_A, brief: parts, industry: DECISION_ACCOUNT.niche, platform: "instagram", objective: c.objective,
     transcript: clips.map((x) => x.transcript?.text).filter(Boolean).join(" "),
-    footageSummary: footage ? footage.summary : clips.map((x) => `${x.card?.subject}: ${x.card?.action}`).join("; "),
-    ...(footage ? { footageCounts: footage.counts, assets: footage.assets } : {}),
+    footageSummary: clips.map((x) => `${x.card?.subject}: ${x.card?.action}`).join("; "),
     projectId: P1, ...(mode === "structured" && c.reading ? { projectOverrides: c.reading } : {}),
     ...(c.knowledge.reference ? { referenceIds: [REFERENCE.id] } : {}),
     ...(categories?.length ? { techniqueCategories: categories } : {}),
     ...(c.plan?.format ? { format: c.plan.format } : {}),
     maxChars: CUT_LIMITS.packageChars,
     ...(c.plan ? { plan: true } : {}),
-  }, deps({ prefs: c.knowledge.preferences ? PREFERENCES : [], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [], ...(c.plan ? { stagedReleased: true } : {}) }));
+  }, libraries(c));
   const keyWords = keyWordsRule(parts);
-  const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(mode === "step" ? { namesBudgetCuts: true } : {}) });
+  const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
   const acct: AccountContext = block ? { ...DECISION_ACCOUNT, knowledge: block } : DECISION_ACCOUNT;
-  // "step": the style a rule decides before the answer, as buildFromBrief asks for it (and plans with it).
-  const before = mode === "step" ? styleBeforeCut({ clips: decideClips, brief: parts }) : undefined;
-  const base = { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords, blockRecord, ...(mode === "step" ? { before } : {}) };
+  const base = { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords, blockRecord, read: Boolean(block) };
   if (!c.plan) return base;
-  // A plan case: planned as buildFromBrief plans with both switches on, its guide given in its own section. Outside
-  // "step" no style is decided before the answer (null); in "step", the one styleBeforeCut decides.
+  // A plan case: planned with both switches on, its guide given in its own section; no style decided before the answer.
   const counts = footageForRetrieval({ clips: decideClips }).counts;
   const personSpoke = Boolean(parts.prompt?.trim() || parts.chosen?.trim() || parts.expanded?.trim());
-  const planned = planTechniques({ pkg, classification: { style: before ?? null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective), personSpoke });
+  const planned = planTechniques({ pkg, classification: { style: null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective), personSpoke });
   if (!planned) throw new Error("The plan case's package carries no plan candidates.");
+  return { ...base, acct: planned.guide ? { ...acct, techniqueGuide: planned.guide } : acct, planned };
+}
+
+/** The in-memory libraries a case holds; a plan case has staged knowledge released. */
+const libraries = (c: DecisionCase) => deps({ prefs: c.knowledge.preferences ? PREFERENCES : [], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [], ...(c.plan ? { stagedReleased: true } : {}) });
+
+/** No owner is read: the in-memory loaders stand for the store, and cutRequest does not read the owner. */
+const FIXTURE_OWNER = "00000000-8b00-4000-8000-0000000000aa";
+
+/**
+ * The request buildFromBrief makes with the decision step on (lib/studioClips/server.ts), for a case, in the same
+ * order and from the same functions: the title and the opportunity from the typed prompt (else SOCIA's fuller
+ * version); the style from the footage and the typed words (styleFor's styleForFootage); the retrieval request from
+ * cut.ts cutRequest over the same arguments buildFromBrief gives knowledgeForCut (the brief through cutBrief, the niche,
+ * the brand detail, the project; no format, no platform, no objective, no transcript, no chosen reference, no technique
+ * category, because no screen sends them) and the decision step's inputs as server.ts decisionInputs makes them (the
+ * footage counted and described with no transcript text, the lessons and the playbook, the plan where staged knowledge
+ * is released); the block as knowledgeForCut makes it; the style a rule decides before the answer; and, for a plan case,
+ * the plan as techniquePlanFor makes it (no format, the style decided before the answer). decisionStep.test.ts compares
+ * these arguments with server.ts's source. Not reproduced: the account's held-back preferences (holdBack reads the
+ * account's confirmed editing profile; none are held here) and the brand detail (the fixture account has none).
+ */
+export async function stepRequest(c: DecisionCase): Promise<DecisionRequest> {
+  const parts: BriefParts = { prompt: c.brief.prompt, expanded: c.brief.expanded ?? null, chosen: c.brief.chosen ?? null, guide: c.brief.guide ?? null };
+  const prompt = parts.prompt;
+  const said = settingsOf(parts);
+  const clips = decisionClips(c.footage);
+  const title = titleFor(prompt ?? parts.expanded ?? null, null);
+  const opp = opportunityFromBrief(title, prompt ?? parts.expanded ?? title, clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, card: x.card })), -2);
+  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: null, referenceName: null };
+  const offered = clips.filter((x) => opp.clipIds.includes(x.id));
+  const pick = styleForFootage({ typed: prompt, videoSec: askedSeconds(said ?? prompt), niche: DECISION_ACCOUNT.niche, clips: offered.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words })) });
+  const inputs = { decisionStep: true, footage: footageForRetrieval({ clips: decideClipsOf(offered), allClipIds: clips.map((x) => x.id), repeats: new Set<string>() }), lessons: DECISION_ACCOUNT.learned ?? null, playbook: DECISION_ACCOUNT.playbook ?? null, ...(c.plan ? { plan: true } : {}) };
+  const args: CutKnowledgeArgs = { client: null as unknown as CutKnowledgeArgs["client"], ownerId: FIXTURE_OWNER, wsId: WS_A, brief: cutBrief(parts, false), industry: DECISION_ACCOUNT.niche, brandDetail: DECISION_ACCOUNT.brand, patternScope: null, projectId: P1, holdBack: null, ...inputs };
+  const req = cutRequest(args);
+  if (!req) throw new Error("No retrieval request for this case.");
+  const pkg = await retrieveEditingContext(req, libraries(c));
+  const keyWords = keyWordsRule(args.brief);
+  const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(args.decisionStep ? { namesBudgetCuts: true } : {}) });
+  // knowledgeForCut gives no knowledge when the block is empty: the cut then reads none, its record keeps the package.
+  const read = Boolean(block);
+  const acct: AccountContext = read ? { ...DECISION_ACCOUNT, knowledge: block } : DECISION_ACCOUNT;
+  const before = styleBeforeCut({ clips: decideClipsOf(offered), brief: parts });
+  const base = { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords, blockRecord, read, before };
+  // techniquePlanFor: only where retrieval was asked for the plan and the package carries its candidates.
+  if (!read || !inputs.plan || !pkg.planning) return base;
+  const planned = planTechniques({ pkg, classification: { style: before, format: null }, footage: inputs.footage?.counts ?? null, lookKept: false, personSpoke: personSaid(parts) || Boolean(parts.expanded?.trim()) });
+  if (!planned) return base;
   return { ...base, acct: planned.guide ? { ...acct, techniqueGuide: planned.guide } : acct, planned };
 }
 
@@ -375,52 +448,115 @@ export function cutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCos
   return { edl: out, personalized, decision };
 }
 
-export type StepCut = CutAndRecord & { decided: Decided; executed: Executed };
+export type StepCut = Omit<CutAndRecord, "personalized"> & {
+  /** What personalizeEdl did; null where the cut read no knowledge (it did not run). */
+  personalized: Personalized | null;
+  decided: Decided;
+  executed: Executed;
+  /** The answer's cut is short enough that buildFromBrief would ask the model again (decidedFloor); not reproduced. */
+  secondCall: boolean;
+};
 
 /**
  * The cut and its record made by the decision step from one model answer, composed as buildFromBrief composes them
  * with the step on (lib/studioClips/server.ts; it is not edited or called here, and decisionStep.test.ts fails if the
- * order of these calls and the server's diverge): decideCut on the answer (which reads its `decision` field with
- * answer.ts readAnswer); the answer shaped in the decided style, its genre only where it agrees (decidedFloor's
- * shape); the clean style, the brief, the default theme; personalizeEdl with the key-words rule the step decided and
- * what the plan executes; asNewCut; executeDecided on that cut; then decidedRecord with the block's omissions, what
- * personalisation did, what was executed, the cost, the editor rules on the finished cut and the plan checked against
- * it. Left out, as in cutAndRecord: fillCut and the quiet shots' volume (no case reads them), the second call for a cut
- * far too short (the runner never makes it), the save, and `moved` (no lessons or playbook in the fixtures). Pure.
+ * order of these calls or what they are given differs from the server's source): decideCut on the answer (which reads
+ * its `decision` field with answer.ts readAnswer); the answer shaped in the decided style, its genre only where it
+ * agrees (decidedFloor's shape); whether that cut is short enough for decidedFloor to ask the model again (`secondCall`:
+ * the runner never makes that call, so such an answer is not scored); fillCut to the brief's floor, finishCut (a copy of
+ * server.ts's, held to its text by the test), the quiet shots' volume, the clean style, the brief, the default theme;
+ * personalizeEdl with the key-words rule the step decided and what the plan executes; asNewCut; executeDecided on that
+ * cut; then decidedRecord with the block's omissions, what personalisation did, what was executed, the cost, the editor
+ * rules on the finished cut and the plan checked against it. Left out: a preset's size and a reference video's look
+ * (no case has either), the save, and `moved` (no lessons or playbook in the fixtures). Pure.
  */
 export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCost): StepCut {
   const forEdl = forEdlOf(r.clips);
   const words = Object.fromEntries(forEdl.map((x) => [x.id, x.words]));
-  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(r.clips), pkg: r.pkg, answer, readers: { pick: r.pick }, keyWords: r.keyWords, lookKept: false });
+  const offered = r.clips.filter((x) => r.opp.clipIds.includes(x.id));
+  // knowledgeForCut gives no knowledge when the block is empty: then no package reaches the step or personalisation.
+  const knowledge = r.read ? { pkg: r.pkg, keyWords: r.keyWords } : null;
+  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false });
   const decided = decideOn(raw);
   const edl = shaped(decided.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, r.acct, settingsOf(r.parts), decided.style.id, decided.style.note, true, askedOf(r.parts));
+  // decidedFloor: a cut far too short is asked for once more. The runner never makes that call.
+  const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);
+  const len = edlDurationSec(edl);
+  const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
+  const floor = Math.min(10, genreMin, footageSec * 0.5);
+  const secondCall = footageSec >= 6 && len < floor;
+  // Every distinct clip in the cut while there is room, and the cut long enough to be a post (buildFromBrief).
+  const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() });
+  if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(r.clips.find((x) => x.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
+  Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, settingsOf(r.parts)));
+  edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   edl.style = CLEAN_STYLE;
+  edl.cleanSound = true;
   edl.brief = r.brief;
   const themed = withDefaultTheme(edl, forEdl, null);
-  // server.ts personalized(): the step's key-words rule where it gave one, else the package's; what the plan executes.
-  const personalized = personalizeEdl(themed, r.pkg, { words, keyWords: decided.settings.keyWords ?? r.keyWords, ...(r.planned?.execute.size ? { techniques: r.planned.execute } : {}) });
+  // server.ts personalized(): only with knowledge; the step's key-words rule where it gave one, else the package's; what the plan executes.
+  const personalized = knowledge ? personalizeEdl(themed, knowledge.pkg, { words, keyWords: decided.settings.keyWords ?? knowledge.keyWords, ...(r.planned?.execute.size ? { techniques: r.planned.execute } : {}) }) : null;
   let mine = themed;
-  if (personalized.changes.length) {
+  if (personalized?.changes.length) {
     mine = { ...themed, ...personalized.edl, notes: [...themed.notes, personalizeNote(personalized.changes)] };
     if (!personalized.edl.emphasis) delete mine.emphasis;
   }
   Object.assign(edl, asNewCut(mine, { brief: askedOf(r.parts) }));
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
-  const executed = executeDecided(edl, decided, words, r.pkg);
+  const executed = executeDecided(edl, decided, words, knowledge?.pkg ?? null);
   const out = executed.edl;
-  const done = { changes: personalized.changes, skipped: personalized.skipped };
-  const decision = decidedRecord(decided, { brief: r.parts, pkg: r.pkg, block: r.blockRecord, personalized: done, lookKept: false, footageClips: r.clips.length, brandRead: false, executed, ...(cost ? { cost } : {}), editorRules: editorRulesFor(r.pkg.editorRules, out, forEdl), ...(r.planned ? { plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: done.changes, skipped: done.skipped, ran: true }) } : {}) });
+  const done = personalized ? { changes: personalized.changes, skipped: personalized.skipped } : null;
+  const decision = decidedRecord(decided, { brief: r.parts, pkg: r.pkg, block: r.blockRecord, personalized: done, lookKept: false, footageClips: r.clips.length, brandRead: false, executed, ...(cost ? { cost } : {}), editorRules: editorRulesFor(r.pkg.editorRules, out, forEdl), ...(r.planned ? { plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: done?.changes ?? [], skipped: done?.skipped ?? [], ran: done !== null }) } : {}) });
   // decidedRecord gives null for a record it cannot make (the cut is then saved without one); an evaluation needs one.
   if (!decision) throw new Error("The decision step's record could not be made for this case.");
-  return { edl: out, personalized, decision, decided, executed };
+  return { edl: out, personalized, decision, decided, executed, secondCall };
+}
+
+// server.ts's finishCut and the notes it reads, copied verbatim (it is not exported, and server.ts is not edited here).
+// decisionStep.test.ts fails when this text and the server's differ.
+const JOIN_NOTE = /^SOCIA chose each join/;
+const CHECK_NOTE = /^SOCIA checked the cut/;
+const SPEECH_NOTE = /^SOCIA tightened the speech/;
+
+function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: { tighten?: boolean } = {}): Edl {
+  const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
+  const style = styleOf(edl.editStyle);
+  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
+  const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
+  // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
+  const settled = settleCut({ ...edl, segments: first.segments }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
+  const repaired = settled.edl, fixed = settled.fixed;
+  const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
+  let out: Edl = { ...repaired, segments };
+  // In a cut with speech, the shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
+  const quiet = muteSilentShots(out, words);
+  out = quiet.edl;
+  // Every run of cuts from one shot alternates its framing, so each cut reads as a new angle (Noah's picks, 2026-11-12).
+  out = varyJumpCuts(out).edl;
+  const notes = edl.notes.filter((n) => !JOIN_NOTE.test(n));
+  const replace = (re: RegExp, line: string) => { if (!line) return; for (let i = notes.length - 1; i >= 0; i--) if (re.test(notes[i])) notes.splice(i, 1); notes.push(line); };
+  replace(SPEECH_NOTE, speechNote(spoken.removed));
+  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted));
+  const joinLine = joinsNote(joins);
+  if (joinLine) notes.push(joinLine);
+  // An opening line ends with its shot rather than flashing onto the next one.
+  const opening = endOpeningWithShot(out);
+  if (opening.fixed) { out = opening.edl; fixed.push(opening.fixed); }
+  replace(CHECK_NOTE, fixed.length ? `SOCIA checked the cut before showing it: ${[...new Set(fixed)].join("; ")}.` : "");
+  return { ...out, notes };
 }
 
 /** A model answer for a case: STAND_IN_ANSWER with the case's `decision` field (and its own key words, where given). */
 export const answerOf = (s: StandIn): RawEdl => ({ ...STAND_IN_ANSWER, ...(s.emphasis ? { emphasis: s.emphasis } : {}), decision: s.decision } as RawEdl);
 
 /** One answered call of the runner, scored on the step's record and cut: what EvalJob.score gives for a decision case. */
-export function scoreStep(c: DecisionCase, r: DecisionRequest, raw: RawEdl, cost?: DecisionCost): DecisionScore & { record: CutDecision } {
+export const SECOND_CALL = "would trigger a second call: not scored (the answer's cut is under the floor at which buildFromBrief asks the model again, a call the runner never makes)";
+
+export type StepScore = (DecisionScore | { result: "not scored"; failed: string[]; reason: string }) & { record: CutDecision };
+
+export function scoreStep(c: DecisionCase, r: DecisionRequest, raw: RawEdl, cost?: DecisionCost): StepScore {
   const made = stepCutAndRecord(r, raw, cost);
+  if (made.secondCall) return { result: "not scored", failed: [], reason: SECOND_CALL, record: made.decision };
   return { ...scoreDecision(c, made.decision, made.edl), record: made.decision };
 }
 
@@ -577,10 +713,14 @@ export function decisionCaseProblems(c: DecisionCase): string[] {
     if (k.kind === "cutKeyWords" && (!k.has.length || k.has.some((w) => !wordOf(w)))) out.push(`${c.id}: a key-word check names no word`);
   }
   // Scored by the decision step (the runner sends it): a stand-in answer and a misreading one; else, why not.
-  if (c.stepCannot !== undefined) {
-    if (!c.stepCannot.trim()) out.push(`${c.id}: says the step cannot make its record without saying why`);
-    if (c.standIn || c.misread) out.push(`${c.id}: a case the step cannot make has no stand-in answer for it`);
+  if (c.liveCannot && (!c.liveCannot.length || c.liveCannot.some((k) => !Object.prototype.hasOwnProperty.call(LIVE_CANNOT, k)))) out.push(`${c.id}: liveCannot names no reason, or one that does not exist`);
+  if (c.stepCannot !== undefined || c.liveCannot?.length) {
+    if (c.stepCannot !== undefined && !c.stepCannot.trim()) out.push(`${c.id}: says the step cannot make its record without saying why`);
+    if (c.standIn || c.misread) out.push(`${c.id}: a case that is not sent has no stand-in answer for it`);
   } else {
+    // Sent: its request is a live cut's, which names no format and no technique category.
+    if (c.plan?.format) out.push(`${c.id}: sent, but names a content format, which ${LIVE_CANNOT.format}`);
+    if (c.plan?.techniqueCategories?.length) out.push(`${c.id}: sent, but names a technique category, which ${LIVE_CANNOT.category}`);
     if (!c.standIn) out.push(`${c.id}: no stand-in answer for the decision step`);
     if (!c.misread?.says.trim()) out.push(`${c.id}: no misreading answer that its statements must catch`);
     if (c.standIn && c.misread && JSON.stringify(c.standIn) === JSON.stringify(c.misread.answer)) out.push(`${c.id}: the misreading answer is the stand-in answer`);
@@ -696,10 +836,10 @@ export function decisionJobs(cases: DecisionCase[], requests: Params[], made?: D
     key: `decision:${c.id}`, caseId: c.id, group: `decision:${c.id}`, label: `decision ${c.id}`, params: requests[i],
     ...(made ? { score: (data: unknown, response: unknown) => {
       const s = scoreStep(c, made[i], data as RawEdl, decisionCostFrom([{ feature: "clip_edl", res: response, meta: { task: "studio_edl" } }]));
-      return { result: s.result, failed: s.failed, ...(s.notCompared ? { notCompared: s.notCompared } : {}), detail: s.record };
+      return { result: s.result, failed: s.failed, ...("notCompared" in s && s.notCompared ? { notCompared: s.notCompared } : {}), ...("reason" in s ? { reason: s.reason } : {}), detail: s.record };
     } } : {}),
   }));
 }
 
-/** The cases the runner sends: every case the decision step can make the record of (no `stepCannot`). */
-export const sentCases = (cases: DecisionCase[]): DecisionCase[] => cases.filter((c) => c.stepCannot === undefined);
+/** The cases the runner sends: every case the decision step can make the record of on a live cut's request. */
+export const sentCases = (cases: DecisionCase[]): DecisionCase[] => cases.filter((c) => !notSentBecause(c).length);

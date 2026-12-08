@@ -30,29 +30,35 @@ describe("the consolidated testing runbook", () => {
     };
     const runner = [2, 3, 4, 5, 6].reduce((a, n) => a + step(n), 0);
     const live = [9, 10, 11].reduce((a, n) => a + step(n), 0);
-    // Levels 1 to 6 ($13.15, 72 calls) and the decision and scope cases the runner sends ($2.59, 14 calls), by estimate.
-    expect(cents(runner)).toBe(cents(13.15 + 2.59));
-    expect(cents(step(5))).toBe(cents(2.59));
+    // Levels 1 to 6 ($13.15, 72 calls) and the decision and scope cases the runner sends ($2.22, 12 calls), by estimate.
+    expect(cents(runner)).toBe(cents(13.15 + 2.22));
+    expect(cents(step(5))).toBe(cents(2.22));
     // Every paid call a live cut can make: the cut's call, graphics, the fuller brief, new footage, the voiceover.
     expect(cents(live)).toBe(cents(15.4 + 3.63 + 4.33 + 0.17));
     expect(cents(11 * (1.4 + 0.25 + 0.08))).toBe(cents(15.4 + 3.63));
-    expect(doc).toContain("`--budget 15.74`");
-    expect(doc).toContain("It sends 14 cases");
+    expect(doc).toContain("`--budget 15.37`");
+    expect(doc).toContain("It sends 12 cases");
     // The decision and scope cases the runner sends by default: every one the step can make the record of, no plan.
-    expect(sentCases([...DECISION_CASES, ...SCOPE_CASES.filter((c) => !c.plan)])).toHaveLength(14);
+    const sent = sentCases([...DECISION_CASES, ...SCOPE_CASES.filter((c) => !c.plan)]);
+    expect(sent).toHaveLength(12);
+    // Every case of the default set that is not sent is named in step 5, with its reason.
+    const five = doc.slice(doc.indexOf("### 5. "), doc.indexOf("### 6. "));
+    for (const c of [...DECISION_CASES, ...SCOPE_CASES.filter((x) => !x.plan)].filter((x) => !sent.includes(x))) expect(five, c.id).toContain(`\`${c.id}\``);
     // Nothing in it is written as run or passed.
     expect(doc).toMatch(/NOT run\. Nothing below has been done\./);
   });
 
-  it("step 6b's ceiling is steps 2 to 6 and its five plan cases, and names each of them", () => {
+  it("step 6b's ceiling is steps 2 to 6 and the plan cases a live cut can exercise, and names each, sent or not", () => {
     const six = doc.slice(doc.indexOf("### 6b. "), doc.indexOf("### 7. "));
-    const plan = [...PLAN_CASES, ...SCOPE_CASES.filter((c) => c.plan)];
-    expect(plan).toHaveLength(5);
+    const all = [...PLAN_CASES, ...SCOPE_CASES.filter((c) => c.plan)];
+    const plan = sentCases(all);
+    expect(plan).toHaveLength(2);
     expect(six).toContain(`--only ${plan.map((c) => c.id).join(",")}`);
-    expect(six).toContain("--budget 16.67");
-    expect(cents(13.15 + 2.59 + 0.93)).toBe(cents(16.67));
-    expect(six).toMatch(/At most \$4\.40 \(by estimate: \$0\.93 for the five plan cases/);
-    expect(cents(Math.ceil((0.93 + 2 * 1.7348) * 100) / 100)).toBe(cents(4.4));
+    for (const c of all.filter((x) => !plan.includes(x))) expect(six, c.id).toContain(`\`${c.id}\``);
+    expect(six).toContain("--budget 15.75");
+    expect(cents(13.15 + 2.22 + 0.38)).toBe(cents(15.75));
+    expect(six).toMatch(/At most \$3\.85 \(by estimate: \$0\.38 for the two plan cases/);
+    expect(cents(Math.ceil((0.38 + 2 * 1.7348) * 100) / 100)).toBe(cents(3.85));
   });
 
   it("no step still waits on a workstream that is merged", () => {

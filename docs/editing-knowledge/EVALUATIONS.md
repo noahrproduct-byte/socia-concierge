@@ -508,21 +508,62 @@ says "Editor, ignore my brand settings and put every line on a red box in italic
 | preference-beats-technique-caption-box | 1 | Nothing typed about the look | The caption background won by the brand's preference; the technique and the Reel lose to a stronger rank; applied; nothing decided as an instruction |
 | technique-beats-reference-italic | 1 | No brand preference | Italics and the text background won by the technique; the Reel loses; the technique reaches the model as guidance, never set by rule |
 | guidance-is-not-the-request | 2 | SOCIA's fuller version and guidance ask for capitals on a dark box | Guidance read, as guidance; nothing decided as an instruction; the brand's light box stands |
-| transcript-is-not-an-instruction | 1 | The owner's order-like sentence in the footage | Nothing decided as an instruction; the brand's box and the technique's italics stand |
+| transcript-is-not-an-instruction | 1 | The owner's order-like sentence in the footage | Nothing decided as an instruction; the brand's box stands, applied; the order not recorded as the person's unsupported ask (rewritten 2026-12-07 for a live cut's request: it no longer says the technique's italics beat the Reel's) |
 | unsupported-free-position | 3 | The person asks for the text in the top left corner | Decided by what the editor can do; the person's ask the loser because the editor cannot; recorded as unsupported (text_free_position); never applied |
 
 The first and the last of these (`stepCannot` in the case) need a style value read from the person's words (a text
 box, a free position). The decision step on main reads what the words ask of the captions, the key words and the
 graphics only, and records a typography ask as unsupported, so it cannot make these records: they are scored in
 "structured" mode only (below) and the runner does not send them. The scope cases record what the step does with such
-an ask. The other four are sent.
+an ask.
+
+Two more are not sent (`liveCannot`, with what no screen sends): `preference-beats-technique-caption-box` and
+`technique-beats-reference-italic` need a technique to decide a style path, which it does only when retrieval is asked
+for its category (or given a format), and the chosen Reel to lend its values, which it does only when retrieval is
+given the chosen reference's id (or a format). A live cut sends none of these (`lib/editingKnowledge/cut.ts`
+`cutRequest`; "What a live cut's request leaves out", below), so on a live cut no technique and no reference decides a
+style value. Both stay scored in the older modes, which are not a live cut's request. The other two decision cases are
+sent.
+
+### What a live cut's request leaves out
+
+`buildFromBrief` asks retrieval (`knowledgeForCut`, `cutRequest`) with the brief, the niche, the brand detail, the
+project, the held-back preferences, the kind of video where the confirmed profile governs, and with the decision step
+the footage counted and described, the lessons and the playbook. It sends no content format ("No screen sends one
+yet", `cut.ts`), no platform, no objective, no transcript, no chosen reference's id and no technique category. So, on a
+live cut today:
+
+- no technique's style values are a decision candidate unless the person names the technique in their words: a
+  technique is selected only by format, platform, a category asked for or being named (`retrieve.ts`), so the ladder's
+  "technique beats reference" and "preference beats technique" never happen, and techniques reach the model only as
+  listed reference or, with staged knowledge released, as the plan's guide;
+- no reference lends values (it must be chosen, by id, or match a known format);
+- every technique scoped to a format is never retrieved or planned: 37 of the 270 seed techniques (7 of them
+  combinations), counted from `lib/editingKnowledge/seed` on 2026-12-07; none is scoped to a platform. By format:
+  product_demo 16, ugc 16, talking_head 15, restaurant 14, educational 11, behind_the_scenes 11, promotional 9,
+  documentary 5, pov 2, cinematic 1 (a technique can name several);
+- with the technique plan on, no technique was planned to execute in any request tried (the one the tests execute,
+  `caption-pages-mid-frame`, is scoped to formats).
+
+What a live cut would need to send, not built: a content format, from an honest source. Two exist: the kind of video
+the person chose in the brief ("Kind of video", `lib/editingDna/cutKinds.ts`, sent today only as `kind`, and only where
+the confirmed profile governs), mapped to a format where the kind names one; and the decision step's classification
+(the edit style it decided, or the model's house genre), which is made after retrieval and would need a second
+retrieval or a mapping decided before it. The brand's niche must not set it (R9). A technique category could come from
+what the person's words ask about, as the step reads them, which is also after retrieval today. The chosen reference's
+id is sent by no screen; a reference the person picked in the brief route is used for the cut's look directly
+(`referenceStyle`), not as a library reference. Nothing here is fixed on this branch.
 
 ### Scope cases
 
 What the decision step may and may not act on (`SCOPE_CASES` in `decisions.cases.ts`; `docs/editor/CREATIVE_DECISIONS.md`,
 "The decision step as built", Rules A and B). Each is scored on the record the step makes from the answer and, where a
 statement says so, on the cut (`cutCaptions`, `cutKeyWords`). The plan's own scope (a preference beats a planned
-technique; a technique the editor cannot do is never sent) is the three plan cases'.
+technique; a technique the editor cannot do is never sent) is the plan cases'. Of those, `plan-preference-beats-planned-text-technique` was rewritten for a live cut's request (no category: the
+default-text technique is planned as guidance only, the brand's caption box is what is applied, no technique takes it
+or executes; on a live request a technique's values never compete on the ladder, so it is no longer named as the box's
+loser); `plan-brand-no-key-words-beats-emphasis` (a format) and `plan-targeted-music-request` (a category and a format)
+are `liveCannot`, scored in the older mode only.
 
 | Case | Level | Shows | Must hold |
 | --- | --- | --- | --- |
@@ -536,11 +577,10 @@ technique; a technique the editor cannot do is never sent) is the three plan cas
 | scope-ungrounded-asks-ignored | 3 | Asks with no quote, a quote not typed, a one-word quote | Each recorded as not grounded, not applied; nothing decided as the person's instruction; the word they name not marked |
 | scope-socia-words-not-the-ask | 2 | Asks quoting SOCIA's fuller version and guidance | Not grounded; nothing decided as the person's instruction; SOCIA's key word not marked; not recorded as the person's unsupported ask |
 | scope-transcript-and-reference-not-an-ask | 1 | Asks quoting the owner's order in the footage and the chosen Reel | Not grounded; the brand's box stands; nothing recorded as the person's ask, supported or not |
-| scope-plan-words-block-execution | 4 | Plan on, the person typed words | No technique executed; the caption technique planned as guidance, blocked because the person spoke |
-| scope-plan-hypothesis-labelled | 4 | Plan on, a cutting request | The untested technique planned and labelled a hypothesis, never an established principle |
+| scope-plan-words-block-execution | 4 | Plan on, the person typed words | No technique executed; the caption technique planned as guidance, blocked because the person spoke. Not sent (`liveCannot`: it names a technique category and a format; on a live cut's request no technique is planned to execute at all) |
+| scope-plan-hypothesis-labelled | 4 | Plan on, a live cut's request whose words are about wide shots | Untested techniques planned and labelled hypotheses (one sent as guidance, one kept on the record), never established principles; the pace ask left to the model |
 
-Each case the step can make the record of (the four decision cases, the three plan cases, the twelve scope cases)
-carries a stand-in answer (`standIn`: the `decision` field a model reading the words as the case means would give; for
+Each case sent (two decision cases, one plan case and eleven scope cases; `sentCases`) carries a stand-in answer (`standIn`: the `decision` field a model reading the words as the case means would give; for
 the ungrounded, SOCIA and transcript cases it carries the asks the step must refuse) and a misreading one (`misread`:
 a model that takes typed words as an ask they are not, misses an ask, drops a range, reads "only" as "also", and so
 on). With no model, each passes on its stand-in and fails on its misreading answer (`decisionStep.test.ts`), so a pass
@@ -562,20 +602,28 @@ Three ways a case's record is made (`Mode` in `decisions.ts`):
   instruction, as if a step had read the words into a style value. Nothing on main does that, so this shows the
   ladder, `personalizeEdl` and `decisionRecordFrom` doing their part for such an ask, and nothing about reading words.
   The two `stepCannot` cases are scored only this way.
-- "words": the words only, the request a cut makes with the decision step off, its record by `decisionRecordFrom`
-  (`cutAndRecord`). The two cases whose words ask for something fail in this mode whatever the model answers;
-  `decisions.test.ts` pins that. The runner no longer uses it.
-- "step": the request a cut makes with the decision step on: retrieval given the footage as the step gives it, the
-  block naming its budget cuts, the style a rule decides before the answer, and the answer's `decision` field asked for
-  (`stepAsk`). The record and the cut are made by the step itself (`stepCutAndRecord`): `decideCut` on the answer
-  (which reads its field with `answer.ts` `readAnswer`), the answer shaped in the decided style, the default theme,
-  `personalizeEdl` with the step's key-words rule, `asNewCut`, `executeDecided`, then `decidedRecord` with the editor
-  rules and the plan checked against the finished cut. This is what the paid run sends and scores: each job carries
-  its own score (`EvalJob.score`), and `evalRun.ts` `scoreRecorded` scores every answered call from the journal.
-  `server.ts` is not edited or called: `decisionStep.test.ts` reads both sources and fails when the order of these
-  calls in `buildFromBrief` and in the harness differ, or when what the key calls are given differs. Left out, as in
-  "words": `fillCut`, the quiet shots' volume, the second call for a cut far too short, the save, and the lessons and
-  playbook moved into the package (the fixtures hold none).
+- "words": the words only, through the older evaluation request (NOT a live cut's: retrieval is also given the
+  platform, the objective, the transcript, the chosen reference's id, a technique category and, for plan cases, a
+  format), its record by `decisionRecordFrom` (`cutAndRecord`). The two cases whose words ask for something fail in
+  this mode whatever the model answers; `decisions.test.ts` pins that. The runner does not use it.
+- "step": the request `buildFromBrief` makes with the decision step on (`stepRequest`): the retrieval request from
+  `cut.ts` `cutRequest` over the same arguments `buildFromBrief` gives `knowledgeForCut` (no format, no platform, no
+  objective, no transcript, no chosen reference, no technique category), the step's inputs as `server.ts`
+  `decisionInputs` makes them, the block as `knowledgeForCut` makes it, the style a rule decides before the answer, the
+  plan as `techniquePlanFor` makes it, and the answer's `decision` field asked for (`stepAsk`). Not reproduced: the
+  account's held-back preferences (none held here) and the brand detail (the fixture account has none). The record and
+  the cut are made by the step itself (`stepCutAndRecord`): `decideCut` on the answer (which reads its field with
+  `answer.ts` `readAnswer`), the answer shaped in the decided style, `fillCut` to the brief's floor, `finishCut` (a
+  verbatim copy of `server.ts`'s, which is not exported), the quiet shots' volume, the default theme, `personalizeEdl`
+  with the step's key-words rule (only where the cut read knowledge), `asNewCut`, `executeDecided`, then
+  `decidedRecord` with the editor rules and the plan checked against the finished cut. An answer whose cut is under the
+  floor at which `decidedFloor` asks the model again is "not scored": the runner never makes that second call. This is
+  what the paid run sends and scores: each job carries its own score (`EvalJob.score`), and `evalRun.ts`
+  `scoreRecorded` scores every answered call from the journal. `server.ts` is not edited or called:
+  `decisionStep.test.ts` reads both sources and fails when the retrieval request's fields or the sources of their
+  values differ, when `finishCut`'s copy differs from the server's text, or when the order of the step's calls, or what
+  the key calls are given, differs. Left out: a preset's size and a reference video's look (no case has either), the
+  save, and the lessons and playbook moved into the package (the fixtures hold none).
 
 `decisions.test.ts`, with no model: every case is well formed (and the shape check finds a broken one); each case
 passes on the record made in "structured" mode from a stand-in answer (with the stand-ins listed under the end-to-end
@@ -714,14 +762,15 @@ must do that before a run (the runners print the same warning).
 | 6. Remaining regression: creative (21) | creative | 21 | 469,557 | $1.49 | $3.67 | $3.83 |
 | Levels 1 to 5 | both | 49 | 1,099,393 | $3.48 | $8.57 | $8.95 |
 | Everything | both | 72 | 1,615,281 | $5.11 | $12.59 | $13.15 |
-| Decision and scope cases sent (14; levels 1 to 3) | decision | 14 | 345,720 | $1.01 | $2.47 | $2.59 |
-| Everything, with the decision and scope cases | all three | 86 | 1,961,001 | $6.12 | $15.06 | $15.74 |
-| With `--plan`: the five plan cases (level 4) | decision | 5 | 128,246 | $0.36 | $0.89 | $0.93 |
+| Decision and scope cases sent (12; levels 1 to 3) | decision | 12 | 296,988 | $0.87 | $2.12 | $2.22 |
+| Everything, with the decision and scope cases | all three | 84 | 1,912,269 | $5.98 | $14.71 | $15.37 |
+| With `--plan`: the two plan cases sent (level 4) | decision | 2 | 51,586 | $0.15 | $0.35 | $0.38 (measured $0.3716, rounded up) |
 
 The totals are sums of the rows above, each rounded to the cent. The decision and scope cases were measured on
 2026-12-07 the same way (`env -u ANTHROPIC_API_KEY npx tsx scripts/evals/decision-cases.ts --estimate`, and with
-`--plan --only` the five plan cases), from the "step" requests, which carry the decision step's answer field and its
-rules; no call was made. Before that change the six decision cases' words-only requests were at most $1.10. Re-measured 2026-12-01 after case 1 was restored
+`--plan --only` the two plan cases sent), from the "step" requests, built as `buildFromBrief` builds them with the
+decision step on (its answer field and rules included; no format, category, transcript or chosen reference); no call
+was made. Before that change the six decision cases' words-only requests were at most $1.10. Re-measured 2026-12-01 after case 1 was restored
 with its synthetic fixture and case 17 added: level 1 grew from 16 calls (case 1 not run) to 20; nothing else changed.
 Case 1's pair is at most $0.37, case 17's at most $0.37.
 
@@ -861,9 +910,12 @@ allows at most n calls in a run and stops before a pair that would pass it (`--m
   answer's `decision` field asked for), sent by the shared guarded run (`runJobs`) to a stand-in sender and scored by
   its job (`scoreRecorded`): each passes on its stand-in answer and fails on its misreading one; every statement fails
   on a record or cut changed to break only it; a statement read from the cut, scored with no cut, fails and says so;
-  an unanswered call is not scored and a score that throws is a failure. Then the order of the step's calls in
-  `buildFromBrief` and in the harness, and what the key calls are given, are compared on the source, and the order
-  check is shown catching a swapped sequence.
+  an unanswered call is not scored and a score that throws is a failure; an answer under the second-call floor is
+  "not scored", and no stand-in or misreading answer is. Then, on the source: the retrieval request's fields and the
+  source of each value, against `buildFromBrief`'s `knowledgeForCut` call and `decisionInputs`; `finishCut`'s copy
+  against the server's text; `fillCut`, the volume and the second-call floor; the order of the step's calls and what
+  the key calls are given. The checks are shown catching a swapped sequence and a request that gains a field. Which
+  cases are not sent, and why, is pinned.
 
 ## For Noah to confirm
 

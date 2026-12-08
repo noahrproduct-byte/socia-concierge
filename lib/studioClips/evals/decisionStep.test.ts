@@ -24,7 +24,7 @@ import { DECISION_ANSWER_RULES } from "@/lib/creativeDecision/answer";
 import { cutDecisionSchema } from "@/lib/creativeDecision/types";
 import { opportunityEdl } from "../analysis";
 import { DECISION_CASES, PLAN_CASES, SCOPE_CASES } from "./decisions.cases";
-import { answerOf, decisionCaseProblems, decisionJobs, decisionRequest, flip, flipCut, holdsOn, readsCut, scoreDecision, sentCases, stepAsk, stepCutAndRecord, type DecisionCase, type DecisionRequest, type StandIn } from "./decisions";
+import { LIVE_CANNOT, SECOND_CALL, STAND_IN_ANSWER, answerOf, decisionCaseProblems, decisionJobs, decisionRequest, flip, flipCut, holdsOn, notSentBecause, readsCut, scoreDecision, scoreStep, sentCases, stepAsk, stepCutAndRecord, type DecisionCase, type DecisionRequest, type StandIn } from "./decisions";
 import { runJobs, scoreRecorded, type Params } from "./evalRun";
 import { priceOf } from "./spendGuard";
 
@@ -63,11 +63,22 @@ async function run(cases: DecisionCase[], pick: (c: DecisionCase) => StandIn) {
 }
 
 describe("the decision runner, on the decision step", () => {
-  it("every case is well formed; only the two that need a style value read from words are left to the structured mode", () => {
+  it("every case is well formed; which are not sent, and why, is pinned: two need a style value read from words, five need what no live cut sends", () => {
     expect(ALL_CASES.flatMap(decisionCaseProblems)).toEqual([]);
     expect(new Set(ALL_CASES.map((c) => c.id)).size).toBe(ALL_CASES.length);
     expect(ALL_CASES.filter((c) => c.stepCannot).map((c) => c.id)).toEqual(["instruction-beats-preference-text-box", "unsupported-free-position"]);
-    expect(STEP_CASES).toHaveLength(ALL_CASES.length - 2);
+    expect(Object.fromEntries(ALL_CASES.filter((c) => c.liveCannot).map((c) => [c.id, c.liveCannot]))).toEqual({
+      "preference-beats-technique-caption-box": ["category", "reference"],
+      "technique-beats-reference-italic": ["category", "reference"],
+      "plan-brand-no-key-words-beats-emphasis": ["format"],
+      "plan-targeted-music-request": ["category", "format"],
+      "scope-plan-words-block-execution": ["category", "format"],
+    });
+    expect(notSentBecause(ALL_CASES.find((c) => c.id === "plan-targeted-music-request")!)).toEqual([LIVE_CANNOT.category, LIVE_CANNOT.format]);
+    expect(STEP_CASES).toHaveLength(ALL_CASES.length - 7);
+    // A sent case may not name a format or a technique category: no live cut sends one.
+    expect(decisionCaseProblems({ ...PLAN_CASES[0], plan: { format: "talking_head", techniqueCategories: ["typography"] } }).join("\n")).toMatch(/names a content format[\s\S]*names a technique category/);
+    expect(decisionCaseProblems({ ...SCOPE_CASES[0], liveCannot: ["nope" as never] }).join("\n")).toContain("liveCannot names no reason, or one that does not exist");
     // A case with neither a stand-in nor a reason is caught, and so is a misreading answer that is the stand-in itself.
     const bare: DecisionCase = { ...SCOPE_CASES[0], standIn: undefined, misread: undefined };
     expect(decisionCaseProblems(bare).join("\n")).toMatch(/no stand-in answer for the decision step[\s\S]*no misreading answer/);
@@ -81,7 +92,7 @@ describe("the decision runner, on the decision step", () => {
       "scope-cannot-typography-capitals-animation", "scope-cannot-part-of-the-video", "scope-ungrounded-asks-ignored", "scope-socia-words-not-the-ask",
       "scope-transcript-and-reference-not-an-ask", "scope-plan-words-block-execution", "scope-plan-hypothesis-labelled",
     ]);
-    const asks = SCOPE_CASES.flatMap((c) => c.standIn!.decision.asks);
+    const asks = SCOPE_CASES.flatMap((c) => c.standIn?.decision.asks ?? []);
     for (const op of ["remove", "change", "add"] as const) expect(asks.some((a) => a.target === "key_words" && a.operation === op), op).toBe(true);
     expect(asks.some((a) => a.target === "key_words" && a.scope === "range")).toBe(true);
     for (const t of ["typography", "capitalisation", "animation"] as const) expect(asks.some((a) => a.target === t)).toBe(true);
@@ -167,6 +178,22 @@ describe("the decision runner, on the decision step", () => {
   });
 });
 
+describe("an answer whose cut buildFromBrief would ask for again", () => {
+  it("is not scored: the runner never makes the second call, so a score would describe a cut no live cut is", async () => {
+    const c = SCOPE_CASES.find((x) => x.id === "scope-key-words-time-range")!;
+    const r = await decisionRequest(c, "step");
+    // Two seconds of a 19-second footage set: under the floor (the lesser of 10 s, the genre's shortest and half the footage).
+    const short = { ...answerOf(c.standIn!), segments: [{ clipId: "clip-oven", in: 0.4, out: 2.4 }] };
+    expect(stepCutAndRecord(r, short).secondCall).toBe(true);
+    expect(scoreStep(c, r, short)).toMatchObject({ result: "not scored", reason: SECOND_CALL });
+    // The stand-in answers are over it, and fillCut then brings the cut to the brief's floor before the step executes.
+    const made = stepCutAndRecord(r, answerOf(c.standIn!));
+    expect(made.secondCall).toBe(false);
+    expect(made.edl.segments.reduce((a, x) => a + (x.out - x.in), 0)).toBeGreaterThan(STAND_IN_ANSWER.segments.reduce((a, x) => a + (x.out - x.in), 0));
+    for (const x of STEP_CASES) for (const ans of [x.standIn!, x.misread!.answer]) expect(stepCutAndRecord(await decisionRequest(x, "step"), answerOf(ans)).secondCall, x.id).toBe(false);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // One code path with the server. buildFromBrief (lib/studioClips/server.ts) composes the decision step inline; it is
 // not edited or called here. stepCutAndRecord composes the same exported functions in the same order. This reads both
@@ -191,9 +218,42 @@ function callOrder(text: string, names: string[]): string[] {
   return [...at].sort((a, b) => a[1] - b[1]).map(([n]) => n);
 }
 
+/** The top-level parts of an object literal's text (`{ a: x, b, ...(c) }`): each key with its value text, spreads by their text. */
+function literalParts(text: string): { keys: Record<string, string>; spreads: string[] } {
+  const inner = text.trim().replace(/^\{/, "").replace(/\}$/, "");
+  const parts: string[] = [];
+  let depth = 0, cur = "";
+  for (const ch of inner) {
+    if ("({[".includes(ch)) depth++;
+    if (")}]".includes(ch)) depth--;
+    if (ch === "," && depth === 0) { parts.push(cur.trim()); cur = ""; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  const keys: Record<string, string> = {};
+  const spreads: string[] = [];
+  for (const p of parts) {
+    if (p.startsWith("...")) { spreads.push(p); continue; }
+    const at = p.indexOf(":");
+    if (at < 0) keys[p] = p; else keys[p.slice(0, at).trim()] = p.slice(at + 1).trim();
+  }
+  return { keys, spreads };
+}
+/** The text of the object literal that starts right after `opener` in `src` (balanced braces). */
+function literalAfter(src: string, opener: string): string {
+  const start = src.indexOf(opener);
+  if (start < 0) throw new Error(`No ${opener} in the source.`);
+  const from = start + opener.length - 1;
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    if (src[i] === "}" && --depth === 0) return src.slice(from, i + 1);
+  }
+  throw new Error(`Unbalanced literal after ${opener}.`);
+}
+
 /** The step's calls in buildFromBrief, and in the harness: server helper names mapped to what each helper calls. */
-const SERVER = ["decideCut", "decidedFloor", "withDefaultTheme", "personalized", "asNewCut", "executeDecided", "decidedRecord", "editorRulesFor", "plannedRecord"];
-const HARNESS = ["decideCut", "shaped", "withDefaultTheme", "personalizeEdl", "asNewCut", "executeDecided", "decidedRecord", "editorRulesFor", "planAfterCut"];
+const SERVER = ["decideCut", "decidedFloor", "fillCut", "finishCut", "withDefaultTheme", "personalized", "asNewCut", "executeDecided", "decidedRecord", "editorRulesFor", "plannedRecord"];
+const HARNESS = ["decideCut", "shaped", "fillCut", "finishCut", "withDefaultTheme", "personalizeEdl", "asNewCut", "executeDecided", "decidedRecord", "editorRulesFor", "planAfterCut"];
 const HELPERS: Record<string, { signature: string; calls: string[] }> = {
   decidedFloor: { signature: "async function decidedFloor(", calls: ["decideOn", "shaped"] },
   personalized: { signature: "function personalized(", calls: ["personalizeEdl"] },
@@ -202,9 +262,10 @@ const HELPERS: Record<string, { signature: string; calls: string[] }> = {
 
 describe("the harness and buildFromBrief compose the decision step the same way", () => {
   const server = source("../server.ts");
+  const mine = source("./decisions.ts");
   const build = body(server, "export async function buildFromBrief(");
-  const harness = body(source("./decisions.ts"), "export function stepCutAndRecord(");
-  const request = body(source("./decisions.ts"), "export async function decisionRequest(") + body(source("./decisions.ts"), "export function stepAsk(");
+  const harness = body(mine, "export function stepCutAndRecord(");
+  const request = body(mine, "export async function stepRequest(") + body(mine, "export function stepAsk(");
 
   it("the same calls in the same order; each server helper calls what the harness calls in its place", () => {
     expect(callOrder(build, SERVER)).toEqual(SERVER);
@@ -214,20 +275,109 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(body(source("../../creativeDecision/decide.ts"), "export function decideCut(")).toMatch(/readAnswer\(/);
   });
 
+  it("finishCut is server.ts's own text, copied verbatim with the notes it reads", () => {
+    const fin = (src: string) => src.slice(src.indexOf("function finishCut(edl: Edl"), src.indexOf("\n}\n", src.indexOf("function finishCut(edl: Edl")) + 2);
+    expect(fin(mine)).toBe(fin(server));
+    expect(fin(mine).length).toBeGreaterThan(500);
+    for (const name of ["JOIN_NOTE", "CHECK_NOTE", "SPEECH_NOTE"]) {
+      const line = server.split("\n").find((l) => l.startsWith(`const ${name} =`))!;
+      expect(mine.split("\n"), name).toContain(line);
+    }
+  });
+
+  it("the cut is filled, finished and asked for again exactly as the server does it", () => {
+    // fillCut to the brief's floor, then finishCut on the filled segments, then the quiet shots' volume.
+    expect(build).toContain("fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) })");
+    expect(harness).toContain("fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() })");
+    expect(build).toContain("const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);");
+    expect(harness).toContain("const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);");
+    for (const line of ["Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, ", "edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));", "edl.cleanSound = true;"]) {
+      expect(build, line).toContain(line);
+      expect(harness, line).toContain(line);
+    }
+    // decidedFloor's second call: the same floor, read from the same cut.
+    const floor = body(server, "async function decidedFloor(");
+    for (const line of ["const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;", "const floor = Math.min(10, genreMin, footageSec * 0.5);", "footageSec >= 6 && len < floor"]) {
+      expect(floor, line).toContain(line);
+      expect(harness, line).toContain(line);
+    }
+    expect(floor).toContain("const len = edlDurationSec(aim ? shape(first.raw, false) : edl);");
+    expect(harness).toContain("const len = edlDurationSec(edl);");
+  });
+
+  it("the retrieval request: the same arguments to cutRequest as buildFromBrief gives knowledgeForCut, field for field, and nothing a live cut does not send", () => {
+    const srv = literalParts(literalAfter(build, "knowledgeForCut({"));
+    const hrn = literalParts(literalAfter(request, "const args: CutKnowledgeArgs = {"));
+    // Each field and where its value comes from, the server's and the harness's.
+    const SOURCES: Record<string, [string, string]> = {
+      client: ["client", "null as unknown as CutKnowledgeArgs[\"client\"]"],
+      ownerId: ["ownerId", "FIXTURE_OWNER"],
+      wsId: ["wsId", "WS_A"],
+      brief: ["cutBrief(parts, Boolean(reference))", "cutBrief(parts, false)"],
+      industry: ["acct.niche", "DECISION_ACCOUNT.niche"],
+      brandDetail: ["acct.brand", "DECISION_ACCOUNT.brand"],
+      patternScope: ["args.knowledge?.patternScope ?? null", "null"],
+      projectId: ["project.id", "P1"],
+      holdBack: ["holdBackFor(personal)", "null"],
+    };
+    expect(Object.keys(srv.keys).sort()).toEqual(Object.keys(SOURCES).sort());
+    expect(Object.keys(hrn.keys).sort()).toEqual(Object.keys(SOURCES).sort());
+    for (const [k, [a, b]] of Object.entries(SOURCES)) {
+      expect(srv.keys[k], `server ${k}`).toBe(a);
+      expect(hrn.keys[k], `harness ${k}`).toBe(b);
+    }
+    // The spreads: the kind of video (only where the confirmed profile governs: none here) and the step's inputs.
+    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})"]);
+    expect(hrn.spreads).toEqual(["...inputs"]);
+    // The step's inputs, as server.ts decisionInputs makes them.
+    const si = literalParts(literalAfter(body(server, "function decisionInputs("), "return {"));
+    const hi = literalParts(literalAfter(request, "const inputs = {"));
+    expect(Object.keys(si.keys)).toEqual(["decisionStep", "footage", "lessons", "playbook"]);
+    expect(Object.keys(hi.keys)).toEqual(["decisionStep", "footage", "lessons", "playbook"]);
+    expect([si.keys.decisionStep, si.keys.lessons, si.keys.playbook]).toEqual(["true", "acct.learned ?? null", "acct.playbook ?? null"]);
+    expect([hi.keys.decisionStep, hi.keys.lessons, hi.keys.playbook]).toEqual(["true", "DECISION_ACCOUNT.learned ?? null", "DECISION_ACCOUNT.playbook ?? null"]);
+    expect(si.keys.footage).toBe("footageForRetrieval({ clips: offered.map(toDecideClip), allClipIds: seen.map((r) => r.id), repeats: new Set(takes.repeats.keys()) })");
+    expect(hi.keys.footage).toBe("footageForRetrieval({ clips: decideClipsOf(offered), allClipIds: clips.map((x) => x.id), repeats: new Set<string>() })");
+    expect(si.spreads).toEqual(["...(stagedReleased() ? { plan: true } : {})"]);
+    expect(hi.spreads).toEqual(["...(c.plan ? { plan: true } : {})"]);
+    // Neither names a field no screen sends.
+    for (const f of ["format", "platform", "objective", "transcript", "referenceIds", "techniqueCategories", "projectOverrides", "footageSummary"]) {
+      expect(Object.keys({ ...srv.keys, ...si.keys }), f).not.toContain(f);
+      expect(Object.keys({ ...hrn.keys, ...hi.keys }), f).not.toContain(f);
+    }
+    // The request from those arguments is cutRequest's (shared code), and the package and block as knowledgeForCut makes them.
+    const kfc = body(source("../../editingKnowledge/cut.ts"), "export async function knowledgeForCut(");
+    for (const [a, b] of [
+      ["const req = cutRequest(a);", "const req = cutRequest(args);"],
+      ["retrieveEditingContext(req, d)", "retrieveEditingContext(req, libraries(c))"],
+      ["const keyWords = keyWordsRule(a.brief);", "const keyWords = keyWordsRule(args.brief);"],
+      ["contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(a.decisionStep ? { namesBudgetCuts: true } : {}) })", "contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(args.decisionStep ? { namesBudgetCuts: true } : {}) })"],
+    ]) {
+      expect(kfc, a).toContain(a);
+      expect(request, b).toContain(b);
+    }
+    // The plan, as techniquePlanFor makes it: no format, the style decided before the answer.
+    expect(body(server, "function techniquePlanFor(")).toContain("planTechniques({ pkg: k.pkg, classification: { style, format: null }, footage: inputs.footage?.counts ?? null, lookKept, personSpoke })");
+    expect(build).toContain("techniquePlanFor(knowledge, inputs, before, lookKept, personSaid(parts) || Boolean(parts.expanded?.trim()))");
+    expect(request).toContain("planTechniques({ pkg, classification: { style: before, format: null }, footage: inputs.footage?.counts ?? null, lookKept: false, personSpoke: personSaid(parts) || Boolean(parts.expanded?.trim()) })");
+  });
+
   it("the key calls are given the same things", () => {
     // The shape: the decided style and its note, the genre only where it agrees.
     expect(body(server, "async function decidedFloor(")).toContain("shaped(d.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, acct, asked, d.style.id, d.style.note, briefed, person");
     expect(harness).toContain("shaped(decided.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, r.acct, settingsOf(r.parts), decided.style.id, decided.style.note, true, askedOf(r.parts))");
-    // Personalisation with the step's key-words rule, else the package's, and what the plan executes.
+    // Personalisation only with knowledge, with the step's key-words rule, else the package's, and what the plan executes.
     expect(build).toContain("personalized(themed, lookKept ? null : knowledge, forEdl, decided?.settings.keyWords ?? undefined, planned)");
+    expect(body(server, "function personalized(")).toContain("if (!knowledge) return { edl, done: null };");
     expect(body(server, "function personalized(")).toContain("keyWords: keyWords ?? knowledge.keyWords, ...(planned?.execute.size ? { techniques: planned.execute } : {})");
-    expect(harness).toContain("keyWords: decided.settings.keyWords ?? r.keyWords, ...(r.planned?.execute.size ? { techniques: r.planned.execute } : {})");
+    expect(harness).toContain("const personalized = knowledge ? personalizeEdl(");
+    expect(harness).toContain("keyWords: decided.settings.keyWords ?? knowledge.keyWords, ...(r.planned?.execute.size ? { techniques: r.planned.execute } : {})");
     // The step executes on the cut after asNewCut, with the words and the package.
     expect(build).toContain("executeDecided(edl, decided, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), knowledge?.pkg ?? null)");
-    expect(harness).toContain("executeDecided(edl, decided, words, r.pkg)");
+    expect(harness).toContain("executeDecided(edl, decided, words, knowledge?.pkg ?? null)");
     // decideCut is given the brief's parts, the offered clips, the package, the answer, today's pick and the key-words rule.
     expect(build).toContain("decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept })");
-    expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(r.clips), pkg: r.pkg, answer, readers: { pick: r.pick }, keyWords: r.keyWords, lookKept: false })");
+    expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false })");
     // The record's arguments: every one the server gives that the fixtures can hold.
     for (const k of ["brief:", "pkg:", "personalized:", "lookKept", "footageClips:", "brandRead:", "executed", "cost", "editorRules:"]) {
       expect(build.slice(build.indexOf("decidedRecord(")), k).toContain(k);
@@ -236,13 +386,15 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     // The request: the style a rule decides before the answer, and the field asked for where the person said something.
     expect(build).toContain("styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })");
     expect(build).toContain("{ decisionStep: personSaid(parts), onUsage: calls.add }");
-    expect(request).toContain("styleBeforeCut({ clips: decideClips, brief: parts })");
+    expect(request).toContain("styleBeforeCut({ clips: decideClipsOf(offered), brief: parts })");
     expect(request).toContain("{ decisionStep: personSaid(r.parts) }");
   });
 
-  it("the order check catches a server that executes before it personalises", () => {
+  it("the checks catch a drift: a server that executes before it personalises, or a request that gains a field", () => {
     const swapped = build.replace("personalized(themed", "__P__").replace("executeDecided(edl", "personalized(themed").replace("__P__", "executeDecided(edl");
     expect(callOrder(swapped, SERVER)).not.toEqual(SERVER);
     expect(() => callOrder("decideCut(x)", ["decideCut", "shaped"])).toThrow("shaped is not called.");
+    const withFormat = literalParts(literalAfter(build.replace("industry: acct.niche,", "industry: acct.niche, format: \"talking_head\","), "knowledgeForCut({"));
+    expect(Object.keys(withFormat.keys)).toContain("format");
   });
 });
