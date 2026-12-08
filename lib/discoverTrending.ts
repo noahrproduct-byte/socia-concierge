@@ -30,10 +30,51 @@ const RECENT_MAX = 6000;
 
 type SnapRow = { handle: string; display_name: string | null; profile_picture: string | null; followers: number | null; media: IgCompetitorPost[] | null; fetched_at: string };
 
+// Every brand's saved reads feed both pools, and each brand's own session can write its own snapshot rows
+// (supabase/schema.sql policies on ig_competitor_snapshots; docs/security/intelligence-jobs-2026-12-07.md). Until
+// those rows are server-written only, a row is taken only in the shape Instagram's own answer has: a past read time,
+// an Instagram handle, links to a Reel on instagram.com and files on Instagram's own servers, counts that are counts.
+// The values themselves (which handle, which numbers, which caption) can still be made up by the brand that wrote
+// the row: that is not fixed here.
+
+/** Hosts a picture or video in a read may come from: Instagram's own servers (as lib/nicheScan/frames.ts VIDEO_HOSTS). */
+const IG_CDN = [/(^|\.)cdninstagram\.com$/, /(^|\.)fbcdn\.net$/];
+const igCdn = (u: unknown): string | null => {
+  if (typeof u !== "string" || u.length > 4096) return null;
+  try {
+    const url = new URL(u);
+    return url.protocol === "https:" && IG_CDN.some((re) => re.test(url.hostname)) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
+const REEL_LINK = /^https:\/\/(www\.)?instagram\.com\/(reels?|p|tv)\/[A-Za-z0-9_-]{4,40}\/?(\?[^\s]*)?$/;
+const count = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 1e13 ? v : null);
+const text = (v: unknown, max: number): string | null => (typeof v === "string" ? v.slice(0, max) : null);
+
+/** A saved row in the shape Instagram's answer has, or null: read time not in the future, links and counts checked. Pure. */
+export function cleanSnapRow(r: SnapRow, now: Date): SnapRow | null {
+  const at = Date.parse(r?.fetched_at ?? "");
+  if (!Number.isFinite(at) || at > now.getTime() + 60_000) return null;
+  const handle = typeof r.handle === "string" ? r.handle.toLowerCase() : "";
+  if (!/^[a-z0-9._]{1,30}$/.test(handle)) return null;
+  const media: IgCompetitorPost[] = (Array.isArray(r.media) ? r.media : []).slice(0, 60).flatMap((m) => {
+    if (!m || typeof m.permalink !== "string" || !REEL_LINK.test(m.permalink)) return [];
+    const ts = typeof m.timestamp === "string" && Number.isFinite(Date.parse(m.timestamp)) && Date.parse(m.timestamp) <= at + 60_000 ? m.timestamp : null;
+    return [{
+      permalink: m.permalink, caption: text(m.caption, 2200), thumbnail: igCdn(m.thumbnail), likes: count(m.likes), comments: count(m.comments),
+      timestamp: ts, mediaType: m.mediaType === "VIDEO" || m.mediaType === "IMAGE" || m.mediaType === "CAROUSEL_ALBUM" ? m.mediaType : null,
+      views: count(m.views), video: igCdn(m.video),
+    }];
+  });
+  return { handle, display_name: text(r.display_name, 100), profile_picture: igCdn(r.profile_picture), followers: count(r.followers), media, fetched_at: r.fetched_at };
+}
+const cleanRows = (rows: SnapRow[], now: Date): SnapRow[] => rows.map((r) => cleanSnapRow(r, now)).filter((r): r is SnapRow => r !== null);
+
 /** The pool from saved rows: the latest read of each account, its viral Reels ranked, two per account at most. Pure. */
 export function poolFromRows(rows: SnapRow[], now: Date): FeedReel[] {
   const latest = new Map<string, SnapRow>();
-  for (const r of rows) {
+  for (const r of cleanRows(rows, now)) {
     const k = r.handle.toLowerCase();
     const had = latest.get(k);
     if (!had || Date.parse(r.fetched_at) > Date.parse(had.fetched_at)) latest.set(k, r);
@@ -65,7 +106,7 @@ export function recentFromRows(rows: SnapRow[], kept: Map<string, Observation[]>
   const latest = new Map<string, SnapRow>();
   const obs = new Map<string, Observation[]>();
   for (const [k, list] of kept) obs.set(k, [...list]);
-  for (const r of rows) {
+  for (const r of cleanRows(rows, now)) {
     const k = r.handle.toLowerCase();
     const had = latest.get(k);
     if (!had || Date.parse(r.fetched_at) > Date.parse(had.fetched_at)) latest.set(k, r);
@@ -111,6 +152,8 @@ async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createService
     .from("ig_competitor_snapshots")
     .select("handle, display_name, profile_picture, followers, media, fetched_at")
     .gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString())
+    // A read time in the future (a row an owner's session wrote) would sit at the top of every brand's pool.
+    .lte("fetched_at", new Date(now.getTime() + 60_000).toISOString())
     .order("fetched_at", { ascending: false })
     .limit(ROWS);
   if (error) throw error;

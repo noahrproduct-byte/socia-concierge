@@ -201,13 +201,19 @@ async function claim(svc: Supa, id: string, now: Date): Promise<JobRow | null> {
   return ((data ?? []) as JobRow[])[0] ?? null;
 }
 
-/** Save the state, signed for this job. False when it could not be signed (then nothing is saved). */
-async function save(svc: Supa, job: StateBinding, state: ScanState): Promise<boolean> {
+/**
+ * Save the state, signed for this job: "saved"; "unfit" when it could not be signed (it does not fit the schema, or
+ * the server has no key: nothing is saved, and it never will be); "failed" when the database refused the write.
+ */
+async function save(svc: Supa, job: StateBinding, state: ScanState): Promise<"saved" | "unfit" | "failed"> {
   const sealed = sealState(job, state);
-  if (!sealed) return false;
-  await svc.from("intelligence_jobs").update({ result: sealed }).eq("id", job.id);
-  return true;
+  if (!sealed) return "unfit";
+  const { error } = await svc.from("intelligence_jobs").update({ result: sealed }).eq("id", job.id);
+  return error ? "failed" : "saved";
 }
+
+/** Saves that failed in a row a job may have in a day before it ends: each lost save means its step runs again. */
+export const SAVE_FAILURES_PER_JOB = 3;
 
 async function finish(svc: Supa, job: StateBinding, state: ScanState, error?: string): Promise<void> {
   const sealed = sealState(job, state);
@@ -291,8 +297,8 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
       const pick = (platform: "instagram" | "youtube", max: number): ScanAccount[] => [...new Set([
         ...tracked.filter((t) => t.platform === platform).map((t) => t.handle),
         ...(doc?.accounts ?? []).filter((a) => a.platform === platform && a.handle).map((a) => a.handle!),
-      ].map(handleOf))].filter((h) => h && !isOwnAccount(inputs.own, { handle: h })).slice(0, max).map((handle) => ({ platform, handle }));
-      state.accounts = [...pick("instagram", cfg.igAccounts), ...(ytConfigured() ? pick("youtube", cfg.ytAccounts) : [])].filter(accountFits);
+      ].map(handleOf))].filter((h) => h && !isOwnAccount(inputs.own, { handle: h }) && accountFits({ platform, handle: h })).slice(0, max).map((handle) => ({ platform, handle }));
+      state.accounts = [...pick("instagram", cfg.igAccounts), ...(ytConfigured() ? pick("youtube", cfg.ytAccounts) : [])];
       state.counts.accounts = state.accounts.length;
       state.phase = "read";
       return state;
@@ -536,8 +542,18 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
           }
         }
       }
+      const at = state.phase;
       state = await step(ctx, state, new Date(), jobId);
-      if (!(await save(svc, binding, state))) { await finish(svc, binding, state, REFUSED.unsaved); return state.phase; }
+      const saved = await save(svc, binding, state);
+      if (saved === "unfit") { await finish(svc, binding, state, REFUSED.unsaved); return state.phase; }
+      if (saved === "failed") {
+        // This tick ends here: the next one starts again from the last state saved, so this step runs again, its paid
+        // calls and reads still counted against the job's caps (SCAN_CAPS), which no lost save resets.
+        console.warn("[niche-scan] save failed", at, jobId);
+        if (!(await take(`save-failed:${jobId}`, SAVE_FAILURES_PER_JOB))) { await refuse(svc, jobId, "unsaved"); return null; }
+        await release(svc, jobId).catch(() => null);
+        return at;
+      }
     }
     if (state.phase === "done") await finish(svc, binding, state);
     else await release(svc, jobId);
@@ -546,20 +562,71 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
     const msg = (e as Error)?.message ?? String(e);
     console.error("[niche-scan] step", state.phase, msg);
     // A failed step is tried again by the next invocation, up to MAX_SLICES in all (the server's count).
-    await save(svc, binding, state).catch(() => null);
+    if ((await save(svc, binding, state).catch(() => "failed" as const)) !== "saved") console.warn("[niche-scan] save failed", state.phase, jobId);
     await release(svc, jobId).catch(() => null);
     return state.phase;
   }
 }
 
-/** Jobs waiting for an invocation: not held, not too old. */
+/**
+ * How the scheduled job finds work, fair and not steerable by rows an owner's session wrote (until
+ * supabase/intelligence-jobs-server-only.sql runs, an owner can insert rows and set their created_at and status):
+ *   - it reads open rows a page at a time, and a row counts only when its state verifies (signed by the server for
+ *     that very row, openState); a row that doesn't is closed at once and never takes a slot;
+ *   - at most one job per owner per run: each owner picked or refused is left out of the next page's query;
+ *   - an owner whose rows were refused more than REFUSED_PER_OWNER_DAY times today (the server's counter) is left
+ *     out of the query for the rest of the day, so re-opening forged rows costs nothing past that;
+ *   - among verified jobs, the oldest by the signed start time first, never by created_at;
+ *   - bounded: at most QUEUE.pages queries of QUEUE.page rows, and QUEUE.ms of time.
+ */
+export const QUEUE = { page: 20, pages: 6, ms: 5_000 } as const;
+/**
+ * Refused rows an owner may produce in a UTC day before the queue skips them. A job the server started is signed, so
+ * an honest owner never produces one, except the scans open when this check was deployed (unsigned, at most one per
+ * brand), which close the first time they are seen.
+ */
+export const REFUSED_PER_OWNER_DAY = 10;
+const refusedKey = (ownerId: string) => `refused:${ownerId}`;
+
+/** Owners whose refused rows passed today's count (api_rate_counters, read with the service role). Empty when unreadable. */
+async function blockedOwners(svc: Supa, now: Date): Promise<Set<string>> {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+  const { data, error } = await svc.from("api_rate_counters").select("key, count").like("key", "niche-scan:refused:%").gte("window_start", day).limit(1000);
+  if (error) return new Set();
+  return new Set(((data ?? []) as { key: string; count: number }[]).filter((r) => r.count > REFUSED_PER_OWNER_DAY).map((r) => r.key.slice("niche-scan:refused:".length)));
+}
+
+/** Jobs waiting for an invocation, at most `limit`, one per owner, verified, oldest signed start first. */
 export async function waitingJobs(svc: Supa, now: Date, limit = 3): Promise<string[]> {
+  const started = Date.now();
   const leaseCut = new Date(now.getTime() - LEASE_MS).toISOString();
   const since = new Date(now.getTime() - JOB_MAX_AGE_MS).toISOString();
-  const { data, error } = await svc.from("intelligence_jobs").select("id")
-    .eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]).gte("created_at", since)
-    .or(`started_at.is.null,started_at.lt.${leaseCut}`).order("created_at", { ascending: true }).limit(limit);
-  return error ? [] : ((data ?? []) as { id: string }[]).map((r) => r.id);
+  const skip = await blockedOwners(svc, now);
+  const found: { id: string; at: number }[] = [];
+  for (let page = 0; page < QUEUE.pages && Date.now() - started < QUEUE.ms; page++) {
+    let q = svc.from("intelligence_jobs").select(JOB_COLS)
+      .eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]).gte("created_at", since)
+      .or(`started_at.is.null,started_at.lt.${leaseCut}`);
+    const ids = [...skip].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+    if (ids.length) q = q.not("user_id", "in", `(${ids.join(",")})`);
+    const { data, error } = await q.order("created_at", { ascending: true }).limit(QUEUE.page);
+    if (error) break;
+    const rows = (data ?? []) as JobRow[];
+    for (const job of rows) {
+      if (skip.has(job.user_id)) continue;
+      const opened = openState(bindingOf(job), job.result, now, JOB_MAX_AGE_MS);
+      if (opened.ok) {
+        found.push({ id: job.id, at: Date.parse(opened.state.startedAt) });
+        skip.add(job.user_id);
+        continue;
+      }
+      // Closed now, so it takes no slot; only a row the server never signed counts against its owner.
+      await refuse(svc, job.id, opened.reason).catch(() => null);
+      if (opened.reason !== "too_old" && (await hit(refusedKey(job.user_id), REFUSED_PER_OWNER_DAY)) !== "ok") skip.add(job.user_id);
+    }
+    if (rows.length < QUEUE.page || found.length >= limit * 3) break;
+  }
+  return found.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).slice(0, limit).map((f) => f.id);
 }
 
 /**

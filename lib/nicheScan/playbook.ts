@@ -12,7 +12,7 @@
 import type { ReelEditing } from "./editing";
 import type { InsightDraft } from "../intel/insight";
 import { confidenceFor } from "../intel/insight";
-import type { ScanReel } from "./plan";
+import { cutText, type ScanReel } from "./plan";
 
 export const PATTERN_MIN_REELS = 2;
 export const PATTERN_MIN_ACCOUNTS = 2;
@@ -298,7 +298,7 @@ export const isFresh = (p: Playbook | null, now: Date): boolean => Boolean(p && 
 
 /** One studied Reel from a model's answer, checked: only known enums, words trimmed, never a number. */
 export function cleanWatched(reel: ScanReel, raw: Record<string, unknown> | null | undefined, read: "frames" | "cover" | "caption", editing: ReelEditing | null = null): WatchedReel {
-  const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.replace(EM_DASH, ",").replace(/\s+/g, " ").trim().slice(0, max) : null);
+  const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? cutText(v.replace(EM_DASH, ",").replace(/\s+/g, " ").trim(), max) || null : null);
   const format = REEL_FORMATS.includes(raw?.format as ReelFormat) ? (raw!.format as ReelFormat) : "other";
   const ctaKind = CTA_KINDS.includes(raw?.cta_kind as CtaKind) ? (raw!.cta_kind as CtaKind) : "none";
   const seen = read !== "caption";

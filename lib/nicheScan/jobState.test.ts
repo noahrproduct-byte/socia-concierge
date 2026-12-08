@@ -83,7 +83,7 @@ vi.mock("../editingKnowledge/references/save", async (orig) => ({
 vi.mock("../background", async (orig) => ({ ...(await orig<typeof import("../background")>()), scheduleBackground: () => undefined }));
 vi.mock("../backgroundAi/load", async (orig) => ({ ...(await orig<typeof import("../backgroundAi/load")>()), automaticAiOn: async () => true, pauseFor: async () => null }));
 
-const { runSlice, startNicheScan, REFUSED, SCAN_CAPS, studyCallsFor } = await import("./run");
+const { runSlice, startNicheScan, waitingJobs, REFUSED, SCAN_CAPS, QUEUE, REFUSED_PER_OWNER_DAY, studyCallsFor } = await import("./run");
 const { sealState } = await import("./state");
 const { initialState, SCAN_SIZES } = await import("./plan");
 type ScanState = import("./plan").ScanState;
@@ -100,6 +100,7 @@ function match(r: Row, q: Q): boolean {
     if (op === "eq") return x === v;
     if (op === "in") return (v as unknown[]).includes(x);
     if (op === "is") return x === v;
+    if (op === "not") { const [nop, list] = v as [string, string]; return nop !== "in" || !list.slice(1, -1).split(",").includes(String(x)); }
     if (op === "gte") return String(x) >= String(v);
     if (op === "lt") return String(x) < String(v);
     if (op === "or" && col.startsWith("started_at")) { const cut = /lt\.(.+)$/.exec(col)![1]; return r.started_at == null || r.started_at < cut; }
@@ -126,19 +127,22 @@ beforeEach(() => {
         for (const r of hit) Object.assign(r, q.payload, "result" in (q.payload as object) ? { result: reorder((q.payload as Row).result) } : {});
         return { data: hit.map((r) => ({ ...r })), error: null };
       }
-      return { data: hit.slice(0, q.limit ?? hit.length).map((r) => ({ ...r })), error: null };
+      // The queue reads oldest created_at first.
+      const ordered = filterOf(q, "created_at", "gte") ? [...hit].sort((a, b) => a.created_at.localeCompare(b.created_at)) : hit;
+      return { data: ordered.slice(0, q.limit ?? hit.length).map((r) => ({ ...r })), error: null };
     }
+    if (q.table === "api_rate_counters") return { data: [...counters].filter(([k]) => k.startsWith("niche-scan:refused:")).map(([key, count]) => ({ key, count })), error: null };
     if (q.table === "discovered_content") { discoveredContentScope.push(filterOf(q, "workspace_id")); return { data: [], error: null }; }
     if (q.table === "niche_trends") return { data: null, error: null };
     return undefined;
   });
 });
 
-const bindingOf = (id: string, ws: string | null = WS) => ({ id, user_id: OWNER, workspace_id: ws, kind: "niche_scan" });
+const bindingOf = (id: string, ws: string | null = WS, user = OWNER) => ({ id, user_id: user, workspace_id: ws, kind: "niche_scan" });
 /** A job the server started, with its state signed for it. */
-function serverJob(id: string, state: Partial<ScanState> = {}, ws: string | null = WS): Row {
+function serverJob(id: string, state: Partial<ScanState> = {}, ws: string | null = WS, user = OWNER): Row {
   const s = { ...initialState("full", "pizza", NOW), ...state } as ScanState;
-  const row: Row = { id, user_id: OWNER, workspace_id: ws, kind: "niche_scan", status: "queued", attempts: 0, started_at: null, created_at: NOW.toISOString(), finished_at: null, result: reorder(sealState(bindingOf(id, ws), s)), error: null };
+  const row: Row = { id, user_id: user, workspace_id: ws, kind: "niche_scan", status: "queued", attempts: 0, started_at: null, created_at: NOW.toISOString(), finished_at: null, result: reorder(sealState(bindingOf(id, ws, user), s)), error: null };
   rows.push(row);
   return row;
 }
@@ -356,5 +360,67 @@ describe("starting scans", () => {
     nothingDone();
     expect(job.started_at).toBeNull();
     expect(job.error).toBeNull();
+  });
+});
+
+describe("the scheduled job's queue", () => {
+  const F = "ffffffff-0000-4000-8000-00000000000f";
+  const H = "99999999-0000-4000-8000-000000000009";
+  const G = "88888888-0000-4000-8000-000000000008";
+  const ancient = () => new Date(Date.now() - 5 * 3_600_000).toISOString();
+  /** 100 open rows the forger's session wrote, created "long ago" so they sort first. */
+  function forge(n = 100) {
+    for (let i = 0; i < n; i++) rows.push({ id: `forged-${String(i).padStart(3, "0")}`, user_id: F, workspace_id: WS, kind: "niche_scan", status: "queued", attempts: 0, started_at: null, created_at: ancient(), finished_at: null, result: initialState("full", "x", NOW), error: null });
+  }
+  const reopen = () => { for (const r of rows) if (r.user_id === F && r.id.startsWith("forged-")) Object.assign(r, { status: "queued", started_at: null, created_at: ancient() }); };
+  const dbCalls = () => db.log.length;
+  const refusedHits = () => counters.get(`niche-scan:refused:${F}`) ?? 0;
+
+  it("100 forged rows from one owner don't delay another owner's honest scan by one tick, and their cost per tick is bounded", async () => {
+    forge();
+    serverJob("honest-h", {}, WS2, H);
+    const before = dbCalls();
+    expect(await waitingJobs(db, new Date(), 3)).toEqual(["honest-h"]);
+    const tick1 = dbCalls() - before;
+    // One read of the counters, at most QUEUE.pages page reads, and a refusal write for each row refused before the
+    // owner was skipped (REFUSED_PER_OWNER_DAY + 1).
+    expect(tick1).toBeLessThanOrEqual(1 + QUEUE.pages + REFUSED_PER_OWNER_DAY + 1);
+    expect(refusedHits()).toBe(REFUSED_PER_OWNER_DAY + 1);
+    // The forger's session re-opens every row; the next ticks read the counters and one page, and write nothing.
+    for (let t = 0; t < 3; t++) {
+      reopen();
+      const at = dbCalls();
+      expect(await waitingJobs(db, new Date(), 3)).toEqual(["honest-h"]);
+      expect(dbCalls() - at).toBeLessThanOrEqual(2);
+      expect(db.log.slice(at).some((q) => q.op === "update")).toBe(false);
+    }
+    expect(refusedHits()).toBe(REFUSED_PER_OWNER_DAY + 1);
+    nothingDone();
+  });
+
+  it("the forging owner's own honest scan is left out of the scheduled queue for the day, and still runs when its card asks", async () => {
+    forge();
+    const own = serverJob("forger-honest", {}, WS2, F);
+    serverJob("honest-h", {}, WS, H);
+    expect(await waitingJobs(db, new Date(), 3)).toEqual(["honest-h"]);
+    // The card (readScan) and the start's kick run a job by its id, not through the queue.
+    expect(await runSlice(db, own.id, BIG)).toBe("done");
+  });
+
+  it("one job per owner per run, oldest signed start first whatever created_at says", async () => {
+    const h1 = serverJob("h-1", { startedAt: new Date(Date.now() - 120_000).toISOString() }, WS, H);
+    serverJob("h-2", { startedAt: new Date(Date.now() - 100_000).toISOString() }, WS2, H);
+    const g = serverJob("g-1", { startedAt: new Date(Date.now() - 300_000).toISOString() }, WS, G);
+    // H's row claims to be the oldest; G's signed start is older.
+    h1.created_at = new Date(Date.now() - 5 * 3_600_000).toISOString();
+    g.created_at = new Date().toISOString();
+    expect(await waitingJobs(db, new Date(), 3)).toEqual(["g-1", "h-1"]);
+  });
+
+  it("an honest owner never counts a refusal, however many scans they run", async () => {
+    for (let i = 0; i < 30; i++) serverJob(`h-${i}`, {}, i % 2 ? WS : WS2, H);
+    for (let t = 0; t < 5; t++) expect(await waitingJobs(db, new Date(), 3)).toHaveLength(1);
+    expect(counters.get(`niche-scan:refused:${H}`)).toBeUndefined();
+    expect(rows.every((r) => r.status === "queued")).toBe(true);
   });
 });

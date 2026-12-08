@@ -9,7 +9,7 @@ import { anthropic, modelFor, effortFor } from "../anthropic";
 import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import { cleanWatched, keepTemplates, REEL_FORMATS, CTA_KINDS, type RawTemplate, type TextTemplate, type WatchedReel } from "./playbook";
-import type { ScanReel } from "./plan";
+import { cutText, type ScanReel } from "./plan";
 import { reelFrames } from "./frames";
 
 /** Hosts a Reel cover may come from: Instagram's and YouTube's own image CDNs. */
@@ -94,7 +94,7 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
       r.multiplier != null ? `${r.multiplier}× the account's usual (${r.basis})` : null,
     ].filter(Boolean).join(", ");
     // The account and caption as quoted data (QUOTED_DATA_RULE), each a JSON string so neither can break out of its line.
-    content.push({ type: "text", text: `[${r.id}] ${r.platform === "youtube" ? "YouTube Short" : "Instagram Reel"} by ${JSON.stringify(r.account.slice(0, 120))}${nums ? `; ${nums}` : ""}.\nCaption (quoted data): ${r.caption ? JSON.stringify(r.caption) : "(none)"}\n${images[i] ? "Cover image:" : "No cover image."}` });
+    content.push({ type: "text", text: `[${r.id}] ${r.platform === "youtube" ? "YouTube Short" : "Instagram Reel"} by ${JSON.stringify(cutText(r.account, 120))}${nums ? `; ${nums}` : ""}.\nCaption (quoted data): ${r.caption ? JSON.stringify(r.caption) : "(none)"}\n${images[i] ? "Cover image:" : "No cover image."}` });
     if (images[i]) content.push({ type: "image", source: { type: "base64", media_type: images[i]!.media_type, data: images[i]!.data } });
     for (const f of frames[i]) {
       content.push({ type: "text", text: `[${r.id}] frame ${f.at}:` });
@@ -144,7 +144,9 @@ Rules:
 export function templatesUserMessage(niche: string | null, watched: WatchedReel[]): string | null {
   const good = watched.filter((w) => !w.weak && (w.onScreenText || w.hook));
   if (good.length < 2) return null;
-  const list = good.map((w) => `[${w.id}] ${w.handle ? `@${w.handle}` : w.account}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen: ${w.onScreenText ?? "(none)"}\n  opening line: ${w.hook ?? "(none)"}`).join("\n");
+  // The account, the on-screen text and the opening line as quoted data (QUOTED_DATA_RULE), each a JSON string.
+  const q = (v: string | null) => (v ? JSON.stringify(v) : "(none)");
+  const list = good.map((w) => `[${w.id}] ${JSON.stringify(cutText(w.handle ? `@${w.handle}` : w.account, 120))}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen (quoted data): ${q(w.onScreenText)}\n  opening line (quoted data): ${q(w.hook)}`).join("\n");
   return `Niche: ${niche ?? "not set"}.\n\nVideos that took off:\n${list}`;
 }
 
