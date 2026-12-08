@@ -224,6 +224,22 @@ such key. Nothing of a combination reaches the knowledge block. A hook combinati
 seed's two (`hero-shot-with-action-sound`, `hero-shot-with-premise-line`) are the pairings the existing
 hook entries already named, each with the sources that put the two together.
 
+A combination may also name `rules` (added 2026-12-07): editor rules (reach `editor_rule`) or held-back entries
+(`seed/heldBack.ts`) it relies on that are not members, by id. They never count toward its eligibility, are never
+sent and lend nothing; the group carries them (`CombinationGroup.rules`, only where there are any), and the decision
+record lists them with the editor rule's check when the combination is planned (`docs/editor/CREATIVE_DECISIONS.md`
+section 19). `combinationIssues` checks each exists: one the library holds must be an editor rule there; one it does not
+hold must be held back, which the seed's test checks against `seed/heldBack.ts` (the store, which holds no held-back
+entry and cannot read the seed's list, checks only those it holds). The seed names them in one table,
+`seed/research/index.ts` `COMBINATION_RULES`: 16 of the research's combinations, each a rule its own `adapt` already
+named in words, its seed version raised by one.
+
+With the decision step on and staged knowledge released (both switches), a cut asks retrieval for the technique plan's
+candidates (`RetrieveInput.plan`): the package then carries `planning`, every eligible technique in retrieval's one order
+with its score terms, and every active combination with an eligible member. It changes nothing else in the package
+(`lib/creativeDecision/plan.test.ts`), is never in its parts, the block or the budget, and is absent on every other
+package. What the plan does with it is section 19 of `docs/editor/CREATIVE_DECISIONS.md`.
+
 **Staged techniques.** A technique marked `reach: "staged"` is sourced and in the seed and the library like any other:
 the admin inspector shows it, the coverage table marks it "(staged)", the support mapping, the combinations and the
 checks read it, and evaluation cases can load it. It is not yet released to cuts. While the setting

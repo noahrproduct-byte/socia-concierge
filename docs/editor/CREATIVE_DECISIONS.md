@@ -595,6 +595,7 @@ schema) and `lib/creativeDecision/record.ts` (building and reading one). A cut c
 | `unsupported` | What was asked that the editor cannot do: the path, the capability it lacks, why (`editor_cannot`, `scope`, `no_field`) and who asked, by rank |
 | `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place. Where it is filled: `docs/editing-knowledge/EVALUATIONS.md`, "Cost and time on the record" |
 | `editorRules` | The editor rules that applied to the cut, each with its provenance, why it applied and the finished cut's check against it. Only on a record the decision step wrote with a package read; absent on every other (section 18, "Editor rules on the record") |
+| `plan` | The technique plan: the professional techniques chosen for this cut, each with its support level and fate, what was not chosen and why, and after the cut each planned technique's check. Ids, enums and counts only. Only on a record the decision step wrote with staged knowledge released (both switches on); absent on every other (section 19) |
 | `truncated` | Present only where the record had to be cut down to fit its size limit (below) |
 
 What the editor did with a decision (`execution`): `applied`, only where `personalizeEdl` reports the change (with the
@@ -632,7 +633,8 @@ competitor's characteristics, and checks that no marker is in the record.
 
 **Bounds.** Each value (`value`, a loser's `value`, `applied.from`, `applied.to`) is at most 2,000 characters of JSON;
 a larger one is stored as `{ tooLarge: true }`. At most 200 properties, 50 losers a property, 10 notes of 600
-characters, 50 unsupported asks with 20 askers each, 5 other classifications, 20 direction settings, 60 editor rules. A whole record is
+characters, 50 unsupported asks with 20 askers each, 5 other classifications, 20 direction settings, 60 editor rules,
+10 plan items (10 members and 10 rules each) and 60 unchosen techniques listed (all counted). A whole record is
 at most 200,000 characters: `decisionRecordFrom` cuts a larger one down (losers first, then properties from the end)
 and marks it `truncated`, and `readDecision` measures a stored record before it parses it, stopping as soon as the
 limit is passed, and reads a larger one as nothing.
@@ -815,3 +817,128 @@ video scopes retrieval only and is not stored in the record. No time range for c
 per-element typography or case. Nothing here has been run against a model: the answer's field, its rules and every
 reading in it are untested until a paid evaluation (docs/editing-knowledge/EVALUATIONS.md), and nobody may claim
 that the step reads instructions correctly before then.
+
+## 19. The technique plan and the guide
+
+Roadmap items 6b and 6d meeting Phase 4. The one description of the plan and the guide; the code is
+`lib/creativeDecision/plan.ts` (`planTechniques`, `guideLine`, `planAfterCut`), wired in `lib/studioClips/server.ts`
+(`techniquePlanFor`, `plannedRecord`) on both build paths.
+
+**Why.** Professional knowledge reached a cut only through the knowledge block's 2,000 characters: measured, a request
+for music on a restaurant cut found 7 eligible techniques and the block kept 1 (`lib/editingKnowledge/seed/stagedReach.test.ts`).
+The plan chooses, for this cut, a few techniques worth acting on, from what retrieval already found and ranked, and says
+what becomes of each. It is targeted retrieval's last step, not a second retrieval: no other store, registry, ladder or
+model call.
+
+**Only with both switches on.** The decision step (`decisionStepFor`: `CREATIVE_DECISION_ENGINE` exactly `1` and the
+account on the editing knowledge rollout) AND staged release (`EDITING_KNOWLEDGE_STAGED` exactly `1`). Only then does
+the cut ask retrieval for the plan's candidates (`RetrieveInput.plan`; the package's `planning`), make the plan, send
+the guide, let the editor set what the plan executes, and record the plan. With either off, none of this runs: what the
+model is sent and what is saved are main's, byte for byte (`lib/studioClips/cutKnowledgeOn.parity.test.ts`, two cases
+whose expected files were written by main's own code before this change: staged on with the step off, and the step on
+with staged off; the pinned flag-off and switch-off files are unchanged; `cutKnowledge.wiring.test.ts`, "the technique
+plan").
+
+**What it reads.** The package (its `planning` candidates and its `decisions`, the ladder's result over every source:
+the person's instruction, the brand's preferences and rejections, techniques, references), the cut's classification as
+ids (the style a rule decided before the model's answer, `styleBeforeCut`, null where none; the request's content
+format, none on a real cut today), the footage counted (whether anything is said in it), whether an objective was given,
+and whether the person chose this cut's look. No words. The objective and the person's words act only through
+retrieval's own order, which they order and never select by (R7). The edit style is recorded with the plan; no
+technique field names an edit style, so nothing else is read from it.
+
+**How it chooses, in this order.**
+
+1. Retrieval's one order of techniques: structured fit first (named by the person, the request's format and platform, a
+   category asked for), then the brand's industry, the words shared with the request, confidence, id. A combination
+   stands at its first member's place, ahead of it. A technique retrieval scored nothing for is not planned
+   (`no_score`).
+2. Eligibility. A technique whose category needs speech (`spoken_hooks`, `captions`: SOCIA's captions are made from the
+   transcript) is not eligible on footage measured with no speech and none unread (`not_eligible`, `no_speech`). A
+   combination is taken whole or not at all: every member eligible and retrieval returned it as a group (else
+   `missing_member`, or `not_eligible`, `no_member_selected`); a member that is not eligible for this footage or lost on
+   the ladder takes the combination with it.
+3. Conflicts, by the one ladder (`conflicts.ts`; no second one). A technique every style value of which lost on the
+   ladder, to the person's instruction, a confirmed preference, a rejection or a source before it, is `lost_conflict`,
+   with the winner's library and rank. One that lost some values is planned for what it still holds, and the record
+   counts the paths it lost (`lostPaths`). Two techniques that name each other in `conflicts` are settled by the two
+   terms the ladder uses: the stronger rank, then the earlier place in retrieval's order (the one tie-break: the same
+   total order `resolveConflicts` breaks ties by); a stronger one later in the order takes the earlier one's place. A
+   combination competes at its own rank, with its members' conflicts; its `memberConflicts` hold inside it. Only items
+   that would be sent conflict: one kept on the record only displaces nothing.
+4. Caps (`PLAN_LIMITS`, one place): one combination; three techniques besides it, at most two of one category (so a
+   request for one category gets more than one of its techniques, and a broad one is not crowded by one kind); three
+   more kept on the record only. A combination's members do not count toward the technique caps (`over_cap`,
+   `over_category_cap`).
+
+**Fates.** Each chosen item has its derived support level (`deriveSupport`, the capability map) and one fate:
+
+| Fate | When | What happens |
+|---|---|---|
+| `execute` | Fully or partially executable; not a hypothesis; the person did not choose this cut's look; and it won a style path on the ladder that `personalizeEdl` sets by rule (`RULE_PATHS`, a capability the map has in full) and to which no preference, brand setting, rejection or instruction spoke at all | `personalizeEdl` sets that value through its existing rule, recorded at the technique's own rank (never above a preference: none spoke to that path). It is also in the guide |
+| `guide` | Any support level but not supported, with a directive | Given to the model as one line of the guide |
+| `record_only` | Not supported, or no directive could be written; for a combination, its own support not supported or any member not supported | Never sent, never claimed; recorded with the capabilities it lacks |
+
+A combination's members are recorded inside it with their own place in it (the role's order), support and fate; the
+role's words stay in the library, found by the combination's id and version. A combination kept on the record only
+sends none of its members.
+
+**The guide.** A separate, labelled section of the cut's model request, after the knowledge block and before the
+editing style and the brief (`AccountContext.techniqueGuide`, `analysis.ts` `techniqueGuideText`; absent, nothing is
+added). The knowledge block is exactly what it was (`contextBlock.ts` is unchanged). Its heading says it is SOCIA's
+professional guidance, not the person's request, and its first line that the person's own words and choices and the
+brand's confirmed choices win over every line in it, and that a hypothesis is untested, never a rule. One line an
+`execute` or `guide` item, in plan order: the id; its kind of knowledge (established principle, creative preference (a
+professional's taste, not this brand's), platform recommendation, technical requirement, or hypothesis: a hypothesis by
+kind or by evidence is said as a hypothesis whatever else it says); for `execute`, that the editor sets its supported
+setting after the model; one directive (its steps, as many whole steps as fit 150 characters, else the first sentence
+of its description); its first "Avoid when" (90 characters); for a combination, "taken whole" and its members' roles in
+order (60 characters each). Nothing else reaches it: no preference's words, no transcript, no reference, no editor rule
+(a combination's `rules` are on the record only). Hard cap 1,200 characters (`PLAN_LIMITS.guideChars`, 60% of the
+block's 2,000): a line that would pass it is left out whole, with its item (`over_guide_size`; an `execute` item whose
+line does not fit is not executed either).
+
+Measured (`lib/creativeDecision/plan.test.ts`, TEST Brand A's preferences, the whole seed, staged released): a cut from a
+brief as `buildFromBrief` asks it, 3 items, 1,093 characters; a suggested post as `buildOpportunity` asks it, footage
+with no speech, 2 items, 890; the targeted music request, 2 items, 986 (the block beside them: 1,965, 1,974, 1,927). The
+largest adds about 274 input tokens at 4 characters a token, 547 at the runbook's worst case of 2, to each send of the
+cut's prompt: at most $0.0011 a send on `studio_edl`'s model (`claude-sonnet-5-5`, $2 a million input tokens,
+`lib/aiSpend.ts`), and at most about $0.0044 a cut where the prompt is sent four times (the answer cut off and asked
+again, then the floor's second call). No call is added and no customer credit is charged.
+
+**The record.** `edl.decision.plan` (`lib/creativeDecision/types.ts`): what the plan was made for (the style id or
+null, the format or null, whether the footage has speech, whether an objective was given); each item with its id,
+version, type, reach, category, rank, kind of knowledge, support, fate, place in the plan and in retrieval's order, the
+capabilities it lacks, the paths it lost, and for `execute` how many paths it may set; a combination's members and the
+rules it names (`held: true` for a held-back entry); the unchosen (up to 60, in retrieval's order) with their reason,
+and for `lost_conflict` the technique it lost to or the library and rank of the source that won; counts by reason; the
+guide's characters and items. After the cut (`planAfterCut`), each item, member and named editor rule is checked against
+the finished cut with `checkTechnique`, in the editor rules' words (`met`, `not_met`, `measured_not_judged`,
+`not_checkable`; never `met` without a measured line), and an `execute` item says how many paths the editor changed
+(`checked: true`). So the consolidated evaluation can compare what was planned with what the cut did. Ids, enums and
+counts only: no line of any technique's text.
+
+**Failure never costs a cut.** The plan and its checks run under the server's `safely`: a plan that throws is no plan
+(no guide, nothing set, no plan on the record; the cut is the one made with no plan), and checks that throw leave the
+plan on the record with `checked: false` and the cut exactly as with them (`cutKnowledge.wiring.test.ts`). A record the
+schema refuses with the plan is written without it (`decidedRecord`). Where the decision step fails after the guide was
+sent, the fallback record (made by the separate readers, with the step's failure entry) still holds the plan.
+
+**Tests.** `lib/creativeDecision/plan.test.ts` (caps, a combination whole or not at all, conflicts by the ladder, a
+preference or instruction above a technique, execution through `personalizeEdl`, hypotheses said as hypotheses, nothing
+unsupported sent, the guide's cap and contents over real retrieval, the record, the measurements);
+`lib/studioClips/cutKnowledge.wiring.test.ts` and `cutKnowledgeOn.parity.test.ts` (the real build paths, either switch
+off byte for byte main's, failure); `lib/studioClips/evals/decisionEndToEnd.test.ts` (the third part: instruction over
+preference over a planned technique over the competitor's Reel, a planned combination recorded whole with its roles and
+its rules' checks, each planned technique's check on the record); the plan's evaluation cases
+(`decisions.cases.ts` `PLAN_CASES`, scored with no model in `decisions.test.ts`, each statement shown to fail on a plan
+changed to break it; a paid run, `scripts/evals/decision-cases.ts --plan`, adds whether the model followed the guide).
+
+**Not built, not known.** Whether the model follows the guide, and whether a cut is better for it, is untested: no paid
+call was made, and nothing here may be claimed as an improvement before the consolidated testing stage
+(`docs/editing-knowledge/CONSOLIDATED-TESTING.md`, step 6b). No real cut names a content format yet, so format-scoped
+techniques reach a real cut's plan only by the person naming them. The edit style decided after the model's answer is
+not read by the plan (it is made before the call). `execute` is shown in the unit tests (through `personalizeEdl`); the
+evaluation cases and the end-to-end test produce no `execute` item (no technique planned there wins a path the editor's
+rule sets with nothing of the brand's beside it). A combination
+kept on the record only does not take its members off the standalone list, so a member can appear twice on the record.

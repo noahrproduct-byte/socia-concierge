@@ -26,7 +26,7 @@ export const DECISION_VERSION = 1 as const;
 export const VALUE_MAX_CHARS = 2_000;
 /** The most a whole record may take, in characters of JSON. readDecision refuses a larger one before parsing it. */
 export const RECORD_MAX_CHARS = 200_000;
-export const LIMITS = { properties: 200, losers: 50, notes: 10, noteChars: 600, unsupported: 50, askers: 20, otherClassifications: 5, settings: 20, editorRules: 60 } as const;
+export const LIMITS = { properties: 200, losers: 50, notes: 10, noteChars: 600, unsupported: 50, askers: 20, otherClassifications: 5, settings: 20, editorRules: 60, planItems: 10, planUnchosen: 60, planMembers: 10, planRules: 10 } as const;
 
 /**
  * The size of a value as JSON, near enough (strings and keys by length, every other node a few characters), walked
@@ -279,6 +279,106 @@ const editorRule = z.object({
 export type EditorRuleRecord = z.infer<typeof editorRule>;
 
 // ---------------------------------------------------------------------------
+// The technique plan
+// ---------------------------------------------------------------------------
+
+/**
+ * What became of a technique the plan chose (lib/creativeDecision/plan.ts). `execute`: the editor sets its supported
+ * style value by rule, at the technique's own rank, where nothing of the brand's or the person's spoke to that setting;
+ * `guide`: given to the cut's model in SOCIA's professional guidance, as a directive; `record_only`: not sent and not
+ * claimed (the editor cannot carry it out, or no directive could be written), kept here with what it lacks.
+ */
+export const PLAN_FATES = ["execute", "guide", "record_only", "unknown"] as const;
+/**
+ * Why a technique or combination was not chosen. `lost_conflict`: it lost on the ladder (every style value it had lost
+ * to a stronger or earlier source, or a technique it conflicts with ranks above it); `over_cap` / `over_category_cap`:
+ * past the plan's caps; `not_eligible`: see `why`; `missing_member`: a combination one of whose members is not eligible;
+ * `no_score`: retrieval scored it nothing for this request (not selected, not of the brand's industry, no word shared);
+ * `over_guide_size`: its guide line did not fit the guide's size.
+ */
+export const PLAN_REASONS = ["lost_conflict", "over_cap", "over_category_cap", "not_eligible", "missing_member", "no_score", "over_guide_size", "unknown"] as const;
+/** For `not_eligible`: the cut's footage has no speech and the technique's category needs it; or no member of the combination was selected by retrieval. */
+export const PLAN_WHY = ["no_speech", "no_member_selected", "unknown"] as const;
+/**
+ * lib/editingKnowledge/types.ts KNOWLEDGE_KINDS and capabilities.ts SUPPORT_LEVELS, copied here because those modules'
+ * imports reach server code (./boundary.test.ts); lib/creativeDecision/plan.test.ts checks the copies are equal.
+ */
+export const PLAN_KNOWLEDGE = ["technical_requirement", "established_principle", "creative_preference", "platform_recommendation", "hypothesis", "unknown"] as const;
+export const PLAN_SUPPORT = ["fully_executable", "partially_executable", "guidance_only", "not_supported", "unknown"] as const;
+
+const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/);
+const count = z.number().int().min(0).max(100_000);
+/** A check of the finished cut against a technique's evaluation lines, in the editor rules' words (EDITOR_RULE_CHECKS). */
+const planCheck = z.object({ check: open(EDITOR_RULE_CHECKS), lines: z.object({ met: lineCount, notMet: lineCount, notCheckable: lineCount }) }).transform((r) => {
+  const fits = (r.check !== "met" || (r.lines.met > 0 && r.lines.notMet === 0)) && (r.check !== "not_met" || r.lines.notMet > 0);
+  return fits ? r : { ...r, check: "unknown" as const };
+});
+const planMember = z.object({
+  id: slug, version: z.number().int().min(0).optional().catch(undefined),
+  /** Its place in the combination (the role's order; the role's words stay in the library, found by the combination's id and version). */
+  order: z.number().int().min(1).max(20),
+  support: open(PLAN_SUPPORT), fate: open(PLAN_FATES),
+  check: planCheck.optional(),
+  applied: count.optional(),
+});
+const planRule = z.object({
+  id: slug,
+  /** True: a held-back entry, not in the library, so nothing checks it on a cut. */
+  held: z.boolean(),
+  check: planCheck.optional(),
+});
+const planItem = z.object({
+  id: slug, version: z.number().int().min(0).optional().catch(undefined),
+  type: z.enum(["technique", "combination"]),
+  reach: open(["text", "staged", "unknown"] as const),
+  category: word.catch("unknown"),
+  rank: z.enum(RANKS),
+  knowledge: open(PLAN_KNOWLEDGE),
+  support: open(PLAN_SUPPORT),
+  fate: open(PLAN_FATES),
+  /** Its place in the plan, 1 first. */
+  position: z.number().int().min(1).max(LIMITS.planItems),
+  /** Its place in retrieval's order of techniques (a combination: its first member's), 0 first. */
+  order: count,
+  /** For `record_only` or a technique the editor can do only in part: the capabilities it lacks, by id. */
+  missing: z.array(word).max(10).optional(),
+  /** Style paths it spoke to that a stronger or earlier source won (it is planned for what it still holds). */
+  lostPaths: count.optional(),
+  /** For `execute`: how many of its style paths the plan lets the editor set. After the cut: how many it changed. */
+  executePaths: count.optional(),
+  applied: count.optional(),
+  members: z.array(planMember).max(LIMITS.planMembers).optional(),
+  rules: z.array(planRule).max(LIMITS.planRules).optional(),
+  check: planCheck.optional(),
+});
+const planUnchosen = z.object({
+  id: slug,
+  type: z.enum(["technique", "combination"]),
+  reason: open(PLAN_REASONS),
+  why: open(PLAN_WHY).optional(),
+  /** For `lost_conflict`: the technique or combination it lost to, when it lost to one; else the library of the source that won. */
+  to: slug.optional().catch(undefined),
+  library: open(["preferences", "brand", "request", "references", "patterns", "techniques", "editor", "platform", "unknown"] as const).optional(),
+  rank: z.enum(RANKS).optional().catch(undefined),
+  /** For `missing_member`: the members that are not eligible. */
+  missing: z.array(slug).max(10).optional(),
+});
+const plan = z.object({
+  /** What the plan was made for, as ids: the style decided before the answer (null: none yet), the request's format, whether the footage has speech (null: not known), whether an objective was given. */
+  for: z.object({ style: word.nullable().catch(null), format: word.nullable().catch(null), speech: z.boolean().nullable(), objective: z.boolean() }),
+  items: z.array(planItem).max(LIMITS.planItems),
+  /** What was not chosen, at most LIMITS.planUnchosen, in retrieval's order; `counts` has them all. */
+  unchosen: z.array(planUnchosen).max(LIMITS.planUnchosen),
+  counts: z.object({ eligible: count, combinations: count, unchosen: count, byReason: z.record(word, count).refine((r) => Object.keys(r).length <= PLAN_REASONS.length) }),
+  /** The guide sent to the model: its characters and items; null where nothing was sent. */
+  guide: z.object({ chars: count, items: count }).nullable(),
+  /** Whether the checks of the finished cut ran (false: the cut was saved without them). */
+  checked: z.boolean(),
+});
+export type PlanRecord = z.infer<typeof plan>;
+export type PlanItemRecord = z.infer<typeof planItem>;
+
+// ---------------------------------------------------------------------------
 // The record
 // ---------------------------------------------------------------------------
 
@@ -305,6 +405,12 @@ export const cutDecisionSchema = z.object({
    * Written only by the decision step, and only where the package was read; absent on every other record.
    */
   editorRules: z.array(editorRule).max(LIMITS.editorRules).optional(),
+  /**
+   * The technique plan (lib/creativeDecision/plan.ts): which professional techniques were chosen for this cut, each
+   * with its support level and fate, what was not chosen and why, and after the cut each planned technique's check.
+   * Ids and counts only. Written only by the decision step with staged knowledge released (both switches on).
+   */
+  plan: plan.optional(),
   /** Set where the record had to be cut down to fit RECORD_MAX_CHARS: losers or properties past the room are left out. */
   truncated: z.literal(true).optional(),
 });

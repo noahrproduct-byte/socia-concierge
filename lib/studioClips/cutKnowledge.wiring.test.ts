@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   recordThrows: false,
   decideThrows: false,
   executeThrows: false,
+  planThrows: false,
+  planChecksThrow: false,
 }));
 
 vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -78,6 +80,16 @@ vi.mock("@/lib/creativeDecision/decide", async (orig) => {
     ...real,
     decideCut: (...a: Parameters<typeof real.decideCut>) => { if (h.decideThrows) throw new Error("TEST decideCut threw"); return real.decideCut(...a); },
     executeDecided: (...a: Parameters<typeof real.executeDecided>) => { if (h.executeThrows) throw new Error("TEST executeDecided threw"); return real.executeDecided(...a); },
+  };
+});
+
+// The technique plan's two steps, made to throw on demand (a plan must never cost or change a customer's cut).
+vi.mock("@/lib/creativeDecision/plan", async (orig) => {
+  const real = await orig<typeof import("@/lib/creativeDecision/plan")>();
+  return {
+    ...real,
+    planTechniques: (...a: Parameters<typeof real.planTechniques>) => { if (h.planThrows) throw new Error("TEST planTechniques threw"); return real.planTechniques(...a); },
+    planAfterCut: (...a: Parameters<typeof real.planAfterCut>) => { if (h.planChecksThrow) throw new Error("TEST planAfterCut threw"); return real.planAfterCut(...a); },
   };
 });
 
@@ -167,7 +179,7 @@ const TYPED = "A short video of me explaining our morning dish, then the plate."
 const SHEET = { direction: { pace: "calm" }, notes: ["TEST sheet note: slow push-ins and small clean words."], cutPauses: false };
 
 beforeEach(() => {
-  h.tamper = null; h.recordThrows = false; h.decideThrows = false; h.executeThrows = false;
+  h.tamper = null; h.recordThrows = false; h.decideThrows = false; h.executeThrows = false; h.planThrows = false; h.planChecksThrow = false;
   h.create.mockReset();
   h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
   h.deps = deps({ prefs: BRAND_A });
@@ -1525,5 +1537,105 @@ describe("the record is contained (review findings 1 and 2)", () => {
     const r = saved(tables).decision!;
     expect(r.inputs.personal_dna).toEqual({ status: "absent", count: 0, unit: "items" });
     expect(sentTexts()[0]).not.toContain(BLOCK_HEADING);
+  });
+});
+
+// ===========================================================================
+// The technique plan (lib/creativeDecision/plan.ts) behind BOTH switches: the decision step and staged release.
+describe("the technique plan, only with the decision step on and staged knowledge released", () => {
+  const briefCut = async (acct: AccountContext = ACCT) => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } }); return saved(tables); };
+  const postCut = async () => { const { client, tables } = fakeDb(); await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } }); return saved(tables); };
+  const GUIDE = "# SOCIA's professional guidance for this cut";
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+  const both = () => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "1"); };
+
+  it("both on, both build paths: the guide is its own section after the block, within its cap; the record holds the plan, checked after the cut", async () => {
+    both();
+    for (const kind of ["brief", "opportunity"] as const) {
+      h.seen.length = 0; h.create.mockClear();
+      const edl = kind === "brief" ? await briefCut() : await postCut();
+      expect(h.seen[0].plan, kind).toBe(true);
+      const text = sentTexts()[0];
+      const at = text.indexOf(GUIDE);
+      expect(at, kind).toBeGreaterThan(text.indexOf(BLOCK_HEADING));
+      const guide = text.slice(at).split("\n\n")[0];
+      expect(guide.length, kind).toBeLessThanOrEqual(1200);
+      expect(guide.split("\n")[1], kind).toMatch(/^Not the person's request\./);
+      const plan = edl.decision!.plan!;
+      expect(plan.checked, kind).toBe(true);
+      expect(plan.guide, kind).toEqual({ chars: guide.length, items: guide.split("\n").filter((l) => l.startsWith("- ")).length });
+      // Every item sent is in the guide; nothing kept on the record only is.
+      for (const i of plan.items) {
+        if (i.fate === "record_only") expect(guide, i.id).not.toContain(`- ${i.id} (`);
+        else expect(guide, i.id).toMatch(new RegExp(`- (Combination )?${i.id} \\(`));
+        expect(i.check, i.id).toBeDefined();
+      }
+      // Never the footage's words, the brand's preferences or an editor rule in the guide.
+      expect(guide).not.toMatch(/every single morning/);
+      for (const p of BRAND_A) expect(guide, p.name).not.toContain(p.name);
+      for (const r of h.got[0]!.pkg.editorRules ?? []) expect(guide, r.id).not.toContain(r.id);
+    }
+  });
+
+  it("the guide is SOCIA's guidance, never the person's words: it is not inside the brief and the brief is not inside it", async () => {
+    both();
+    await briefCut();
+    const text = sentTexts()[0];
+    const brief = text.slice(text.indexOf('The brief for this video.'));
+    expect(brief).not.toContain(GUIDE);
+    expect(text.slice(text.indexOf(GUIDE)).split("\n\n")[0]).not.toContain(TYPED);
+  });
+
+  it("either switch off: retrieval is not asked for the plan, no guide is sent, the record holds none", async () => {
+    for (const [engine, staged] of [["1", undefined], [undefined, "1"], [undefined, undefined]] as const) {
+      h.seen.length = 0; h.create.mockClear();
+      if (engine) vi.stubEnv("CREATIVE_DECISION_ENGINE", engine); else delete process.env.CREATIVE_DECISION_ENGINE;
+      if (staged) vi.stubEnv("EDITING_KNOWLEDGE_STAGED", staged); else delete process.env.EDITING_KNOWLEDGE_STAGED;
+      const edl = await briefCut();
+      expect("plan" in h.seen[0], `${engine} ${staged}`).toBe(false);
+      expect(h.got[0]!.pkg.planning).toBeUndefined();
+      expect(sentTexts()[0]).not.toContain(GUIDE);
+      expect(edl.decision!.plan).toBeUndefined();
+    }
+  });
+
+  it("a plan that throws costs the cut nothing: the same cut is saved as with no plan, no guide sent, no plan recorded", async () => {
+    both();
+    h.planThrows = true;
+    const failed = await briefCut();
+    expect(sentTexts()[0]).not.toContain(GUIDE);
+    expect(failed.decision!.plan).toBeUndefined();
+    expect(failed.decision!.madeBy).toBe("decision_step");
+    // The same cut as one made with the decision step on and staged knowledge released, where the plan made nothing.
+    h.planThrows = false; h.create.mockClear();
+    delete process.env.EDITING_KNOWLEDGE_STAGED;
+    const none = await briefCut();
+    const { decision: _a, ...a } = failed; const { decision: _b, ...b } = none;
+    void _a; void _b;
+    expect(Object.keys(a).sort()).toEqual(Object.keys(b).sort());
+    expect({ segments: a.segments, text: a.text, style: a.style, emphasis: a.emphasis, captions: a.captions }).toEqual({ segments: b.segments, text: b.text, style: b.style, emphasis: b.emphasis, captions: b.captions });
+  });
+
+  it("a decision step that fails after the guide was sent: the fallback record still holds the plan the model was given", async () => {
+    both();
+    h.decideThrows = true;
+    const edl = await briefCut();
+    expect(sentTexts()[0]).toContain(GUIDE);
+    expect(edl.decision!.madeBy).toBe("separate_readers");
+    expect(edl.decision!.plan!.guide!.chars).toBeGreaterThan(0);
+    expect(edl.decision!.properties.some((p) => p.path === "decision_step")).toBe(true);
+  });
+
+  it("checks that throw leave the plan on the record unchecked, and the cut exactly as with them", async () => {
+    both();
+    const ok = await briefCut();
+    h.planChecksThrow = true;
+    const unchecked = await briefCut();
+    expect(unchecked.decision!.plan!.checked).toBe(false);
+    expect(unchecked.decision!.plan!.items.every((i) => i.check === undefined)).toBe(true);
+    const { decision: _a, ...a } = ok; const { decision: _b, ...b } = unchecked;
+    void _a; void _b;
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+    expect(unchecked.decision!.plan!.items.map((i) => [i.id, i.fate])).toEqual(ok.decision!.plan!.items.map((i) => [i.id, i.fate]));
   });
 });

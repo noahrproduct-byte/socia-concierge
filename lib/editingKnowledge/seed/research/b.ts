@@ -180,11 +180,11 @@ export const RESEARCH_B: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // audio_editing
   // -------------------------------------------------------------------------
-  staged(1, {
+  staged(2, {
     id: "dialogue-edit-points-crossfaded",
     name: "Dialogue joins faded, never a bare splice",
     category: "audio_editing",
-    description: "Every join inside a voice track, or between takes of one speaker, gets a very short fade or crossfade, lengthened only until the join cannot be heard, and placed in a pause or a quiet point. SOCIA's renderer already fades each shot's sound in and out over 2 frames at its edges so a cut never clicks (lib/studioClips/timeline.ts EDGE_FADE_FRAMES, read in code, not measured); that behaviour stands. A crossfade length a person can set per join is a preference a brand can state; the editor has no such control.",
+    description: "Every join inside a voice track, or between takes of one speaker, gets a very short fade or crossfade, lengthened only until the join cannot be heard, and placed in a pause or a quiet point. SOCIA's renderer already fades each shot's sound in and out over 2 frames at a hard cut so the cut never clicks, and across a soft transition (a join whose pictures overlap) cross-fades the two shots' sounds over the overlap (lib/editingKnowledge/capabilities.ts edge_fade; lib/studioClips/timeline.ts EDGE_FADE_FRAMES; read in code, not measured); that behaviour stands. A crossfade length a person can set per join is a preference a brand can state; the editor has no such control.",
     purpose: "Make each join in speech inaudible.",
     rationale: "A cut through speech or background noise can leave a click or a jump in the room's sound. A short fade at each edit removes the click and blends the noise, so the viewer hears one continuous voice and never notices the edit.",
     useCases: ["Any cut inside a voice track", "Joining takes of one speaker"],

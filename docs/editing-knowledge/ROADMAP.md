@@ -34,7 +34,7 @@ requirement built in part counts half.
 | 3 Personal Editing DNA | 23.5 of 28 (about 85%) | Study, measures, looks, kinds, answers, levels, carry into the editor | see "Phase 3, frozen" |
 | 4 Professional editing mastery | 0 of 2 | 25 sourced techniques reach the model as text. Branch `ws-phase4` (not merged): 63 seed entries (34 sent as text, 24 editor rules, 2 combinations, 3 staged: in the library, not released to cuts), 12 held back with reasons, 29 of 30 categories with a sourced entry (25 in the seed, 4 held back only; emotion has none); research fields, support levels, combinations and staged techniques in the type | 4a, 4b |
 | 5 Competitive editing intelligence | 0 of 4 | Competitor numbers, watched Reels, measured pace patterns | 5a to 5d |
-| 6 Unified creative decision engine | 0 of 5 | The architecture (`docs/editor/CREATIVE_DECISIONS.md`); ten separate readers | 6a to 6e |
+| 6 Unified creative decision engine | 5 of 5, behind switches set nowhere (row updated 2026-12-07, branch `ws-plan`; the other rows and the total below are as first written) | The record (6a, PR #511) and the decision step (6b to 6e, PRs #516, #521) on main. Branch `ws-plan` (not merged): the technique plan and its guide, behind the step and staged release both (`docs/editor/CREATIVE_DECISIONS.md` section 19) | none to build; 6f and every live check deferred to the consolidated stage |
 | 7 Continuous learning | 0 of 3 | Hand edits are recorded; post results are read; nothing joins them | 7a to 7c |
 | 8 Evaluation and optimisation | 0 of 3 | 55 cases and a guarded runner, never run | 8a to 8c |
 
@@ -89,6 +89,12 @@ consolidated stage.
   request about the captions (on, off, or over part of the video) is deliberately not turned into a caption change:
   it is recorded as not applied or unsupported. Every other scope is recorded as unsupported, never claimed.
 - 6f (V) The 38 creative cases, the scope cases and new decision cases.
+- Status (2026-12-07): 6a to 6e built and on main, behind `CREATIVE_DECISION_ENGINE` (set nowhere). Branch `ws-plan`
+  (not merged): the cut's technique plan, where Phase 4 meets the step: with the step on and staged knowledge released,
+  a cut plans a few professional techniques (executed by the editor's own rule, given to the model as a compact guide,
+  or kept on the record only), sends the guide in its own section and records the plan with each technique's check of
+  the finished cut; with either switch off, byte for byte main. Three plan cases join the decision cases. Nothing run
+  against a model; 6f deferred.
 
 **Phase 7, continuous learning**
 - 7a (I) The decision record joined to post results: "results" evidence for each decision path.

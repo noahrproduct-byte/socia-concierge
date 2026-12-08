@@ -102,8 +102,10 @@ back in `lib/editingKnowledge/seed/heldBack.ts`) stand unchanged.
 **Joins in speech must not be heard.** A cut through speech or background noise can click or make the room's sound
 jump. A very short fade or crossfade at each edit removes the click; make it only as long as hides the join, so it
 never blurs a consonant. No opened source gives a length, and pages seen only in search disagree, so SOCIA sets no
-number. SOCIA's renderer already fades every shot's sound over 2 frames at its edges (`lib/studioClips/timeline.ts`
-`EDGE_FADE_FRAMES`, read in code); that stands. Entry: `dialogue-edit-points-crossfaded`.
+number. SOCIA's renderer already fades every shot's sound over 2 frames at a hard cut, and across a soft transition (a
+join whose pictures overlap) cross-fades the two shots' sounds over the overlap (`lib/editingKnowledge/capabilities.ts`
+`edge_fade`; `lib/studioClips/timeline.ts` `EDGE_FADE_FRAMES`, read in code); that stands. Entry:
+`dialogue-edit-points-crossfaded`.
 
 **Room tone holds the background steady.** Listeners rarely notice a room's background, but they notice when it
 vanishes. Cut-up dialogue leaves gaps where the noise pops in and out; a clean passage of the same room laid under
@@ -142,7 +144,8 @@ comes first. Entry: `loudness-for-phones-and-platforms`.
 ### What the editor can and cannot do today
 
 It can cut and order takes (`cut_trim_reorder`), make L cuts with the next shot's sound kept low under the carried
-voice (`l_cut`, full), and fade each shot's edges by 2 frames. It cannot set a fade per join, lay room tone or a
+voice (`l_cut`, full), fade each shot's edges by 2 frames at a hard cut and cross-fade them across a soft transition
+(`edge_fade`, full). It cannot set a fade per join, lay room tone or a
 background bed, lower one breath, start a shot's sound before its picture (J cut), or measure loudness in LUFS or
 true peak. Its own checks stand: cleanup keeps a measured peak at or under -1 dB, and the render check wants an
 average level between -30 and -8 dB (both in dB, not LUFS).

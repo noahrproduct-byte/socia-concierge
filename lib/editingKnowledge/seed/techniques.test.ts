@@ -287,6 +287,23 @@ describe("hooks and combinations across the library", () => {
     expect(combinationIssues([...all])).toEqual([]);
   });
 
+  it("every rule a combination names is an editor rule in the seed or a held-back entry, never a member, and the seed names some", () => {
+    const heldIds = new Set(HELD_BACK.map((s) => s.technique.id));
+    expect(combinationIssues([...all], heldIds)).toEqual([]);
+    const named = all.filter((t) => t.combination?.rules?.length);
+    expect(named.length).toBeGreaterThanOrEqual(16);
+    const rules = new Set(all.filter((t) => t.reach === "editor_rule").map((t) => t.id));
+    expect(named.flatMap((t) => t.combination!.rules!).every((r) => rules.has(r) || heldIds.has(r))).toBe(true);
+    // A name that is neither is caught, and so is one in the library that is not an editor rule.
+    const wrong = { ...named[0], combination: { ...named[0].combination!, rules: ["no-such-rule", "clean-default-text"] } };
+    expect(combinationIssues([...all.filter((t) => t.id !== wrong.id), wrong], heldIds)).toEqual([
+      `${wrong.id}: rule no-such-rule is neither an editor rule in the library nor held back.`,
+      `${wrong.id}: rule clean-default-text is in the library but is not an editor rule.`,
+    ]);
+    // A combination that names its rules has a higher seed version than its first, so the seed SQL overwrites the stored row.
+    for (const t of named) expect(SEED_TECHNIQUES.find((s) => s.technique.id === t.id)!.seedVersion, t.id).toBeGreaterThan(1);
+  });
+
   it("each hook says its kind, one of the kinds its style lists", () => {
     for (const t of all.filter((x) => x.hook)) expect(t.hook!.kind, t.id).toBeTruthy();
   });

@@ -219,10 +219,19 @@ export const combinationSpec = z.object({
   /** Pairs of members whose own entries conflict, and why the combination still holds them together. */
   memberConflicts: z.array(z.object({ a: techniqueId, b: techniqueId, why: text(300) }).strict()).max(10).default([]),
   adapt: words(10, 300).default([]),
+  /**
+   * Rules the combination relies on that are not members (added 2026-12-07, the integration step's proposal): editor
+   * rules (reach `editor_rule`) and held-back entries (seed/heldBack.ts), by id. They never count toward the
+   * combination's eligibility, are never sent and lend nothing; the decision record lists them, with the editor rule's
+   * check, when the combination is planned (lib/creativeDecision/plan.ts). ./combinations.ts checks each exists.
+   */
+  rules: z.array(techniqueId).max(10).optional(),
 }).strict().superRefine((c, ctx) => {
   const ids = c.members.map((m) => m.id);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", path: ["members"], message: "A technique is a member of a combination once." });
   for (const p of c.memberConflicts) if (!ids.includes(p.a) || !ids.includes(p.b)) ctx.addIssue({ code: "custom", path: ["memberConflicts"], message: `A member conflict names members only (${p.a}, ${p.b}).` });
+  for (const r of c.rules ?? []) if (ids.includes(r)) ctx.addIssue({ code: "custom", path: ["rules"], message: `A rule the combination names is not one of its members (${r}).` });
+  if (c.rules && new Set(c.rules).size !== c.rules.length) ctx.addIssue({ code: "custom", path: ["rules"], message: "A rule is named once." });
 });
 export type CombinationSpec = z.infer<typeof combinationSpec>;
 
@@ -669,7 +678,45 @@ export type EditingContextPackage = {
    * present only when there is at least one. Nothing else of them is in the package.
    */
   staged?: string[];
+  /**
+   * Only where the request asked for it (RetrieveInput.plan: a cut the decision step makes with staged knowledge
+   * released, both switches on): every technique retrieval found eligible, in retrieval's one order, with its score terms
+   * and the fields the decision step's technique plan reads (lib/creativeDecision/plan.ts), and every active combination
+   * with at least one eligible member. Never in `parts`, the block or the budget; absent on every other package.
+   */
+  planning?: Planning;
 };
+
+/** A technique retrieval found eligible for this request, as the technique plan reads it (EditingContextPackage.planning). */
+export type PlanningTechnique = {
+  id: string; name: string; category: TechniqueCategory; version: number; reach: "text" | "staged";
+  kind: KnowledgeKind | null; evidenceClass: EvidenceKind;
+  /** The rank it competes at on the ladder (retrieve.ts techniqueRank). */
+  rank: ConflictRank;
+  /** Its place in retrieval's one order of techniques, 0 first (selected by structured fit first, then the rest). */
+  order: number;
+  /** Retrieval's score terms: structured fit (0: listed for reference only), named by the person, made for the brand's industry, words shared with the request. */
+  fit: number; named: boolean; industry: boolean; words: number;
+  description: string; steps: string[]; avoidCases: string[]; conflicts: string[]; evaluation: string[];
+  capabilities: string[]; style: StyleSpec;
+};
+
+/** A combination with at least one eligible member, as the technique plan reads it. */
+export type PlanningCombination = {
+  id: string; name: string; category: TechniqueCategory; version: number;
+  kind: KnowledgeKind | null; evidenceClass: EvidenceKind; rank: ConflictRank;
+  members: { id: string; role: string; order: number }[];
+  memberConflicts: { a: string; b: string }[];
+  rules: string[];
+  description: string; steps: string[]; avoidCases: string[]; evaluation: string[];
+  capabilities: string[]; style: StyleSpec;
+  /** The members retrieval found eligible for this request. */
+  eligibleMembers: string[];
+  /** Whether retrieval returned it as a group (every member eligible, at least one selected: combinations.ts combinationGroup). */
+  group: boolean;
+};
+
+export type Planning = { techniques: PlanningTechnique[]; combinations: PlanningCombination[] };
 
 /** An editor rule as retrieval holds it: the technique's id, its evaluation lines (for the checks) and its provenance. */
 export type EditorRuleEntry = { id: string; name: string; category: TechniqueCategory; evaluation: string[]; provenance: Provenance };

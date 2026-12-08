@@ -8,6 +8,9 @@
 // scoring of a record. It never calls a model. The cases are in decisions.cases.ts; the runner that calls the model,
 // only when asked, under the shared spending guard and ledger (evalRun.ts), is scripts/evals/decision-cases.ts.
 //
+// The technique plan's cases (PLAN_CASES, `plan` on a case) make the request as a cut the decision step makes with staged
+// knowledge released, so the record holds the plan; their `planned` statements read only its ids and fates.
+//
 // The statements read only the record's structure: paths, ranks, libraries, losers and why they lost, executions, the
 // unsupported list and the inputs' status. They never read a style value, so the cases hold when the record replaces
 // free-text values by a marker (the record's own rule, docs/editor/CREATIVE_DECISIONS.md section 17). Given the cut,
@@ -40,8 +43,12 @@ import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { ConflictRank, EditingContextPackage, Provenance, ReferenceVideo } from "@/lib/editingKnowledge/types";
 import { P1, WS_A, brandAPrefs, deps, ref, seedTechniques, seen } from "@/lib/editingKnowledge/testFixtures";
-import { decisionRecordFrom } from "@/lib/creativeDecision/record";
-import { DECISION_INPUTS, EXECUTIONS, INPUT_STATUSES, LOST_BECAUSE, RANKS, type CutDecision, type DecisionCost, type DecisionInput, type Execution, type LostBecause } from "@/lib/creativeDecision/types";
+import { decisionRecordFrom, parsedRecord } from "@/lib/creativeDecision/record";
+import { DECISION_INPUTS, EXECUTIONS, INPUT_STATUSES, LOST_BECAUSE, PLAN_FATES, RANKS, type CutDecision, type DecisionCost, type DecisionInput, type Execution, type LostBecause } from "@/lib/creativeDecision/types";
+import { planAfterCut, planTechniques, type TechniquePlan } from "@/lib/creativeDecision/plan";
+import { footageForRetrieval } from "@/lib/creativeDecision/decide";
+import type { ContentFormat } from "@/lib/editingKnowledge/style";
+import type { TechniqueCategory } from "@/lib/editingKnowledge/types";
 import type { EvalJob, Params } from "./evalRun";
 import { LEVELS, type Level } from "./levels";
 
@@ -144,8 +151,16 @@ export type DecisionCheck =
   | { kind: "unsupported"; path?: string; capability?: string }
   /** Some property of the record was won by a source of this rank. */
   | { kind: "decidedAt"; rank: ConflictRank }
+  /**
+   * The technique plan (record `plan`, lib/creativeDecision/plan.ts) holds this technique or combination, or a
+   * combination holding it as a member, with one of these fates (any fate when absent). In `mustNot`: it was not planned
+   * (with one of these fates).
+   */
+  | { kind: "planned"; id: string; fates?: PlanFate[] }
   /** Whether an input was read. */
   | { kind: "input"; input: DecisionInput; oneOf: (typeof INPUT_STATUSES)[number][] };
+
+export type PlanFate = Exclude<(typeof PLAN_FATES)[number], "unknown">;
 
 export type DecisionStatement = { says: string; check: DecisionCheck };
 
@@ -168,6 +183,13 @@ export type DecisionCase = {
   objective: string;
   expected: DecisionStatement[];
   mustNot: DecisionStatement[];
+  /**
+   * A plan case (decisions.cases.ts PLAN_CASES): the request is made as a cut the decision step makes with staged
+   * knowledge released (both switches on), so retrieval carries the plan's candidates, the guide is sent and the record
+   * holds the plan. `techniqueCategories` replaces the decision cases' typography (null: none asked, as a real cut);
+   * `format`, the request's content format. Absent: the request is exactly the decision cases'.
+   */
+  plan?: { techniqueCategories?: TechniqueCategory[] | null; format?: ContentFormat };
 };
 
 // ------------------------------------------------------------ the request ----
@@ -184,6 +206,8 @@ export type DecisionRequest = {
   pick: StylePick;
   pkg: EditingContextPackage;
   keyWords: KeyWordsRule;
+  /** A plan case's technique plan (its guide is in acct.techniqueGuide); absent on every other case. */
+  planned?: TechniquePlan;
 };
 
 /**
@@ -202,18 +226,28 @@ export async function decisionRequest(c: DecisionCase, mode: Mode): Promise<Deci
   const opp = opportunityFromBrief(title, c.brief.prompt ?? "", clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, card: x.card })), -2);
   const said = settingsOf(parts);
   const pick = styleForFootage({ typed: c.brief.prompt ?? "", videoSec: askedSeconds(said ?? c.brief.prompt ?? ""), niche: DECISION_ACCOUNT.niche, clips: clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words })) });
+  const categories = c.plan ? c.plan.techniqueCategories : ["typography" as const];
   const pkg = await retrieveEditingContext({
     brandId: WS_A, brief: parts, industry: DECISION_ACCOUNT.niche, platform: "instagram", objective: c.objective,
     transcript: clips.map((x) => x.transcript?.text).filter(Boolean).join(" "),
     footageSummary: clips.map((x) => `${x.card?.subject}: ${x.card?.action}`).join("; "),
     projectId: P1, ...(mode === "structured" && c.reading ? { projectOverrides: c.reading } : {}),
     ...(c.knowledge.reference ? { referenceIds: [REFERENCE.id] } : {}),
-    techniqueCategories: ["typography"],
+    ...(categories?.length ? { techniqueCategories: categories } : {}),
+    ...(c.plan?.format ? { format: c.plan.format } : {}),
     maxChars: CUT_LIMITS.packageChars,
-  }, deps({ prefs: c.knowledge.preferences ? PREFERENCES : [], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [] }));
+    ...(c.plan ? { plan: true } : {}),
+  }, deps({ prefs: c.knowledge.preferences ? PREFERENCES : [], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [], ...(c.plan ? { stagedReleased: true } : {}) }));
   const keyWords = keyWordsRule(parts);
   const block = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars }).text;
-  return { parts, brief, text: briefText(brief), opp, clips, acct: block ? { ...DECISION_ACCOUNT, knowledge: block } : DECISION_ACCOUNT, pick, pkg, keyWords };
+  const acct: AccountContext = block ? { ...DECISION_ACCOUNT, knowledge: block } : DECISION_ACCOUNT;
+  if (!c.plan) return { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords };
+  // A plan case: planned as buildFromBrief plans with both switches on (no style decided before the answer here: the
+  // footage is not measured as talk), its guide given in its own section.
+  const counts = footageForRetrieval({ clips: clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words, card: x.card })) }).counts;
+  const planned = planTechniques({ pkg, classification: { style: null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective) });
+  if (!planned) throw new Error("The plan case's package carries no plan candidates.");
+  return { parts, brief, text: briefText(brief), opp, clips, acct: planned.guide ? { ...acct, techniqueGuide: planned.guide } : acct, pick, pkg, keyWords, planned };
 }
 
 // ------------------------------------------------------------ the cut and its record ----
@@ -234,7 +268,8 @@ export function cutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCos
   edl.style = CLEAN_STYLE;
   edl.brief = r.brief;
   const themed = withDefaultTheme(edl, forEdl, null);
-  const personalized = personalizeEdl(themed, r.pkg, { words, keyWords: r.keyWords });
+  // A plan case: the editor sets what the plan executes, as buildFromBrief does with both switches on.
+  const personalized = personalizeEdl(themed, r.pkg, { words, keyWords: r.keyWords, ...(r.planned?.execute.size ? { techniques: r.planned.execute } : {}) });
   let mine = themed;
   if (personalized.changes.length) {
     mine = { ...themed, ...personalized.edl };
@@ -248,6 +283,12 @@ export function cutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCos
   });
   // decisionRecordFrom gives null for a record it cannot make (a cut is then saved without one); an evaluation needs one.
   if (!decision) throw new Error("The decision record could not be made for this case.");
+  // A plan case: the plan on the record, checked against the finished cut (decide.ts decidedRecord does the same).
+  if (r.planned) {
+    const withPlan = parsedRecord({ ...decision, plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: personalized.changes }) });
+    if (!withPlan) throw new Error("The plan could not be put on the record for this case.");
+    return { edl: out, personalized, decision: withPlan };
+  }
   return { edl: out, personalized, decision };
 }
 
@@ -275,6 +316,7 @@ export function holdsOn(check: DecisionCheck, rec: CutDecision): boolean {
     case "unsupported": return rec.unsupported.some((u) => (check.path === undefined || u.path === check.path) && (check.capability === undefined || u.capability === check.capability));
     case "decidedAt": return rec.properties.some((p) => p.source?.rank === check.rank);
     case "input": return check.oneOf.includes(rec.inputs[check.input]?.status);
+    case "planned": return (rec.plan?.items ?? []).some((i) => (i.id === check.id && (!check.fates || check.fates.includes(i.fate as PlanFate))) || (i.members ?? []).some((m) => m.id === check.id && (!check.fates || check.fates.includes(m.fate as PlanFate))));
   }
 }
 
@@ -371,6 +413,8 @@ export function decisionCaseProblems(c: DecisionCase): string[] {
     if (k.kind === "execution" && (!k.oneOf.length || k.oneOf.some((e) => !EXECUTIONS.includes(e)))) out.push(`${c.id}: an execution check names no execution, or one that does not exist`);
     if (k.kind === "input" && (!DECISION_INPUTS.includes(k.input) || !k.oneOf.length)) out.push(`${c.id}: an input check names no input or no status`);
     if (k.kind === "unsupported" && k.path === undefined && k.capability === undefined) out.push(`${c.id}: an unsupported check names neither a path nor a capability`);
+    if (k.kind === "planned" && (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(k.id) || (k.fates && (!k.fates.length || k.fates.some((f) => !PLAN_FATES.includes(f)))))) out.push(`${c.id}: a plan check names no technique id, or a fate that does not exist`);
+    if (k.kind === "planned" && !c.plan) out.push(`${c.id}: a plan check in a case that makes no plan`);
   }
   // A statement both expected and forbidden can never pass.
   const keys = (xs: DecisionStatement[]) => new Set(xs.map((s) => JSON.stringify(s.check)));
@@ -421,6 +465,13 @@ export function flip(rec: CutDecision, check: DecisionCheck, want: boolean): Cut
     case "input": {
       const status = want ? check.oneOf[0] : INPUT_STATUSES.find((s) => !check.oneOf.includes(s))!;
       r.inputs[check.input] = { status, count: status === "present" ? 1 : status === "absent" ? 0 : null, unit: status === "present" || status === "absent" ? "items" : null };
+      break;
+    }
+    case "planned": {
+      const plan = r.plan ?? { for: { style: null, format: null, speech: null, objective: false }, items: [], unchosen: [], counts: { eligible: 0, combinations: 0, unchosen: 0, byReason: {} }, guide: null, checked: false };
+      if (want) plan.items.push({ id: check.id, type: "technique", reach: "staged", category: "cutting", rank: "professional_principle", knowledge: "established_principle", support: "fully_executable", fate: check.fates?.[0] ?? "guide", position: Math.min(plan.items.length + 1, 10), order: 0 });
+      else plan.items = plan.items.filter((i) => i.id !== check.id).map((i) => (i.members ? { ...i, members: i.members.filter((m) => m.id !== check.id) } : i));
+      r.plan = plan;
       break;
     }
   }

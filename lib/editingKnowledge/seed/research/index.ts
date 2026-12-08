@@ -17,6 +17,7 @@
 //     (../../capabilities.ts); SUPPORT_AFTER_MAP: the stated support levels that change with it. A stated level never
 //     claims more than deriveSupport allows (the schema refuses it).
 //   - COMBINATION_EDITS: combinations widened with members other workstreams supplied.
+//   - COMBINATION_RULES: the editor rules and held-back entries a combination relies on, named by id (not members).
 // Links the builders wanted to held-back entries (../heldBack.ts) stay in words: the seed's validation allows links
 // only to entries in the seed.
 
@@ -392,6 +393,32 @@ export const COMBINATION_EDITS: Record<string, { addMembers?: CombinationSpec["m
   "clean-speech-bed": { addAdapt: ["Under music, the editor's own music rules (music-ducks-under-speech, music-levels-by-speech, held back) keep the bed under the voice"] },
 };
 
+/**
+ * The editor rules and held-back entries each combination relies on, by id (types.ts combinationSpec `rules`; added
+ * 2026-12-07 with the technique plan). Each is one the combination's own `adapt` already names in words; it is not a
+ * member, does not count toward eligibility and is never sent. The decision record lists them, with the editor rule's
+ * check, when the combination is planned (lib/creativeDecision/plan.ts). Applying it raises the combination's seed
+ * version by one (the seed SQL then overwrites the stored row; ../techniques.ts).
+ */
+export const COMBINATION_RULES: Record<string, string[]> = {
+  "clean-speech-bed": ["speech-pauses-tightened", "music-ducks-under-speech", "music-levels-by-speech"],
+  "split-edit-flow": ["voice-first-quiet-b-roll"],
+  "music-fits-and-finishes": ["music-starts-on-lift"],
+  "grid-for-the-feel": ["cuts-on-the-beat", "cuts-land-on-musical-moments", "text-time-to-read"],
+  "readable-text-stack": ["safe-zone-for-text"],
+  "open-loop-to-the-reveal": ["one-hero-hold", "end-on-the-payoff"],
+  "transformation-told-result-first": ["end-on-the-payoff"],
+  "fast-then-hold": ["one-hero-hold"],
+  "talking-head-covered": ["punch-in-for-variety"],
+  "native-talking-head-pack": ["safe-zone-for-text"],
+  "proof-to-ask-pack": ["ask-in-post-caption"],
+  "product-in-use-pack": ["end-on-the-payoff"],
+  "cross-posting-pack": ["safe-zone-for-text"],
+  "emphasis-on-a-key-line": ["music-ducks-under-speech"],
+  "build-to-the-reveal": ["music-starts-on-lift"],
+  "space-around-the-payoff": ["end-on-the-payoff"],
+};
+
 // ---------------------------------------------------------------------------
 // Applying them
 // ---------------------------------------------------------------------------
@@ -497,7 +524,12 @@ function build(): { seeds: SeedTechnique[]; renames: Map<string, string> } {
     if (!t.combination) throw new Error(`${id} is not a combination.`);
     t.combination = { ...t.combination, members: [...t.combination.members, ...(e.addMembers ?? [])], adapt: [...(t.combination.adapt ?? []), ...(e.addAdapt ?? [])] };
   }
-  seeds = seeds.map((s) => ({ ...s, technique: { ...s.technique, reviewedAt: RESEARCH_REVIEWED_AT } }));
+  for (const [id, rules] of Object.entries(COMBINATION_RULES)) {
+    const t = at(id);
+    if (!t.combination) throw new Error(`${id} is not a combination.`);
+    t.combination = { ...t.combination, rules: [...rules] };
+  }
+  seeds = seeds.map((s) => ({ ...s, ...(COMBINATION_RULES[s.technique.id] ? { seedVersion: s.seedVersion + 1 } : {}), technique: { ...s.technique, reviewedAt: RESEARCH_REVIEWED_AT } }));
   return { seeds, renames };
 }
 

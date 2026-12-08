@@ -132,3 +132,77 @@ export const DECISION_CASES: DecisionCase[] = [
     ],
   },
 ];
+
+/**
+ * The technique plan's cases (lib/creativeDecision/plan.ts; docs/editor/CREATIVE_DECISIONS.md section 19). Each is
+ * a decision case whose request is made as a cut the decision step makes with staged knowledge released (`plan`), so
+ * the record holds the plan: which techniques must and must not be planned for this brief, footage and objective, and
+ * what the ladder decided beside them. The plan does not depend on the model's answer, so every statement here is
+ * checked with no model (decisions.test.ts); a paid run (scripts/evals/decision-cases.ts --plan) adds only whether the
+ * model followed the guide, which the record's checks of each planned technique show. The library is the whole seed,
+ * staged entries released.
+ */
+export const PLAN_CASES: DecisionCase[] = [
+  {
+    id: "plan-preference-beats-planned-text-technique",
+    level: 4,
+    why: "A text request with nothing typed about the look: the default-text technique is planned and given as guidance, but the brand's confirmed caption box beats it on the ladder; the editor cannot draw a box per line, so that technique is never sent.",
+    brief: { prompt: "Make a short video about our fresh pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    plan: { techniqueCategories: ["typography"] },
+    expected: [
+      s("the default-text technique is planned, as guidance", { kind: "planned", id: "clean-default-text", fates: ["guide"] }),
+      s("the brand's confirmed caption box wins over it", { kind: "wins", path: "captions.background", rank: "confirmed_preference", library: "preferences" }),
+      s("the planned technique is named as the loser, to a stronger rank", { kind: "loser", path: "captions.background", rank: "professional_principle", library: "techniques", lost: "lower_rank" }),
+    ],
+    mustNot: [
+      s("a box per line sent or set (the editor cannot draw one)", { kind: "planned", id: "per-line-text-box", fates: ["guide", "execute"] }),
+      noInstructionWon,
+    ],
+  },
+  {
+    id: "plan-brand-no-key-words-beats-emphasis",
+    level: 4,
+    why: "A talking-head cut with no category asked: the brand's confirmed 'no key words' beats the key-word technique, so neither it nor the combination built on it is planned; the clean speech bed is planned whole, on the record only, because the editor cannot do all of it.",
+    brief: { prompt: "Make a short video about our fresh pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    plan: { techniqueCategories: null, format: "talking_head" },
+    expected: [
+      s("the clean speech bed is planned whole, kept on the record only", { kind: "planned", id: "clean-speech-bed", fates: ["record_only"] }),
+      s("its first member is planned inside it, on the record only", { kind: "planned", id: "dialogue-edit-points-crossfaded", fates: ["record_only"] }),
+      s("the brand's confirmed key words win", { kind: "wins", path: "captions.highlight", rank: "confirmed_preference", library: "preferences" }),
+      s("the key-word technique is named as their loser", { kind: "loser", path: "captions.highlight", rank: "professional_principle", library: "techniques", lost: "lower_rank" }),
+    ],
+    mustNot: [
+      s("the key-word technique planned", { kind: "planned", id: "selective-word-emphasis" }),
+      s("the emphasis combination planned", { kind: "planned", id: "emphasis-on-a-key-line" }),
+      noInstructionWon,
+    ],
+  },
+  {
+    id: "plan-targeted-music-request",
+    level: 4,
+    why: "A request for music only, for a restaurant on Instagram: two music techniques the editor's model can act on are given as guidance (more than the one the knowledge block keeps); one the editor cannot do is kept on the record only, never sent.",
+    brief: { prompt: "A short cut of the pizza coming out of the oven with music under it." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    plan: { techniqueCategories: ["music"], format: "restaurant" },
+    expected: [
+      s("music against the picture is planned, as guidance", { kind: "planned", id: "music-complements-or-contrasts-picture", fates: ["guide"] }),
+      s("whether to use music at all is planned, as guidance", { kind: "planned", id: "music-or-no-music", fates: ["guide"] }),
+      s("music ending on its own ending is kept on the record only", { kind: "planned", id: "music-ends-on-its-own-ending", fates: ["record_only"] }),
+    ],
+    mustNot: [
+      s("music ending on its own ending sent or set (the editor cannot)", { kind: "planned", id: "music-ends-on-its-own-ending", fates: ["guide", "execute"] }),
+      noInstructionWon,
+    ],
+  },
+];

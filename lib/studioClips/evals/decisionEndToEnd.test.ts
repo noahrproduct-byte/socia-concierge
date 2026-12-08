@@ -13,7 +13,8 @@
 // With the decision step off no step reads the person's words into a style value, so the instruction is given to
 // retrieval already structured, as this project's instruction (decisions.ts, mode "structured"). The second half is
 // the same cut made by the decision step (lib/creativeDecision/decide.ts), which reads the words inside the same model
-// call, with the editor rules that applied to the cut on its record.
+// call, with the editor rules that applied to the cut on its record. The third part is the same cut with the technique
+// plan (both switches on): its guide sent, the ladder kept, a combination recorded whole and each planned technique's check.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const seen = vi.hoisted(() => ({
@@ -44,6 +45,9 @@ vi.mock("@/lib/aiUsage", async (importOriginal) => ({
 
 import { NOTES, decideCut, decidedRecord, executeDecided, personSaid, styleBeforeCut } from "@/lib/creativeDecision/decide";
 import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
+import { planAfterCut } from "@/lib/creativeDecision/plan";
+import { EDITOR_RULE_CHECKS } from "@/lib/creativeDecision/types";
+import { SEED_TECHNIQUES } from "@/lib/editingKnowledge/seed/techniques";
 import { opportunityEdl } from "../analysis";
 import { decisionCostFrom, type UsageCall } from "./cutCost";
 import { DECISION_CASES } from "./decisions.cases";
@@ -280,5 +284,86 @@ describe("the same cut, made by the decision step", () => {
     const { rec } = await decidedCut();
     expect(seen.usage.map((u) => u.meta?.task)).toEqual(["studio_edl"]);
     expect(rec.cost).toEqual({ modelCalls: 1, tokensIn: 21_400, tokensOut: 5_200, ms: 18_250 });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The third part: the same cut with the technique plan (lib/creativeDecision/plan.ts), as a cut the decision step makes
+// with staged knowledge released (both switches on): retrieval carries the plan's candidates (the whole seed, staged
+// entries released), the plan's guide is sent in its own section after the knowledge block, the editor sets what the
+// plan executes, and the record holds the plan with the finished cut's check of each planned technique. The person's
+// instruction is given structured, as in the first part, so the whole ladder is on one path.
+// ---------------------------------------------------------------------------------------------------------------
+describe("the same cut, with the technique plan (both switches on)", () => {
+  async function plannedCut(c: DecisionCase, mode: "structured" | "words") {
+    const req = await decisionRequest(c, mode);
+    const clips = req.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words, card: x.card }));
+    const { raw } = await opportunityEdl(req.opp, req.clips, req.acct, undefined, req.text, null, styleBeforeCut({ clips, brief: req.parts }) ?? undefined, { decisionStep: personSaid(req.parts) });
+    const made = cutAndRecord(req, raw);
+    const words = Object.fromEntries(req.clips.map((x) => [x.id, x.transcript?.words ?? null]));
+    const decided = decideCut({ brief: req.parts, clips, pkg: req.pkg, answer: raw, readers: { pick: req.pick }, keyWords: req.keyWords });
+    const executed = executeDecided(made.edl, decided, words, req.pkg);
+    const forEdl = forEdlOf(req.clips);
+    const rec = decidedRecord(decided, { brief: req.parts, pkg: req.pkg, personalized: made.personalized, footageClips: req.clips.length, executed, editorRules: editorRulesFor(req.pkg.editorRules, executed.edl, forEdl), plan: planAfterCut(req.planned!, { edl: executed.edl, clips: forEdl, changes: made.personalized.changes }) })!;
+    return { req, rec };
+  }
+  const TEXT: DecisionCase = { ...E2E, id: "end-to-end-planned", plan: { techniqueCategories: ["typography"] } };
+
+  it("sends the guide in its own section after the block, as SOCIA's guidance, with nothing of the person's, the footage's or the Reel's words", async () => {
+    const { req } = await plannedCut(TEXT, "structured");
+    const text = seen.sent[0].text;
+    const guide = req.acct.techniqueGuide!;
+    expect(text).toContain(guide);
+    expect(text.indexOf(guide)).toBeGreaterThan(text.indexOf(req.acct.knowledge!));
+    expect(text.indexOf(guide)).toBeLessThan(text.indexOf("The person's own words:"));
+    expect(guide.split("\n")[0]).toMatch(/SOCIA's, not the person's request/);
+    for (const w of [E2E.brief.prompt!, E2E.brief.guide!, ORDER_IN_FOOTAGE, "White words on a red box"]) expect(guide).not.toContain(w);
+    for (const p of PREFERENCES) expect(guide).not.toContain(p.name);
+  });
+
+  it("the ladder holds with the plan: instruction over preference over the planned technique over the competitor's Reel", async () => {
+    const { rec } = await plannedCut(TEXT, "structured");
+    const planned = rec.plan!.items.find((i) => i.id === TECHNIQUE_ID)!;
+    expect(planned).toMatchObject({ type: "technique", fate: "guide", knowledge: "established_principle", rank: "professional_principle" });
+    // It lost the paths a stronger source spoke to, and is planned for what it still holds.
+    expect(planned.lostPaths).toBeGreaterThan(0);
+    const bg = prop(rec, BG);
+    expect([bg.source!.rank, bg.source!.provenance.library]).toEqual(["project_instruction", "request"]);
+    expect(losers(bg)).toEqual([
+      ["confirmed_preference", "preferences", PREFERENCES[0].id, "lower_rank"],
+      ["professional_principle", "techniques", TECHNIQUE_ID, "lower_rank"],
+      ["competitive_pattern", "references", REFERENCE.id, "lower_rank"],
+    ]);
+    expect(bg.execution).toBe("applied");
+    // The planned technique still beats the Reel where nothing stronger spoke.
+    expect(losers(prop(rec, "typography.italic"))).toEqual([["competitive_pattern", "references", REFERENCE.id, "lower_rank"]]);
+    // Nothing of the technique was set over the person's or the brand's choice.
+    expect(rec.properties.filter((p) => p.execution === "applied" && p.source?.provenance.library === "techniques")).toEqual([]);
+  });
+
+  it("a planned combination is recorded whole, every member with its role's place; a combination's rules with the editor rule's check", async () => {
+    const { rec } = await plannedCut(TEXT, "structured");
+    const kit = rec.plan!.items.find((i) => i.type === "combination")!;
+    const spec = SEED_TECHNIQUES.find((x) => x.technique.id === kit.id)!.technique.combination!;
+    expect(kit.members!.map((m) => [m.id, m.order]).sort()).toEqual(spec.members.map((m) => [m.id, m.order]).sort());
+    // A talking-head cut with no category asked plans the clean speech bed, with the rules it names.
+    const talk: DecisionCase = { ...INSTRUCTION, id: "end-to-end-planned-talk", brief: { prompt: "Make a short video about our fresh pizza." }, reading: null, plan: { techniqueCategories: null, format: "talking_head" } };
+    const { rec: r2 } = await plannedCut(talk, "words");
+    const bed = r2.plan!.items.find((i) => i.id === "clean-speech-bed")!;
+    expect(bed.members!.map((m) => m.order)).toEqual([1, 2, 3, 4, 5]);
+    expect(bed.rules).toEqual([
+      { id: "speech-pauses-tightened", held: false, check: expect.objectContaining({ check: expect.any(String) }) },
+      { id: "music-ducks-under-speech", held: true },
+      { id: "music-levels-by-speech", held: true },
+    ]);
+    // Each planned technique carries its check of the finished cut, in the editor rules' words; at least one was measured.
+    const checks = r2.plan!.items.map((i) => i.check!.check);
+    for (const c of checks) expect(EDITOR_RULE_CHECKS).toContain(c);
+    expect(checks.some((c) => c === "met" || c === "not_met")).toBe(true);
+    expect(r2.plan!.checked).toBe(true);
+    // The brand's confirmed "no key words" beat the key-word technique: not planned.
+    expect(r2.plan!.unchosen.find((u) => u.id === "selective-word-emphasis")).toMatchObject({ reason: "lost_conflict", library: "preferences", rank: "confirmed_preference" });
+    // Ids and counts only: no technique's words on the record.
+    expect(JSON.stringify(r2.plan)).not.toMatch(/Avoid when|the voice leads|every voice join faded/);
   });
 });

@@ -8,7 +8,11 @@
 //     source the person confirmed: a confirmed preference, or an explicit
 //     instruction for this project. Observed preferences, techniques and
 //     competitors' patterns are never applied here; the model reads them in the
-//     knowledge block, as knowledge, and nothing is set from them by rule.
+//     knowledge block, as knowledge, and nothing is set from them by rule. The
+//     one exception, only where the caller passes `techniques` (the decision
+//     step's technique plan with staged knowledge released, both switches on):
+//     a path a planned technique won and nothing of the brand's or the person's
+//     spoke to, set at the technique's rank.
 //   - Through a field the editor already has and the capability map
 //     (capabilities.ts) marks "full". One "partial" capability is used inside
 //     the part that is supported, named in INSIDE_SUPPORTED_PART: chosen key
@@ -296,7 +300,13 @@ export type CutKnowledge = Pick<EditingContextPackage, "decisions" | "filtered">
  * passed in is not changed. `words` are the clips' transcripts, for picking key
  * words when the cut has none.
  */
-export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule } = {}): Personalized {
+/**
+ * `techniques` (the decision step's technique plan, lib/creativeDecision/plan.ts, both switches on; absent everywhere
+ * else): technique ids with the paths the plan lets the editor set. Such a path, whose decision a planned technique won
+ * on the ladder and to which no preference, brand setting or instruction spoke, is applied by the same rule as a
+ * confirmed one, recorded at the technique's own rank. Absent, nothing a technique says is applied, as before.
+ */
+export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule; techniques?: ReadonlyMap<string, readonly string[]> } = {}): Personalized {
   const keyWords = opts.keyWords ?? "enforced";
   const changes: PersonalizeChange[] = [];
   const skipped: PersonalizeSkip[] = [];
@@ -313,7 +323,8 @@ export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Reco
     if (path === CAPTION_EDGE_STEP) { applySavedCaptionEdge(c, changes, skipped); continue; }
     const d = c.decisions.get(path)!;
     const prov = d.winner.provenance;
-    if (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed") {
+    const planned = prov.library === "techniques" && !!prov.entryId && !!opts.techniques?.get(prov.entryId)?.includes(path);
+    if (!planned && (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed")) {
       skipped.push({ path, reason: d.winner.rank === "capability_or_security" ? "The editor cannot do this." : "Not confirmed by the person; the model reads it as knowledge only.", provenance: prov });
       continue;
     }

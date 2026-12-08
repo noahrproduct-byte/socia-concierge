@@ -15,9 +15,16 @@ Almost all the research behind this chapter was done on feature films, televisio
 film excerpts, a four-page written story. None of it was done on 15 to 60 second vertical videos for small
 businesses. So every finding below is, for SOCIA's videos, a reasoned guess until SOCIA measures it on real cuts.
 The library records this in each entry's `kind`: an `established_principle` is something working editors teach,
-with the research only showing it holds in film; a `hypothesis` is reasoned but untested; a `platform_recommendation`
-is a platform's own advice, and here every one of them is advice about ads. The hook types are SOCIA's and the
-researcher's synthesis and are never an established principle. Confidence is never high.
+with the research at most showing it holds in film; a `hypothesis` is reasoned but untested; a `platform_recommendation`
+is a platform's own advice, and here every one of them is advice about ads. An entry that rests on research findings
+alone (film, lab or written-story studies), with no editors' practice behind it, is a `hypothesis`, however strong the
+finding: since the integration step's source-fidelity fixes (2026-12-07) none of this chapter's research-only entries
+is an established principle. The ones that are, in the seed today, are practice: `cut-to-a-different-angle-or-size`,
+`l-cut-voice-carries-over`, `j-cut-leads-the-next-shot`, `reaction-shot-carries-the-feeling`, `eye-trace-continuity`,
+`pace-from-content` and `rule-of-six-priority`. The hook types are SOCIA's and the researcher's synthesis and are never
+an established principle. Confidence is never high. Where the technique plan gives a cut one of these entries, it
+says the entry's kind as it stands in the library, a hypothesis as untested (`docs/editor/CREATIVE_DECISIONS.md`
+section 19).
 
 Several papers could not be opened (a Kuleshov replication, the music and film paper, the peak-end paper, the
 Zeigarnik meta-analysis, a gaze study) and are not cited anywhere. Where a source was only an abstract, a summary or a
