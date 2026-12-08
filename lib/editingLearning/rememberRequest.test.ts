@@ -10,16 +10,16 @@ import { REMEMBER_BODY, REMEMBER_PATH, REMEMBER_SCOPES, rememberBody } from "./r
 const CUT = "11111111-2222-4333-8444-555555555555";
 
 describe("Remember this: the editor's request and the route's schema", () => {
-  it("every request the editor can build is accepted as it is, and names no value", () => {
-    for (const kind of FEEDBACK_KINDS) for (const scope of REMEMBER_SCOPES) {
-      const body = rememberBody(kind, CUT, scope);
-      expect(Object.keys(body).sort()).toEqual(["buildId", "kind", "scope"]);
+  it("every request the editor can build is accepted as it is, with the value shown in each form the cut stores", () => {
+    for (const kind of FEEDBACK_KINDS) for (const scope of REMEMBER_SCOPES) for (const value of ["top", 12.3, true, { fade: 2, cut: 1 }]) {
+      const body = rememberBody(kind, CUT, scope, value);
+      expect(Object.keys(body).sort()).toEqual(["buildId", "kind", "scope", "value"]);
       expect(REMEMBER_BODY.parse(body)).toEqual(body);
     }
   });
 
-  it("the schema is not widened: a value, another scope or another field is refused", () => {
-    for (const bad of [{ ...rememberBody("font", CUT, "brand"), value: "anton" }, { kind: "font", buildId: CUT, scope: "account" }, { kind: "mood", buildId: CUT, scope: "brand" }, { kind: "font", buildId: "x", scope: "brand" }]) {
+  it("the schema is not widened: no value shown, another scope, another field or a nested value is refused", () => {
+    for (const bad of [{ ...rememberBody("font", CUT, "brand", "anton"), ownerId: "o" }, { kind: "font", buildId: CUT, scope: "brand" }, { kind: "font", buildId: CUT, scope: "brand", value: null }, { kind: "font", buildId: CUT, scope: "account", value: "anton" }, { kind: "mood", buildId: CUT, scope: "brand", value: "x" }, { kind: "font", buildId: "x", scope: "brand", value: "anton" }, { kind: "font", buildId: CUT, scope: "brand", value: { a: { b: 1 } } }]) {
       expect(REMEMBER_BODY.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
   });

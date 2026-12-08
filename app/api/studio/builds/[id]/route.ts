@@ -12,6 +12,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { handKinds } from "@/lib/editingDna/feedback";
 import { noteEdit } from "@/lib/editingDna/feedbackStore";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
+import { editingStyleLinked } from "@/lib/editingDna/page";
 import { rememberGate } from "@/lib/editingLearning/rememberGate";
 import { rememberOffers } from "@/lib/editingLearning/rememberOffer";
 import type { RememberOffer } from "@/lib/editingLearning/rememberPrompt";
@@ -26,8 +27,8 @@ export const runtime = "nodejs";
 //                    boundaries, nothing outside a clip) and saved; previous
 //                    version kept for undo; guide re-rendered from the same EDL
 //   The editor's "Remember this" (roadmap 7c, lib/editingLearning/rememberPrompt.ts): GET says whether it is offered
-//   (`remember`, the gate of lib/editingLearning/rememberGate.ts); a PATCH that names things changed by hand answers
-//   with what of them could be remembered (`rememberOffers`). Neither saves anything about the brand's style: only
+//   (`remember`, the gate of lib/editingLearning/rememberGate.ts; absent where it is off); a PATCH that names things
+//   changed by hand answers with what of them could be remembered (`rememberOffers`), under the same account check. Neither saves anything about the brand's style: only
 //   the person's choice does, through app/api/editing-dna/learned/remember.
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -50,7 +51,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const [presets, remember] = await Promise.all([readPresets(ctx).catch(() => ({ brand: null, templates: [] })), rememberGate(ctx)]);
     data.presets = presets;
     data.canManageBrand = can(ctx, "manage_workspace");
-    data.remember = remember;
+    // Absent where it is off (a Member, the feature off for the account): the editor reads a missing key as off.
+    if (remember.on) data.remember = remember;
     return NextResponse.json(data);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
@@ -81,14 +83,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // and only those things are recorded. It never fails or changes the save, makes no server access with the
     // server's setting off, and keeps the save waiting 1.5 seconds at most.
     const kinds = handKinds(body.byHand);
-    // What of those could be remembered: worked out from the save itself (no read, no model), and only for someone who
-    // may answer for the brand on a server with the setting on. The editor shows it only where GET's gate said so.
+    // What of those could be remembered: worked out from the save itself (no model), only for someone who may answer
+    // for the brand on a server with the setting on, and only where the feature is on for this account: the same
+    // check as the GET's gate and the remember route (lib/editingDna/page.ts editingStyleLinked), asked only when the
+    // save has something to offer, beside the recorder, within its 1.5 seconds; a failure or a late answer is "no".
     const offerable = kinds.length > 0 && can(ctx, "manage_workspace") && editingKnowledgeMasterOn();
     let offers: RememberOffer[] = [];
     const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl, kinds.length
       ? async (saved) => {
-        if (offerable) offers = rememberOffers(saved, kinds);
-        return noteEdit(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, kinds, ...saved });
+        const found = offerable ? rememberOffers(saved, kinds) : [];
+        const [, on] = await Promise.all([
+          noteEdit(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, kinds, ...saved }),
+          found.length ? editingStyleLinked(ctx).catch(() => false) : Promise.resolve(false),
+        ]);
+        if (on) offers = found;
       }
       : undefined);
     return NextResponse.json(offers.length ? { ...build, rememberOffers: offers } : build);

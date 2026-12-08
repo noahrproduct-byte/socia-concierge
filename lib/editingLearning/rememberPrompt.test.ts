@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Edl } from "@/lib/studioClips/types";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
-import { EMPTY_PROMPT, REMEMBER_WORDS, afterSave, closeOffer, promptLines, readAnswer, rememberAnnouncement, rememberSlot, shownOffer, type RememberOffer } from "./rememberPrompt";
+import { EMPTY_PROMPT, REMEMBER_WORDS, afterSave, closeOffer, promptLines, readAnswer, rememberAnnouncement, rememberHeld, rememberSlot, shownOffer, type RememberOffer } from "./rememberPrompt";
 import OFFERS from "@/components/studio/labRememberOffers.json";
 
 const [TOP, MIDDLE] = OFFERS as unknown as RememberOffer[];
@@ -96,5 +96,16 @@ describe("where it sits and what is read out", () => {
     expect(rememberAnnouncement(null, null)).toBe("");
     expect(rememberAnnouncement(TOP, { ok: true, text: "Saved." })).toBe("Saved.");
     expect(rememberAnnouncement(TOP, { ok: false, text: "No." })).toBe("");
+  });
+});
+
+describe("when the choices wait", () => {
+  it("while the editor saves, and while the cut in the editor has the thing at another value not saved yet", () => {
+    expect(rememberHeld(TOP, { saving: false, current: cut("top") })).toBeNull();
+    expect(rememberHeld(TOP, { saving: true, current: cut("top") })).toBe("saving");
+    expect(rememberHeld(TOP, { saving: false, current: cut("middle") })).toBe("unsaved");
+    expect(rememberHeld(TOP, { saving: false, current: null })).toBe("unsaved");
+    // Changed and put back before saving: the cut has the value shown again, so nothing waits.
+    expect(rememberHeld(TOP, { saving: false, current: { ...cut("top"), caption: "edited" } as Edl })).toBeNull();
   });
 });

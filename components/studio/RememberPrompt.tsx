@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RememberGateView, RememberOffer } from "@/lib/editingLearning/rememberPrompt";
 import { REMEMBER_WORDS, promptLines, readAnswer, rememberAnnouncement } from "@/lib/editingLearning/rememberPrompt";
 import { REMEMBER_PATH, rememberBody, type RememberScope } from "@/lib/editingLearning/rememberRequest";
+import { REMEMBER_NOTES } from "@/lib/editingLearning/words";
 
 export { REMEMBER_WORDS };
 
@@ -37,10 +38,12 @@ export function useRemember(buildId: string, onClose: (key: string) => void): Re
   const [note, setNote] = useState<RememberNote>(null);
   const [retry, setRetry] = useState<{ key: string; text: string } | null>(null);
   const choose = async (o: RememberOffer, scope: RememberScope) => {
+    if (o.value === null) return;
     setBusy(scope); setRetry(null);
     let status = 0, json: unknown = null;
     try {
-      const res = await fetch(REMEMBER_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(rememberBody(o.kind, buildId, scope)) });
+      // The value shown goes with the choice: the route saves nothing if the cut as stored no longer has it.
+      const res = await fetch(REMEMBER_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(rememberBody(o.kind, buildId, scope, o.value)) });
       status = res.status;
       json = await res.json().catch(() => null);
     } catch { status = 0; }
@@ -60,11 +63,12 @@ export function RememberLive({ gate, offer, ctl }: { gate: RememberGateView | nu
 }
 
 /**
- * `offer`: the one shown now (rememberPrompt.ts shownOffer). `reveal`: in the tool panel, which scrolls on its own, the
+ * `offer`: the one shown now (rememberPrompt.ts shownOffer). `held`: rememberPrompt.ts rememberHeld, the choices wait
+ * while the editor saves or the cut has unsaved changes to the thing. `reveal`: in the tool panel, which scrolls on its own, the
  * prompt and the answer are brought into the panel's view when they appear (the panel only, at once, with no motion),
  * so a panel scrolled down to the control just used still shows them; nothing outside the panel moves.
  */
-export default function RememberPrompt({ gate, offer, ctl, reveal = false }: { gate: RememberGateView | null | undefined; offer: RememberOffer | null; ctl: RememberControl; reveal?: boolean }) {
+export default function RememberPrompt({ gate, offer, ctl, held = null, reveal = false }: { gate: RememberGateView | null | undefined; offer: RememberOffer | null; ctl: RememberControl; held?: "saving" | "unsaved" | null; reveal?: boolean }) {
   const box = useRef<HTMLElement | null>(null);
   const shown = gate?.on ? (ctl.note ? `note:${ctl.note.text}` : offer?.key ?? null) : null;
   useEffect(() => {
@@ -90,6 +94,7 @@ export default function RememberPrompt({ gate, offer, ctl, reveal = false }: { g
   const lines = promptLines(offer, gate.confirmed);
   const failed = ctl.retry && ctl.retry.key === offer.key ? ctl.retry.text : null;
   const titleId = `sd-remember-${offer.kind}`;
+  const wait = ctl.busy !== null || held !== null;
   return (
     <section className="sd-remember" aria-labelledby={titleId} ref={(el) => { box.current = el; }}>
       <p className="sd-remember-title" id={titleId}>{REMEMBER_WORDS.title}</p>
@@ -97,10 +102,11 @@ export default function RememberPrompt({ gate, offer, ctl, reveal = false }: { g
       <p className="sd-remember-does"><span className="sd-remember-level">{lines.label}.</span> {lines.does}</p>
       {lines.project && <p className="sd-remember-does">{REMEMBER_WORDS.project}: {lines.project}</p>}
       <div className="sd-remember-actions">
-        <button type="button" className="ov-btn primary small" disabled={ctl.busy !== null} onClick={() => void ctl.choose(offer, "brand")}>{ctl.busy === "brand" ? REMEMBER_WORDS.saving : REMEMBER_WORDS.brand}</button>
-        <button type="button" className="ov-btn ghost small" disabled={ctl.busy !== null} onClick={() => void ctl.choose(offer, "project")}>{ctl.busy === "project" ? REMEMBER_WORDS.saving : REMEMBER_WORDS.project}</button>
+        <button type="button" className="ov-btn primary small" disabled={wait} onClick={() => void ctl.choose(offer, "brand")}>{ctl.busy === "brand" ? REMEMBER_WORDS.saving : REMEMBER_WORDS.brand}</button>
+        <button type="button" className="ov-btn ghost small" disabled={wait} onClick={() => void ctl.choose(offer, "project")}>{ctl.busy === "project" ? REMEMBER_WORDS.saving : REMEMBER_WORDS.project}</button>
         <button type="button" className="ov-btn ghost small" disabled={ctl.busy !== null} onClick={() => ctl.notNow(offer)}>{REMEMBER_WORDS.notNow}</button>
       </div>
+      {held === "unsaved" && <p className="sd-remember-does">{REMEMBER_NOTES.saveFirst}</p>}
       {failed && <p className="cbb-err" role="alert">{failed}</p>}
     </section>
   );

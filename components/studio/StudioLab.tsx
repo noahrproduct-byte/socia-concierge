@@ -61,6 +61,8 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   // "Remember this" on the loaded editor: see the header.
   const rememberParam = new URLSearchParams(window.location.search).get("remember");
   const remember = screen === "editor-loaded" && rememberParam ? rememberParam : null;
+  // The cut as the lab last saved it, so a choice for a value the cut no longer has is refused as the route refuses it.
+  let labSaved: Edl | null = null;
   let freshEdl: unknown = null;
   const say = (text: string, at: number) => { let t = at; return text.split(" ").map((word) => { const w = { text: word, startMs: Math.round(t * 1000), endMs: Math.round((t + 0.26) * 1000), confidence: 1 }; t += /[.!?]$/.test(word) ? 0.55 : 0.29; return w; }); };
   const freshWords = [...say("Welcome to the showroom everybody.", 0.3), ...say("We have 500 rugs in stock right now.", 3.4), ...say("Come and see us.", 6.4)];
@@ -147,6 +149,7 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: Edl; byHand?: unknown } | null;
       const base = fx.build(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
       const edl = b?.edl ?? base.edl;
+      labSaved = edl;
       // The server's offers for the cut as saved (lib/editingLearning/rememberOffer.ts), from the fixture it is held to
       // (lib/editingLearning/rememberOffer.test.ts): for the things the save named as changed by hand.
       const named = handKinds(b?.byHand);
@@ -154,12 +157,14 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       return json(offers.length ? { ...base, edl, rememberOffers: offers } : { ...base, edl });
     }
     if (p === "/api/editing-dna/learned/remember" && method === "POST") {
-      const asked = (init?.body ? JSON.parse(String(init.body)) : {}) as { kind?: string; scope?: string };
+      const asked = (init?.body ? JSON.parse(String(init.body)) : {}) as { kind?: string; scope?: string; value?: unknown };
       // As a connection that failed: the request never gets an answer.
       if (remember === "fail") throw new TypeError("Failed to fetch");
       // The route's own refusal where a preference of the customer's own stands in the way (lib/editingDna/decisions.ts DECISION_NOTES.alreadyYours).
       if (remember === "refuse") return json({ error: 'You already have a preference of your own about this ("Where the captions sit: the bottom"). Change or remove that one first.' }, 400);
-      const o = LAB_OFFERS.find((x) => x.kind === asked.kind);
+      const o = LAB_OFFERS.find((x) => x.kind === asked.kind && sameValue(x.value, asked.value as never));
+      // As lib/editingLearning/remember.ts refuses a cut saved again with another value after the person was asked.
+      if (!o || !labSaved || !sameValue(FEEDBACK_THINGS[o.kind].read(labSaved), o.value)) return json({ error: REMEMBER_NOTES.changed(FEEDBACK_THINGS.caption_position.what) }, 400);
       const scope = asked.scope === "project" ? "project" : "brand";
       const lead = scope === "brand" ? REMEMBER_NOTES.savedBrand : REMEMBER_NOTES.savedProject;
       // As lib/editingLearning/remember.ts says it once saved.

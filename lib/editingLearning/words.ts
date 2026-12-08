@@ -104,4 +104,8 @@ export const REMEMBER_NOTES = {
   savedBrand: "Saved as your style. It is in your preferences now.",
   savedProject: "Saved for this project only. It is in your preferences now.",
   projectOnly: "It is used for this project's videos only.",
+  /** The cut as stored no longer has the value the prompt showed (a later save changed it): nothing is saved. */
+  changed: (thing: string) => `${sentenceCase(thing.replace(/^the /, ""))} changed after you were asked, so nothing was saved. Save and choose again.`,
+  /** Said beside the prompt while the cut has unsaved changes to the thing, or is being saved: what is remembered is the cut as saved. */
+  saveFirst: "Save your changes first. What is remembered is the cut as saved.",
 } as const;

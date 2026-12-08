@@ -90,6 +90,17 @@ export function afterSave(state: PromptState, a: { allowed: boolean; saved: Edl 
 /** The one offer shown now, or none. */
 export const shownOffer = (state: PromptState, allowed: boolean): RememberOffer | null => (allowed ? state.queue[0] ?? null : null);
 
+/**
+ * Whether the prompt's choices wait: the route saves the value the cut is stored with, so a choice is not taken while
+ * the editor is saving ("saving") or while the cut in the editor has the thing at another value than the one shown,
+ * not saved yet ("unsaved"). `current`: the cut as it is in the editor now. The route also refuses a value that changed.
+ */
+export function rememberHeld(o: RememberOffer, a: { saving: boolean; current: Edl | null | undefined }): "saving" | "unsaved" | null {
+  if (a.saving) return "saving";
+  if (!a.current || !Array.isArray(a.current.segments) || !stillStored(o, a.current)) return "unsaved";
+  return null;
+}
+
 /** The offer is closed (dismissed, or answered either way): it is not offered again while the editor is open. */
 export function closeOffer(state: PromptState, key: string): PromptState {
   return { queue: state.queue.filter((o) => o.key !== key), dismissed: state.dismissed.includes(key) ? state.dismissed : [...state.dismissed, key] };

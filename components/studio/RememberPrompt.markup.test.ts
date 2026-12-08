@@ -59,6 +59,23 @@ describe("Remember this, drawn", () => {
   });
 });
 
+describe("Remember this, while its choices wait", () => {
+  const html = (held: "saving" | "unsaved" | null) => renderToStaticMarkup(createElement(RememberPrompt, { gate: { on: true, confirmed: false }, offer: TOP, ctl: CTL, held }));
+  it("both choices are disabled while the editor saves or the cut has unsaved changes to the thing; Not now stays", () => {
+    for (const held of ["saving", "unsaved"] as const) {
+      const h = html(held);
+      expect(h).toContain(`disabled="">${REMEMBER_WORDS.brand}</button>`);
+      expect(h).toContain(`disabled="">${REMEMBER_WORDS.project}</button>`);
+      expect(h).toContain(`<button type="button" class="ov-btn ghost small">${REMEMBER_WORDS.notNow}</button>`);
+    }
+    expect(html(null)).not.toContain("disabled");
+  });
+  it("with unsaved changes, says to save first", () => {
+    expect(html("unsaved")).toContain("Save your changes first. What is remembered is the cut as saved.");
+    expect(html("saving")).not.toContain("Save your changes first");
+  });
+});
+
 describe("where the editor draws it (components/studio/ClipBuilder.tsx)", () => {
   const src = readFileSync(new URL("./ClipBuilder.tsx", import.meta.url), "utf8");
   it("with a tool panel open, first in the panel's own flow, right under the panel's head, brought into the panel's view", () => {
@@ -66,7 +83,7 @@ describe("where the editor draws it (components/studio/ClipBuilder.tsx)", () => 
     const head = src.indexOf("<ToolHead ", panel);
     const next = src.indexOf("\n", src.indexOf("\n", head) + 1);
     expect(panel).toBeGreaterThan(0);
-    expect(src.slice(src.indexOf("\n", head) + 1, next).trim()).toBe('{rememberSlot(Boolean(section)) === "panel" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} reveal />}');
+    expect(src.slice(src.indexOf("\n", head) + 1, next).trim()).toBe('{rememberSlot(Boolean(section)) === "panel" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} held={rememberWait} reveal />}');
   });
   it("with no panel open, under the editor's head beside a failed save; the live region always in one place outside both", () => {
     const head = src.indexOf('<div className="cbb-head">');
