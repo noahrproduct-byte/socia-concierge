@@ -122,6 +122,15 @@ export type ScanLookDeps = {
 };
 
 /**
+ * One UTC day, exactly. The counters' window starts are aligned to multiples of the window (socia_rate_hit), and
+ * the nightly cleanup (socia_ai_cleanup, 04:20 UTC) deletes counters whose window began more than a day ago. A
+ * two-day window began yesterday on every other day, so the cleanup wiped the day's counts made before 04:20 and
+ * the caps could be passed about twice. A one-day window began at today's UTC midnight and is never wiped during
+ * its own day. The per-job count therefore also starts again at UTC midnight; the brand and account day caps hold.
+ */
+export const LOOK_WINDOW_SEC = 86_400;
+
+/**
  * One more paid look, reserved in the server's own counters: this job (SCAN_LOOKS.max), the brand today
  * (perWorkspaceDay), the account today (perOwnerDay). Any counter that refuses or cannot be read refuses.
  */
@@ -132,7 +141,7 @@ export async function reserveLook(s: { jobId: string; wsId: string; ownerId: str
     [`ek-look:ws:${s.wsId}:${day}`, SCAN_LOOKS.perWorkspaceDay],
     [`ek-look:owner:${s.ownerId}:${day}`, SCAN_LOOKS.perOwnerDay],
   ];
-  for (const [key, limit] of checks) if ((await rateHit(key, 2 * 86_400, limit).catch(() => "unavailable")) !== "ok") return false;
+  for (const [key, limit] of checks) if ((await rateHit(key, LOOK_WINDOW_SEC, limit).catch(() => "unavailable")) !== "ok") return false;
   return true;
 }
 

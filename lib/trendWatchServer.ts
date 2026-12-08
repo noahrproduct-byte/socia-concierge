@@ -126,7 +126,9 @@ export async function reserveWatch(ownerId: string, brandKey: string, mode: RunM
   checks.push([`tw:global:${d}`, TREND_LIMITS.globalWatchesDay]);
   for (const [key, limit] of checks) {
     if (limit <= 0) return false;
-    if ((await rateHit(key, 2 * 86_400, limit)) !== "ok") return false;
+    // One UTC day exactly: a two-day window began yesterday on every other day, and the nightly counter cleanup
+    // (socia_ai_cleanup, 04:20 UTC) then wiped the day's counts made before 04:20, so the day caps could be passed twice.
+    if ((await rateHit(key, 86_400, limit)) !== "ok") return false;
   }
   return true;
 }
