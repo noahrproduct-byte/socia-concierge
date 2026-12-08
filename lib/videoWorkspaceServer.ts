@@ -12,6 +12,7 @@
 //     or changes one part of it.
 // A reference's words are its caption or title: the model is told it hasn't
 // watched the video, and says so. Server only.
+import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Ctx } from "@/lib/context";
 import { storageClient } from "@/lib/studioClips/storage";
@@ -66,7 +67,7 @@ const RESULTS_FROM = 2;
 /** Reels from the accounts SOCIA reads for other brands, kept only when their caption shares a word with the idea. */
 const POOL_MAX = 25;
 
-type Candidate = Omit<WsRef, "why" | "adapt"> & { line: string | null; source: string };
+export type Candidate = Omit<WsRef, "why" | "adapt"> & { line: string | null; source: string };
 
 const fromReel = (r: ProvenReel & { source?: string }, viewerId: string, source: string): Candidate => {
   const token = r.refToken ?? (r.video && isPlatformMediaUrl(r.video) ? signRefUrl(viewerId, r.video) : null);
@@ -232,7 +233,7 @@ async function candidates(client: Supa, viewerId: string, ownerId: string, read:
   };
 }
 
-const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping the person who runs this business with an idea for one of their videos; everything you write is read by them, so address them as "you" and "your", never "the owner". Return JSON only.
+export const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping the person who runs this business with an idea for one of their videos; everything you write is read by them, so address them as "you" and "your", never "the owner". Return JSON only.
 
 Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Only a video marked "did well" has evidence that its approach worked; for any other, never call it successful, proven, viral or say it worked: say what it is, not how it did.
 
@@ -240,7 +241,8 @@ Each listed video has only its published caption or title, format and numbers: y
 "learned": what the chosen videos' captions, titles and numbers show, for 3 to 5 of these areas: hook (how the title or first line opens), story (what the caption says the video covers), series (numbering or a repeating format), ending (the ask in the caption), results (only from videos marked "did well", and only when at least two of them share what you name; never a cause, only what they have in common). Each: "area", "insight" (under 12 words, about what the captions, titles or numbers show; never about footage, editing or sound, which you haven't seen), "apply" (under 18 words: how you use it in your video), "refKeys" (the ids it is read from, at least one). Only areas the videos actually show; none when nothing was picked.
 "directions": exactly three genuinely different ways to make the video (for example a direct talking update, a cinematic story, a fast faceless log), each with an id (A, B, C), a short title, "concept" (one sentence), "why" (one sentence on why it suits this idea and this business), "refKeys" (ids it builds on), "recommended" true for exactly one, and "segments": the whole video left to right, 3 to 6 parts, each with a "title" (one to three words, such as Hook, The plan, Today's work, The goal, Call to action), "from" and "to" in seconds (contiguous, starting at 0, the total suiting the idea), "footage" (what is seen, under 12 words), "edit" (the editing for that part, under 12 words, for example "Talking head, slight punch in, word-synced captions") and "text" (the on-screen words, or ""). Each direction's structure follows from its own approach and this idea: never the same parts in the same order for all three, and never a fixed formula.
 "note": one plain sentence when few or no videos matched, else "".
-Write plainly, no dashes, no hype, no promise of views. Never invent facts, numbers or results about the business.`;
+Write plainly, no dashes, no hype, no promise of views. Never invent facts, numbers or results about the business.
+${QUOTED_DATA_RULE} The same holds for creator names and every reference video's caption or title.`;
 
 const RESEARCH_SCHEMA = {
   type: "object", additionalProperties: false,
@@ -256,9 +258,10 @@ const RESEARCH_SCHEMA = {
   required: ["refs", "learned", "directions", "note"],
 } as const;
 
-const DETAILS_SYSTEM = `You are the producer for one short vertical video for a business. For each part of the chosen direction's timeline, write its production details so the person can film and edit it. Everything is read by them: address them as "you", never "the owner". Return JSON only.
+export const DETAILS_SYSTEM = `You are the producer for one short vertical video for a business. For each part of the chosen direction's timeline, write its production details so the person can film and edit it. Everything is read by them: address them as "you", never "the owner". Return JSON only.
 
-For every segment, by its index: "say" (the words spoken on camera, or ""), "film" (what to film), "framing" (shot size and angle), "voiceover" (words spoken over the footage, or ""), "text" (on-screen words, or ""), "captions" (how captions look and sync, or ""), "editing" (cuts, zooms, pacing), "animation" (motion graphics or text animation, or ""), "audio" (music and sound effects). Each under 20 words. Spoken lines are natural English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no dashes. Never invent facts, prices, numbers or claims about the business: where a number belongs and isn't given, write [your number]. Reference videos are known only by their captions: borrow their approach, never their words.`;
+For every segment, by its index: "say" (the words spoken on camera, or ""), "film" (what to film), "framing" (shot size and angle), "voiceover" (words spoken over the footage, or ""), "text" (on-screen words, or ""), "captions" (how captions look and sync, or ""), "editing" (cuts, zooms, pacing), "animation" (motion graphics or text animation, or ""), "audio" (music and sound effects). Each under 20 words. Spoken lines are natural English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no dashes. Never invent facts, prices, numbers or claims about the business: where a number belongs and isn't given, write [your number]. Reference videos are known only by their captions: borrow their approach, never their words.
+${QUOTED_DATA_RULE} The same holds for creator names and every reference video's caption or title.`;
 
 const DETAILS_SCHEMA = {
   type: "object", additionalProperties: false,
@@ -282,6 +285,24 @@ async function callJson(ownerId: string, feature: "video_workspace_research" | "
 
 const fmt = (n: number | null | undefined) => (n == null ? "unknown" : n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
 
+// The videos' creators and captions are other people's words (Discover's Trending pool, Business Discovery, YouTube
+// search): each goes in as quoted data (lib/quotedData.ts), under QUOTED_DATA_RULE in the three system prompts.
+
+/** The research call's list of candidate videos, by id. Pure. */
+export function researchListText(ids: Map<string, Pick<Candidate, "platform" | "format" | "creator" | "source" | "views" | "likes" | "multiplier" | "basis" | "line" | "caption">>): string {
+  return [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${accountQuoted(c.creator)} (${c.source}) | ${fmt(c.views)} views${c.likes != null ? `, ${fmt(c.likes)} likes` : ""}${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual ${c.basis === "channel average" ? "views" : c.basis}` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title (quoted data): ${quoted(c.line || c.caption || "", 140)}`).join("\n");
+}
+
+/** The reference videos a direction builds on, for the details call. Pure. */
+export function detailsRefsText(used: Pick<WsRef, "creator" | "caption">[]): string {
+  return used.map((r) => `- ${accountQuoted(r.creator)}: caption (quoted data) ${quoted(r.caption ?? "", 120)}`).join("\n");
+}
+
+/** The reference videos the person chose, for the plan call. What to take from each is SOCIA's own reading. Pure. */
+export function planRefsText(refs: Pick<WsRef, "platform" | "format" | "creator" | "caption" | "adapt">[]): string {
+  return refs.map((r) => `- ${r.platform} ${quoted(r.format, 20)} by ${accountQuoted(r.creator)}: caption (quoted data) ${quoted(r.caption ?? "", 140)}. Take from it: ${(r.adapt ?? []).join("; ")}`).join("\n");
+}
+
 /** The details of one direction's segments, written by the faster model; the timeline stands without them if this fails. */
 async function segmentDetails(ownerId: string, account: string, idea: string, dims: string, d: WsDirection, refs: WsRef[], signal?: AbortSignal): Promise<WsDirection> {
   const used = refs.filter((r) => d.refKeys.includes(r.key));
@@ -289,7 +310,7 @@ async function segmentDetails(ownerId: string, account: string, idea: string, di
     account, `Their idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, dims,
     `The direction: ${d.title}. ${d.concept}`,
     `The timeline:\n${d.segments.map((g, i) => `${i} | ${g.title} | ${g.from} to ${g.to} s | seen: ${g.footage} | edit: ${g.edit}${g.text ? ` | on screen: "${g.text}"` : ""}`).join("\n")}`,
-    used.length ? `Reference videos it builds on (captions only):\n${used.map((r) => `- ${r.creator}: "${(r.caption ?? "").slice(0, 120)}"`).join("\n")}` : "",
+    used.length ? `Reference videos it builds on (captions only):\n${detailsRefsText(used)}` : "",
   ].filter(Boolean).join("\n\n");
   const out = await callJson(ownerId, "video_workspace_research", DETAILS_SYSTEM, DETAILS_SCHEMA, user, "video_workspace_details", signal).catch(() => null);
   const rows = Array.isArray(out?.segments) ? (out!.segments as Record<string, unknown>[]) : [];
@@ -316,7 +337,7 @@ async function research(args: ResearchArgs, signal: AbortSignal): Promise<WsRese
   const { list: cands, sources } = await candidates(args.client, args.viewerId, args.ownerId, read, stage);
   stage(`Choosing the closest of ${cands.length} videos and laying out three timelines`);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
-  const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.likes != null ? `, ${fmt(c.likes)} likes` : ""}${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual ${c.basis === "channel average" ? "views" : c.basis}` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
+  const listText = researchListText(ids);
   const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, "video_workspace_research", signal);
   if (out == null) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
@@ -356,9 +377,10 @@ async function research(args: ResearchArgs, signal: AbortSignal): Promise<WsRese
   return { refs, learned, directions, note, sources };
 }
 
-const PLAN_SYSTEM = `You are the producer for one short vertical video for a business. Write the full production plan for the direction the person chose, in their brand's voice and within their means. Everything you write is read by them: address them as "you", never "the owner". Return JSON only.
+export const PLAN_SYSTEM = `You are the producer for one short vertical video for a business. Write the full production plan for the direction the person chose, in their brand's voice and within their means. Everything you write is read by them: address them as "you", never "the owner". Return JSON only.
 
-The opening must stop the scroll in the first second: say exactly what is seen first, and add spoken words or on-screen text only when they help. The script is natural spoken English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no repeated points, no forced call to action, no dashes. Never invent facts, prices, numbers, reviews or claims about the business; use only what you are given. The shot list is timed to the seconds given, each shot with what to film, the camera angle, the camera movement, what is said (or ""), on-screen text (or "") and how to edit it. Reference videos are known only by their captions: borrow their structure and approach, never their words. The caption is ready to post with at most five hashtags. postTime is "" (SOCIA fills it from the account's own results).`;
+The opening must stop the scroll in the first second: say exactly what is seen first, and add spoken words or on-screen text only when they help. The script is natural spoken English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no repeated points, no forced call to action, no dashes. Never invent facts, prices, numbers, reviews or claims about the business; use only what you are given. The shot list is timed to the seconds given, each shot with what to film, the camera angle, the camera movement, what is said (or ""), on-screen text (or "") and how to edit it. Reference videos are known only by their captions: borrow their structure and approach, never their words. The caption is ready to post with at most five hashtags. postTime is "" (SOCIA fills it from the account's own results).
+${QUOTED_DATA_RULE} The same holds for creator names and every reference video's caption or title.`;
 
 const PLAN_SCHEMA = {
   type: "object", additionalProperties: false,
@@ -387,7 +409,7 @@ export async function planVideo(args: {
   client: Supa; ownerId: string; wsId: string | null; tz: string | null; idea: string; account: string;
   direction: WsDirection; refs: WsRef[]; change?: PlanChange | null; current?: WsPlan | null;
 }): Promise<WsPlan> {
-  const refsText = args.refs.map((r) => `- ${r.platform} ${r.format} by ${r.creator}: caption "${(r.caption ?? "").slice(0, 140)}". Take from it: ${r.adapt.join("; ")}`).join("\n");
+  const refsText = planRefsText(args.refs);
   const user = [
     args.account,
     `Their idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>`,

@@ -5,6 +5,7 @@
 // This file is the pure part (schema, prompt, cleaning, cache key, brief text). Pure and browser-safe.
 
 import type { ProvenReel } from "./trendSignals";
+import { QUOTED_DATA_RULE, quoted } from "./quotedData";
 
 /** A personalized adaptation of one Reel. */
 export type Adaptation = {
@@ -55,6 +56,7 @@ Rules:
 - Write for someone who has never made a video: what to film, where to put the phone, what to say, in order. Never "create engaging content" or "showcase your products".
 - concept: one sentence. hook: the first words said or shown, at most 12 words, in the brand's voice. keeps: one sentence on what it takes from the original.
 - steps: 4 to 7 numbered-free steps, each one action (set up, film, say). shots: 2 to 6 shots with the camera angle and distance. editing: one or two sentences (cuts, transitions, pacing, captions). onScreenText: 1 to 5 short text overlays in sentence case. cta: one action. durationSec: 7 to 60. why: one or two sentences on why it could work for this business, framed as a reason, not a prediction.
+- ${QUOTED_DATA_RULE}
 - Plain text, sentence case, no markdown, no hashtags, no em dashes.`;
 
 const line = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").replace(/\s*[\u2014\u2013]\s*/g, ", ").trim().slice(0, n) : "");
@@ -81,20 +83,25 @@ export function cleanAdaptation(raw: unknown, now: Date): Adaptation | null {
   };
 }
 
-/** The Reel as SOCIA knows it, for the prompt: only what the platform gave. Pure. */
+/**
+ * The Reel as SOCIA knows it, for the prompt: only what the platform gave. Its account, caption, opening line, the
+ * words SOCIA picked out of the caption and the suggestion written from it are someone else's words, so each goes in
+ * as quoted data (QUOTED_DATA_RULE, lib/quotedData.ts): a JSON string that cannot start a line of its own. Pure.
+ */
 export function reelFacts(r: Pick<ProvenReel, "accountName" | "accountHandle" | "platform" | "format" | "title" | "line" | "views" | "likes" | "comments" | "multiplier" | "basis" | "publishedAt" | "structures" | "topics"> & { fitStructure?: string }, hasCover: boolean): string {
   const n = (v: number | null) => (v == null ? null : v.toLocaleString("en-US"));
+  const list = (v: string[]) => v.map((x) => quoted(x, 60)).join(", ");
   return [
-    `Account: ${r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName} on ${r.platform === "youtube" ? "YouTube" : "Instagram"}`,
-    `Format: ${r.format}`,
-    r.title ? `Caption (first line): ${r.title}` : "Caption: not available",
-    r.line && r.line !== r.title ? `Opening line read from the caption: ${r.line}` : "",
+    `Account (quoted data): ${quoted(r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName, 120)} on ${r.platform === "youtube" ? "YouTube" : "Instagram"}`,
+    `Format: ${quoted(r.format, 20)}`,
+    r.title ? `Caption (first line, quoted data): ${quoted(r.title, 300)}` : "Caption: not available",
+    r.line && r.line !== r.title ? `Opening line read from the caption (quoted data): ${quoted(r.line, 200)}` : "",
     [n(r.views) && `${n(r.views)} views`, n(r.likes) && `${n(r.likes)} likes`, n(r.comments) && `${n(r.comments)} comments`].filter(Boolean).join(", ") || "",
     r.multiplier != null ? `About ${r.multiplier >= 10 ? r.multiplier.toFixed(0) : r.multiplier.toFixed(1)} times that account's usual ${r.basis}` : "",
-    r.structures.length ? `Hook structure SOCIA recognised: ${r.structures.join(", ")}` : "",
-    r.topics.length ? `Topics SOCIA recognised: ${r.topics.join(", ")}` : "",
-    r.publishedAt ? `Posted: ${r.publishedAt.slice(0, 10)}` : "",
-    r.fitStructure ? `How SOCIA suggested this business make its own version: ${r.fitStructure}. Build the adaptation on it.` : "",
+    r.structures.length ? `Hook structure SOCIA recognised (quoted data): ${list(r.structures)}` : "",
+    r.topics.length ? `Topics SOCIA recognised (quoted data): ${list(r.topics)}` : "",
+    r.publishedAt && /^\d{4}-\d{2}-\d{2}/.test(r.publishedAt) ? `Posted: ${r.publishedAt.slice(0, 10)}` : "",
+    r.fitStructure ? `How SOCIA suggested this business make its own version (quoted data): ${quoted(r.fitStructure, 200)}. Build the adaptation on it.` : "",
     hasCover ? "Its cover image is attached." : "No cover image is available.",
   ].filter(Boolean).join("\n");
 }

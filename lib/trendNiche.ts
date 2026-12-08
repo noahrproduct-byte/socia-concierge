@@ -13,6 +13,7 @@ import type { FeedReel } from "./discoverFeed";
 import { reelKey } from "./discoverStyle";
 import { MIN_VIEWS, WINDOW_DAYS, byLifecycle, patternsOf, trendRead, type Observation, type TrendStatus } from "./trendMomentum";
 import { formatKey, formatLines, type Watch, type WatchView } from "./trendWatch";
+import { QUOTED_DATA_RULE, accountOf as accountRef, quoted } from "./quotedData";
 
 /** The store's shape version: older stores (adaptability scores) are dropped and every Reel judged again. */
 export const NICHE_VERSION = 2;
@@ -198,15 +199,15 @@ For each Reel:
 - in_niche: true only when the Reel is about this business's own niche: its kind of product or service, its trade, or what its customers come to it for (a pizza restaurant: pizza, pizzerias, making pizza; a SaaS company: software, SaaS, startups building software; a fitness studio: training of its kind). False for other industries, general viral content, memes, celebrities and anything only loosely related, however many views it has. When you are unsure, false.
 - why: when in_niche, why it fits this niche, at most 16 words, from what the caption shows. Empty otherwise.
 - adapt: when in_niche, one concrete way this business could make its own version, at most 20 words. Empty otherwise.
-Never invent what the video shows. Plain text, no em dashes.`;
+Never invent what the video shows. ${QUOTED_DATA_RULE} Plain text, no em dashes.`;
 
-/** The judging call's input: the business, then the Reels as T1, T2... Pure. */
+/** The judging call's input: the business, then the Reels as T1, T2..., each Reel's account and caption as quoted data. Pure. */
 export function nicheInput(business: string[], reels: FeedReel[], nicheHandles: Set<string>): string {
   return [
     "# The business",
     business.length ? business.join("\n") : "Only its name is known.",
     "# Reels",
-    ...reels.map((r, i) => `T${i + 1}: @${accountOf(r)}${nicheHandles.has(accountOf(r)) ? " (an account the business follows in its niche)" : ""} | ${(r.title ?? "no caption").replace(/\s+/g, " ").slice(0, 200)}${r.structures.length ? ` | hook: ${r.structures.join(", ")}` : ""}${r.topics.length ? ` | about: ${r.topics.join(", ")}` : ""}`),
+    ...reels.map((r, i) => `T${i + 1}: ${accountRef(r.accountHandle, r.accountName)}${nicheHandles.has(accountOf(r)) ? " (an account the business follows in its niche)" : ""} | caption (quoted data): ${r.title ? quoted(r.title, 200) : "none"}${r.structures.length ? ` | hook: ${r.structures.map((x) => quoted(x, 60)).join(", ")}` : ""}${r.topics.length ? ` | about: ${r.topics.map((x) => quoted(x, 60)).join(", ")}` : ""}`),
   ].join("\n");
 }
 

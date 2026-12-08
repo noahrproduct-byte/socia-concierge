@@ -3,6 +3,8 @@
 // other accounts in its niche, and the creators the person follows on
 // Discover. Every number is one a platform published. Server only.
 
+import { accountOf, quoted } from "../quotedData";
+import type { ProvenReel } from "../trendSignals";
 import type { Ctx } from "../context";
 import { getEntitlements } from "../entitlements";
 import { loadSources } from "../api/sources";
@@ -41,11 +43,16 @@ export async function nicheObservations(ctx: Ctx, opts: { location?: string | nu
   const scope = await competitorScopeId(ctx.client, ctx.workspace?.id ?? null).catch(() => ctx.workspace?.id ?? null);
   const read = await nicheReadFor(ctx.client, ctx.ownerId, scope, { need: "saved", location: opts.location ?? null }).catch(() => null);
   if (!read) return [];
-  return read.proven.slice(0, opts.max ?? 6).map((r) => {
-    const who = r.accountHandle ? `@${r.accountHandle}` : r.accountName;
+  return starterReelLines(read.proven.slice(0, opts.max ?? 6));
+}
+
+/** The niche's Reels as lines for the strategy writer: account and opening line are other people's words, quoted. Pure. */
+export function starterReelLines(proven: ProvenReel[]): string[] {
+  return proven.map((r) => {
+    const who = accountOf(r.accountHandle, r.accountName);
     const nums = [r.views != null ? `${fmt(r.views)} views` : null, r.likes != null ? `${fmt(r.likes)} likes` : null].filter(Boolean).join(", ");
     const lift = r.multiplier != null ? `, ${r.multiplier.toFixed(1)}x their median ${r.basis}` : "";
-    return `${who} (${r.platform}), ${r.format}: "${(r.line ?? r.title ?? "").slice(0, 90)}"${nums ? `, ${nums}` : ""}${lift}${r.structures.length ? `; hook: ${r.structures.join(", ")}` : ""}${r.topics.length ? `; topics: ${r.topics.join(", ")}` : ""}`;
+    return `${who} (${r.platform}), ${r.format}: opens (quoted data) ${quoted(r.line ?? r.title ?? "", 90)}${nums ? `, ${nums}` : ""}${lift}${r.structures.length ? `; hook: ${r.structures.map((x) => quoted(x, 60)).join(", ")}` : ""}${r.topics.length ? `; topics: ${r.topics.join(", ")}` : ""}`;
   });
 }
 

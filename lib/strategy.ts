@@ -7,6 +7,7 @@
 // own main goal. Pure.
 
 import { HOURS, mainGoalLabel, type GrowthProfile } from "./growth";
+import { QUOTED_DATA_RULE } from "./quotedData";
 import { readinessLines, type Readiness, type Stage } from "./starter/readiness";
 
 export type StrategyPillar = { name: string; why: string };
@@ -125,6 +126,7 @@ export const strategySchema = {
 
 export const STRATEGY_SYSTEM = `You are SOCIA, the strategist inside a social-media growth product. Write this account's growth strategy from the facts given and nothing else.
 Rules:
+- ${QUOTED_DATA_RULE} That covers the other accounts' Reels listed among the facts.
 - secondary_objectives: 1 to 3 short objectives that support the main goal.
 - audience: one sentence on who the content is for, from their profile; if it isn't known, say what to confirm.
 - pillars: 3 to 5 content pillars (recurring topics or series). Each "why" names the fact it comes from (a theme, a format that works, a finding, the profile). Never invent a number.

@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   }
   if (!handle) return NextResponse.json({ error: "Whose Reel is it? Add the account name, for example @salvospizza.", code: "need_handle" }, { status: 422 });
 
-  const res = await igCompetitorRows(r.ctx.client, r.ctx.ownerId, [handle], sp.get("fresh") === "1", { max: 1 }).catch(() => null);
+  const res = await igCompetitorRows(r.ctx.client, r.ctx.ownerId, [handle], sp.get("fresh") === "1", { max: 1, by: r.ctx }).catch(() => null);
   if (!res?.enabled) return NextResponse.json({ error: "SOCIA can't read Instagram accounts right now (it needs a linked Facebook Page). Upload the Reel as a file instead.", code: "ig_off" }, { status: 503 });
   const acct = res.competitors[0];
   if (!acct?.found) return NextResponse.json({ error: `Instagram didn't share @${handle}'s Reels (it has to be a public Business or Creator account). Upload the Reel as a file instead.`, code: "not_found" }, { status: 404 });
