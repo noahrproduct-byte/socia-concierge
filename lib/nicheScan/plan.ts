@@ -118,9 +118,10 @@ export type ScanState = {
   notes: string[];
   startedAt: string;
   /**
-   * Competitor looks still to ask after the playbook is written (lib/editingKnowledge/references/scanLook.ts), and
-   * what came of each. Present only when the look setting and the editing knowledge switch were both on; absent on
-   * every scan today.
+   * The competitor looks begun after the playbook is written (lib/editingKnowledge/references/scanLook.ts): the
+   * Reel codes done this job and what came of each. Present only when the look setting and the editing knowledge
+   * switch were both on; absent on every scan today. Like the whole state, it can be written by the owner's own
+   * session, so scanLook.ts reads it through a strict schema and lets nothing in it choose a video, a key or a count.
    */
   look?: ScanLookState;
 };

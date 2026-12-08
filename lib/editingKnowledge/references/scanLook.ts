@@ -3,89 +3,107 @@
 // README.md, "Competitive library", is the one explanation.
 //
 // Why the niche scan and nowhere else. A look needs stills from the Reel's own
-// video file, taken by SOCIA's server from the file Instagram's Business
-// Discovery gives (never frames a browser sent: those are a person's upload,
-// and what is kept under a public Reel's key is read by every brand). The scan
-// is the one place that holds that file's link together with a measurement of
-// the video (its cuts and length, lib/nicheScan/editing.ts), which is what the
-// frames are chosen from. The trend watch pays for a different reading (a few
-// frames described in words, reel_watches), not a look, so there is nothing
-// of it to reuse as one; "make a video like this" holds only the Reel's code on
-// the server. Neither calls a look.
+// video file, taken by SOCIA's server, and a measurement of the video to choose
+// them from. The scan studies the Reels, measures them and holds the account
+// each came from. Frames a browser sent ("make a video like this") are never
+// used: what is kept under a public Reel's key is read by every brand. The
+// trend watch pays for a different reading (a few frames described in words,
+// reel_watches), not a look, so there is nothing of it to reuse as one.
 //
-// What it is held to, in order:
-//   1. the server's look setting (EDITING_DNA_LOOK=1, on no server): off, the
-//      scan queues nothing, and nothing is read, taken or asked;
-//   2. the editing knowledge switch for the brand's account, read again at
-//      each step (off: the queue is dropped, nothing is written);
-//   3. the shared store: a Reel already looked at (by any brand) is read, not
-//      paid for; one being looked at, or out of tries, is left;
-//   4. ./look.ts guardedLookDeps: today's automatic-job AI ceiling
-//      (lib/jobBudget.ts, job "competitor-look"), the time left in this step,
-//      and at most 10 cents a video by its estimate. What a look cost is added
-//      to the day's job total; nothing is charged to the customer.
-//   5. at most SCAN_LOOKS.max Reels a scan, one step at a time.
-// Best effort: nothing here throws into the scan, and every Reel's outcome is
-// counted (reasons) on the scan's state.
+// The scan's state (intelligence_jobs.result) is written by the server, but a
+// brand owner's own session can also write that row (supabase/intelligence.sql
+// gives the owner update). So NOTHING in it decides what video is looked at,
+// which key an answer is kept under, or how many looks are paid:
+//   - which Reels: the brand's competitor references as the database holds
+//     them now (written by this scan), read again at every step;
+//   - which file: resolveReelFile (./look.ts), from Instagram's own answer for
+//     the Reel's code, read at that moment; a link in the state is never read.
+//     The state gives only the account to ask Instagram about and the scan's
+//     measurement of the Reel, each checked to its shape: a wrong account gives
+//     no file; a wrong measurement can only move which moments are taken from
+//     the real file, and the look's estimate still caps its cost;
+//   - how many: reserved before each paid look in counters only the server
+//     writes (api_rate_counters through lib/oauth/runtime.ts rateHit): at most
+//     SCAN_LOOKS.max for this job, perWorkspaceDay for the brand and perOwnerDay
+//     for the account, whatever the state says. A counter that cannot be read
+//     refuses;
+//   - the state's own part (`look`) is read through a strict schema; anything
+//     else ends the looks and the scan finishes.
+//
+// What else it is held to: the server's look setting (EDITING_DNA_LOOK=1, on
+// no server), the editing knowledge switch for the brand's account read at each
+// step, the shared store (a Reel on record is read, not paid for), and ./look.ts
+// guardedLookDeps (today's automatic-job AI ceiling, the step's time, at most
+// 10 cents a video; nothing charged to the customer). Best effort: nothing here
+// throws into the scan, and every Reel's outcome is counted.
 
 import { execFile } from "node:child_process";
+import { z } from "zod";
 import { reelKey } from "@/lib/discoverStyle";
 import { STUDY_LOOK, studyLookOn } from "@/lib/editingDna/studyLook";
 import type { Planned } from "@/lib/editingDna/framePlan";
-import type { WatchedReel } from "@/lib/nicheScan/playbook";
+import { igCompetitorRows } from "@/lib/igCompetitorData";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
-import { igKey } from "@/lib/videoObservations/keys";
+import { rateHit } from "@/lib/oauth/runtime";
 import type { TakenFrame } from "@/lib/videoObservations/look";
 import { takeStills, type Exec } from "@/lib/videoObservations/stills";
 import { getReference, updateReference, type BrandCtx } from "../store";
-import { competitorStills, lookAtCompetitorReel, readCompetitorLook, type CompetitorLookDeps } from "./look";
+import { competitorKey, competitorStills, lookAtCompetitorReel, readCompetitorLook, resolveReelFile, type CompetitorLookDeps, type MetaRead } from "./look";
 import { lookOntoReference } from "./lookMap";
 
 export const SCAN_LOOKS = {
-  /** The most Reels one scan asks a look for (each at most 10 cents: at most 60 cents a scan, under the day's job ceiling). */
+  /** The most looks one scan job pays for (each at most 10 cents: at most 60 cents a job). */
   max: 6,
-  /** The longest all of one Reel's stills may take. */
-  stillsMs: 15_000,
+  /** The most a brand (workspace) pays for in a UTC day, whatever its jobs. */
+  perWorkspaceDay: 12,
+  /** The most an account pays for in a UTC day, across its brands. */
+  perOwnerDay: 24,
+  /** The longest Instagram is waited for, and all of one Reel's stills. */
+  metaMs: 10_000,
+  stillsMs: 12_000,
   /** Kept back from the step's time for the writes after a look. */
   marginMs: 5_000,
 } as const;
 
-/** One Reel waiting for its look: the brand's reference to it, its code, its video file's link and its measurements. */
-export type ScanLookItem = { ref: string; code: string; video: string; planned: Planned };
-/** The scan's looks, on its saved state: what is still to do, and what came of each Reel done so far. */
-export type ScanLookState = { queue: ScanLookItem[]; reasons: Record<string, number> };
+const CODE = /^[A-Za-z0-9_-]{5,40}$/;
+/** The scan's own part of its state, read strictly: the codes already done this job, and what came of them. */
+export const scanLookState = z.object({
+  done: z.array(z.string().regex(CODE)).max(500),
+  reasons: z.record(z.string().regex(/^[a-z_]{1,40}$/), z.number().int().min(0).max(1_000_000)),
+}).strict();
+export type ScanLookState = z.infer<typeof scanLookState>;
+export const newLookState = (): ScanLookState => ({ done: [], reasons: {} });
 
-/** JSON with every object's keys in order: the database gives a stored object's keys back in its own order. */
-const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
-const count = (st: ScanLookState, reason: string, n = 1) => { if (n > 0) st.reasons[reason] = (st.reasons[reason] ?? 0) + n; };
+/** What a studied Reel in the state may tell a look, each checked to its shape: the account and the measurement. */
+const studied = z.object({
+  url: z.string().max(1000),
+  platform: z.literal("instagram"),
+  handle: z.string().regex(/^@?[A-Za-z0-9._]{1,30}$/),
+  editing: z.object({
+    durationSec: z.number().positive().max(3600),
+    measuredSec: z.number().positive().max(3600),
+    cuts: z.array(z.number().min(0).max(3600)).max(600),
+  }),
+});
 
 /** A scan's measurement of a Reel as what the frame plan reads; null without the video's length. Pure. */
-export function plannedOf(e: WatchedReel["editing"]): Planned | null {
+export function plannedOf(e: { durationSec?: number | null; measuredSec?: number | null; cuts?: number[] | null } | null | undefined): Planned | null {
   if (!e || typeof e.durationSec !== "number" || !Number.isFinite(e.durationSec) || e.durationSec <= 0) return null;
   const scan = typeof e.measuredSec === "number" && Number.isFinite(e.measuredSec) ? Math.min(e.measuredSec, e.durationSec) : 0;
   const cutTimes = (Array.isArray(e.cuts) ? e.cuts : []).filter((c) => typeof c === "number" && Number.isFinite(c) && c > 0 && c < scan);
   return { durationSec: e.durationSec, cutTimes, cutScanSec: scan };
 }
 
-/**
- * What a scan would ask looks for, or null when the look setting is off (then nothing is queued and the scan ends as
- * before): its Instagram Reels with a saved reference, a video file on Instagram's own servers and a measured length,
- * in the scan's order, at most SCAN_LOOKS.max. `ids`: the brand's reference id for each studied Reel's link. Pure
- * apart from reading the setting.
- */
-export function scanLookQueue(watched: WatchedReel[], ids: Map<string, string> | null | undefined, on: () => boolean = studyLookOn): ScanLookItem[] | null {
-  if (!on()) return null;
-  const out: ScanLookItem[] = [];
-  const seen = new Set<string>();
-  for (const r of watched) {
-    if (out.length >= SCAN_LOOKS.max) break;
-    const code = r.platform === "instagram" ? reelKey(r.url) : null;
-    const ref = ids?.get(r.url);
-    const video = readableVideo(r.video);
-    const planned = plannedOf(r.editing);
-    if (!code || !igKey(code) || !ref || !video || !planned || seen.has(code)) continue;
-    seen.add(code);
-    out.push({ ref, code, video: video.toString(), planned });
+/** By Reel code, the account and measurement the state gives for each studied Instagram Reel that holds to its shape. Pure. */
+export function studiedFacts(watched: unknown): Map<string, { handle: string; planned: Planned }> {
+  const out = new Map<string, { handle: string; planned: Planned }>();
+  if (!watched || typeof watched !== "object") return out;
+  for (const raw of Object.values(watched as Record<string, unknown>).slice(0, 500)) {
+    const p = studied.safeParse(raw);
+    if (!p.success) continue;
+    const code = reelKey(p.data.url);
+    const planned = plannedOf(p.data.editing);
+    if (code && CODE.test(code) && planned && !out.has(code)) out.set(code, { handle: p.data.handle.replace(/^@/, "").toLowerCase(), planned });
   }
   return out;
 }
@@ -95,49 +113,103 @@ export type ScanLookDeps = {
   access: () => Promise<boolean>;
   /** The look's store, model and clock (./look.ts); its guards are that file's own. `leftMs` is this step's time left. */
   look: CompetitorLookDeps;
-  /** Stills from the Reel's video file at these moments (cdnStills). */
+  /** Instagram's answer for an account, read now (metaRead). */
+  read: MetaRead;
+  /** Stills from a resolved file at these moments (cdnStills). */
   stills: (video: string, times: number[]) => Promise<TakenFrame[]>;
+  /** One more paid look for this job, brand and account, or false (reserveLook). */
+  reserve: () => Promise<boolean>;
 };
 
 /**
- * One step of the scan's looks: Reels from the queue while the step has time for one, each looked at under every
- * guard (or read, when the shared store has it), and what was seen put onto the brand's reference. Mutates and
- * returns the state. Never throws.
+ * One more paid look, reserved in the server's own counters: this job (SCAN_LOOKS.max), the brand today
+ * (perWorkspaceDay), the account today (perOwnerDay). Any counter that refuses or cannot be read refuses.
  */
-export async function runScanLooks(ctx: BrandCtx, st: ScanLookState, deps: ScanLookDeps): Promise<ScanLookState> {
+export async function reserveLook(s: { jobId: string; wsId: string; ownerId: string }, now: Date = new Date()): Promise<boolean> {
+  const day = now.toISOString().slice(0, 10);
+  const checks: [string, number][] = [
+    [`ek-look:job:${s.jobId}`, SCAN_LOOKS.max],
+    [`ek-look:ws:${s.wsId}:${day}`, SCAN_LOOKS.perWorkspaceDay],
+    [`ek-look:owner:${s.ownerId}:${day}`, SCAN_LOOKS.perOwnerDay],
+  ];
+  for (const [key, limit] of checks) if ((await rateHit(key, 2 * 86_400, limit).catch(() => "unavailable")) !== "ok") return false;
+  return true;
+}
+
+/** JSON with every object's keys in order: the database gives a stored object's keys back in its own order. */
+const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+const count = (st: ScanLookState, reason: string) => { st.reasons[reason] = (st.reasons[reason] ?? 0) + 1; };
+
+/**
+ * One step of the scan's looks. `job.look` and `job.watched` are the job's saved state, taken as untrusted (see the
+ * header). Reels are the brand's competitor references in the database, not yet done this job, while the step has
+ * time for one; each is read from the shared store when on record, or looked at under every guard and cap, and what
+ * was seen is put onto the brand's reference. `finished`: nothing is left, so the scan may end. Never throws.
+ */
+export async function runScanLooks(ctx: BrandCtx, job: { look: unknown; watched: unknown }, deps: ScanLookDeps): Promise<{ look: ScanLookState; finished: boolean }> {
+  const parsed = scanLookState.safeParse(job.look);
+  if (!parsed.success) return { look: { done: [], reasons: { invalid_state: 1 } }, finished: true };
+  const st = parsed.data;
   try {
-    if (!studyLookOn()) { count(st, "setting_off", st.queue.length); st.queue = []; return st; }
-    if (!(await deps.access().catch(() => false))) { count(st, "switch_off", st.queue.length); st.queue = []; return st; }
-    while (st.queue.length) {
-      // A Reel is begun only with time for its stills and a look; what is left waits for the next step.
-      if (deps.look.leftMs() < SCAN_LOOKS.stillsMs + STUDY_LOOK.minMs) break;
-      const item = st.queue.shift()!;
+    if (!studyLookOn()) { count(st, "setting_off"); return { look: st, finished: true }; }
+    if (!(await deps.access().catch(() => false))) { count(st, "switch_off"); return { look: st, finished: true }; }
+    if (!ctx.workspace?.id || !ctx.ownerId) { count(st, "no_brand"); return { look: st, finished: true }; }
+    const { data, error } = await ctx.client.from("reference_videos").select("id, content_url")
+      .eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("source", "competitor");
+    if (error) { count(st, "references_unreadable"); return { look: st, finished: true }; }
+    const done = new Set(st.done);
+    const todo = ((data ?? []) as { id: string; content_url: string }[])
+      .map((r) => ({ id: r.id, code: reelKey(r.content_url) }))
+      .filter((r): r is { id: string; code: string } => Boolean(r.code && competitorKey(r.code) && !done.has(r.code)));
+    const facts = studiedFacts(job.watched);
+    while (todo.length) {
+      // A Reel is begun only with time for Instagram's answer, its stills and a look; the rest waits for the next step.
+      if (deps.look.leftMs() < SCAN_LOOKS.metaMs + SCAN_LOOKS.stillsMs + STUDY_LOOK.minMs) return { look: st, finished: false };
+      const r = todo.shift()!;
+      if (st.done.length < 500) st.done.push(r.code);
       try {
-        const times = await competitorStills(deps.look, item.code, item.planned);
-        if (times.length) {
-          const taken = await deps.stills(item.video, times).catch(() => [] as TakenFrame[]);
-          const out = await lookAtCompetitorReel(deps.look, { shortCode: item.code, measurements: item.planned, taken });
-          count(st, `look_${out.status.split(":")[0]}`);
+        const fact = facts.get(r.code);
+        // Only a Reel with something still open is paid for; one on record is read below for free.
+        const open = fact ? (await competitorStills(deps.look, r.code, fact.planned)).length > 0 : false;
+        if (open && fact) {
+          if (!(await deps.reserve().catch(() => false))) count(st, "cap");
+          else {
+            const file = await resolveReelFile(deps.read, fact.handle, r.code);
+            if (!file) count(st, "not_resolved");
+            else count(st, `look_${(await lookAtCompetitorReel(deps.look, { file, measurements: fact.planned, stills: deps.stills })).status.split(":")[0]}`);
+          }
         }
-        const look = await readCompetitorLook(deps.look.svc, item.code);
+        const look = await readCompetitorLook(deps.look.svc, r.code);
         if (!look || (!look.typography && !look.composition)) { count(st, "nothing_on_record"); continue; }
-        const cur = await getReference(ctx, item.ref);
+        const cur = await getReference(ctx, r.id);
         if (!cur.ok) { count(st, "reference_gone"); continue; }
         const patch = lookOntoReference(cur.data, look);
         const same = patch && stable([patch.characteristics, patch.observations, patch.limitations, patch.availability, patch.analysisStatus]) === stable([cur.data.characteristics, cur.data.observations, cur.data.limitations, cur.data.availability, cur.data.analysisStatus]);
         if (!patch || same) { count(st, "unchanged"); continue; }
-        const res = await updateReference(ctx, item.ref, patch, { reason: "Competitor look: what a model saw in still frames of this public Reel" });
+        const res = await updateReference(ctx, r.id, patch, { reason: "Competitor look: what a model saw in still frames of this public Reel" });
         count(st, res.ok ? "mapped" : "write_failed");
       } catch {
         count(st, "failed");
       }
     }
   } catch {
-    count(st, "failed", st.queue.length);
-    st.queue = [];
+    count(st, "failed");
   }
-  return st;
+  return { look: st, finished: true };
 }
+
+/** Instagram's answer for one account, read now (never a saved copy), within SCAN_LOOKS.metaMs. Null when it cannot be read. */
+export const metaRead = (svc: BrandCtx["client"], ownerId: string): MetaRead => async (handle) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SCAN_LOOKS.metaMs); });
+  try {
+    const res = await Promise.race([igCompetitorRows(svc, ownerId, [handle], true, { max: 1 }).catch(() => null), late]);
+    const acct = res?.enabled ? res.competitors[0] : null;
+    return acct?.found ? (acct.media ?? []) : null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 const run: Exec = (bin, args, timeout, maxBuffer) =>
   new Promise((resolve) => {
@@ -149,8 +221,9 @@ const run: Exec = (bin, args, timeout, maxBuffer) =>
   });
 
 /**
- * Stills from a Reel's video file on Instagram's own servers (the file the scan measured), with the shipped ffmpeg,
- * held in memory only. None when the link is not one the scan may read or there is no ffmpeg. Never throws.
+ * Stills from a Reel's video file on Instagram's own servers, with the shipped ffmpeg, held in memory only. Called
+ * only by ./look.ts lookAtCompetitorReel with a file it resolved. None when the link is not one the scan may read or
+ * there is no ffmpeg. Never throws.
  */
 export async function cdnStills(video: string, times: number[]): Promise<TakenFrame[]> {
   const url = readableVideo(video);

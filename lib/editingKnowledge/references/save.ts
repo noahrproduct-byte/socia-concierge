@@ -14,8 +14,10 @@
 //   - retention (RETENTION): a scan's references replace the last scan's
 //     (after the scan's patterns are saved); a trend watch run's replace the
 //     last run's; a started Reel is kept for 30 days and at most the newest
-//     10, and every write with the switch on also removes the brand's started
-//     Reels older than 30 days. One row per Reel per brand: a Reel a second
+//     10: every write with the switch on removes the brand's started Reels
+//     past that, and the niche scan's scheduled job removes those older than
+//     30 days for every brand whatever the switch says
+//     (sweepOldStartedReferences). One row per Reel per brand: a Reel a second
 //     source meets is the row the first one wrote, under that one's rule;
 //   - every database call is raced against one deadline, so the whole thing
 //     returns by it whatever the database does. A call that answers late is
@@ -208,6 +210,30 @@ export async function removeStaleScanReferences(ctx: BrandCtx, keep: string[], d
 /** The started Reels (source "user_selected") past their time: every write with the switch on calls this. Never throws. */
 export function removeOldStartedReferences(ctx: BrandCtx, now: Date, deadline: Deadline = deadlineIn(SCAN_REFERENCES.budgetMs), keep: string[] = []): Promise<RemovedReferences> {
   return removeStaleReferences(ctx, { source: "user_selected", keep, now }, deadline);
+}
+
+/**
+ * Started Reels (source "user_selected") older than RETENTION.startedDays, across every brand, whatever the switch
+ * says now: the niche scan's scheduled job calls this (lib/nicheScan/run.ts closeStale, at most once an hour in a
+ * server process), so a started Reel does not outlive its 30 days because nothing was written for its brand since.
+ * Each through the store's removal for its own brand (the history records each). At most `max` a call; the rest go
+ * the next time. Never throws.
+ */
+export async function sweepOldStartedReferences(svc: BrandCtx["client"], now: Date, max = 100): Promise<RemovedReferences> {
+  const out: RemovedReferences = { removed: 0, failed: 0, left: 0 };
+  try {
+    const cut = new Date(now.getTime() - RETENTION.startedDays * 86_400_000).toISOString();
+    const { data, error } = await svc.from("reference_videos").select("id, user_id, workspace_id")
+      .eq("source", "user_selected").lt("discovered_at", cut).limit(max);
+    if (error) return out;
+    for (const r of (data ?? []) as { id: string; user_id: string; workspace_id: string }[]) {
+      const res = await removeReference({ client: svc, ownerId: r.user_id, workspace: { id: r.workspace_id } }, r.id).catch(() => null);
+      if (res?.ok) out.removed++; else out.failed++;
+    }
+  } catch {
+    // The next call tries again.
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

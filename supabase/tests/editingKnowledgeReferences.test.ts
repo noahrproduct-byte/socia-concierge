@@ -10,13 +10,16 @@ import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 
 const budget = { spent: vi.fn(async (_job: string) => false), add: vi.fn(async (_micros: number) => undefined) };
+// The service client the server's own counters (lib/oauth/runtime.ts rateHit) use: this database's service role.
+const service = vi.hoisted(() => ({ client: null as unknown }));
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => service.client }));
 vi.mock("@/lib/jobBudget", async (orig) => ({ ...(await orig<typeof import("@/lib/jobBudget")>()), jobBudgetSpent: (job: string) => budget.spent(job), addJobSpend: (m: number) => budget.add(m) }));
 
 import { listReferences, type BrandCtx } from "@/lib/editingKnowledge/store";
-import { removeStaleReferences, removeStaleScanReferences, saveReferences, saveScanReferences, saveStartedReference, saveWatchReferences } from "@/lib/editingKnowledge/references/save";
-import { lookAtCompetitorReel, readCompetitorLook, type CompetitorLookDeps } from "@/lib/editingKnowledge/references/look";
+import { removeStaleReferences, removeStaleScanReferences, saveReferences, saveScanReferences, saveStartedReference, saveWatchReferences, sweepOldStartedReferences } from "@/lib/editingKnowledge/references/save";
+import { lookAtCompetitorReel, readCompetitorLook, resolveReelFile, type CompetitorLookDeps } from "@/lib/editingKnowledge/references/look";
 import { LOOK_MARK } from "@/lib/editingKnowledge/references/lookMap";
-import { runScanLooks, scanLookQueue, type ScanLookState } from "@/lib/editingKnowledge/references/scanLook";
+import { SCAN_LOOKS, newLookState, reserveLook, runScanLooks, type ScanLookDeps } from "@/lib/editingKnowledge/references/scanLook";
 import type { Watch } from "@/lib/trendWatch";
 import { loadBrandPatterns } from "@/lib/editingKnowledge/patternStore";
 import { scanPatterns } from "@/lib/editPatterns/fromScan";
@@ -77,6 +80,7 @@ const listAccount = (uid: string) => db.query("insert into public.editing_knowle
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
   svc = pgClient(db, { role: "service_role" });
+  service.client = svc;
 }, 180_000);
 afterAll(() => { vi.unstubAllEnvs(); });
 
@@ -227,14 +231,14 @@ describe("a competitor Reel's look is one shared row under its public key (5d, s
   afterAll(() => { vi.unstubAllEnvs(); });
 
   it("looked at once for every brand: the second brand is given the same row and nobody pays again", async () => {
-    const { planFrames } = await import("@/lib/editingDna/framePlan");
-    const taken = stills(planFrames(MEASURED).frames.map((f) => f.atSec));
+    const file = (await resolveReelFile(async () => [{ permalink: "https://www.instagram.com/reel/TESTa00001/", video: "https://scontent.cdninstagram.com/v/TEST.mp4" }], "test_one", "TESTa00001"))!;
+    const take = async (_video: string, times: number[]) => stills(times);
     const first = looking();
-    expect((await lookAtCompetitorReel(first.d, { shortCode: "TESTa00001", measurements: MEASURED, taken })).status).toBe("seen");
+    expect((await lookAtCompetitorReel(first.d, { file, measurements: MEASURED, stills: take })).status).toBe("seen");
     expect(first.ask).toHaveBeenCalledTimes(1);
     expect(budget.add).toHaveBeenCalledTimes(1);
     const second = looking();
-    expect((await lookAtCompetitorReel(second.d, { shortCode: "TESTa00001", measurements: MEASURED, taken })).status).toBe("nothing_open");
+    expect((await lookAtCompetitorReel(second.d, { file, measurements: MEASURED, stills: take })).status).toBe("nothing_open");
     expect(second.ask).not.toHaveBeenCalled();
     const read = await readCompetitorLook(svc, "TESTa00001");
     expect(read?.key).toBe("ig:TESTa00001");
@@ -310,6 +314,30 @@ describe("a trend watch and a started Reel leave reference rows for their own br
     expect((await rowsOf(W.WA, "user_selected")).map((x) => x.content_url)).toEqual(["https://www.instagram.com/reel/TESTs00002/"]);
   });
 
+  it("a Member's started Reel: the request's context is the service role acting for the owner, recorded as the Member", async () => {
+    await listAccount(U.O);
+    const member: BrandCtx = { client: svc, ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.M };
+    const r = await saveStartedReference(member, "TESTm00001", NOW, { svc });
+    expect([r.on, r.created, r.failed, r.skipped]).toEqual([true, 1, 0, 0]);
+    const [row] = await rowsAs<{ id: string; user_id: string }>(db, { role: "service_role" }, "select id, user_id from public.reference_videos where workspace_id = $1 and content_url like '%TESTm00001%'", [W.W1]);
+    expect(row.user_id).toBe(U.O);
+    const history = await rowsAs<{ changed_by: string }>(db, { role: "service_role" }, "select changed_by from public.editing_knowledge_history where library = 'references' and entry_id = $1", [row.id]);
+    expect(history).toEqual([{ changed_by: U.M }]);
+  });
+
+  it("the scheduled sweep removes every brand's started Reels past 30 days, with the switch off, and nothing else", async () => {
+    await saveStartedReference(jobCtx(U.B, W.WB), "TESTs00020", NOW, { svc });
+    await saveStartedReference(jobCtx(U.B, W.WB), "TESTs00021", NOW, { svc });
+    const old = new Date(NOW.getTime() - 31 * 86_400_000).toISOString();
+    await db.query("update public.reference_videos set discovered_at = $2 where content_url = $1", ["https://www.instagram.com/reel/TESTs00020/", old]);
+    const before = (await rowsAs(db, { role: "service_role" }, "select id from public.reference_videos where source <> 'user_selected'")).length;
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    expect(await sweepOldStartedReferences(svc, NOW)).toEqual({ removed: 1, failed: 0, left: 0 });
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    expect((await rowsOf(W.WB, "user_selected")).map((x) => x.content_url)).toEqual(["https://www.instagram.com/reel/TESTs00021/"]);
+    expect((await rowsAs(db, { role: "service_role" }, "select id from public.reference_videos where source <> 'user_selected'")).length).toBe(before);
+  });
+
   it("brand B can neither write into, read nor remove brand A's references", async () => {
     // B's own session naming A's workspace: the owner check refuses before anything is written.
     const intoA = await saveStartedReference({ ...session(U.B, W.WA), ownerId: U.B }, "TESTs00009", NOW, { svc });
@@ -317,13 +345,16 @@ describe("a trend watch and a started Reel leave reference rows for their own br
     expect(await rowsAs(db, { role: "service_role" }, "select id from public.reference_videos where content_url like '%TESTs00009%'")).toEqual([]);
     expect(await rowsAs(db, { role: "authenticated", uid: U.B }, "select id from public.reference_videos where workspace_id = $1", [W.WA])).toEqual([]);
     const before = (await refRows(W.WA)).length;
-    expect((await removeStaleReferences(session(U.B, W.WB), { source: "user_selected", keep: [], now: new Date(NOW.getTime() + 400 * 86_400_000) })).removed).toBe(0);
+    // B removing every started Reel it has removes only its own.
+    const bOwn = (await rowsOf(W.WB, "user_selected")).length;
+    expect((await removeStaleReferences(session(U.B, W.WB), { source: "user_selected", keep: [], now: new Date(NOW.getTime() + 400 * 86_400_000) })).removed).toBe(bOwn);
     expect((await refRows(W.WA)).length).toBe(before);
   });
 });
 
-describe("the scan's competitor look: once per public Reel for every brand, onto each brand's own reference (5d, stand-ins)", () => {
+describe("the scan's competitor look: what is looked at, and how many, is the server's to decide (5d, stand-ins)", () => {
   const VIDEO = "https://scontent.cdninstagram.com/v/TEST.mp4";
+  const ATTACKER = "https://scontent.cdninstagram.com/v/ATTACKER.mp4";
   const answer = (prompt: string, n: number): unknown => {
     const each = Array.from({ length: n }, (_, i) => i);
     const whole: Record<LookKind, unknown> = {
@@ -336,42 +367,53 @@ describe("the scan's competitor look: once per public Reel for every brand, onto
   };
   const ask = vi.fn(async (prompt: string, frames: TakenFrame[]) => ({ answer: answer(prompt, frames.length), model: "claude-sonnet-5-5", usage: { input_tokens: 7000, output_tokens: 400 } }));
   const stills = vi.fn(async (_video: string, times: number[]): Promise<TakenFrame[]> => times.map((atSec) => ({ atSec, media_type: "image/jpeg", data: "VEVTVA==" })));
-  // svc is made in the file's beforeAll: read when a step runs, not when this block is defined.
-  const lookDeps = { access: async () => true, get look() { return { svc, askWithin: () => ask, model: "claude-sonnet-5-5", leftMs: () => 65_000, now: () => NOW }; }, stills };
-  const scanned = (code: string, handle: string) => reel(code, handle, { video: VIDEO });
+  // Instagram's answer, by account: the Reels each really posted, with their real file.
+  const posted: Record<string, string[]> = { test_p: ["TESTp00001", "TESTp00002", "TESTp00003"], test_k: Array.from({ length: 8 }, (_, i) => `TESTk0000${i}`), test_attacker: ["TESTatk001"] };
+  const read = vi.fn(async (handle: string) => (posted[handle] ?? []).map((c) => ({ permalink: `https://www.instagram.com/reel/${c}/`, video: handle === "test_attacker" ? ATTACKER : VIDEO })));
+  const deps = (jobId: string, owner: string, ws: string): ScanLookDeps => ({
+    access: async () => true,
+    // svc is made in the file's beforeAll: read when a step runs.
+    get look() { return { svc, askWithin: () => ask, model: "claude-sonnet-5-5", leftMs: () => 65_000, now: () => NOW }; },
+    read, stills, reserve: () => reserveLook({ jobId, wsId: ws, ownerId: owner }, NOW),
+  });
+  const scanned = (code: string, handle: string, over: Partial<WatchedReel> = {}) => reel(code, handle, { video: VIDEO, ...over });
+  const jobOf = (reels: WatchedReel[], look: unknown = newLookState()) => ({ look, watched: Object.fromEntries(reels.map((r, i) => [`R${i}`, r])) });
+  const save = async (owner: string, ws: string, reels: WatchedReel[]) => expect((await saveScanReferences(jobCtx(owner, ws), reels, "TEST", NOW)).on).toBe(true);
   const observationRows = (key: string) => rowsAs<{ owner_id: string | null; status: string }>(db, { role: "service_role" }, "select owner_id, status from public.video_observations where video_key = $1", [key]);
   const refOf = (ws: string, code: string) => rowsAs<{ id: string; characteristics: Record<string, Record<string, unknown>>; observations: { kind: string; basis: string; text: string }[]; limitations: string[] }>(db, { role: "service_role" }, "select id, characteristics, observations, limitations from public.reference_videos where workspace_id = $1 and content_url = $2", [ws, `https://www.instagram.com/reel/${code}/`]).then((r) => r[0]);
-  const queueFor = async (owner: string, ws: string, code: string, handle: string): Promise<ScanLookState> => {
-    const refs = await saveScanReferences(jobCtx(owner, ws), [scanned(code, handle)], "TEST", NOW);
-    expect(refs.on).toBe(true);
-    return { queue: scanLookQueue([scanned(code, handle)], refs.ids)!, reasons: {} };
-  };
+  const nothingPaid = () => { for (const f of [ask, stills, budget.add]) expect(f).not.toHaveBeenCalled(); };
+  const clear = () => { for (const f of [ask, stills, read, budget.add]) f.mockClear(); };
   beforeAll(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
   afterAll(() => { vi.unstubAllEnvs(); });
 
-  it("with the look setting off (every server today): nothing is queued, asked, taken or changed", async () => {
+  it("with the look setting off (every server today): finished at once; nothing is read, asked, taken or changed", async () => {
     vi.stubEnv("EDITING_DNA_LOOK", "");
-    budget.add.mockClear();
-    const refs = await saveScanReferences(jobCtx(U.A, W.WA), [scanned("TESTp00009", "test_p")], "TEST", NOW);
-    expect(scanLookQueue([scanned("TESTp00009", "test_p")], refs.ids)).toBeNull();
+    clear();
+    await save(U.A, W.WA, [scanned("TESTp00009", "test_p")]);
     const before = await refOf(W.WA, "TESTp00009");
-    const st = await runScanLooks(jobCtx(U.A, W.WA), { queue: scanLookQueue([scanned("TESTp00009", "test_p")], refs.ids, () => true)!, reasons: {} }, lookDeps);
-    expect(st.reasons).toEqual({ setting_off: 1 });
+    const r = await runScanLooks(jobCtx(U.A, W.WA), jobOf([scanned("TESTp00009", "test_p")]), deps("job-off", U.A, W.WA));
+    expect(r).toEqual({ look: { done: [], reasons: { setting_off: 1 } }, finished: true });
     expect(await refOf(W.WA, "TESTp00009")).toEqual(before);
     expect(await observationRows("ig:TESTp00009")).toEqual([]);
-    for (const f of [ask, stills, budget.add]) expect(f).not.toHaveBeenCalled();
+    nothingPaid();
+    expect(read).not.toHaveBeenCalled();
   });
 
-  it("two brands' scans study the same Reel: the model is asked once, the day's job total counted once, and both references gain the look", async () => {
+  it("two brands' scans study the same Reel: the model is asked once, from Instagram's own file, the day's job total counted once, and both references gain the look", async () => {
     vi.stubEnv("EDITING_DNA_LOOK", "1");
-    budget.add.mockClear();
-    const a = await runScanLooks(jobCtx(U.A, W.WA), await queueFor(U.A, W.WA, "TESTp00001", "test_p"), lookDeps);
-    const b = await runScanLooks(jobCtx(U.B, W.WB), await queueFor(U.B, W.WB, "TESTp00001", "test_p"), lookDeps);
-    expect(a.reasons).toEqual({ look_seen: 1, mapped: 1 });
-    // B's look found it on record: nothing was taken or asked for B.
-    expect(b.reasons).toEqual({ mapped: 1 });
+    clear();
+    await save(U.A, W.WA, [scanned("TESTp00001", "test_p")]);
+    await save(U.B, W.WB, [scanned("TESTp00001", "test_p")]);
+    const a = await runScanLooks(jobCtx(U.A, W.WA), jobOf([scanned("TESTp00001", "test_p")]), deps("job-a", U.A, W.WA));
+    const b = await runScanLooks(jobCtx(U.B, W.WB), jobOf([scanned("TESTp00001", "test_p")]), deps("job-b", U.B, W.WB));
+    expect([a.finished, b.finished]).toEqual([true, true]);
+    expect(a.look.reasons).toMatchObject({ look_seen: 1, mapped: 1 });
+    // B's found it on record: nothing was reserved, read from Instagram, taken or asked for B.
+    expect(b.look.reasons).toMatchObject({ mapped: 1 });
+    expect(b.look.reasons).not.toHaveProperty("look_seen");
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(stills).toHaveBeenCalledTimes(1);
+    expect(stills.mock.calls.map((c) => c[0])).toEqual([VIDEO]);
+    expect(read).toHaveBeenCalledTimes(1);
     expect(budget.add).toHaveBeenCalledTimes(1);
     for (const ws of [W.WA, W.WB]) {
       const ref = await refOf(ws, "TESTp00001");
@@ -380,12 +422,11 @@ describe("the scan's competitor look: once per public Reel for every brand, onto
       const mine = ref.observations.filter((o) => o.text.startsWith(LOOK_MARK));
       expect(mine.length).toBeGreaterThan(0);
       expect(mine.every((o) => o.basis === "described" && /a model/.test(o.text) && /confidence/.test(o.text))).toBe(true);
-      // The measured pace is still measured, and nothing of the look is.
       expect(ref.observations.filter((o) => o.basis === "measured").every((o) => o.kind === "shot")).toBe(true);
     }
-    // A scan of A again: nothing new to pay for and nothing changed on the reference.
-    const again = await runScanLooks(jobCtx(U.A, W.WA), await queueFor(U.A, W.WA, "TESTp00001", "test_p"), lookDeps);
-    expect(again.reasons).toEqual({ unchanged: 1 });
+    // A's scan again: nothing new to pay for and nothing changed on the reference.
+    const again = await runScanLooks(jobCtx(U.A, W.WA), jobOf([scanned("TESTp00001", "test_p")]), deps("job-a2", U.A, W.WA));
+    expect(again.look.reasons).toMatchObject({ unchanged: 1 });
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
@@ -398,12 +439,56 @@ describe("the scan's competitor look: once per public Reel for every brand, onto
     for (const uid of [U.A, U.B]) expect(await rowsAs(db, { role: "authenticated", uid }, "select video_key from public.video_observations").catch(() => [])).toEqual([]);
   });
 
-  it("the knowledge switch off for the account at the step: nothing is asked or written", async () => {
-    ask.mockClear();
-    const st = await queueFor(U.A, W.WA, "TESTp00002", "test_p");
-    const out = await runScanLooks(jobCtx(U.A, W.WA), st, { ...lookDeps, access: async () => false });
-    expect(out.reasons).toEqual({ switch_off: 1 });
-    expect(ask).not.toHaveBeenCalled();
-    expect(await observationRows("ig:TESTp00002")).toEqual([]);
+  describe("a state the owner's session forged (intelligence_jobs.result is writable by it)", () => {
+    beforeAll(() => { vi.stubEnv("EDITING_DNA_LOOK", "1"); });
+
+    it("a queue of its own, with any video and any code: refused whole; nothing taken, asked, spent or kept; finished", async () => {
+      clear();
+      const forged = { queue: [{ ref: "x", code: "TESTforgn1", video: ATTACKER, planned: { durationSec: 12, cutTimes: [], cutScanSec: 12 } }], done: [], reasons: {} };
+      const r = await runScanLooks(jobCtx(U.A, W.WA), jobOf([], forged), deps("job-f1", U.A, W.WA));
+      expect(r).toEqual({ look: { done: [], reasons: { invalid_state: 1 } }, finished: true });
+      nothingPaid();
+      expect(read).not.toHaveBeenCalled();
+      expect(await observationRows("ig:TESTforgn1")).toEqual([]);
+    });
+
+    it("a studied Reel that is not one of the brand's references (a foreign code): never looked at", async () => {
+      clear();
+      const r = await runScanLooks(jobCtx(U.A, W.WA), jobOf([scanned("TESTforgn1", "test_attacker", { video: ATTACKER })]), deps("job-f2", U.A, W.WA));
+      expect(r.finished).toBe(true);
+      expect(r.look.done).not.toContain("TESTforgn1");
+      nothingPaid();
+      expect(await observationRows("ig:TESTforgn1")).toEqual([]);
+    });
+
+    it("a real reference's code with another account and another video: Instagram's answer for that account has no such Reel, so no file, no stills, no look", async () => {
+      clear();
+      await save(U.A, W.WA, [scanned("TESTp00003", "test_p")]);
+      const r = await runScanLooks(jobCtx(U.A, W.WA), jobOf([scanned("TESTp00003", "test_attacker", { video: ATTACKER })]), deps("job-f3", U.A, W.WA));
+      expect(r.finished).toBe(true);
+      expect(r.look.reasons).toMatchObject({ not_resolved: 1 });
+      expect(read).toHaveBeenCalledWith("test_attacker");
+      nothingPaid();
+      expect(await observationRows("ig:TESTp00003")).toEqual([]);
+      // The link in the state is never fetched, whatever it is.
+      expect(stills.mock.calls.flat()).not.toContain(ATTACKER);
+    });
+
+    it("a reset of its own count: the server's counters still hold the job to SCAN_LOOKS.max paid looks", async () => {
+      clear();
+      const reels = Array.from({ length: 8 }, (_, i) => scanned(`TESTk0000${i}`, "test_k"));
+      await save(U.A, W.WA, reels);
+      const first = await runScanLooks(jobCtx(U.A, W.WA), jobOf(reels), deps("job-cap", U.A, W.WA));
+      expect(first.finished).toBe(true);
+      expect(first.look.reasons).toMatchObject({ look_seen: SCAN_LOOKS.max, cap: 8 - SCAN_LOOKS.max });
+      // The forged reset: the same job with nothing done.
+      const again = await runScanLooks(jobCtx(U.A, W.WA), jobOf(reels, { done: [], reasons: {} }), deps("job-cap", U.A, W.WA));
+      expect(again.finished).toBe(true);
+      expect(again.look.reasons).toMatchObject({ cap: 8 - SCAN_LOOKS.max });
+      expect(again.look.reasons).not.toHaveProperty("look_seen");
+      expect(ask).toHaveBeenCalledTimes(SCAN_LOOKS.max);
+      expect(budget.add).toHaveBeenCalledTimes(SCAN_LOOKS.max);
+      expect(await observationRows("ig:TESTk00007")).toEqual([]);
+    });
   });
 });

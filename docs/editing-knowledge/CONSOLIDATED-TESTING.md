@@ -175,8 +175,9 @@ and only for the two test accounts.
 - Needs: step 7's `video-observations.sql`; the editing knowledge SQL pack; `EDITING_KNOWLEDGE=1` with one test
   account listed; `EDITING_DNA_LOOK=1` on the server for the test only; the privacy page sentence on competitors'
   Reels (tracker row 5d) live first. How: start a niche scan for that brand (Discover, research again); the scan's
-  write step queues the looks and the next steps of the same job ask them
-  (`lib/editingKnowledge/references/scanLook.ts`). Then start a second scan of the same brand.
+  write step begins the looks and the next steps of the same job ask them, each after one fresh Business Discovery
+  read of the Reel's account (`lib/editingKnowledge/references/scanLook.ts`). Then start a second scan of the same
+  brand.
 - At most $0.60: the first scan asks a look for at most 6 Reels, each stopped at $0.10 by its estimate, every cost
   counted toward the day's ceiling for automatic jobs; the second scan pays for none. Check the job's
   `result.look.reasons` and the day's job total (`api_rate_counters`, key `jobs:ai-micro-usd:<day>`) after each scan.

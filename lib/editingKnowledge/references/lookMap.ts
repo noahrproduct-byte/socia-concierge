@@ -6,7 +6,10 @@
 // What a look gives is a model's reading of still frames, never a measurement,
 // and the reference says so three times: the values sit in the style schema's
 // "as seen" places (captions.seen, typography.<kind>Seen, composition.seen),
-// which reach no cut as they are (style.ts SEEN_LEAVES); each kind of text seen
+// which retrieval takes out of any reference's lendable style before it can
+// lend anything (lib/editingKnowledge/retrieve.ts reachable, through the same
+// conflicts.ts withoutSeen a preference goes through; held by
+// retrieveCompetitorRefs.test.ts); each kind of text seen
 // is an observation marked "described" that names how many frames it rests on
 // and the model's own confidence; and a limitation line says a model looked at
 // frames. Only the look's own enumerated words, colours and editor font names

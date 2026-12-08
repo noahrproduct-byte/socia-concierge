@@ -50,7 +50,8 @@ describe("a look onto a reference (5d)", () => {
     expect(mine[1].text).toBe(LOOK_SAID.framing(2, "low"));
     expect(mine.every((o) => /a model/.test(o.text) && /Not measured/.test(o.text))).toBe(true);
     expect(p.limitations).toContain(LOOK_SAID.limitation);
-    // The places it fills are the schema's "as seen" places, which reach no cut as they are.
+    // The places it fills are the schema's "as seen" places, which retrieval takes out of a reference's lendable style
+    // (retrieve.ts reachable; ../retrieveCompetitorRefs.test.ts).
     for (const path of ["captions.seen", "composition.seen"]) expect(SEEN_LEAVES).toHaveProperty([path]);
     // The shot observations stay measured, and nothing of the look is.
     expect(p.observations.filter((o) => o.basis === "measured").every((o) => o.kind === "shot")).toBe(true);
