@@ -1,0 +1,74 @@
+[
+  {
+    "kind": "caption_position",
+    "value": "top",
+    "key": "caption_position:\"top\"",
+    "name": "Where the captions sit: the top",
+    "scopes": {
+      "brand": {
+        "level": "partly",
+        "label": "Partially supported",
+        "does": {
+          "confirmed": "From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",
+          "notConfirmed": "Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model."
+        }
+      },
+      "project": {
+        "level": "partly",
+        "label": "Partially supported",
+        "does": {
+          "confirmed": "From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model. It is used for this project's videos only.",
+          "notConfirmed": "Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model. It is used for this project's videos only."
+        }
+      }
+    }
+  },
+  {
+    "kind": "caption_position",
+    "value": "middle",
+    "key": "caption_position:\"middle\"",
+    "name": "Where the captions sit: the middle",
+    "scopes": {
+      "brand": {
+        "level": "partly",
+        "label": "Partially supported",
+        "does": {
+          "confirmed": "From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",
+          "notConfirmed": "Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model."
+        }
+      },
+      "project": {
+        "level": "partly",
+        "label": "Partially supported",
+        "does": {
+          "confirmed": "From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model. It is used for this project's videos only.",
+          "notConfirmed": "Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model. It is used for this project's videos only."
+        }
+      }
+    }
+  },
+  {
+    "kind": "caption_position",
+    "value": "bottom",
+    "key": "caption_position:\"bottom\"",
+    "name": "Where the captions sit: the bottom",
+    "scopes": {
+      "brand": {
+        "level": "partly",
+        "label": "Partially supported",
+        "does": {
+          "confirmed": "From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",
+          "notConfirmed": "Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model."
+        }
+      },
+      "project": {
+        "level": "partly",
+        "label": "Partially supported",
+        "does": {
+          "confirmed": "From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model. It is used for this project's videos only.",
+          "notConfirmed": "Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model. It is used for this project's videos only."
+        }
+      }
+    }
+  }
+]

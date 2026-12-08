@@ -2,8 +2,10 @@
 // is saved as their own stated preference, for the brand or for this project only, as they choose. Server only.
 //
 // The value is never taken from the request: it is read from the cut as stored now (the editor saves before it
-// asks), for the brand the gate resolved, and translated into the shared style schema by ./editValues.ts. A thing the
-// schema has no place for, or a value it has no way to keep, is refused with a sentence, and nothing is saved.
+// asks), for the brand the gate resolved, and translated into the shared style schema by ./editValues.ts. The
+// request says which value the person was shown; where the stored value is no longer that one, nothing is saved
+// (REMEMBER_NOTES.changed). A thing the schema has no place for, or a value it has no way to keep, is refused with a
+// sentence, and nothing is saved.
 //
 // The same rules as every preference made on My editing style:
 //   - the brand's owner and Admins only (the route's gate, lib/editingDna/routeGate.ts; a Member is refused);
@@ -25,7 +27,7 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE } from "@/lib/editingDna/answers";
 import { addPreference } from "@/lib/editingDna/decisions";
-import { FEEDBACK_THINGS, type FeedbackKind } from "@/lib/editingDna/feedback";
+import { FEEDBACK_THINGS, sameValue, type FeedbackKind, type FeedbackValue } from "@/lib/editingDna/feedback";
 import { getProfile, releaseDecisionLock, takeDecisionLock } from "@/lib/editingDna/store";
 import { overallLevel, pathLevel, savedLevelWords } from "@/lib/editingDna/supportLevel";
 import type { StyleCategory } from "@/lib/editingKnowledge/style";
@@ -33,7 +35,8 @@ import type { Edl } from "@/lib/studioClips/types";
 import { editValueWords, styleValueOf } from "./editValues";
 import { REMEMBER_NOTES, rememberedName } from "./words";
 
-export type RememberInput = { kind: FeedbackKind; buildId: string; scope: "brand" | "project" };
+/** `value`: what the person was shown, as the cut stores it. Only compared with the stored value; never saved from. */
+export type RememberInput = { kind: FeedbackKind; buildId: string; scope: "brand" | "project"; value: FeedbackValue };
 export type Remembered = {
   preference: Preference;
   /** What the editor does with it, at its level: the weakest of its paths'. */
@@ -57,6 +60,9 @@ export async function rememberEdit(ctx: BrandCtx, input: RememberInput, now = ne
   try { current = build.edl && Array.isArray(build.edl.segments) ? thing.read(build.edl) : null; } catch { current = null; }
   const words = current === null ? null : editValueWords(input.kind, current);
   if (current === null || !words) return fail("invalid", REMEMBER_NOTES.noValue(thing.what));
+  // The cut was saved again after the person was asked (another value, SOCIA's own step, undo): what they were shown
+  // is not what would be saved, so nothing is. Read once: what is saved below is this value, the one shown.
+  if (!sameValue(current, input.value)) return fail("invalid", REMEMBER_NOTES.changed(thing.what));
   const value = styleValueOf(input.kind, current);
   if (!value) return fail("invalid", REMEMBER_NOTES.cannotKeep(thing.what, words));
   const category = Object.keys(value)[0] as StyleCategory;

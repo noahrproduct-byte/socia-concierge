@@ -160,43 +160,46 @@ describe("a proposal is shown, never applied, and saved only when the customer c
 describe("remember this", () => {
   it("for the brand: the value is read from the cut as stored, saved as the customer's own, staged, and said at its level", async () => {
     // Another brand's cut cannot be named.
-    const other = await rememberEdit(ctx(W.W2), { kind: "caption_position", buildId: CUT(W.W1, 1), scope: "brand" });
+    const other = await rememberEdit(ctx(W.W2), { kind: "caption_position", buildId: CUT(W.W1, 1), scope: "brand", value: "top" });
     expect(!other.ok && [other.code, other.error]).toEqual(["not_found", REMEMBER_NOTES.noCut]);
-    const r = await rememberEdit(ctx(W.W2), { kind: "font", buildId: CUT(W.W2, 1), scope: "brand" });
+    const r = await rememberEdit(ctx(W.W2), { kind: "font", buildId: CUT(W.W2, 1), scope: "brand", value: "montserrat" });
     if (!r.ok) throw new Error(r.error);
     expect(r.data.preference).toMatchObject({ kind: "explicit", category: "typography", source: DECISION_SOURCE.added, name: "Font: Montserrat (CapCut Classic)", value: { typography: { font: { category: "sans", match: "exact", supportedFontId: "montserrat" } } } });
     expect(r.data.level.level).toBe("applied");
     expect(r.data.said).toBe("Saved as your style. It is in your preferences now. Once you confirm your editing style, a rule sets it in SOCIA's editor as far as the editor's own choices allow.");
     // The same again repeats their own: refused, naming it.
-    const twice = await rememberEdit(ctx(W.W2), { kind: "font", buildId: CUT(W.W2, 2), scope: "brand" });
+    const twice = await rememberEdit(ctx(W.W2), { kind: "font", buildId: CUT(W.W2, 2), scope: "brand", value: "montserrat" });
     expect(!twice.ok && twice.error).toBe(`${ALREADY_YOURS} ("Font: Montserrat (CapCut Classic)"). Change or remove that one first.`);
   });
 
   it("for this project only: an instruction for the cut's own project, refused where one of theirs for the project says the same thing", async () => {
-    const r = await rememberEdit(ctx(W.W2), { kind: "caption_position", buildId: CUT(W.W2, 1), scope: "project" });
+    const r = await rememberEdit(ctx(W.W2), { kind: "caption_position", buildId: CUT(W.W2, 1), scope: "project", value: "top" });
     if (!r.ok) throw new Error(r.error);
     expect(r.data.preference).toMatchObject({ kind: "temporary", projectId: PROJ[W.W2], value: { captions: { placement: { slot: "top" } } }, source: DECISION_SOURCE.added, name: "Where the captions sit: the top" });
     expect(r.data.said).toMatch(/^Saved for this project only\. It is in your preferences now\. .* It is used for this project's videos only\.$/);
-    const again = await rememberEdit(ctx(W.W2), { kind: "caption_position", buildId: CUT(W.W2, 2), scope: "project" });
+    const again = await rememberEdit(ctx(W.W2), { kind: "caption_position", buildId: CUT(W.W2, 2), scope: "project", value: "top" });
     expect(!again.ok && again.error).toBe(REMEMBER_NOTES.projectHas("Where the captions sit: the top"));
     // The brand-wide font preference above is not in the way of a project's own instruction.
-    const font = await rememberEdit(ctx(W.W2), { kind: "font", buildId: CUT(W.W2, 3), scope: "project" });
+    const font = await rememberEdit(ctx(W.W2), { kind: "font", buildId: CUT(W.W2, 3), scope: "project", value: "montserrat" });
     expect(font.ok).toBe(true);
   });
 
   it("only what the style schema has a place for, and only values it can keep; nothing is saved otherwise", async () => {
     const before = await prefs(ctx(W.W1));
-    const shown = await rememberEdit(ctx(W.W1), { kind: "captions_shown", buildId: CUT(W.W1, 1), scope: "brand" });
+    const shown = await rememberEdit(ctx(W.W1), { kind: "captions_shown", buildId: CUT(W.W1, 1), scope: "brand", value: true });
     expect(!shown.ok && shown.error).toBe(REMEMBER_NOTES.noPlace("whether captions are shown"));
-    const lower = await rememberEdit(ctx(W.W1), { kind: "caption_position", buildId: CUT(W.W1, 4), scope: "brand" });
+    const lower = await rememberEdit(ctx(W.W1), { kind: "caption_position", buildId: CUT(W.W1, 4), scope: "brand", value: "lower" });
     expect(!lower.ok && lower.error).toBe(REMEMBER_NOTES.cannotKeep("where the captions sit", "lower down"));
-    const size = await rememberEdit(ctx(W.W1), { kind: "caption_size", buildId: CUT(W.W1, 4), scope: "brand" });
+    const size = await rememberEdit(ctx(W.W1), { kind: "caption_size", buildId: CUT(W.W1, 4), scope: "brand", value: "m" });
     expect(!size.ok && size.error).toBe(REMEMBER_NOTES.cannotKeep("the caption size", "medium"));
+    // The cut was saved again after the person was asked: the stored value is not the one shown, and nothing is saved.
+    const moved = await rememberEdit(ctx(W.W1), { kind: "caption_position", buildId: CUT(W.W1, 1), scope: "brand", value: "middle" });
+    expect(!moved.ok && moved.error).toBe(REMEMBER_NOTES.changed("where the captions sit"));
     expect(await prefs(ctx(W.W1))).toEqual(before);
   });
 
   it("a field no rule sets from a preference is saved at its true level and says so, never as applied", async () => {
-    const r = await rememberEdit(ctx(W.W1), { kind: "brand_colour", buildId: CUT(W.W1, 9), scope: "brand" });
+    const r = await rememberEdit(ctx(W.W1), { kind: "brand_colour", buildId: CUT(W.W1, 9), scope: "brand", value: "#ffffff" });
     if (!r.ok) throw new Error(r.error);
     expect(r.data.level.level).not.toBe("applied");
     expect(r.data.said).not.toMatch(/a rule sets it/);

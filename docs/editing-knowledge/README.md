@@ -1282,15 +1282,36 @@ naming it; the counts are kept in its name) or "Do not offer this again", which 
 answered: the request names it by key and never carries a value.
 
 **Remember this (7c, `remember.ts`, `app/api/editing-dna/learned/remember`).** The editor calls
-`POST /api/editing-dna/learned/remember { kind, buildId, scope: "brand" | "project" }` after it has saved the cut.
-The value is read from the cut as stored, for the brand the gate resolved. For the brand: `addPreference`, the same
+`POST /api/editing-dna/learned/remember { kind, buildId, scope: "brand" | "project", value }` after it has saved the
+cut. What is saved is read from the cut as stored, for the brand the gate resolved; `value` (required, the editor is
+the only caller) is the value the person was shown, as the cut stores it, and where the stored value is no longer
+that one nothing is saved ("Where the captions sit changed after you were asked, so nothing was saved. Save and
+choose again."). For the brand: `addPreference`, the same
 rules. For this project only: a project instruction (kind "temporary", the cut's project) under the brand's decision
 lock, refused where an instruction of the customer's own for that project already says something about the same
 thing; it is not checked against the brand's preferences, because a project instruction outranks them on that
 project's cuts by design. Both carry a `DECISION_SOURCE` source, so no cut reads them before the profile is
 confirmed. The answer's `said` gives the true level (`supportLevel.ts`): a field no rule sets from a preference is
-saved and says it is guidance or kept, never "applied". The button in the editor is not built (another workstream
-owns those files).
+saved and says it is guidance or kept, never "applied". The request's shape is `rememberRequest.ts REMEMBER_BODY`,
+which the route validates with and the editor builds its request from.
+
+In the editor (`components/studio/RememberPrompt.tsx`, decided in `rememberPrompt.ts`): opening a cut asks the gate
+Settings uses for My editing style (`lib/editingDna/page.ts editingStyleLinked`: switched on for the account, the
+owner or an Admin) and whether the editing style is confirmed (`rememberGate.ts`; off where either cannot be read in
+1.5 seconds). Where that is off nothing is drawn, and the cut's load carries no `remember` key. Otherwise a save that
+names things changed by hand (the same `byHand` the hand-edit record uses, so never SOCIA's own changes) is answered
+with what of them the route can keep (`rememberOffer.ts`: the thing changed and `styleValueOf` keeps its value), after
+the same account check (`editingStyleLinked`, asked only when there is something to offer, "no" on a failure or after
+1.5 seconds). The choices wait while the editor saves or the cut has unsaved changes to the thing ("Save your changes
+first. What is remembered is the cut as saved."). One quiet prompt at a time names what is
+saved (`rememberedName`), its level and what the route will say it does, for a confirmed style or not, before the
+person chooses "For this brand", "For this project only" or "Not now". With a tool panel open it is first in the panel's
+flow under the panel's head, brought into the panel's view (the panel lies over the page below 1100px); with none open
+it is under the editor's head. A polite live region reads it out, and the route's answer. Not now, or an answer, is not offered again
+for that value while the editor is open. A later save that leaves the thing at another value drops or replaces the
+offer, because the route reads the stored value. Nothing is said to be saved until the route answers; its refusal is
+shown in its own words. Built and tested with stand-ins and on the studio lab (`/dev/studio-lab?screen=editor-loaded&remember=1`);
+not yet seen by a customer, and not run against a real account.
 
 **From results (7a, `fromResults.ts`).** A published post's result (`lib/postResults.ts`, settled by
 `learn.ts settled`, unchanged) is joined to the decision record of the cut it came from (`edl.decision`, read with
@@ -1311,7 +1332,7 @@ answer. A result is shown, not applied.
 
 **Not built.** Learning that changes a cut without the customer. Anything shown to work on real posts (roadmap 7d):
 it needs settled posts from cuts that carry a decision record, which cannot exist before the decision step is on
-for an account. The editor's "Remember this" button. Results as a pattern in the pattern library (the evidence is
+for an account. Results as a pattern in the pattern library (the evidence is
 ready to cite; nothing writes a "results" pattern yet).
 
 ## Open questions for Noah
