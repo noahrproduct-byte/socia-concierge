@@ -253,6 +253,25 @@ function inputsFrom(a: DecisionRecordArgs): CutDecision["inputs"] {
   };
 }
 
+/**
+ * The inputs with what the package's budget left out made plain (decide.ts decidedRecord, the decision step only): an
+ * input the package read none of because every item of it was left out for length is `left_out` with how many, not
+ * `absent`; one with some kept says how many more were left out (`leftOut`). Counted from budget.omitted's budget stage
+ * (a count cap on supporting text is not length). Unchanged where nothing was left out for length.
+ */
+export function withLeftOut(inputs: CutDecision["inputs"], pkg: EditingContextPackage | null | undefined): CutDecision["inputs"] {
+  const omitted = (pkg?.budget?.omitted ?? []).filter((o) => o.stage === "budget");
+  if (!omitted.length) return inputs;
+  const out = { ...inputs };
+  for (const [k, parts] of Object.entries(PARTS) as [DecisionInput, PackagePart[]][]) {
+    const n = omitted.filter((o) => parts.includes(o.part)).length;
+    const r = out[k];
+    if (!n || !r || (r.status !== "present" && r.status !== "absent") || r.unit !== "items") continue;
+    out[k] = r.status === "absent" ? { status: "left_out", count: n, unit: "items" } : { ...r, leftOut: n };
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Ranks, losers, and what the editor did
 // ---------------------------------------------------------------------------

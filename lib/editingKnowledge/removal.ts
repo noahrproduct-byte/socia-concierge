@@ -18,6 +18,15 @@
 //   - no style path is won by a kept unit whose value ranks below the value a
 //     removed unit had for that path.
 //
+// Protected units (only where retrieval is told to protect them: a cut the decision step makes whose request was
+// filled, cut.ts requestFor; docs/editor/CREATIVE_DECISIONS.md section 20 is the rule): the brand's requirements and
+// confirmed preferences, and the cut's own supporting text (the footage analysis, the brand line with the account's
+// lessons, SOCIA's fuller version and guidance). The budget removes every unprotected unit first, from the bottom. Then,
+// only if still over, it sheds protected supporting sections whole, by `shed` (lowest first: SOCIA's guidance, then the
+// lessons, then the footage analysis); a protected unit with no `shed` (a confirmed preference, a brand requirement,
+// the industry line) is never removed. A protected unit keeps its place in the order, so the hierarchy check skips it
+// while kept (it is kept whatever was removed above it). Without them nothing here changes.
+//
 // One rank per item: a unit's value competes in the conflicts at the unit's own
 // rank, and the conflicts break ties by the unit's place in the same order. So a
 // winner always stands before every unit whose value it beat, and removing from
@@ -45,6 +54,10 @@ export type RemovalUnit = {
   value: { rank: ConflictRank; paths: readonly string[] } | null;
   /** For error messages. */
   label: string;
+  /** Protected (see the header): removed only by shedding, and only with a `shed` order. Absent: as before. */
+  protected?: boolean;
+  /** A protected supporting section's place in shedding, lowest first; absent: never shed. Units of one value go together. */
+  shed?: number;
 };
 
 export type Removal<U> = { unit: U; stage: "cap" | "budget" };
@@ -52,7 +65,11 @@ export type Removal<U> = { unit: U; stage: "cap" | "budget" };
 /** Where the unit stands for removal: its real rank's place on the ladder (supporting text below every rank). */
 export const levelOf = (u: Pick<RemovalUnit, "rank">): number => (u.rank ? rankIndex(u.rank) : SUPPORT_LEVEL);
 
-export type RemovalResult<U> = { kept: U[]; removed: Removal<U>[]; mandatoryChars: number; overBudget: boolean };
+/**
+ * `protectedChars`: the characters of the protected units that are never removed (no `shed`; 0 when none).
+ * `overBudget`: what is never removed (mandatory units and those) alone is over the budget.
+ */
+export type RemovalResult<U> = { kept: U[]; removed: Removal<U>[]; mandatoryChars: number; protectedChars: number; overBudget: boolean };
 
 /**
  * Removes from the bottom of `order` (strongest first) for the count caps, then for the character budget, and
@@ -72,6 +89,8 @@ export function removeFromBottom<U extends RemovalUnit>(
     if (order[i].mandatory && !order[i - 1].mandatory) throw new Error(`Removal order broken: mandatory ${order[i].label} comes after ${order[i - 1].label}.`);
   }
   for (const u of order) if (u.capKey && (u.rank || u.mandatory)) throw new Error(`A count cap applies to supporting text only, not to ${u.label}.`);
+  for (const u of order) if (u.protected && (u.mandatory || u.capKey || (u.rank && u.shed !== undefined))) throw new Error(`A protected unit is neither mandatory nor capped, and only supporting text is shed, not ${u.label}.`);
+  for (const u of order) if (u.shed !== undefined && !u.protected) throw new Error(`Only a protected unit has a shed order, not ${u.label}.`);
 
   const removed: Removal<U>[] = [];
   const gone = new Set<U>();
@@ -91,21 +110,28 @@ export function removeFromBottom<U extends RemovalUnit>(
 
   // 2. The character budget, from the bottom, one unit at a time, until the rest fits.
   const mandatoryChars = order.filter((u) => u.mandatory).reduce((n, u) => n + u.chars, 0);
+  const protectedChars = order.filter((u) => u.protected && u.shed === undefined).reduce((n, u) => n + u.chars, 0);
   let used = order.filter((u) => !gone.has(u)).reduce((n, u) => n + u.chars, 0);
   for (let i = order.length - 1; i >= 0 && used > limits.maxChars; i--) {
     const u = order[i];
     if (u.mandatory) break;
-    if (gone.has(u)) continue;
+    if (gone.has(u) || u.protected) continue;
     gone.add(u);
     removed.push({ unit: u, stage: "budget" });
     used -= u.chars;
+  }
+  // Still over: protected supporting sections, whole, lowest shed order first.
+  const sheds = Array.from(new Set(order.filter((u) => u.shed !== undefined).map((u) => u.shed!))).sort((a, b) => a - b);
+  for (const n of sheds) {
+    if (used <= limits.maxChars) break;
+    for (const u of order) if (u.shed === n && !gone.has(u)) { gone.add(u); removed.push({ unit: u, stage: "budget" }); used -= u.chars; }
   }
 
   const kept = order.filter((u) => !gone.has(u));
   // Recorded in the order, strongest first.
   removed.sort((a, b) => order.indexOf(a.unit) - order.indexOf(b.unit));
   checkHierarchy(kept, removed, winners);
-  return { kept, removed, mandatoryChars, overBudget: mandatoryChars > limits.maxChars };
+  return { kept, removed, mandatoryChars, protectedChars, overBudget: mandatoryChars + protectedChars > limits.maxChars };
 }
 
 /**
@@ -116,11 +142,13 @@ export function checkHierarchy<U extends RemovalUnit>(kept: readonly U[], remove
   if (!removed.length) return;
   const highestRemoved = removed.reduce((a, b) => (levelOf(b.unit) < levelOf(a.unit) ? b : a)).unit;
   for (const k of kept) {
+    if (k.protected) continue;
     if (levelOf(k) > levelOf(highestRemoved)) throw new Error(`Hierarchy broken: ${k.label} (${k.rank ?? "supporting"}) was kept while ${highestRemoved.label} (${highestRemoved.rank ?? "supporting"}) was removed.`);
   }
   const keptSet = new Set(kept);
   for (const { unit: r } of removed) {
     if (r.mandatory) throw new Error(`Hierarchy broken: mandatory ${r.label} was removed.`);
+    if (r.protected && r.shed === undefined) throw new Error(`Hierarchy broken: protected ${r.label} was removed.`);
     for (const path of r.value?.paths ?? []) {
       const w = winners.get(path);
       if (w && keptSet.has(w) && w.value && rankIndex(w.value.rank) > rankIndex(r.value!.rank)) {

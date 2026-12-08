@@ -210,7 +210,9 @@ export const PLAN_CASES: DecisionCase[] = [
     footage: "plain",
     knowledge: ALL,
     objective: OBJECTIVE,
+    // On a live cut the format comes from the kind of video the person chose, "talking head" (2026-12-07).
     plan: { techniqueCategories: null, format: "talking_head" },
+    live: { kind: "talking head" },
     expected: [
       s("the clean speech bed is planned whole, kept on the record only", { kind: "planned", id: "clean-speech-bed", fates: ["record_only"] }),
       s("its first member is planned inside it, on the record only", { kind: "planned", id: "dialogue-edit-points-crossfaded", fates: ["record_only"] }),
@@ -222,8 +224,10 @@ export const PLAN_CASES: DecisionCase[] = [
       s("the emphasis combination planned", { kind: "planned", id: "emphasis-on-a-key-line" }),
       noInstructionWon,
     ],
-    // The clean speech bed and the key-word technique are scoped to formats (talking_head and others).
-    liveCannot: ["format"],
+    // The clean speech bed and the key-word technique are scoped to formats (talking_head and others). Sent since
+    // 2026-12-07: a live cut where the person chose the kind of video "talking head" names talking_head.
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("our fresh pizza"),
   },
   {
     id: "plan-targeted-music-request",
@@ -244,7 +248,8 @@ export const PLAN_CASES: DecisionCase[] = [
       s("music ending on its own ending sent or set (the editor cannot)", { kind: "planned", id: "music-ends-on-its-own-ending", fates: ["guide", "execute"] }),
       noInstructionWon,
     ],
-    liveCannot: ["category", "format"],
+    // The restaurant format could come from a kind of video the person named "restaurant"; the music category from no live source.
+    liveCannot: ["category"],
   },
 ];
 
@@ -494,13 +499,14 @@ export const SCOPE_CASES: DecisionCase[] = [
   {
     id: "scope-plan-words-block-execution",
     level: 4,
-    why: "With the plan on and nothing of the brand's on the caption slot, the caption technique would be set by the editor; the person typed words for this video, so it is given as guidance only and nothing of a technique is executed.",
+    why: "With the plan on and nothing of the brand's on the caption slot, the caption technique would be set by the editor; the person typed words for this video, so it is given as guidance only and nothing of a technique is executed. (Rewritten for a live cut's request, 2026-12-07: no technique category; the talking_head format comes from the kind of video the person chose, \"talking head\".)",
     brief: { prompt: "Make a short video about our pizza." },
     reading: null,
     footage: "plain",
     knowledge: { preferences: false, technique: true, reference: true },
     objective: OBJECTIVE,
-    plan: { techniqueCategories: ["typography", "captions"], format: "talking_head" },
+    plan: { format: "talking_head" },
+    live: { kind: "talking head" },
     expected: [
       s("the caption technique is planned as guidance, blocked because the person spoke", { kind: "planned", id: "caption-pages-mid-frame", fates: ["guide"], blocked: "person_spoke" }),
     ],
@@ -509,10 +515,10 @@ export const SCOPE_CASES: DecisionCase[] = [
       s("the caption slot set on the cut", { kind: "execution", path: "captions.placement", oneOf: ["applied"] }),
       noInstructionWon,
     ],
-    // The technique the plan executes in the no-model tests (caption-pages-mid-frame) is scoped to formats, and this case
-    // names a format and the categories it is asked through. On a live cut's request (no format, no category) no
-    // technique was planned to execute, with the person's words or without (seen 2026-12-07), so the rule cannot be shown.
-    liveCannot: ["category", "format"],
+    // The technique the plan executes in the no-model tests (caption-pages-mid-frame) is scoped to formats: a live cut where
+    // the person chose the kind "talking head" names talking_head, so it is planned, and blocked because the person spoke.
+    standIn: NOTHING_ASKED,
+    misread: takenAsAsk("a short video about our pizza"),
   },
   {
     id: "scope-plan-hypothesis-labelled",
