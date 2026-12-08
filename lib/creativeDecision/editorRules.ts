@@ -56,6 +56,16 @@ export const RULE_SCOPES: Record<string, RuleScope> = {
   "dissolve-only-without-speech": { styles: ["process", "calm"] },
   // The speech edit (lib/studioClips/speech.ts): only where someone speaks.
   "speech-pauses-tightened": { speech: true },
+  // Phase 4 (2026-12-07). finishCut and teachEdit, which every cut the editing model makes goes through (server.ts
+  // shaped): the shots without words go quiet only where someone speaks; the action-sound rule is decided on every cut.
+  "voice-first-quiet-b-roll": { speech: true },
+  "action-sound-leads": {},
+  "punch-in-for-variety": {},
+  "text-starts-and-ends-with-its-shot": {},
+  // Takes are found from what was said (lib/studioClips/takes.ts): only a cut with speech has any.
+  "one-take-per-line": { speech: true },
+  // The text renderer lays every line out in the safe zone (lib/textRender.ts layoutTextLayer), in every cut.
+  "safe-zone-for-text": {},
 };
 
 /** The cut's classification, as the editor applied it: its house genre, its editing style, whether it has speech (null: not known). */
@@ -91,8 +101,11 @@ export function ruleApplies(id: string, c: CutClass): Applies {
   return { applies: "yes", by: "every_cut", on: {} };
 }
 
-/** checkTechnique's result in the record's words: a technique not checkable whose lines read a number is "measured, not judged". */
-function checked(rule: EditorRuleEntry, edl: Edl, clips: ClipForEdl[]): Pick<EditorRuleRecord, "check" | "lines"> {
+/**
+ * checkTechnique's result in the record's words: a technique not checkable whose lines read a number is "measured, not
+ * judged". Shared with the technique plan's checks (./plan.ts), so a planned technique is checked in the same words.
+ */
+export function checked(rule: { id: string; evaluation: readonly string[] }, edl: Edl, clips: ClipForEdl[]): Pick<EditorRuleRecord, "check" | "lines"> {
   const r = checkTechnique({ id: rule.id, evaluation: rule.evaluation }, edl, { clips });
   const count = (s: string) => r.lines.filter((l) => l.status === s).length;
   const lines = { met: count("met"), notMet: count("not_met"), notCheckable: count("not_checkable") };

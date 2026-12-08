@@ -1,11 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { watchedAnthropicFetch } from "./providerAlarm";
 import { markCall } from "./ai/callMeta";
+import { guardClaudeCall, guardedFetch } from "./costLedger/claude";
+import { timerOf } from "./ai/callTimeout";
 import { DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, effortFor as taskEffortFor, isTask, taskModel, type Effort as TaskEffort, type TaskId } from "./ai/tasks";
 
 // Reads ANTHROPIC_API_KEY from the environment. Every answer passes through a
-// watcher that tells the admins when SOCIA's credit balance runs out (lib/providerAlarm.ts).
-export const anthropic = new Anthropic({ fetch: watchedAnthropicFetch() });
+// watcher that tells the admins when SOCIA's credit balance runs out (lib/providerAlarm.ts),
+// and every request through the cost guard (lib/costLedger/claude.ts): a streamed call a
+// caller makes itself is reserved and settled there, per request.
+export const anthropic = new Anthropic({ fetch: guardedFetch(watchedAnthropicFetch()) });
 
 /** The most output a retried call may ask for. */
 export const RETRY_MAX_TOKENS = 32_000;
@@ -42,13 +46,19 @@ export function retryOnMaxTokens(client: Anthropic): void {
   (messages as any).create = (params: any, options?: any) => {
     const clean = params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params;
     if (clean?.stream) return raw(clean, options);
-    return retried(clean, options);
+    // One reservation for the call, sized for the worst case including the cut-off retry below.
+    return guardClaudeCall(clean, { allowRetry: true, signal: options?.signal ?? null }, () => retried(clean, options));
   };
   // The same call with no second try, for a caller that has a hard time limit and a cost ceiling and would rather
   // have a cut-off answer than a second, larger, streamed call (createOnce, below).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (messages as any).createOnce = (params: any, options?: any) =>
-    raw(params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params, options);
+  (messages as any).createOnce = (params: any, options?: any) => {
+    const clean = params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params;
+    // A callTimeout signal stands still while the cost guard reserves, and runs its full time from the send.
+    const timer = timerOf(options?.signal);
+    timer?.pause();
+    return guardClaudeCall(clean, { allowRetry: false, signal: options?.signal ?? null }, () => { timer?.resume(); return raw(clean, options); });
+  };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const retried = async (params: any, options?: any) => {
     const began = Date.now();
@@ -91,6 +101,8 @@ retryOnMaxTokens(anthropic);
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const createOnce = (params: any, options?: any): Promise<unknown> => (anthropic.messages as any).createOnce(params, options);
+
+export { callTimeout } from "./ai/callTimeout";
 
 // Opus 5.5 is the default: it succeeds Opus 5 at a lower price. The
 // deliverable quality is the whole product, so we don't downgrade for cost

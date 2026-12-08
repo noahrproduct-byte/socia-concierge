@@ -4,6 +4,7 @@
 // everything here is pure. A fact that couldn't be read stays null and the
 // page says so; it is never shown as zero.
 import { PLANS, type PlanId } from "./plans";
+import type { GuardSummary } from "./costLedger/admin";
 
 export type SpendFacts = {
   now: Date;
@@ -19,6 +20,12 @@ export type SpendFacts = {
   subscriptions: { plan: PlanId; cents: number | null }[] | null;
   /** The last balance alarm, if any (lib/providerAlarm.ts). */
   lastAlarms: { provider: string; at: string }[] | null;
+  /**
+   * The cost guard (lib/costLedger/admin.ts): its mode, open and uncertain reservations, shadow mode's would-be
+   * refusals and spend by source. Null: the ledger isn't installed or can't be read. Optional so callers that
+   * build facts by hand needn't know it.
+   */
+  guard?: GuardSummary | null;
 };
 
 const DAY = 86_400_000;
@@ -53,6 +60,7 @@ export type SpendSummary = {
   costShare: number | null;
   topAccounts: SpendFacts["topAccounts"];
   lastAlarms: SpendFacts["lastAlarms"];
+  guard: GuardSummary | null;
 };
 
 export function summarizeSpend(f: SpendFacts): SpendSummary {
@@ -96,7 +104,7 @@ export function summarizeSpend(f: SpendFacts): SpendSummary {
   })();
 
   const costShare = ai && higgsfield && revenue && revenue.afterFees > 0 ? (ai.forecast + higgsfield.forecast) / revenue.afterFees : null;
-  return { ai, higgsfield, revenue, costShare, topAccounts: f.topAccounts, lastAlarms: f.lastAlarms };
+  return { ai, higgsfield, revenue, costShare, topAccounts: f.topAccounts, lastAlarms: f.lastAlarms, guard: f.guard ?? null };
 }
 
 /** "$12.34", or "$0.07" for small amounts. */

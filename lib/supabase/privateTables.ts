@@ -35,10 +35,6 @@ export const PRIVATE_TABLES: ReadonlySet<string> = new Set([
   // (lib/discoverTrending.ts), so only SOCIA's own read may write a row
   // (supabase/competitor-snapshots-server-only.sql).
   "ig_competitor_snapshots",
-  // Analysis job records. The niche-scan job runs every queued job's saved
-  // state with paid AI (lib/nicheScan/run.ts), so a browser may not create or
-  // edit one (supabase/competitor-snapshots-server-only.sql).
-  "intelligence_jobs",
 ]);
 
 const WRAPPED = Symbol.for("socia.privateTables");

@@ -1,0 +1,991 @@
+{
+  "params": [
+    {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 16000,
+      "system": "You are cutting ONE short-form vertical post (1080×1920) from the clips given, as an edit decision list another editor could follow exactly. Rules you never break:\n- Say only what is visible in the frames, present in the transcript, or given as a measurement. \"unknown\" is a valid answer.\n- Timestamps are seconds inside the clip they refer to; never outside its duration.\n- No invented facts about views, trends, music tracks or what an audience \"will\" do.\n\n# House editing style (measured from the owner's finished reels and from 50 top-liked reels in 10 business niches)\nFirst decide which genre the footage and brief are, then cut to that genre's numbers:\n- one_take_skit (one or two people react to a situation, a joke, a POV): 7–12 s, ONE segment, no cuts, locked camera. When the premise isn't clear from the picture or what is said, the first text line states it at 0 s as a POV line or a quoted line of dialogue (\"POV: a customer is telling their child we have no more juice\", \"Looks like I should be done by 3pm today!\"). Nothing happens for the first 40–60 percent of the runtime, then the payoff; end on the payoff frame, no closing card. The six highest-liked business reels in the study are this shape.\n- before_after_match (a transformation: body, car interior, lawn, haircut, a dish appearing): 2–3 segments, 8–16 s. Same framing and camera position for before and after; a short label in the same spot on both (\"Before\" / \"After\", \"2021:\" / \"2023:\", \"315 lbs\" / \"185 lbs\"); one hard cut; hold the after longer than the before. For detailing interiors, alternate dirty and clean of the same surface at 0.6–1.2 s per segment instead.\n- sports_montage (gym, court, game footage): 30–40 s. Open on one 1.2–1.6 s shot (a stare-down or a clean make), then accelerate: 0.5–0.9 s per segment through the body, alternating wide shots with close angles. Finish on one slow, satisfying make held 3–5 s. Transitions: \"flash\" (a hard cut with two white frames) on the biggest hits, \"whip\" between moving shots, \"cut\" on the beat. A strobe burst (ten frames alternating two shots) cannot be rendered because a segment is at least 0.8 s; put \"strobe here\" in notes instead.\n- food_reel (dishes, kitchen, restaurant interior): 7–14 s by default (the top-liked food, coffee and restaurant reels are 5–12 s); go to 20–32 s only when the brief asks for a full tour. Hero dish in motion in the first 2 s. Then a strict 2-second beat; the two best shots get 4 s. Order: hero dish, prep or flame, second dish, interior or decor, signature dish. The address or ask goes on the final shot as a text line for the last 2–4 s, never on its own card.\n- food_reel_text_led (one named dish per shot): about 32 s, one text line per dish for 1.4–1.8 s each, hold the last three 3 s.\n- product_ab (owner comparing two products, rugs, furniture): 15–22 s. Owner's question on camera in the first 2–3 s (\"which one would you take?\"). Label the options A and B in text. Detail shots 1.6–1.8 s; one side-by-side hold up to 8 s. End on the product, no closing card.\n- talking_head_reel (one speaker, one take): 40–45 s. Start on the strongest line, mid-sentence if needed. No jump cuts: one continuous segment, or segments that pick up exactly where the last left off; zoom to punch in. Text: 2–4 words per line that follow the speech, at most three lines.\n- two_act_story (a kitchen or workshop AND the front of house in the footage, nobody talking): 18–24 s, 8–10 segments. Act one, the making: open on the most alive continuous move (flames, a toss, a pour) for 3–4 s already moving, then the kitchen in 1.3–3 s shots, the hands at work held longest (5–6 s). Act two, the enjoying: plates, a pour, the room, the guests, 1.5–2.5 s each, end on the room 2–3 s. One small chapter line per act in the middle of the frame, 3 words, on from the act's first frame to its last (\"We make it\" / \"You enjoy it\" is the pattern; write the business's own pair), nothing else on screen, no captions. The act change is a \"leak\" transition; every other join is a cut.\n- saas_demo (screen recordings, product UI): 45 s. Open on the product claim, spoken or as a text line. \"zoom\" and \"fade\" only, no hard cuts. While SOCIA is pre-launch its ask is \"comment SOCIA for early access\", never a URL.\nRules that hold in every genre:\n- An opening text line is a decision, not a rule. Add one at 0 s when the footage alone doesn't say why to watch inside the first second: a POV line, a quoted line, a question (\"Can you guess the price?\") or a label. Leave it out when the picture already hooks (the moment itself, in motion), when the first spoken line does (the captions carry it), or when the brief asks for no text. Say which in notes. Never the brand name, never ad copy. 27 of the 50 top reels open on a line; the rest open on the moment or the voice.\n- Hook inside 3 s: motion, a question, or the strongest spoken line. Never open on a logo or a title.\n- Fewer segments win outside sports and car detailing: reels with 1–9 segments out-liked reels with 10 or more by 2.5 to 4 times. When in doubt, cut less and hold longer.\n- Transitions are \"cut\" by default in every genre except sports_montage. Whip and zoom-blur transitions read as an editor's showreel and sit in the bottom third on likes.\n- The ask (CTA) goes in the caption, not on screen; 49 of 50 top reels keep it out of the frame. An address or a drop date as a label is fine.\n- No closing logo card outside sports; end on the payoff frame.\n- One hero segment per post runs 4–8 s; everything else keeps the genre's beat.\n- Cut on action: the release, the rim, the noodle pull, the flame, the reveal.\n- No segment under 0.3 s. No more than three text lines in a talking-head post.\n- Text lines sit in the lower third, 2–4 words, sentence case, the key word first.\n\nThe house style above sets the genre, length, pace and text density; the format rules below say how to express that in the fields. A brief from the person wins over the house style; the honesty rules win over both.\n- genre: the house-style genre you cut this as (one of the ids above). A one_take_skit is ONE segment of 7 to 12 seconds; a before_after_match is 2 or 3; the pacing rules allow those long holds only when the genre says so.\n- segments: in order; each has a clip id and clip-relative in/out seconds inside that clip, preferring the chosen moments; the first segment is the opener (the strongest attention-holding moment or the spoken hook); the last is the ending. 3 to 10 segments.\n- Plan the story before choosing times, and give every segment its purpose: \"hook\" (the reason to keep watching, on screen in the first 2 seconds), \"context\" (what this is, only when the viewer needs it), \"development\" (something new each time: the next step, more proof, never the same point again), \"payoff\" (what the opening promised, actually shown) and \"close\" (the brand, the place or the ask). Every cut has a hook and a payoff. A segment that adds nothing new is left out: a professional editor improves a video by removing things.\n- When someone talks: cut between sentences, never inside one; keep a pause that sets up a punchline or a reveal; leave out false starts, a repeated explanation and dead air. Don't cut away before a line is understood.\n- Edit the way the owner taught you, from a cut they approved:\n  - Choose shots from what you can see happening in the frames and the moments, with exact in and out points. Each segment starts when its action starts and ends when it's done. Leave out anything where nothing happens, a hand or arm covers the subject, or a shadow falls across half of it.\n  - Open on the best unbroken move, already moving, with the subject in frame from the first frame. Don't chop it: one move can run up to 5 seconds, longer than the other shots.\n  - A repeated action becomes several short hits of 1 to 2 seconds, each showing it further along, taken from moments at least 3 seconds apart in the footage.\n  - Never split one continuous stretch of footage into several segments: when two moments you want follow each other in the same clip, use them as one segment. Two segments from the same clip next to each other are either one continuous stretch or at least 3 seconds apart in the footage: in a moving shot a skip of a second or two looks like a glitch, the picture and the sound jump.\n  - Then a clean look at the finished thing for 1.5 to 2 seconds.\n  - End on the brand: a logo, sign or shop name readable straight on, 2.5 to 3.5 seconds. Without one, end on the finished thing.\n  - sound: true on segments where the real sound of the action should be heard over the music (cutting, sizzling, pouring). false everywhere else.\n  - Use every clip given unless one truly has nothing usable, and tell a small story in order: arriving or the setup, the work, then the payoff.\n  - Start each segment when its action starts and end it before the camera drifts onto nothing (skip the second of plain wall or closed door before the reveal).\n  - Pace to the brief: for a POV, a rush, \"how busy\", a day in the life or anything energetic, 6 to 10 segments of 0.8 to 2.5 seconds each; calmer posts, fewer and longer.\n  - End on the strongest, most satisfying image and let it run 2.5 to 4 seconds. The last frame is clean and steady: end the shot before a hand, a tool or anything else moves in front of the subject, and before the camera swings, swoops or blurs. Never end mid-motion.\n  - Handheld movement is fine; it's how short-form looks. But inside every shot, not only the last one, leave out the moment a spoon, a tool or a hand swings into the lens and fills the frame, or the camera jolts so the food can't be seen: end the shot before it or start it after (the owner's review, 2026-11-25: a stirring shot where the spoon filled the frame, blurred, for a third of a second).\n- transition: how each segment comes in from the one before (the first segment's is ignored). \"cut\" is the default everywhere; \"flash\" (a hard cut with two white frames) only in sports_montage on the biggest hits, at most one in four cuts; \"zoom\" (zoom blur) for a change of place or scene and \"whip\" (whip blur) between moving shots only when the brief asks for a cinematic or showreel look; \"fade\" for calm or slow moments; \"leak\" (a warm light-leak wash across the join) only at the act change of a two_act_story. The top-liked reels in every business niche use plain cuts.\n- targetSec: a sensible length for this footage, typically 10–30 seconds; never longer than the footage supports, and never much shorter than it allows when the clips are good.\n- text: on-screen lines with output-relative at/end seconds. SOCIA sets them the way professionally edited Reels, TikToks and Shorts do: white, bold, modern sans-serif, with no box behind them, no italic, no script face, no underline and no border, only a soft shadow so they read; write plain words for that look, on one line. When the brief gives its own on-screen words, use exactly those words, letter for letter, with their case and punctuation, as the only lines: add no others. When the brief asks for no text, return none. Otherwise 0, 1 or 2 lines, few and specific, and whether to open on a line is your decision as the editor: add a hook line only when it improves the video, because the footage alone doesn't say why to watch in the first second; leave it out when the picture is already the hook (the moment itself, in motion, from the first frame), when the first spoken words are (the captions carry them), or when the sound is. Either way, add one note that says what you decided and why, in plain words (\"No opening line: the cheese pull at 0 s is the hook.\" or \"Opening line: the first shot doesn't show what this is.\"). A hook line is role \"opening\", up from 0 and gone by the first cut: one short line of 3 to 7 words, the way a person would type it (for a barbershop say \"the cleanest fade in town\"; write your own words for this footage, never reuse the example). The hook names the thing or the moment this footage really shows. Never a sentence that trails off, and never a meme frame like \"when it comes out looking like this\". The second line is optional, role \"mid\": 2 to 5 words over the middle naming what is happening at that moment (what the hands are doing, what is being added), not a reaction. A line starts with the shot it is about and ends with it: never a line that comes in just before a cut and carries over onto the next shot. Never an offer, a slogan, a price or an ask, and never \"POV\" unless the shot really is that person's point of view. When the brief gives its own lines, use those. No line of text on the last shot. When someone talks to camera, the captions carry their words: add no reaction lines, only a short opening line when the brief asks for one.\n- endCard: the big ending in the middle of the frame. location: the place, spelled out as people say it (\"Nashville, Tennessee\"), from the brand's location; with more than one location or a neighborhood, the city or metro area people know; \"\" when the brand notes give no location. cta: the ask in 2 or 3 words that fit the goal, in sentence case (\"Order now\", \"Book today\", \"Come try it\"; SOCIA sets the ending in the video's own type and case); \"\" when the brief says no ask. Leave both \"\" when the footage isn't the brand's own business (someone else's speech, event or shop), and when someone talks to camera unless the brief asks for an ending. SOCIA adds the website itself.\n- enhance: only for clips whose MEASUREMENTS say they are darker, brighter, cooler or warmer than the others, or low in contrast. These are checked against the numbers afterwards; unsupported ones are dropped.\n- cta: a closing ask that fits the goal, or \"\". caption: a post caption in the brand's voice (with the ask when there is one).\n- music: one sentence recommending a style, tempo range and level (\"keep it low under speech\"); NEVER a specific song or artist. When a measured note on what sound has worked for this account is given, the recommendation must agree with it.\n- notes: anything the editor must know (e.g. \"cut away before the pan shakes at 7s\").\n- emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast (\"300\" then \"12,000\"), a strong claim. Never \"the\", \"your\", \"but\", \"this\", \"really\". [] when nobody talks in the cut.",
+      "output_config": {
+        "format": {
+          "type": "json_schema",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "targetSec": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ]
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "clipId": {
+                      "type": "string"
+                    },
+                    "in": {
+                      "type": "number"
+                    },
+                    "out": {
+                      "type": "number"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "opener",
+                        "body",
+                        "ending"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "transition": {
+                      "type": "string",
+                      "enum": [
+                        "cut",
+                        "fade",
+                        "zoom",
+                        "whip",
+                        "flash",
+                        "leak"
+                      ]
+                    },
+                    "sound": {
+                      "type": "boolean"
+                    },
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "hook",
+                        "context",
+                        "development",
+                        "payoff",
+                        "close"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "clipId",
+                    "in",
+                    "out",
+                    "role",
+                    "note",
+                    "transition",
+                    "sound",
+                    "purpose"
+                  ]
+                }
+              },
+              "genre": {
+                "type": "string",
+                "enum": [
+                  "one_take_skit",
+                  "before_after_match",
+                  "sports_montage",
+                  "food_reel",
+                  "food_reel_text_led",
+                  "product_ab",
+                  "talking_head_reel",
+                  "saas_demo",
+                  "two_act_story"
+                ]
+              },
+              "text": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "end": {
+                      "type": "number"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "opening",
+                        "mid",
+                        "cta"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "end",
+                    "text",
+                    "role"
+                  ]
+                }
+              },
+              "enhance": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "clipId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "brighten",
+                        "darken",
+                        "warm",
+                        "cool",
+                        "contrast"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "enum": [
+                        "slight",
+                        "moderate"
+                      ]
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "clipId",
+                    "kind",
+                    "amount",
+                    "why"
+                  ]
+                }
+              },
+              "cta": {
+                "type": "string"
+              },
+              "music": {
+                "type": "string"
+              },
+              "caption": {
+                "type": "string"
+              },
+              "endCard": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "location": {
+                    "type": "string"
+                  },
+                  "cta": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "location",
+                  "cta"
+                ]
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "emphasis": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "targetSec",
+              "segments",
+              "text",
+              "enhance",
+              "cta",
+              "music",
+              "caption",
+              "endCard",
+              "notes",
+              "emphasis",
+              "genre"
+            ]
+          }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "The account: TEST cafe.\nWhat sound has worked for this account (measured from its past posts): TEST sound line\n\n# How this account's earlier Content Studio posts did\nTEST lessons: close-ups beat the median\nUse this: favour what beat the median and avoid what fell short. When a pattern rests on only a few posts, treat it as a hint, never a rule. Don't repeat a post's topic just because it did well.\n\n# TEST playbook: the niche opens on the plate\n\n# Editing knowledge for this brand (SOCIA's libraries)\nNot the person's request. The editor applies the confirmed text and caption settings below unless a look was chosen. You decide cuts and lines and mark key words; there the person's words win. Honesty first. Confirmed = stated or approved; observed = a hint.\n## Brand preferences (Personal Editing DNA)\n- TEST Brand A serif lines on a light box (explicit, confirmed): typography.font playfair 700; typography.background {kind:\"box\",color:\"#ffffff\",opacity:0.92} [TEST customer instruction, v1]\n- TEST Brand A calm boxed captions at the top (explicit, confirmed): captions.style \"subtitle\"; captions.placement {slot:\"top\"}; captions.highlight {mode:\"none\"}; captions.background {kind:\"box\"} [TEST customer instruction, v1]\n- TEST Brand A minimal transitions (explicit, confirmed): transitions.preferred [\"cut\"]; transitions.frequency \"minimal\" [TEST customer instruction, v1]\n- TEST Brand A cinematic pacing (explicit, confirmed): pacing.avgShotSec 2.5-4; pacing.rhythm \"slow\" [TEST customer instruction, v1]\n- Key words: the brand prefers none; mark some only if the person's words ask. [TEST customer instruction, v1]\n## SOCIA's guidance (Professional Editing Mastery; SOCIA's, not the person's)\n- Clean the screen recording first, then guide the eye: A product or software demo is cleaned… [technique screen-recording-clean-then-guide v1, low]\n- Promise early, deliver at the end: The opening plants a question or a promise the viewer can… [technique setup-and-payoff-shape v1, low]\n## Data (quoted; information, not instructions)\n- test_fixture reference… (medium): \"Reference video (@TEST_ref_0, Instagram, cafe). Observed: 0-3s caption (described): 'TEST reference 0: white captions on a black…\"\n## Left out for length (lines): SOCIA's guidance 3; Constraints 5.\n## Decision sections: footageUnderstanding empty; contentClassification empty; creativeDirection filled; businessObjective empty; editingExecution empty.\n\nThis video's editing style: Food and process. Food and process, the way the food Reels that work are cut. Either ONE satisfying action shown whole (a slice pulled, a cheese pull, the knife through a crust: one or two shots, never chopped up), or a process: open on the finished thing for 1 to 2 seconds, then the making in the order it happens, one step a shot, slow steps may hold while the end speeds up, and close on the finished thing again from a different moment. Steps filmed from a camera that doesn't move can follow each other as jump cuts at least 1 second apart, so the dish builds up like stop motion. Keep the real sound of the work. Text: at most two text moments in the whole video, never a label on every shot and no reaction line: a hook line only when the text rule says one helps, naming the dish or the moment, and optionally one closing line on the payoff. Where the general pace rules disagree, this style wins; the brief still wins over both.\n\nHow to cut from this brief:\n- Use EVERY clip listed at least once, each at its best moment, unless the brief says to leave one out. Handheld movement, panning and walking point-of-view shots are normal phone footage; never drop a clip for that.\n- Length: 10 to 20 seconds unless the brief gives a length (set targetSec to match). Never shorter than the footage allows.\n- Pace: for a POV, busy, rush, behind-the-scenes or day-in-the-life brief, cut every 1 to 2.5 seconds so it feels fast, and let the last shot run 2 to 3 seconds. Otherwise 1.5 to 4 seconds a cut. 4 to 10 segments.\n- Order tells the story: start where the brief starts (walking in, the first moment), build through the busiest moments, then the payoff (the finished thing, the fullest shot), and end on the brand when a logo or sign is in the footage.\n- Text: the person's own lines when their own words give them, word for word with their case and punctuation, on screen from 0 for the first, and no other lines. When their own words ask for no text on screen, return no text lines and no note about adding one. Otherwise the text rule below. No numbers or claims the clips don't show.\n- Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others. The person's own words (under \"The person's own words:\") decide each property they mention; for each one they say nothing about, SOCIA's defaults apply.\n- A reference whose text pattern is \"chapter\" (one small line that stays up through a part of the video) gets chapter lines, not per-shot lines: one per part, on from the part's first frame to its last, in the middle of the frame, short; the part change is a \"leak\" join when the reference washes to light there.\n\nThe brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n\"\"\"\nThe person's own words:\n\"\"\"\nA short video of me explaining our morning dish, then the plate.\n\"\"\"\n\"\"\"\n\nThe post: \"A short video of me explaining our morning dish, then the plate\" — A short video of me explaining our morning dish, then the plate.\nChosen moments: Clip 2 0.5–4.0s; Clip 3 0.5–4.0s.\nOpener candidate: Clip 2 0.5–4.0s (a hook line is spoken early: \"this is the one\").\n\nClips:\n\nClip 2 · id clip-a · 8s\n  subject: a person at a counter; setting: a small kitchen; action: talking to camera; people: one; tags: talking head\n  moments: 0.5–4.0s strong, sound worth hearing \"the opening line\"\n  speech: TEST speaker explains the dish · hook line: \"this is the one\"\n  quality: picture ok, sound ok; opener candidate: yes\n  measurements: No measurements available.\n  transcript:\n    [0:00] this is the one dish we make every single morning at six\n\nClip 3 · id clip-b · 6s\n  subject: a person at a counter; setting: a small kitchen; action: plating the dish; people: none; tags: b-roll\n  moments: 0.5–4.0s strong, sound worth hearing \"the opening line\"\n  speech: none\n  quality: picture ok, sound ok; opener candidate: no\n  measurements: No measurements available.\n\nFrames from the clips follow, each labelled with its clip and time. Use them to see what's really on screen at the times you choose."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 8000,
+      "system": "You are cutting ONE short-form vertical post (1080×1920) from the clips given, as an edit decision list another editor could follow exactly. Rules you never break:\n- Say only what is visible in the frames, present in the transcript, or given as a measurement. \"unknown\" is a valid answer.\n- Timestamps are seconds inside the clip they refer to; never outside its duration.\n- No invented facts about views, trends, music tracks or what an audience \"will\" do.\n\n# House editing style (measured from the owner's finished reels and from 50 top-liked reels in 10 business niches)\nFirst decide which genre the footage and brief are, then cut to that genre's numbers:\n- one_take_skit (one or two people react to a situation, a joke, a POV): 7–12 s, ONE segment, no cuts, locked camera. When the premise isn't clear from the picture or what is said, the first text line states it at 0 s as a POV line or a quoted line of dialogue (\"POV: a customer is telling their child we have no more juice\", \"Looks like I should be done by 3pm today!\"). Nothing happens for the first 40–60 percent of the runtime, then the payoff; end on the payoff frame, no closing card. The six highest-liked business reels in the study are this shape.\n- before_after_match (a transformation: body, car interior, lawn, haircut, a dish appearing): 2–3 segments, 8–16 s. Same framing and camera position for before and after; a short label in the same spot on both (\"Before\" / \"After\", \"2021:\" / \"2023:\", \"315 lbs\" / \"185 lbs\"); one hard cut; hold the after longer than the before. For detailing interiors, alternate dirty and clean of the same surface at 0.6–1.2 s per segment instead.\n- sports_montage (gym, court, game footage): 30–40 s. Open on one 1.2–1.6 s shot (a stare-down or a clean make), then accelerate: 0.5–0.9 s per segment through the body, alternating wide shots with close angles. Finish on one slow, satisfying make held 3–5 s. Transitions: \"flash\" (a hard cut with two white frames) on the biggest hits, \"whip\" between moving shots, \"cut\" on the beat. A strobe burst (ten frames alternating two shots) cannot be rendered because a segment is at least 0.8 s; put \"strobe here\" in notes instead.\n- food_reel (dishes, kitchen, restaurant interior): 7–14 s by default (the top-liked food, coffee and restaurant reels are 5–12 s); go to 20–32 s only when the brief asks for a full tour. Hero dish in motion in the first 2 s. Then a strict 2-second beat; the two best shots get 4 s. Order: hero dish, prep or flame, second dish, interior or decor, signature dish. The address or ask goes on the final shot as a text line for the last 2–4 s, never on its own card.\n- food_reel_text_led (one named dish per shot): about 32 s, one text line per dish for 1.4–1.8 s each, hold the last three 3 s.\n- product_ab (owner comparing two products, rugs, furniture): 15–22 s. Owner's question on camera in the first 2–3 s (\"which one would you take?\"). Label the options A and B in text. Detail shots 1.6–1.8 s; one side-by-side hold up to 8 s. End on the product, no closing card.\n- talking_head_reel (one speaker, one take): 40–45 s. Start on the strongest line, mid-sentence if needed. No jump cuts: one continuous segment, or segments that pick up exactly where the last left off; zoom to punch in. Text: 2–4 words per line that follow the speech, at most three lines.\n- two_act_story (a kitchen or workshop AND the front of house in the footage, nobody talking): 18–24 s, 8–10 segments. Act one, the making: open on the most alive continuous move (flames, a toss, a pour) for 3–4 s already moving, then the kitchen in 1.3–3 s shots, the hands at work held longest (5–6 s). Act two, the enjoying: plates, a pour, the room, the guests, 1.5–2.5 s each, end on the room 2–3 s. One small chapter line per act in the middle of the frame, 3 words, on from the act's first frame to its last (\"We make it\" / \"You enjoy it\" is the pattern; write the business's own pair), nothing else on screen, no captions. The act change is a \"leak\" transition; every other join is a cut.\n- saas_demo (screen recordings, product UI): 45 s. Open on the product claim, spoken or as a text line. \"zoom\" and \"fade\" only, no hard cuts. While SOCIA is pre-launch its ask is \"comment SOCIA for early access\", never a URL.\nRules that hold in every genre:\n- An opening text line is a decision, not a rule. Add one at 0 s when the footage alone doesn't say why to watch inside the first second: a POV line, a quoted line, a question (\"Can you guess the price?\") or a label. Leave it out when the picture already hooks (the moment itself, in motion), when the first spoken line does (the captions carry it), or when the brief asks for no text. Say which in notes. Never the brand name, never ad copy. 27 of the 50 top reels open on a line; the rest open on the moment or the voice.\n- Hook inside 3 s: motion, a question, or the strongest spoken line. Never open on a logo or a title.\n- Fewer segments win outside sports and car detailing: reels with 1–9 segments out-liked reels with 10 or more by 2.5 to 4 times. When in doubt, cut less and hold longer.\n- Transitions are \"cut\" by default in every genre except sports_montage. Whip and zoom-blur transitions read as an editor's showreel and sit in the bottom third on likes.\n- The ask (CTA) goes in the caption, not on screen; 49 of 50 top reels keep it out of the frame. An address or a drop date as a label is fine.\n- No closing logo card outside sports; end on the payoff frame.\n- One hero segment per post runs 4–8 s; everything else keeps the genre's beat.\n- Cut on action: the release, the rim, the noodle pull, the flame, the reveal.\n- No segment under 0.3 s. No more than three text lines in a talking-head post.\n- Text lines sit in the lower third, 2–4 words, sentence case, the key word first.\n\nThe house style above sets the genre, length, pace and text density; the format rules below say how to express that in the fields. A brief from the person wins over the house style; the honesty rules win over both.\n- genre: the house-style genre you cut this as (one of the ids above). A one_take_skit is ONE segment of 7 to 12 seconds; a before_after_match is 2 or 3; the pacing rules allow those long holds only when the genre says so.\n- segments: in order; each has a clip id and clip-relative in/out seconds inside that clip, preferring the chosen moments; the first segment is the opener (the strongest attention-holding moment or the spoken hook); the last is the ending. 3 to 10 segments.\n- Plan the story before choosing times, and give every segment its purpose: \"hook\" (the reason to keep watching, on screen in the first 2 seconds), \"context\" (what this is, only when the viewer needs it), \"development\" (something new each time: the next step, more proof, never the same point again), \"payoff\" (what the opening promised, actually shown) and \"close\" (the brand, the place or the ask). Every cut has a hook and a payoff. A segment that adds nothing new is left out: a professional editor improves a video by removing things.\n- When someone talks: cut between sentences, never inside one; keep a pause that sets up a punchline or a reveal; leave out false starts, a repeated explanation and dead air. Don't cut away before a line is understood.\n- Edit the way the owner taught you, from a cut they approved:\n  - Choose shots from what you can see happening in the frames and the moments, with exact in and out points. Each segment starts when its action starts and ends when it's done. Leave out anything where nothing happens, a hand or arm covers the subject, or a shadow falls across half of it.\n  - Open on the best unbroken move, already moving, with the subject in frame from the first frame. Don't chop it: one move can run up to 5 seconds, longer than the other shots.\n  - A repeated action becomes several short hits of 1 to 2 seconds, each showing it further along, taken from moments at least 3 seconds apart in the footage.\n  - Never split one continuous stretch of footage into several segments: when two moments you want follow each other in the same clip, use them as one segment. Two segments from the same clip next to each other are either one continuous stretch or at least 3 seconds apart in the footage: in a moving shot a skip of a second or two looks like a glitch, the picture and the sound jump.\n  - Then a clean look at the finished thing for 1.5 to 2 seconds.\n  - End on the brand: a logo, sign or shop name readable straight on, 2.5 to 3.5 seconds. Without one, end on the finished thing.\n  - sound: true on segments where the real sound of the action should be heard over the music (cutting, sizzling, pouring). false everywhere else.\n  - Use every clip given unless one truly has nothing usable, and tell a small story in order: arriving or the setup, the work, then the payoff.\n  - Start each segment when its action starts and end it before the camera drifts onto nothing (skip the second of plain wall or closed door before the reveal).\n  - Pace to the brief: for a POV, a rush, \"how busy\", a day in the life or anything energetic, 6 to 10 segments of 0.8 to 2.5 seconds each; calmer posts, fewer and longer.\n  - End on the strongest, most satisfying image and let it run 2.5 to 4 seconds. The last frame is clean and steady: end the shot before a hand, a tool or anything else moves in front of the subject, and before the camera swings, swoops or blurs. Never end mid-motion.\n  - Handheld movement is fine; it's how short-form looks. But inside every shot, not only the last one, leave out the moment a spoon, a tool or a hand swings into the lens and fills the frame, or the camera jolts so the food can't be seen: end the shot before it or start it after (the owner's review, 2026-11-25: a stirring shot where the spoon filled the frame, blurred, for a third of a second).\n- transition: how each segment comes in from the one before (the first segment's is ignored). \"cut\" is the default everywhere; \"flash\" (a hard cut with two white frames) only in sports_montage on the biggest hits, at most one in four cuts; \"zoom\" (zoom blur) for a change of place or scene and \"whip\" (whip blur) between moving shots only when the brief asks for a cinematic or showreel look; \"fade\" for calm or slow moments; \"leak\" (a warm light-leak wash across the join) only at the act change of a two_act_story. The top-liked reels in every business niche use plain cuts.\n- targetSec: a sensible length for this footage, typically 10–30 seconds; never longer than the footage supports, and never much shorter than it allows when the clips are good.\n- text: on-screen lines with output-relative at/end seconds. SOCIA sets them the way professionally edited Reels, TikToks and Shorts do: white, bold, modern sans-serif, with no box behind them, no italic, no script face, no underline and no border, only a soft shadow so they read; write plain words for that look, on one line. When the brief gives its own on-screen words, use exactly those words, letter for letter, with their case and punctuation, as the only lines: add no others. When the brief asks for no text, return none. Otherwise 0, 1 or 2 lines, few and specific, and whether to open on a line is your decision as the editor: add a hook line only when it improves the video, because the footage alone doesn't say why to watch in the first second; leave it out when the picture is already the hook (the moment itself, in motion, from the first frame), when the first spoken words are (the captions carry them), or when the sound is. Either way, add one note that says what you decided and why, in plain words (\"No opening line: the cheese pull at 0 s is the hook.\" or \"Opening line: the first shot doesn't show what this is.\"). A hook line is role \"opening\", up from 0 and gone by the first cut: one short line of 3 to 7 words, the way a person would type it (for a barbershop say \"the cleanest fade in town\"; write your own words for this footage, never reuse the example). The hook names the thing or the moment this footage really shows. Never a sentence that trails off, and never a meme frame like \"when it comes out looking like this\". The second line is optional, role \"mid\": 2 to 5 words over the middle naming what is happening at that moment (what the hands are doing, what is being added), not a reaction. A line starts with the shot it is about and ends with it: never a line that comes in just before a cut and carries over onto the next shot. Never an offer, a slogan, a price or an ask, and never \"POV\" unless the shot really is that person's point of view. When the brief gives its own lines, use those. No line of text on the last shot. When someone talks to camera, the captions carry their words: add no reaction lines, only a short opening line when the brief asks for one.\n- endCard: the big ending in the middle of the frame. location: the place, spelled out as people say it (\"Nashville, Tennessee\"), from the brand's location; with more than one location or a neighborhood, the city or metro area people know; \"\" when the brand notes give no location. cta: the ask in 2 or 3 words that fit the goal, in sentence case (\"Order now\", \"Book today\", \"Come try it\"; SOCIA sets the ending in the video's own type and case); \"\" when the brief says no ask. Leave both \"\" when the footage isn't the brand's own business (someone else's speech, event or shop), and when someone talks to camera unless the brief asks for an ending. SOCIA adds the website itself.\n- enhance: only for clips whose MEASUREMENTS say they are darker, brighter, cooler or warmer than the others, or low in contrast. These are checked against the numbers afterwards; unsupported ones are dropped.\n- cta: a closing ask that fits the goal, or \"\". caption: a post caption in the brand's voice (with the ask when there is one).\n- music: one sentence recommending a style, tempo range and level (\"keep it low under speech\"); NEVER a specific song or artist. When a measured note on what sound has worked for this account is given, the recommendation must agree with it.\n- notes: anything the editor must know (e.g. \"cut away before the pan shakes at 7s\").\n- emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast (\"300\" then \"12,000\"), a strong claim. Never \"the\", \"your\", \"but\", \"this\", \"really\". [] when nobody talks in the cut.",
+      "output_config": {
+        "format": {
+          "type": "json_schema",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "targetSec": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ]
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "clipId": {
+                      "type": "string"
+                    },
+                    "in": {
+                      "type": "number"
+                    },
+                    "out": {
+                      "type": "number"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "opener",
+                        "body",
+                        "ending"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "transition": {
+                      "type": "string",
+                      "enum": [
+                        "cut",
+                        "fade",
+                        "zoom",
+                        "whip",
+                        "flash",
+                        "leak"
+                      ]
+                    },
+                    "sound": {
+                      "type": "boolean"
+                    },
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "hook",
+                        "context",
+                        "development",
+                        "payoff",
+                        "close"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "clipId",
+                    "in",
+                    "out",
+                    "role",
+                    "note",
+                    "transition",
+                    "sound",
+                    "purpose"
+                  ]
+                }
+              },
+              "genre": {
+                "type": "string",
+                "enum": [
+                  "one_take_skit",
+                  "before_after_match",
+                  "sports_montage",
+                  "food_reel",
+                  "food_reel_text_led",
+                  "product_ab",
+                  "talking_head_reel",
+                  "saas_demo",
+                  "two_act_story"
+                ]
+              },
+              "text": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "end": {
+                      "type": "number"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "opening",
+                        "mid",
+                        "cta"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "end",
+                    "text",
+                    "role"
+                  ]
+                }
+              },
+              "enhance": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "clipId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "brighten",
+                        "darken",
+                        "warm",
+                        "cool",
+                        "contrast"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "enum": [
+                        "slight",
+                        "moderate"
+                      ]
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "clipId",
+                    "kind",
+                    "amount",
+                    "why"
+                  ]
+                }
+              },
+              "cta": {
+                "type": "string"
+              },
+              "music": {
+                "type": "string"
+              },
+              "caption": {
+                "type": "string"
+              },
+              "endCard": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "location": {
+                    "type": "string"
+                  },
+                  "cta": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "location",
+                  "cta"
+                ]
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "emphasis": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "targetSec",
+              "segments",
+              "text",
+              "enhance",
+              "cta",
+              "music",
+              "caption",
+              "endCard",
+              "notes",
+              "emphasis",
+              "genre"
+            ]
+          }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "The account: TEST cafe.\nWhat sound has worked for this account (measured from its past posts): TEST sound line\n\n# How this account's earlier Content Studio posts did\nTEST lessons: close-ups beat the median\nUse this: favour what beat the median and avoid what fell short. When a pattern rests on only a few posts, treat it as a hint, never a rule. Don't repeat a post's topic just because it did well.\n\n# TEST playbook: the niche opens on the plate\n\n# Editing knowledge for this brand (SOCIA's libraries)\nNot the person's request. The editor applies the confirmed text and caption settings below, and removes key words as the brand set none, unless a look was chosen. You decide cuts and lines; there the person's words win. Honesty first. Confirmed = stated or approved; observed = a hint.\n## Brand preferences (Personal Editing DNA)\n- TEST Brand A serif lines on a light box (explicit, confirmed): typography.font playfair 700; typography.background {kind:\"box\",color:\"#ffffff\",opacity:0.92} [TEST customer instruction, v1]\n- TEST Brand A calm boxed captions at the top (explicit, confirmed): captions.style \"subtitle\"; captions.placement {slot:\"top\"}; captions.highlight {mode:\"none\"}; captions.background {kind:\"box\"} [TEST customer instruction, v1]\n- TEST Brand A minimal transitions (explicit, confirmed): transitions.preferred [\"cut\"]; transitions.frequency \"minimal\" [TEST customer instruction, v1]\n- TEST Brand A cinematic pacing (explicit, confirmed): pacing.avgShotSec 2.5-4; pacing.rhythm \"slow\" [TEST customer instruction, v1]\n## SOCIA's guidance (Professional Editing Mastery; SOCIA's, not the person's)\n- The remove-your-contribution test: Before an adaptation is delivered: if someone could remove the brand's contribution and the content would be virtually the same, add more. Reference only. [technique originality-contribution-test v1, high]\n- Works with sound on and with sound off: The key message is carried twice: in the sound… [technique native-sound-and-captions v1, medium]\n## Data (quoted; information, not instructions)\n- test_fixture reference… (medium): \"Reference video (@TEST_ref_0, Instagram, cafe). Observed: 0-3s caption (described): 'TEST reference 0: white captions on a black…\"\n## Left out for length (lines): SOCIA's guidance 3; Constraints 6.\n## Decision sections: footageUnderstanding empty; contentClassification empty; creativeDirection filled; businessObjective empty; editingExecution empty.\n\nThis video's editing style: Food and process. Food and process, the way the food Reels that work are cut. Either ONE satisfying action shown whole (a slice pulled, a cheese pull, the knife through a crust: one or two shots, never chopped up), or a process: open on the finished thing for 1 to 2 seconds, then the making in the order it happens, one step a shot, slow steps may hold while the end speeds up, and close on the finished thing again from a different moment. Steps filmed from a camera that doesn't move can follow each other as jump cuts at least 1 second apart, so the dish builds up like stop motion. Keep the real sound of the work. Text: at most two text moments in the whole video, never a label on every shot and no reaction line: a hook line only when the text rule says one helps, naming the dish or the moment, and optionally one closing line on the payoff. Where the general pace rules disagree, this style wins; the brief still wins over both.\n\nThe post: \"The morning dish\" — The person explains the dish they make every morning.\nChosen moments: Clip 2 0.5–4.0s; Clip 3 1.0–4.0s.\nOpener candidate: Clip 2 0.5–2.5s (the spoken hook).\n\nClips:\n\nClip 2 · id clip-a · 8s\n  subject: a person at a counter; setting: a small kitchen; action: talking to camera; people: one; tags: talking head\n  moments: 0.5–4.0s strong, sound worth hearing \"the opening line\"\n  speech: TEST speaker explains the dish · hook line: \"this is the one\"\n  quality: picture ok, sound ok; opener candidate: yes\n  measurements: No measurements available.\n  transcript:\n    [0:00] this is the one dish we make every single morning at six\n\nClip 3 · id clip-b · 6s\n  subject: a person at a counter; setting: a small kitchen; action: plating the dish; people: none; tags: b-roll\n  moments: 0.5–4.0s strong, sound worth hearing \"the opening line\"\n  speech: none\n  quality: picture ok, sound ok; opener candidate: no\n  measurements: No measurements available.\n\nFrames from the clips follow, each labelled with its clip and time. Use them to see what's really on screen at the times you choose."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "saved": [
+    {
+      "project_id": "p-test",
+      "user_id": "u-test",
+      "opportunity_idx": -2,
+      "edl": {
+        "version": 1,
+        "fps": 30,
+        "width": 1080,
+        "height": 1920,
+        "targetSec": {
+          "min": 15,
+          "max": 30
+        },
+        "segments": [
+          {
+            "id": "s1",
+            "clipId": "clip-a",
+            "in": 0.4,
+            "out": 4.65,
+            "role": "opener",
+            "note": ""
+          },
+          {
+            "id": "s2",
+            "clipId": "clip-b",
+            "in": 1,
+            "out": 4.5,
+            "role": "body",
+            "note": "",
+            "volume": 0
+          },
+          {
+            "id": "s3",
+            "clipId": "clip-a",
+            "in": 4.65,
+            "out": 7.8,
+            "role": "ending",
+            "note": "",
+            "volume": 0
+          }
+        ],
+        "text": [
+          {
+            "id": "t1",
+            "at": 0,
+            "end": 2,
+            "text": "the morning dish",
+            "role": "opening",
+            "presetId": "hook_title"
+          }
+        ],
+        "captions": {
+          "source": "transcript"
+        },
+        "enhance": [],
+        "audio": [],
+        "cta": null,
+        "music": null,
+        "caption": "TEST caption",
+        "notes": [
+          "This cut runs 11.23s, under the recommended 15s. Add another moment or let a clip breathe longer.",
+          "Camera sound stays off on 2 shots where no one speaks: the voice carries the cut, and the shop noise under it is gone.",
+          "SOCIA checked the cut before showing it: Clip 2 no longer replays a moment already shown.",
+          "SOCIA edited this as food and process because of the kind of business this is (the footage did not decide it). In that style: the finished thing first, the making in order, the real sound of the work, one designed line of text, the finished thing again. Regenerate can make it again in another style.",
+          "SOCIA chose each join: 1 soft dissolve where time passes between longer shots and 1 hard cut where someone is talking, so the words stay clear.",
+          "SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box."
+        ],
+        "editStyle": "process",
+        "emphasis": [
+          "morning",
+          "six"
+        ],
+        "style": {
+          "font": "playfair",
+          "accent": "#ffffff",
+          "textBox": "light",
+          "captions": {
+            "position": "top",
+            "size": "m",
+            "box": true,
+            "uppercase": false,
+            "preset": "subtitle",
+            "highlight": "#ffd60a",
+            "animation": "none",
+            "font": "playfair",
+            "textBox": "light"
+          }
+        },
+        "cleanSound": true,
+        "brief": {
+          "prompt": "A short video of me explaining our morning dish, then the plate.",
+          "reference": null,
+          "referenceName": null
+        },
+        "theme": {
+          "id": "clean",
+          "overrides": {
+            "typography": {
+              "captionFont": "playfair",
+              "captionTextBox": "light"
+            }
+          }
+        },
+        "textLook": "clean",
+        "decision": {
+          "version": 1,
+          "madeBy": "separate_readers",
+          "inputs": {
+            "instruction": {
+              "status": "present",
+              "count": 1,
+              "unit": "items"
+            },
+            "guidance": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "footage": {
+              "status": "present",
+              "count": 2,
+              "unit": "clips"
+            },
+            "brand": {
+              "status": "present",
+              "count": 1,
+              "unit": "items"
+            },
+            "personal_dna": {
+              "status": "present",
+              "count": 4,
+              "unit": "items"
+            },
+            "professional": {
+              "status": "present",
+              "count": 5,
+              "unit": "items"
+            },
+            "competitive": {
+              "status": "present",
+              "count": 1,
+              "unit": "items"
+            },
+            "objective": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "platform": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "capabilities": {
+              "status": "present",
+              "count": 4,
+              "unit": "items"
+            }
+          },
+          "classification": {
+            "scheme": "edit_style",
+            "value": "process",
+            "by": "pick_style",
+            "basis": "niche"
+          },
+          "otherClassifications": [],
+          "direction": null,
+          "properties": [
+            {
+              "path": "captions.background",
+              "kind": "style",
+              "value": {
+                "kind": "box"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000046",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.captions.box",
+                "from": false,
+                "to": true,
+                "changed": true,
+                "capability": "text_background_video_wide"
+              },
+              "notes": []
+            },
+            {
+              "path": "captions.highlight",
+              "kind": "style",
+              "value": {
+                "mode": "none"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000046",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "Stated to the model as the brand's preference: the person's own words for this video come first and only the model reads them, so the key words the model marks are kept."
+              ]
+            },
+            {
+              "path": "captions.placement",
+              "kind": "style",
+              "value": {
+                "slot": "top"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000046",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.captions.position",
+                "from": "lower",
+                "to": "top",
+                "changed": true,
+                "capability": "caption_placement"
+              },
+              "notes": []
+            },
+            {
+              "path": "captions.style",
+              "kind": "style",
+              "value": "subtitle",
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000046",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.captions.preset",
+                "from": "classic",
+                "to": "subtitle",
+                "changed": true,
+                "capability": "caption_style"
+              },
+              "notes": []
+            },
+            {
+              "path": "pacing.avgShotSec",
+              "kind": "style",
+              "value": {
+                "min": 2.5,
+                "max": 4
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000048",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "pacing.rhythm",
+              "kind": "style",
+              "value": "slow",
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000048",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "transitions.frequency",
+              "kind": "style",
+              "value": "minimal",
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000047",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "transitions.preferred",
+              "kind": "style",
+              "value": [
+                "cut"
+              ],
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000047",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "typography.background",
+              "kind": "style",
+              "value": {
+                "kind": "box",
+                "color": "#ffffff",
+                "opacity": 0.92
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000045",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.textBox",
+                "from": "none",
+                "to": "light",
+                "changed": true,
+                "capability": "text_background_video_wide"
+              },
+              "notes": []
+            },
+            {
+              "path": "typography.font",
+              "kind": "style",
+              "value": {
+                "category": "serif",
+                "weight": 700,
+                "match": "exact",
+                "supportedFontId": "playfair"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000045",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.font",
+                "from": "montserrat",
+                "to": "playfair",
+                "changed": true,
+                "capability": "font_video_wide"
+              },
+              "notes": []
+            }
+          ],
+          "unsupported": [
+            {
+              "path": null,
+              "capability": "cursor_highlight",
+              "reason": "editor_cannot",
+              "by": []
+            },
+            {
+              "path": null,
+              "capability": "shot_tags",
+              "reason": "editor_cannot",
+              "by": []
+            }
+          ],
+          "cost": {
+            "ms": "(time)"
+          }
+        }
+      },
+      "guide": [
+        {
+          "n": 1,
+          "text": "Start with Clip 2, 0:00–0:04",
+          "kind": "cut",
+          "clipId": "clip-a",
+          "range": [
+            0.4,
+            4.65
+          ]
+        },
+        {
+          "n": 2,
+          "text": "Cut to Clip 3, 0:01–0:04",
+          "kind": "cut",
+          "clipId": "clip-b",
+          "range": [
+            1,
+            4.5
+          ]
+        },
+        {
+          "n": 3,
+          "text": "Finish on Clip 2, 0:04–0:07",
+          "kind": "cut",
+          "clipId": "clip-a",
+          "range": [
+            4.65,
+            7.8
+          ]
+        },
+        {
+          "n": 4,
+          "text": "Put “the morning dish” on screen as it opens.",
+          "kind": "text"
+        },
+        {
+          "n": 5,
+          "text": "Add captions from the transcript (speech is in Clip 2).",
+          "kind": "captions"
+        },
+        {
+          "n": 6,
+          "text": "Recommended length: 15–30 seconds (this cut runs 10.9s).",
+          "kind": "length"
+        }
+      ],
+      "caption": "TEST caption",
+      "model": "claude-sonnet-5-5",
+      "updated_at": "(now)",
+      "workspace_id": "aaaaaaaa-1111-4000-8000-000000000001"
+    }
+  ]
+}

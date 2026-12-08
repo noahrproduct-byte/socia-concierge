@@ -414,10 +414,14 @@ describe("applied earlier by hand, before any baseline existed (the likely produ
     // Only the admin's own technique is left, with its own history; none of the seed's history.
     expect((await db.query(`select id from public.editing_techniques`)).rows).toEqual([{ id: "house-style-after" }]);
     const kept = JSON.parse((await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t`)).rows[0].j);
-    // The seed adds two columns to the table that stays (seed_version; reach, branch ws-rules), and the rollback drops both.
-    const { seed_version, reach, ...rest } = JSON.parse(mine);
+    // The seed adds three columns to the table that stays (seed_version; reach, branch ws-rules; detail, branch
+    // ws-phase4), and the rollback drops all three.
+    const { seed_version, reach, detail, ...rest } = JSON.parse(mine);
     expect(seed_version).toBeNull();
     expect(reach).toBe("text");
+    expect(detail).toBeNull();
+    expect(report.find((r) => r.object === "column editing_techniques.detail")).toMatchObject({
+      action: "removed", detail: expect.stringContaining("no row held a value other than its default") });
     expect(report.find((r) => r.object === "column editing_techniques.reach")).toMatchObject({
       action: "removed", detail: expect.stringContaining("no row held a value other than its default") });
     expect(kept).toEqual(rest);

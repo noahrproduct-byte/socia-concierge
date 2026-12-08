@@ -1,7 +1,8 @@
 // supabase/competitor-snapshots-server-only.sql: data that other customers'
 // feeds or paid jobs rely on is written by SOCIA's server only.
 //   ig_competitor_snapshots  read across customers by the Trending pool
-//   intelligence_jobs        run with paid AI by the niche-scan job
+// (intelligence_jobs is made server-written by supabase/intelligence-jobs-server-only.sql, tested in
+// intelligenceJobsServerOnly.test.ts.)
 //   niche_trends playbooks   picked across customers by the weekly refresh
 // Also proves the sibling tables the same pools read (reel_observations,
 // reel_watches, trend_discovery) were never browser-writable.
@@ -45,11 +46,6 @@ describe("before the fix (the finding)", () => {
   it("a signed-in session could write its own snapshot rows with any content and a future fetched_at", async () => {
     expect((await refused(db, as(U.A), snapInsert, [U.A, "someone", FUTURE])).refused).toBe(false);
   });
-
-  it("and could queue its own niche-scan job with any saved state", async () => {
-    const r = await refused(db, as(U.A), `insert into public.intelligence_jobs (user_id, workspace_id, kind, status, result, created_at) values ($1, $2, 'niche_scan', 'queued', '{"size":"full"}', '2000-01-01')`, [U.A, W.WA]);
-    expect(r.refused).toBe(false);
-  });
 });
 
 describe("after the fix", () => {
@@ -59,7 +55,6 @@ describe("after the fix", () => {
     await db.exec(`
       insert into public.ig_competitor_snapshots (user_id, handle, followers, fetched_at) values
         ('${U.A}', 'cafe_one', 100, now()), ('${U.B}', 'cafe_two', 200, now());
-      insert into public.intelligence_jobs (user_id, workspace_id, kind) values ('${U.A}', '${W.WA}', 'niche_scan');
       insert into public.niche_trends (niche, data) values ('${U.A}:playbook:v1', '{}'), ('saved:${U.A}', '{}');
     `);
   }, 180_000);
@@ -84,22 +79,6 @@ describe("after the fix", () => {
     it("has no policy left for a session to pass", async () => {
       const ps = await db.query(`select policyname from pg_policies where tablename = 'ig_competitor_snapshots'`);
       expect(ps.rows).toEqual([]);
-    });
-  });
-
-  describe("intelligence_jobs", () => {
-    it("no browser role may read, create, edit or remove a job", async () => {
-      for (const who of [anon, as(U.A), as(U.B), as(U.AD), as(U.M)]) {
-        expect((await refused(db, who, `select id from public.intelligence_jobs`)).refused).toBe(true);
-        expect((await refused(db, who, `insert into public.intelligence_jobs (user_id, workspace_id, kind, status, result) values ($1, $2, 'niche_scan', 'queued', '{"size":"full"}')`, [U.A, W.WA])).refused).toBe(true);
-        expect((await refused(db, who, `update public.intelligence_jobs set status = 'queued', attempts = 0`)).refused).toBe(true);
-        expect((await refused(db, who, `delete from public.intelligence_jobs`)).refused).toBe(true);
-      }
-    });
-
-    it("the server still records and finishes jobs", async () => {
-      expect((await refused(db, service, `insert into public.intelligence_jobs (user_id, workspace_id, kind, status) values ($1, $2, 'refresh_insights', 'running')`, [U.A, W.WA])).refused).toBe(false);
-      expect((await refused(db, service, `update public.intelligence_jobs set status = 'done' where user_id = $1`, [U.A])).rows).toBeGreaterThan(0);
     });
   });
 
@@ -162,16 +141,14 @@ describe("the audit queries and the optional cleanup in the file", () => {
     ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
     await db.exec(`
       insert into public.ig_competitor_snapshots (user_id, handle, fetched_at) values ('${U.A}', 'future', '2099-01-01'), ('${U.A}', 'real', now());
-      insert into public.intelligence_jobs (user_id, workspace_id, kind, created_at, attempts) values
-        ('${U.A}', '${W.WA}', 'niche_scan', '2099-01-01', 0), ('${U.A}', '${W.WA}', 'niche_scan', now(), -3), ('${U.A}', '${W.WA}', 'niche_scan', now(), 1);
       insert into public.niche_trends (niche, data) values ('${U.A}:${W.WB}:playbook:v1', '{}'), ('${U.A}:${W.WA}:playbook:v1', '{}'), ('${U.A}:playbook:v1', '{}');
     `);
   }, 180_000);
 
-  it("the three audit queries run and list exactly the planted rows", async () => {
-    expect(audits).toHaveLength(3);
+  it("the two audit queries run and list exactly the planted rows", async () => {
+    expect(audits).toHaveLength(2);
     const counts = await Promise.all(audits.map(async (q) => (await db.query(q)).rows.length));
-    expect(counts).toEqual([1, 2, 1]);
+    expect(counts).toEqual([1, 1]);
   });
 
   it("the cleanup, when pasted, removes exactly those rows and nothing else", async () => {
@@ -179,7 +156,6 @@ describe("the audit queries and the optional cleanup in the file", () => {
     await db.exec(cleanup);
     const n = async (sql: string) => Number((await db.query<{ n: number }>(sql)).rows[0].n);
     expect(await n(`select count(*)::int n from public.ig_competitor_snapshots`)).toBe(1);
-    expect(await n(`select count(*)::int n from public.intelligence_jobs`)).toBe(1);
     expect(await n(`select count(*)::int n from public.niche_trends where niche like '%:playbook:%'`)).toBe(2);
   });
 

@@ -134,13 +134,21 @@ export function fullPriceCapUsd(ent: Pick<Entitlements, "plan" | "priceCents">):
   return extra > 0 ? Math.round(((extra * CREDIT_USD) / MARGIN) * 1.25 * 100) / 100 : 0;
 }
 
+/**
+ * The month's AI ceiling in dollars for an account: the plan's, plus the room for invitations, a stay boost,
+ * a perk and full-price credits. The same figure the cost guard holds user work to (lib/costLedger/guard.ts). Pure.
+ */
+export function capUsdFor(ent: Entitlements): number {
+  return (PLANS[ent.plan]?.aiSpendCapUsd ?? 0) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
+}
+
 /** This month's AI cost against the plan's ceiling; null when it can't be read (before ai-spend.sql). */
 export async function spendState(ownerId: string, ent: Entitlements, now = new Date()): Promise<SpendState | null> {
   const svc = createServiceClient();
   if (!svc) return null;
   // The plan's ceiling, plus a little room for each invitation that counts right now (lib/referrals/core.ts)
   // and for a stay boost (lib/retention/core.ts) or a perk (lib/perks/core.ts) that is on.
-  const capUsd = (PLANS[ent.plan]?.aiSpendCapUsd ?? 0) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
+  const capUsd = capUsdFor(ent);
   const { data, error } = await svc.from("ai_spend").select("micro_usd").eq("user_id", ownerId).eq("month", monthKey(now)).maybeSingle();
   if (error) {
     if (!missing(error)) console.error("[ai-spend] can't read:", error.message);

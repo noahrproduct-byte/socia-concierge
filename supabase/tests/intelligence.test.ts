@@ -22,18 +22,12 @@ beforeAll(async () => {
 
 describe("insights and intelligence_jobs", () => {
   it("each owner sees only their own rows; signed-out visitors and team sessions see none", async () => {
-    const t = "insights";
-    expect((await rowsAs(db, as(U.A), `select id from public.${t}`)).length).toBe(1);
-    expect((await rowsAs(db, as(U.B), `select id from public.${t}`)).length).toBe(0);
-    expect((await refused(db, anon, `select id from public.${t}`)).refused).toBe(true);
-    for (const who of [U.AD, U.M]) expect((await rowsAs(db, as(who), `select id from public.${t}`)).length).toBe(0);
-  });
-
-  it("job records are server only: no session reads or writes one, not even its owner (competitor-snapshots-server-only.sql)", async () => {
-    for (const who of [anon, as(U.A), as(U.B), as(U.AD), as(U.M)]) {
-      expect((await refused(db, who, `select id from public.intelligence_jobs`)).refused).toBe(true);
+    for (const t of ["insights", "intelligence_jobs"]) {
+      expect((await rowsAs(db, as(U.A), `select id from public.${t}`)).length).toBe(1);
+      expect((await rowsAs(db, as(U.B), `select id from public.${t}`)).length).toBe(0);
+      expect((await refused(db, anon, `select id from public.${t}`)).refused).toBe(true);
+      for (const who of [U.AD, U.M]) expect((await rowsAs(db, as(who), `select id from public.${t}`)).length).toBe(0);
     }
-    expect((await rowsAs(db, service, `select id from public.intelligence_jobs`)).length).toBe(1);
   });
 
   it("nobody writes a finding as someone else or into someone else's workspace", async () => {

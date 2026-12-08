@@ -1,14 +1,15 @@
 -- Server-only writes for data other customers or paid jobs rely on (security review, 2026-12-07).
 --
 -- DEPLOY THE CODE FIRST. The code from the same pull request reaches
--- ig_competitor_snapshots and intelligence_jobs with the service role
--- (lib/supabase/privateTables.ts); before it, the server read and wrote these
--- tables with the person's session, and running this file first would empty
--- every competitor view and stop analysis jobs being recorded until the code
--- is live. Then run this file in the Supabase SQL editor. Run after
--- schema.sql, plans-security-fix.sql, plans-and-usage.sql (socia_is_privileged)
--- and intelligence.sql. One transaction; safe to run more than once; deletes
--- no data. supabase/tests/ applies it on top of every earlier migration and
+-- ig_competitor_snapshots with the service role (lib/supabase/privateTables.ts);
+-- before it, the server read and wrote that table with the person's session,
+-- and running this file first would empty every competitor view until the code
+-- is live. Then run this file in the Supabase SQL editor. Run after schema.sql,
+-- plans-security-fix.sql and plans-and-usage.sql (socia_is_privileged).
+-- intelligence_jobs is not touched here: supabase/intelligence-jobs-server-only.sql
+-- makes it server-written (its own audit is supabase/intelligence-jobs-check.sql);
+-- the two files can run in either order. One transaction; safe to run more than
+-- once; deletes no data. supabase/tests/ applies it on top of every earlier migration and
 -- proves each rule (npx vitest run supabase/tests).
 --
 -- READ-ONLY AUDIT (docs/security/snapshots-audit.md). Rows written before this
@@ -21,15 +22,7 @@
 --   select user_id, handle, fetched_at from public.ig_competitor_snapshots
 --    where fetched_at > now() + interval '5 minutes' order by fetched_at desc;
 --
---   -- B. Analysis jobs with a future time or negative attempts:
---   select id, user_id, workspace_id, kind, status, attempts, created_at, finished_at
---     from public.intelligence_jobs
---    where created_at > now() + interval '5 minutes'
---       or finished_at > now() + interval '5 minutes'
---       or attempts < 0
---    order by created_at desc;
---
---   -- C. Playbook keys naming a workspace the key's user does not own:
+--   -- B. Playbook keys naming a workspace the key's user does not own:
 --   select n.niche, n.updated_at from public.niche_trends n
 --    where n.niche ~ ':playbook:v[0-9]+$'
 --      and split_part(n.niche, ':', 2) <> 'playbook'
@@ -60,28 +53,7 @@ grant all on public.ig_competitor_snapshots to service_role;
 create index if not exists ig_competitor_snapshots_fetched_idx on public.ig_competitor_snapshots (fetched_at desc);
 
 -- ---------------------------------------------------------------------------
--- 2. intelligence_jobs: written by SOCIA's server only.
---    A session could insert a queued niche_scan job (or rewrite its own) with
---    any saved state: the scan size, the Reels picked to watch, created_at.
---    The niche-scan job (lib/nicheScan/run.ts) runs the oldest queued jobs of
---    every account with paid AI, so a customer could run a full scan on any
---    plan, choose which Reels SOCIA pays to watch, and queue old-dated jobs
---    that hold every other customer's scans back. No browser reads it.
--- ---------------------------------------------------------------------------
-do $blk$
-begin
-  if to_regclass('public.intelligence_jobs') is not null then
-    drop policy if exists "intelligence_jobs owner select" on public.intelligence_jobs;
-    drop policy if exists "intelligence_jobs owner insert" on public.intelligence_jobs;
-    drop policy if exists "intelligence_jobs owner update" on public.intelligence_jobs;
-    drop policy if exists "intelligence_jobs owner delete" on public.intelligence_jobs;
-    revoke all on public.intelligence_jobs from anon, authenticated;
-    grant all on public.intelligence_jobs to service_role;
-  end if;
-end $blk$;
-
--- ---------------------------------------------------------------------------
--- 3. niche_trends: a brand's niche playbook (key '<owner>[:<workspace>]:playbook:v1')
+-- 2. niche_trends: a brand's niche playbook (key '<owner>[:<workspace>]:playbook:v1')
 --    is written by the niche-scan job only. The weekly refresh
 --    (duePlaybooks in lib/nicheScan/run.ts) takes the two oldest playbooks of
 --    ALL customers, so a session that wrote its own playbook keys with an old
@@ -134,15 +106,11 @@ commit;
 -- OPTIONAL CLEANUP. Not run by default: everything below is commented out.
 -- Run the audit queries above first and look at what they return. To remove
 -- those rows, copy this block into the SQL editor without the leading "-- ".
--- It deletes exactly what audit queries A, B and C list.
+-- It deletes exactly what audit queries A and B list.
 -- ---------------------------------------------------------------------------
 -- begin;
 -- delete from public.ig_competitor_snapshots
 --  where fetched_at > now() + interval '5 minutes';
--- delete from public.intelligence_jobs
---  where created_at > now() + interval '5 minutes'
---     or finished_at > now() + interval '5 minutes'
---     or attempts < 0;
 -- delete from public.niche_trends n
 --  where n.niche ~ ':playbook:v[0-9]+$'
 --    and split_part(n.niche, ':', 2) <> 'playbook'

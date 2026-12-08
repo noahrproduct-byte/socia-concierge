@@ -35,7 +35,8 @@ export function fakeDb(handler: (q: Q) => Answer | undefined): FakeDb {
       single: () => { q.single = true; return run(); },
       then: (ok: (a: Answer) => unknown, bad?: (e: unknown) => unknown) => run().then(ok, bad),
     };
-    for (const f of ["eq", "is", "in", "gte", "lt", "like", "or", "not"]) b[f] = (col: string, v: unknown) => { q.filters.push([f, col, v]); return b; };
+    // A three-part filter (`.not(col, op, value)`) keeps its operator and value together.
+    for (const f of ["eq", "is", "in", "gte", "lt", "like", "or", "not"]) b[f] = (col: string, v: unknown, w?: unknown) => { q.filters.push([f, col, w === undefined ? v : [v, w]]); return b; };
     return b;
   };
   return { from, log } as unknown as FakeDb;

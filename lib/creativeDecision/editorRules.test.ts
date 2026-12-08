@@ -80,7 +80,8 @@ describe("editorRulesFor", () => {
     // Not this cut's: another style's, another genre's, the speech edit on a silent cut.
     for (const id of ["energetic-quick-cuts", "sports-montage-build", "speech-pauses-tightened"]) expect(ids).not.toContain(id);
     const r = out.find((x) => x.provenance.entryId === "calm-premium-long-shots")!;
-    expect(r).toMatchObject({ applies: "yes", by: "style", on: { style: "calm" }, provenance: { library: "techniques", version: 1, evidence: "professional_principle" } });
+    // Seed version 2 since the Phase 4 integration step gave it conflicts with five research entries (seed/techniques.ts).
+    expect(r).toMatchObject({ applies: "yes", by: "style", on: { style: "calm" }, provenance: { library: "techniques", version: 2, evidence: "professional_principle" } });
     // 3 s shots average 3 s (met), one text line (met), the last shot runs 3 s (met).
     expect(r.check).toBe("met");
     expect(r.lines).toEqual({ met: 3, notMet: 0, notCheckable: 0 });

@@ -25,10 +25,11 @@
 // Every write is validated with the zod schemas in ./types before it is sent;
 // the database checks the same rules again.
 
+import { combinationMemberIssues } from "./combinations";
 import { hasKindScope } from "./kindScope";
 import { KINDS_NOT_ON, kindsOn } from "./kindsFlag";
 import {
-  metadataOnlyIssues, preferenceInput, preferencePatch, referenceInput, techniqueInput,
+  DETAIL_FIELDS, metadataOnlyIssues, preferenceInput, preferencePatch, referenceInput, techniqueInput,
   type ChangeKind, type HistoryEntry, type Preference, type PreferenceInput, type PreferencePatch, type ReferenceInput,
   type ReferenceVideo, type Technique, type TechniqueInput,
 } from "./types";
@@ -107,19 +108,28 @@ const referenceRow = (r: ReturnType<typeof referenceInput.parse>) => ({
 });
 
 const TECH_COLS_BASE = "id, name, category, description, purpose, use_cases, avoid_cases, industries, formats, platforms, objectives, examples, mistakes, capabilities, related, conflicts, evaluation, hook, style, evidence, evidence_class, confidence, status, version, reviewed_at, created_at, updated_at, is_synthetic";
-/** With `reach` (types.ts TECHNIQUE_REACHES), the column supabase/editing-knowledge-seed.sql adds. */
-const TECH_COLS = `${TECH_COLS_BASE}, reach`;
 /**
- * The database has no `reach` column yet (the seed SQL that adds it has not been run): every technique is then read as
- * `text`, which is what each one was before the column existed, and no technique is read as an editor rule.
+ * With the two columns supabase/editing-knowledge-seed.sql adds: `reach` (types.ts TECHNIQUE_REACHES) and `detail`
+ * (types.ts DETAIL_FIELDS, the fields added 2026-12-07, one jsonb object).
+ */
+const OPTIONAL_COLS = ["reach", "detail"] as const;
+/**
+ * A column the database does not have yet (the seed SQL that adds it has not been run). Without `reach` every
+ * technique is read as `text`, which is what each one was before the column existed, and none as an editor rule;
+ * without `detail` a technique has none of the fields it holds, which is what every technique was before it.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const noReach = (error: any): boolean => Boolean(error) && /\breach\b/.test(String(error?.message ?? "")) && /column|does not exist|schema cache/i.test(String(error?.message ?? ""));
-/** A read of techniques, with `reach` where the column exists and without it where it does not. */
+const missingCol = (error: any, col: string): boolean => Boolean(error) && new RegExp(`\\b${col}\\b`).test(String(error?.message ?? "")) && /column|does not exist|schema cache/i.test(String(error?.message ?? ""));
+/** A read of techniques, with each optional column where it exists and without it where it does not. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function readTechniques(run: (cols: string) => PromiseLike<{ data: any; error: any }>): Promise<{ data: any; error: any }> {
-  const first = await run(TECH_COLS);
-  return noReach(first.error) ? run(TECH_COLS_BASE) : first;
+  let cols: string[] = [...OPTIONAL_COLS];
+  for (;;) {
+    const res = await run([TECH_COLS_BASE, ...cols].join(", "));
+    const gone = cols.find((c) => missingCol(res.error, c));
+    if (!gone) return res;
+    cols = cols.filter((c) => c !== gone);
+  }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -130,9 +140,28 @@ const toTechnique = (r: any): Technique => ({
   related: r.related ?? [], conflicts: r.conflicts ?? [], evaluation: r.evaluation ?? [], hook: r.hook ?? null, style: r.style ?? {},
   evidence: r.evidence ?? [], evidenceClass: r.evidence_class, confidence: r.confidence, status: r.status, version: r.version,
   reviewedAt: iso(r.reviewed_at), createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, isSynthetic: !!r.is_synthetic,
-  // Only a stored `editor_rule` is one; anything else (no column, null, a value this code does not know) is `text`.
-  ...(r.reach === "editor_rule" ? { reach: "editor_rule" as const } : {}),
+  // Only a stored `editor_rule` or `staged` is one; anything else (no column, null, a value this code does not know) is `text`.
+  // A stored `staged` is staged (types.ts TECHNIQUE_REACHES), and set aside by retrieval until released.
+  ...(r.reach === "editor_rule" || r.reach === "staged" ? { reach: r.reach as "editor_rule" | "staged" } : {}),
+  // The fields in `detail` that are there, each as stored (written through the schema, so already valid).
+  ...detailOf(r.detail),
 });
+
+/** The `detail` column's fields (DETAIL_FIELDS); anything else in it, or a value that is not an object, is ignored. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function detailOf(d: any): Partial<Technique> {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return {};
+  const out: Record<string, unknown> = {};
+  for (const k of DETAIL_FIELDS) if (d[k] !== undefined && d[k] !== null) out[k] = d[k];
+  return out as Partial<Technique>;
+}
+
+/** The `detail` column for a technique: its DETAIL_FIELDS that are set, or null when none is. */
+export function detailRow(t: Partial<Record<(typeof DETAIL_FIELDS)[number], unknown>>): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const k of DETAIL_FIELDS) if (t[k] !== undefined) out[k] = t[k];
+  return Object.keys(out).length ? out : null;
+}
 
 const techniqueRow = (t: ReturnType<typeof techniqueInput.parse>) => ({
   id: t.id, name: t.name, category: t.category, description: t.description, purpose: t.purpose, use_cases: t.useCases,
@@ -142,6 +171,8 @@ const techniqueRow = (t: ReturnType<typeof techniqueInput.parse>) => ({
   confidence: t.confidence, status: t.status, reviewed_at: t.reviewedAt, is_synthetic: t.isSynthetic,
   // Written only when the input names it, so a technique saved without one writes no column the database may lack yet.
   ...(t.reach !== undefined ? { reach: t.reach } : {}),
+  // Likewise `detail`: written only when the technique has one of its fields.
+  ...(detailRow(t) ? { detail: detailRow(t) } : {}),
 });
 
 function iso(v: unknown): string | null {
@@ -383,13 +414,29 @@ export async function upsertTechnique(
   const parsed = techniqueInput.safeParse(input);
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   if (!opts.reason?.trim()) return fail("invalid", "Say why the technique changed; the history keeps the reason.");
+  // A combination is checked against the library on write, as the seed's test checks the seed (combinations.ts
+  // combinationMemberIssues): every member is stored, none is a combination, and no two conflict unless it says why.
+  const combo = parsed.data.combination;
+  if (combo) {
+    const ids = combo.members.map((m) => m.id);
+    const read = await readTechniques((cols) => svc.from("editing_techniques").select(cols).in("id", ids));
+    if (read.error) return dbError(read.error);
+    const library = new Map<string, Technique>((read.data ?? []).map(toTechnique).map((t: Technique) => [t.id, t]));
+    const issues = combinationMemberIssues(parsed.data, library);
+    if (issues.length) return fail("invalid", issues.join(" "));
+  }
   const row = techniqueRow(parsed.data);
   const cur = await svc.from("editing_techniques").select("id").eq("id", row.id).maybeSingle();
   if (cur.error) return dbError(cur.error);
   const { id, ...rest } = row;
-  const res = await readTechniques((cols) => cur.data
-    ? svc.from("editing_techniques").update({ ...rest, change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(cols).single()
+  // An update with none of the detail fields clears what an earlier version stored there, so the stored technique is the
+  // one given. A database without the column has nothing to clear: the write is made again without it.
+  const clear = Boolean(cur.data) && !detailRow(parsed.data);
+  const write = (withClear: boolean) => readTechniques((cols) => cur.data
+    ? svc.from("editing_techniques").update({ ...rest, ...(withClear ? { detail: null } : {}), change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(cols).single()
     : svc.from("editing_techniques").insert({ ...row, change_reason: opts.reason.trim(), change_by: opts.by || null }).select(cols).single());
+  let res = await write(clear);
+  if (clear && missingCol(res.error, "detail")) res = await write(false);
   if (res.error || !res.data) return dbError(res.error);
   return { ok: true, data: { ...toTechnique(res.data), created: !cur.data } };
 }

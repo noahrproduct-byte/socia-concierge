@@ -35,6 +35,12 @@ export type AccountContext = {
    * EDITING_KNOWLEDGE=1 (lib/editingKnowledge/cut.ts). Its own labelled section; never joined to the brief.
    */
   knowledge?: string | null;
+  /**
+   * SOCIA's professional guidance for this cut, made from its technique plan (lib/creativeDecision/plan.ts), only with
+   * the decision step on and staged knowledge released (both switches). Its own labelled section after the knowledge
+   * block; never joined to the brief. Absent, nothing is added.
+   */
+  techniqueGuide?: string | null;
 };
 
 /** The niche playbook block for the cut and the plan, when the niche scan has written one. */
@@ -46,6 +52,9 @@ export const playbookText = (acct: AccountContext): string => (acct.playbook ? `
  * the switch off sends exactly what it sent before.
  */
 export const knowledgeText = (acct: AccountContext): string => (acct.knowledge?.trim() ? `\n\n${acct.knowledge.trim()}` : "");
+
+/** The technique plan's guide, as its own section after the knowledge block; "" without one, so nothing else changes. */
+export const techniqueGuideText = (acct: AccountContext): string => (acct.techniqueGuide?.trim() ? `\n\n${acct.techniqueGuide.trim()}` : "");
 
 /** The Learn block for passes 2 and 3, with how to use it. */
 const learnedText = (acct: AccountContext): string => (acct.learned
@@ -406,7 +415,7 @@ The house style above sets the genre, length, pace and text density; the format 
 - notes: anything the editor must know (e.g. "cut away before the pan shakes at 7s").
 - emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}
+    { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
 ${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.

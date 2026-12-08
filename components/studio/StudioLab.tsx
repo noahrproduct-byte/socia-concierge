@@ -8,6 +8,9 @@
 //   rate, rate-analysis, rate-improve, build, build-collect, build-yield,
 //   opportunity, editor, editor-text, editor-finish, edit, audio, guide.
 // editor-loaded&music=cannot_verify or &music=not_available opens the cut's Sound panel with its music not served.
+// "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
+// ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
+// ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
 import type { Edl } from "@/lib/studioClips/types";
 import { addScene, effectAt, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { isSceneFx } from "@/lib/studioClips/sceneFx";
@@ -26,6 +29,10 @@ import { themeById } from "@/lib/studioClips/themes";
 import { applyTheme } from "@/lib/studioClips/themes/apply";
 import type { Track } from "@/lib/music/tracks";
 import { normalizePlaylists, type Playlist } from "@/lib/music/playlists";
+import { FEEDBACK_THINGS, handKinds, sameValue } from "@/lib/editingDna/feedback";
+import type { RememberOffer } from "@/lib/editingLearning/rememberPrompt";
+import { REMEMBER_NOTES } from "@/lib/editingLearning/words";
+import LAB_REMEMBER_OFFERS from "./labRememberOffers.json";
 
 const SCREENS = ["rate", "rate-analysis", "rate-improve", "build", "build-collect", "build-yield", "opportunity", "editor", "editor-loaded", "editor-text", "editor-finish", "edit", "audio", "guide"] as const;
 type Screen = (typeof SCREENS)[number];
@@ -40,6 +47,8 @@ const LAB_TRACKS: Track[] = [
 /** "Try again" was pressed on a ?music=cannot_verify screen: the music is served from then on. */
 let musicRetried = false;
 let labPlaylists: Playlist[] = normalizePlaylists([{ id: "energetic", trackIds: ["lab-t2"] }]);
+/** The server's "Remember this" offers for where the captions sit, as the lab answers a save with them. */
+const LAB_OFFERS = LAB_REMEMBER_OFFERS as unknown as RememberOffer[];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** The Studio API, answered from the fixtures. Everything else goes to the network. */
@@ -52,6 +61,11 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   // down the talking-clip path. Its picture is public/dev-talk.mp4 (not in the repository) and its words are
   // stand-ins with a long pause and a figure in them: they exercise the cut, they are not what is said.
   const fresh = screen === "edit" && new URLSearchParams(window.location.search).get("fresh") === "1";
+  // "Remember this" on the loaded editor: see the header.
+  const rememberParam = new URLSearchParams(window.location.search).get("remember");
+  const remember = screen === "editor-loaded" && rememberParam ? rememberParam : null;
+  // The cut as the lab last saved it, so a choice for a value the cut no longer has is refused as the route refuses it.
+  let labSaved: Edl | null = null;
   let freshEdl: unknown = null;
   const say = (text: string, at: number) => { let t = at; return text.split(" ").map((word) => { const w = { text: word, startMs: Math.round(t * 1000), endMs: Math.round((t + 0.26) * 1000), confidence: 1 }; t += /[.!?]$/.test(word) ? 0.55 : 0.29; return w; }); };
   const freshWords = [...say("Welcome to the showroom everybody.", 0.3), ...say("We have 500 rugs in stock right now.", 3.4), ...say("Come and see us.", 6.4)];
@@ -143,9 +157,33 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
         // Served after "Try again": a link (the sample video's sound stands in), so the music plays and can be exported.
         else data.music = { "lab-t1": fx.SAMPLE_URL };
       }
-      return json(data);
+      return json(remember ? { ...data, remember: { on: true, confirmed: remember === "confirmed" } } : data);
     }
-    if (p.startsWith("/api/studio/builds/") && method === "PATCH") { const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: unknown } | null; const base = fx.build(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0); return json({ ...base, edl: b?.edl ?? base.edl }); }
+    if (p.startsWith("/api/studio/builds/") && method === "PATCH") {
+      const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: Edl; byHand?: unknown } | null;
+      const base = fx.build(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
+      const edl = b?.edl ?? base.edl;
+      labSaved = edl;
+      // The server's offers for the cut as saved (lib/editingLearning/rememberOffer.ts), from the fixture it is held to
+      // (lib/editingLearning/rememberOffer.test.ts): for the things the save named as changed by hand.
+      const named = handKinds(b?.byHand);
+      const offers = remember ? LAB_OFFERS.filter((o) => named.includes(o.kind) && sameValue(FEEDBACK_THINGS[o.kind].read(edl), o.value)) : [];
+      return json(offers.length ? { ...base, edl, rememberOffers: offers } : { ...base, edl });
+    }
+    if (p === "/api/editing-dna/learned/remember" && method === "POST") {
+      const asked = (init?.body ? JSON.parse(String(init.body)) : {}) as { kind?: string; scope?: string; value?: unknown };
+      // As a connection that failed: the request never gets an answer.
+      if (remember === "fail") throw new TypeError("Failed to fetch");
+      // The route's own refusal where a preference of the customer's own stands in the way (lib/editingDna/decisions.ts DECISION_NOTES.alreadyYours).
+      if (remember === "refuse") return json({ error: 'You already have a preference of your own about this ("Where the captions sit: the bottom"). Change or remove that one first.' }, 400);
+      const o = LAB_OFFERS.find((x) => x.kind === asked.kind && sameValue(x.value, asked.value as never));
+      // As lib/editingLearning/remember.ts refuses a cut saved again with another value after the person was asked.
+      if (!o || !labSaved || !sameValue(FEEDBACK_THINGS[o.kind].read(labSaved), o.value)) return json({ error: REMEMBER_NOTES.changed(FEEDBACK_THINGS.caption_position.what) }, 400);
+      const scope = asked.scope === "project" ? "project" : "brand";
+      const lead = scope === "brand" ? REMEMBER_NOTES.savedBrand : REMEMBER_NOTES.savedProject;
+      // As lib/editingLearning/remember.ts says it once saved.
+      return json({ said: `${lead} ${o?.scopes[scope].does[remember === "confirmed" ? "confirmed" : "notConfirmed"] ?? ""}`.trim(), level: o ? { level: o.scopes[scope].level, label: o.scopes[scope].label, says: "" } : null, preference: null });
+    }
     if (p === "/api/studio/learn") return json({ outcomes: [], lessons: { published: 0, settledCount: 0, lessons: [], best: null, summary: "No posts made in Content Studio have been published yet." } });
     if (p === "/api/studio/videos") return json({ videos: fx.videos() });
     if (p === "/api/studio/library") return json({ clips: fx.library(thumbs, durationSec) });

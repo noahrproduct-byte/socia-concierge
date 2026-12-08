@@ -56,7 +56,7 @@ export const seen = { footage: true, audio: true, transcript: true, metadata: tr
 export const metadataOnly = { metadata: true, thumbnail: true, footage: false, audio: false, transcript: false };
 
 /** In-memory loaders. `detail` is brand A's brand_detail unless `detailWorkspace` says otherwise. */
-export function deps(o: { prefs?: Preference[]; refs?: ReferenceVideo[]; patterns?: Awaited<ReturnType<RetrievalDeps["loadPatterns"]>>; detail?: unknown; detailWorkspace?: string; techniques?: Technique[] } = {}): RetrievalDeps {
+export function deps(o: { prefs?: Preference[]; refs?: ReferenceVideo[]; patterns?: Awaited<ReturnType<RetrievalDeps["loadPatterns"]>>; detail?: unknown; detailWorkspace?: string; techniques?: Technique[]; stagedReleased?: boolean } = {}): RetrievalDeps {
   return {
     loadPreferences: async () => o.prefs ?? [],
     loadTechniques: async () => o.techniques ?? seedTechniques(),
@@ -64,6 +64,8 @@ export function deps(o: { prefs?: Preference[]; refs?: ReferenceVideo[]; pattern
     loadPatterns: async () => o.patterns ?? [],
     loadBrandDetail: async () => (o.detail ? { workspaceId: o.detailWorkspace ?? WS_A, detail: o.detail } : null),
     today: () => new Date("2026-11-29T12:00:00.000Z"),
+    // Absent: the server's setting, as in the product (lib/editingKnowledge/stagedFlag.ts).
+    ...(o.stagedReleased !== undefined ? { stagedReleased: o.stagedReleased } : {}),
   };
 }
 

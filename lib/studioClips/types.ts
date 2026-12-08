@@ -674,6 +674,8 @@ export type BuildPlayerData = {
   presets?: VideoPresets;
   /** The viewer may change the brand's preset (owners and admins). */
   canManageBrand?: boolean;
+  /** Whether the editor offers "Remember this" (lib/editingLearning/rememberGate.ts); absent is off. */
+  remember?: import("@/lib/editingLearning/rememberPrompt").RememberGateView;
   /** The cut's soundtrack, playable: signed URL by track id (one entry, when the cut has music). */
   music?: Record<string, string>;
   /**

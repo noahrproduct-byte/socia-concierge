@@ -56,7 +56,9 @@ describe("a niche scan's studied Reel as a reference (5a)", () => {
     expect(r.characteristics.cta).toEqual({ kind: "share" });
     expect(r.observations.filter((o) => o.basis === "described")).toEqual([{ fromSec: 0, toSec: 12.4, kind: "text", text: SAID.textOnScreen, basis: "described" }]);
     expect(r.limitations).toEqual(expect.arrayContaining([LIMITS.pace(12.4), LIMITS.seen, NO_SOUND, LIMITS.noFormat, LIMITS.multiple(2.4)]));
-    expect([r.accountName, r.accountHandle, r.sourceRef, r.format, r.performance, r.source]).toEqual([null, "test_pizza", "instagram TESTabc123", null, "unknown", "competitor"]);
+    // No handle and no display name: the link is rebuilt from the Reel's code alone.
+    expect([r.accountName, r.accountHandle, r.contentUrl, r.sourceRef, r.format, r.performance, r.source]).toEqual([null, null, "https://www.instagram.com/reel/TESTabc123/", "instagram TESTabc123", null, "unknown", "competitor"]);
+    expect(JSON.stringify(r)).not.toContain("test_pizza");
     expect(r.metrics).toEqual({ views: 12000, likes: 800 });
     expect(r.publishedAt).toBe("2026-12-01T09:00:00.000Z");
     expect(metadataOnlyIssues(r)).toEqual([]);
@@ -99,15 +101,30 @@ describe("a trend watch and a 'make a video like this' Reel", () => {
     expect(r.availability).toEqual({ metadata: false, thumbnail: false, footage: true, audio: false, transcript: false });
     expect(r.characteristics).toEqual({});
     expect(r.observations.map((o) => [o.kind, o.text, o.basis])).toEqual([["text", SAID.textOnScreen, "described"], ["framing", SAID.people("hands only"), "described"]]);
-    expect([r.contentUrl, r.accountHandle, r.source]).toEqual(["https://www.instagram.com/reel/TESTwatch01/", "test_cafe", "discover"]);
+    expect([r.contentUrl, r.accountHandle, r.source]).toEqual(["https://www.instagram.com/reel/TESTwatch01/", null, "discover"]);
+    expect(JSON.stringify(r)).not.toContain("test_cafe");
     noMarkers(r);
     expect(referenceFromWatch({ reelKey: "../x", handle: null, watchedAt: null, watch: { format: "x", opening: "y", editing: "", onScreen: [], people: "unclear" } }, { niche: null, now: NOW })).toBeNull();
   });
 
   it("a chosen Reel: metadata only, pending, nothing seen, no name", () => {
     const r = valid(referenceFromSource({ link: "https://www.instagram.com/reel/TESTsrc001/", code: "TESTsrc001", handle: "test_bar", account: "MARKERNAME", thumb: null, caption: "MARKERCAPTION", format: "Reel", views: 40000, multiplier: 3.1 }, { now: NOW }))!;
-    expect([r.analysisStatus, r.source, r.characteristics, r.observations, r.metrics, r.accountName]).toEqual(["pending", "user_selected", {}, [], { views: 40000 }, null]);
+    expect([r.analysisStatus, r.source, r.characteristics, r.observations, r.metrics, r.accountName, r.accountHandle]).toEqual(["pending", "user_selected", {}, [], { views: 40000 }, null, null]);
+    expect(r.availability.metadata).toBe(true);
     noMarkers(r);
+    expect(JSON.stringify(r)).not.toContain("test_bar");
+    // A link that names its account keeps the Reel's code only.
+    expect(referenceFromSource({ link: "https://www.instagram.com/reel/TESTsrc002/?igsh=MARKERNAME", views: null, multiplier: null }, { now: NOW })?.contentUrl).toBe("https://www.instagram.com/reel/TESTsrc002/");
+  });
+
+  it("a chosen Reel known by its code alone (the brief route): the link only, and it says so", () => {
+    const r = valid(referenceFromSource({ link: "https://www.instagram.com/reel/TESTsrc003/", views: null, multiplier: null }, { now: NOW }))!;
+    expect(r.availability).toEqual({ metadata: false, thumbnail: false, footage: false, audio: false, transcript: false });
+    expect([r.metrics, r.metricsAt, r.analysisStatus]).toEqual([{}, null, "pending"]);
+    expect(r.limitations).toEqual([LIMITS.chosen, LIMITS.linkOnly, NO_SOUND, LIMITS.noFormat]);
+    expect(metadataOnlyIssues(r)).toEqual([]);
+    // Instagram only.
+    expect(referenceFromSource({ link: "https://evil.example/instagram.com/reel/TESTsrc004/", views: 1, multiplier: null }, { now: NOW })).toBeNull();
     expect(referenceFromSource({ link: "https://example.com/x", code: null, handle: null, account: null, thumb: null, caption: null, format: null, views: null, multiplier: null }, { now: NOW })).toBeNull();
   });
 });

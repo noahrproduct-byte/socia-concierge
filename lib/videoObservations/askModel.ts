@@ -21,6 +21,7 @@
 //     kept. An answer that was cut off is handed back as no answer.
 
 import { createOnce, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { callTimeout } from "@/lib/ai/callTimeout";
 import { LOOK, type LookDeps } from "./look";
 
 /** The model a look is asked of, and priced at when its cost is estimated. Override with ANTHROPIC_MODEL_DNA_LOOK. */
@@ -55,7 +56,8 @@ export const askAboutStills: LookDeps["ask"] = (prompt, frames, opts) => askOnce
  */
 export const askAboutStillsWithin = (timeoutMs: number): LookDeps["ask"] => (prompt, frames, opts) => {
   const ms = Math.max(1_000, Math.round(timeoutMs));
-  return askOnce(prompt, frames, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms) }, opts);
+  // The signal's time runs from the send, after the cost guard's reservation (lib/anthropic.ts callTimeout).
+  return askOnce(prompt, frames, { timeout: ms, maxRetries: 0, signal: callTimeout(ms) }, opts);
 };
 
 /** The most this answer may run to: what the look counted for what it asks (./look.ts lookBudget), never over the ceiling here. */

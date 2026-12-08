@@ -14,6 +14,8 @@ let dueFails = false;
 let wsFails = false;
 const OTHER = "22222222-2222-2222-2222-222222222222";
 vi.mock("../entitlements", () => ({ getEntitlements: async () => ({ plan: "growth" }), canUseFeature: () => true }));
+// The day's scan starts are counted in the server's counters (lib/nicheScan/run.ts SCAN_CAPS); none is near its cap here.
+vi.mock("../oauth/runtime", () => ({ rateHit: async () => "ok" }));
 
 const { refreshDue } = await import("./run");
 

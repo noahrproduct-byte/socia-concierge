@@ -6,9 +6,8 @@
 // customers' rows. A late second record from a webhook or poller for the deleted
 // owner's job writes nothing; an in-flight usage row is kept once, anonymous.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { installLedger } from "./costLedgerInstall";
 import { asRequest, freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 
@@ -17,7 +16,6 @@ vi.mock("next/server", () => ({ after: () => { throw new Error("outside a reques
 import { recordCost, resetLedgerState } from "@/lib/costLedger/store";
 import { generationEntry, vizardEntry } from "@/lib/costLedger/core";
 
-const SQL = readFileSync(join(__dirname, "..", "cost-ledger.sql"), "utf8");
 const OWNER = "00000000-0000-4000-8000-0000000d0001";
 const OTHER = "00000000-0000-4000-8000-0000000d0002";
 const WS = "00000000-0000-4000-8000-0000000d00a5";
@@ -34,14 +32,15 @@ type Row = Record<string, unknown> & { micro_usd: string | null; owner_deleted: 
 beforeAll(async () => {
   ({ db } = await freshDatabase());
   await db.exec(`insert into auth.users (id) values ('${OWNER}'), ('${OTHER}')`);
-  await db.exec(SQL);
+  await installLedger(db);
   resetLedgerState();
   // The deleted-to-be account's rows: a Claude call, a Higgsfield generation and a Vizard project, each with its
   // workspace, and the jobs with their ids and keys; plus a pending reservation. And SOCIA's own system work.
   await recordCost({ ownerId: OWNER, workspaceId: WS, provider: "anthropic", feature: "caption", model: "claude-sonnet-5-5", source: "user", micros: 4200, units: { tokens_in: 100, tokens_out: 50 } }, client());
   await recordCost(generationEntry({ id: GEN_JOB, user_id: OWNER, workspace_id: WS, kind: "text_to_video", model: "kling-3", input: { durationSec: 5, quotedUsd: 0.357 }, credits_reserved: 54 }), client());
   await recordCost(vizardEntry({ id: CLIP_JOB, user_id: OWNER, workspace_id: WS, source_minutes: 12, options: { clipModel: "clip_v1" }, credits_reserved: 90 }, PROJECT, { usdPerMinute: 0.05, factor: { clip_v1: 1 } }), client());
-  await q(`select * from public.socia_cost_reserve($1, $2, 'higgsfield', 'ai_studio', null, 'user', null, 300000, '{}'::jsonb, 'generation_job', $3, $4, null)`, [OWNER, WS, GEN_JOB, `reserve:generation_job:${GEN_JOB}`]);
+  await q(`select * from public.socia_cost_guard_reserve($1, $2, 'higgsfield', 'ai_studio', null, 'user', null, 300000, '{}'::jsonb, 'generation_job', $3, $4, null,
+    '[{"scope":"account","period":"month","micros":100000000}]'::jsonb, 'shadow')`, [OWNER, WS, GEN_JOB, `reserve:generation_job:${GEN_JOB}#1`]);
   await recordCost({ ownerId: null, provider: "anthropic", feature: "niche_scan", source: "background", job: "niche-scan", micros: 900 }, client());
   await recordCost({ ownerId: OTHER, provider: "anthropic", feature: "ask", source: "user", micros: 70 }, client());
   expect((await q<{ n: number }>(`select count(*)::int n from public.cost_ledger where user_id = $1`, [OWNER]))[0].n).toBe(4);

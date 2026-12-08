@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const budget = { spent: vi.fn(async (_job: string) => false), add: vi.fn(async (_micros: number) => undefined) };
 vi.mock("@/lib/jobBudget", () => ({ jobBudgetSpent: (job: string) => budget.spent(job), addJobSpend: (m: number) => budget.add(m) }));
 
-import { COMPETITOR_LOOK_JOB, competitorKey, competitorStills, guardedLookDeps, lookAtCompetitorReel, type CompetitorLookDeps } from "./look";
+import { COMPETITOR_LOOK_JOB, competitorKey, competitorStills, guardedLookDeps, lookAtCompetitorReel, resolveReelFile, type CompetitorLookDeps, type ReelFile } from "./look";
 
 const MEASURED = { durationSec: 12, cutTimes: [3, 7], cutScanSec: 12 };
 const still = (atSec: number) => ({ atSec, media_type: "image/jpeg" as const, data: "VEVTVA==" });
@@ -18,7 +18,10 @@ const deps = (over: Partial<CompetitorLookDeps> = {}) => {
   const d: CompetitorLookDeps = { svc: untouchable as never, askWithin: () => ask, model: "claude-sonnet-5-5", leftMs: () => 200_000, now: () => new Date("2026-12-07T10:00:00Z"), on: () => true, spent: async () => false, ...over };
   return { d, ask };
 };
-const look = (d: CompetitorLookDeps, shortCode = "TESTcomp01") => lookAtCompetitorReel(d, { shortCode, measurements: MEASURED, taken: [still(1)] });
+const VIDEO = "https://scontent.cdninstagram.com/v/TEST.mp4";
+const stills = vi.fn(async (_v: string, times: number[]) => times.map(still));
+const fileFor = (code: string) => resolveReelFile(async () => [{ permalink: `https://www.instagram.com/reel/${code}/`, video: VIDEO }], "test_acct", code);
+const look = async (d: CompetitorLookDeps, shortCode = "TESTcomp01") => lookAtCompetitorReel(d, { file: (await fileFor(shortCode))!, measurements: MEASURED, stills });
 
 afterEach(() => { vi.unstubAllEnvs(); budget.spent.mockClear(); budget.spent.mockImplementation(async () => false); });
 
@@ -65,8 +68,31 @@ describe("a competitor's look is always under the look guards", () => {
     expect(guardedLookDeps(deps({ maxUsd: () => 5 }).d).maxUsd!()).toBe(0.03);
   });
 
-  it("a code that is not a Reel's is never looked at", async () => {
+  it("a code that is not a Reel's is never resolved, so never looked at", async () => {
     vi.stubEnv("EDITING_DNA_LOOK", "1");
-    expect(await look(deps().d, "not a code!")).toEqual({ status: "no_key" });
+    expect(await fileFor("not a code!")).toBeNull();
+    expect(await look(deps().d, "not a code!")).toEqual({ status: "not_resolved" });
+  });
+});
+
+describe("what is looked at is bound to the key it is kept under", () => {
+  it("only a file Instagram's answer gives for that very code; never a link handed in", async () => {
+    vi.stubEnv("EDITING_DNA_LOOK", "1");
+    const { d, ask } = deps();
+    stills.mockClear();
+    // A made-up file with the right shape is not a resolved one.
+    const forged = { code: "TESTcomp01", video: VIDEO } as ReelFile;
+    expect(await lookAtCompetitorReel(d, { file: forged, measurements: MEASURED, stills })).toEqual({ status: "not_resolved" });
+    // Instagram's answer has no post with this code, a post with another code, a file off Instagram's servers, or no answer.
+    expect(await resolveReelFile(async () => [{ permalink: "https://www.instagram.com/reel/TESTother1/", video: VIDEO }], "test_acct", "TESTcomp01")).toBeNull();
+    expect(await resolveReelFile(async () => [{ permalink: "https://www.instagram.com/reel/TESTcomp01/", video: "https://evil.example/x.mp4" }], "test_acct", "TESTcomp01")).toBeNull();
+    expect(await resolveReelFile(async () => null, "test_acct", "TESTcomp01")).toBeNull();
+    expect(await resolveReelFile(async () => { throw new Error("TEST"); }, "test_acct", "TESTcomp01")).toBeNull();
+    expect(await resolveReelFile(async () => [], "../x", "TESTcomp01")).toBeNull();
+    const good = (await fileFor("TESTcomp01"))!;
+    expect(good).toEqual({ code: "TESTcomp01", video: VIDEO });
+    expect(Object.isFrozen(good)).toBe(true);
+    expect(stills).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 });

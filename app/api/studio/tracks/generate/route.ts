@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     if (u.denied) return u.denied;
     let made: { id: string; path: string } | null = null;
     try {
-      const { audio } = await composeMusic({ prompt: musicPrompt({ reference, mood, seconds }), seconds });
+      const { audio } = await composeMusic({ prompt: musicPrompt({ reference, mood, seconds }), seconds, ownerId: ctx.ownerId });
       recordMusic(ctx.ownerId, seconds);
       made = await registerTrack(ctx.client, { ownerId: ctx.ownerId, wsId, uploaderId: viewerId, name: aiMusicName({ mood, bpm: reference?.bpm }), sourceName: "SOCIA AI music", durationSec: seconds, ext: "mp3" });
       const { error } = await storageClient(ctx.client).storage.from(STUDIO_BUCKET).upload(made.path, audio, { contentType: "audio/mpeg", upsert: true });

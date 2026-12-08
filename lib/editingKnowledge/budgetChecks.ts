@@ -49,8 +49,9 @@ export function expectHierarchyKept(full: EditingContextPackage, none: EditingCo
   expect(none.budget.omitted.some(temporary), `${label}: project_instruction omitted at a zero budget`).toBe(false);
   for (const p of MANDATORY_PARTS as (keyof EditingContextPackage["parts"])[]) expect(cut.parts[p], `${label}: ${p}`).toEqual(full.parts[p]);
   expect(cut.parts.personal_dna.filter(isMandatory), `${label}: temporary preferences`).toEqual(full.parts.personal_dna.filter(isMandatory));
-  // Within the budget unless the mandatory items alone are over it.
-  expect(cut.budget.overBudget).toBe(cut.budget.mandatoryChars > cut.budget.maxChars);
+  // Within the budget unless what is never removed (the mandatory items, and protected supporting text where the request
+  // protected it) alone is over it.
+  expect(cut.budget.overBudget).toBe(cut.budget.mandatoryChars + (cut.budget.protectedChars ?? 0) > cut.budget.maxChars);
   if (!cut.budget.overBudget) expect(cut.stats.chars, `${label}: chars`).toBeLessThanOrEqual(cut.budget.maxChars);
 
   // Each item's rank and role, from the zero-budget record; the winners there are exactly the decisions' winners.

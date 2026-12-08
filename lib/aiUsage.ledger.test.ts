@@ -30,7 +30,7 @@ import { markCall } from "./ai/callMeta";
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const res = { model: "claude-sonnet-5-5", usage: { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 } };
 
-beforeEach(() => { for (const f of Object.values(h)) f.mockClear(); req.on = false; req.queued = []; });
+beforeEach(() => { for (const f of Object.values(h)) f.mockClear(); req.on = false; req.queued = []; vi.unstubAllEnvs(); });
 
 describe("AI usage into the cost ledger", () => {
   it("records a person's Claude call in all three places", async () => {
@@ -75,7 +75,23 @@ describe("AI usage into the cost ledger", () => {
     expect(((h.recordCost.mock.calls[0] as unknown[])[0] as { units: Record<string, unknown> }).units).not.toHaveProperty("retried");
   });
 
-  it("records transcription, music and voice with their providers", () => {
+  it("in shadow (the default), records transcription, music and voice with their providers exactly as before when no reservation was made for them", () => {
+    recordTranscription(OWNER, "clipper", 600);
+    recordMusic(OWNER, 30);
+    recordVoice(OWNER, 1200);
+    const rows = h.recordCost.mock.calls.map((c) => (c as unknown[])[0] as { provider: string; feature: string; micros: number });
+    expect(rows.map((r) => [r.provider, r.feature, r.micros])).toEqual([
+      ["assemblyai", "transcribe", transcriptionMicros(600)],
+      ["elevenlabs", "music_track", musicMicros(30)],
+      ["elevenlabs", "voiceover", voiceMicros(1200)],
+    ]);
+    // Written exactly as main writes them: no reservation key.
+    for (const c of h.recordCost.mock.calls) expect((c as unknown[])[2]).toBeUndefined();
+    expect(h.addSpend.mock.calls).toEqual([[OWNER, transcriptionMicros(600)], [OWNER, musicMicros(30)], [OWNER, voiceMicros(1200)]]);
+  });
+
+  it("with the guard off, records transcription, music and voice with their providers", () => {
+    vi.stubEnv("COST_GUARD_MODE", "off");
     recordTranscription(OWNER, "clipper", 600);
     recordMusic(OWNER, 30);
     recordVoice(OWNER, 1200);

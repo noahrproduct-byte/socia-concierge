@@ -14,9 +14,8 @@ describe("withPrivateTables", () => {
     expect(client.from("scheduled_posts")).toEqual({ via: "session", t: "scheduled_posts" });
   });
 
-  it("reaches the tables other customers' feeds and paid jobs trust through the server role (competitor-snapshots-server-only.sql)", () => {
+  it("reaches the table other customers' feeds and paid jobs trust through the server role (competitor-snapshots-server-only.sql)", () => {
     expect(client.from("ig_competitor_snapshots")).toEqual({ via: "service", t: "ig_competitor_snapshots" });
-    expect(client.from("intelligence_jobs")).toEqual({ via: "service", t: "intelligence_jobs" });
   });
 
   it("keeps the session's auth and storage", async () => {
@@ -46,8 +45,6 @@ describe("every token-table query names its owner", () => {
     "lib/commentAuto.ts", // 30-minute comment inbox refresh, every connected brand
     "lib/metaDeletion.ts", // Meta's signed deletion callback, by app-scoped id
     "lib/discoverTrending.ts", // Trending pool: every customer's saved Instagram reads, capped per owner
-    "lib/nicheScan/run.ts", // niche-scan job runner: claims and saves jobs of every account by job id
-    "lib/intel/dailyRun.ts", // daily insights refresh, every brand's last finished job
   ]);
   const files: string[] = [];
   const walk = (d: string) => {

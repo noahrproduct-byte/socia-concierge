@@ -11,6 +11,7 @@
 // the next invocation (lib/nicheScan/run.ts). Everything here is pure.
 
 import { provenReels, type TrendingReel } from "../trendSignals";
+import type { ScanLookState } from "../editingKnowledge/references/scanLook";
 
 export const NICHE_SCAN_KIND = "niche_scan";
 
@@ -116,6 +117,13 @@ export type ScanState = {
   /** Plain notes on what could not be read, shown with the playbook. */
   notes: string[];
   startedAt: string;
+  /**
+   * The competitor looks begun after the playbook is written (lib/editingKnowledge/references/scanLook.ts): the
+   * Reel codes done this job and what came of each. Present only when the look setting and the editing knowledge
+   * switch were both on; absent on every scan today. Like the whole state, it can be written by the owner's own
+   * session, so scanLook.ts reads it through a strict schema and lets nothing in it choose a video, a key or a count.
+   */
+  look?: ScanLookState;
 };
 
 export function initialState(size: ScanSize, niche: string | null, now: Date): ScanState {
@@ -141,39 +149,13 @@ export function mergeReels(have: TrendingReel[], add: TrendingReel[]): TrendingR
     .slice(0, READ_CAP);
 }
 
-/** A stored state, or null when it isn't one this version wrote. */
+/**
+ * A loose check of a state's shape, or null. Not for running a job: a step runs only from a state the server signed
+ * and the strict schema accepts (lib/nicheScan/state.ts openState); the card reads it with viewState.
+ */
 export function readState(v: unknown): ScanState | null {
   const s = v as ScanState | null;
   return s && s.v === 1 && PHASE_ORDER.includes(s.phase) && s.counts ? s : null;
-}
-
-const PLATFORM_URL = /^https:\/\/(www\.|m\.)?(instagram\.com|youtube\.com|youtu\.be)\//i;
-
-/**
- * Why a saved job state can't be run, or null when it can. A job row could be written by a browser session before
- * supabase/competitor-snapshots-server-only.sql, so before any paid step the state must be one the server itself
- * would have written: a size the owner's plan allows, no more accounts or Reels than that size reads, only platform
- * links, and Reels to study that are only the server's own choice from what was read (pickReels). Pure.
- */
-export function invalidState(s: ScanState, allowed: ScanSize): string | null {
-  const cfg = SCAN_SIZES[s.size];
-  if (!cfg) return "unknown size";
-  if (s.size === "full" && allowed !== "full") return "size not on the plan";
-  const arr = (v: unknown) => Array.isArray(v);
-  if (!arr(s.accounts) || !arr(s.reels) || !arr(s.picked) || !arr(s.notes) || !s.watched || typeof s.watched !== "object" || Array.isArray(s.watched)) return "malformed";
-  if (s.accounts.length > cfg.igAccounts + cfg.ytAccounts) return "too many accounts";
-  if (!Number.isInteger(s.igRead) || s.igRead < 0 || s.igRead > s.accounts.length) return "malformed";
-  if (s.reels.length > READ_CAP || s.reels.some((r) => !r || typeof r.url !== "string" || !PLATFORM_URL.test(r.url))) return "reels not read by SOCIA";
-  if (s.picked.length > cfg.watch + cfg.weak) return "too many picked";
-  if (s.picked.length) {
-    // Every picked Reel is one of the server's own picks (the list can be shorter: picks never studied are dropped when
-    // the month's AI allowance runs out).
-    const own = new Map(pickReels(s.reels, s.size).map((r) => [r.id, r.url]));
-    if (s.picked.some((r) => !r || own.get(r.id) !== r.url)) return "picked not SOCIA's choice";
-  } else if (s.phase === "watch") return "nothing picked";
-  const ids = new Set(s.picked.map((r) => r.id));
-  if (Object.keys(s.watched).some((id) => !ids.has(id))) return "watched not picked";
-  return null;
 }
 
 /** Whether the next step of this phase fits in the time left. */
@@ -183,7 +165,21 @@ export const stepFits = (phase: ScanPhase, msLeft: number): boolean => phase !==
 export const nextPhase = (p: ScanPhase): ScanPhase => PHASE_ORDER[Math.min(PHASE_ORDER.length - 1, PHASE_ORDER.indexOf(p) + 1)];
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const compactCaption = (s: string | null) => (s ? s.replace(/\s+/g, " ").trim().slice(0, 300) : null);
+/**
+ * At most `max` UTF-16 units of `s`, cut between code points (an emoji is kept whole or left out), with any lone
+ * surrogate removed, so no half character is ever stored or sent in a prompt. Pure.
+ */
+export function cutText(s: string, max: number): string {
+  const clean = s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+  if (clean.length <= max) return clean;
+  let out = "";
+  for (const ch of clean) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out;
+}
+const compactCaption = (s: string | null) => (s ? cutText(s.replace(/\s+/g, " ").trim(), 300) : null);
 
 /** A ranked Reel as the scan keeps it. */
 export function toScanReel(r: TrendingReel, id: string, proven: boolean): ScanReel {

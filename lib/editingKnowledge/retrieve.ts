@@ -73,6 +73,14 @@
 //     none of these: it is held apart as soon as the library is read, never
 //     selected, named, listed or sent, and lends nothing (counted only, D67).
 //     The active ones are returned in `editorRules` for the decision record.
+//   - A combination of techniques (types.ts combinationSpec) is held apart the
+//     same way (D68): never selected, named, listed or sent. It is returned in
+//     `combinations`, as a structured group, when every member passed the
+//     filters for this request and at least one is selected.
+//   - A staged technique (types.ts TECHNIQUE_REACHES), while staged knowledge
+//     is not released (./stagedFlag.ts, EDITING_KNOWLEDGE_STAGED exactly "1";
+//     set nowhere), is set aside the same way (D69); the ids of those that
+//     would have been eligible are listed in `staged`. Released, it is text.
 //   - A reference lends its characteristics only when the person chose it for
 //     this project (referenceIds), or when its format is known and is the
 //     request's known format. Any other reference, including every unchosen
@@ -106,6 +114,8 @@
 //     say why they are empty. There is no classifier here.
 
 import { LESSONS_SOURCE } from "./contextBlock";
+import { combinationGroup, type CombinationGroup } from "./combinations";
+import { stagedReleased } from "./stagedFlag";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
@@ -121,7 +131,7 @@ import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
   type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest,
   type FilteredCount, type FilteredItem, type FilteredKind, type FilterReport, type ItemKind,
-  type EditorRuleEntry, type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
+  type EditorRuleEntry, type PackageItem, type PackagePart, type Planning, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
 } from "./types";
 
@@ -157,6 +167,13 @@ export type RetrieveInput = EditingContextRequest & {
    */
   lessons?: string | null;
   playbook?: string | null;
+  /**
+   * Asked only by a cut the decision step makes with staged knowledge released (both switches on; cut.ts
+   * CutKnowledgeArgs.plan): the package then carries `planning`, the eligible techniques in this order with their score
+   * terms and the combinations with an eligible member, for the technique plan (lib/creativeDecision/plan.ts). It
+   * changes nothing else: every item, decision, budget record and the block are what they are without it.
+   */
+  plan?: boolean;
 };
 
 /** Where the account's own lessons are said to come from (a data item of the brand part; contextBlock.ts shows it with the data). */
@@ -188,6 +205,15 @@ const OBSERVATIONS_PER_REFERENCE = 4;
  * own guidance, which gives way first.
  */
 const SUPPORT_ORDER: readonly PackagePart[] = ["footage_analysis", "dialogue", "brand", "professional", "competitive", "socia_guidance"];
+/** Supporting text a filled request protects from the budget (RetrievalDeps.protectSupport): what the cut is about, who it is for, and SOCIA's guidance for it. */
+export const PROTECTED_PARTS: readonly PackagePart[] = ["footage_analysis", "brand", "socia_guidance"];
+/**
+ * When what a filled request protects is over the budget on its own, the supporting sections shed whole, lowest first
+ * (removal.ts `shed`): SOCIA's fuller version and guidance (never block lines: the cut's own text carries them under
+ * their own headings, analysis.ts briefText), then the account's lessons, then the footage analysis. The brand's
+ * requirements and confirmed preferences, the industry line and the person's own parts are never removed.
+ */
+export const SHED_ORDER = { socia_guidance: 1, lessons: 2, footage_analysis: 3 } as const;
 /** The pinned tie term between units of one rank, after the mandatory ones: the library each comes from. */
 const TIER = { request: 0, preference: 1, reference: 2, technique: 3, pattern: 4, other: 5 } as const;
 
@@ -219,6 +245,21 @@ export type RetrievalDeps = {
   knownGaps?: FilteredCount[];
   /** Run the loaders one after another instead of together (a client that runs one statement at a time, like the PGlite test client). Default false. */
   sequential?: boolean;
+  /** Whether staged techniques are released to this cut. Default: the server's setting (./stagedFlag.ts), read at the call. */
+  stagedReleased?: boolean;
+  /**
+   * Given only for a cut the decision step makes whose request was filled (cut.ts requestFor; the rule is
+   * docs/editor/CREATIVE_DECISIONS.md section 20). `protectSupport`: the brand's requirements and confirmed preferences
+   * are never removed by the budget, and the footage analysis, the brand line and SOCIA's guidance (PROTECTED_PARTS) are
+   * kept ahead of everything unprotected, shed whole in SHED_ORDER only when the protected parts alone are over
+   * (removal.ts `protected`, `shed`). `planBound`: asked once the
+   * conflicts are resolved and the plan's candidates are known (both independent of what the budget removes), it gives
+   * the ids of the techniques the cut's technique plan will send (guide or execute); every other technique is set aside
+   * before the caps and the budget, counted under D70, and travels nowhere in the package (its values were already on
+   * the ladder, and the plan's record names it). Absent: as before.
+   */
+  protectSupport?: boolean;
+  planBound?: (draft: Pick<EditingContextPackage, "decisions" | "planning" | "editorRules">) => ReadonlySet<string> | null;
   /** Milliseconds, for latency. Defaults to performance.now. */
   clock?: () => number;
   /** For the age of reference numbers. */
@@ -398,11 +439,18 @@ function techniqueRank(t: Technique): ConflictRank {
 }
 
 /** A reference's characteristics and observations, without anything it could not have seen or heard. */
+/** The sources whose references are other accounts' public Reels: never named by their account in what a cut is sent. */
+const OTHERS_REELS: ReadonlySet<string> = new Set(["competitor", "discover", "user_selected"]);
+
 function reachable(r: ReferenceVideo): { characteristics: StyleSpec; observations: ReferenceVideo["observations"]; struck: string[] } {
   const heard = r.availability.audio || r.availability.transcript;
   const struck: string[] = [];
   const characteristics: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(r.characteristics ?? {})) {
+  // What a look saw in a reference's frames (its "as seen" places, style.ts FOUND_LEAVES: a competitor Reel's look,
+  // references/lookMap.ts) is a model's words about stills, never a value a cut may take: taken out here, as
+  // withoutSeen takes it out of a preference, so a reference that lends its style never lends these. Its observations
+  // ("Look: ...", described) stay, as data.
+  for (const [k, v] of Object.entries(withoutSeen(r.characteristics ?? {}).style ?? {})) {
     const visual = (VISUAL_SECTIONS as readonly string[]).includes(k);
     if ((visual && !r.availability.footage) || (k === "audio" && !heard)) struck.push(k);
     else characteristics[k] = v;
@@ -496,8 +544,21 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // the package (and the knowledge block made from it) is exactly what it is without them. They are counted like any
   // row read (stats.considered; filtered.counts D67, or D39 for a deprecated one, which is not held). The active ones
   // go to `editorRules` for the decision step's record.
-  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule");
+  // Combinations of techniques (types.ts combinationSpec) are held apart the same way: never selected, listed, budgeted
+  // or sent, lending no value; one is returned as a structured group in `combinations` when its members are eligible
+  // for this request (below, after the techniques are scored). Counted as read, and under D68.
+  // Staged techniques (types.ts TECHNIQUE_REACHES "staged"), while not released (./stagedFlag.ts): set aside here, before
+  // naming, selection, the block, the budget and style lending, counted under D69 (D39 when deprecated); the ids of
+  // those that would have been eligible are listed in `staged` (below). Released, they are text techniques.
+  const released = deps.stagedReleased ?? stagedReleased();
+  const stagedRows = released ? [] : loadedTechniques.filter((t) => t.reach === "staged" && !t.combination);
+  tally({ inventory: "D69", stage: "filter", library: "techniques", what: "staged techniques (not yet released to cuts)", reason: "set aside before naming, selection, the block, the budget and style lending; the ones that would have been eligible are listed by id in staged", count: stagedRows.filter((t) => t.status === "active").length });
+  tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: stagedRows.filter((t) => t.status !== "active").length });
+  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule" && !t.combination && (released || t.reach !== "staged"));
   const ruleRows = loadedTechniques.filter((t) => t.reach === "editor_rule");
+  const comboRows = loadedTechniques.filter((t) => t.reach !== "editor_rule" && t.combination);
+  tally({ inventory: "D68", stage: "filter", library: "techniques", what: "combinations of techniques", reason: "held apart: returned only as a structured group in combinations when every member is eligible, never sent to the model as text and never lending a value", count: comboRows.filter((t) => t.status === "active").length });
+  tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: comboRows.filter((t) => t.status !== "active").length });
   tally({ inventory: "D67", stage: "filter", library: "techniques", what: "editor rules (rules the editor applies by itself)", reason: "held apart in editorRules for the decision step's record: never sent to the model and never lending a value", count: ruleRows.filter((t) => t.status === "active").length });
   tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: ruleRows.filter((t) => t.status !== "active").length });
   const editorRules: EditorRuleEntry[] = ruleRows
@@ -742,6 +803,25 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   scored.sort((a, b) => b.fit - a.fit
     || (a.fit ? 0 : Number(b.industry) - Number(a.industry) || b.words.length - a.words.length)
     || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
+  // Combinations whose members are all eligible here (they passed the filters above) and at least one selected:
+  // returned as structured groups (combinations.ts combinationGroup), in id order. Nothing of them reaches the parts.
+  const eligibleIds = new Set(scored.map((x) => x.t.id));
+  const selectedIds = new Set(scored.filter((x) => x.fit > 0).map((x) => x.t.id));
+  const combinations: CombinationGroup[] = [...comboRows].filter((t) => t.status === "active").sort((a, b) => a.id.localeCompare(b.id))
+    .map((t) => combinationGroup(t, eligibleIds, selectedIds)).filter((g): g is CombinationGroup => g !== null);
+  // The staged techniques that would have been eligible here: active, in a category asked for, and in scope for the
+  // request's format and platform, as a text technique must be (naming is not read for them). A combination with a
+  // staged member follows its members: listed here when every member would have been eligible, never returned above.
+  const stagedEligible = new Set(stagedRows.filter((t) => t.status === "active"
+    && (!input.techniqueCategories?.length || input.techniqueCategories.includes(t.category))
+    && (!t.formats.length || (!!format && t.formats.includes(format)))
+    && (!t.platforms.length || (!!platform && t.platforms.includes(platform)))).map((t) => t.id));
+  const stagedIds = new Set(stagedRows.map((t) => t.id));
+  const staged = [
+    ...stagedEligible,
+    ...comboRows.filter((t) => t.status === "active" && t.combination!.members.some((m) => stagedIds.has(m.id))
+      && t.combination!.members.every((m) => eligibleIds.has(m.id) || stagedEligible.has(m.id))).map((t) => t.id),
+  ].sort();
   // The format (and platform) the request did not name: one constraint each, counting every kind it left out.
   const KIND_WORDS: Record<FilteredKind, [string, string]> = {
     stated: ["stated preference", "stated preferences"], temporary: ["temporary preference for this project", "temporary preferences for this project"],
@@ -804,7 +884,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       : !row ? "no reference with this id is in this brand's references"
       : row.analysisStatus === "outdated" ? "its analysis is outdated, so what SOCIA read from it may no longer hold; analyse it again to use it"
       : "it did not pass the filters for this request";
-    const who = row?.accountHandle ? `@${row.accountHandle.replace(/^@/, "")}` : id;
+    const who = row?.accountHandle && !OTHERS_REELS.has(row.source) ? `@${row.accountHandle.replace(/^@/, "")}` : id;
     constraints.push({
       kind: "missing_data",
       text: `A reference the person chose for this edit (${who}) could not be used: ${why}. Nothing from it is in this package.`,
@@ -889,7 +969,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     mandatoryUnit(item("platform_requirements", "requirement", { library: "platform", source: "the platform this edit is for, as given in the request", evidence: "technical_fact", confidence: "high" }, `Made for ${PLATFORM_NAME[platform]}.`), 4);
   }
   if (industry || input.audience?.trim()) {
-    const bits = [industry ? `Industry: ${industry}. It informs which knowledge is relevant; it does not set the content format.` : null, input.audience?.trim() ? `Audience: ${quote(input.audience.trim(), 200)}` : null].filter(Boolean);
+    // On a filled request the line is protected, so the niche is quoted within the quote limit and cannot grow it.
+    const bits = [industry ? `Industry: ${deps.protectSupport ? quote(industry, 120) : industry}. It informs which knowledge is relevant; it does not set the content format.` : null, input.audience?.trim() ? `Audience: ${quote(input.audience.trim(), 200)}` : null].filter(Boolean);
     unit({ item: item("brand", "data", { library: "brand", source: "the request's brand fields", evidence: "inferred", confidence: "unknown" }, bits.join(" ")), rank: null, tier: TIER.other, sub: 0 });
   }
 
@@ -950,7 +1031,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const r = x.r;
     const { characteristics, observations, struck } = reachable(r);
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
-    const who = [r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName ?? "an account", PLATFORM_NAME[r.platform], r.industry, r.format?.replace(/_/g, " ")].filter(Boolean).join(", ");
+    // Another account's Reel (a scan's, a trend watch's or one a person started from) is never named by its account,
+    // whatever an older row still holds (docs/editing-knowledge/README.md, "Competitive library").
+    const named = !OTHERS_REELS.has(r.source);
+    const handleOf = named && r.accountHandle ? r.accountHandle : null;
+    const who = [handleOf ? `@${handleOf.replace(/^@/, "")}` : (named ? r.accountName : null) ?? "an account", PLATFORM_NAME[r.platform], r.industry, r.format?.replace(/_/g, " ")].filter(Boolean).join(", ");
     const hasChars = x.lends === 1 && Object.keys(characteristics).length > 0;
     // Chosen, or lending its values: it ranks, so every observation and limitation is quoted whole. Listed as data only
     // (supporting text): at most four observations, each observation and limitation shortened.
@@ -965,9 +1050,9 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       ? (format ? "listed as data only: not chosen for this edit and not known to be in this format, so its values are not applied" : "listed as data only: not chosen for this edit and the content format is unknown, so its values are not applied")
       : null;
     const own: Constraint[] = [];
-    if (!r.availability.footage) own.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
-    if (struck.length) own.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
-    const handle = r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.id;
+    if (!r.availability.footage) own.push({ kind: "missing_data", text: `Reference ${handleOf ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
+    if (struck.length) own.push({ kind: "missing_data", text: `Reference ${handleOf ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
+    const handle = handleOf ? `@${handleOf.replace(/^@/, "")}` : r.id;
     unit({
       item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
       constraints: own, chosen: x.sel === 1, tier: TIER.reference, sub: i,
@@ -1026,6 +1111,44 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     if (u) wins.set(u, [...(wins.get(u) ?? []), dec.path]);
   }
 
+  // The technique plan's candidates (lib/creativeDecision/plan.ts), only when asked: read from what is above, changing nothing.
+  const planning: Planning | null = input.plan ? {
+    techniques: scored.map((x, i) => ({
+      id: x.t.id, name: x.t.name, category: x.t.category, version: x.t.version, reach: x.t.reach === "staged" ? "staged" as const : "text" as const,
+      kind: x.t.kind ?? null, evidenceClass: x.t.evidenceClass, rank: techniqueRank(x.t), order: i,
+      fit: x.fit, named: x.named, industry: x.industry, words: x.words.length,
+      description: x.t.description, steps: [...(x.t.steps ?? [])], avoidCases: [...x.t.avoidCases], conflicts: [...x.t.conflicts], evaluation: [...x.t.evaluation],
+      capabilities: [...x.t.capabilities], style: x.t.style ?? {},
+    })),
+    combinations: comboRows.filter((t) => t.status === "active" && t.combination!.members.some((m) => eligibleIds.has(m.id))).sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({
+      id: t.id, name: t.name, category: t.category, version: t.version, kind: t.kind ?? null, evidenceClass: t.evidenceClass, rank: techniqueRank(t),
+      members: t.combination!.members.map((m) => ({ id: m.id, role: m.role, order: m.order })),
+      memberConflicts: (t.combination!.memberConflicts ?? []).map((p) => ({ a: p.a, b: p.b })),
+      rules: [...(t.combination!.rules ?? [])],
+      description: t.description, steps: [...(t.steps ?? [])], avoidCases: [...t.avoidCases], evaluation: [...t.evaluation],
+      capabilities: [...t.capabilities], style: t.style ?? {},
+      eligibleMembers: t.combination!.members.filter((m) => eligibleIds.has(m.id)).map((m) => m.id),
+      group: combinations.some((g) => g.id === t.id),
+    })),
+  } : null;
+
+  // With a filled request (RetrievalDeps above): the techniques the plan will not send set aside, counted (D70), and
+  // the protected supporting text marked. Neither runs otherwise.
+  const used = planning && deps.planBound ? deps.planBound({ decisions: resolution.decisions, planning, ...(editorRules.length ? { editorRules } : {}) }) : null;
+  const unplanned = new Set(used ? order.filter((u) => u.item.part === "professional" && u.item.provenance.library === "techniques" && !used.has(u.item.provenance.entryId ?? "")) : []);
+  if (unplanned.size) tally({ inventory: "D70", stage: "filter", library: "techniques", what: "techniques the cut's technique plan does not send", reason: "the plan chose others for this cut, and its guide carries the professional text; the ladder had already weighed their values", count: unplanned.size });
+  if (deps.protectSupport) for (const u of order) {
+    if (u.mandatory || u.capKey) continue;
+    // The brand's requirements and confirmed preferences: above every technique and never removed.
+    if (u.item.part === "personal_dna" && (u.rank === "brand_requirement" || u.rank === "confirmed_preference")) { u.protected = true; continue; }
+    if (u.rank || !PROTECTED_PARTS.includes(u.item.part)) continue;
+    u.protected = true;
+    const lessons = u.item.part === "brand" && u.item.provenance.source === LESSONS_SOURCE;
+    const shed = u.item.part === "socia_guidance" ? SHED_ORDER.socia_guidance : lessons ? SHED_ORDER.lessons : u.item.part === "footage_analysis" ? SHED_ORDER.footage_analysis : undefined;
+    if (shed !== undefined) u.shed = shed;
+  }
+  const budgeted = unplanned.size ? order.filter((u) => !unplanned.has(u)) : order;
+
   // =====================================================================================
   // Stage 3: remove, only through removeFromBottom (count caps on supporting text, then the character budget).
   // =====================================================================================
@@ -1035,7 +1158,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const invalidMaxChars = given === undefined || validMax ? null : String(given);
   const maxChars = validMax ? given : DEFAULT_MAX_CHARS;
   if (invalidMaxChars !== null) missing(`The context budget given (${invalidMaxChars}) is not a finite number of zero or more, so the default of ${DEFAULT_MAX_CHARS} characters was used.`, "maxChars");
-  const { kept, removed, mandatoryChars, overBudget } = removeFromBottom(order, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners);
+  const { kept, removed, mandatoryChars, protectedChars, overBudget } = removeFromBottom(budgeted, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners);
 
   const roleOf = (u: Unit): BudgetOmission["role"] => wins.has(u) ? "winning_value" : u.candidate ? "losing_value" : u.rank ? "ranked_note" : "supporting";
   const CAP_WHAT: Record<string, string> = { techniques: "techniques listed for reference only", references: "references listed as data only", patterns: "patterns" };
@@ -1052,14 +1175,17 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // Counted as records (an item's notes and explanation are records of their own), so the numbers match budget.omitted.
   const capped = omitted.filter((o) => o.stage === "cap").length;
   const cut = omitted.length - capped;
-  if (overBudget) missing(`The person's words and the request's requirements alone are ${mandatoryChars} characters, over the context budget of ${maxChars}. They were kept whole; nothing else was added.`, "budget");
+  if (overBudget) missing(deps.protectSupport
+    ? `The person's words, the request's requirements, the brand's requirements and confirmed preferences and the industry line alone are ${mandatoryChars + protectedChars} characters, over the context budget of ${maxChars}. They were kept; nothing else was added.`
+    : `The person's words and the request's requirements alone are ${mandatoryChars} characters, over the context budget of ${maxChars}. They were kept whole; nothing else was added.`, "budget");
   if (capped) missing(`${capped} supporting item${capped === 1 ? " was" : "s were"} left out by the count caps (listed in budget.omitted). Nothing with a rank is capped.`, "caps");
   if (cut) missing(`${cut} item${cut === 1 ? " was" : "s were"} left out to fit the context budget (listed in budget.omitted), lowest in the order first. Every style decision was made before anything was left out.`, "budget");
   // A ranked unit's constraints stand whether or not its text fit (a selected technique the editor cannot carry out,
   // R17; a chosen or lending reference SOCIA could not see). A supporting unit's, only when it is in the package.
   const keptSet = new Set(kept);
-  for (const u of order) if (u.constraints && (u.rank || keptSet.has(u))) constraints.push(...u.constraints);
-  // Constraints are mandatory: none is cut.
+  for (const u of order) if (u.constraints && ((u.rank && !unplanned.has(u)) || keptSet.has(u))) constraints.push(...u.constraints);
+  // Constraints are never cut by the budget. The one exception is not the budget's: a technique the plan does not send
+  // (D70, a filled request only) is set aside with its capability lines and its own constraints.
   const allConstraints = [...resolution.constraints, ...constraints];
 
   // ---- The package --------------------------------------------------------------
@@ -1113,8 +1239,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     decisions: resolution.decisions,
     assets: (input.assets ?? []).map((a) => ({ id: a.id, role: a.role })),
     stats: { latencyMs: Math.round((clock() - t0) * 100) / 100, considered, returned, chars },
-    budget: { maxChars, invalidMaxChars, chars, mandatoryChars, overBudget, omitted },
+    budget: { maxChars, invalidMaxChars, chars, mandatoryChars, ...(deps.protectSupport ? { protectedChars } : {}), overBudget, omitted },
     filtered,
     ...(editorRules.length ? { editorRules } : {}),
+    ...(combinations.length ? { combinations } : {}),
+    ...(staged.length ? { staged } : {}),
+    ...(planning ? { planning } : {}),
   };
 }

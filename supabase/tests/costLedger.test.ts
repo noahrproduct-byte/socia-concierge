@@ -10,18 +10,18 @@
 // Postgres test path, so two reservations can never run at the same instant
 // here. Reservations fired together run one after the other (the queue below),
 // which proves the ceiling counts every pending reservation. That the locks
-// are taken is proven separately: inside a reservation's transaction, pg_locks
-// shows the system lock and the owner's lock held, so deleting either lock from
-// the function fails a test. What remains unproven here is Postgres itself
-// making a second session wait on those locks; that is Postgres's documented
-// advisory-lock behaviour, not SOCIA code.
+// are taken is proven separately: inside a reservation's transaction, the
+// owner's running-total rows carry that transaction's id (locked FOR UPDATE or
+// written), no advisory lock is held, and the shared system scope is never
+// read under a lock. What remains unproven here is Postgres itself making a
+// second session wait on those row locks, and the optimistic system scope's
+// overshoot bound under real concurrency; the first is Postgres's documented
+// row-lock behaviour, the second follows from it, neither is SOCIA code.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { installLedger } from "./costLedgerInstall";
 import { asRequest, freshDatabase, refused, rowsAs, type Db } from "./harness";
 
-const SQL = readFileSync(join(__dirname, "..", "cost-ledger.sql"), "utf8");
 const A = "00000000-0000-0000-0000-00000000c0a1";
 const B = "00000000-0000-0000-0000-00000000c0b2";
 const svc = { role: "service_role" } as const;
@@ -46,11 +46,16 @@ const record = (user: string | null, micros: number | null, key: string | null, 
     [user, feature, micros, JSON.stringify({ tokens_in: 100, tokens_out: 50 }), key],
   )).rows[0], true));
 
-const RESERVE = `select * from public.socia_cost_reserve(p_user => $1, p_workspace => null, p_provider => 'vizard', p_feature => 'clipper', p_model => null,
+// The guard's reservation (socia_cost_guard_reserve) in enforce mode, with an account and a system ceiling for one
+// period, as the first version's socia_cost_reserve took them. Keys are put in the reservations' key space.
+const RESERVE = `select * from public.socia_cost_guard_reserve(p_user => $1, p_workspace => null, p_provider => 'vizard', p_feature => 'clipper', p_model => null,
    p_source => 'user', p_job => null, p_reserve_micros => $2, p_units => '{"clip_minutes": 10}'::jsonb, p_ref_kind => 'clip_job', p_ref_id => null,
-   p_key => $3, p_credits => null, p_account_ceiling => $4, p_system_ceiling => $5, p_period => $6, p_now => $7)`;
+   p_key => $3, p_credits => null, p_limits => $4::jsonb, p_mode => 'enforce', p_ttl_seconds => 86400, p_flag => null, p_now => $5)`;
 type Ceilings = { account?: number; system?: number; period?: "month" | "day"; now?: string };
-const reserveArgs = (user: string | null, micros: number, key: string | null, c: Ceilings) => [user, micros, key, c.account ?? null, c.system ?? null, c.period ?? "month", c.now ?? NOW];
+const reserveArgs = (user: string | null, micros: number, key: string | null, c: Ceilings) => [user, micros, key == null ? null : `reserve:${key}`, JSON.stringify([
+  ...(c.account != null ? [{ scope: "account", period: c.period ?? "month", micros: c.account }] : []),
+  ...(c.system != null ? [{ scope: "system", period: c.period ?? "month", micros: c.system }] : []),
+]), c.now ?? NOW];
 const reserve = (user: string | null, micros: number, key: string | null, c: Ceilings = {}) =>
   serial(() => asRequest(db, svc, async (tx) => (await tx.query<Reserved>(RESERVE, reserveArgs(user, micros, key, c))).rows[0], true));
 
@@ -68,8 +73,8 @@ const total = async (user: string | null, all: boolean, period: "month" | "day",
 beforeAll(async () => {
   ({ db } = await freshDatabase());
   await db.exec(`insert into auth.users (id, email) values ('${A}', 'a@example.com'), ('${B}', 'b@example.com')`);
-  await db.exec(SQL);
-  await db.exec(SQL); // safe to re-run
+  await installLedger(db);
+  await installLedger(db); // safe to re-run
 }, 180_000);
 
 describe("cost-ledger.sql", () => {
@@ -94,12 +99,13 @@ describe("cost-ledger.sql", () => {
   it("refuses a key that already belongs to another owner, in record and reserve, without raising", async () => {
     await record(A, 100, "shared-key");
     expect(await record(B, 100, "shared-key")).toEqual({ entry_id: null, entry_status: null, created: false, refused: "key_conflict" });
-    expect(await reserve(B, 100, "shared-key")).toMatchObject({ entry_id: null, created: false, refused: "key_conflict" });
-    // A reservation's key, later recorded by another owner, is refused the same way.
-    await reserve(A, 100, "reserved-key");
-    expect((await record(B, 1, "reserved-key")).refused).toBe("key_conflict");
+    // A reservation's key, reserved again by another owner, is refused the same way.
+    const mine = await reserve(A, 100, "reserved-key");
+    expect(await reserve(B, 100, "reserved-key")).toMatchObject({ entry_id: null, created: false, refused: "key_conflict" });
+    // A recorder can't take a reservation's key at all.
+    expect((await record(B, 1, "reserve:reserved-key")).refused).toBe("key_space");
     // The same owner gets the existing row back.
-    expect(await reserve(A, 100, "shared-key")).toMatchObject({ created: false, refused: null, entry_status: "settled" });
+    expect(await reserve(A, 100, "reserved-key")).toMatchObject({ entry_id: mine.entry_id, created: false, refused: null, entry_status: "reserved" });
   });
 
   it("stores an unknown cost as unknown, never as a confident 0", async () => {
@@ -134,15 +140,20 @@ describe("cost-ledger.sql", () => {
     expect((await reserve(A, 100_000, "other-owner", { account: 2_000_000 })).created).toBe(true);
   });
 
-  it("holds the system lock and then the owner's lock for the whole reservation", async () => {
+  it("locks the owner's totals rows for the whole reservation, with no global lock", async () => {
+    // A row this transaction locked (FOR UPDATE) or wrote carries its id in xmax or xmin.
     const held = await serial(() => asRequest(db, svc, async (tx) => {
-      await tx.query(RESERVE, reserveArgs(A, 1, "lock-probe", {}));
-      return (await tx.query<{ k: string }>(`select ((classid::bigint << 32) | objid::bigint)::text k from pg_locks
-        where locktype = 'advisory' and pid = pg_backend_pid()`)).rows.map((r) => r.k);
+      await tx.query(RESERVE, reserveArgs(A, 1, "lock-probe", { account: 1e12, system: 1e12, now: "2026-12-06T12:00:00Z" }));
+      const rows = (await tx.query<{ scope: string; bucket: string }>(`select scope, bucket from public.cost_ledger_totals
+        where xmax::text = (pg_current_xact_id()::xid)::text or xmin::text = (pg_current_xact_id()::xid)::text order by 1, 2`)).rows;
+      const advisory = (await tx.query<{ n: number }>(`select count(*)::int n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`)).rows[0].n;
+      return { rows, advisory };
     })); // rolled back
-    const [keys] = await rowsAs<{ sys: string; own: string }>(db, svc, `select hashtext('socia_cost:system')::bigint::text sys, hashtext('socia_cost:owner:' || $1)::bigint::text own`, [A]);
-    expect(held).toEqual(expect.arrayContaining([keys.sys, keys.own]));
-    // Even with no ceiling given at all: a caller that passes none still waits behind one that does.
+    expect(held.advisory).toBe(0);
+    const scopes = held.rows.map((r) => `${r.scope}|${r.bucket}`);
+    expect(scopes).toEqual(expect.arrayContaining([`account:${A}|pending`, `account:${A}|month:2026-12`, `account:${A}:user|pending`]));
+    // The shared system scope is read without a lock: only the pending stripe its own row goes to is written.
+    expect(held.rows.filter((r) => r.scope === "system" && r.bucket !== "pending")).toEqual([]);
   });
 
   it("has an index for each sum a ceiling takes, none led by user_id for the system total", async () => {
@@ -213,13 +224,15 @@ describe("cost-ledger.sql", () => {
   });
 
   it("applies a system ceiling across every account, by day or month", async () => {
-    const before = await total(null, true, "day", NOW);
+    // Today: the running totals count a settled row in the day it settled, so the check is made at the real now.
+    const today = new Date().toISOString();
+    const before = await total(null, true, "day", today);
     const room = 5000;
-    expect((await reserve(A, room, "sys:1", { system: before + room, period: "day" })).created).toBe(true);
-    expect((await reserve(B, 1, "sys:2", { system: before + room, period: "day" })).refused).toBe("system_ceiling");
+    expect((await reserve(A, room, "sys:1", { system: before + room, period: "day", now: today })).created).toBe(true);
+    expect((await reserve(B, 1, "sys:2", { system: before + room, period: "day", now: today })).refused).toBe("system_ceiling");
     // The next day the same reservation is still pending, so it still counts.
-    expect(await total(null, true, "day", "2026-12-07T00:00:01Z")).toBeGreaterThanOrEqual(room);
-    await expect(reserve(B, 1, "sys:4", { period: "week" as never })).rejects.toThrow(/month or day/);
+    expect(await total(null, true, "day", new Date(Date.now() + 86_400_000).toISOString())).toBeGreaterThanOrEqual(room);
+    await expect(reserve(B, 1, "sys:4", { system: 1, period: "week" as never })).rejects.toThrow(/month or day/);
   });
 
   it("moves reserved to settled, released or uncertain, and never back", async () => {
@@ -266,7 +279,7 @@ describe("cost-ledger.sql", () => {
       expect((await refused(db, who, `insert into public.cost_ledger (provider, feature, source, status, micro_usd) values ('anthropic', 'x', 'user', 'settled', 1)`)).refused).toBe(true);
       expect((await refused(db, who, `delete from public.cost_ledger`)).refused).toBe(true);
       expect((await refused(db, who, `select * from public.socia_cost_record($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
-      expect((await refused(db, who, `select * from public.socia_cost_reserve($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
+      expect((await refused(db, who, `select * from public.socia_cost_guard_reserve($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
       for (const fn of ["socia_cost_settle($1, 0)", "socia_cost_release($1)", "socia_cost_mark_uncertain($1)"]) {
         expect((await refused(db, who, `select * from public.${fn}`, [anyRow.id])).refused).toBe(true);
       }

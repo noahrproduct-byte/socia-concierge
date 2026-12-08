@@ -39,8 +39,8 @@ import { captionsForEdl } from "@/lib/studioClips/timeline";
 import { isHouseGenre } from "@/lib/studioClips/houseStyle";
 import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { readAnswer, type Ask, type AskTarget } from "./answer";
-import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, type DecisionRecordArgs } from "./record";
-import { LIMITS, rankIndex, type Classification, type CutDecision, type Direction, type EditorRuleRecord, type PropertyDecision, type Reader, type UnsupportedAsk } from "./types";
+import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, withLeftOut, type DecisionRecordArgs } from "./record";
+import { LIMITS, rankIndex, type Classification, type CutDecision, type Direction, type EditorRuleRecord, type PlanRecord, type PropertyDecision, type Reader, type RequestRecord, type UnsupportedAsk } from "./types";
 
 /**
  * The setting: CREATIVE_DECISION_ENGINE, read at the moment of use, exactly "1". Set nowhere. Not the switch by itself:
@@ -484,10 +484,11 @@ const LENGTH_PROVENANCE: Provenance = { library: "request", source: "the person'
  * The record of a cut the decision step decided: today's record of the package and of what personalisation did
  * (record.ts decisionRecordFrom), with the step's classification, direction and executions in place of the separate
  * readers', the editor rules that applied to the finished cut with their checks (`editorRules`, ./editorRules.ts) and
- * the cut's cost (`cost`, lib/studioClips/evals/cutCost.ts decisionCostFrom). Through the schema and the size limit of
+ * the cut's cost (`cost`, lib/studioClips/evals/cutCost.ts decisionCostFrom) and, with staged knowledge released, the
+ * technique plan (`plan`, ./plan.ts planAfterCut). Through the schema and the size limit of
  * record.ts; null where it cannot be made. Never throws.
  */
-export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed; moved?: MovedInputs; editorRules?: EditorRuleRecord[] | null } & Pick<DecisionRecordArgs, "block" | "knowledgeNotRead" | "cost">): CutDecision | null {
+export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed; moved?: MovedInputs; editorRules?: EditorRuleRecord[] | null; plan?: PlanRecord | null; request?: RequestRecord | null } & Pick<DecisionRecordArgs, "block" | "knowledgeNotRead" | "cost">): CutDecision | null {
   try {
     const base = decisionRecordFrom({ brief: a.brief, pkg: a.pkg, ...(a.block ? { block: a.block } : {}), ...(a.knowledgeNotRead ? { knowledgeNotRead: a.knowledgeNotRead } : {}), personalized: a.personalized, lookKept: a.lookKept, style: { id: decided.style.id, basis: decided.style.basis }, genre: decided.genre.value, footageClips: a.footageClips, ...(a.brandRead !== undefined ? { brandRead: a.brandRead } : {}), ...(a.cost ? { cost: a.cost } : {}) });
     if (!base) return null;
@@ -508,8 +509,11 @@ export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; p
       ...moved("input.lessons", a.moved?.lessons),
       ...moved("input.playbook", a.moved?.playbook),
     ];
-    return parsedRecord({
+    const body: CutDecision = {
       ...base,
+      // On a filled request (`request` given), an input the budget left out says so, not "absent" (record.ts
+      // withLeftOut). Not on any other record, whose inputs stay as they were.
+      inputs: a.request ? withLeftOut(base.inputs, a.pkg) : base.inputs,
       madeBy: "decision_step",
       classification,
       otherClassifications: others.slice(0, 5),
@@ -518,7 +522,12 @@ export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; p
       unsupported: [...base.unsupported, ...a.executed.unsupported].slice(0, LIMITS.unsupported),
       // The editor rules that applied to the finished cut (./editorRules.ts editorRulesFor), where the package held any.
       ...(a.editorRules ? { editorRules: a.editorRules.slice(0, LIMITS.editorRules) } : {}),
-    });
+      // The retrieval request's filled fields and their sources (lib/editingKnowledge/cut.ts filledInputs), where any was filled.
+      ...(a.request ? { request: a.request } : {}),
+    };
+    // The technique plan (./plan.ts), where both switches made one. A plan the schema refuses never costs the cut its
+    // record: the record is then the one without it.
+    return (a.plan ? parsedRecord({ ...body, plan: a.plan }) : null) ?? parsedRecord(body);
   } catch {
     return null;
   }

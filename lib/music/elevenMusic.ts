@@ -9,6 +9,9 @@
 // the account can't use falls back to music_v1 once. Server only: the key
 // never leaves it, and only the reason for a failure is logged.
 
+import { musicMicros } from "@/lib/aiSpend";
+import { elevenLabsFailure, isCostRefused, withCost } from "@/lib/costLedger/guard";
+
 const API = "https://api.elevenlabs.io";
 export const MUSIC_MODEL = () => process.env.ELEVENLABS_MUSIC_MODEL?.trim() || "music_v2_5";
 const FALLBACK_MODEL = "music_v1";
@@ -28,8 +31,31 @@ async function fail(res: Response): Promise<never> {
   throw new MusicError("failed", "The music service couldn't make the music just now. No credits were used.");
 }
 
-/** One piece of instrumental music: the MP3 bytes and the model that made it. */
-export async function composeMusic(args: { prompt: string; seconds: number; signal?: AbortSignal }): Promise<{ audio: Uint8Array; model: string }> {
+/**
+ * One piece of instrumental music: the MP3 bytes and the model that made it. Reserved, settled or released
+ * through the cost guard (lib/costLedger/guard.ts) at its length's list price; `ownerId` is who pays.
+ */
+export async function composeMusic(args: { prompt: string; seconds: number; signal?: AbortSignal; ownerId?: string | null }): Promise<{ audio: Uint8Array; model: string }> {
+  const seconds = Math.min(600, Math.max(3, args.seconds));
+  try {
+    return await withCost(
+      {
+        provider: "elevenlabs", feature: "music_track", model: MUSIC_MODEL(), ownerId: args.ownerId ?? undefined,
+        estimateMicros: musicMicros(seconds), estimateBasis: "seconds_list_price", units: { audio_seconds: seconds, purpose: "music" },
+      },
+      () => composeOnce(args),
+      () => ({ micros: musicMicros(seconds), units: { audio_seconds: seconds, price_basis: "list_price" } }),
+      // The track route records the same call (lib/aiUsage.ts recordMusic): one ledger row for both.
+      { onError: elevenLabsFailure, claim: { kind: "music", amount: args.seconds } },
+    );
+  } catch (e) {
+    // Enforce mode only: the guard refused before anything was asked; the route answers as for a busy service.
+    if (isCostRefused(e)) throw new MusicError("busy", "AI music is paused for a moment. Try again later. No credits were used.");
+    throw e;
+  }
+}
+
+async function composeOnce(args: { prompt: string; seconds: number; signal?: AbortSignal }): Promise<{ audio: Uint8Array; model: string }> {
   const key = process.env.ELEVENLABS_API_KEY?.trim();
   if (!key) throw new MusicError("not_configured", "AI music isn't set up on this server yet.");
   const lengthMs = Math.round(Math.min(600, Math.max(3, args.seconds)) * 1000);

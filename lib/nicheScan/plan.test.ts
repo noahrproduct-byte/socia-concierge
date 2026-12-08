@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialState, invalidState, mergeReels, nextBatch, nextPhase, pickReels, progressView, readState, READ_CAP, SCAN_SIZES, stepFits, STEP_MS, WEAK_AT } from "./plan";
+import { initialState, mergeReels, nextBatch, nextPhase, pickReels, progressView, readState, READ_CAP, SCAN_SIZES, stepFits, STEP_MS, WEAK_AT } from "./plan";
 import type { TrendingReel } from "../trendSignals";
 
 const NOW = new Date("2026-11-12T12:00:00Z");
@@ -89,28 +89,5 @@ describe("what the card shows", () => {
     const v = progressView(s, "done", null);
     expect(v.steps.every((x) => x.state === "done")).toBe(true);
     expect(v.steps[4].detail).toBe("1 pattern kept");
-  });
-});
-
-describe("invalidState: only a state SOCIA itself would write is run", () => {
-  const read = [reel(1, "a", 3), reel(2, "b", 2.5), reel(3, "c", 0.3)];
-  const picked = (size: "full" | "lite") => ({ ...initialState(size, "pizza", NOW), phase: "watch" as const, reels: read, picked: pickReels(read, size) });
-
-  it("passes SOCIA's own states, including picks cut short by the AI allowance", () => {
-    expect(invalidState(initialState("lite", "pizza", NOW), "lite")).toBeNull();
-    expect(invalidState(initialState("full", "pizza", NOW), "full")).toBeNull();
-    expect(invalidState(picked("full"), "full")).toBeNull();
-    const cut = picked("full");
-    expect(invalidState({ ...cut, phase: "write", picked: cut.picked.slice(0, 1), watched: { [cut.picked[0].id]: {} } }, "full")).toBeNull();
-  });
-
-  it("refuses a size the plan doesn't allow, links that aren't a platform's, picks SOCIA didn't make, and too much", () => {
-    expect(invalidState(initialState("full", "pizza", NOW), "lite")).toBe("size not on the plan");
-    expect(invalidState({ ...picked("lite"), reels: [...read, { ...reel(9, "z", 5), url: "https://evil.example/x" }] }, "lite")).toBe("reels not read by SOCIA");
-    const p = picked("lite");
-    expect(invalidState({ ...p, picked: [{ ...p.picked[0], url: read[2].url }] }, "lite")).toBe("picked not SOCIA's choice");
-    expect(invalidState({ ...p, watched: { R99: {} } }, "lite")).toBe("watched not picked");
-    expect(invalidState({ ...initialState("lite", "x", NOW), accounts: Array.from({ length: 50 }, (_, i) => ({ platform: "instagram" as const, handle: `h${i}` })) }, "lite")).toBe("too many accounts");
-    expect(invalidState({ ...initialState("lite", "x", NOW), reels: "x" as never }, "lite")).toBe("malformed");
   });
 });

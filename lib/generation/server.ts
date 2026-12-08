@@ -14,6 +14,24 @@ import { copyUrlToBucket, extOf, mediaPath, removePaths, signedUrl } from "@/lib
 import { generationEntry } from "@/lib/costLedger/core";
 import { recordCostLater } from "@/lib/costLedger/store";
 import { STORYBOARD_IDEA_ID } from "@/lib/storyboardDraw";
+import { classifyFailure, isCostRefused, later, releaseTicket, reserveFor, reserveKey, uncertainTicket, type GuardSpec, type Ticket } from "@/lib/costLedger/guard";
+import { RETRY_POLICY } from "@/lib/costLedger/retries";
+
+/** The guard's key for a generation job (attempts are '#1', '#2' ... after it). */
+export const generationReserveKey = (jobId: string): string => reserveKey(`generation_job:${jobId}`)!;
+
+/**
+ * What a generation job reserves before it is submitted: the provider's own quote for exactly this request
+ * (stored on the job when it was made), paid with the customer's credits. No quote: no estimate (enforce refuses). Pure.
+ */
+export function generationReserveSpec(job: Pick<GenerationJobRow, "id" | "user_id" | "workspace_id" | "kind" | "model" | "input" | "credits_reserved" | "idea">): GuardSpec {
+  const e = generationEntry(job as Parameters<typeof generationEntry>[0], { storyboard: (job.idea as { id?: unknown } | null)?.id === STORYBOARD_IDEA_ID });
+  return {
+    provider: "higgsfield", feature: e.feature, model: job.model, source: "user", ownerId: job.user_id, workspaceId: job.workspace_id,
+    estimateMicros: e.micros, estimateBasis: "provider_quote", creditsPaid: true, credits: job.credits_reserved ?? null,
+    key: `generation_job:${job.id}`, attempts: RETRY_POLICY.higgsfield_submit.attempts, units: e.units, ref: e.ref ?? null,
+  };
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -158,10 +176,32 @@ export async function submitGenerationJob(svc: Supa, job: GenerationJobRow, webh
     if (!url) return fail(svc, job, "The start image could not be read.", true);
     imageUrl = url;
   }
+  // The cost guard (lib/costLedger/guard.ts) reserves the job's quote before Higgsfield is asked: one numbered
+  // attempt per submission (lib/costLedger/retries.ts higgsfield_submit), so the create route and the poller
+  // can't both submit one attempt. It is settled when the job finishes (finishGenerationJob records with the
+  // reservation's key) and released when Higgsfield refuses the submission.
+  let ticket: Ticket | null = null;
+  try {
+    ticket = await reserveFor(generationReserveSpec(job));
+  } catch (e) {
+    if (isCostRefused(e)) {
+      // Another submission of this job is open or done: leave the job for the poll. Past a ceiling: the job
+      // stops and its credits go back (enforce mode only).
+      if (e.reason === "duplicate" || e.reason === "key_conflict" || e.reason === "retries_exhausted") return job;
+      return fail(svc, job, "AI Studio can't start this generation right now. Your credits were returned.", true);
+    }
+    throw e;
+  }
   try {
     const { providerRequestId, statusUrl } = await provider.submit({
       kind: job.kind, model, prompt: job.prompt, durationSec: job.input?.durationSec, aspectRatio: job.input?.aspectRatio, imageUrl,
       webhookUrl, idempotencyKey: job.id,
+    }).catch(async (e) => {
+      // Refused (busy, not configured, rejected) is not billed; anything else may have been.
+      const err = e as GenerationError & { status?: number };
+      const rule = err.retryable || err.code === "not_configured" || classifyFailure(e) === "release" ? "release" : "uncertain";
+      later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
+      throw e;
     });
     const now = new Date().toISOString();
     // Only a job still queued moves on: one removed or settled meanwhile is left as it is.
@@ -244,7 +284,8 @@ export async function finishGenerationJob(svc: Supa, job: GenerationJobRow, outp
   const { data } = await svc.from("generation_jobs").update({ status: "done", credits_charged: job.credits_reserved, finished_at: now, updated_at: now, error: rows.length ? null : "The provider returned nothing for this request." }).eq("id", job.id).select(JOB_COLS).single();
   // What it cost SOCIA, at the provider's quote (lib/costLedger; keyed by the job, so a second finish
   // from the webhook and the poller records once). Ledger only: it does not count toward ai_spend.
-  recordCostLater(generationEntry(job, { storyboard: (job.idea as { id?: unknown } | null)?.id === STORYBOARD_IDEA_ID }), svc);
+  // The job's reservation (submitGenerationJob) is settled by this record instead of a second row being written.
+  recordCostLater(generationEntry(job, { storyboard: (job.idea as { id?: unknown } | null)?.id === STORYBOARD_IDEA_ID }), svc, { reservationKey: generationReserveKey(job.id) });
   return (data as GenerationJobRow) ?? { ...job, status: "done" };
 }
 
