@@ -131,7 +131,7 @@ import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
   type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest,
   type FilteredCount, type FilteredItem, type FilteredKind, type FilterReport, type ItemKind,
-  type EditorRuleEntry, type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
+  type EditorRuleEntry, type PackageItem, type PackagePart, type Planning, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
 } from "./types";
 
@@ -167,6 +167,13 @@ export type RetrieveInput = EditingContextRequest & {
    */
   lessons?: string | null;
   playbook?: string | null;
+  /**
+   * Asked only by a cut the decision step makes with staged knowledge released (both switches on; cut.ts
+   * CutKnowledgeArgs.plan): the package then carries `planning`, the eligible techniques in this order with their score
+   * terms and the combinations with an eligible member, for the technique plan (lib/creativeDecision/plan.ts). It
+   * changes nothing else: every item, decision, budget record and the block are what they are without it.
+   */
+  plan?: boolean;
 };
 
 /** Where the account's own lessons are said to come from (a data item of the brand part; contextBlock.ts shows it with the data). */
@@ -1148,6 +1155,26 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
 
   const returned = final.reduce((n, u) => n + 1 + u.attached.length, 0);
   const chars = final.reduce((n, u) => n + u.chars, 0);
+  // The technique plan's candidates (lib/creativeDecision/plan.ts), only when asked: read from what is above, changing nothing.
+  const planning: Planning | null = input.plan ? {
+    techniques: scored.map((x, i) => ({
+      id: x.t.id, name: x.t.name, category: x.t.category, version: x.t.version, reach: x.t.reach === "staged" ? "staged" as const : "text" as const,
+      kind: x.t.kind ?? null, evidenceClass: x.t.evidenceClass, rank: techniqueRank(x.t), order: i,
+      fit: x.fit, named: x.named, industry: x.industry, words: x.words.length,
+      description: x.t.description, steps: [...(x.t.steps ?? [])], avoidCases: [...x.t.avoidCases], conflicts: [...x.t.conflicts], evaluation: [...x.t.evaluation],
+      capabilities: [...x.t.capabilities], style: x.t.style ?? {},
+    })),
+    combinations: comboRows.filter((t) => t.status === "active" && t.combination!.members.some((m) => eligibleIds.has(m.id))).sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({
+      id: t.id, name: t.name, category: t.category, version: t.version, kind: t.kind ?? null, evidenceClass: t.evidenceClass, rank: techniqueRank(t),
+      members: t.combination!.members.map((m) => ({ id: m.id, role: m.role, order: m.order })),
+      memberConflicts: (t.combination!.memberConflicts ?? []).map((p) => ({ a: p.a, b: p.b })),
+      rules: [...(t.combination!.rules ?? [])],
+      description: t.description, steps: [...(t.steps ?? [])], avoidCases: [...t.avoidCases], evaluation: [...t.evaluation],
+      capabilities: [...t.capabilities], style: t.style ?? {},
+      eligibleMembers: t.combination!.members.filter((m) => eligibleIds.has(m.id)).map((m) => m.id),
+      group: combinations.some((g) => g.id === t.id),
+    })),
+  } : null;
   return {
     brandId,
     parts,
@@ -1162,5 +1189,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     ...(editorRules.length ? { editorRules } : {}),
     ...(combinations.length ? { combinations } : {}),
     ...(staged.length ? { staged } : {}),
+    ...(planning ? { planning } : {}),
   };
 }

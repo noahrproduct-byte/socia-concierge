@@ -15,7 +15,8 @@ describe("the consolidated testing runbook", () => {
     const total = dollars(/\*\*At most (\$[\d.,]+) in all, by estimate\.\*\*/.exec(doc)![1]);
     const table = doc.slice(doc.indexOf("| Part |"), doc.indexOf("Steps 1, 12 and 13"));
     const parts = [...table.matchAll(/^\|[^|]+\|[^|]+\| (\$[\d.,]+) \|/gm)].map((m) => dollars(m[1]));
-    expect(parts).toHaveLength(7);
+    // Eight parts since step 6b (releasing staged knowledge, with the technique plan) was added on branch ws-plan.
+    expect(parts).toHaveLength(8);
     expect(cents(parts.reduce((a, n) => a + n, 0))).toBe(cents(total));
     expect(doc.indexOf("**At most")).toBeLessThan(doc.indexOf("## The steps"));
   });

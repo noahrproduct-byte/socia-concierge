@@ -3458,7 +3458,7 @@ insert into public.editing_techniques (
   'dialogue-edit-points-crossfaded',
   'Dialogue joins faded, never a bare splice',
   'audio_editing',
-  'Every join inside a voice track, or between takes of one speaker, gets a very short fade or crossfade, lengthened only until the join cannot be heard, and placed in a pause or a quiet point. SOCIA''s renderer already fades each shot''s sound in and out over 2 frames at its edges so a cut never clicks (lib/studioClips/timeline.ts EDGE_FADE_FRAMES, read in code, not measured); that behaviour stands. A crossfade length a person can set per join is a preference a brand can state; the editor has no such control.',
+  'Every join inside a voice track, or between takes of one speaker, gets a very short fade or crossfade, lengthened only until the join cannot be heard, and placed in a pause or a quiet point. SOCIA''s renderer already fades each shot''s sound in and out over 2 frames at a hard cut so the cut never clicks, and across a soft transition (a join whose pictures overlap) cross-fades the two shots'' sounds over the overlap (lib/editingKnowledge/capabilities.ts edge_fade; lib/studioClips/timeline.ts EDGE_FADE_FRAMES; read in code, not measured); that behaviour stands. A crossfade length a person can set per join is a preference a brand can state; the editor has no such control.',
   'Make each join in speech inaudible.',
   array['Any cut inside a voice track', 'Joining takes of one speaker']::text[],
   array['A deliberate hard stop for effect']::text[],
@@ -3482,8 +3482,8 @@ insert into public.editing_techniques (
   false,
   'staged',
   '{"kind":"established_principle","rationale":"A cut through speech or background noise can leave a click or a jump in the room''s sound. A short fade at each edit removes the click and blends the noise, so the viewer hears one continuous voice and never notices the edit.","requires":["Speech with a continuous background","Spare audio (handles) either side of the cut"],"steps":["Cut in a pause or at a low point in the level","Put a short fade or crossfade at each edit","Lengthen it only until the edit cannot be heard","Where the background changes between two takes, lay room tone under the join (dialogue-room-tone-under-joins)"],"timingNotes":["No opened source gives a fade length: Sound on Sound says fades at edit points remove clicks and gives no number. Pages seen only in search give differing millisecond figures; none is recorded, and SOCIA sets none from one practitioner source"],"parameters":[{"name":"Fade length","note":"As short as hides the join; no sourced number"},{"name":"Curve","note":"Its shape"},{"name":"Position","note":"Relative to the cut"}],"adapts":{"platform":"Phone speakers and headphones both expose clicks; short videos with many cuts need it at every join."},"support":{"level":"guidance_only","needs":["A fade or crossfade length per join that SOCIA or the person can set (the renderer''s 2-frame edge fade is fixed)"]},"evaluationBasis":["audiovisual"]}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'dialogue-room-tone-under-joins',
@@ -3791,9 +3791,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","evaluationBasis":["audiovisual","human"],"combination":{"members":[{"id":"dialogue-edit-points-crossfaded","role":"every voice join faded","order":1},{"id":"dialogue-room-tone-under-joins","role":"the gaps filled with the room","order":2},{"id":"breaths-reduced-not-removed","role":"breaths lowered, not deleted","order":3},{"id":"music-no-lyrics-under-speech","role":"the bed chosen without lyrics","order":4},{"id":"loudness-for-phones-and-platforms","role":"the finished sound measured","order":5}],"effectiveWhen":["Someone speaks through most of the video","The speech was recorded with a steady background"],"memberConflicts":[],"adapt":["A voiceover-only video skips the room tone","The editor''s own pause rule (speech-pauses-tightened) stands; the breath step must not undo it","Under music, the editor''s own music rules (music-ducks-under-speech, music-levels-by-speech, held back) keep the bed under the voice"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","evaluationBasis":["audiovisual","human"],"combination":{"members":[{"id":"dialogue-edit-points-crossfaded","role":"every voice join faded","order":1},{"id":"dialogue-room-tone-under-joins","role":"the gaps filled with the room","order":2},{"id":"breaths-reduced-not-removed","role":"breaths lowered, not deleted","order":3},{"id":"music-no-lyrics-under-speech","role":"the bed chosen without lyrics","order":4},{"id":"loudness-for-phones-and-platforms","role":"the finished sound measured","order":5}],"effectiveWhen":["Someone speaks through most of the video","The speech was recorded with a steady background"],"memberConflicts":[],"adapt":["A voiceover-only video skips the room tone","The editor''s own pause rule (speech-pauses-tightened) stands; the breath step must not undo it","Under music, the editor''s own music rules (music-ducks-under-speech, music-levels-by-speech, held back) keep the bed under the voice"],"rules":["speech-pauses-tightened","music-ducks-under-speech","music-levels-by-speech"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'split-edit-flow',
@@ -3822,9 +3822,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","evaluationBasis":["audiovisual","software"],"combination":{"members":[{"id":"sentence-whole-picture-over-voice","role":"the sentence kept whole","order":1},{"id":"l-cut-voice-carries-over","role":"the voice carried over the next picture","order":2}],"effectiveWhen":["A speaker talks about something the footage can show"],"memberConflicts":[],"adapt":["For a reveal, the next shot''s sound leads instead (j-cut-audio-leads-picture)","The editor already mutes shots without words under a voice (voice-first-quiet-b-roll), which holds alongside"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","evaluationBasis":["audiovisual","software"],"combination":{"members":[{"id":"sentence-whole-picture-over-voice","role":"the sentence kept whole","order":1},{"id":"l-cut-voice-carries-over","role":"the voice carried over the next picture","order":2}],"effectiveWhen":["A speaker talks about something the footage can show"],"memberConflicts":[],"adapt":["For a reveal, the next shot''s sound leads instead (j-cut-audio-leads-picture)","The editor already mutes shots without words under a voice (voice-first-quiet-b-roll), which holds alongside"],"rules":["voice-first-quiet-b-roll"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'sound-led-hook',
@@ -4132,9 +4132,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"music-chosen-by-mood-then-tempo","role":"choose the track","order":1},{"id":"music-trimmed-at-bar-boundaries","role":"cut it to length","order":2},{"id":"music-ends-on-its-own-ending","role":"close on its ending","order":3}],"effectiveWhen":["The video has music and runs under 60 s","The track has bars and an ending of its own"],"memberConflicts":[],"adapt":["Under about 15 s, a start offset and the track''s ending replace any cut","The editor''s own rule for where music starts (music-starts-on-lift, held back) picks the entry point"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"music-chosen-by-mood-then-tempo","role":"choose the track","order":1},{"id":"music-trimmed-at-bar-boundaries","role":"cut it to length","order":2},{"id":"music-ends-on-its-own-ending","role":"close on its ending","order":3}],"effectiveWhen":["The video has music and runs under 60 s","The track has bars and an ending of its own"],"memberConflicts":[],"adapt":["Under about 15 s, a start offset and the track''s ending replace any cut","The editor''s own rule for where music starts (music-starts-on-lift, held back) picks the entry point"],"rules":["music-starts-on-lift"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'grid-for-the-feel',
@@ -4163,9 +4163,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"cut-to-beat-vs-action-vs-sentence","role":"decide what the cuts follow (the sentence leads when someone speaks)","order":1},{"id":"calm-pace-cuts-on-bars","role":"set the grid unit","order":2},{"id":"text-lands-on-beat-markers","role":"text on the same markers, never under its reading time","order":3},{"id":"deliberate-off-beat-moment","role":"the deliberate exception, at a chosen moment","order":4}],"effectiveWhen":["The music has a clear pulse","The video is led by music, not speech"],"memberConflicts":[],"adapt":["The editor''s own beat rules (cuts-on-the-beat and cuts-land-on-musical-moments, held back) apply the grid once music is on the cut","Reading time wins over the beat for text (text-time-to-read)"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"cut-to-beat-vs-action-vs-sentence","role":"decide what the cuts follow (the sentence leads when someone speaks)","order":1},{"id":"calm-pace-cuts-on-bars","role":"set the grid unit","order":2},{"id":"text-lands-on-beat-markers","role":"text on the same markers, never under its reading time","order":3},{"id":"deliberate-off-beat-moment","role":"the deliberate exception, at a chosen moment","order":4}],"effectiveWhen":["The music has a clear pulse","The video is led by music, not speech"],"memberConflicts":[],"adapt":["The editor''s own beat rules (cuts-on-the-beat and cuts-land-on-musical-moments, held back) apply the grid once music is on the cut","Reading time wins over the beat for text (text-time-to-read)"],"rules":["cuts-on-the-beat","cuts-land-on-musical-moments","text-time-to-read"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'brand-safe-trend-sound',
@@ -5713,9 +5713,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","evaluationBasis":["software","software"],"combination":{"members":[{"id":"text-contrast-over-footage","role":"the line can be seen","order":1},{"id":"reading-rate-budget","role":"the line can be read in its time","order":2},{"id":"two-level-text-hierarchy","role":"the order lines are read in","order":3},{"id":"one-focal-point-per-moment","role":"one place to look","order":4}],"effectiveWhen":["More than one line of text shares the screen or follows quickly"],"memberConflicts":[],"adapt":["The editor''s own safe zone (safe-zone-for-text, an editor rule) applies to every line whatever the stack","Calm brands: a smaller step between the two levels"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","evaluationBasis":["software","software"],"combination":{"members":[{"id":"text-contrast-over-footage","role":"the line can be seen","order":1},{"id":"reading-rate-budget","role":"the line can be read in its time","order":2},{"id":"two-level-text-hierarchy","role":"the order lines are read in","order":3},{"id":"one-focal-point-per-moment","role":"one place to look","order":4}],"effectiveWhen":["More than one line of text shares the screen or follows quickly"],"memberConflicts":[],"adapt":["The editor''s own safe zone (safe-zone-for-text, an editor rule) applies to every line whatever the stack","Calm brands: a smaller step between the two levels"],"rules":["safe-zone-for-text"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'sound-off-caption-stack',
@@ -7046,9 +7046,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"Curiosity as a gap to close, with suspense held until the end. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["software","human"],"combination":{"members":[{"id":"curiosity-gap-hook","role":"the gap","order":1},{"id":"delayed-reveal-with-clues","role":"the clues and the reveal","order":2},{"id":"ending-answers-the-opening","role":"the answer","order":3}],"effectiveWhen":["A reveal exists and the footage holds clues that point at it without showing it"],"memberConflicts":[],"adapt":["Fewer clues in a very short video","The editor''s own rules for a held reveal and a payoff ending (one-hero-hold, end-on-the-payoff) apply anyway; as editor rules they are held apart, so they are not members"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"Curiosity as a gap to close, with suspense held until the end. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["software","human"],"combination":{"members":[{"id":"curiosity-gap-hook","role":"the gap","order":1},{"id":"delayed-reveal-with-clues","role":"the clues and the reveal","order":2},{"id":"ending-answers-the-opening","role":"the answer","order":3}],"effectiveWhen":["A reveal exists and the footage holds clues that point at it without showing it"],"memberConflicts":[],"adapt":["Fewer clues in a very short video","The editor''s own rules for a held reveal and a payoff ending (one-hero-hold, end-on-the-payoff) apply anyway; as editor rules they are held apart, so they are not members"],"rules":["one-hero-hold","end-on-the-payoff"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'problem-to-proof',
@@ -7139,9 +7139,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"The result is the hook, the matched start and end prove it, and the quickening work builds to it. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"result-first-transformation-hook","role":"the end state first","order":1},{"id":"transformation-shape","role":"the start, the work, the end","order":2},{"id":"matched-before-after","role":"the matched framing","order":2},{"id":"speed-up-toward-the-climax","role":"the work quickening","order":3}],"effectiveWhen":["The start and end are filmed from the same position and the work has several shots"],"memberConflicts":[],"adapt":["Hide the result when it is the reveal (product-reveal instead)","With few shots of the work, hold the start and end longer","The editor''s own ending rule (end-on-the-payoff) applies; as an editor rule it is not a member"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"The result is the hook, the matched start and end prove it, and the quickening work builds to it. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"result-first-transformation-hook","role":"the end state first","order":1},{"id":"transformation-shape","role":"the start, the work, the end","order":2},{"id":"matched-before-after","role":"the matched framing","order":2},{"id":"speed-up-toward-the-climax","role":"the work quickening","order":3}],"effectiveWhen":["The start and end are filmed from the same position and the work has several shots"],"memberConflicts":[],"adapt":["Hide the result when it is the reveal (product-reveal instead)","With few shots of the work, hold the start and end longer","The editor''s own ending rule (end-on-the-payoff) applies; as an editor rule it is not a member"],"rules":["end-on-the-payoff"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'fast-then-hold',
@@ -7170,9 +7170,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"Variation, bursts, a mid-point change and a quickening run-up each give the viewer a reason to stay. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["software","software"],"combination":{"members":[{"id":"vary-shot-length","role":"the base rhythm","order":1},{"id":"burst-then-hold","role":"the bursts and holds","order":2},{"id":"re-hook-at-the-lull","role":"the mid-point reason to stay","order":2},{"id":"speed-up-toward-the-climax","role":"the run-up to the payoff","order":3}],"effectiveWhen":["Plenty of footage, a middle long enough to sag, and a payoff to build to"],"memberConflicts":[],"adapt":["Shorter videos drop the re-hook","The editor''s own hero hold (one-hero-hold) holds the payoff; as an editor rule it is not a member","Bursts under 0.8 s are not possible in the editor (short_shot: none)"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"Variation, bursts, a mid-point change and a quickening run-up each give the viewer a reason to stay. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["software","software"],"combination":{"members":[{"id":"vary-shot-length","role":"the base rhythm","order":1},{"id":"burst-then-hold","role":"the bursts and holds","order":2},{"id":"re-hook-at-the-lull","role":"the mid-point reason to stay","order":2},{"id":"speed-up-toward-the-climax","role":"the run-up to the payoff","order":3}],"effectiveWhen":["Plenty of footage, a middle long enough to sag, and a payoff to build to"],"memberConflicts":[],"adapt":["Shorter videos drop the re-hook","The editor''s own hero hold (one-hero-hold) holds the payoff; as an editor rule it is not a member","Bursts under 0.8 s are not possible in the editor (short_shot: none)"],"rules":["one-hero-hold"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'talking-head-covered',
@@ -7201,9 +7201,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"The line gives the reason to stay, the text carries it without sound, and the L-cuts and cutaways keep the speech whole. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["software","software"],"combination":{"members":[{"id":"strongest-line-first","role":"the opening line","order":1},{"id":"text-states-the-proposition","role":"the line on screen","order":1},{"id":"l-cut-voice-carries-over","role":"sentences carried over the cuts","order":2},{"id":"cut-to-a-different-angle-or-size","role":"the removed material, covered","order":2},{"id":"punch-in-purpose","role":"a punch-in with a reason, where there is no cutaway","order":2}],"effectiveWhen":["Someone talks to camera and there are cutaways, reactions or B-roll to cover the cuts"],"memberConflicts":[],"adapt":["Without B-roll, the editor''s punch-ins (punch-in-for-variety) cover the jumps","With no stated reason for a line on screen, leave the text out (no-automatic-opening-headline)","The research also named authority and contrarian hooks, which had no source and are not in the library"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"The line gives the reason to stay, the text carries it without sound, and the L-cuts and cutaways keep the speech whole. SOCIA''s synthesis of the members'' sources.","evaluationBasis":["software","software"],"combination":{"members":[{"id":"strongest-line-first","role":"the opening line","order":1},{"id":"text-states-the-proposition","role":"the line on screen","order":1},{"id":"l-cut-voice-carries-over","role":"sentences carried over the cuts","order":2},{"id":"cut-to-a-different-angle-or-size","role":"the removed material, covered","order":2},{"id":"punch-in-purpose","role":"a punch-in with a reason, where there is no cutaway","order":2}],"effectiveWhen":["Someone talks to camera and there are cutaways, reactions or B-roll to cover the cuts"],"memberConflicts":[],"adapt":["Without B-roll, the editor''s punch-ins (punch-in-for-variety) cover the jumps","With no stated reason for a line on screen, leave the text out (no-automatic-opening-headline)","The research also named authority and contrarian hooks, which had no source and are not in the library"],"rules":["punch-in-for-variety"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'social-native-vs-polished',
@@ -8162,9 +8162,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"Each member covers a different failure of a talking head in a feed: an ad-like look, text under buttons, a jumpy take, a muted viewer lost, a flat middle.","combination":{"members":[{"id":"social-native-vs-polished","role":"the production feel, chosen first","order":1},{"id":"safe-zone-by-platform-ui","role":"where text may sit","order":2},{"id":"talking-head-one-take","role":"the speech cut","order":3},{"id":"native-sound-and-captions","role":"captions for sound-off viewers","order":4},{"id":"hold-attention-after-hook","role":"momentum after the opening, by punch-ins and text","order":5}],"effectiveWhen":["One person speaks to camera for a personable or low-ticket brand","The target is TikTok or Reels"],"memberConflicts":[],"adapt":["A premium brand takes the polished end of the scale with the same captions and zones","The editor''s own safe zone (safe-zone-for-text) decides where text is drawn; check it on a phone"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"Each member covers a different failure of a talking head in a feed: an ad-like look, text under buttons, a jumpy take, a muted viewer lost, a flat middle.","combination":{"members":[{"id":"social-native-vs-polished","role":"the production feel, chosen first","order":1},{"id":"safe-zone-by-platform-ui","role":"where text may sit","order":2},{"id":"talking-head-one-take","role":"the speech cut","order":3},{"id":"native-sound-and-captions","role":"captions for sound-off viewers","order":4},{"id":"hold-attention-after-hook","role":"momentum after the opening, by punch-ins and text","order":5}],"effectiveWhen":["One person speaks to camera for a personable or low-ticket brand","The target is TikTok or Reels"],"memberConflicts":[],"adapt":["A premium brand takes the polished end of the scale with the same captions and zones","The editor''s own safe zone (safe-zone-for-text) decides where text is drawn; check it on a phone"],"rules":["safe-zone-for-text"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'proof-to-ask-pack',
@@ -8193,9 +8193,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"Proof answers the doubt, the payoff earns the attention, and the ask arrives when the viewer is ready.","combination":{"members":[{"id":"testimonial-customer-voice","role":"the customer''s line","order":1},{"id":"proof-placement","role":"the result, just before the ask","order":2},{"id":"dont-interrupt-the-payoff","role":"nothing sales-like before the payoff","order":3},{"id":"ask-placement-by-objective","role":"the ask, fitted to the objective","order":4}],"effectiveWhen":["A real customer and a real result are on film","The video has a payoff and a next step"],"memberConflicts":[{"a":"dont-interrupt-the-payoff","b":"ask-placement-by-objective","why":"They conflict only for an ask placed mid-video; here the ask comes last, after the payoff, so both hold."}],"adapt":["For organic cuts the ask goes in the post caption (ask-in-post-caption, the editor''s rule); an on-screen ask needs the brand to ask for it","Never stack an on-screen ask on top of the caption ask"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"Proof answers the doubt, the payoff earns the attention, and the ask arrives when the viewer is ready.","combination":{"members":[{"id":"testimonial-customer-voice","role":"the customer''s line","order":1},{"id":"proof-placement","role":"the result, just before the ask","order":2},{"id":"dont-interrupt-the-payoff","role":"nothing sales-like before the payoff","order":3},{"id":"ask-placement-by-objective","role":"the ask, fitted to the objective","order":4}],"effectiveWhen":["A real customer and a real result are on film","The video has a payoff and a next step"],"memberConflicts":[{"a":"dont-interrupt-the-payoff","b":"ask-placement-by-objective","why":"They conflict only for an ask placed mid-video; here the ask comes last, after the payoff, so both hold."}],"adapt":["For organic cuts the ask goes in the post caption (ask-in-post-caption, the editor''s rule); an on-screen ask needs the brand to ask for it","Never stack an on-screen ask on top of the caption ask"],"rules":["ask-in-post-caption"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'product-in-use-pack',
@@ -8224,9 +8224,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"The opening earns the stop, use shows what the product does, repetition makes it memorable, and a capped brand presence keeps it from reading as an ad.","combination":{"members":[{"id":"first-seconds-by-platform","role":"the benefit hook inside the opening window","order":1},{"id":"product-demo-in-use","role":"the product working","order":2},{"id":"show-product-more-than-once","role":"the second appearance and the result","order":3},{"id":"brand-presence-early-but-capped","role":"the brand in early, held to about a quarter of the runtime","order":4}],"effectiveWhen":["The product can be shown in use","The objective is consideration or direct response"],"memberConflicts":[],"adapt":["Awareness pieces may drop the brand cap and show the product once in context","No closing logo card: the editor ends on the payoff (end-on-the-payoff)"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"The opening earns the stop, use shows what the product does, repetition makes it memorable, and a capped brand presence keeps it from reading as an ad.","combination":{"members":[{"id":"first-seconds-by-platform","role":"the benefit hook inside the opening window","order":1},{"id":"product-demo-in-use","role":"the product working","order":2},{"id":"show-product-more-than-once","role":"the second appearance and the result","order":3},{"id":"brand-presence-early-but-capped","role":"the brand in early, held to about a quarter of the runtime","order":4}],"effectiveWhen":["The product can be shown in use","The objective is consideration or direct response"],"memberConflicts":[],"adapt":["Awareness pieces may drop the brand cap and show the product once in context","No closing logo card: the editor ends on the payoff (end-on-the-payoff)"],"rules":["end-on-the-payoff"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'reference-adaptation-pack',
@@ -8286,9 +8286,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"kind":"hypothesis","rationale":"Each platform''s rules differ; checking them together in one pass catches what a single platform''s check misses.","combination":{"members":[{"id":"one-master-checks-per-platform","role":"the clean master and the per-platform pass","order":1},{"id":"length-targets-by-platform","role":"length ceilings","order":2},{"id":"safe-zone-by-platform-ui","role":"text clear of each interface","order":3},{"id":"music-rights-by-platform","role":"music each platform allows","order":4},{"id":"downrank-and-exclusion-map","role":"what each platform holds back","order":5}],"effectiveWhen":["The same edit goes to more than one platform"],"memberConflicts":[],"adapt":["A single-platform piece needs only that platform''s rows","The editor''s fixed safe zone (safe-zone-for-text) stands; check the strictest platform on a phone"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"kind":"hypothesis","rationale":"Each platform''s rules differ; checking them together in one pass catches what a single platform''s check misses.","combination":{"members":[{"id":"one-master-checks-per-platform","role":"the clean master and the per-platform pass","order":1},{"id":"length-targets-by-platform","role":"length ceilings","order":2},{"id":"safe-zone-by-platform-ui","role":"text clear of each interface","order":3},{"id":"music-rights-by-platform","role":"music each platform allows","order":4},{"id":"downrank-and-exclusion-map","role":"what each platform holds back","order":5}],"effectiveWhen":["The same edit goes to more than one platform"],"memberConflicts":[],"adapt":["A single-platform piece needs only that platform''s rows","The editor''s fixed safe zone (safe-zone-for-text) stands; check the strictest platform on a phone"],"rules":["safe-zone-for-text"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'emphasis-on-a-key-line',
@@ -8317,9 +8317,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"punch-in-purpose","role":"the picture steps in on the key line","order":1},{"id":"selective-word-emphasis","role":"the key word highlighted in the captions","order":1},{"id":"mix-priority-one-lead-sound","role":"the voice leads the mix","order":1}],"effectiveWhen":["One line carries the point","Captions are on and the speaker''s face fills enough of the frame to step in"],"memberConflicts":[],"adapt":["Under music, the editor''s own ducking (music-ducks-under-speech, held back) lowers the music under the line","Where text rather than captions carries the word, kinetic-type-follows-the-speech times it to the voice"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"punch-in-purpose","role":"the picture steps in on the key line","order":1},{"id":"selective-word-emphasis","role":"the key word highlighted in the captions","order":1},{"id":"mix-priority-one-lead-sound","role":"the voice leads the mix","order":1}],"effectiveWhen":["One line carries the point","Captions are on and the speaker''s face fills enough of the frame to step in"],"memberConflicts":[],"adapt":["Under music, the editor''s own ducking (music-ducks-under-speech, held back) lowers the music under the line","Where text rather than captions carries the word, kinetic-type-follows-the-speech times it to the voice"],"rules":["music-ducks-under-speech"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'build-to-the-reveal',
@@ -8348,9 +8348,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"music-energy-follows-song-parts","role":"the build and the lift, on the reveal","order":1},{"id":"speed-up-toward-the-climax","role":"shots shorten toward the reveal","order":1},{"id":"product-reveal","role":"the reveal, held","order":2}],"effectiveWhen":["A single reveal closes the video","The track has a build and a lift"],"memberConflicts":[],"adapt":["The editor''s shortest shot is 0.8 s, so the run-up cannot go faster than that","Where the music''s entry point matters, the editor''s own music-starts-on-lift (held back) chooses it"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"music-energy-follows-song-parts","role":"the build and the lift, on the reveal","order":1},{"id":"speed-up-toward-the-climax","role":"shots shorten toward the reveal","order":1},{"id":"product-reveal","role":"the reveal, held","order":2}],"effectiveWhen":["A single reveal closes the video","The track has a build and a lift"],"memberConflicts":[],"adapt":["The editor''s shortest shot is 0.8 s, so the run-up cannot go faster than that","Where the music''s entry point matters, the editor''s own music-starts-on-lift (held back) chooses it"],"rules":["music-starts-on-lift"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'product-detail-moment',
@@ -8410,9 +8410,9 @@ insert into public.editing_techniques (
   null,
   false,
   'text',
-  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"payoff-placement","role":"the payoff, late and not buried","order":1},{"id":"silence-at-the-feeling","role":"the music out just before it","order":2},{"id":"hold-the-feeling-moment","role":"the payoff held past its peak","order":3}],"effectiveWhen":["The video has one payoff","There is music to take out and a room or action sound to keep"],"memberConflicts":[],"adapt":["The editor''s own end-on-the-payoff (an editor rule) ends the video on it","The editor cannot set the music''s level at a moment (music_level_at_time), so the drop-out is guidance until it can"]}}'::jsonb,
-  1,
-  'SOCIA seed, version 1'
+  '{"evaluationBasis":["audiovisual"],"combination":{"members":[{"id":"payoff-placement","role":"the payoff, late and not buried","order":1},{"id":"silence-at-the-feeling","role":"the music out just before it","order":2},{"id":"hold-the-feeling-moment","role":"the payoff held past its peak","order":3}],"effectiveWhen":["The video has one payoff","There is music to take out and a room or action sound to keep"],"memberConflicts":[],"adapt":["The editor''s own end-on-the-payoff (an editor rule) ends the video on it","The editor cannot set the music''s level at a moment (music_level_at_time), so the drop-out is guidance until it can"],"rules":["end-on-the-payoff"]}}'::jsonb,
+  2,
+  'SOCIA seed, version 2'
 )
 on conflict (id) do update set
   name = excluded.name,

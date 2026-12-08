@@ -101,8 +101,11 @@ export function ruleApplies(id: string, c: CutClass): Applies {
   return { applies: "yes", by: "every_cut", on: {} };
 }
 
-/** checkTechnique's result in the record's words: a technique not checkable whose lines read a number is "measured, not judged". */
-function checked(rule: EditorRuleEntry, edl: Edl, clips: ClipForEdl[]): Pick<EditorRuleRecord, "check" | "lines"> {
+/**
+ * checkTechnique's result in the record's words: a technique not checkable whose lines read a number is "measured, not
+ * judged". Shared with the technique plan's checks (./plan.ts), so a planned technique is checked in the same words.
+ */
+export function checked(rule: { id: string; evaluation: readonly string[] }, edl: Edl, clips: ClipForEdl[]): Pick<EditorRuleRecord, "check" | "lines"> {
   const r = checkTechnique({ id: rule.id, evaluation: rule.evaluation }, edl, { clips });
   const count = (s: string) => r.lines.filter((l) => l.status === s).length;
   const lines = { met: count("met"), notMet: count("not_met"), notCheckable: count("not_checkable") };

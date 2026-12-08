@@ -5,7 +5,7 @@
 // because nothing on main reads words into the record (the decision step, workstream D, is to).
 import { describe, expect, it } from "vitest";
 import { cutDecisionSchema } from "@/lib/creativeDecision/types";
-import { DECISION_CASES } from "./decisions.cases";
+import { DECISION_CASES, PLAN_CASES } from "./decisions.cases";
 import { STAND_IN_ANSWER, cutAndRecord, cutCheck, cutDisagrees, decisionCaseProblems, decisionJobs, decisionRequest, flip, holdsOn, scoreDecision, type DecisionCase } from "./decisions";
 import { requestHash } from "./evalRun";
 import { LEVELS } from "./levels";
@@ -129,6 +129,68 @@ describe("the decision cases", () => {
     for (const c of DECISION_CASES) {
       const [a, b] = [await decisionRequest(c, "words"), await decisionRequest(c, "words")];
       expect(requestHash({ text: a.text, knowledge: a.acct.knowledge ?? null }), c.id).toBe(requestHash({ text: b.text, knowledge: b.acct.knowledge ?? null }));
+    }
+  });
+});
+
+describe("the technique plan's cases", () => {
+  it("are well formed, unique among every decision case, each makes a plan, and a plan check in a case without one is caught", () => {
+    expect(PLAN_CASES.flatMap(decisionCaseProblems)).toEqual([]);
+    const ids = [...DECISION_CASES, ...PLAN_CASES].map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(PLAN_CASES.every((c) => c.plan)).toBe(true);
+    const bad: DecisionCase = { ...DECISION_CASES[0], expected: [{ says: "x", check: { kind: "planned", id: "Not An Id", fates: ["nope" as never] } }] };
+    expect(decisionCaseProblems(bad).join("\n")).toMatch(/a plan check names no technique id, or a fate that does not exist[\s\S]*a plan check in a case that makes no plan/);
+    // The decision cases are untouched by the plan: none makes one.
+    expect(DECISION_CASES.some((c) => c.plan)).toBe(false);
+  });
+
+  it("each passes on the record, with the plan checked against the finished cut; what must be planned is, what must not is not", async () => {
+    for (const c of PLAN_CASES) {
+      const r = await decisionRequest(c, "words");
+      expect(r.planned, c.id).toBeDefined();
+      const { decision: rec, edl } = cutAndRecord(r, STAND_IN_ANSWER);
+      expect(cutDecisionSchema.safeParse(rec).success, c.id).toBe(true);
+      expect(rec.plan!.checked, c.id).toBe(true);
+      expect(scoreDecision(c, rec, edl), c.id).toMatchObject({ result: "pass", failed: [] });
+      // The guide is sent in its own section, and only what the plan sends is in it.
+      expect(r.acct.techniqueGuide ?? "", c.id).toContain("# SOCIA's professional guidance for this cut");
+      for (const i of rec.plan!.items.filter((x) => x.fate === "record_only")) expect(r.acct.techniqueGuide ?? "", `${c.id} ${i.id}`).not.toContain(`- ${i.id} (`);
+    }
+  });
+
+  it("each scorer fails on a plan changed to break any one statement, and names it", async () => {
+    for (const c of PLAN_CASES) {
+      const rec = cutAndRecord(await decisionRequest(c, "words"), STAND_IN_ANSWER).decision;
+      for (const st of c.expected) {
+        const wrong = flip(rec, st.check, false);
+        expect(holdsOn(st.check, wrong), `${c.id}: ${st.says}`).toBe(false);
+        expect(scoreDecision(c, wrong).failed, `${c.id}: ${st.says}`).toContain(`expected: ${st.says}`);
+      }
+      for (const st of c.mustNot) {
+        const wrong = flip(rec, st.check, true);
+        expect(holdsOn(st.check, wrong), `${c.id}: ${st.says}`).toBe(true);
+        expect(scoreDecision(c, wrong).failed, `${c.id}: ${st.says}`).toContain(`must not: ${st.says}`);
+      }
+    }
+  });
+
+  it("fail on the plan's own mistakes: a technique the brand's preference beat planned after all, one the editor cannot do sent as guidance", async () => {
+    const keyWords = PLAN_CASES.find((c) => c.id === "plan-brand-no-key-words-beats-emphasis")!;
+    const rec = cutAndRecord(await decisionRequest(keyWords, "words"), STAND_IN_ANSWER).decision;
+    const planned = flip(rec, { kind: "planned", id: "selective-word-emphasis", fates: ["guide"] }, true);
+    expect(scoreDecision(keyWords, planned).failed).toContain("must not: the key-word technique planned");
+    const music = PLAN_CASES.find((c) => c.id === "plan-targeted-music-request")!;
+    const m = cutAndRecord(await decisionRequest(music, "words"), STAND_IN_ANSWER).decision;
+    const sent = { ...m, plan: { ...m.plan!, items: m.plan!.items.map((i) => (i.id === "music-ends-on-its-own-ending" ? { ...i, fate: "guide" as const } : i)) } };
+    // (It stays planned on the record only as a member of the music combination, so only the must-not fails.)
+    expect(scoreDecision(music, sent).failed).toEqual(["must not: music ending on its own ending sent or set (the editor cannot)"]);
+  });
+
+  it("a plan case's request is the same every time, so a resumed run recognises its answered calls", async () => {
+    for (const c of PLAN_CASES) {
+      const [a, b] = [await decisionRequest(c, "words"), await decisionRequest(c, "words")];
+      expect(requestHash({ text: a.text, knowledge: `${a.acct.knowledge ?? ""}${a.acct.techniqueGuide ?? ""}` }), c.id).toBe(requestHash({ text: b.text, knowledge: `${b.acct.knowledge ?? ""}${b.acct.techniqueGuide ?? ""}` }));
     }
   });
 });

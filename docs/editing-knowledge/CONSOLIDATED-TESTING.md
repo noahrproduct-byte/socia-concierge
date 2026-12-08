@@ -10,7 +10,7 @@ ordered list. Each step says what it needs, its command, the most it can cost by
 
 ## The most it can cost
 
-**At most $44.38 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
+**At most $48.40 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
 table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider's price page before step 2.
 
 | Part | Paid as | At most (estimate) | Basis |
@@ -22,6 +22,7 @@ table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider
 | Graphics and SOCIA's fuller version, 11 live cuts | as above | $3.63 | `studio_visuals` $0.25 and `brief_enhance` $0.08 a cut at worst (below) |
 | Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
 | One voiceover (step 9) | as above | $0.17 | `voiceover_script` $0.05 and at most 1,500 characters of speech at $0.08 a 1,000 (below) |
+| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 3 plan cases; SOCIA credits for 2 live cuts | $4.02 | the decision runner with `--plan`: at most $0.55 more than without (its `--estimate`); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $0.55 + 2 x $1.7348 = $4.0196, rounded up |
 
 Steps 1, 12 and 13 cost nothing.
 
@@ -125,6 +126,38 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
   --yes --budget 14.25` (the production case, recorded only).
 - At most $4.20. Passed: as in step 3 for the creative cases; the production case is recorded, not passed.
 - Written: `EVALUATIONS.md`, "Results"; tracker Phase 2 "Everything, level 6", Phase 6 row 6f.
+
+### 6b. Releasing staged knowledge, with the technique plan (only after steps 2 to 6)
+
+Releasing the staged techniques (174 in the seed: SOCIA's three and the Phase 4 research's) changes what a cut's model
+reads, and with the decision step on it also sends the technique plan's guide and lets the editor set what the plan
+executes (`docs/editor/CREATIVE_DECISIONS.md` section 19). It is done here, after the paid levels have run with it off,
+and only for the two test accounts.
+
+- Needs, in this order: the code that holds the plan deployed; then `supabase/editing-knowledge-seed.sql` run (as
+  regenerated on branch `ws-plan`: it raises the combinations that now name their rules and the one staged entry that
+  changed; deploy first, then the SQL, never the reverse, `README.md` "Staged techniques"); steps 2 to 6 run and
+  written; the two test accounts listed, `EDITING_KNOWLEDGE=1`; then BOTH settings on the server for the test:
+  `CREATIVE_DECISION_ENGINE=1` and `EDITING_KNOWLEDGE_STAGED=1`. With either one alone the plan does not run. Noah's
+  approval of the cost below.
+- Commands: first the plan cases, on the same ledger: `... decision-cases.ts --run-model --yes --plan --only
+  plan-preference-beats-planned-text-technique,plan-brand-no-key-words-beats-emphasis,plan-targeted-music-request
+  --budget 14.80 --out <the step 5 file>` (14.80: the 78 calls' worst case of steps 2 to 6 and these three). Then one
+  cut from a brief for each test brand, made on the live site with both settings on, the credits shown written down
+  before each press.
+- At most $4.02 (by estimate: $0.55 for the plan cases, $1.73 and the guide's $0.0048 for each of the 2 cuts).
+- Passed: every plan case "pass" on the record of the model's real answer (the plan does not depend on the answer, so
+  a failure there is a defect in the code, not the model). For each live cut: its record holds `plan` with `checked:
+  true`; `plan.guide.chars` at most 1,200; no `record_only` item and no unchosen technique appears in the cut's guide;
+  no property recorded `applied` with a technique as its source where a preference, brand setting or instruction is
+  among its losers, and none at all on a cut from the person's own words or settings (a technique executes only where
+  the person said nothing: `CREATIVE_DECISIONS.md` section 19); every `execute` item's `execution` agrees with the saved
+  cut; each planned technique has its check. Whether the model followed the guide (each planned
+  technique's `met` or `not_met`) is recorded, never passed or failed by itself, as in steps 4 and 6. Each cut's cost,
+  by step 12's report, at or under $1.74 for its three tasks together.
+- Written: `EVALUATIONS.md`, "Results"; tracker Phase 4 row 4c and Phase 6 rows 6b and 6f (live model), with the
+  plans' item counts and checks. Until this step passes, staged knowledge stays unreleased: the settings are taken off
+  again after the test.
 
 ### 7. Phase 3 on real videos: looks, transcripts and readings
 

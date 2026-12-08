@@ -30,6 +30,9 @@ vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
       }));
       return real.knowledgeForCut(a, deps({ prefs: brandAPrefs(), refs }), { ...o, svc: rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) });
     },
+    // The decision step's account check, over the same in-memory account list (the owner listed). With
+    // CREATIVE_DECISION_ENGINE unset it reads nothing, as in the first case below.
+    decisionStepFor: async (a: { ownerId: string; wsId: string | null }) => real.decisionStepFor(a, { svc: rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) }),
   };
 });
 
@@ -82,6 +85,69 @@ describe("editing knowledge on for a listed account, the decision step's setting
     // The knowledge block is in what was sent: this is the knowledge-on path.
     expect(JSON.stringify(params)).toContain("# Editing knowledge for this brand");
     await expect(JSON.stringify(params, null, 2)).toMatchFileSnapshot("./__snapshots__/cutFunctions.knowledge-on.switch-off.json");
+    vi.unstubAllEnvs();
+  });
+});
+
+// The technique plan (lib/creativeDecision/plan.ts) runs only with BOTH switches on: the decision step
+// (CREATIVE_DECISION_ENGINE=1, the account listed) and staged release (EDITING_KNOWLEDGE_STAGED=1). With either off, what
+// the model is sent and what is saved are main's, byte for byte. Each expected file below was written by THIS test at
+// origin/main 0aaab8e9, on branch ws-plan before any of its changes (the branch was main then; the two cases were added
+// first and run once, so the files were written by main's code). Saved rows are pinned too here: on main the cut
+// carries the decision record as well, so the whole row is comparable. Only the save time is left out.
+describe("editing knowledge on, one of the technique plan's two switches off", () => {
+  const STAGED_FIX = "2026-11-29T00:00:00.000Z";
+  type Saved = Row & { edl?: { decision?: { cost?: Record<string, unknown> } } };
+  function savingDb(out: Row[]) {
+    const tables: Record<string, Row[]> = { studio_clips: [clipRow(0), clipRow(1)], studio_builds: out };
+    const from = (table: string) => {
+      const filters: ((r: Row) => boolean)[] = [];
+      let written: Row | null = null;
+      const result = () => (written ? { data: [{ id: "b-test", created_at: STAGED_FIX, edl_history: [], ...written }], error: null } : { data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null });
+      const q: Record<string, unknown> = {
+        select: () => q, insert: (r: Row) => { written = r; (tables[table] ??= []).push(r); return q; }, upsert: (r: Row) => { written = r; return q; },
+        eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return q; }, lte: (c: string, v: number) => { filters.push((r) => (r[c] as number) <= v); return q; },
+        gte: () => q, order: () => q, limit: () => q, in: () => q, is: () => q, not: () => q,
+        single: async () => ({ data: result().data[0] ?? null, error: null }), maybeSingle: async () => ({ data: result().data[0] ?? null, error: null }),
+        then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad),
+      };
+      return q;
+    };
+    return { from } as never;
+  }
+  // The save time, and the model's own time where the record has one, differ by run: left out.
+  const strip = (r: Saved): Row => {
+    const edl = r.edl ? { ...r.edl, ...(r.edl.decision ? { decision: { ...r.edl.decision, ...(r.edl.decision.cost ? { cost: { ...r.edl.decision.cost, ms: "(time)" } } : {}) } } : {}) } : r.edl;
+    return { ...r, updated_at: "(now)", edl };
+  };
+  async function bothPaths() {
+    h.create.mockReset();
+    h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
+    const saved: Row[] = [];
+    await buildFromBrief(savingDb(saved), { ownerId: OWNER, wsId: WS, project, acct: ACCT, prompt: "A short video of me explaining our morning dish, then the plate.", reference: null, knowledge: { patternScope: `${OWNER}:${WS}` } });
+    await buildOpportunity(savingDb(saved), { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT, knowledge: { patternScope: `${OWNER}:${WS}` } });
+    return JSON.stringify({ params: h.create.mock.calls.map((c) => c[0]), saved: saved.map((r) => strip(r as Saved)) }, null, 2);
+  }
+
+  it("staged release on, the decision step off: main's params and saved rows on both build paths", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "1");
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const out = await bothPaths();
+    expect(out).toContain("# Editing knowledge for this brand");
+    expect(out).not.toContain("professional guidance for this cut");
+    await expect(out).toMatchFileSnapshot("./__snapshots__/cutFunctions.knowledge-on.staged-on.step-off.json");
+    vi.unstubAllEnvs();
+  });
+
+  it("the decision step on, staged release off: main's params and saved rows on both build paths", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    delete process.env.EDITING_KNOWLEDGE_STAGED;
+    const out = await bothPaths();
+    expect(out).toContain("\"madeBy\": \"decision_step\"");
+    expect(out).not.toContain("professional guidance for this cut");
+    await expect(out).toMatchFileSnapshot("./__snapshots__/cutFunctions.knowledge-on.step-on.staged-off.json");
     vi.unstubAllEnvs();
   });
 });

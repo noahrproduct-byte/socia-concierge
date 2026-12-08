@@ -6,6 +6,11 @@
 //   ANTHROPIC_API_KEY=... npx tsx scripts/evals/decision-cases.ts --run-model --out <results.json>         (prints the plan, stops)
 //   ANTHROPIC_API_KEY=... npx tsx scripts/evals/decision-cases.ts --run-model --yes --out <results.json>   (runs)
 //
+// --plan adds the technique plan's cases (decisions.cases.ts PLAN_CASES): each request is made as a cut the decision
+// step makes with staged knowledge released, so it carries the plan's guide, and the record holds the plan with each
+// planned technique's check of the cut the model's answer made. The plan itself needs no model (decisions.test.ts
+// checks every plan statement with none); what a paid run adds is whether the model followed the guide.
+//
 // Options, the same as the other two runners: --only <id>[,<id>...], --budget <usd> (default 10), --ledger <path>
 // (default: eval-spend-ledger.jsonl beside --out, shared with the other runners, so all three spend one budget; one run
 // at a time per ledger and per --out), --max-calls <n>, --rerun <id>[,<id>...], --prior-spend <usd>, --level <n>.
@@ -28,7 +33,8 @@ async function main(): Promise<number> {
   if (refused) { console.error(refused); return 2; }
 
   // Loaded only past the checks above.
-  const { DECISION_CASES } = await import("../../lib/studioClips/evals/decisions.cases");
+  const { DECISION_CASES: DECISIONS, PLAN_CASES } = await import("../../lib/studioClips/evals/decisions.cases");
+  const DECISION_CASES = flag("--plan") ? [...DECISIONS, ...PLAN_CASES] : DECISIONS;
   const { cutAndRecord, decisionJobs, decisionRequest, scoreDecision } = await import("../../lib/studioClips/evals/decisions");
   const { decisionCostFrom } = await import("../../lib/studioClips/evals/cutCost");
   const { DEFAULT_BUDGET_USD, PRICE_WARNING, estimate, priceOf, sizeOf } = await import("../../lib/studioClips/evals/spendGuard");

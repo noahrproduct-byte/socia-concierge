@@ -146,6 +146,11 @@ export type CutKnowledgeArgs = {
   playbook?: string | null;
   /** The decision step makes this cut (decisionStepFor): the block names what the package's budget removed (contextBlock namesBudgetCuts). */
   decisionStep?: boolean;
+  /**
+   * The decision step makes this cut AND staged knowledge is released (stagedFlag.ts): retrieval is asked for the
+   * technique plan's candidates (RetrieveInput.plan, package `planning`). Absent: the request is as it was.
+   */
+  plan?: boolean;
 };
 
 /**
@@ -226,6 +231,7 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     ...(a.footage ? { footageSummary: a.footage.summary, footageCounts: a.footage.counts, assets: a.footage.assets } : {}),
     ...(a.lessons?.trim() ? { lessons: a.lessons } : {}),
     ...(a.playbook?.trim() ? { playbook: a.playbook } : {}),
+    ...(a.plan ? { plan: true } : {}),
   };
 }
 
