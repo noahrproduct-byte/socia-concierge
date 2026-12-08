@@ -379,7 +379,12 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   // The account's own lessons are a data item of the brand part (retrieve.ts LESSONS_SOURCE, sent only by a cut the
   // decision step makes); the brand's other fields are not shown here, as before.
   const lessons = pkg.parts.brand.filter((i) => i.provenance.library === "brand" && i.provenance.source === LESSONS_SOURCE);
-  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue, ...lessons].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
+  // A package that protected its supporting text from the budget (budget.protectedChars: a cut the decision step makes
+  // whose request was filled, retrieve.ts RetrievalDeps.protectSupport) keeps the footage analysis and the brand's own
+  // lessons here too, with the requirements (priority 1), so no technique or competitor line displaces them. Without
+  // it, every data line is as before.
+  const guarded = new Set(pkg.budget?.protectedChars !== undefined ? [...pkg.parts.footage_analysis, ...lessons] : []);
+  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue, ...lessons].forEach((i, n) => add("data", dataLine(i), guarded.has(i) ? 1 : 4, of(i), n === 0));
   // A conflict the person's confirmed choice won comes before one SOCIA's knowledge settled.
   for (const d of pkg.decisions) if (d.losers.length) add("decided", decisionLine(d), d.winner.provenance.confidence === "confirmed" ? 3 : 5, { path: d.path });
 

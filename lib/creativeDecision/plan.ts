@@ -367,6 +367,23 @@ export function planTechniques(input: PlanInput): TechniquePlan | null {
   return { items, unchosen, guide, execute, record };
 }
 
+/**
+ * The techniques a plan sends (`guide` or `execute`), with the members of a combination it sends: what a filled
+ * request's package carries of professional knowledge (retrieve.ts RetrievalDeps.planBound). Which items are chosen
+ * does not depend on the person having spoken, the look being kept, the classification or the objective (those decide
+ * only an item's fate between guide and execute, and the record), so the plan made over the same package after
+ * retrieval chooses these same items. Items kept on the record only are not sent: the record names them by id.
+ */
+export function sentIds(plan: TechniquePlan): Set<string> {
+  const out = new Set<string>();
+  for (const x of plan.items) {
+    if (x.fate === "record_only") continue;
+    if (x.unit.type === "technique") out.add(x.unit.id);
+    for (const m of x.members) if (m.fate !== "record_only") out.add(m.t.id);
+  }
+  return out;
+}
+
 /** One guide line: the id, its kind of knowledge (and, for `execute`, that the editor may set its supported value where nothing else has), the directive, when to avoid it, and a combination's members' roles in order. */
 export function guideLine(x: PlannedItem): string {
   const u = x.unit;
