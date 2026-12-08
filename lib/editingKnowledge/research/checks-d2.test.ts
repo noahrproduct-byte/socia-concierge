@@ -71,12 +71,11 @@ describe("D2 checks: the ask", () => {
   const AFTER = "No text line marked as the ask comes in before the payoff shot starts";
   const ask = (at: number) => line(`c${at}`, "Book a table", at, at + 2, { role: "cta" });
   const withPayoff = (text: EdlText[]) => edl(shots(3, 5, (i) => (i === 2 ? { purpose: "payoff" } : {})), text);
-  it("one ask: met with one, not met with a line and a card ask, met with none (\"at most one\" includes none; an address is not an ask)", () => {
+  it("one ask: met with one, not met with a line and a card ask, not checkable with none marked (an address is not an ask)", () => {
     expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [ask(5)]))).status).toBe("met");
     expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [ask(5)], { endCard: { location: "", cta: "Order now", site: "" } }))).status).toBe("not_met");
     expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [ask(1), ask(5)]))).status).toBe("not_met");
-    expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [line("x", "12 High Street", 1, 3, { role: "cta" })]))).status).toBe("met");
-    expect(run("offer-and-link-handoff", ONE, cut(edl([], [ask(5)]))).status).toBe("not_checkable");
+    expect(run("offer-and-link-handoff", ONE, cut(edl(shots(2, 4), [line("x", "12 High Street", 1, 3, { role: "cta" })]))).status).toBe("not_checkable");
   });
   it("after the payoff: met when the ask comes in as the payoff starts or later, not met before it, not checkable without a payoff or an ask", () => {
     expect(run("dont-interrupt-the-payoff", AFTER, cut(withPayoff([ask(10)])))).toMatchObject({ status: "met" });

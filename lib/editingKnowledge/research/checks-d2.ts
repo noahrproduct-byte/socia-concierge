@@ -62,10 +62,13 @@ export function d2Checks(t: CheckTools): Record<string, Record<string, Rule>> {
     return judge(under, st.duck ? "Ducking is on." : `The music is at ${st.musicVolume} and the clips at ${st.originalVolume}.`, st.duck ? "ducking on" : `music ${st.musicVolume}, clips ${st.originalVolume}`, "ducking on, or music below the clips");
   });
 
-  /** At most one ask on screen. "At most one" includes none (../techniqueChecks.ts MET_BY_ABSENCE): the ask may be in the post caption. */
+  /**
+   * At most one ask on screen. With no line marked as the ask and no ask on the end card it is not checkable: an ask in a
+   * line's own words is not read, so "none" cannot be told from "none marked" (the ask may be in the post caption).
+   */
   const oneAsk = measure({ about: "text", needs: ["textValid"] }, (c) => {
     const n = askLines(c).length + (cardAsk(c) ? 1 : 0);
-    if (!n) return judge(true, "No line is marked as the ask and the end card carries none: no ask on screen, which \"at most one\" allows.", "0", "at most 1");
+    if (!n) return nope("No line is marked as the ask and the end card carries none, so there is no ask on screen to count.");
     return judge(n === 1, n === 1 ? "One ask is on screen." : `${n} asks are on screen.`, String(n), "at most 1");
   });
 

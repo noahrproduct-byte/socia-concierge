@@ -54,8 +54,8 @@ describe("the checks cover the library exactly", () => {
     const doc = readFileSync(join(process.cwd(), "docs", "editing-knowledge", "README.md"), "utf8").replace(/\s+/g, " ");
     expect(doc).toContain(`Of the seed's ${s.measured.length + s.notJudged.length + s.fixed.length} evaluation lines, ${s.measured.length} can be met on a cut, ${s.notJudged.length} are measured but never judged`);
     expect(doc).toContain(`and ${s.fixed.length} cannot be checked on any cut. Of the ${h.measured.length + h.fixed.length} held-back line${h.measured.length + h.fixed.length === 1 ? "" : "s"}, ${h.measured.length} can be met and ${h.fixed.length} cannot be checked.`);
-    expect(Object.values(MET_BY_ABSENCE).reduce((n, x) => n + Object.keys(x).length, 0)).toBe(11);
-    expect(doc).toContain("Only the eleven lines in `MET_BY_ABSENCE` can be met by an absence");
+    expect(Object.values(MET_BY_ABSENCE).reduce((n, x) => n + Object.keys(x).length, 0)).toBe(10);
+    expect(doc).toContain("Only the ten lines in `MET_BY_ABSENCE` can be met by an absence");
     // Every reason a line is never checkable is written out, and none of them is a number.
     for (const f of [...s.fixed, ...h.fixed]) expect(f.why.length, `${f.id}: ${f.line}`).toBeGreaterThan(30);
   });
@@ -301,8 +301,7 @@ describe("met only when the thing a line is about is in the cut and was measured
     }
     // Every line on the list is one a measured check can meet, and nothing else is on it.
     for (const [id, lines] of Object.entries(MET_BY_ABSENCE)) for (const l of Object.keys(lines)) expect(T(id).evaluation, `${id}: ${l}`).toContain(l);
-    // Five of SOCIA's own, and the research's "at most one ask on screen" (offer-and-link-handoff).
-    expect(new Set(metByAbsence).size).toBe(6);
+    expect(new Set(metByAbsence).size).toBe(5);
   });
 });
 

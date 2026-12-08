@@ -72,6 +72,7 @@ published source an entry cites: the seed's test checks that each cited address 
 - **Sources for entries sent as text.** The research names added sources for seed entries that are sent to the model
   as text (`selective-word-emphasis`, `shot-needs-a-reason`, `hard-cuts-by-default`, `burst-then-hold`,
   `sentence-whole-picture-over-voice`, `matched-before-after`, `talking-head-one-take`, `process-bookends`). They were
-  not added: a text entry's sources are in every package it is retrieved into, so adding them changes packages the
-  pinned tests hold. They wait for the consolidated testing stage with the release of staged knowledge. The editor
-  rules' added sources are in.
+  not added, and no text entry changed at all (`seed/textEntriesPinned.test.ts` pins them to main): a text entry's
+  seed version and content reach the model. Links from research entries to text entries (conflicts, hook partners)
+  are one-sided for the same reason; the reverse links, and these sources, are added when staged knowledge is
+  released, in the consolidated testing stage. The editor rules' added sources and conflicts are in.

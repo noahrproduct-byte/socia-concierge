@@ -46,7 +46,7 @@ import { researchCChecks } from "./research/checks-c";
 import { d1Checks } from "./research/checks-d1";
 import { d2Checks } from "./research/checks-d2";
 import { integrationChecks } from "./research/checks-integration";
-import { RESEARCH_RENAMES, RESEARCH_TECHNIQUES } from "./seed/research/index";
+import { LINES_NOT_KEPT, MERGED_INTO } from "./research/merged";
 
 export type CheckStatus = "met" | "not_met" | "not_checkable";
 
@@ -170,7 +170,6 @@ export const MET_BY_ABSENCE: Record<string, Record<string, string>> = {
   "transition-chosen-for-meaning": { "The video uses at most two kinds of transition besides the cut": "\"At most two\" includes none: every join was read and each is a hard cut." },
   "flash-rate-limit": { "No more than three flash joins fall within any one second": "\"No more than three\" includes none: every join was read and none is a flash." },
   "join-with-meaning": { "No more than three flash joins fall within any one second": "\"No more than three\" includes none: every join was read and none is a flash." },
-  "offer-and-link-handoff": { "At most one ask is on screen: one text line marked as the ask, or the end card's ask": "\"At most one\" includes none: no line is marked as the ask and the end card carries none (the ask may be in the post caption)." },
 };
 
 // ---------------------------------------------------------------------------
@@ -480,19 +479,17 @@ export const CHECK_TOOLS: CheckTools = { measure, nc, nope, met, notMet, judge, 
 
 /**
  * The research workstreams' checks (./research/checks-*.ts), keyed as the merged library has them: a check written for
- * an entry merged into another (seed/research/index.ts RESEARCH_MERGES) is keyed by the entry kept, and only for the
- * evaluation lines the kept entry still has (near-duplicate lines are said once there).
+ * an entry merged into another is keyed by the entry kept, and only for the evaluation lines the kept entry still has
+ * (./research/merged.ts, static data: this file is on the cut server's path and must not load the research seed).
  */
 function researchChecks(): Record<string, Record<string, Rule>> {
-  const lines = new Map(RESEARCH_TECHNIQUES.map((s) => [s.technique.id, new Set(s.technique.evaluation ?? [])]));
   const out: Record<string, Record<string, Rule>> = {};
   const sets = [researchChecksA(CHECK_TOOLS), researchChecksB(CHECK_TOOLS), researchChecksB2(CHECK_TOOLS), researchCChecks(CHECK_TOOLS), d1Checks(CHECK_TOOLS), d2Checks(CHECK_TOOLS), integrationChecks(CHECK_TOOLS)];
   for (const set of sets) {
     for (const [id0, rules] of Object.entries(set)) {
-      const id = RESEARCH_RENAMES.get(id0) ?? id0;
-      const has = lines.get(id);
-      if (!has) { out[id0] = { ...(out[id0] ?? {}), ...rules }; continue; }
-      for (const [line, rule] of Object.entries(rules)) if (has.has(line) && !out[id]?.[line]) out[id] = { ...(out[id] ?? {}), [line]: rule };
+      const id = MERGED_INTO[id0] ?? id0;
+      const dropped = new Set(LINES_NOT_KEPT[id] ?? []);
+      for (const [line, rule] of Object.entries(rules)) if (!dropped.has(line) && !out[id]?.[line]) out[id] = { ...(out[id] ?? {}), [line]: rule };
     }
   }
   return out;

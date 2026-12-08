@@ -87,11 +87,10 @@ const rule = (seedVersion: number, technique: TechniqueInput): SeedTechnique => 
  * A source the Phase 4 research opened, added to one of the seed's own entries at the integration step (2026-12-07):
  * the research files' notes "extends" and "source additions to existing entries" (docs/video-editing/professional/
  * research/INTEGRATION-NOTES.md), copied from the research files' registers (./research/*.ts). `note` is the
- * principle that source supports for the entry. Sources and cases are added only to editor rules (never sent, never in
- * a package's parts or evidence). An entry sent as text gets only conflicts, hook partners and mistakes, none of which
- * retrieval reads: its sources are in every package it is retrieved into (pinned by existingStyleCompat.snapshot.json),
- * so the sources the research names for those entries wait for the consolidated testing stage
- * (docs/video-editing/professional/README.md, "Open items").
+ * principle that source supports for the entry. Sources, cases and conflicts are added only to editor rules (never sent,
+ * never in a package's parts or evidence). An entry sent as text is unchanged from main (./textEntriesPinned.test.ts):
+ * its seed version and content reach the model, so the research's sources and links for those entries wait for the
+ * consolidated testing stage (docs/video-editing/professional/README.md, "Open items").
  */
 type Web = { title?: string; publisher?: string; url?: string; date?: string; section?: string; source?: string; ref?: string };
 const web = (p: Web, kind: EvidenceKind, note: string, section?: string): Evidence => ({
@@ -168,7 +167,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "high",
   }),
-  seed(2, {
+  seed(1, {
     id: "structured-font-matching",
     name: "Font matching as a structured record",
     category: "reference_analysis",
@@ -183,7 +182,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["Storing a font family name as if confirmed when it was guessed", "Recording only a name, so the editor cannot find a close substitute"],
     capabilities: ["font_video_wide"],
     related: ["clean-default-text"],
-    conflicts: ["keep-adapt-replace-table"],
+    conflicts: [],
     evaluation: ["Every recorded font has a category and a match level", "An approximation is labelled as one wherever it is shown or used"],
     evidence: [
       { kind: "professional_principle", source: NOAH, ref: NOAH_REF, note: "Font matching is structured (category, weight, proportions, traits, supported fonts); an approximation is recorded as an approximation, never a confirmed match." },
@@ -380,7 +379,7 @@ const OWN: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // Hooks (brief section 7): structured, combinable
   // -------------------------------------------------------------------------
-  seed(3, {
+  seed(2, {
     id: "hero-shot-first",
     name: "The finished thing, in motion, first",
     category: "visual_hooks",
@@ -398,7 +397,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["Opening on a logo or a title card", "A still hero shot with nothing moving"],
     capabilities: ["cut_trim_reorder"],
     related: ["process-bookends", "sound-of-the-action", "pov-premise-line"],
-    conflicts: ["product-reveal", "shot-size-matches-purpose", "setup-and-payoff-shape", "payoff-placement", "curiosity-gap-hook"],
+    conflicts: ["product-reveal"],
     evaluation: ["The result is on screen within the first 2 s", "Something moves in the opening shot"],
     hook: {
       kind: "visual",
@@ -408,7 +407,7 @@ const OWN: SeedTechnique[] = [
       contrast: "The finished result before the raw ingredients or parts",
       expectation: "The viewer wants to see how it got there",
       payoff: "The making, then the result again",
-      combinesWith: [{ id: "sound-of-the-action", role: "sound", order: 1 }, { id: "pov-premise-line", role: "text", order: 1 }, { id: "question-hook", role: "text" }, { id: "audio-led-opening", role: "sound", order: 1 }],
+      combinesWith: [{ id: "sound-of-the-action", role: "sound", order: 1 }, { id: "pov-premise-line", role: "text", order: 1 }, { id: "question-hook", role: "text" }],
     },
     style: { shots: { opening: "The finished result, close, in motion" }, pacing: { openingShotSec: { min: 1.2, max: 2 } }, hooks: { kinds: ["visual", "demonstration"] } },
     evidence: [
@@ -418,7 +417,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  seed(3, {
+  seed(2, {
     id: "sound-of-the-action",
     name: "The action's own sound up front",
     category: "audio_hooks",
@@ -446,7 +445,7 @@ const OWN: SeedTechnique[] = [
       expectation: "The viewer feels the moment before thinking about it",
       payoff: "The finished result",
       // pov-premise-line added 2026-12-07: it named this hook as a partner and the pairing is mutual.
-      combinesWith: [{ id: "hero-shot-first", role: "footage", order: 1 }, { id: "one-action-shown-whole", role: "footage" }, { id: "pov-premise-line", role: "text" }, { id: "curiosity-gap-hook", role: "footage" }, { id: "demonstration-hook", role: "footage", order: 1 }, { id: "audio-led-opening", role: "sound", order: 1 }],
+      combinesWith: [{ id: "hero-shot-first", role: "footage", order: 1 }, { id: "one-action-shown-whole", role: "footage" }, { id: "pov-premise-line", role: "text" }],
     },
     style: { hooks: { kinds: ["audio"] } },
     evidence: [
@@ -455,7 +454,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  seed(3, {
+  seed(2, {
     id: "strongest-line-first",
     name: "Start on the strongest line",
     category: "spoken_hooks",
@@ -476,7 +475,7 @@ const OWN: SeedTechnique[] = [
       timing: { atSec: 0 },
       expectation: "The viewer wants the reasoning or the rest of the story",
       payoff: "The point explained in the rest of the take",
-      combinesWith: ["question-hook", { id: "audio-led-opening", role: "sound", order: 1 }],
+      combinesWith: ["question-hook"],
     },
     style: { hooks: { kinds: ["spoken"], styles: ["direct"] } },
     evidence: [
@@ -486,7 +485,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(3, {
+  seed(2, {
     id: "question-hook",
     name: "A question the video answers",
     category: "text_hooks",
@@ -512,7 +511,7 @@ const OWN: SeedTechnique[] = [
       expectation: "The viewer guesses and waits for the answer",
       payoff: "The answer shown clearly",
       // matched-before-after added 2026-12-07: it named this hook as a partner and the pairing is mutual.
-      combinesWith: [{ id: "hero-shot-first", role: "footage" }, { id: "strongest-line-first", role: "spoken" }, { id: "matched-before-after", role: "footage" }, { id: "curiosity-gap-hook", role: "footage" }],
+      combinesWith: [{ id: "hero-shot-first", role: "footage" }, { id: "strongest-line-first", role: "spoken" }, { id: "matched-before-after", role: "footage" }],
     },
     style: { hooks: { kinds: ["curiosity", "text", "spoken"], styles: ["curiosity"] } },
     evidence: [
@@ -556,7 +555,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(3, {
+  seed(2, {
     id: "matched-before-after",
     name: "Matched before and after",
     category: "visual_hooks",
@@ -567,7 +566,7 @@ const OWN: SeedTechnique[] = [
     industries: ["detailing", "barber", "beauty", "fitness", "cleaning", "renovation"],
     formats: ["promotional", "ugc", "behind_the_scenes"],
     objectives: ["proof", "attention"],
-    mistakes: ["A transition effect instead of a hard cut", "Holding the before longer than the after", "Grading only the after, so the change shown is partly the grade"],
+    mistakes: ["A transition effect instead of a hard cut", "Holding the before longer than the after"],
     capabilities: ["cut_trim_reorder", "text_slot", "text_timing"],
     related: ["hero-shot-first"],
     conflicts: [],
@@ -581,7 +580,7 @@ const OWN: SeedTechnique[] = [
       contrast: "Only the subject changes between the two shots",
       expectation: "The viewer waits for the change",
       payoff: "The after, held longer",
-      combinesWith: [{ id: "question-hook", role: "text" }, { id: "result-first-transformation-hook", role: "footage" }],
+      combinesWith: [{ id: "question-hook", role: "text" }],
     },
     style: { transitions: { preferred: ["cut"] }, hooks: { kinds: ["transformation", "visual"] } },
     evidence: [
@@ -614,7 +613,7 @@ const OWN: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // Storytelling, cutting, transitions, captions (house style and studies)
   // -------------------------------------------------------------------------
-  seed(2, {
+  seed(1, {
     id: "product-reveal",
     name: "Product reveal",
     category: "storytelling",
@@ -627,7 +626,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["A build-up so long the viewer leaves before the reveal", "A reveal that is weaker than the build-up promised"],
     capabilities: ["cut_trim_reorder", "beat_sync"],
     related: ["matched-before-after", "process-bookends"],
-    conflicts: ["hero-shot-first", "transformation-shape"],
+    conflicts: ["hero-shot-first"],
     evaluation: ["Clear anticipation", "Satisfying payoff", "Appropriate pacing"],
     style: { storytelling: { structure: "Build toward the product, then reveal it as the payoff" } },
     evidence: [
@@ -664,7 +663,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(2, {
+  seed(1, {
     id: "one-action-shown-whole",
     name: "One satisfying action shown whole",
     category: "shot_selection",
@@ -682,7 +681,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["Cutting away in the middle of the action", "Adding text over the action"],
     capabilities: ["cut_trim_reorder"],
     related: ["sound-of-the-action", "process-bookends"],
-    conflicts: ["burst-then-hold", "shot-size-variety-in-sequence", "cut-to-a-different-angle-or-size"],
+    conflicts: ["burst-then-hold"],
     evaluation: ["The action runs from start to finish on screen"],
     evidence: [
       { kind: "statistical_association", source: FOOD, ref: `${REFS} "What the food and restaurant Reels do" item 1`, note: "Most top restaurant Reels are one shot or two or three: a single satisfying action shown in full." },
@@ -796,7 +795,7 @@ const OWN: SeedTechnique[] = [
   // scoped to the format it is. The sports montage genre has no format in the
   // style schema and is held back with the rules for every cut (./heldBack.ts).
   // -------------------------------------------------------------------------
-  rule(2, {
+  rule(1, {
     id: "one-take-skit",
     name: "One-take skit",
     category: "formats",
@@ -809,7 +808,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["Cutting a one-take skit into pieces", "A closing card after the payoff"],
     capabilities: ["cut_trim_reorder", "text_timing"],
     related: ["pov-premise-line"],
-    conflicts: ["organise-b-roll-against-the-script", "day-in-the-life-sequence"],
+    conflicts: [],
     evaluation: ["The cut is one segment", "It runs 7 to 12 s", "Nothing happens for the first 40 to 60 percent of the runtime, then the payoff"],
     style: { pacing: { durationSec: { min: 7, max: 12 }, cutsPerMin: { min: 0, max: 6 } }, shots: { cameraMovement: "static" }, transitions: { preferred: ["cut"] }, storytelling: { structure: "One locked shot: a wait of 40 to 60 percent of the runtime, then the payoff", ending: "The payoff frame, no closing card" } },
     evidence: [
@@ -881,7 +880,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  rule(2, {
+  rule(1, {
     id: "product-a-or-b",
     name: "Owner compares product A and B",
     category: "formats",
@@ -895,7 +894,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["Options without labels", "A closing card after the product"],
     capabilities: ["cut_trim_reorder", "text_timing", "text_slot"],
     related: ["question-hook"],
-    conflicts: ["product-demo-in-use"],
+    conflicts: [],
     evaluation: ["It runs 15 to 22 s", "The options are labelled A and B in text", "Detail shots run 1.6 to 1.8 s, with one side-by-side hold of up to 8 s"],
     style: { pacing: { durationSec: { min: 15, max: 22 }, cutsPerMin: { min: 16.2, max: 19.8 } }, transitions: { preferred: ["cut", "fade"] } },
     evidence: [
@@ -905,7 +904,7 @@ const OWN: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  rule(2, {
+  rule(1, {
     id: "talking-head-one-take",
     name: "Talking head as one take",
     category: "formats",
@@ -921,7 +920,7 @@ const OWN: SeedTechnique[] = [
     mistakes: ["Jump cuts inside one take", "More than three text lines"],
     capabilities: ["cut_trim_reorder", "punch_in", "transitions", "text_timing"],
     related: ["strongest-line-first"],
-    conflicts: ["cutaway-adds-information"],
+    conflicts: [],
     evaluation: ["It runs 40 to 45 s", "No jump cuts: one segment, or segments of one clip that pick up exactly where the last left off", "At most three text lines, each 2 to 4 words"],
     style: { pacing: { durationSec: { min: 40, max: 45 }, cutsPerMin: { min: 0, max: 0 } }, transitions: { preferred: ["cut", "zoom"] } },
     evidence: [

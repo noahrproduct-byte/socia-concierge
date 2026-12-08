@@ -272,7 +272,12 @@ seed, each with its reason (the coverage table below lists them): applied only o
 applied after the cut is made, or about text outside a cut.
 
 `supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
-`seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
+`seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). Which rows the next run overwrites, what that
+changes for a cut and why a rollback does not undo it: `PRODUCTION-ROLLOUT.md`, "What re-running the seed overwrites".
+An entry sent as text is pinned to main (`seed/textEntriesPinned.test.ts`): a staged entry or a combination may name
+one in `related`, `conflicts` or `combinesWith` without the text entry naming it back (`combinations.ts`
+`oneSidedAllowed`); the reverse links are added to the text entries when staged knowledge is released, in the
+consolidated testing stage. Between two entries of the same reach, and between text entries, links stay mutual. A test fails while
 the file and the seed differ. The SQL overwrites a stored technique only when its seed version is
 higher than the one it last took (`editing_techniques.seed_version`), so re-running changes
 nothing, an admin's correction stays until the seed itself is revised, and a technique an admin
@@ -290,8 +295,8 @@ finished cut by `checkTechnique` (`lib/editingKnowledge/techniqueChecks.ts`); th
 cannot settle them. A line is met only when what it is about is in the cut and was measured: shots that
 can be measured (at least one, times that are numbers, each longer than 0 s), and as the line needs,
 text lines, the clips given and transcribed, two shots, or a tempo. Anything missing makes the line not
-checkable, with the reason. Only the eleven lines in `MET_BY_ABSENCE` can be met by an absence ("at most
-two text lines" with none; a prohibition with nothing to prohibit; four "at most N" lines of the Phase 4
+checkable, with the reason. Only the ten lines in `MET_BY_ABSENCE` can be met by an absence ("at most
+two text lines" with none; a prohibition with nothing to prohibit; three "at most N" lines of the Phase 4
 research). Of the seed's 481 evaluation lines, 110 can be met on a cut, 2 are measured but never judged (a
 sentence cut into at its start is not detected; no source gives a threshold for "shot lengths vary"), and
 369 cannot be checked on any cut. Of the 13 held-back lines, 4 can be met and 9 cannot be checked. The

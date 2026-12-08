@@ -58,7 +58,7 @@ Most needed first. A capability no technique lists yet is named too, with none w
 | `music_ending` | Finding a track's own ending (its final hit or chord) and placing it at the video's end, or building a sting. | 1: `music-ends-on-its-own-ending` |
 | `music_level_at_time` | The music's level set at a chosen moment of the cut (a dip or a stop), beyond one level and ducking under speech. | 1: `silence-at-the-feeling` |
 | `native_stickers` | A platform's in-app elements (polls, question stickers, effects). | 1: `platform-native-elements` |
-| `per_join_fade` | A fade or crossfade length that can be set for one join in the sound. | 1: `dialogue-edit-points-crossfaded` |
+| `per_join_fade` | A fade or crossfade length that can be set for one join in the sound (the renderer's are fixed: 2 frames at a hard cut, the overlap at a soft transition). | 1: `dialogue-edit-points-crossfaded` |
 | `platform_sound_feed` | The sounds trending on each platform, with whether an account may use them. | 1: `music-rights-by-platform` |
 | `shot_fit` | A fit mode for a shot: the whole picture inside the frame with bars or a fill, instead of a crop. | 1: `fit-with-bars-when-the-crop-loses-the-shot` |
 | `sound_effect_placement` | A sound effect placed at a chosen moment on the timeline. The one sound that exists is the graphic scenes' own landing sound (Edl.scenesSound). | 1: `sound-effects-help-or-cheapen` |

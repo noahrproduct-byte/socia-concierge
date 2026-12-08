@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DETAIL_FIELDS, partnerId, techniqueInput } from "../types";
 import { detailRow } from "../store";
-import { combinationIssues } from "../combinations";
+import { combinationIssues, oneSidedAllowed } from "../combinations";
 import { isCapabilityId, canExecute } from "../capabilities";
 import { SEED_TECHNIQUES } from "./techniques";
 import { RESEARCH_TECHNIQUES } from "./research/index";
@@ -95,6 +95,9 @@ describe("Library 2 seed", () => {
       }
       for (const c of t.conflicts ?? []) {
         const other = all.find((o) => o.id === c)!;
+        // A staged entry may name a text entry or an editor rule one-sidedly (combinations.ts oneSidedAllowed); the
+        // reverse is added when staged knowledge is released. Otherwise conflicts are mutual.
+        if (oneSidedAllowed(t, other)) continue;
         expect(other.conflicts ?? [], `${c} should list ${t.id} as a conflict`).toContain(t.id);
       }
     }

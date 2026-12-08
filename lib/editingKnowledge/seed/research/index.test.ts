@@ -9,6 +9,7 @@ import { partnerId, techniqueInput } from "../../types";
 import { SEED_TECHNIQUES } from "../techniques";
 import { HELD_BACK } from "../heldBack";
 import { B2_SOURCES, RESEARCH_B2 } from "./b2";
+import { LINES_NOT_KEPT, MERGED_INTO } from "../../research/merged";
 import { DROPPED_SOURCES, RESEARCH_FILES, RESEARCH_MERGES, RESEARCH_RENAMES, RESEARCH_TECHNIQUES } from "./index";
 
 const seed = SEED_TECHNIQUES.map((s) => s.technique);
@@ -113,5 +114,17 @@ describe("the owner's six combinations", () => {
     const members = c.combination!.members.map((m) => m.id);
     for (const p of parts) expect(members, `${id}: ${p}`).toContain(p);
     for (const m of members) expect(byId.get(m)?.reach, `${id}: ${m}`).not.toBe("editor_rule");
+  });
+});
+
+describe("research/merged.ts, the checks' static copy of the merges", () => {
+  it("says exactly what the merges do: the ids merged and the lines a merged entry does not carry", () => {
+    expect(Object.entries(MERGED_INTO).sort()).toEqual([...RESEARCH_RENAMES].sort());
+    for (const m of RESEARCH_MERGES) {
+      const keep = new Set(byId.get(m.keep)!.evaluation);
+      const lines = [m.keep, ...m.absorb].flatMap((id) => rawById.get(id)!.evaluation ?? []).filter((l, i, a) => !keep.has(l) && a.indexOf(l) === i);
+      expect([...(LINES_NOT_KEPT[m.keep] ?? [])], m.keep).toEqual(lines);
+    }
+    expect(Object.keys(LINES_NOT_KEPT).every((k) => RESEARCH_MERGES.some((m) => m.keep === k))).toBe(true);
   });
 });

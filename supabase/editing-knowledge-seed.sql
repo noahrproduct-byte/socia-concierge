@@ -122,7 +122,7 @@ insert into public.editing_techniques (
   array['Storing a font family name as if confirmed when it was guessed', 'Recording only a name, so the editor cannot find a close substitute']::text[],
   array['font_video_wide']::text[],
   array['clean-default-text']::text[],
-  array['keep-adapt-replace-table']::text[],
+  '{}'::text[],
   array['Every recorded font has a category and a match level', 'An approximation is labelled as one wherever it is shown or used']::text[],
   null,
   '{}'::jsonb,
@@ -134,8 +134,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  2,
-  'SOCIA seed, version 2'
+  1,
+  'SOCIA seed, version 1'
 ),
 (
   'no-automatic-opening-headline',
@@ -401,9 +401,9 @@ insert into public.editing_techniques (
   array['Opening on a logo or a title card', 'A still hero shot with nothing moving']::text[],
   array['cut_trim_reorder']::text[],
   array['process-bookends', 'sound-of-the-action', 'pov-premise-line']::text[],
-  array['product-reveal', 'shot-size-matches-purpose', 'setup-and-payoff-shape', 'payoff-placement', 'curiosity-gap-hook']::text[],
+  array['product-reveal']::text[],
   array['The result is on screen within the first 2 s', 'Something moves in the opening shot']::text[],
-  '{"kind":"visual","openingFootage":"The finished dish or product, close, already in motion (a pour, a pull, steam, a turn)","camera":"Close; any move already under way at the first frame","timing":{"atSec":0,"withinSec":2},"contrast":"The finished result before the raw ingredients or parts","expectation":"The viewer wants to see how it got there","payoff":"The making, then the result again","combinesWith":[{"id":"sound-of-the-action","role":"sound","order":1},{"id":"pov-premise-line","role":"text","order":1},{"id":"question-hook","role":"text"},{"id":"audio-led-opening","role":"sound","order":1}]}'::jsonb,
+  '{"kind":"visual","openingFootage":"The finished dish or product, close, already in motion (a pour, a pull, steam, a turn)","camera":"Close; any move already under way at the first frame","timing":{"atSec":0,"withinSec":2},"contrast":"The finished result before the raw ingredients or parts","expectation":"The viewer wants to see how it got there","payoff":"The making, then the result again","combinesWith":[{"id":"sound-of-the-action","role":"sound","order":1},{"id":"pov-premise-line","role":"text","order":1},{"id":"question-hook","role":"text"}]}'::jsonb,
   '{"shots":{"opening":"The finished result, close, in motion"},"pacing":{"openingShotSec":{"min":1.2,"max":2}},"hooks":{"kinds":["visual","demonstration"]}}'::jsonb,
   '[{"kind":"statistical_association","source":"Food and restaurant study, 30 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the food and restaurant Reels do\" item 2","note":"Recipes and process Reels open on the finished dish for 1.2 to 2 s. Ranked by likes; not shown to cause the result."},{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:54","note":"food_reel: hero dish in motion in the first 2 s."}]'::jsonb,
   'statistical_association',
@@ -413,8 +413,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  3,
-  'SOCIA seed, version 3'
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'sound-of-the-action',
@@ -434,7 +434,7 @@ insert into public.editing_techniques (
   array['hero-shot-first', 'one-action-shown-whole']::text[],
   '{}'::text[],
   array['The action''s sound is clearly audible at its moment', 'Music sits under it']::text[],
-  '{"kind":"audio","openingFootage":"The action that makes the sound, close","sound":"The real sound of the action, up front; music under it or none","timing":{"atSec":0,"withinSec":2},"expectation":"The viewer feels the moment before thinking about it","payoff":"The finished result","combinesWith":[{"id":"hero-shot-first","role":"footage","order":1},{"id":"one-action-shown-whole","role":"footage"},{"id":"pov-premise-line","role":"text"},{"id":"curiosity-gap-hook","role":"footage"},{"id":"demonstration-hook","role":"footage","order":1},{"id":"audio-led-opening","role":"sound","order":1}]}'::jsonb,
+  '{"kind":"audio","openingFootage":"The action that makes the sound, close","sound":"The real sound of the action, up front; music under it or none","timing":{"atSec":0,"withinSec":2},"expectation":"The viewer feels the moment before thinking about it","payoff":"The finished result","combinesWith":[{"id":"hero-shot-first","role":"footage","order":1},{"id":"one-action-shown-whole","role":"footage"},{"id":"pov-premise-line","role":"text"}]}'::jsonb,
   '{"hooks":{"kinds":["audio"]}}'::jsonb,
   '[{"kind":"statistical_association","source":"Food and restaurant study, 30 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the food and restaurant Reels do\" item 5","note":"Sound: the action is the sound (crunch, sizzle, bell); music sits under it."}]'::jsonb,
   'statistical_association',
@@ -444,8 +444,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  3,
-  'SOCIA seed, version 3'
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'strongest-line-first',
@@ -465,7 +465,7 @@ insert into public.editing_techniques (
   array['sentence-whole-picture-over-voice', 'question-hook']::text[],
   '{}'::text[],
   array['The first spoken words are a claim, a result or a question, not a greeting', 'The opening sentence is heard whole']::text[],
-  '{"kind":"spoken","spoken":"The clearest, strongest sentence in the footage, even from the middle of the take","timing":{"atSec":0},"expectation":"The viewer wants the reasoning or the rest of the story","payoff":"The point explained in the rest of the take","combinesWith":["question-hook",{"id":"audio-led-opening","role":"sound","order":1}]}'::jsonb,
+  '{"kind":"spoken","spoken":"The clearest, strongest sentence in the footage, even from the middle of the take","timing":{"atSec":0},"expectation":"The viewer wants the reasoning or the rest of the story","payoff":"The point explained in the rest of the take","combinesWith":["question-hook"]}'::jsonb,
   '{"hooks":{"kinds":["spoken"],"styles":["direct"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:57","note":"talking_head_reel: start on the strongest line, mid-sentence if needed."},{"kind":"professional_principle","source":"SOCIA editing styles (lib/studioClips/profiles.ts EDIT_STYLES)","ref":"lib/studioClips/profiles.ts:48","note":"Talking to camera: open on the strongest line, keep whole sentences."}]'::jsonb,
   'professional_principle',
@@ -475,8 +475,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  3,
-  'SOCIA seed, version 3'
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'question-hook',
@@ -496,7 +496,7 @@ insert into public.editing_techniques (
   array['strongest-line-first', 'no-automatic-opening-headline']::text[],
   '{}'::text[],
   array['The question is up within 3 s', 'The video answers it']::text[],
-  '{"kind":"curiosity","spoken":"A question the owner asks to camera, when someone speaks","text":"The question as a short line when nobody asks it aloud","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer guesses and waits for the answer","payoff":"The answer shown clearly","combinesWith":[{"id":"hero-shot-first","role":"footage"},{"id":"strongest-line-first","role":"spoken"},{"id":"matched-before-after","role":"footage"},{"id":"curiosity-gap-hook","role":"footage"}]}'::jsonb,
+  '{"kind":"curiosity","spoken":"A question the owner asks to camera, when someone speaks","text":"The question as a short line when nobody asks it aloud","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer guesses and waits for the answer","payoff":"The answer shown clearly","combinesWith":[{"id":"hero-shot-first","role":"footage"},{"id":"strongest-line-first","role":"spoken"},{"id":"matched-before-after","role":"footage"}]}'::jsonb,
   '{"hooks":{"kinds":["curiosity","text","spoken"],"styles":["curiosity"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:56,61","note":"product_ab opens on the owner''s question; an opening line may be a question (\"Can you guess the price?\")."}]'::jsonb,
   'professional_principle',
@@ -506,8 +506,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  3,
-  'SOCIA seed, version 3'
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'pov-premise-line',
@@ -553,12 +553,12 @@ insert into public.editing_techniques (
   '{}'::text[],
   array['proof', 'attention']::text[],
   '[]'::jsonb,
-  array['A transition effect instead of a hard cut', 'Holding the before longer than the after', 'Grading only the after, so the change shown is partly the grade']::text[],
+  array['A transition effect instead of a hard cut', 'Holding the before longer than the after']::text[],
   array['cut_trim_reorder', 'text_slot', 'text_timing']::text[],
   array['hero-shot-first']::text[],
   '{}'::text[],
   array['Same framing before and after', 'The after is held at least as long as the before']::text[],
-  '{"kind":"transformation","openingFootage":"The before, from the camera position the after will use","text":"A short label in the same spot on both (\"Before\" / \"After\")","camera":"Locked; identical framing","timing":{"atSec":0},"contrast":"Only the subject changes between the two shots","expectation":"The viewer waits for the change","payoff":"The after, held longer","combinesWith":[{"id":"question-hook","role":"text"},{"id":"result-first-transformation-hook","role":"footage"}]}'::jsonb,
+  '{"kind":"transformation","openingFootage":"The before, from the camera position the after will use","text":"A short label in the same spot on both (\"Before\" / \"After\")","camera":"Locked; identical framing","timing":{"atSec":0},"contrast":"Only the subject changes between the two shots","expectation":"The viewer waits for the change","payoff":"The after, held longer","combinesWith":[{"id":"question-hook","role":"text"}]}'::jsonb,
   '{"transitions":{"preferred":["cut"]},"hooks":{"kinds":["transformation","visual"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:52,143-154","note":"before_after_match: same framing, a label in the same spot, one hard cut, the after held longer (enforced in applyHouseStyle)."}]'::jsonb,
   'professional_principle',
@@ -568,8 +568,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  3,
-  'SOCIA seed, version 3'
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'niche-repeated-opening-lines',
@@ -618,7 +618,7 @@ insert into public.editing_techniques (
   array['A build-up so long the viewer leaves before the reveal', 'A reveal that is weaker than the build-up promised']::text[],
   array['cut_trim_reorder', 'beat_sync']::text[],
   array['matched-before-after', 'process-bookends']::text[],
-  array['hero-shot-first', 'transformation-shape']::text[],
+  array['hero-shot-first']::text[],
   array['Clear anticipation', 'Satisfying payoff', 'Appropriate pacing']::text[],
   null,
   '{"storytelling":{"structure":"Build toward the product, then reveal it as the payoff"}}'::jsonb,
@@ -630,8 +630,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  2,
-  'SOCIA seed, version 2'
+  1,
+  'SOCIA seed, version 1'
 ),
 (
   'process-bookends',
@@ -680,7 +680,7 @@ insert into public.editing_techniques (
   array['Cutting away in the middle of the action', 'Adding text over the action']::text[],
   array['cut_trim_reorder']::text[],
   array['sound-of-the-action', 'process-bookends']::text[],
-  array['burst-then-hold', 'shot-size-variety-in-sequence', 'cut-to-a-different-angle-or-size']::text[],
+  array['burst-then-hold']::text[],
   array['The action runs from start to finish on screen']::text[],
   null,
   '{}'::jsonb,
@@ -692,8 +692,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  2,
-  'SOCIA seed, version 2'
+  1,
+  'SOCIA seed, version 1'
 ),
 (
   'burst-then-hold',
@@ -835,7 +835,7 @@ insert into public.editing_techniques (
   array['Cutting a one-take skit into pieces', 'A closing card after the payoff']::text[],
   array['cut_trim_reorder', 'text_timing']::text[],
   array['pov-premise-line']::text[],
-  array['organise-b-roll-against-the-script', 'day-in-the-life-sequence']::text[],
+  '{}'::text[],
   array['The cut is one segment', 'It runs 7 to 12 s', 'Nothing happens for the first 40 to 60 percent of the runtime, then the payoff']::text[],
   null,
   '{"pacing":{"durationSec":{"min":7,"max":12},"cutsPerMin":{"min":0,"max":6}},"shots":{"cameraMovement":"static"},"transitions":{"preferred":["cut"]},"storytelling":{"structure":"One locked shot: a wait of 40 to 60 percent of the runtime, then the payoff","ending":"The payoff frame, no closing card"}}'::jsonb,
@@ -847,8 +847,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  2,
-  'SOCIA seed, version 2'
+  1,
+  'SOCIA seed, version 1'
 ),
 (
   'food-reel-two-second-beat',
@@ -928,7 +928,7 @@ insert into public.editing_techniques (
   array['Options without labels', 'A closing card after the product']::text[],
   array['cut_trim_reorder', 'text_timing', 'text_slot']::text[],
   array['question-hook']::text[],
-  array['product-demo-in-use']::text[],
+  '{}'::text[],
   array['It runs 15 to 22 s', 'The options are labelled A and B in text', 'Detail shots run 1.6 to 1.8 s, with one side-by-side hold of up to 8 s']::text[],
   null,
   '{"pacing":{"durationSec":{"min":15,"max":22},"cutsPerMin":{"min":16.2,"max":19.8}},"transitions":{"preferred":["cut","fade"]}}'::jsonb,
@@ -940,8 +940,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  2,
-  'SOCIA seed, version 2'
+  1,
+  'SOCIA seed, version 1'
 ),
 (
   'talking-head-one-take',
@@ -959,7 +959,7 @@ insert into public.editing_techniques (
   array['Jump cuts inside one take', 'More than three text lines']::text[],
   array['cut_trim_reorder', 'punch_in', 'transitions', 'text_timing']::text[],
   array['strongest-line-first']::text[],
-  array['cutaway-adds-information']::text[],
+  '{}'::text[],
   array['It runs 40 to 45 s', 'No jump cuts: one segment, or segments of one clip that pick up exactly where the last left off', 'At most three text lines, each 2 to 4 words']::text[],
   null,
   '{"pacing":{"durationSec":{"min":40,"max":45},"cutsPerMin":{"min":0,"max":0}},"transitions":{"preferred":["cut","zoom"]}}'::jsonb,
@@ -971,8 +971,8 @@ insert into public.editing_techniques (
   false,
   'text',
   null,
-  2,
-  'SOCIA seed, version 2'
+  1,
+  'SOCIA seed, version 1'
 ),
 (
   'two-act-story',

@@ -10,8 +10,9 @@
 //   - RESEARCH_MERGES: entries two or more workstreams wrote for the same technique become one, carrying every opened
 //     source and the union of their use and avoid cases, mistakes and evaluation lines (near-duplicate lines are said
 //     once, where `set.evaluation` says so); every reference to a removed id points to the one kept.
-//   - CROSS_CONFLICTS and HOOK_PARTNERS: links across workstreams and to the seed's own entries, made mutual (the
-//     seed's side is written on its entries in ../techniques.ts, each with a higher seedVersion).
+//   - RESEARCH_CONFLICTS, SEED_CONFLICTS and HOOK_PARTNERS: links across workstreams, made mutual, and to the seed's own
+//     entries. A link to an entry sent as text or an editor rule stays one-sided (../../combinations.ts oneSidedAllowed):
+//     the text entries are pinned to main, and the reverse links are added when staged knowledge is released.
 //   - NEEDS_CAPABILITY: the capability each entry's stated needs name, now in the capability map
 //     (../../capabilities.ts); SUPPORT_AFTER_MAP: the stated support levels that change with it. A stated level never
 //     claims more than deriveSupport allows (the schema refuses it).
@@ -202,8 +203,8 @@ export const RESEARCH_CONFLICTS: [string, string][] = [
 ];
 
 /**
- * Conflicts between a research entry and a seed entry that the builders wrote only in words: the research side is
- * written here, the seed's side on its own entry in ../techniques.ts (the seed's test keeps them mutual).
+ * Conflicts between a research entry and a seed entry that the builders wrote only in words: written on the research
+ * side only (one-sided by design, ../../combinations.ts oneSidedAllowed); the seed's side is added at release.
  */
 export const SEED_CONFLICTS: [research: string, seed: string][] = [
   ["organise-b-roll-against-the-script", "one-take-skit"],
@@ -226,7 +227,7 @@ export const SEED_CONFLICTS: [research: string, seed: string][] = [
   ["hold-the-feeling-moment", "short-form-average-cut"],
 ];
 
-/** Hook partners across workstreams and with the seed: the research side here, the seed's side in ../techniques.ts. */
+/** Hook partners across workstreams and with the seed: the research side only (the seed's side is added at release). */
 export const HOOK_PARTNERS: { id: string; partner: HookPartner }[] = [
   { id: "curiosity-gap-hook", partner: { id: "question-hook", role: "text" } },
   { id: "curiosity-gap-hook", partner: { id: "sound-of-the-action", role: "sound" } },

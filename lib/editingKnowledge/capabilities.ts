@@ -298,10 +298,10 @@ export const CAPABILITIES = {
   },
   edge_fade: {
     status: "full",
-    what: "Every shot's own sound fades in and out over 2 frames at its edges, so a cut never clicks. Fixed: no length can be set, and no crossfade runs between two shots.",
-    // No field sets it: the renderer applies it to the sound of every segment.
-    editorFields: ["segments[] (each shot's own sound)"],
-    ref: "lib/studioClips/timeline.ts:125-131 (EDGE_FADE_FRAMES, edgeEnvelope); components/studio/remotion/ClipComposition.tsx:935",
+    what: "Each shot's own sound is faded at its joins by fixed rules: in and out over 2 frames at a hard cut, so the cut never clicks; across a soft transition (a join whose pictures overlap) the two shots' sounds cross-fade over the overlap; and where a shot's voice runs on over the next shot (an L-cut) its fade-out is left off. None of these lengths can be set.",
+    // No field sets it: the renderer applies it to the sound of every segment, by the join's kind and the voice tail.
+    editorFields: ["segments[].transition", "segments[].voiceTail"],
+    ref: "lib/studioClips/timeline.ts:125-131 (EDGE_FADE_FRAMES, edgeEnvelope); components/studio/remotion/ClipComposition.tsx:930-937 (envelope, transitionSound); lib/studioClips/transitions.ts:64-67 (transitionSound)",
   },
 
   // ---- Not supported: what research Phase 4 found the editor would need (2026-12-07). No field or operation exists for
@@ -320,7 +320,7 @@ export const CAPABILITIES = {
   hdr_tone_map: { status: "none", what: "Detecting a clip's colour space (HDR, log, wide gamut) and converting it for SDR delivery.", editorFields: [], ref: "lib/studioClips/edl.ts:34-50 (no colour-space field on a clip)" },
   export_spec_check: { status: "none", what: "The export's container, codec, frame rate and colour tags recorded and checked against each platform's spec.", editorFields: [], ref: "lib/studioClips/renderCheck.ts:50-74 (probes for black and frozen frames; not codec or tags)" },
   model_broll_slot: { status: "none", what: "A B-roll field the editing model can set, so a cutaway is placed on a chosen word.", editorFields: [], ref: "lib/studioClips/types.ts:389 (broll: placed by themes, moved by the person); lib/studioClips/edl.ts:61 (the model's segments have no B-roll field)" },
-  per_join_fade: { status: "none", what: "A fade or crossfade length that can be set for one join in the sound.", editorFields: [], ref: "lib/studioClips/timeline.ts:125-131 (the fixed 2-frame edge fade)" },
+  per_join_fade: { status: "none", what: "A fade or crossfade length that can be set for one join in the sound (the renderer's are fixed: 2 frames at a hard cut, the overlap at a soft transition).", editorFields: [], ref: "lib/studioClips/timeline.ts:125-131 (the fixed 2-frame edge fade); lib/studioClips/transitions.ts:64-67 (the overlap's cross-fade)" },
   room_tone_bed: { status: "none", what: "A bed of room tone or ambience, taken from the clips, laid under speech joins or a run of shots.", editorFields: [], ref: "lib/studioClips/types.ts:337-413 (the cut's sound is each shot's own, the music and a voiceover)" },
   breath_handling: { status: "none", what: "Finding breaths in the speech and lowering one piece of a clip's sound.", editorFields: [], ref: "lib/studioClips/types.ts:210-211 (one volume per segment)" },
   j_cut: { status: "none", what: "A J cut: the next shot's sound starting before its picture.", editorFields: [], ref: "lib/studioClips/types.ts:218-219 (voiceTail runs a voice on after a shot; nothing starts one before)" },
