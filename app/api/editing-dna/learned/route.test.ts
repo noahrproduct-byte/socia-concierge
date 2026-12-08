@@ -38,7 +38,7 @@ const untouched = () => { for (const m of writers) expect(m).not.toHaveBeenCalle
 const ways: [string, (h?: Record<string, string>) => Promise<Response>][] = [
   ["confirm a proposal", (h) => learned.POST(req({ confirm: 'caption_position:"top"' }, h))],
   ["dismiss a proposal", (h) => learned.POST(req({ dismiss: 'caption_position:"top"' }, h))],
-  ["remember an edit", (h) => remember.POST(req({ kind: "caption_position", buildId: CUT, scope: "brand" }, h))],
+  ["remember an edit", (h) => remember.POST(req({ kind: "caption_position", buildId: CUT, scope: "brand", value: "top" }, h))],
 ];
 
 beforeEach(() => {
@@ -89,20 +89,32 @@ describe("what a request may say", () => {
     expect(dismissProposal).toHaveBeenCalledWith(STORE, 'font:"anton"');
   });
 
-  it("remember: one of the editor's things, a cut id and a scope; never a value; anything else refused", async () => {
+  it("remember: one of the editor's things, a cut id, a scope and the value shown (only compared, never saved from); anything else refused", async () => {
     for (const body of [
       { kind: "caption_position", buildId: CUT }, { kind: "caption_position", buildId: "not-a-uuid", scope: "brand" }, { kind: "colour", buildId: CUT, scope: "brand" },
-      { kind: "caption_position", buildId: CUT, scope: "everywhere" }, { kind: "caption_position", buildId: CUT, scope: "brand", value: "top" }, { kind: "caption_position", buildId: CUT, scope: "brand", ownerId: "owner-2" },
+      { kind: "caption_position", buildId: CUT, scope: "everywhere", value: "top" }, { kind: "caption_position", buildId: CUT, scope: "brand", value: "top", ownerId: "owner-2" },
+      // The value shown is required: a choice without it, or with none, is refused before anything is read.
+      { kind: "caption_position", buildId: CUT, scope: "brand" }, { kind: "caption_position", buildId: CUT, scope: "brand", value: null }, { kind: "caption_position", buildId: CUT, scope: "brand", value: ["top"] },
     ]) expect((await remember.POST(req(body))).status, JSON.stringify(body)).toBe(400);
     untouched();
-    const r = await remember.POST(req({ kind: "caption_position", buildId: CUT, scope: "project" }));
-    expect(rememberEdit).toHaveBeenCalledWith(STORE, { kind: "caption_position", buildId: CUT, scope: "project" });
+    const r = await remember.POST(req({ kind: "caption_position", buildId: CUT, scope: "project", value: "top" }));
+    expect(rememberEdit).toHaveBeenCalledWith(STORE, { kind: "caption_position", buildId: CUT, scope: "project", value: "top" });
     expect(await r.json()).toEqual({ preference: { view: PREF }, level: { level: "applied", label: "L", says: "S" }, said: "Saved." });
+  });
+
+  it("remember: the request the editor's Remember this sends (lib/editingLearning/rememberRequest.ts) is taken as it is, for both scopes", async () => {
+    const { rememberBody } = await import("@/lib/editingLearning/rememberRequest");
+    for (const scope of ["brand", "project"] as const) {
+      rememberEdit.mockClear();
+      const r = await remember.POST(req(rememberBody("caption_position", CUT, scope, "middle")));
+      expect(r.status, scope).toBe(200);
+      expect(rememberEdit).toHaveBeenCalledWith(STORE, { kind: "caption_position", buildId: CUT, scope, value: "middle" });
+    }
   });
 
   it("a refusal is the store's own sentence; a failure of the database is one plain sentence", async () => {
     rememberEdit.mockResolvedValueOnce({ ok: false, code: "invalid", error: "SOCIA's editing style has no place for whether captions are shown, so it can't be remembered." });
-    const bad = await remember.POST(req({ kind: "captions_shown", buildId: CUT, scope: "brand" }));
+    const bad = await remember.POST(req({ kind: "captions_shown", buildId: CUT, scope: "brand", value: true }));
     expect(bad.status).toBe(400);
     expect((await bad.json()).error).toBe("SOCIA's editing style has no place for whether captions are shown, so it can't be remembered.");
     confirmProposal.mockResolvedValueOnce({ ok: false, code: "db", error: "relation does not exist" });
