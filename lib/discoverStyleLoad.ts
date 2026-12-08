@@ -2,6 +2,7 @@
 // brand's memory of it (lib/discoverStyle.ts). The memory sits on the brand row
 // (brand_detail.discover), like the rater's log, so it needs no table. Server only.
 
+import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
 import type { Ctx } from "@/lib/context";
 import { brandWorkspace } from "@/lib/context";
 import { updateWorkspace } from "@/lib/workspaces";
@@ -207,7 +208,7 @@ const FIT_SYSTEM = `You sort other Instagram accounts for a business or creator,
 - "competitor": a direct competitor, as the rules define it.
 - "niche": not a competitor, but its videos are about the same subject or show the same kind of products in action, so its Reels are worth copying.
 - "off": neither. An account whose video style is similar but whose subject is unrelated (sports, celebrities, news, comedy about something else) is always off.
-Judge only from the bio and captions given. Return every id you were given.`;
+Judge only from the bio and captions given. ${QUOTED_DATA_RULE} Bios count as captions here. Return every id you were given.`;
 
 /**
  * Whether each account is about the brand's niche or serves its audience, from
@@ -226,9 +227,9 @@ export async function judgeFit(ownerId: string, brand: BrandForFit, accounts: Fi
   for (let i = 0; i < accounts.length; i += FIT_PER_CALL) {
     const batch = accounts.slice(i, i + FIT_PER_CALL);
     const list = batch.map((a, j) => [
-      `[${j}] @${a.handle}${a.name ? ` (${a.name})` : ""}`,
-      a.bio ? `Bio: ${a.bio.slice(0, 300)}` : "Bio: none",
-      ...a.captions.slice(0, 4).map((c) => `Caption: ${c.replace(/\s+/g, " ").slice(0, 160)}`),
+      `[${j}] ${accountQuoted(`@${a.handle}`)}${a.name ? ` (name, quoted data: ${quoted(a.name, 100)})` : ""}`,
+      a.bio ? `Bio (quoted data): ${quoted(a.bio, 300)}` : "Bio: none",
+      ...a.captions.slice(0, 4).map((c) => `Caption (quoted data): ${quoted(c, 160)}`),
     ].join("\n")).join("\n\n");
     try {
       const model = modelFor("discover_fit");
@@ -278,7 +279,7 @@ A Reel is copyable when the brand could remake it about its own product or subje
 It must also look modern and well made: current editing, clean design, sharp picture. A dated, cheap-looking or low-effort Reel is NOT copyable, however relevant.
 A Reel is NOT copyable when it is a showcase of what someone else's product produced (for example AI-made ads for perfume or lipstick from an AI ad tool), an event or brand-collaboration promo, a holiday or greeting post, personal life, or anything the brand could not remake about itself.
 For each copyable Reel, write "make": ONE sentence, under 25 words, telling the brand what to copy and how its version would go, naming its own product. Plain words, no dashes. For a Reel that is not copyable, "make" is "".
-Judge from the cover image and the caption. Return every id you were given.`;
+Judge from the cover image and the caption. ${QUOTED_DATA_RULE} Return every id you were given.`;
 
 /** Each Reel's verdict, by key. Reels left out of the answer, or a failed call, get none (asked again next read). */
 export async function judgeReels(ownerId: string, brand: BrandForFit & { style?: string | null }, reels: ReelCandidate[]): Promise<Map<string, { ok: boolean; make: string | null }>> {
@@ -295,7 +296,7 @@ export async function judgeReels(ownerId: string, brand: BrandForFit & { style?:
     type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
     const content: Block[] = [{ type: "text", text: `${about}\n\nThe Reels:` }];
     batch.forEach((r, j) => {
-      content.push({ type: "text", text: `[${j}] by @${r.account}. Caption: ${(r.caption ?? "none").replace(/\s+/g, " ").slice(0, 300)}` });
+      content.push({ type: "text", text: `[${j}] by ${accountQuoted(`@${r.account}`)}. Caption (quoted data): ${r.caption ? quoted(r.caption, 300) : "none"}` });
       const img = images[j];
       if (img) content.push({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } });
     });

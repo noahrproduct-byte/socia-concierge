@@ -1,5 +1,6 @@
 // Two pools from the public accounts SOCIA has already read on Instagram for every brand (ig_competitor_snapshots:
-// other accounts' public Reels and the numbers Meta published), so neither costs a new Instagram read or the AI.
+// other accounts' public Reels and the numbers Meta published, as the server saved them: see the note on the mark
+// below), so neither costs a new Instagram read or the AI.
 //   trendingPool  viral Reels (past VIRAL_MIN_VIEWS), used by Recommended's related top-up, the video workspace
 //                 and the reference route;
 //   recentPool    every Reel of the last 30 days with each reading of its numbers, for the niche Trending
@@ -13,6 +14,7 @@ import { feedScore, type FeedReel } from "@/lib/discoverFeed";
 import { isOwnAccount, type OwnAccounts } from "@/lib/ownAccounts";
 import { reelKey } from "@/lib/discoverStyle";
 import { recentObservations } from "@/lib/reelObservations";
+import { snapshotMarked, unmarked } from "@/lib/competitorCaches";
 import type { Observation } from "@/lib/trendMomentum";
 
 const TTL_MS = 30 * 60_000;
@@ -30,12 +32,13 @@ const RECENT_MAX = 6000;
 
 type SnapRow = { handle: string; display_name: string | null; profile_picture: string | null; followers: number | null; media: IgCompetitorPost[] | null; fetched_at: string };
 
-// Every brand's saved reads feed both pools, and each brand's own session can write its own snapshot rows
-// (supabase/schema.sql policies on ig_competitor_snapshots; docs/security/intelligence-jobs-2026-12-07.md). Until
-// those rows are server-written only, a row is taken only in the shape Instagram's own answer has: a past read time,
-// an Instagram handle, links to a Reel on instagram.com and files on Instagram's own servers, counts that are counts.
-// The values themselves (which handle, which numbers, which caption) can still be made up by the brand that wrote
-// the row: that is not fixed here.
+// Every brand's saved reads feed both pools, and until supabase/competitor-caches-server-only.sql runs each brand's
+// own session can still write its own snapshot rows (docs/security/competitor-caches-2026-12-07.md). So a row is
+// taken only when it carries the server's mark (lib/competitorCaches.ts snapshotMarked: an HMAC the server makes when
+// it saves Meta's answer, over the owner, handle, read time and everything shown from the row), and then only in the
+// shape Instagram's own answer has: a past read time, an Instagram handle, links to a Reel on instagram.com and files
+// on Instagram's own servers, counts that are counts. A row the owner's session wrote, or one saved before the mark
+// existed, is never taken; the pools fill again from marked rows as brands' reads refresh.
 
 /** Hosts a picture or video in a read may come from: Instagram's own servers (as lib/nicheScan/frames.ts VIDEO_HOSTS). */
 const IG_CDN = [/(^|\.)cdninstagram\.com$/, /(^|\.)fbcdn\.net$/];
@@ -147,17 +150,62 @@ function snapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, 
   return rows;
 }
 
+/** The last read of the saved rows: rows checked (at most 2 x ROWS), how many carried the server's mark, and reads made. */
+export const lastSnapshotRead = { rows: 0, marked: 0, reads: 0 };
+
+type OwnedRow = SnapRow & { user_id?: string };
+
+/** A saved row as the pools may use it: only when the server marked it, without the mark. One check. Pure but for the key. */
+function markedRow(r: OwnedRow): SnapRow | null {
+  if (!snapshotMarked(r as never)) return null;
+  const { user_id: _owner, ...rest } = r;
+  return { ...rest, media: unmarked(r.media) };
+}
+/** Saved rows as the pools may use them: only the ones the server marked, without the mark. One check per row. */
+export function markedRows(rows: OwnedRow[]): SnapRow[] {
+  return rows.map(markedRow).filter((r): r is SnapRow => r !== null);
+}
+
+/**
+ * An owner with this many unmarked rows among one read's newest ROWS is left out of a second read. Until the SQL runs
+ * an owner's session can still write rows; unmarked ones are never used, but enough of them with a recent read time
+ * would push every honest row out of the ROWS newest and leave Trending empty for every brand.
+ */
+export const FLOOD_ROWS = 25;
+
 async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date): Promise<SnapRow[]> {
-  const { data, error } = await svc
-    .from("ig_competitor_snapshots")
-    .select("handle, display_name, profile_picture, followers, media, fetched_at")
-    .gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString())
-    // A read time in the future (a row an owner's session wrote) would sit at the top of every brand's pool.
-    .lte("fetched_at", new Date(now.getTime() + 60_000).toISOString())
-    .order("fetched_at", { ascending: false })
-    .limit(ROWS);
-  if (error) throw error;
-  return (data ?? []) as SnapRow[];
+  const read = async (leaveOut: string[]): Promise<OwnedRow[]> => {
+    let q = svc
+      .from("ig_competitor_snapshots")
+      // user_id only to check the mark (it is bound to the owner whose read it was); which brand read an account is never kept.
+      .select("user_id, handle, display_name, profile_picture, followers, media, fetched_at")
+      .gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString())
+      // A read time in the future (a row an owner's session wrote) would sit at the top of every brand's pool.
+      .lte("fetched_at", new Date(now.getTime() + 60_000).toISOString());
+    if (leaveOut.length) q = q.not("user_id", "in", `(${leaveOut.join(",")})`);
+    const { data, error } = await q.order("fetched_at", { ascending: false }).limit(ROWS);
+    if (error) throw error;
+    return ((data ?? []) as OwnedRow[]).slice(0, ROWS);
+  };
+  const first = await read([]);
+  const firstChecked = first.map((r) => ({ r, ok: markedRow(r) }));
+  let kept = firstChecked.flatMap((x) => (x.ok ? [x.ok] : []));
+  let checked = first.length, reads = 1;
+  // A full window mostly unmarked: read once more without the owners who wrote many of them (never more than once).
+  if (first.length >= ROWS && kept.length < ROWS / 2) {
+    const bad = new Map<string, number>();
+    for (const { r, ok } of firstChecked) if (!ok && typeof r.user_id === "string") bad.set(r.user_id, (bad.get(r.user_id) ?? 0) + 1);
+    const flood = [...bad].filter(([id, n]) => n >= FLOOD_ROWS && /^[0-9a-f-]{36}$/i.test(id)).map(([id]) => id).slice(0, 50);
+    if (flood.length) {
+      const seen = new Set(first.map((r) => `${r.user_id}:${r.handle}`));
+      const second = (await read(flood)).filter((r) => !seen.has(`${r.user_id}:${r.handle}`));
+      kept = [...kept, ...markedRows(second)].slice(0, ROWS);
+      checked += second.length;
+      reads++;
+    }
+  }
+  Object.assign(lastSnapshotRead, { rows: checked, marked: kept.length, reads });
+  return kept;
 }
 
 /** The niche Trending's pool, kept half an hour per server (`fresh`: read again now, after new reads). Empty when the store can't be read. */

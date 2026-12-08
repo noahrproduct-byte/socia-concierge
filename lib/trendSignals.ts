@@ -12,6 +12,7 @@
 // accounts wrote them, so they are shown as patterns to learn from and never
 // handed to a model to reuse word for word. Pure and browser-safe.
 
+import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
 import type { CompPost } from "./competitorIntel";
 import type { NichePost } from "./nicheTrends";
 import { detectTrendTags, tagGroup } from "./discovery";
@@ -259,8 +260,8 @@ export function trendsEvidence(s: TrendSignals | null): string {
   if (s.hooks.length) lines.push("", "Hook structures in their opening lines:", ...s.hooks.map(groupLine));
   if (s.topics.length) lines.push("", "Topics:", ...s.topics.map(groupLine));
   if (s.strongLines.length) {
-    lines.push("", `Opening lines of the Reels that beat their creator's usual by ${STRONG_HOOK_AT}x or more (other people's words: learn the structure, never reuse the wording):`);
-    for (const e of s.strongLines) lines.push(`- "${e.line}" (${e.account}, ${x(e.multiplier!)} their median ${e.basis})`);
+    lines.push("", `Opening lines of the Reels that beat their creator's usual by ${STRONG_HOOK_AT}x or more (other people's words: learn the structure, never reuse the wording; ${QUOTED_DATA_RULE}):`);
+    for (const e of s.strongLines) lines.push(`- ${quoted(e.line, 200)} (${accountQuoted(e.account)}, ${x(e.multiplier!)} their median ${e.basis})`);
   }
   return lines.join("\n");
 }
@@ -443,13 +444,13 @@ export function provenEvidence(list: ProvenReel[], isCompetitor?: (r: ProvenReel
   const proven = list.filter((r) => r.proven);
   if (!proven.length) return "";
   const lines = [
-    `Reels and Shorts from this niche that took off in the last ${TREND_WINDOW_DAYS} days: each beat its own creator's usual by ${PROVEN_AT}x or more, or passed ${compact(PROVEN_VIEWS)} views. SOCIA read these numbers from the platforms. They are other accounts' results, not a prediction for this one.`,
+    `Reels and Shorts from this niche that took off in the last ${TREND_WINDOW_DAYS} days: each beat its own creator's usual by ${PROVEN_AT}x or more, or passed ${compact(PROVEN_VIEWS)} views. SOCIA read these numbers from the platforms. They are other accounts' results, not a prediction for this one. ${QUOTED_DATA_RULE}`,
   ];
   for (const r of proven) {
     const bits = [
       `${r.id}`,
-      `${PLATFORM_NAME[r.platform] ?? r.platform} ${r.format} by ${accountLabel(r)}${isCompetitor ? (isCompetitor(r) ? " (a competitor)" : " (another account in the niche)") : ""}`,
-      r.line ? `opens: "${r.line}"` : r.title ? `about: "${r.title.slice(0, 100)}"` : null,
+      `${PLATFORM_NAME[r.platform] ?? r.platform} ${r.format} by ${accountQuoted(accountLabel(r))}${isCompetitor ? (isCompetitor(r) ? " (a competitor)" : " (another account in the niche)") : ""}`,
+      r.line ? `opens: ${quoted(r.line, 200)}` : r.title ? `about: ${quoted(r.title, 100)}` : null,
       refResult(r) || null,
       r.structures.length ? `hook structure: ${r.structures.join(", ")}` : null,
       r.topics.length ? `topic: ${r.topics.join(", ")}` : null,

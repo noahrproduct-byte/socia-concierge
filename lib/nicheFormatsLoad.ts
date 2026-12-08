@@ -3,6 +3,7 @@
 // what the examples support, and cache the result per brand in niche_trends
 // until a newer research run. Server only.
 
+import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
 import type { Ctx } from "./context";
 import { brandWorkspace, nicheScopeId } from "./context";
 import { competitorScopeId } from "./workspaces";
@@ -51,6 +52,7 @@ Rules:
 - filming: 2 to 4 practical notes for filming it with what they have.
 - length: a suggested length range in seconds for this kind of video.
 - adaptations: 1 to 3 concrete ideas for the person's own account, using their niche and profile. Original versions, never copies of a creator's video.
+- ${QUOTED_DATA_RULE}
 - Plain text, sentence case, no markdown, no em dashes.`;
 
 /** The brand's permitted examples: YouTube results from the last research run, and Instagram posts read through Business Discovery. */
@@ -74,7 +76,7 @@ export async function loadExamples(ctx: Ctx, now: Date): Promise<{ examples: For
     ...accounts.filter((a) => a.platform === "instagram" && a.handle).map((a) => a.handle!),
   ].slice(0, 8);
   // Cached Business Discovery reads (6 h); a stale one is refreshed the way the Discover page does.
-  const ig = igHandles.length ? await igCompetitorRows(ctx.client, ctx.ownerId, igHandles).catch(() => ({ competitors: [] })) : { competitors: [] };
+  const ig = igHandles.length ? await igCompetitorRows(ctx.client, ctx.ownerId, igHandles, false, { by: ctx }).catch(() => ({ competitors: [] })) : { competitors: [] };
   const ytIds = content.map((r) => (typeof r.content_url === "string" ? youtubeVideoId(r.content_url) : null)).filter((x): x is string => Boolean(x));
   const durations = ytIds.length && ytConfigured() ? await videoDurations(ytIds.slice(0, 100)).catch(() => new Map<string, number>()) : new Map<string, number>();
   const examples = examplesFrom({
@@ -94,7 +96,8 @@ export async function buildFormatsDoc(ctx: Ctx, examples: FormatExample[], runAt
     `Niche: ${profile?.niche ?? "not set"}${profile?.brand_name ? `; account: ${profile.brand_name}` : ""}${profile?.brand_detail?.location ? `; based in ${profile.brand_detail.location}` : ""}.`,
     ...growthLines(profile?.brand_detail?.growth),
   ].join("\n");
-  const list = examples.map((e) => `[${e.id}] ${e.platform === "youtube" ? "YouTube" : "Instagram"}, ${e.account}: ${e.title.replace(/\s+/g, " ")}`).join("\n");
+  // Other accounts' names and captions as quoted data (QUOTED_DATA_RULE, in the system prompt).
+  const list = examples.map((e) => `[${e.id}] ${e.platform === "youtube" ? "YouTube" : "Instagram"}, ${accountQuoted(e.account)}, caption (quoted data): ${quoted(e.title, 500)}`).join("\n");
   const model = modelFor("niche_formats");
   const res = await anthropic.messages.create({
     model, max_tokens: TASKS.niche_formats.maxTokens, system: SYSTEM,

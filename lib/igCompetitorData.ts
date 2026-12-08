@@ -6,7 +6,9 @@
 // research account (lib/igResearch.ts). With neither, the result says so
 // (enabled: false) and nothing is estimated. Fresh rows are cached per user in
 // ig_competitor_snapshots because Discovery is rate limited, and SOCIA's
-// research account is shared by every customer who has no Page.
+// research account is shared by every customer who has no Page. The cache is
+// written only by lib/competitorCaches.ts (the service role, after a check of
+// who is asking, with the server's mark).
 
 import { timedFn } from "@/lib/timing";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -14,6 +16,7 @@ import { activeWorkspaceId, workspacesEnabled } from "@/lib/workspaces";
 import { businessDiscovery, discoveryStats, IG_DISCOVERY_REASON, type IgDiscoveryReason } from "@/lib/igBusinessDiscovery";
 import { researchConnection } from "@/lib/igResearch";
 import { recordObservations } from "@/lib/reelObservations";
+import { cacheWriter, saveSnapshot, snapshotMarked, unmarked, type AskingCtx, type CacheWriter } from "@/lib/competitorCaches";
 
 const FRESH_MS = 6 * 60 * 60 * 1000;
 
@@ -134,6 +137,12 @@ export type IgReadOptions = {
   max?: number;
   /** Only what is saved, however old, and nothing asked of Meta: for a page that must load fast. */
   cacheOnly?: boolean;
+  /**
+   * The request's context, when the caller has one: a fresh read is saved only after lib/competitorCaches.ts checks
+   * this person may have it saved for the owner (owner, or an Admin or Member of that workspace). Without it, the
+   * check is made on the client the caller passed.
+   */
+  by?: AskingCtx;
 };
 
 async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: string[], refresh = false, opts: IgReadOptions = {}): Promise<IgCompetitorResult> {
@@ -147,9 +156,12 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
     try {
       const { data } = await supabase.from("ig_competitor_snapshots").select("*").eq("user_id", userId).in("handle", wanted);
       for (const r of data ?? []) {
-        if (opts.cacheOnly || (savedFresh(r.fetched_at) && hasViewsField(r.media) && hasVideoField(r.media) && !shortRead(r.media, r.media_count))) {
+        // A row without the server's mark (written before it existed, or by the owner's own session) is the brand's
+        // own to read, but it is read again from Meta at the next live read rather than reused as fresh, so the
+        // server's marked copy replaces it (docs/security/competitor-caches-2026-12-07.md).
+        if (opts.cacheOnly || (savedFresh(r.fetched_at) && hasViewsField(r.media) && hasVideoField(r.media) && !shortRead(r.media, r.media_count) && snapshotMarked(r))) {
           // Worked out again from the saved posts, so a change to the maths shows without a new read.
-          const media: IgCompetitorPost[] = Array.isArray(r.media) ? r.media : [];
+          const media: IgCompetitorPost[] = unmarked<IgCompetitorPost>(r.media);
           const stats = media.length ? discoveryStats({ followers: r.followers ?? null, media }) : null;
           cached.set(r.handle, {
             handle: r.handle, found: true, displayName: r.display_name, biography: r.biography, profilePicture: r.profile_picture,
@@ -170,6 +182,10 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
     return { enabled: true, competitors: wanted.map((h) => cached.get(h) ?? { handle: h, found: false }) };
   }
 
+  // Who may have a fresh read saved: checked once, when the first read comes back (lib/competitorCaches.ts).
+  let writer: Promise<CacheWriter | null> | null = null;
+  const saver = () => (writer ??= opts.by && opts.by.ownerId !== userId ? Promise.resolve(null) : cacheWriter(opts.by ?? { client: supabase, ownerId: userId }));
+
   const readOne = async (h: string): Promise<IgCompetitor> => {
       const hit = cached.get(h);
       if (hit) return hit;
@@ -188,19 +204,9 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
         video: m.mediaType === "VIDEO" ? m.mediaUrl ?? null : null,
       }));
       const fetchedAt = new Date().toISOString();
-      try {
-        await supabase.from("ig_competitor_snapshots").upsert(
-          {
-            user_id: userId, handle: a.username.toLowerCase(), display_name: a.name, biography: a.biography,
-            profile_picture: a.profilePicture, followers: a.followers, media_count: a.mediaCount,
-            posts_per_week: stats.postsPerWeek, median_engagement: stats.medianEngagement,
-            engagement_rate: stats.engagementRate, media, fetched_at: fetchedAt,
-          },
-          { onConflict: "user_id,handle" },
-        );
-      } catch {
-        /* caching is best-effort */
-      }
+      // Saved by the server only, from Meta's answer just read, for the owner the check allowed. Best effort.
+      const w = await saver().catch(() => null);
+      if (w) await saveSnapshot(w, { account: a, media, stats, fetchedAt }).catch(() => false);
       // The Reels' numbers at this moment, kept for Trending's growth (lib/reelObservations.ts). Best effort.
       await recordObservations(a.username, media, new Date(fetchedAt)).catch(() => 0);
       return {

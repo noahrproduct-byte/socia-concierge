@@ -313,7 +313,7 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         const batch = ig.slice(state.igRead, state.igRead + 10).map((a) => a.handle);
         state.igRead += batch.length;
         if (!(await take(`ig:${jobId}`, igBatchesFor(state.size)))) { state.igRead = ig.length; return state; }
-        const res = await igCompetitorRows(ctx.client, ctx.ownerId, batch).catch(() => null);
+        const res = await igCompetitorRows(ctx.client, ctx.ownerId, batch, false, { by: ctx }).catch(() => null);
         if (!res?.enabled) {
           if (!state.notes.some((n) => n.startsWith("Instagram"))) state.notes.push("Instagram accounts couldn't be read: SOCIA needs a connected Facebook Page or its research account.");
         } else {
