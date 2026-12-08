@@ -88,8 +88,12 @@ export type DecisionInput = (typeof DECISION_INPUTS)[number];
  * was not read is never shown as zero. `unit`: what was counted, `items` of the editing context package, `parts` of the
  * brief, or `clips` understood. `notRead`: why it was not read, where that is known: `off` (editing knowledge is off
  * for the brand), `timed_out` (retrieval took longer than the cut waits), `failed` (retrieval failed).
+ * `left_out`: read, and every item of it left out of the package for length (`count` of them), so not "absent"; and
+ * `leftOut`: how many of an input's items the package's budget left out where some were kept. Both are written only by
+ * the decision step on a request whose inputs were filled (decide.ts decidedRecord, record.ts withLeftOut); every other
+ * record keeps "absent" and has no `leftOut`, as before.
  */
-export const INPUT_STATUSES = ["present", "absent", "not_read", "unknown"] as const;
+export const INPUT_STATUSES = ["present", "absent", "not_read", "unknown", "left_out"] as const;
 export const INPUT_UNITS = ["items", "parts", "clips", "unknown"] as const;
 export const NOT_READ_REASONS = ["off", "timed_out", "failed", "unknown"] as const;
 export type NotReadReason = (typeof NOT_READ_REASONS)[number];
@@ -98,9 +102,10 @@ const inputRead = z.object({
   count: z.number().int().min(0).nullable().catch(null),
   unit: open(INPUT_UNITS).nullable(),
   notRead: open(NOT_READ_REASONS).optional(),
+  leftOut: z.number().int().min(1).optional().catch(undefined),
 }).transform((r) => {
   // A count that does not fit its status reads as unknown, never as a number it does not mean.
-  const fits = r.status === "present" ? (r.count ?? 0) > 0 : r.status === "absent" ? r.count === 0 : r.count === null;
+  const fits = r.status === "present" || r.status === "left_out" ? (r.count ?? 0) > 0 : r.status === "absent" ? r.count === 0 : r.count === null;
   return fits ? r : { status: "unknown" as const, count: null, unit: null };
 });
 export type InputRead = z.infer<typeof inputRead>;
@@ -396,15 +401,15 @@ export type PlanItemRecord = z.infer<typeof planItem>;
 /**
  * Where each field of a live cut's retrieval request came from (lib/editingKnowledge/cut.ts filledInputs; the source
  * table is docs/editor/CREATIVE_DECISIONS.md section 20). `none`: the field was not sent. Fixed words only.
- *   format       `kind`: the kind of video the person chose, named as a content format; `footage_style`: the style a rule
- *                decided before the answer (footage measured as talk), mapped to a format where the mapping is exact;
+ *   format       `kind`: the kind of video the person chose, named as a content format (nothing about the footage
+ *                establishes a format before the model is asked);
  *   platform,    `plan_post`, `opportunity`, `brief`: the destination the cut is made for, set by the person or the plan
  *   objective    (no cut path knows one today);
  *   references   `started_reel`: the brand's reference row for the Reel the person started "make a video like this" from;
  *   categories   always `none`: no structural source exists (the technique plan's caps select).
  */
 export const REQUEST_SOURCES = {
-  format: ["kind", "footage_style", "none"],
+  format: ["kind", "none"],
   platform: ["plan_post", "opportunity", "brief", "none"],
   objective: ["plan_post", "opportunity", "brief", "none"],
   references: ["started_reel", "none"],

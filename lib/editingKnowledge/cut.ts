@@ -55,6 +55,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { BLOCK_MAX, contextBlock, type ContextBlock } from "./contextBlock";
 import { editingKnowledgeFor, editingKnowledgeMasterOn } from "./flag";
 import { decisionEngineOn } from "@/lib/creativeDecision/decide";
+import { planTechniques, sentIds } from "@/lib/creativeDecision/plan";
 import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
@@ -263,7 +264,10 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
  * (cutInputs.ts filledInputs) where the cut passes `sources`; without them, cutRequest's request and the same loaders.
  * A started Reel's reference row is found among the brand's references as retrieval loads them: they are read once
  * here and that read is handed to retrieval (a read that fails is failed again inside retrieval, which says the
- * library could not be read), so nothing is read twice. Nothing filled: the request is cutRequest's, unchanged.
+ * library could not be read), so nothing is read twice. Nothing filled: the request is cutRequest's, unchanged, and so
+ * are the loaders. Filled: the loaders also protect the footage analysis, the brand line and SOCIA's guidance from the
+ * budget and, where the plan was asked for, bound the package's techniques to those the plan sends (retrieve.ts
+ * RetrievalDeps.protectSupport, planBound; docs/editor/CREATIVE_DECISIONS.md section 20).
  * Shared by knowledgeForCut and the decision runner (lib/studioClips/evals/decisions.ts stepRequest).
  */
 export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Promise<{ req: RetrieveInput | null; deps: RetrievalDeps; filled: FilledInputs | null }> {
@@ -278,6 +282,14 @@ export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Prom
   }
   const filled = filledInputs(a.sources, { brandId: a.wsId, references });
   if (!anyFilled(filled)) return { req: cutRequest(a), deps: d, filled };
+  // The plan's choice reads only the package's candidates, its decisions, its editor rules and whether the footage has
+  // speech (plan.ts sentIds), so it is made here once on what retrieval resolved, before the budget.
+  const counts = a.footage?.counts ?? null;
+  const planBound = a.plan ? (draft: Parameters<NonNullable<RetrievalDeps["planBound"]>>[0]) => {
+    const p = planTechniques({ pkg: draft, classification: { style: null, format: filled.format }, footage: counts });
+    return p ? sentIds(p) : null;
+  } : undefined;
+  d = { ...d, protectSupport: true, ...(planBound ? { planBound } : {}) };
   return { req: cutRequest({ ...a, format: filled.format, platform: filled.platform, objective: filled.objective, referenceIds: filled.referenceIds, techniqueCategories: filled.techniqueCategories }), deps: d, filled };
 }
 

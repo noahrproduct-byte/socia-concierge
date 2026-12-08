@@ -489,6 +489,12 @@ Removal, in two stages:
   the rest fits. Mandatory units are never removed; if they alone are over the budget they stay whole,
   `budget.overBudget` is true and a `missing_data` constraint says so. Constraints (capability limits,
   rejections, missing data) are outside the budget and never cut.
+- **A filled request** (a cut the decision step makes whose request names a format, platform, objective or
+  chosen reference; `docs/editor/CREATIVE_DECISIONS.md` section 20 is the one explanation): the footage
+  analysis, the brand line and SOCIA's guidance are protected too (never removed; `budget.protectedChars`,
+  and the check exempts them, as it does mandatory items), and with the technique plan asked for, the
+  techniques it will not send are set aside before the caps and the budget (D70). Every other request is
+  budgeted exactly as above.
 
 The function then checks, and throws if broken: no kept item has a real rank below a removed item's (any
 kind, value or not, winner or loser, chosen or not); no mandatory item was removed; no path is won by a
@@ -749,6 +755,7 @@ selected tech, ref-only tech, pattern, evidence.
 | D67 | retrieve.ts (as soon as the techniques are read, before every other filter) | filter | Techniques marked `reach: "editor_rule"` (`types.ts` `TECHNIQUE_REACHES`): rules the editor already applies. Held apart in the package's `editorRules` (active ones only; a deprecated one is counted under D39), never named, selected, listed, budgeted or sent, and lending no value; counted in `stats.considered` as rows read | editor rules | did not exist | counts; the active ones listed in `editorRules` for the decision record (`lib/creativeDecision/editorRules.ts`) |
 | D68 | retrieve.ts (as soon as the techniques are read, with D67) | filter | Techniques that are a combination of techniques (`types.ts` `combinationSpec`): held apart, never named, selected, listed, budgeted or sent, lending no value; counted in `stats.considered` as rows read (a deprecated one under D39) | combinations | did not exist | counts; an active one whose members are all eligible for the request, one selected, is returned in `combinations` as a structured group ("Technique fields and combinations") |
 | D69 | retrieve.ts (as soon as the techniques are read, with D67 and D68), with `stagedFlag.ts` | filter | Techniques marked `reach: "staged"` while `EDITING_KNOWLEDGE_STAGED` is not exactly "1": set aside before naming, selection, the knowledge block, the budget and style lending; counted in `stats.considered` as rows read (a deprecated one under D39). With the setting "1" this row does not apply: they are text techniques | staged techniques | did not exist | counts; the ids of those that would have been eligible (and of combinations with a staged member whose members all would have been) in the package's `staged` |
+| D70 | retrieve.ts (after the conflicts, before the caps and the budget), with `RetrievalDeps.planBound` (`cut.ts` `requestFor`) and `lib/creativeDecision/plan.ts` `sentIds` | filter | On a cut the decision step makes whose request was filled (`docs/editor/CREATIVE_DECISIONS.md` section 20) and with the technique plan asked for: every technique the plan does not send (`guide` or `execute`), set aside with its capability lines; its values were already weighed on the ladder, and the plan's record names those it kept on the record only | techniques, selected or listed for reference | did not exist | counts |
 
 Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
 retrieval reads; ids for tests too):

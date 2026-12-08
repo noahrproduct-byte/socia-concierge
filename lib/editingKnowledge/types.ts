@@ -587,7 +587,11 @@ export type BudgetOmission = {
  * maxChars the request gave when it was not a finite number of zero or more (as text, "NaN", "-1"), so the default
  * was used; null otherwise.
  */
-export type BudgetReport = { maxChars: number; invalidMaxChars: string | null; chars: number; mandatoryChars: number; overBudget: boolean; omitted: BudgetOmission[] };
+/**
+ * `protectedChars`: present only where the request protected supporting text from the budget (a cut the decision step
+ * makes whose request was filled; removal.ts): those units' characters, which with `mandatoryChars` are never removed.
+ */
+export type BudgetReport = { maxChars: number; invalidMaxChars: string | null; chars: number; mandatoryChars: number; protectedChars?: number; overBudget: boolean; omitted: BudgetOmission[] };
 
 /**
  * What an item dropped before the conflicts was. The person's own: `stated` (an explicit preference), `temporary`

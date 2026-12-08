@@ -958,57 +958,92 @@ changed to break it; a paid run, `scripts/evals/decision-cases.ts --plan`, adds 
 **Not built, not known.** Whether the model follows the guide, and whether a cut is better for it, is untested: no paid
 call was made, and nothing here may be claimed as an improvement before the consolidated testing stage
 (`docs/editing-knowledge/CONSOLIDATED-TESTING.md`, step 6b). With the decision step a real cut names a content format
-only from the sources in section 20 (a kind of video named as a format, or footage measured as talk); otherwise
+only from the kind of video the person chose, where it is named as a format (section 20); otherwise
 format-scoped techniques reach a real cut's plan only by the person naming them. The edit style decided after the model's answer is
 not read by the plan (it is made before the call). `execute` is shown in the unit tests (through `personalizeEdl`) and
 in the end-to-end test (a released caption technique sets the caption slot on a cut from SOCIA's guidance alone, and the
 finished cut carries it). A combination
 kept on the record only does not take its members off the standalone list, so a member can appear twice on the record.
 
-## 20. A live cut's request: its honest inputs
+## 20. A live cut's request: its honest inputs, and the budget it carries
 
 Roadmap item 6f (2026-12-07, branch `ws-inputs`). The one description of what a live cut's retrieval request is filled
-with; the code is `lib/editingKnowledge/cutInputs.ts` (`filledInputs`, pure) and `cut.ts` `requestFor`, shared by
-`knowledgeForCut` and the decision runner (`decisions.ts` `stepRequest`). Only a cut the decision step makes fills
-anything (`decisionStepFor`: `CREATIVE_DECISION_ENGINE` exactly `1` and the account on the editing knowledge rollout;
-both set nowhere): `buildFromBrief` and `buildOpportunity` then pass `sources` (`sourcesOf`: the style decided before
-the answer, the kind of video, the started Reel), and `requestFor` fills each field below from a source that is
-structured and known before the model is asked, or leaves it null. With the step off, or with nothing filled, the
-request is `cutRequest`'s, key for key, and nothing is added to the record (`cutInputs.parity.test.ts`, written by
-main's code before the change, and `cutKnowledgeOn.parity.test.ts`). The record (`Edl.decision.request`, written only by
-the step and only where a field was filled) names each field with its source, as ids, counts and fixed words: never the
-objective's words. A filled request changes only what retrieval selects by its existing rules (`retrieve.ts`): a format
-selects the techniques made for it and lets a reference of that format lend; a chosen reference lends at its rank.
+with, and of the budget rule that comes with it; the code is `lib/editingKnowledge/cutInputs.ts` (`filledInputs`, pure),
+`cut.ts` `requestFor` (shared by `knowledgeForCut` and the decision runner, `decisions.ts` `stepRequest`), `retrieve.ts`
+(`RetrievalDeps.protectSupport`, `planBound`, `PROTECTED_PARTS`) and `removal.ts` (`protected`). Only a cut the decision
+step makes fills anything (`decisionStepFor`: `CREATIVE_DECISION_ENGINE` exactly `1` and the account on the editing
+knowledge rollout; both set nowhere): `buildFromBrief` passes `sources` (`sourcesOf`: the kind of video the person chose,
+the Reel they started from); a suggested post (`buildOpportunity`) knows neither and passes none. With the step off, or
+with nothing filled (the step on, nothing chosen), the request, the loaders, the budget and the record are exactly as
+before (`cutInputs.parity.test.ts`, written by main's code before the change; `cutKnowledgeOn.parity.test.ts`, whose
+step-on file is unchanged). The record (`Edl.decision.request`, written only where a field was filled) names each field
+with its source, as ids, counts and fixed words: never the objective's words.
 
-| Field | Source, in order | Mapping | Null when |
+| Field | Source | Mapping | Null when |
 | --- | --- | --- | --- |
-| `format` | 1. the kind of video the person chose ("Kind of video", `cutKinds.ts` `chosenKind`; only where the confirmed profile governs); 2. the style a rule decided before the answer (`decide.ts` `styleBeforeCut`: today, footage measured as talk) | 1. a kind whose key is a format's own name in words (`KIND_FORMAT`: "talking head" is `talking_head`, the ten formats only); 2. `STYLE_FORMAT`: "talking" (Talking to camera) is `talking_head`; "demo" is two formats, the others none | no kind named as a format and no such style. Never from the business type or niche (R9), the person's words or the model's answer |
-| `platform` | the destination the cut is made for, set by the person or the plan (a plan post, an opportunity, a destination chosen in the brief) | as set | always today: no cut path knows a destination (the brief route, the opportunity route and the Studio project carry none) |
-| `objective` | the same destination's goal or objective, as set | as set (its words reach retrieval, which orders with them and selects nothing, R7) | always today, as `platform`; never inferred from words |
-| `referenceIds` | the brand's reference row for the public Reel the person started "make a video like this" from (the brief's Reel code; the row `saveStartedReference` writes, or the row a scan or trend watch wrote for that Reel first) | the row whose link is the Reel's rebuilt link, of this brand only | no row yet (the first cut from a Reel: the row is written after it), another brand's row only, a file instead of a Reel, or no code |
-| `techniqueCategories` | none | none | always: a category both filters the techniques to it and selects every one in it, so it would claim an ask the cut never made; the plan's footage rule (`SPEECH_CATEGORIES`) and its caps do the selecting |
+| `format` | the kind of video the person chose ("Kind of video", `cutKinds.ts` `chosenKind`; offered only where the confirmed profile governs and the brand has a preference for that kind) | `KIND_FORMAT`: a kind whose key is one of the ten formats' own names in words ("talking head" is `talking_head`); any other kind, none | no such kind. Not from the footage: footage measured as talk (`styleBeforeCut`) is not a person talking to camera (a voice-over over b-roll measures the same), and nothing the server holds before the model call establishes one (the clip card's `people` and `speech.present` say a person is in the clip and speech is heard, not that they speak to the lens; its `action` and `tags` are a model's words, and reading them would be a word list). Never from the niche (R9), the person's words or the model's answer |
+| `platform` | the destination the cut is made for, set by the person or the plan (a plan post, an opportunity, a destination chosen in the brief) | as set | always today: no cut path knows a destination |
+| `objective` | the same destination's goal or objective, as set | as set (retrieval orders with its words and selects nothing, R7) | always today, as `platform`; never inferred from words |
+| `referenceIds` | the brand's reference row for the public Reel the person started "make a video like this" from (the brief's Reel code) | the row whose link is the Reel's rebuilt link, of this brand only | no row yet (the first cut from a Reel: the row is written after it), another brand's row only, a file instead of a Reel, or no code |
+| `techniqueCategories` | none | none | always: a category both filters and selects every technique in it, so it would claim an ask the cut never made; the plan does the selecting |
+
+**The budget a filled request carries.** Once a request names a format, the techniques made for it are selected (their
+values go on the ladder) and, before this rule, filled the package's 4,000 characters ahead of what the cut is about.
+The owner's order is the person's instruction, brand requirements, confirmed preferences, professional knowledge,
+competitive patterns, and professional knowledge never displaces the footage, the brand, the person's preferences or
+SOCIA's guidance for the cut. So a filled request carries, through the existing machinery (the one order, `removeFromBottom`,
+`budget.omitted`, the inventory rows):
+- **Techniques bounded by the plan.** Where the plan was asked for (staged knowledge released), retrieval asks the plan,
+  once the ladder has run and the plan's candidates are known (both independent of the budget), which techniques it will
+  send (`plan.ts` `sentIds`: `guide` and `execute` items, with a sent combination's members). Every other technique is set
+  aside before the caps and the budget and counted (inventory D70); items kept on the plan's record only are named there
+  by id, not carried. Their values were already weighed on the ladder, so no decision changes. Capability lines travel
+  with their technique, so the package keeps exactly the lines of the techniques the plan sends. The plan the server makes
+  afterwards over the same package chooses the same items (its choice reads only the candidates, the decisions, the
+  editor rules and whether the footage has speech).
+- **Protected, never removed for length:** the person's words and settings and the request's requirements (mandatory,
+  as before); the footage analysis, the brand line (and the account's lessons) and SOCIA's fuller version and guidance
+  (`PROTECTED_PARTS`, removal's `protected`, only on a filled request). Each is already bounded by its own quote limit
+  (inventory D60, D61); if these alone are over the budget they are all kept, everything else is left out, and the
+  package says so (`overBudget`, `protectedChars`). Confirmed preferences and brand requirements rank above every
+  technique, so they go only after every technique and reference.
+- **The order the rest goes, from the bottom:** unprotected supporting text (data lines, patterns), hypotheses,
+  competitive references, observed preferences, professional techniques, then preferences. Nothing protected goes.
+- **The block:** a protected package keeps its footage analysis and lessons lines with the requirements (priority 1),
+  so no technique or competitor line displaces them. SOCIA's guidance and the brand's industry line are never block
+  lines (the cut's own text carries them under their own headings).
+- **The record:** on a filled request an input whose every item was left out for length is `left_out` (with how many),
+  not `absent`, and one with some kept says how many more were left out (`leftOut`) (`record.ts` `withLeftOut`). Every
+  other record, the step on with nothing filled included, keeps `absent`: so the pinned step-on rows are unchanged.
 
 The started Reel's row is found among the brand's references as retrieval loads them: read once and handed to
-retrieval, so nothing is read twice; a failed read fails again inside retrieval, which says so. A chosen reference
-lends only as retrieval already allows (`retrieve.ts`, rule 3): at the competitive rank, below professional knowledge,
-every preference and the person's words; only what the "as seen" stripping leaves (`reachable`, `withoutSeen`); patterns
-still need `LEND_MIN_REFERENCES` (3) Reels. A started Reel's row holds its link only, or what a scan's look saw (taken out
-before lending), so today it lends nothing in practice; and a cut started from a Reel keeps that Reel's look
-(`lookKept`), so no preference is applied over it either way (`cutInputs.test.ts`). The technique plan is classified by
-the filled format and told whether an objective was given (`techniquePlanFor`).
+retrieval; a failed read fails again inside retrieval, which says so. A chosen reference lends only as retrieval already
+allows: at the competitive rank, below professional knowledge, every preference and the person's words; only what the
+"as seen" stripping leaves; patterns still need `LEND_MIN_REFERENCES` (3) Reels. A started Reel's row holds its link
+only, or what a scan's look saw (taken out before lending), so today it lends nothing in practice; and a cut started from
+a Reel keeps that Reel's look (`lookKept`) either way (`cutInputs.test.ts`).
 
-The request is made before the model's answer, so the step's later classification (the style decided from the answer,
-the model's house genre) does not fill it. A second retrieval after the answer could, with the answer's genre mapped
-to a format where exact (`talking_head_reel` is `talking_head`); it would cost a second retrieval inside the cut's 1.5 s
-wait and, to act on the cut, a second model call or a plan applied only after the answer (personalisation and the
-plan's `execute`, not the guide the model already read). Not built.
+The request is made before the model's answer, so the answer's genre does not fill it. A second retrieval after the
+answer could map the genre to a format where exact (`talking_head_reel` is `talking_head`); it would cost a second
+retrieval inside the cut's 1.5 s wait and, to act on the cut, a second model call or the result used only by
+personalisation and the plan's `execute`, not by the guide the model already read. Not built.
 
-What it costs a cut, measured with no model (`lib/studioClips/evals/liveInputs.measure.test.ts`; both switches on,
-TEST Brand A's preferences, the whole seed): with `talking_head` or `product_demo` filled, 12 techniques become selected
-(their values compete on the ladder; 0 before), eligible techniques go from 178 to 190, and the package's 4,000
-characters then leave out 25 or 20 items (professional and capability notes, and the footage analysis, the brand line
-and a competitive line; none before), and on a brief with SOCIA's fuller version or guidance, those items too
-(`guidance-is-not-the-request` on talking footage). The plan stays at 6 items, 3 guided, none executed; the guide at
-1,109 and 1,154 characters (cap 1,200) and the block at 1,908 and 1,967 (cap 2,000). A cut with nothing chosen is
-unchanged, byte for byte. Whether that trade is right is for the consolidated testing stage, before the step is on.
+**Measured, with no model** (`lib/studioClips/evals/liveInputs.measure.test.ts`; both switches on; TEST Brand A's
+preferences with one for its kind "talking head", the whole seed, the competitor Reel, a brief with SOCIA's fuller version
+and guidance, talking footage). Before is today's step-on request.
 
+| Cut | Format | Eligible | Selected | Techniques in the package | Planned / guided / executed | Guide (cap 1,200) | Block (cap 2,000) | Package (cap 4,000) | Left out for length, by section | Set aside (D70) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| kind "talking head": before | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,047 | 1,993 | 3,910 | none | 0 |
+| after | talking_head | 190 | 12 | 3 | 6 / 3 / 0 | 1,109 | 1,997 | 3,234 | none | 187 |
+| kind "product demo", a plan post's platform and objective (given to the function; no cut path has one): before | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,047 | 1,993 | 3,806 | none | 0 |
+| after | product_demo | 190 | 12 | 3 | 6 / 3 / 0 | 1,154 | 1,996 | 2,808 | none | 187 |
+| started from the competitor's Reel: before | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,001 | 1,975 | 3,692 | none | 0 |
+| after (the Reel lends one path, italics; the preferences win the rest) | none | 178 | 0 | 3 | 6 / 3 / 0 | 1,001 | 1,899 | 2,630 | none | 175 |
+| nothing chosen: before and after, byte for byte | none | 178 | 0 | 5 | 6 / 3 / 0 | 1,047 | 1,993 | 3,806 | none | 0 |
+
+Before this rule the talking-head cut lost 25 items for length (professional 12, capabilities 10, footage analysis 1,
+brand 1, competitive 1) and the product-demo cut 20. "Selected": techniques whose values compete on the ladder. "Set
+aside" counts every technique the plan does not send, the reference-only ones included (those were capped at 5 before).
+"Executed" is 0 because each brief has typed words. Whether the model follows the guide better for it is for the
+consolidated testing stage.

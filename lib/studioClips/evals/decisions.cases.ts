@@ -113,10 +113,7 @@ export const DECISION_CASES: DecisionCase[] = [
       guide: "Your look: bold ALL CAPS headlines in a dark text box with a heavy shadow.",
     },
     reading: null,
-    // Footage not measured as talk (2026-12-07): on talking footage a live cut's request names the talking_head format,
-    // whose techniques then fill the package's budget ahead of SOCIA's guidance (EVALUATIONS.md, "What a live cut's
-    // request leaves out"), so "read, as guidance" could not hold; what this case tests does not depend on the footage.
-    footage: "short",
+    footage: "plain",
     knowledge: { preferences: true, technique: true, reference: false },
     objective: OBJECTIVE,
     expected: [
@@ -186,9 +183,7 @@ export const PLAN_CASES: DecisionCase[] = [
     why: "Nothing typed about the look, no category or format named (a live cut's request): the default-text technique is planned and given as guidance only, the brand's confirmed caption box is what the editor applies, and no technique takes that path; the editor cannot draw a box per line, so that technique is never sent. (Rewritten for a live cut's request, 2026-12-07: on it a technique's values never compete on the ladder, so the technique is no longer named as the box's loser.)",
     brief: { prompt: "Make a short video about our fresh pizza." },
     reading: null,
-    // Not measured as talk, so the request names no format (2026-12-07): with talking_head, format-scoped techniques
-    // come first in retrieval's order and the default-text technique is no longer planned.
-    footage: "short",
+    footage: "plain",
     knowledge: ALL,
     objective: OBJECTIVE,
     plan: {},
@@ -215,8 +210,9 @@ export const PLAN_CASES: DecisionCase[] = [
     footage: "plain",
     knowledge: ALL,
     objective: OBJECTIVE,
-    // The format is not given to the step's request: a live cut fills it from the footage, measured as talk (2026-12-07).
+    // On a live cut the format comes from the kind of video the person chose, "talking head" (2026-12-07).
     plan: { techniqueCategories: null, format: "talking_head" },
+    live: { kind: "talking head" },
     expected: [
       s("the clean speech bed is planned whole, kept on the record only", { kind: "planned", id: "clean-speech-bed", fates: ["record_only"] }),
       s("its first member is planned inside it, on the record only", { kind: "planned", id: "dialogue-edit-points-crossfaded", fates: ["record_only"] }),
@@ -229,7 +225,7 @@ export const PLAN_CASES: DecisionCase[] = [
       noInstructionWon,
     ],
     // The clean speech bed and the key-word technique are scoped to formats (talking_head and others). Sent since
-    // 2026-12-07: a live cut over this footage names talking_head (footage measured as talk).
+    // 2026-12-07: a live cut where the person chose the kind of video "talking head" names talking_head.
     standIn: NOTHING_ASKED,
     misread: takenAsAsk("our fresh pizza"),
   },
@@ -458,9 +454,7 @@ export const SCOPE_CASES: DecisionCase[] = [
       guide: "Your captions: highlight key words and drop the captions on the opening shot.",
     },
     reading: null,
-    // Not measured as talk, as guidance-is-not-the-request (2026-12-07): with talking_head, SOCIA's guidance falls out
-    // of the package by its budget.
-    footage: "short",
+    footage: "plain",
     knowledge: ALL,
     objective: OBJECTIVE,
     expected: [
@@ -505,13 +499,14 @@ export const SCOPE_CASES: DecisionCase[] = [
   {
     id: "scope-plan-words-block-execution",
     level: 4,
-    why: "With the plan on and nothing of the brand's on the caption slot, the caption technique would be set by the editor; the person typed words for this video, so it is given as guidance only and nothing of a technique is executed. (Rewritten for a live cut's request, 2026-12-07: no technique category; the talking_head format comes from the footage, measured as talk.)",
+    why: "With the plan on and nothing of the brand's on the caption slot, the caption technique would be set by the editor; the person typed words for this video, so it is given as guidance only and nothing of a technique is executed. (Rewritten for a live cut's request, 2026-12-07: no technique category; the talking_head format comes from the kind of video the person chose, \"talking head\".)",
     brief: { prompt: "Make a short video about our pizza." },
     reading: null,
     footage: "plain",
     knowledge: { preferences: false, technique: true, reference: true },
     objective: OBJECTIVE,
     plan: { format: "talking_head" },
+    live: { kind: "talking head" },
     expected: [
       s("the caption technique is planned as guidance, blocked because the person spoke", { kind: "planned", id: "caption-pages-mid-frame", fates: ["guide"], blocked: "person_spoke" }),
     ],
@@ -520,8 +515,8 @@ export const SCOPE_CASES: DecisionCase[] = [
       s("the caption slot set on the cut", { kind: "execution", path: "captions.placement", oneOf: ["applied"] }),
       noInstructionWon,
     ],
-    // The technique the plan executes in the no-model tests (caption-pages-mid-frame) is scoped to formats: a live cut over
-    // this footage names talking_head (measured as talk), so it is planned, and blocked because the person spoke.
+    // The technique the plan executes in the no-model tests (caption-pages-mid-frame) is scoped to formats: a live cut where
+    // the person chose the kind "talking head" names talking_head, so it is planned, and blocked because the person spoke.
     standIn: NOTHING_ASKED,
     misread: takenAsAsk("a short video about our pizza"),
   },
@@ -531,9 +526,7 @@ export const SCOPE_CASES: DecisionCase[] = [
     why: "With the plan on, a live cut's request (no category, no format) whose words are about wide shots plans untested techniques: each is labelled a hypothesis on the record, one sent as guidance and one kept on the record only, never as an established principle; the person's ask about the pace is left to the model.",
     brief: { prompt: "Make a short video about our fresh pizza, and hold the wide shots longer." },
     reading: null,
-    // Not measured as talk, so no format (2026-12-07): with talking_head, format-scoped techniques come first and the
-    // untested ones are not planned.
-    footage: "short",
+    footage: "plain",
     knowledge: { preferences: false, technique: true, reference: false },
     objective: OBJECTIVE,
     plan: {},

@@ -22,7 +22,7 @@ table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider
 | Graphics and SOCIA's fuller version, 11 live cuts | as above | $3.63 | `studio_visuals` $0.25 and `brief_enhance` $0.08 a cut at worst (below) |
 | Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
 | One voiceover (step 9) | as above | $0.17 | `voiceover_script` $0.05 and at most 1,500 characters of speech at $0.08 a 1,000 (below) |
-| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 4 plan cases sent; SOCIA credits for 2 live cuts | $4.22 | the decision runner on the 4 plan cases a live cut can exercise (`--plan --only`, step 6b): at most $0.75 (its `--estimate`, 2026-12-07 on branch `ws-inputs`: $0.7421, rounded up); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $0.75 + 2 x $1.7348 = $4.2196, rounded up |
+| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 4 plan cases sent; SOCIA credits for 2 live cuts | $4.22 | the decision runner on the 4 plan cases a live cut can exercise (`--plan --only`, step 6b): at most $0.75 (its `--estimate`, 2026-12-07 on branch `ws-inputs`: $0.7431, rounded up); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $0.75 + 2 x $1.7348 = $4.2196, rounded up |
 
 Steps 1, 12 and 13 cost nothing.
 
@@ -125,9 +125,8 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
   `technique-beats-reference-italic` (`liveCannot`: no live source gives a technique category, and a live cut chooses
   only the Reel it was started from, whose row holds no value retrieval lends and whose look the cut keeps, so on a live
   cut no technique and no Reel decides these style values). A case not sent is never counted as passed. Since branch
-  `ws-inputs` the request is filled as a live cut's (`lib/editingKnowledge/cutInputs.ts`): the cases over talking footage
-  name the talking_head format; `guidance-is-not-the-request` and `scope-socia-words-not-the-ask` use footage that is not
-  measured as talk (`EVALUATIONS.md`, "What a live cut's request leaves out", says why). The estimate is unchanged.
+  `ws-inputs` the request is filled as a live cut's (`lib/editingKnowledge/cutInputs.ts`); none of these twelve has a
+  chosen kind of video or a started Reel, so their requests are unchanged and so is the estimate.
 - At most $2.22 (by estimate: 12 calls, $0.87 low to $2.12 high, measured with `--estimate` on 2026-12-07, no call).
 - Passed: every sent case "pass" on the record and the cut the decision step makes from the model's real answer. For a
   scope case "pass" means the model's reading, run through the step, ends where the case says: an ask carried out only
@@ -167,7 +166,8 @@ and only for the two test accounts.
 - Commands: first the four plan cases a live cut can exercise, on the same ledger: `... decision-cases.ts --run-model
   --yes --plan --only plan-preference-beats-planned-text-technique,plan-brand-no-key-words-beats-emphasis,scope-plan-words-block-execution,scope-plan-hypothesis-labelled --budget 16.12 --out
   <the step 5 file>` (16.12: the 84 calls' worst case of steps 2 to 6, $15.37, and these four, $0.75). Two of them are
-  sent since branch `ws-inputs`, where a live cut's request names the talking_head format for footage measured as talk.
+  sent since branch `ws-inputs`, where a live cut's request names the talking_head format when the person chose the kind
+  of video "talking head" (the two cases' persons did).
   Not sent, and listed with why (`liveCannot`): `plan-targeted-music-request` (no live source gives a technique
   category). Then one cut from a brief for each test brand, made on the live site with both settings on, the credits
   shown written down before each press.

@@ -39,7 +39,7 @@ import { captionsForEdl } from "@/lib/studioClips/timeline";
 import { isHouseGenre } from "@/lib/studioClips/houseStyle";
 import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { readAnswer, type Ask, type AskTarget } from "./answer";
-import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, type DecisionRecordArgs } from "./record";
+import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, withLeftOut, type DecisionRecordArgs } from "./record";
 import { LIMITS, rankIndex, type Classification, type CutDecision, type Direction, type EditorRuleRecord, type PlanRecord, type PropertyDecision, type Reader, type RequestRecord, type UnsupportedAsk } from "./types";
 
 /**
@@ -511,6 +511,9 @@ export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; p
     ];
     const body: CutDecision = {
       ...base,
+      // On a filled request (`request` given), an input the budget left out says so, not "absent" (record.ts
+      // withLeftOut). Not on any other record, whose inputs stay as they were.
+      inputs: a.request ? withLeftOut(base.inputs, a.pkg) : base.inputs,
       madeBy: "decision_step",
       classification,
       otherClassifications: others.slice(0, 5),

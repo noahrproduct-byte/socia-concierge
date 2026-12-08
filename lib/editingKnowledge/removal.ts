@@ -18,6 +18,12 @@
 //   - no style path is won by a kept unit whose value ranks below the value a
 //     removed unit had for that path.
 //
+// Protected supporting text (only where retrieval is told to protect it: a cut the decision step makes whose request
+// was filled, cut.ts requestFor; docs/editor/CREATIVE_DECISIONS.md section 20): the footage analysis, the brand line
+// and SOCIA's guidance for this cut. Never removed by the budget, as mandatory units are not; each is already bounded
+// by its own quote limit (inventory D60, D61). It keeps its place in the order, so the hierarchy check below skips it
+// (a protected unit is kept whatever was removed above it). Without it nothing here changes.
+//
 // One rank per item: a unit's value competes in the conflicts at the unit's own
 // rank, and the conflicts break ties by the unit's place in the same order. So a
 // winner always stands before every unit whose value it beat, and removing from
@@ -45,6 +51,8 @@ export type RemovalUnit = {
   value: { rank: ConflictRank; paths: readonly string[] } | null;
   /** For error messages. */
   label: string;
+  /** Protected supporting text: never removed by the budget (see the header). Absent: as before. */
+  protected?: boolean;
 };
 
 export type Removal<U> = { unit: U; stage: "cap" | "budget" };
@@ -52,7 +60,11 @@ export type Removal<U> = { unit: U; stage: "cap" | "budget" };
 /** Where the unit stands for removal: its real rank's place on the ladder (supporting text below every rank). */
 export const levelOf = (u: Pick<RemovalUnit, "rank">): number => (u.rank ? rankIndex(u.rank) : SUPPORT_LEVEL);
 
-export type RemovalResult<U> = { kept: U[]; removed: Removal<U>[]; mandatoryChars: number; overBudget: boolean };
+/**
+ * `protectedChars`: the protected units' characters (0 when none). `overBudget`: what is never removed (mandatory and
+ * protected units) alone is over the budget.
+ */
+export type RemovalResult<U> = { kept: U[]; removed: Removal<U>[]; mandatoryChars: number; protectedChars: number; overBudget: boolean };
 
 /**
  * Removes from the bottom of `order` (strongest first) for the count caps, then for the character budget, and
@@ -72,6 +84,7 @@ export function removeFromBottom<U extends RemovalUnit>(
     if (order[i].mandatory && !order[i - 1].mandatory) throw new Error(`Removal order broken: mandatory ${order[i].label} comes after ${order[i - 1].label}.`);
   }
   for (const u of order) if (u.capKey && (u.rank || u.mandatory)) throw new Error(`A count cap applies to supporting text only, not to ${u.label}.`);
+  for (const u of order) if (u.protected && (u.rank || u.mandatory || u.capKey)) throw new Error(`Only uncapped supporting text is protected, not ${u.label}.`);
 
   const removed: Removal<U>[] = [];
   const gone = new Set<U>();
@@ -91,11 +104,12 @@ export function removeFromBottom<U extends RemovalUnit>(
 
   // 2. The character budget, from the bottom, one unit at a time, until the rest fits.
   const mandatoryChars = order.filter((u) => u.mandatory).reduce((n, u) => n + u.chars, 0);
+  const protectedChars = order.filter((u) => u.protected).reduce((n, u) => n + u.chars, 0);
   let used = order.filter((u) => !gone.has(u)).reduce((n, u) => n + u.chars, 0);
   for (let i = order.length - 1; i >= 0 && used > limits.maxChars; i--) {
     const u = order[i];
     if (u.mandatory) break;
-    if (gone.has(u)) continue;
+    if (gone.has(u) || u.protected) continue;
     gone.add(u);
     removed.push({ unit: u, stage: "budget" });
     used -= u.chars;
@@ -105,7 +119,7 @@ export function removeFromBottom<U extends RemovalUnit>(
   // Recorded in the order, strongest first.
   removed.sort((a, b) => order.indexOf(a.unit) - order.indexOf(b.unit));
   checkHierarchy(kept, removed, winners);
-  return { kept, removed, mandatoryChars, overBudget: mandatoryChars > limits.maxChars };
+  return { kept, removed, mandatoryChars, protectedChars, overBudget: mandatoryChars + protectedChars > limits.maxChars };
 }
 
 /**
@@ -116,11 +130,13 @@ export function checkHierarchy<U extends RemovalUnit>(kept: readonly U[], remove
   if (!removed.length) return;
   const highestRemoved = removed.reduce((a, b) => (levelOf(b.unit) < levelOf(a.unit) ? b : a)).unit;
   for (const k of kept) {
+    if (k.protected) continue;
     if (levelOf(k) > levelOf(highestRemoved)) throw new Error(`Hierarchy broken: ${k.label} (${k.rank ?? "supporting"}) was kept while ${highestRemoved.label} (${highestRemoved.rank ?? "supporting"}) was removed.`);
   }
   const keptSet = new Set(kept);
   for (const { unit: r } of removed) {
     if (r.mandatory) throw new Error(`Hierarchy broken: mandatory ${r.label} was removed.`);
+    if (r.protected) throw new Error(`Hierarchy broken: protected ${r.label} was removed.`);
     for (const path of r.value?.paths ?? []) {
       const w = winners.get(path);
       if (w && keptSet.has(w) && w.value && rankIndex(w.value.rank) > rankIndex(r.value!.rank)) {

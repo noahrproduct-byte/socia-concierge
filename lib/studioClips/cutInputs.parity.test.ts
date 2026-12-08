@@ -1,7 +1,7 @@
 // A live cut's request carries its honest inputs (roadmap 6f; lib/editingKnowledge/cut.ts filledInputs) only with the
 // decision step on. With editing knowledge ON for a listed account and the decision step's setting
 // (CREATIVE_DECISION_ENGINE) OFF, what the editing model is sent and what is saved are byte for byte main's, on the cuts
-// where the request could now be filled: footage measured as talk, a kind of video the person chose, a cut started
+// where the request could be filled: footage measured as talk (which fills nothing), a kind of video the person chose, a cut started
 // from a public Reel whose reference row the brand holds, and an opportunity's cut over talking footage.
 //
 // The expected files (__snapshots__/cutInputs.*.json) were written by THIS test at main 22f1af8b, on branch ws-inputs

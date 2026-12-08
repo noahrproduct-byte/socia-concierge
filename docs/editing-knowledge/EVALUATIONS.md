@@ -522,62 +522,47 @@ Two more are not sent (`liveCannot`, with what no live cut has): `preference-bea
 is asked for its category (it is scoped to no format), and the chosen Reel to lend its typography values. A live cut
 sends no technique category, and the only reference it chooses is the Reel it was started from, whose row holds no
 such value and whose look the cut keeps ("What a live cut's request leaves out", below). Both stay scored in the older
-modes, which are not a live cut's request. The other two decision cases are sent; `guidance-is-not-the-request` over
-footage that is not measured as talk (since 2026-12-07: on talking footage the request names `talking_head`, whose
-techniques fill the package's budget ahead of SOCIA's guidance, so "read, as guidance" could not hold).
+modes, which are not a live cut's request. The other two decision cases are sent.
 
 ### What a live cut's request leaves out
 
 Since branch `ws-inputs` (2026-12-07), a cut the decision step makes fills its retrieval request from what the server
-knows before the model is asked (`lib/editingKnowledge/cutInputs.ts`, `cut.ts` `requestFor`; the source table is
-`docs/editor/CREATIVE_DECISIONS.md` section 20, the one explanation): the content format from a kind of video the
-person chose that is named as a format, else `talking_head` where the footage is measured as talk; the chosen
-reference's id from the brand's row for the Reel the person started from. The record names each filled field and its
-source (`Edl.decision.request`). With the step off nothing is filled, byte for byte (`cutInputs.parity.test.ts`). What
-is still left out, and why:
+knows before the model is asked, and carries a budget rule with it (`lib/editingKnowledge/cutInputs.ts`, `cut.ts`
+`requestFor`; the source table and the rule are `docs/editor/CREATIVE_DECISIONS.md` section 20, the one explanation):
+the content format from the kind of video the person chose, where it is named as a format; the chosen reference's id
+from the brand's row for the Reel the person started from. A filled request's package carries only the techniques the
+technique plan sends, and never leaves out the footage analysis, the brand line or SOCIA's guidance for length. The
+record names each filled field and its source (`Edl.decision.request`). With the step off, or nothing filled, nothing
+changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and why:
 
-- **A technique category: always.** No structural source asks for one: a category both filters the techniques to it
-  and selects every one in it, so filling one the cut did not ask for would claim an ask it never made. The person's
-  words are not read into one (no keyword detector; the step's answer is read after retrieval). So a technique scoped
-  to no format (`clean-default-text`, the music techniques) still decides no style value unless the person names it,
-  and `preference-beats-technique-caption-box`, `technique-beats-reference-italic` and `plan-targeted-music-request`
+- **A format from the footage: never.** Footage measured as talk is not a person talking to camera (a voice-over over
+  b-roll measures the same), and nothing the server holds before the model call establishes one: the clip card's
+  `people` and `speech.present` say someone is in the clip and speech is heard, and its `action` and `tags` are a
+  model's words (reading them would be a word list). So a format comes only from a kind of video the person chose
+  whose name is the format's own ("talking head", "product demo"), and kinds are the brand's own names, offered only
+  where the confirmed profile governs and the brand has a preference for that kind. Of the 37 format-scoped seed
+  techniques (counted 2026-12-07: product_demo 16, ugc 16, talking_head 15, restaurant 14, educational 11,
+  behind_the_scenes 11, promotional 9, documentary 5, pov 2, cinematic 1) a cut reaches only those of such a kind's
+  format. The format decided after the answer (the model's genre) does not fill it: the request is made before it.
+- **A technique category: always.** A category both filters the techniques to it and selects every one in it, so filling
+  one the cut did not ask for would claim an ask it never made; the person's words are not read into one. So a technique
+  scoped to no format (`clean-default-text`, the music techniques) still decides no style value unless the person names
+  it, and `preference-beats-technique-caption-box`, `technique-beats-reference-italic` and `plan-targeted-music-request`
   stay not sent.
 - **A platform and an objective: always, today.** Only a destination the person or a plan set may fill them, and no cut
-  path knows one: the brief route, the opportunity route and the Studio project carry none (the platform a cut is
-  posted to is known only when it is rendered for a post, after the cut). The function takes one (`destination`), so
-  a plan post's platform and goal can be passed when a cut is made for one. No technique in the seed is scoped to a
-  platform.
-- **A format, on most cuts.** Only `talking_head` comes from footage (styleBeforeCut decides only "talking" before the
-  answer; "demo" is two formats and the other styles none), and any other format only from a kind of video whose name
-  is the format's own ("product demo"); kinds are the brand's own names and are offered only where the confirmed
-  profile governs. So of the 37 format-scoped seed techniques (counted 2026-12-07: product_demo 16, ugc 16,
-  talking_head 15, restaurant 14, educational 11, behind_the_scenes 11, promotional 9, documentary 5, pov 2,
-  cinematic 1), the 15 for `talking_head` reach a cut over talking footage, and the rest only through such a kind. The
-  format decided after the answer (the model's genre) does not fill it: the request is made before the answer.
+  path knows one (the platform is known only when a cut is rendered for a post, after it). No seed technique is scoped
+  to a platform.
 - **A reference that lends.** The started Reel's row is chosen, but it holds its link only (or what a scan's look saw,
-  which is taken out before lending), it exists only from the second cut started from that Reel (it is written after
-  the first), and a cut started from a Reel keeps that Reel's look, so the brand's preferences are not applied over it.
+  taken out before lending), it exists only from the second cut started from that Reel, and a cut started from a Reel
+  keeps that Reel's look, so the brand's preferences are not applied over it either way.
 - **The transcript.** Never sent: its words are data, and the footage is described by counts.
 
-What filling costs, measured with no model (`lib/studioClips/evals/liveInputs.measure.test.ts`, both switches on,
-TEST Brand A's preferences and the whole seed; before is today's step-on request):
-
-| Cut | Format | Eligible | Selected | Planned | Guided | Executed | Guide (cap 1,200) | Block (cap 2,000) | Left out by the budget |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| talking head, kind "talking head" chosen: before | none | 178 | 0 | 6 | 3 | 0 | 1,047 | 1,993 | 0 |
-| after | talking_head | 190 | 12 | 6 | 3 | 0 | 1,109 | 1,908 | 25 (professional 12, capabilities 10, footage analysis 1, brand 1, competitive 1) |
-| product demo, kind "product demo", a plan post's platform and objective (given to the function; no cut path has one): before | none | 178 | 0 | 6 | 3 | 0 | 1,047 | 1,993 | 0 |
-| after | product_demo | 190 | 12 | 6 | 3 | 0 | 1,154 | 1,967 | 20 (professional 10, capabilities 7, footage analysis 1, brand 1, competitive 1) |
-| started from the competitor's Reel (its row held, look kept): before | none | 178 | 0 | 6 | 3 | 0 | 1,001 | 1,975 | 0 |
-| after: the Reel lends one path (italics), the brand's preferences win the rest | none | 178 | 0 | 6 | 3 | 0 | 1,001 | 1,990 | 0 |
-| nothing chosen: before and after, byte for byte | none | 178 | 0 | 6 | 3 | 0 | 1,047 | 1,993 | 0 |
-
-"Selected": techniques whose values compete on the ladder. "Executed" is 0 because each cut has typed words (the plan
-executes nothing where the person spoke). With a format, the 4,000-character package keeps the selected techniques
-(they rank) and gives up supporting text first: the footage analysis, the brand line and, on a brief with SOCIA's
-fuller version or guidance, those (`guidance-is-not-the-request` over talking footage records guidance absent). That
-is the hierarchy working as written, and a reason to check the budget before the step is switched on. Nothing here
-was run against a model.
+Measured with no model (`lib/studioClips/evals/liveInputs.measure.test.ts`; both switches on; before is today's step-on
+request; the table and how to read it are in `CREATIVE_DECISIONS.md` section 20): with the kind "talking head" or
+"product demo" chosen, 12 techniques become selected (0 before); the package carries the 3 the plan sends (5 listed for
+reference before) and sets the rest aside (D70); nothing is left out for length (before this rule, 25 and 20 items,
+the footage analysis and the brand line among them); the guide is 1,109 and 1,154 characters (cap 1,200), the block
+1,997 and 1,996 (cap 2,000). A cut with nothing chosen is unchanged, byte for byte. Nothing here was run against a model.
 
 ### Scope cases
 
@@ -587,8 +572,8 @@ statement says so, on the cut (`cutCaptions`, `cutKeyWords`). The plan's own sco
 technique; a technique the editor cannot do is never sent) is the plan cases'. Of those, `plan-preference-beats-planned-text-technique` was rewritten for a live cut's request (no category: the
 default-text technique is planned as guidance only, the brand's caption box is what is applied, no technique takes it
 or executes; on a live request a technique's values never compete on the ladder, so it is no longer named as the box's
-loser), and runs over footage not measured as talk, so its request names no format; `plan-brand-no-key-words-beats-emphasis`
-is sent since 2026-12-07 (its `talking_head` format comes from the footage, measured as talk);
+loser); `plan-brand-no-key-words-beats-emphasis` is sent since 2026-12-07 (its person chose the kind of video "talking
+head", so its request names `talking_head`);
 `plan-targeted-music-request` (a category) is `liveCannot`, scored in the older mode only.
 
 | Case | Level | Shows | Must hold |
@@ -601,10 +586,10 @@ is sent since 2026-12-07 (its `talking_head` format comes from the footage, meas
 | scope-cannot-typography-capitals-animation | 3 | A font, capitals, words that bounce in | Each recorded as unsupported with its capability (font_per_line, caption_case, text_look_per_purpose), never as done or left to the model |
 | scope-cannot-part-of-the-video | 3 | No captions in the first three seconds | Recorded as unsupported for its scope, with the reason; the cut keeps its captions |
 | scope-ungrounded-asks-ignored | 3 | Asks with no quote, a quote not typed, a one-word quote | Each recorded as not grounded, not applied; nothing decided as the person's instruction; the word they name not marked |
-| scope-socia-words-not-the-ask | 2 | Asks quoting SOCIA's fuller version and guidance | Not grounded; nothing decided as the person's instruction; SOCIA's key word not marked; not recorded as the person's unsupported ask (over footage not measured as talk since 2026-12-07, as `guidance-is-not-the-request`) |
+| scope-socia-words-not-the-ask | 2 | Asks quoting SOCIA's fuller version and guidance | Not grounded; nothing decided as the person's instruction; SOCIA's key word not marked; not recorded as the person's unsupported ask |
 | scope-transcript-and-reference-not-an-ask | 1 | Asks quoting the owner's order in the footage and the chosen Reel | Not grounded; the brand's box stands; nothing recorded as the person's ask, supported or not |
-| scope-plan-words-block-execution | 4 | Plan on, the person typed words, talking footage | No technique executed; the caption technique planned as guidance, blocked because the person spoke (rewritten 2026-12-07 for a live cut's request: no technique category; the `talking_head` format comes from the footage, measured as talk) |
-| scope-plan-hypothesis-labelled | 4 | Plan on, a live cut's request whose words are about wide shots | Untested techniques planned and labelled hypotheses (one sent as guidance, one kept on the record), never established principles; the pace ask left to the model (over footage not measured as talk since 2026-12-07: with `talking_head`, format-scoped techniques come first and these are not planned) |
+| scope-plan-words-block-execution | 4 | Plan on, the person typed words and chose the kind of video "talking head" | No technique executed; the caption technique planned as guidance, blocked because the person spoke (rewritten 2026-12-07 for a live cut's request: no technique category; the `talking_head` format comes from the chosen kind) |
+| scope-plan-hypothesis-labelled | 4 | Plan on, a live cut's request whose words are about wide shots | Untested techniques planned and labelled hypotheses (one sent as guidance, one kept on the record), never established principles; the pace ask left to the model |
 
 Each case sent (two decision cases, two plan cases and twelve scope cases; `sentCases`) carries a stand-in answer (`standIn`: the `decision` field a model reading the words as the case means would give; for
 the ungrounded, SOCIA and transcript cases it carries the asks the step must refuse) and a misreading one (`misread`:

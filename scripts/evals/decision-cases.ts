@@ -22,7 +22,7 @@
 // What a run shows. Each case's request is the request buildFromBrief makes with the decision step on
 // (lib/studioClips/evals/decisions.ts stepRequest): the retrieval request from cut.ts requestFor over the same
 // arguments buildFromBrief gives knowledgeForCut, filled as a live cut's is (lib/editingKnowledge/cutInputs.ts: the
-// talking_head format where the footage is measured as talk; no platform, objective, chosen reference, transcript or
+// content format from the kind of video a case's person chose; no platform, objective, chosen reference, transcript or
 // technique category, which no case's live cut has), the step's inputs as server.ts decisionInputs makes them,
 // the block, the style a rule decides before the answer and the answer's `decision` field asked for; written by
 // opportunityEdl, against a recorder; the recorded request is sent once. The fixtures' libraries are in memory, and

@@ -7,14 +7,15 @@
 // field with its source (lib/creativeDecision/types.ts REQUEST_SOURCES). Used only by a cut the decision step makes
 // (cut.ts requestFor, with CutKnowledgeArgs.sources); every other request is the object it was.
 //
-//   format        1. the kind of video the person chose for this cut (the brief's "Kind of video",
-//                    lib/editingDna/cutKinds.ts chosenKind), where its key IS a content format's name in words
-//                    (KIND_FORMAT: "talking head" is talking_head; any other kind, null);
-//                 2. else the style a rule decided before the answer (decide.ts styleBeforeCut), where it maps to one
-//                    format exactly (STYLE_FORMAT: "talking", Talking to camera, is talking_head; the others name no
-//                    one format);
-//                 3. else null. Never from the business type or niche (R9), never from the person's words, and never
-//                    from the model's answer: the request is made before the answer.
+//   format        the kind of video the person chose for this cut (the brief's "Kind of video",
+//                 lib/editingDna/cutKinds.ts chosenKind), where its key IS a content format's name in words
+//                 (KIND_FORMAT: "talking head" is talking_head; any other kind, null); else null. Not from the
+//                 footage: footage measured as talk (decide.ts styleBeforeCut) is not a person talking to camera (a
+//                 voice-over over b-roll measures the same), and nothing the server holds before the model call
+//                 establishes one (the clip card's `people` and `speech.present` say a person is in the clip and speech
+//                 is heard, not that they speak to the lens; its `action` and `tags` are a model's words, which are not
+//                 read here). Never from the business type or niche (R9), the person's words, or the model's answer:
+//                 the request is made before the answer.
 //   platform,     the destination the cut is made for, set by the person or the plan (a plan post's platform and goal,
 //   objective     an opportunity's, a destination chosen in the brief), else null. No cut path knows one today: the
 //                 brief route, the opportunity route and the Studio project carry none. Never inferred from words.
@@ -26,26 +27,16 @@
 //                 already keeps speech categories off silent footage, and its caps do the selecting.
 
 import type { RequestRecord, RequestSources } from "@/lib/creativeDecision/types";
-import type { EditStyleId } from "@/lib/studioClips/profiles";
 import { reelLink } from "./references/map";
 import { FORMATS, type ContentFormat, type Platform } from "./style";
 
 /** A kind of video whose key is a content format's own name in words ("talking head", "behind the scenes"). Exact only. */
 export const KIND_FORMAT: Readonly<Record<string, ContentFormat>> = Object.fromEntries(FORMATS.map((f) => [f.replace(/_/g, " "), f]));
 
-/**
- * The editing styles (lib/studioClips/profiles.ts EDIT_STYLES) that are one content format exactly. "Talking to camera"
- * is talking_head. "Product demo or how-to" is two formats (product_demo, educational); "Food and process", "Fast and
- * energetic" and "Calm and premium" are none of the ten: left out.
- */
-export const STYLE_FORMAT: Readonly<Partial<Record<EditStyleId, ContentFormat>>> = { talking: "talking_head" };
-
 /** What the server knows for this cut, before the model is asked. Every field optional; absent is unknown. */
 export type CutSources = {
   /** The kind of video the person chose, as a key already matched against the kinds offered (cutKinds.ts chosenKind). */
   kind?: string | null;
-  /** The style a rule decided before the answer (decide.ts styleBeforeCut): a control the person used, or footage measured as talk. */
-  styleBefore?: EditStyleId | null;
   /** The destination the cut is made for, set by the person or the plan; none is known on any cut path today. */
   destination?: { platform?: Platform | null; objective?: string | null; from: Exclude<RequestSources["platform"], "none"> } | null;
   /** The Instagram short code of the Reel the person started "make a video like this" from. */
@@ -62,13 +53,13 @@ export type FilledInputs = {
 };
 
 /**
- * What a cut the decision step makes knows before the model is asked, as buildFromBrief and buildOpportunity give it
- * (and the decision runner, lib/studioClips/evals/decisions.ts stepRequest): the style a rule decided before the answer,
- * the kind of video the person chose and the public Reel they started from, where each exists. No cut path knows a
- * destination (a platform or an objective set by the person or a plan) today, so none is given. Pure.
+ * What a cut the decision step makes knows before the model is asked, as buildFromBrief gives it (and the decision
+ * runner, lib/studioClips/evals/decisions.ts stepRequest): the kind of video the person chose and the public Reel they
+ * started from, where each exists. No cut path knows a destination (a platform or an objective set by the person or a
+ * plan) today, so none is given; a suggested post (buildOpportunity) knows none of these. Pure.
  */
-export function sourcesOf(styleBefore: EditStyleId | null, kind: string | null, startedReel: string | null | undefined): CutSources {
-  return { ...(styleBefore ? { styleBefore } : {}), ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}) };
+export function sourcesOf(kind: string | null, startedReel: string | null | undefined): CutSources {
+  return { ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}) };
 }
 
 const CODE = /^[A-Za-z0-9_-]{5,40}$/;
@@ -78,9 +69,7 @@ const CODE = /^[A-Za-z0-9_-]{5,40}$/;
  * them (only read for a started Reel); `brandId`: the cut's brand, so another brand's row is never chosen. Pure.
  */
 export function filledInputs(s: CutSources, refs: { brandId: string | null; references?: readonly { id: string; contentUrl: string; workspaceId: string }[] | null } = { brandId: null }): FilledInputs {
-  const kindFormat = s.kind && Object.hasOwn(KIND_FORMAT, s.kind) ? KIND_FORMAT[s.kind] : null;
-  const styleFormat = s.styleBefore && Object.hasOwn(STYLE_FORMAT, s.styleBefore) ? STYLE_FORMAT[s.styleBefore] ?? null : null;
-  const format = kindFormat ?? styleFormat;
+  const format = s.kind && Object.hasOwn(KIND_FORMAT, s.kind) ? KIND_FORMAT[s.kind] : null;
   const dest = s.destination ?? null;
   const platform = dest?.platform ?? null;
   const objective = dest?.objective?.trim() ? dest.objective.trim() : null;
@@ -91,7 +80,7 @@ export function filledInputs(s: CutSources, refs: { brandId: string | null; refe
     referenceIds: row ? [row.id] : null,
     techniqueCategories: null,
     sources: {
-      format: kindFormat ? "kind" : styleFormat ? "footage_style" : "none",
+      format: format ? "kind" : "none",
       platform: platform && dest ? dest.from : "none",
       objective: objective && dest ? dest.from : "none",
       references: row ? "started_reel" : "none",
