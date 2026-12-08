@@ -245,7 +245,8 @@ export async function decisionRequest(c: DecisionCase, mode: Mode): Promise<Deci
   // A plan case: planned as buildFromBrief plans with both switches on (no style decided before the answer here: the
   // footage is not measured as talk), its guide given in its own section.
   const counts = footageForRetrieval({ clips: clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words, card: x.card })) }).counts;
-  const planned = planTechniques({ pkg, classification: { style: null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective) });
+  const personSpoke = Boolean(parts.prompt?.trim() || parts.chosen?.trim() || parts.expanded?.trim());
+  const planned = planTechniques({ pkg, classification: { style: null, format: c.plan.format ?? null }, footage: counts, objective: Boolean(c.objective), personSpoke });
   if (!planned) throw new Error("The plan case's package carries no plan candidates.");
   return { parts, brief, text: briefText(brief), opp, clips, acct: planned.guide ? { ...acct, techniqueGuide: planned.guide } : acct, pick, pkg, keyWords, planned };
 }
@@ -285,7 +286,7 @@ export function cutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCos
   if (!decision) throw new Error("The decision record could not be made for this case.");
   // A plan case: the plan on the record, checked against the finished cut (decide.ts decidedRecord does the same).
   if (r.planned) {
-    const withPlan = parsedRecord({ ...decision, plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: personalized.changes }) });
+    const withPlan = parsedRecord({ ...decision, plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: personalized.changes, skipped: personalized.skipped, ran: true }) });
     if (!withPlan) throw new Error("The plan could not be put on the record for this case.");
     return { edl: out, personalized, decision: withPlan };
   }

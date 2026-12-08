@@ -15,7 +15,7 @@ import { listPrice } from "@/lib/aiSpend";
 import { modelFor } from "@/lib/anthropic";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
-import { GUIDE_HEADING, GUIDE_INTRO, KIND_WORDS, PLAN_LIMITS, directiveOf, planAfterCut, planTechniques, type PlanInput } from "./plan";
+import { EXECUTE_PATHS, GUIDE_HEADING, GUIDE_INTRO, KIND_WORDS, PLAN_LIMITS, directiveOf, planAfterCut, planTechniques, type PlanInput } from "./plan";
 import { cutDecisionSchema, PLAN_KNOWLEDGE, PLAN_SUPPORT } from "./types";
 
 // ------------------------------------------------------------ fixtures ----
@@ -41,7 +41,7 @@ const prov = (library: Provenance["library"], entryId?: string, confidence: Prov
 const decision = (path: string, winner: [ConflictRank, Provenance, unknown], losers: [ConflictRank, Provenance, unknown][] = []): StyleDecision =>
   ({ path, winner: { rank: winner[0], provenance: winner[1], value: winner[2] }, losers: losers.map(([rank, provenance, value]) => ({ rank, provenance, value })), rule: "TEST", why: "TEST" });
 const pkgOf = (techniques: PlanningTechnique[], combinations: PlanningCombination[] = [], decisions: StyleDecision[] = []): PlanInput["pkg"] => ({ planning: { techniques, combinations }, decisions });
-const input = (pkg: PlanInput["pkg"], over: Partial<PlanInput> = {}): PlanInput => ({ pkg, classification: { style: null, format: null }, footage: { clips: 2, withSpeech: 1, unread: 0 }, ...over });
+const input = (pkg: PlanInput["pkg"], over: Partial<PlanInput> = {}): PlanInput => ({ pkg, classification: { style: null, format: null }, footage: { clips: 2, withSpeech: 1, unread: 0 }, personSpoke: false, ...over });
 const plan = (pkg: PlanInput["pkg"], over: Partial<PlanInput> = {}) => planTechniques(input(pkg, over))!;
 const why = (p: ReturnType<typeof plan>, id: string) => p.unchosen.find((u) => u.id === id);
 
@@ -162,38 +162,63 @@ describe("the technique plan", () => {
     expect(q.record.items[0]).toMatchObject({ id: "no-box-no-italic", lostPaths: 1, fate: "guide" });
   });
 
-  it("execute: only a path the technique won, that the editor's own rule sets, that nothing of the brand's or the person's spoke to; never a hypothesis, never over a look the person chose", () => {
+  it("execute: only a path in EXECUTE_PATHS the technique won with nothing of the brand's on it, the person silent for this video, never a hypothesis or a chosen look; each blocker recorded", () => {
+    expect([...EXECUTE_PATHS].sort()).toEqual(["captions.background", "captions.placement", "captions.style", "typography.background", "typography.font", "typography.shadow"]);
     const t = tech("dark-box", { category: "typography", capabilities: [], style: { typography: { background: { kind: "box", color: "#000000" } } } as never });
     const alone = decision("typography.background", ["professional_principle", prov("techniques", "dark-box"), { kind: "box", color: "#000000" }], [["competitive_pattern", prov("references", "ref-1"), { kind: "box", color: "#c1121f" }]]);
     const p = plan(pkgOf([t], [], [alone]));
-    expect(p.items[0]).toMatchObject({ fate: "execute", executePaths: ["typography.background"] });
+    expect(p.items[0]).toMatchObject({ fate: "execute", executePaths: ["typography.background"], blocked: null });
     expect(p.execute).toEqual(new Map([["dark-box", ["typography.background"]]]));
-    expect(p.guide).toContain("- dark-box (established principle; the editor sets its supported setting after you): ");
-    // An observed preference lost to it on the ladder: it is not set over a preference all the same.
+    expect(p.guide).toContain("- dark-box (established principle; the editor may set its supported setting where nothing else has): ");
+    const blockedBy = (pk: PlanInput["pkg"], over: Partial<PlanInput> = {}) => { const q = plan(pk, over); return [q.items[0].fate, q.record.items[0].blocked]; };
+    // The person said anything for this video (typed words, a fuller version they accepted, chosen settings): guidance only.
+    expect(blockedBy(pkgOf([t], [], [alone]), { personSpoke: true })).toEqual(["guide", "person_spoke"]);
+    // A caller that does not say whether the person spoke never lets a technique act.
+    expect(planTechniques({ ...input(pkgOf([t], [], [alone])), personSpoke: undefined })!.items[0].fate).toBe("guide");
+    // A look the person chose; a hypothesis.
+    expect(blockedBy(pkgOf([t], [], [alone]), { lookKept: true })).toEqual(["guide", "look_chosen"]);
+    expect(blockedBy(pkgOf([{ ...t, kind: "hypothesis" }], [], [alone]))).toEqual(["guide", "hypothesis"]);
+    // A preference spoke to the path (even one that lost to the technique on the ladder): never set over it.
     const overObserved = decision("typography.background", ["professional_principle", prov("techniques", "dark-box"), { kind: "box", color: "#000000" }], [["observed_preference", prov("preferences", "seen-1"), { kind: "none" }]]);
-    expect(plan(pkgOf([t], [], [overObserved])).items[0].fate).toBe("guide");
-    // A hypothesis, or a look the person chose: given as guidance only.
-    expect(plan(pkgOf([{ ...t, kind: "hypothesis" }], [], [alone])).items[0].fate).toBe("guide");
-    expect(plan(pkgOf([t], [], [alone]), { lookKept: true }).items[0].fate).toBe("guide");
-    // A path the editor's rule does not set (pacing): guidance.
+    expect(blockedBy(pkgOf([t], [], [overObserved]))).toEqual(["guide", "preference"]);
+    // The key words: a field the model's answer always sets, so never executed, whatever else holds.
+    const kw = tech("highlight-some", { category: "captions", capabilities: [], style: { captions: { highlight: { mode: "selective" } } } as never });
+    const kwWon = decision("captions.highlight", ["professional_principle", prov("techniques", "highlight-some"), { mode: "selective" }]);
+    expect(blockedBy(pkgOf([kw], [], [kwWon]))).toEqual(["guide", "model_field"]);
+    // A path the editor's rule does not set (pacing): guidance, nothing blocked.
     const pace = tech("slow", { style: { pacing: { rhythm: "slow" } } as never, capabilities: [] });
-    expect(plan(pkgOf([pace], [], [decision("pacing.rhythm", ["professional_principle", prov("techniques", "slow"), "slow"])])).items[0].fate).toBe("guide");
+    expect(blockedBy(pkgOf([pace], [], [decision("pacing.rhythm", ["professional_principle", prov("techniques", "slow"), "slow"])]))).toEqual(["guide", undefined]);
   });
 
-  it("the editor sets an executed technique's value through personalizeEdl, at the technique's rank, and only with the plan's list", () => {
+  it("the editor sets an executed technique's value through personalizeEdl at the technique's rank, never the key words; the record reads the finished cut", () => {
     const t = tech("dark-box", { category: "typography", capabilities: [], style: { typography: { background: { kind: "box", color: "#000000" } } } as never });
     const d = decision("typography.background", ["professional_principle", prov("techniques", "dark-box"), { kind: "box", color: "#000000" }]);
     const p = plan(pkgOf([t], [], [d]));
     const edl = { segments: [], text: [], enhance: [], notes: [], style: { ...DEFAULT_STYLE, textBox: "none" } } as unknown as Edl;
-    const off = personalizeEdl(edl, { decisions: [d], filtered: { items: [], counts: [] } }, {});
+    const pk = { decisions: [d], filtered: { items: [], counts: [] } };
+    const off = personalizeEdl(edl, pk, {});
     expect(off.changes).toEqual([]);
     expect(off.skipped[0].reason).toBe("Not confirmed by the person; the model reads it as knowledge only.");
-    const on = personalizeEdl(edl, { decisions: [d], filtered: { items: [], counts: [] } }, { techniques: p.execute });
+    const on = personalizeEdl(edl, pk, { techniques: p.execute });
     expect(on.changes).toEqual([expect.objectContaining({ path: "typography.background", to: "dark", rank: "professional_principle", provenance: expect.objectContaining({ library: "techniques", entryId: "dark-box" }) })]);
-    // After the cut: how many paths it changed, and its check in the editor rules' words.
-    const after = planAfterCut(p, { edl: on.edl, clips: [], changes: on.changes });
-    expect(after.items[0]).toMatchObject({ fate: "execute", executePaths: 1, applied: 1, check: { check: "not_checkable" } });
+    // The finished cut still carries it: applied.
+    const after = planAfterCut(p, { edl: on.edl, clips: [], changes: on.changes, skipped: on.skipped, ran: true });
+    expect(after.items[0]).toMatchObject({ fate: "execute", executePaths: 1, execution: { applied: 1, unchanged: 0, notApplied: [] }, check: { check: "not_checkable" } });
     expect(after.checked).toBe(true);
+    // A later step changed it: not applied, said so, never counted from what personalisation reported.
+    const changed = { ...on.edl, style: { ...on.edl.style!, textBox: "light" as const } };
+    expect(planAfterCut(p, { edl: changed, clips: [], changes: on.changes, skipped: on.skipped, ran: true }).items[0].execution).toEqual({ applied: 0, unchanged: 0, notApplied: ["changed_after"] });
+    // Personalisation did not run (a chosen look), or the cut already had the value.
+    expect(planAfterCut(p, { edl, clips: [], changes: [], skipped: [], ran: false }).items[0].execution).toEqual({ applied: 0, unchanged: 0, notApplied: ["not_run"] });
+    const dark = { ...edl, style: { ...edl.style!, textBox: "dark" as const } };
+    const already = personalizeEdl(dark, pk, { techniques: p.execute });
+    expect(planAfterCut(p, { edl: dark, clips: [], changes: already.changes, skipped: already.skipped, ran: true }).items[0].execution).toEqual({ applied: 0, unchanged: 1, notApplied: [] });
+    // personalizeEdl itself never sets the key words for a technique, even if a list named them.
+    const kwd = decision("captions.highlight", ["professional_principle", prov("techniques", "selective-word-emphasis"), { mode: "selective" }]);
+    const withWords = { ...edl, segments: [{ clipId: "c", in: 0, out: 2 }] } as unknown as Edl;
+    const kwOut = personalizeEdl(withWords, { decisions: [kwd], filtered: { items: [], counts: [] } }, { techniques: new Map([["selective-word-emphasis", ["captions.highlight"]]]), keyWords: "stated", words: { c: [{ text: "six", startMs: 0, endMs: 300, confidence: 1 }] } });
+    expect(kwOut.changes).toEqual([]);
+    expect(kwOut.edl.emphasis).toBeUndefined();
   });
 
   it("says each item's kind of knowledge, a hypothesis as a hypothesis whatever its kind says, and never the customer's own words", () => {
@@ -327,6 +352,8 @@ describe("the plan and its guide over real retrieval (the whole seed, staged kno
     // Recorded for the hand-over and docs/editor/CREATIVE_DECISIONS.md section 19; a change here is a change there.
     expect(rows.map((x) => [x.items, x.chars])).toEqual(MEASURED_GUIDE.map((x) => [x.items, x.chars]));
     expect(worst).toBeLessThanOrEqual(PLAN_LIMITS.guideChars + 2);
+    // The bound is the cap, not the measurement: 1,202 characters, 601 input tokens at 2 a token, $0.0012 a send.
+    expect({ capTokensAt2: Math.ceil((PLAN_LIMITS.guideChars + 2) / 2), capUsd: Number(usd(Math.ceil((PLAN_LIMITS.guideChars + 2) / 2)).toFixed(4)) }).toEqual({ capTokensAt2: 601, capUsd: 0.0012 });
     expect(model).toBe("claude-sonnet-5-5");
     expect(price.input).toBe(2);
     expect({ tokensAt4: Math.ceil(worst / 4), tokensAt2: Math.ceil(worst / 2), usdAt2: Number(usd(Math.ceil(worst / 2)).toFixed(5)) }).toEqual(MEASURED_COST);

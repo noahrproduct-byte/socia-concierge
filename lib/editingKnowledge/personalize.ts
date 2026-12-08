@@ -302,9 +302,10 @@ export type CutKnowledge = Pick<EditingContextPackage, "decisions" | "filtered">
  */
 /**
  * `techniques` (the decision step's technique plan, lib/creativeDecision/plan.ts, both switches on; absent everywhere
- * else): technique ids with the paths the plan lets the editor set. Such a path, whose decision a planned technique won
- * on the ladder and to which no preference, brand setting or instruction spoke, is applied by the same rule as a
- * confirmed one, recorded at the technique's own rank. Absent, nothing a technique says is applied, as before.
+ * else): technique ids with the paths the plan lets the editor set (plan.ts EXECUTE_PATHS says when: nothing of the
+ * brand's on the path, nothing said by the person for this video, no model field). Such a path is applied by the same
+ * rule as a confirmed one, recorded at the technique's own rank; never the key words or the length. Absent, nothing a
+ * technique says is applied, as before.
  */
 export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule; techniques?: ReadonlyMap<string, readonly string[]> } = {}): Personalized {
   const keyWords = opts.keyWords ?? "enforced";
@@ -323,7 +324,8 @@ export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Reco
     if (path === CAPTION_EDGE_STEP) { applySavedCaptionEdge(c, changes, skipped); continue; }
     const d = c.decisions.get(path)!;
     const prov = d.winner.provenance;
-    const planned = prov.library === "techniques" && !!prov.entryId && !!opts.techniques?.get(prov.entryId)?.includes(path);
+    // Never the key words (the model's answer always sets them, and the person's words are read for them) or the length.
+    const planned = prov.library === "techniques" && !!prov.entryId && path !== "captions.highlight" && path !== LENGTH_PATH && !!opts.techniques?.get(prov.entryId)?.includes(path);
     if (!planned && (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed")) {
       skipped.push({ path, reason: d.winner.rank === "capability_or_security" ? "The editor cannot do this." : "Not confirmed by the person; the model reads it as knowledge only.", provenance: prov });
       continue;

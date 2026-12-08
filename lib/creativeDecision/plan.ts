@@ -5,7 +5,8 @@
 // request for one category could find seven eligible techniques and keep one. The plan chooses, for THIS cut, the few
 // professional techniques worth acting on, from what retrieval already found and ranked, and says what becomes of each:
 //   - `execute`: the editor sets its style value by its own rule (lib/editingKnowledge/personalize.ts), at the
-//     technique's rank, only where nothing of the brand's or the person's spoke to that setting;
+//     technique's rank, only on a path in EXECUTE_PATHS, where nothing of the brand's spoke to it, the person said
+//     nothing at all for this video and the cut's model has no field for it (a technique fills a gap, never rewrites);
 //   - `guide`: the cut's model is given a one-line directive for it, in a labelled section of SOCIA's guidance;
 //   - `record_only`: not sent and not claimed (the editor cannot do it, or there is no directive), kept on the record
 //     with what the editor lacks.
@@ -44,7 +45,7 @@
 
 import { CAPABILITIES, deriveSupport, type CapabilityId, type SupportLevel } from "@/lib/editingKnowledge/capabilities";
 import { decidedByRejection, rankIndex } from "@/lib/editingKnowledge/conflicts";
-import { INSIDE_SUPPORTED_PART, LENGTH_PATH, RULE_PATHS, type PersonalizeChange } from "@/lib/editingKnowledge/personalize";
+import { INSIDE_SUPPORTED_PART, LENGTH_PATH, RULE_PATHS, type PersonalizeChange, type PersonalizeSkip } from "@/lib/editingKnowledge/personalize";
 import type { ConflictRank, EditingContextPackage, EditorRuleEntry, KnowledgeKind, PlanningCombination, PlanningTechnique, StyleDecision, TechniqueCategory } from "@/lib/editingKnowledge/types";
 import type { ClipForEdl } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
@@ -91,6 +92,12 @@ export type PlanInput = {
   objective?: boolean;
   /** The person chose this cut's look: the brand's and SOCIA's values are not applied over it, so nothing is executed. */
   lookKept?: boolean;
+  /**
+   * Whether the person said anything for this video: their typed words, SOCIA's fuller version of them they accepted, or
+   * settings they chose (the brief's `prompt`, `expanded`, `chosen`). Then nothing is executed (EXECUTE_PATHS says
+   * why). Absent: taken as true, so a caller that does not say never lets a technique act over the person.
+   */
+  personSpoke?: boolean;
 };
 
 type Unit =
@@ -102,7 +109,8 @@ type Unchosen = PlanRecord["unchosen"][number];
 /** A planned item, with what the guide and the checks need (none of it stored as words). */
 export type PlannedItem = {
   unit: Unit; fate: "execute" | "guide" | "record_only"; support: SupportLevel; knowledge: KnowledgeKind; missing: string[];
-  lostPaths: number; executePaths: string[]; members: { t: PlanningTechnique; order: number; role: string; fate: "execute" | "guide" | "record_only"; support: SupportLevel; executePaths: string[] }[];
+  lostPaths: number; executePaths: string[]; blocked: ExecuteBlocked | null;
+  members: { t: PlanningTechnique; order: number; role: string; fate: "execute" | "guide" | "record_only"; support: SupportLevel; executePaths: string[]; blocked: ExecuteBlocked | null }[];
   rules: { id: string; held: boolean; rule: EditorRuleEntry | null }[];
 };
 
@@ -149,13 +157,40 @@ export function directiveOf(t: { steps: readonly string[]; description: string }
   return ended(text || bounded(steps[0], PLAN_LIMITS.directiveChars));
 }
 
+/**
+ * The paths a planned technique may ever have the editor set, and why each is safe: a technique fills a gap, it never
+ * rewrites what the person, the brand or the cut's model decided. A path is executed only where (a) nothing above the
+ * technique spoke to it on the ladder (no preference, brand setting, rejection or instruction: onlySocia), (b) the
+ * person said nothing at all for this video (no typed words, no fuller version of them, no chosen setting, no chosen
+ * look: PlanInput.personSpoke, lookKept), and (c) the cut's model has no field for it in its answer.
+ *
+ * How the person's words reach each path today, and so why (b) is "said nothing at all": the text and caption look
+ * below has NO reader of the person's words on the server. The model's answer has no field for it (analysis.ts
+ * EDL_SCHEMA: segments, text lines, emphasis, genre, ending, no style); the decision step's asks about typography,
+ * capitalisation or animation are recorded `no_field` and never set it; only a control (a ready-made style, a reference,
+ * the editor's Style tab) sets it, and a chosen look is lookKept. So whether typed words or chosen settings ask
+ * something of these paths cannot be known, and any words or settings block execution of all of them. Because nothing is
+ * executed where the person said anything, the decision step's grounded asks (which exist only for typed words) can
+ * never meet an executed technique, in any order of events, and a failed step's answer changes nothing here.
+ *   typography.background, typography.shadow, typography.font: the lines' look; no reader of words, no model field.
+ *   captions.style, captions.placement, captions.background: the captions' look; no reader of words, no model field.
+ * Not executable at all: captions.highlight (the key words): the model's answer always carries `emphasis` (a required
+ * field: its marks, or none), main's keyWordsRule and the decision step's key-word asks read the person's words for it,
+ * and personalizeEdl would pick key words itself where the cut has none, so a technique there would rewrite the
+ * model's or the person's choice. The brand's length (pacing.durationSec) is held where the cut is shaped, never here.
+ */
+export const EXECUTE_PATHS: readonly string[] = ["typography.background", "typography.shadow", "typography.font", "captions.style", "captions.placement", "captions.background"];
+
+/** Why a technique that could have been executed is given as guidance instead (recorded). */
+export type ExecuteBlocked = "look_chosen" | "person_spoke" | "hypothesis" | "model_field" | "preference";
+
 /** The paths of a decision every source of which is SOCIA's own (no preference, brand setting, instruction or rejection). */
 const onlySocia = (d: StyleDecision): boolean => !decidedByRejection(d)
   && [d.winner, ...d.losers].every((s) => s.provenance.library !== "preferences" && s.provenance.library !== "brand" && s.provenance.library !== "request");
 
 /** Whether the editor's own rule for this path sets it, with a capability it has in full (or the supported part of one). */
 const ruleSets = (path: string): boolean => {
-  if (path === LENGTH_PATH) return false;
+  if (path === LENGTH_PATH || !EXECUTE_PATHS.includes(path)) return false;
   const cap = RULE_PATHS[path] as CapabilityId | undefined;
   return !!cap && (CAPABILITIES[cap].status === "full" || !!INSIDE_SUPPORTED_PART[cap]);
 };
@@ -210,14 +245,26 @@ export function planTechniques(input: PlanInput): TechniquePlan | null {
     return null;
   };
 
-  const fateOfTechnique = (t: PlanningTechnique): { fate: PlannedItem["fate"]; support: SupportLevel; missing: string[]; executePaths: string[] } => {
+  const personSpoke = input.personSpoke ?? true;
+  const fateOfTechnique = (t: PlanningTechnique): { fate: PlannedItem["fate"]; support: SupportLevel; missing: string[]; executePaths: string[]; blocked: ExecuteBlocked | null } => {
     const { level, exec } = deriveSupport(t);
     const missing = [...exec.missing, ...exec.partial, ...exec.verify].map((g) => g.id).slice(0, 10);
-    if (level === "not_supported" || !directiveOf(t)) return { fate: "record_only", support: level, missing, executePaths: [] };
-    const executePaths = (level === "fully_executable" || level === "partially_executable") && !input.lookKept && knowledgeOf(t) !== "hypothesis"
-      ? (won.get(t.id) ?? []).filter((p) => ruleSets(p) && onlySocia(decisions.find((d) => d.path === p)!)).sort()
-      : [];
-    return { fate: executePaths.length ? "execute" : "guide", support: level, missing, executePaths };
+    if (level === "not_supported" || !directiveOf(t)) return { fate: "record_only", support: level, missing, executePaths: [], blocked: null };
+    const executable = level === "fully_executable" || level === "partially_executable";
+    // Paths it won that the editor's rule sets with a capability it has: what it could have set, before the person,
+    // the model and the brand are asked. With none, nothing was blocked.
+    const won1 = (won.get(t.id) ?? []).filter((p) => p !== LENGTH_PATH && !!RULE_PATHS[p]);
+    const could = executable ? won1 : [];
+    if (!could.length) return { fate: "guide", support: level, missing, executePaths: [], blocked: null };
+    const guide = (blocked: ExecuteBlocked) => ({ fate: "guide" as const, support: level, missing, executePaths: [], blocked });
+    if (input.lookKept) return guide("look_chosen");
+    if (personSpoke) return guide("person_spoke");
+    if (knowledgeOf(t) === "hypothesis") return guide("hypothesis");
+    const open = could.filter((p) => ruleSets(p));
+    if (!open.length) return guide("model_field");
+    const executePaths = open.filter((p) => onlySocia(decisions.find((d) => d.path === p)!)).sort();
+    if (!executePaths.length) return guide("preference");
+    return { fate: "execute", support: level, missing, executePaths, blocked: null };
   };
 
   const chosen: PlannedItem[] = [];
@@ -256,14 +303,14 @@ export function planTechniques(input: PlanInput): TechniquePlan | null {
       const members = memberFates.map(({ m, f }) => ({
         t: m, order: roleOf(m.id).order, role: roleOf(m.id).role,
         // A combination kept on the record only sends none of its members; one that is sent, each member as itself.
-        fate: (recordOnly ? "record_only" : f.fate === "execute" ? "execute" : "guide") as "execute" | "guide" | "record_only", support: f.support, executePaths: recordOnly ? [] : f.executePaths,
+        fate: (recordOnly ? "record_only" : f.fate === "execute" ? "execute" : "guide") as "execute" | "guide" | "record_only", support: f.support, executePaths: recordOnly ? [] : f.executePaths, blocked: recordOnly ? null : f.blocked,
       })).sort((a, b) => a.order - b.order || a.t.id.localeCompare(b.t.id));
       const gaps = [...own.exec.missing, ...own.exec.partial, ...own.exec.verify].map((g) => g.id);
       const memberGaps = memberFates.filter((x) => x.f.fate === "record_only").map((x) => x.m.id);
       const known = new Set(input.pkg.editorRules?.map((r) => r.id) ?? []);
       item = {
         unit: u, fate: recordOnly ? "record_only" : "guide", support: own.level, knowledge: knowledgeOf(c), missing: [...gaps, ...memberGaps].slice(0, 10),
-        lostPaths: 0, executePaths: [], members,
+        lostPaths: 0, executePaths: [], blocked: null, members,
         rules: c.rules.slice(0, LIMITS.planRules).map((id) => ({ id, held: !known.has(id), rule: input.pkg.editorRules?.find((r) => r.id === id) ?? null })),
       };
     }
@@ -320,13 +367,14 @@ export function planTechniques(input: PlanInput): TechniquePlan | null {
   return { items, unchosen, guide, execute, record };
 }
 
-/** One guide line: the id, its kind of knowledge (and that the editor sets its supported value, for `execute`), the directive, when to avoid it, and a combination's members' roles in order. */
+/** One guide line: the id, its kind of knowledge (and, for `execute`, that the editor may set its supported value where nothing else has), the directive, when to avoid it, and a combination's members' roles in order. */
 export function guideLine(x: PlannedItem): string {
   const u = x.unit;
   const what = KIND_WORDS[x.knowledge];
   if (u.type === "technique") {
     const avoid = u.t.avoidCases[0] ? ` Avoid when: ${ended(bounded(u.t.avoidCases[0], PLAN_LIMITS.avoidChars))}` : "";
-    const sets = x.fate === "execute" ? "; the editor sets its supported setting after you" : "";
+    // True in every case: the editor sets it only where nothing of the person's, the brand's or the model's set it.
+    const sets = x.fate === "execute" ? "; the editor may set its supported setting where nothing else has" : "";
     return `- ${u.id} (${what}${sets}): ${directiveOf(u.t)}${avoid}`;
   }
   const roles = x.members.map((m) => `${m.order} ${m.t.id}: ${bounded(m.role, PLAN_LIMITS.roleChars)}`).join("; ");
@@ -351,7 +399,8 @@ function planRecord(input: PlanInput, items: PlannedItem[], unchosen: Unchosen[]
         ...(x.missing.length && x.support !== "fully_executable" ? { missing: x.missing.filter((m) => /^[a-z][a-z0-9_]{0,39}$/.test(m)).slice(0, 10) } : {}),
         ...(x.lostPaths ? { lostPaths: x.lostPaths } : {}),
         ...(x.fate === "execute" ? { executePaths: x.executePaths.length } : {}),
-        ...(x.members.length ? { members: x.members.slice(0, LIMITS.planMembers).map((m) => ({ id: m.t.id, version: m.t.version, order: m.order, support: m.support, fate: m.fate })) } : {}),
+        ...(x.blocked ? { blocked: x.blocked } : {}),
+        ...(x.members.length ? { members: x.members.slice(0, LIMITS.planMembers).map((m) => ({ id: m.t.id, version: m.t.version, order: m.order, support: m.support, fate: m.fate, ...(m.blocked ? { blocked: m.blocked } : {}) })) } : {}),
         ...(x.rules.length ? { rules: x.rules.map((r) => ({ id: r.id, held: r.held })) } : {}),
       };
     }),
@@ -369,8 +418,7 @@ function planRecord(input: PlanInput, items: PlannedItem[], unchosen: Unchosen[]
  * technique's id). A held-back rule is not in the library, so nothing checks it. Pure; the caller guards it, so a check
  * that throws costs the cut nothing (the record keeps the plan without its checks).
  */
-export function planAfterCut(plan: TechniquePlan, cut: { edl: Edl; clips: ClipForEdl[]; changes: readonly PersonalizeChange[] }): PlanRecord {
-  const applied = (id: string) => cut.changes.filter((c) => c.provenance.library === "techniques" && c.provenance.entryId === id).length;
+export function planAfterCut(plan: TechniquePlan, cut: { edl: Edl; clips: ClipForEdl[]; changes: readonly PersonalizeChange[]; skipped?: readonly PersonalizeSkip[]; ran?: boolean }): PlanRecord {
   const check = (t: { id: string; evaluation: readonly string[] }) => checked(t, cut.edl, cut.clips);
   const items = plan.record.items.map((r, i) => {
     const x = plan.items[i];
@@ -378,10 +426,39 @@ export function planAfterCut(plan: TechniquePlan, cut: { edl: Edl; clips: ClipFo
     return {
       ...r,
       check: check(src),
-      ...(r.fate === "execute" ? { applied: applied(r.id) } : {}),
-      ...(r.members ? { members: r.members.map((m) => { const t = x.members.find((y) => y.t.id === m.id)!.t; return { ...m, check: check(t), ...(m.fate === "execute" ? { applied: applied(m.id) } : {}) }; }) } : {}),
+      ...(r.fate === "execute" ? { execution: executionOf(x.executePaths, r.id, cut) } : {}),
+      ...(r.members ? { members: r.members.map((m) => { const y = x.members.find((z) => z.t.id === m.id)!; return { ...m, check: check(y.t), ...(m.fate === "execute" ? { execution: executionOf(y.executePaths, m.id, cut) } : {}) }; }) } : {}),
       ...(r.rules ? { rules: r.rules.map((rr) => { const rule = x.rules.find((y) => y.id === rr.id)?.rule; return { ...rr, ...(rule ? { check: check(rule) } : {}) }; }) } : {}),
     };
   });
   return { ...plan.record, items, checked: true };
+}
+
+/** A value at a dotted path of the finished cut ("style.captions.preset"). */
+const at = (edl: unknown, path: string): unknown => path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), edl);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * What became of an executed technique's paths, read from the FINISHED cut, not from what personalisation reported:
+ * `applied` where personalizeEdl set the path for this technique and the finished cut still carries what it set;
+ * `unchanged` where it ran and the cut already had that value (nothing set); otherwise not applied, with why: the editor
+ * skipped it (no exact match, a capability in part), a later step changed it (`changed_after`), or personalisation did
+ * not run on this cut (`not_run`: the person chose the look, or no package).
+ */
+function executionOf(paths: readonly string[], id: string, cut: { edl: Edl; changes: readonly PersonalizeChange[]; skipped?: readonly PersonalizeSkip[]; ran?: boolean }): NonNullable<PlanItemRecord["execution"]> {
+  let applied = 0, unchanged = 0;
+  const notApplied: ("skipped_by_editor" | "changed_after" | "not_run")[] = [];
+  const mine = (p: { provenance: { library: string; entryId?: string } }) => p.provenance.library === "techniques" && p.provenance.entryId === id;
+  for (const path of paths) {
+    if (cut.ran === false) { notApplied.push("not_run"); continue; }
+    const change = cut.changes.find((c) => c.path === path && mine(c));
+    if (change) {
+      // A field the rule sets alone is compared with what it set; the shadow, which sets two fields, with what they held before.
+      const fields = change.field.split(", ");
+      const holds = fields.length === 1 ? same(at(cut.edl, fields[0]), change.to) : !same({ textBox: at(cut.edl, "style.textBox"), captionEdge: at(cut.edl, "style.captions.textBox") ?? null }, change.from);
+      if (holds) applied++; else notApplied.push("changed_after");
+    } else if ((cut.skipped ?? []).some((k) => k.path === path && mine(k))) notApplied.push("skipped_by_editor");
+    else unchanged++;
+  }
+  return { applied, unchanged, notApplied: notApplied.slice(0, 10) };
 }

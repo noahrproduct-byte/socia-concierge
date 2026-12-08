@@ -304,7 +304,7 @@ describe("the same cut, with the technique plan (both switches on)", () => {
     const decided = decideCut({ brief: req.parts, clips, pkg: req.pkg, answer: raw, readers: { pick: req.pick }, keyWords: req.keyWords });
     const executed = executeDecided(made.edl, decided, words, req.pkg);
     const forEdl = forEdlOf(req.clips);
-    const rec = decidedRecord(decided, { brief: req.parts, pkg: req.pkg, personalized: made.personalized, footageClips: req.clips.length, executed, editorRules: editorRulesFor(req.pkg.editorRules, executed.edl, forEdl), plan: planAfterCut(req.planned!, { edl: executed.edl, clips: forEdl, changes: made.personalized.changes }) })!;
+    const rec = decidedRecord(decided, { brief: req.parts, pkg: req.pkg, personalized: made.personalized, footageClips: req.clips.length, executed, editorRules: editorRulesFor(req.pkg.editorRules, executed.edl, forEdl), plan: planAfterCut(req.planned!, { edl: executed.edl, clips: forEdl, changes: made.personalized.changes, skipped: made.personalized.skipped, ran: true }) })!;
     return { req, rec };
   }
   const TEXT: DecisionCase = { ...E2E, id: "end-to-end-planned", plan: { techniqueCategories: ["typography"] } };
@@ -363,7 +363,25 @@ describe("the same cut, with the technique plan (both switches on)", () => {
     expect(r2.plan!.checked).toBe(true);
     // The brand's confirmed "no key words" beat the key-word technique: not planned.
     expect(r2.plan!.unchosen.find((u) => u.id === "selective-word-emphasis")).toMatchObject({ reason: "lost_conflict", library: "preferences", rank: "confirmed_preference" });
+    // The person typed words for this video: nothing is executed, each would-be execution said so.
+    expect(r2.plan!.items.filter((i) => i.fate === "execute")).toEqual([]);
     // Ids and counts only: no technique's words on the record.
     expect(JSON.stringify(r2.plan)).not.toMatch(/Avoid when|the voice leads|every voice join faded/);
+  });
+
+  it("a real execute that applies: the person silent, nothing of the brand's on the path, a field the model has none for; the key words never", async () => {
+    // SOCIA's guidance only (no words or settings of the person's), no brand preferences, a talking-head cut asking for
+    // typography and captions: the released caption technique wins the caption slot over nothing of the brand's.
+    const silent: DecisionCase = { ...INSTRUCTION, id: "end-to-end-planned-execute", brief: { prompt: null, guide: "Your look: clean." }, reading: null, knowledge: { preferences: false, technique: true, reference: true }, plan: { techniqueCategories: ["typography", "captions"], format: "talking_head" } };
+    const { req, rec } = await plannedCut(silent, "words");
+    const item = rec.plan!.items.find((i) => i.fate === "execute")!;
+    expect(item).toMatchObject({ id: "caption-pages-mid-frame", executePaths: 2, execution: { applied: 1, unchanged: 1, notApplied: [] } });
+    expect(req.acct.techniqueGuide).toContain("- caption-pages-mid-frame (established principle; the editor may set its supported setting where nothing else has): ");
+    // The finished cut carries it, and the record says the technique set it, at its own rank.
+    const placement = prop(rec, "captions.placement");
+    expect(placement).toMatchObject({ execution: "applied", source: { rank: "professional_principle", provenance: { library: "techniques", entryId: "caption-pages-mid-frame" } }, applied: { field: "style.captions.position", to: "middle", changed: true } });
+    // The key-word technique won its path too, and is never executed: the model's answer sets the key words.
+    expect(rec.plan!.items.find((i) => i.id === "selective-word-emphasis")).toMatchObject({ fate: "guide", blocked: "model_field" });
+    expect(prop(rec, "captions.highlight")?.execution ?? "guidance").not.toBe("applied");
   });
 });

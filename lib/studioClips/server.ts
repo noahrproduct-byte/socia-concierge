@@ -864,7 +864,9 @@ export async function buildFromBrief(client: Supa, args: {
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
   const before = engine ? safely(() => styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })) : null;
   // The technique plan, only with both switches on (lib/creativeDecision/plan.ts): its guide is its own section after the block.
-  const planned = techniquePlanFor(knowledge, inputs, before, lookKept);
+  // The person said something for this video (typed words, SOCIA's fuller version they accepted, settings they chose):
+  // then no technique is executed (plan.ts EXECUTE_PATHS).
+  const planned = techniquePlanFor(knowledge, inputs, before, lookKept, personSaid(parts) || Boolean(parts.expanded?.trim()));
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}), ...(planned?.guide ? { techniqueGuide: planned.guide } : {}) } : acct;
   // With the decision step, one classification for the cut (lib/creativeDecision/decide.ts): the prompt names only the
   // style a rule can decide before the answer; the answer's reading of the person's words, the footage measured and the
@@ -1174,9 +1176,9 @@ function decisionInputs(offered: ClipRow[], seen: ClipRow[], takes: Takes, acct:
  * candidates (decisionInputs, `plan`). Guarded: a plan that throws is no plan, and the cut is made as with none: no
  * guide sent, nothing of a technique set, no plan on the record.
  */
-function techniquePlanFor(k: CutKnowledge | null, inputs: ReturnType<typeof decisionInputs> | null, style: string | null, lookKept: boolean): TechniquePlan | null {
+function techniquePlanFor(k: CutKnowledge | null, inputs: ReturnType<typeof decisionInputs> | null, style: string | null, lookKept: boolean, personSpoke: boolean): TechniquePlan | null {
   if (!k || !inputs?.plan || !k.pkg.planning) return null;
-  return safely(() => planTechniques({ pkg: k.pkg, classification: { style, format: null }, footage: inputs.footage?.counts ?? null, lookKept }));
+  return safely(() => planTechniques({ pkg: k.pkg, classification: { style, format: null }, footage: inputs.footage?.counts ?? null, lookKept, personSpoke }));
 }
 
 /**
@@ -1192,9 +1194,10 @@ function withPlan(r: CutDecision | null, p: { plan?: TechniquePlan["record"] }):
  * The plan for the record, with the finished cut's checks (planAfterCut). Guarded: checks that throw leave the plan
  * on the record without them (`checked: false`), and the cut as it is.
  */
-function plannedRecord(planned: TechniquePlan | null, edl: Edl, forEdl: ClipForEdl[], done: Pick<Personalized, "changes"> | null): { plan?: TechniquePlan["record"] } {
+function plannedRecord(planned: TechniquePlan | null, edl: Edl, forEdl: ClipForEdl[], done: Pick<Personalized, "changes" | "skipped"> | null): { plan?: TechniquePlan["record"] } {
   if (!planned) return {};
-  return { plan: safely(() => planAfterCut(planned, { edl, clips: forEdl, changes: done?.changes ?? [] })) ?? planned.record };
+  // Read against the finished cut (`edl`, after executeDecided): what personalisation set and the cut still carries.
+  return { plan: safely(() => planAfterCut(planned, { edl, clips: forEdl, changes: done?.changes ?? [], skipped: done?.skipped ?? [], ran: done !== null })) ?? planned.record };
 }
 
 /**
@@ -1308,7 +1311,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(inputs ?? {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, ...leftOf(waitFrom) });
   const before = engine ? safely(() => styleBeforeCut({ clips: used.map(toDecideClip), brief: null })) : null;
   // The technique plan, only with both switches on (lib/creativeDecision/plan.ts), as in buildFromBrief.
-  const planned = techniquePlanFor(knowledge, inputs, before, false);
+  // Nothing was asked in words or settings here: the post is SOCIA's suggestion, so the person said nothing.
+  const planned = techniquePlanFor(knowledge, inputs, before, false, false);
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}), ...(planned?.guide ? { techniqueGuide: planned.guide } : {}) } : acct;
   // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this
   // post is SOCIA's own suggestion, so nothing was asked for it that the stored length could override. A cut made from

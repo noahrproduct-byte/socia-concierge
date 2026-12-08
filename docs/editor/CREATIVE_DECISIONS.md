@@ -875,9 +875,26 @@ technique field names an edit style, so nothing else is read from it.
 
 | Fate | When | What happens |
 |---|---|---|
-| `execute` | Fully or partially executable; not a hypothesis; the person did not choose this cut's look; and it won a style path on the ladder that `personalizeEdl` sets by rule (`RULE_PATHS`, a capability the map has in full) and to which no preference, brand setting, rejection or instruction spoke at all | `personalizeEdl` sets that value through its existing rule, recorded at the technique's own rank (never above a preference: none spoke to that path). It is also in the guide |
+| `execute` | Fully or partially executable; not a hypothesis; and it won a path of `EXECUTE_PATHS` on the ladder where (a) no preference, brand setting, rejection or instruction spoke, (b) the person said nothing at all for this video (no typed words, no fuller version of them they accepted, no chosen setting, no chosen look), and (c) the cut's model has no field for it | `personalizeEdl` sets that value through its existing rule, recorded at the technique's own rank. It is also in the guide, said as "the editor may set its supported setting where nothing else has" |
 | `guide` | Any support level but not supported, with a directive | Given to the model as one line of the guide |
 | `record_only` | Not supported, or no directive could be written; for a combination, its own support not supported or any member not supported | Never sent, never claimed; recorded with the capabilities it lacks |
+
+**Why the person must have said nothing, path by path** (`EXECUTE_PATHS` in `plan.ts` is the one list). A technique fills
+a gap; it never rewrites what the person, the brand or the model decided. The paths a technique may ever set are the
+text and caption look: `typography.background`, `typography.shadow`, `typography.font`, `captions.style`,
+`captions.placement`, `captions.background`. None of them has a reader of the person's words on the server: the model's
+answer has no field for them (its schema: segments, text lines, key words, genre, ending; no style), and the decision
+step's asks about typography, capitalisation or animation are recorded `no_field` and set nothing. Only a control sets
+them (a ready-made style, a reference, the editor's Style tab; a chosen look blocks execution). So what typed words or
+chosen settings ask of them cannot be known, and any words or settings for this video block execution of all of them.
+It follows that the decision step's grounded asks, which exist only for typed words, never meet an executed technique,
+in any order of events, and a step whose answer fails changes nothing here. The key words (`captions.highlight`) are
+never executed: the model's answer always carries them (a required field, its marks or none), main's `keyWordsRule` and
+the step's key-word asks read the person's words for them, and `personalizeEdl` would pick words itself where the cut has
+none; `personalizeEdl` also refuses the key words and the length for a technique whatever list it is given. A technique
+that could have been executed and is given as guidance records why (`blocked`: `look_chosen`, `person_spoke`,
+`hypothesis`, `model_field`, `preference`). Today that means a technique is executed only on a post SOCIA suggests (or
+a cut from SOCIA's guidance alone).
 
 A combination's members are recorded inside it with their own place in it (the role's order), support and fate; the
 role's words stay in the library, found by the combination's id and version. A combination kept on the record only
@@ -890,8 +907,9 @@ professional guidance, not the person's request, and its first line that the per
 brand's confirmed choices win over every line in it, and that a hypothesis is untested, never a rule. One line an
 `execute` or `guide` item, in plan order: the id; its kind of knowledge (established principle, creative preference (a
 professional's taste, not this brand's), platform recommendation, technical requirement, or hypothesis: a hypothesis by
-kind or by evidence is said as a hypothesis whatever else it says); for `execute`, that the editor sets its supported
-setting after the model; one directive (its steps, as many whole steps as fit 150 characters, else the first sentence
+kind or by evidence is said as a hypothesis whatever else it says); for `execute`, that the editor may set its
+supported setting where nothing else has (true in every case: it sets it only where nothing of the person's, the
+brand's or the model's did); one directive (its steps, as many whole steps as fit 150 characters, else the first sentence
 of its description); its first "Avoid when" (90 characters); for a combination, "taken whole" and its members' roles in
 order (60 characters each). Nothing else reaches it: no preference's words, no transcript, no reference, no editor rule
 (a combination's `rules` are on the record only). Hard cap 1,200 characters (`PLAN_LIMITS.guideChars`, 60% of the
@@ -901,10 +919,11 @@ line does not fit is not executed either).
 Measured (`lib/creativeDecision/plan.test.ts`, TEST Brand A's preferences, the whole seed, staged released): a cut from a
 brief as `buildFromBrief` asks it, 3 items, 1,093 characters; a suggested post as `buildOpportunity` asks it, footage
 with no speech, 2 items, 890; the targeted music request, 2 items, 986 (the block beside them: 1,965, 1,974, 1,927). The
-largest adds about 274 input tokens at 4 characters a token, 547 at the runbook's worst case of 2, to each send of the
-cut's prompt: at most $0.0011 a send on `studio_edl`'s model (`claude-sonnet-5-5`, $2 a million input tokens,
-`lib/aiSpend.ts`), and at most about $0.0044 a cut where the prompt is sent four times (the answer cut off and asked
-again, then the floor's second call). No call is added and no customer credit is charged.
+largest measured adds about 274 input tokens at 4 characters a token, 547 at the runbook's worst case of 2. The bound is
+the cap: 1,202 characters with the two line breaks that set it apart, at most 601 input tokens a send at 2 characters a
+token, at most $0.0012 a send on `studio_edl`'s model (`claude-sonnet-5-5`, $2 a million input tokens, `lib/aiSpend.ts`),
+and at most $0.0048 a cut where the prompt is sent four times (the answer cut off and asked again, then the floor's
+second call). No call is added and no customer credit is charged.
 
 **The record.** `edl.decision.plan` (`lib/creativeDecision/types.ts`): what the plan was made for (the style id or
 null, the format or null, whether the footage has speech, whether an objective was given); each item with its id,
@@ -914,8 +933,10 @@ rules it names (`held: true` for a held-back entry); the unchosen (up to 60, in 
 and for `lost_conflict` the technique it lost to or the library and rank of the source that won; counts by reason; the
 guide's characters and items. After the cut (`planAfterCut`), each item, member and named editor rule is checked against
 the finished cut with `checkTechnique`, in the editor rules' words (`met`, `not_met`, `measured_not_judged`,
-`not_checkable`; never `met` without a measured line), and an `execute` item says how many paths the editor changed
-(`checked: true`). So the consolidated evaluation can compare what was planned with what the cut did. Ids, enums and
+`not_checkable`; never `met` without a measured line), and an `execute` item says what became of its paths, read from
+the FINISHED cut (after `executeDecided`), never from what personalisation reported: `applied` (set for it, and the
+cut still carries it), `unchanged` (the cut already had it), and each path not applied with why (`skipped_by_editor`,
+`changed_after`, `not_run`) (`checked: true`). So the consolidated evaluation can compare what was planned with what the cut did. Ids, enums and
 counts only: no line of any technique's text.
 
 **Failure never costs a cut.** The plan and its checks run under the server's `safely`: a plan that throws is no plan
@@ -938,7 +959,7 @@ changed to break it; a paid run, `scripts/evals/decision-cases.ts --plan`, adds 
 call was made, and nothing here may be claimed as an improvement before the consolidated testing stage
 (`docs/editing-knowledge/CONSOLIDATED-TESTING.md`, step 6b). No real cut names a content format yet, so format-scoped
 techniques reach a real cut's plan only by the person naming them. The edit style decided after the model's answer is
-not read by the plan (it is made before the call). `execute` is shown in the unit tests (through `personalizeEdl`); the
-evaluation cases and the end-to-end test produce no `execute` item (no technique planned there wins a path the editor's
-rule sets with nothing of the brand's beside it). A combination
+not read by the plan (it is made before the call). `execute` is shown in the unit tests (through `personalizeEdl`) and
+in the end-to-end test (a released caption technique sets the caption slot on a cut from SOCIA's guidance alone, and the
+finished cut carries it). A combination
 kept on the record only does not take its members off the standalone list, so a member can appear twice on the record.

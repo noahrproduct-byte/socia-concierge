@@ -313,13 +313,22 @@ const planCheck = z.object({ check: open(EDITOR_RULE_CHECKS), lines: z.object({ 
   const fits = (r.check !== "met" || (r.lines.met > 0 && r.lines.notMet === 0)) && (r.check !== "not_met" || r.lines.notMet > 0);
   return fits ? r : { ...r, check: "unknown" as const };
 });
+/** Why a technique that could have been executed was given as guidance (lib/creativeDecision/plan.ts ExecuteBlocked). */
+export const PLAN_BLOCKED = ["look_chosen", "person_spoke", "hypothesis", "model_field", "preference", "unknown"] as const;
+/**
+ * What became of an executed technique, read from the finished cut: paths it set that the cut still carries
+ * (`applied`), paths the cut already had (`unchanged`), and each path not applied, with why: the editor skipped it, a
+ * later step changed it, or personalisation did not run on this cut.
+ */
+const planExecution = z.object({ applied: count, unchanged: count, notApplied: z.array(open(["skipped_by_editor", "changed_after", "not_run", "unknown"] as const)).max(10) });
 const planMember = z.object({
   id: slug, version: z.number().int().min(0).optional().catch(undefined),
   /** Its place in the combination (the role's order; the role's words stay in the library, found by the combination's id and version). */
   order: z.number().int().min(1).max(20),
   support: open(PLAN_SUPPORT), fate: open(PLAN_FATES),
   check: planCheck.optional(),
-  applied: count.optional(),
+  blocked: open(PLAN_BLOCKED).optional(),
+  execution: planExecution.optional(),
 });
 const planRule = z.object({
   id: slug,
@@ -344,9 +353,11 @@ const planItem = z.object({
   missing: z.array(word).max(10).optional(),
   /** Style paths it spoke to that a stronger or earlier source won (it is planned for what it still holds). */
   lostPaths: count.optional(),
-  /** For `execute`: how many of its style paths the plan lets the editor set. After the cut: how many it changed. */
+  /** For `execute`: how many of its style paths the plan lets the editor set; after the cut, what became of them. */
   executePaths: count.optional(),
-  applied: count.optional(),
+  execution: planExecution.optional(),
+  /** Where it could have been executed and is given as guidance instead: why. */
+  blocked: open(PLAN_BLOCKED).optional(),
   members: z.array(planMember).max(LIMITS.planMembers).optional(),
   rules: z.array(planRule).max(LIMITS.planRules).optional(),
   check: planCheck.optional(),

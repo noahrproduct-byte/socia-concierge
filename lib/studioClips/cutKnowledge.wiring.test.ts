@@ -1626,6 +1626,60 @@ describe("the technique plan, only with the decision step on and staged knowledg
     expect(edl.decision!.properties.some((p) => p.path === "decision_step")).toBe(true);
   });
 
+  // The review's case: the person asks for no highlighted words, the model leaves the key words empty, and the released
+  // key-word technique is planned. A technique never rewrites the person's or the model's choice: in no order of events,
+  // and not when the step's answer fails, does the cut gain key words.
+  describe("the person's own words are never lost to a technique", () => {
+    const NO_WORDS = "No highlighted words, please, just the morning dish.";
+    const replyWith = (extra: Record<string, unknown>) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, emphasis: [], ...extra }) }], usage: {} });
+    const cut = async (prompt: string | null, extra: Record<string, unknown> = {}) => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt, ...extra, reference: null, knowledge: { patternScope: SCOPE } } as never); return saved(tables); };
+    beforeEach(() => { both(); h.deps = deps({ prefs: [] }); });
+
+    it("no reading in the answer, a grounded ask in it, or the step's answer failing: no key words, and no technique executed", async () => {
+      const ask = { target: "key_words", operation: "remove", scope: "whole", quote: "No highlighted words" };
+      for (const [name, setup] of [
+        ["no reading", () => replyWith({})],
+        ["a grounded ask", () => replyWith({ decision: { style: "none", asks: [ask] } })],
+        ["the step failing", () => { replyWith({}); h.decideThrows = true; }],
+      ] as const) {
+        h.decideThrows = false;
+        setup();
+        const edl = await cut(NO_WORDS);
+        // The same cut with staged knowledge not released (no plan): the key words are exactly what main gives (main's
+        // pickEmphasis always adds the numbers said, "six" here); the plan adds nothing to them.
+        vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "0");
+        const main = await cut(NO_WORDS);
+        vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "1");
+        expect(main.decision!.plan, name).toBeUndefined();
+        expect(edl.emphasis ?? [], name).toEqual(main.emphasis ?? []);
+        expect(edl.decision!.properties.find((p) => p.path === "captions.highlight")?.source?.provenance.library, name).not.toBe("techniques");
+        const plan = edl.decision!.plan!;
+        expect(plan.items.filter((i) => i.fate === "execute"), name).toEqual([]);
+        for (const i of plan.items) if (i.blocked) expect(["person_spoke", "model_field"], `${name} ${i.id}`).toContain(i.blocked);
+        expect(edl.decision!.properties.filter((p) => p.execution === "applied" && p.source?.provenance.library === "techniques"), name).toEqual([]);
+      }
+      h.decideThrows = false;
+    });
+
+    it("settings the person chose, with no typed words: nothing executed either", async () => {
+      replyWith({});
+      const edl = await cut(null, { chosen: "Captions: on. Pace: calm." });
+      expect(edl.decision!.plan!.items.filter((i) => i.fate === "execute")).toEqual([]);
+    });
+
+    it("a suggested post whose model marked no key words: the key-word technique does not add any", async () => {
+      replyWith({});
+      const { client, tables } = fakeDb();
+      await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      const edl = saved(tables);
+      vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "0");
+      const other = fakeDb();
+      await buildOpportunity(other.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      expect(edl.emphasis ?? []).toEqual(saved(other.tables).emphasis ?? []);
+      for (const i of edl.decision!.plan!.items) if (i.fate === "execute") expect(i.id).not.toBe("selective-word-emphasis");
+    });
+  });
+
   it("checks that throw leave the plan on the record unchecked, and the cut exactly as with them", async () => {
     both();
     const ok = await briefCut();
