@@ -943,32 +943,62 @@ Phase 5, items 5a to 5d (2026-12-07). This section is the one explanation; the c
 
 Nothing below is written for an account the editing knowledge switch is off for, which is every account today. Before
 the switch is set for one (`editing_knowledge_accounts`, with `EDITING_KNOWLEDGE=1`), the privacy page must first say
-what is kept about other accounts' Reels; that is the owner's decision, and `app/privacy/page.tsx` is not changed here.
-Today it says "Each new research run replaces the last playbook and patterns", which stays true of the scan with the
-switch off. With the switch on, this is what is kept:
+what is kept about other accounts' Reels; that is the owner's decision, and `app/privacy/page.tsx` is not changed here
+(the sentence proposed for it is in `ACCEPTANCE-TRACKER.md`, row 5d). Today it says "Each new research run replaces
+the last playbook and patterns", which stays true of the scan with the switch off. With the switch on, this is what
+is kept:
 
-- **What, per competitor Reel** (a `reference_videos` row for the brand whose scan studied it): the public link, the
-  account's handle, the Reel's own code (`source_ref`, "instagram CODE"), when it was published, its published views,
-  likes and comments with the date they were read, its multiple of the account's usual (in a limitation line), the
-  pace ffmpeg measured, and the schema's own enumerated values: a text hook, the kind of ask, whether there were words
-  on screen, each marked "described" (a model's reading). The brand's own niche is the row's `industry`. Never the
-  account's display name, the words on screen, the caption, or any of a model's free-text descriptions: that wording
-  stays only in the playbook, which the next research run replaces.
-- **How long:** until the brand's next niche scan that finishes with the switch on (the weekly refresh starts one for
-  a playbook older than a week). A brand whose scans stop keeps its last scan's references until the brand is
-  deleted. Each scan removes the brand's earlier scan references (source `competitor`) that are not in it, after it
-  has saved its new patterns. If the switch is later turned off for the account, nothing removes what is already
-  there; a scan with the switch off neither writes nor removes.
-- **A copy in the history table.** Every insert and every delete of a `reference_videos` row also writes a full copy
-  of the row to `editing_knowledge_history` (Phase 2's triggers, "Versioning" above). Those copies are not removed with
-  the row and nothing prunes them. Changing that is SQL only the owner runs, and is not part of this work.
+- **What, per Reel** (a `reference_videos` row for the brand): the public link, always rebuilt as
+  `instagram.com/reel/<code>/` from the Reel's own code (`source_ref`, "instagram CODE"); when it was published; its
+  published views, likes and comments with the date they were read; its multiple of the account's usual (in a
+  limitation line); the pace ffmpeg measured; and the schema's own enumerated values, each marked "described" (a
+  model's reading). The brand's own niche is the row's `industry`. Never the account's handle or display name, the
+  words on screen, the caption, or any of a model's free-text descriptions: that wording stays only in the playbook,
+  which the next research run replaces. (Until 2026-12-07 the scan kept the handle; it no longer does. A row written
+  before then, which exists only where the switch was on for an account, still holds it in `account_handle`; retrieval
+  never prints it (`retrieve.ts` names no reference of these three sources by its account, whatever the row holds).
+  Proposed, not run, to clear such rows: `update public.reference_videos set account_handle = null, account_name =
+  null where source in ('competitor', 'discover', 'user_selected') and (account_handle is not null or account_name is
+  not null);`. The update itself writes a history copy, and the earlier copies keep the handle until the brand is
+  deleted: see the history point below.)
+- **How long** (`references/save.ts` `RETENTION`, the one statement in code):
+  - a niche scan's references (source `competitor`): until the brand's next scan that finishes with the switch on,
+    which removes the earlier ones not in it after saving its new patterns (the weekly refresh starts one for a
+    playbook older than a week);
+  - a trend watch's (source `discover`): until the brand's next trend watch run with the switch on, which removes the
+    earlier ones not in it (only when all of its own were written, so a failing run never empties them);
+  - a started Reel's (source `user_selected`): at most 30 days from when it was saved, and only the brand's newest 10.
+    The 30 days do not wait for another write: the niche scan's scheduled job (`app/api/jobs/niche-scan`, every two
+    minutes by `supabase/niche-scan-cron.sql`; the sweep at most once an hour in a server process) removes every
+    brand's started Reels older than 30 days whatever the switch says (`save.ts` `sweepOldStartedReferences`, from
+    `run.ts` `closeStale`). The newest 10 is applied when a brand's next reference is written with the switch on. If
+    that scheduled job is not running in production, a started Reel is removed the next time SOCIA writes a reference
+    for the brand, and no later than when the brand is deleted.
+  A brand whose scans and runs stop keeps their last references until the brand is deleted. If the switch is later
+  turned off for the account, nothing removes what is already there; a write with the switch off neither writes nor
+  removes. One row per Reel per brand: a Reel a second source meets is the row the first source wrote, kept under
+  that source's rule. So a Reel the scan wrote first and a person then starts from stays the scan's reference and goes
+  when the scan replaces it, not after 30 days; a Reel a person started from first stays theirs and goes after 30 days,
+  even if a later scan or trend watch meets it.
+- **A person in a brand.** A started Reel is written for the brand of the request: an owner's own session, or for an
+  invited Admin or Member the service-role client acting for the owner (`lib/context.ts`), recorded in the history as
+  that person. A Member's is saved like the owner's (`supabase/tests/editingKnowledgeReferences.test.ts`).
+- **A copy in the history table.** Every insert, update and delete of a `reference_videos` row also writes a full
+  copy of the row to `editing_knowledge_history` (Phase 2's triggers, "Versioning" above). Those copies are not
+  removed with the row and nothing prunes them: they are kept with the brand until the brand is deleted (the history
+  row's `workspace_id` cascades). Proposed, not run, to prune them with the row's own retention: `delete from
+  public.editing_knowledge_history where library = 'references' and changed_at < now() - interval '30 days' and not
+  exists (select 1 from public.reference_videos r where r.id::text = entry_id);` (copies of references removed more
+  than 30 days ago). It is the owner's decision; it also removes the record of who removed them.
+- **A competitor look** (5d, below): kept once per Reel in `video_observations` under `ig:<code>`, shared by every
+  brand, holding nothing about any brand; it has no retention of its own and is kept until SOCIA removes it.
 - **YouTube:** no YouTube Short is kept as a reference. YouTube's developer policies have rules on refreshing or
   deleting other channels' data that nothing in the repo addresses yet; until they are checked, the mapper gives no
   reference for a Short. (A Short still counts in the scan's patterns, as on main, with no reference id.)
 
 ### Sources
 
-Only data SOCIA already holds. Nothing new is fetched, collected or asked of a model.
+Only data SOCIA already holds. Nothing new is fetched, collected or asked of a model to write a reference.
 `lib/editingKnowledge/references/map.ts` maps each source (pure); `references/save.ts` is the one writer, through
 `store.ts` `saveReference`.
 
@@ -976,17 +1006,25 @@ Only data SOCIA already holds. Nothing new is fetched, collected or asked of a m
 |---|---|---|---|
 | Niche scan, a studied Instagram Reel (`WatchedReel`) | `competitor` | Published numbers; pace measured by ffmpeg (when the file was read); hook kind, ask kind and words on screen or not, as a model read them (only when frames inside the video were read) | metadata; thumbnail when a model saw the cover; footage when the pace was measured or frames were read |
 | Trend watch (`reel_watches`, `Watch`) | `discover` | Words on screen or not, and how many people, as a model saw them | footage only (no numbers, no cover) |
-| "Make a video like this" (`ReelSource`) | `user_selected` | Views; nothing seen (the editor reads it in the person's browser) | metadata only, status `pending` |
+| "Make a video like this" (the brief's Reel code) | `user_selected` | Its link only; nothing seen (the editor reads it in the person's browser, and what the browser sends is not taken as a fact about the Reel) | nothing: `metadata` false, status `pending`, a limitation says only the link is held |
 
-**Wired.** Only the niche scan: `lib/nicheScan/run.ts`, in its write step. It asks the switch exactly as a cut does
-(`flag.ts` `editingKnowledgeFor`: the server's master setting, then the brand owner on the account list, read at that
-moment; off when anything cannot be read). Off, the scan writes and removes no reference and saves its patterns exactly as it did before: a pattern's sources (the Reels it was counted from and the ones that went against it) are stored with it only for an account the switch is on for. On,
-it saves the studied Reels as the brand's references, saves its patterns naming them, then removes the brand's
-earlier scan references. All of this shares one 15 s deadline (`SCAN_REFERENCES.budgetMs`): every database call is
-raced against what is left of it, so the reference work returns by then whatever the database does, and an answer
-that comes later is ignored, never awaited. The write step is given 70 s (`STEP_MS.write`) for this, a model call and
-its own writes. What the deadline cuts short is done by the next scan. The trend watch and "make a video like this"
-mappers are built and tested but have no caller yet.
+**Wired.** All three, each asking the switch exactly as a cut does (`flag.ts` `editingKnowledgeFor`: the server's
+master setting, then the brand owner on the account list, read at the moment of the write; off when anything cannot be
+read), and each best effort: it never throws into its caller, returns by its own deadline (every database call raced
+against it, a late answer ignored, never awaited) and counts what it wrote, failed and skipped.
+- The niche scan: `lib/nicheScan/run.ts`, in its write step. Off, the scan writes and removes no reference and saves its patterns exactly as it did before: a pattern's sources (the Reels it was counted from and the ones that went against it) are stored with it only for an account the switch is on for. On,
+  it saves the studied Reels as the brand's references, saves its patterns naming them, then removes the brand's
+  earlier scan references and its started Reels past their time. All of this shares one 15 s deadline
+  (`SCAN_REFERENCES.budgetMs`) inside the write step's 70 s (`STEP_MS.write`). What the deadline cuts short is done by
+  the next scan.
+- The trend watch: `lib/trendWatchServer.ts` `keepAsReferences`, at the end of each run for a brand that reached the
+  ranking (whether or not it watched anything new): the brand's niche Reels that already have a finished watch, in its
+  ranking order, at most 20 (`WATCH_REFERENCES`), within 10 s. With `EDITING_KNOWLEDGE` not 1 it returns before
+  reading anything. The run's own result and log line are unchanged apart from the count it adds to the log.
+- "Make a video like this": `app/api/studio/projects/[id]/brief/route.ts`, after a cut is made from a reference with
+  an Instagram Reel code (Discover's hand-over or a pasted Reel link), scheduled after the answer is sent
+  (`lib/background.ts`), for the request's own brand and person (never a brand named in the body), within 10 s. With
+  `EDITING_KNOWLEDGE` not 1 nothing is scheduled.
 
 **What a reference holds (5b).**
 - Measured, `basis: "measured"`: `pacing.durationSec`, `avgShotSec` (mean over the measured window, at most 30 s),
@@ -1031,14 +1069,54 @@ as a reference that was replaced. Retrieval's pattern line is unchanged except t
 gains its count (" N videos went against it."), as Phase 2 already wrote it. Before `editing-knowledge.sql` has added
 the columns, patterns are saved without them.
 
-**A competitor video's look (5d).** `references/look.ts`. The typography and composition of a public Reel are read
-from the shared per-video store (`lib/videoObservations`) under its public key `ig:<short code>`: looked at once, by
-whichever brand meets it first, and read by every brand after; the row holds what was seen and nothing about any
-brand. A paid look goes only through the study's guarded path (`lookWithStills`), with the guards fixed in this file:
-`EDITING_DNA_LOOK=1` on the server, today's automatic-job AI ceiling (`lib/jobBudget.ts`), and at most 10 cents a
-video. A caller can only tighten them. One look asks for every look kind still open (typography, composition,
-techniques, colour) in one call, as a study's look does; 5d reads typography and composition. **Real looks are paid
-and deferred:** no job calls it, no server has the setting on, and it has been run only with stand-ins.
+**A competitor video's look (5d).** `references/look.ts` (the guarded look), `references/scanLook.ts` (its one
+caller), `references/lookMap.ts` (what is put on the reference). The typography and composition of a public Reel are
+read from the shared per-video store (`lib/videoObservations`) under its public key `ig:<short code>`: looked at once,
+by whichever brand meets it first, and read by every brand after; the row holds what was seen and nothing about any
+brand. A paid look goes only through the study's guarded path (`lookWithStills`), with the guards fixed in `look.ts`:
+`EDITING_DNA_LOOK=1` on the server, today's automatic-job AI ceiling (`lib/jobBudget.ts`, job `competitor-look`, its
+cost added to the day's job total, nothing charged to the customer), and at most 10 cents a video by its estimate. A
+caller can only tighten them. One look asks for every look kind still open (typography, composition, techniques,
+colour) in one call, as a study's look does; 5d reads typography and composition.
+- **Where it is called, and why there.** Only the niche scan, after its references are saved. A look needs stills from
+  the Reel's own file, taken by SOCIA's server, and a measurement of the video to choose the frames from; the scan
+  studies and measures the Reels and knows each one's account. Frames a browser sent ("make a video like this") are
+  never used: what is kept under a public key is read by every brand. The trend watch pays for its own, different
+  reading (`reel_watches`: a few frames described in words), not a look, so there is nothing of it to reuse and it
+  calls no look.
+- **The job's state is untrusted.** `intelligence_jobs.result` is written by the server, but the owner's own session
+  can update that row (`supabase/intelligence.sql`), so nothing in it decides what is looked at, under which key, or
+  how many are paid (`scanLook.ts` header):
+  - which Reels: the brand's competitor references in the database, read again at each step;
+  - which file: `look.ts` `resolveReelFile`, from Instagram's own answer for the account, read at that moment (a fresh
+    Business Discovery read, never a saved copy): the post whose link has the Reel's code, its video on Instagram's
+    servers. `lookAtCompetitorReel` takes only a file `resolveReelFile` made (held in a module-private set) and takes
+    the stills from it itself; no link from the state, a browser or a customer-writable table is ever read. The state
+    gives only the account to ask Instagram about (a wrong one gives no file) and the scan's measurement (which can
+    only move the moments taken from the real file; the estimate still caps the cost);
+  - how many: before each paid look, `reserveLook` takes one from the server's own counters (`api_rate_counters`,
+    through `rateHit`): at most 6 for the job (`SCAN_LOOKS.max`), 12 for the brand a UTC day, 24 for the account a UTC
+    day; a counter that cannot be read refuses. A reset of the state's own count, or a new job the owner's session
+    inserts, still meets the brand's and the account's day;
+  - the state's own part (`result.look`: the codes done this job and the counts) is read through a strict schema;
+    anything else in it ends the looks and the scan finishes.
+- **When.** With the look setting off (every server) the scan begins no look and ends as before. With it on and the
+  switch on, the write step marks the job (`result.look`) and stays in its write phase; each further step takes the
+  brand's references not yet done while it has time for Instagram's answer, stills and a look (10 s, 12 s and 25 s),
+  reads the switch again, and counts each Reel's outcome in `result.look.reasons` (`look_seen`, `cap`,
+  `not_resolved`, `mapped`, `unchanged` and the others). A Reel already on record is read and not paid for again, and
+  no counter is used for it. On the job's last allowed slice the looks are left, so the scan still ends done. Only the
+  write phase acts on `result.look` (`lib/nicheScan/lookStep.test.ts`).
+- **What the reference gains.** `captions.seen`, `typography.<kind>Seen` and `composition.seen` (the style schema's "as
+  seen" places, which `retrieve.ts` `reachable` takes out of any reference's lendable style through the same
+  `withoutSeen` a preference goes through, so they never lend a value to a cut; held by
+  `retrieveCompetitorRefs.test.ts`), only the look's own enumerated words, colours and editor font names;
+  one observation per kind of text and one for framing, marked `described`, saying how many frames it rests on and
+  the model's confidence, beginning "Look:"; and a limitation line that a model looked at still frames, not measured.
+  A later look replaces these, never anything else. A reference SOCIA had only the link of gains footage and becomes
+  partial.
+- **Real looks are paid and deferred:** no server has the setting on, and the look has been run only with stand-ins
+  (runbook step 8).
 
 ## Conflicts
 

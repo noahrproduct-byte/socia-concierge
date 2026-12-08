@@ -417,11 +417,18 @@ function techniqueRank(t: Technique): ConflictRank {
 }
 
 /** A reference's characteristics and observations, without anything it could not have seen or heard. */
+/** The sources whose references are other accounts' public Reels: never named by their account in what a cut is sent. */
+const OTHERS_REELS: ReadonlySet<string> = new Set(["competitor", "discover", "user_selected"]);
+
 function reachable(r: ReferenceVideo): { characteristics: StyleSpec; observations: ReferenceVideo["observations"]; struck: string[] } {
   const heard = r.availability.audio || r.availability.transcript;
   const struck: string[] = [];
   const characteristics: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(r.characteristics ?? {})) {
+  // What a look saw in a reference's frames (its "as seen" places, style.ts FOUND_LEAVES: a competitor Reel's look,
+  // references/lookMap.ts) is a model's words about stills, never a value a cut may take: taken out here, as
+  // withoutSeen takes it out of a preference, so a reference that lends its style never lends these. Its observations
+  // ("Look: ...", described) stay, as data.
+  for (const [k, v] of Object.entries(withoutSeen(r.characteristics ?? {}).style ?? {})) {
     const visual = (VISUAL_SECTIONS as readonly string[]).includes(k);
     if ((visual && !r.availability.footage) || (k === "audio" && !heard)) struck.push(k);
     else characteristics[k] = v;
@@ -855,7 +862,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       : !row ? "no reference with this id is in this brand's references"
       : row.analysisStatus === "outdated" ? "its analysis is outdated, so what SOCIA read from it may no longer hold; analyse it again to use it"
       : "it did not pass the filters for this request";
-    const who = row?.accountHandle ? `@${row.accountHandle.replace(/^@/, "")}` : id;
+    const who = row?.accountHandle && !OTHERS_REELS.has(row.source) ? `@${row.accountHandle.replace(/^@/, "")}` : id;
     constraints.push({
       kind: "missing_data",
       text: `A reference the person chose for this edit (${who}) could not be used: ${why}. Nothing from it is in this package.`,
@@ -1001,7 +1008,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const r = x.r;
     const { characteristics, observations, struck } = reachable(r);
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
-    const who = [r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName ?? "an account", PLATFORM_NAME[r.platform], r.industry, r.format?.replace(/_/g, " ")].filter(Boolean).join(", ");
+    // Another account's Reel (a scan's, a trend watch's or one a person started from) is never named by its account,
+    // whatever an older row still holds (docs/editing-knowledge/README.md, "Competitive library").
+    const named = !OTHERS_REELS.has(r.source);
+    const handleOf = named && r.accountHandle ? r.accountHandle : null;
+    const who = [handleOf ? `@${handleOf.replace(/^@/, "")}` : (named ? r.accountName : null) ?? "an account", PLATFORM_NAME[r.platform], r.industry, r.format?.replace(/_/g, " ")].filter(Boolean).join(", ");
     const hasChars = x.lends === 1 && Object.keys(characteristics).length > 0;
     // Chosen, or lending its values: it ranks, so every observation and limitation is quoted whole. Listed as data only
     // (supporting text): at most four observations, each observation and limitation shortened.
@@ -1016,9 +1027,9 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       ? (format ? "listed as data only: not chosen for this edit and not known to be in this format, so its values are not applied" : "listed as data only: not chosen for this edit and the content format is unknown, so its values are not applied")
       : null;
     const own: Constraint[] = [];
-    if (!r.availability.footage) own.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
-    if (struck.length) own.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
-    const handle = r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.id;
+    if (!r.availability.footage) own.push({ kind: "missing_data", text: `Reference ${handleOf ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
+    if (struck.length) own.push({ kind: "missing_data", text: `Reference ${handleOf ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
+    const handle = handleOf ? `@${handleOf.replace(/^@/, "")}` : r.id;
     unit({
       item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
       constraints: own, chosen: x.sel === 1, tier: TIER.reference, sub: i,

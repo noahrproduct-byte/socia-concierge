@@ -18,6 +18,9 @@ import { errorResponse, publicMessage } from "@/lib/dbError";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { chosenKind, kindsForRequest } from "@/lib/editingDna/cutKinds";
+import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
+import { saveStartedReference } from "@/lib/editingKnowledge/references/save";
+import { scheduleBackground } from "@/lib/background";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -148,6 +151,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);
+    // "Make a video like this" from a public Reel: the Reel's link as the brand's reference video, only for an account
+    // the editing knowledge switch is on for (lib/editingKnowledge/references/save.ts saveStartedReference;
+    // docs/editing-knowledge/README.md, "Competitive library"). After the answer is sent, so it never slows or fails
+    // the cut; with EDITING_KNOWLEDGE not 1 (every server today) nothing is scheduled.
+    if (reference?.code && ctx.workspace && editingKnowledgeMasterOn()) {
+      const refCtx = { client: ctx.client, ownerId: ctx.ownerId, workspace: { id: ctx.workspace.id }, viewerId: ctx.viewerId };
+      const code = reference.code;
+      scheduleBackground("studio brief reference", () => saveStartedReference(refCtx, code, new Date(), { svc: createServiceClient() }));
+    }
     return NextResponse.json({ build: guideOnly(build), breakdown: ref?.breakdown ?? null });
   } catch (e) {
     await release?.();

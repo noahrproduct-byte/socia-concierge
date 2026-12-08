@@ -6,13 +6,15 @@
 
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
-import { SCAN_REFERENCES, deadlineIn, removeStaleScanReferences, saveScanReferences } from "../editingKnowledge/references/save";
+import { SCAN_REFERENCES, deadlineIn, removeOldStartedReferences, removeStaleScanReferences, saveScanReferences, sweepOldStartedReferences, switchedOn } from "../editingKnowledge/references/save";
+import { SCAN_LOOKS, cdnStills, metaRead, newLookState, reserveLook, runScanLooks } from "../editingKnowledge/references/scanLook";
+import { studyLookOn } from "../editingDna/studyLook";
 import { createServiceClient } from "../supabase/service";
 import { brandWorkspace, nicheScopeId, type Ctx } from "../context";
 import { workspacesByIds, scopeToWorkspace } from "../workspaces";
 import { getEntitlements, canUseFeature } from "../entitlements";
 import { spendState } from "../aiSpend";
-import { scheduleBackground } from "../background";
+import { onceEvery, scheduleBackground } from "../background";
 import { raiseAdminAlarm } from "../providerAlarm";
 import { appOrigin } from "../oauth/config";
 import { listTracked } from "../trackedCompetitors";
@@ -26,7 +28,7 @@ import { nicheVetted } from "../discovery";
 import { storeInsights } from "../intel/insightStore";
 import { loadDiscoveryInputs, readStoredDiscovery, runFreshDiscovery } from "../discoveryRun";
 import {
-  NICHE_SCAN_KIND, SCAN_SIZES, initialState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
+  NICHE_SCAN_KIND, SCAN_SIZES, STEP_MS, initialState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
   type ScanAccount, type ScanProgress, type ScanSize, type ScanState, type ScanStatus,
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
@@ -161,7 +163,7 @@ async function release(svc: Supa, id: string): Promise<void> {
 const handleOf = (h: string) => h.replace(/^@/, "").toLowerCase();
 
 /** One step of the current phase. Mutates and returns the state. */
-async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
+async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promise<ScanState> {
   const cfg = SCAN_SIZES[state.size];
   switch (state.phase) {
     case "discover": {
@@ -260,6 +262,32 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       return state;
     }
     case "write": {
+      // The competitor looks begun by the write below (only with the look setting on, which no server has): one step
+      // of them at a time until none is left (lib/editingKnowledge/references/scanLook.ts). The job's state is taken
+      // as untrusted there: which Reels, which file and how many are decided from what only the server writes.
+      if (state.look != null) {
+        const svc = createServiceClient();
+        const refCtx = { client: svc ?? ctx.client, ownerId: ctx.ownerId, workspace: ctx.workspace ? { id: ctx.workspace.id } : null };
+        const stepEnd = Date.now() + STEP_MS.write - SCAN_LOOKS.marginMs;
+        if (svc && refCtx.workspace) {
+          // Loaded only here: a scan with no look begun (every scan today) never loads the model call.
+          const { JOB_LOOK } = await import("../videoObservations/askModel");
+          const wsId = refCtx.workspace.id;
+          const r = await runScanLooks(refCtx, { look: state.look, watched: state.watched }, {
+            access: () => switchedOn(refCtx),
+            look: { svc, ...JOB_LOOK, leftMs: () => stepEnd - Date.now(), now: () => new Date() },
+            read: metaRead(svc, ctx.ownerId),
+            stills: cdnStills,
+            reserve: () => reserveLook({ jobId, wsId, ownerId: ctx.ownerId }),
+          });
+          state.look = r.look;
+          if (r.finished) state.phase = "done";
+        } else {
+          state.look = { done: [], reasons: { no_server: 1 } };
+          state.phase = "done";
+        }
+        return state;
+      }
       const watched = Object.values(state.watched) as WatchedReel[];
       const templates = watched.length ? await writeTemplates(ctx.ownerId, state.niche, watched).catch(() => ({ texts: [], hooks: [] })) : { texts: [], hooks: [] };
       const playbook = buildPlaybook({ niche: state.niche, now, watched, read: state.picked, accountsRead: state.counts.accountsRead, texts: templates.texts, hooks: templates.hooks, notes: state.notes });
@@ -278,7 +306,12 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       const patternsSaved = await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids), { sourced: Boolean(refs?.on) });
       // Only once the new patterns are saved: no saved pattern then names a removed reference.
       if (refs?.on && patternsSaved) await removeStaleScanReferences(refCtx, refs.keep, refDeadline).catch(() => null);
+      // Started Reels ("make a video like this") past their time go with any write the switch is on for.
+      if (refs?.on) await removeOldStartedReferences(refCtx, now, refDeadline).catch(() => null);
       state.counts.patterns = patternCount(playbook);
+      // Competitor looks for the brand's references, only with the look setting on and the switch on: the phase stays
+      // "write" for the steps that ask them. Off, the scan ends here as before.
+      if (refs?.on && studyLookOn()) { state.look = newLookState(); return state; }
       state.phase = "done";
       return state;
     }
@@ -286,6 +319,9 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       return state;
   }
 }
+
+/** One step, for its test (lib/nicheScan/lookStep.test.ts): which phase acts on a state's competitor looks. */
+export const scanStepForTest = step;
 
 /** Over the plan's monthly AI ceiling: the steps that call a model stop here. */
 async function overBudget(ownerId: string): Promise<boolean> {
@@ -314,6 +350,11 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
   }
   const ctx = await ctxFor(svc, job.user_id, job.workspace_id);
   if (!ctx) { await finish(svc, jobId, state, "This brand is paused or was removed."); return state.phase; }
+  // The last slice a job may have: competitor looks still waiting are left, so the scan ends done.
+  if (state.phase === "write" && state.look != null && job.attempts >= MAX_SLICES) {
+    state.look = { done: [], reasons: { out_of_slices: 1 } };
+    state.phase = "done";
+  }
   try {
     let checkedBudget = false;
     while (state.phase !== "done" && stepFits(state.phase, budgetMs - (Date.now() - started))) {
@@ -328,7 +369,7 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
           }
         }
       }
-      state = await step(ctx, state, new Date());
+      state = await step(ctx, state, new Date(), jobId);
       await save(svc, jobId, state);
     }
     if (state.phase === "done") await finish(svc, jobId, state);
@@ -354,8 +395,14 @@ export async function waitingJobs(svc: Supa, now: Date, limit = 3): Promise<stri
   return error ? [] : ((data ?? []) as { id: string }[]).map((r) => r.id);
 }
 
-/** Close jobs that ran out of time without finishing. */
+/**
+ * Close jobs that ran out of time without finishing. Also, at most once an hour in a server process, remove every
+ * brand's "make a video like this" references older than 30 days, whatever the editing knowledge switch says
+ * (lib/editingKnowledge/references/save.ts sweepOldStartedReferences; docs/editing-knowledge/README.md, "Competitive
+ * library"). With nothing written (every account today) it finds nothing.
+ */
 export async function closeStale(svc: Supa, now: Date): Promise<void> {
+  if (onceEvery("ek-started-references", 3_600_000, now.getTime())) await sweepOldStartedReferences(svc, now).catch(() => null);
   const since = new Date(now.getTime() - JOB_MAX_AGE_MS).toISOString();
   await svc.from("intelligence_jobs").update({ status: "failed", finished_at: now.toISOString(), error: "The research took too long and stopped." })
     .eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]).lt("created_at", since);

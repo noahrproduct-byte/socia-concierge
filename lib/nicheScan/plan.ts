@@ -11,6 +11,7 @@
 // the next invocation (lib/nicheScan/run.ts). Everything here is pure.
 
 import { provenReels, type TrendingReel } from "../trendSignals";
+import type { ScanLookState } from "../editingKnowledge/references/scanLook";
 
 export const NICHE_SCAN_KIND = "niche_scan";
 
@@ -116,6 +117,13 @@ export type ScanState = {
   /** Plain notes on what could not be read, shown with the playbook. */
   notes: string[];
   startedAt: string;
+  /**
+   * The competitor looks begun after the playbook is written (lib/editingKnowledge/references/scanLook.ts): the
+   * Reel codes done this job and what came of each. Present only when the look setting and the editing knowledge
+   * switch were both on; absent on every scan today. Like the whole state, it can be written by the owner's own
+   * session, so scanLook.ts reads it through a strict schema and lets nothing in it choose a video, a key or a count.
+   */
+  look?: ScanLookState;
 };
 
 export function initialState(size: ScanSize, niche: string | null, now: Date): ScanState {

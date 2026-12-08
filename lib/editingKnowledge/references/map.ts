@@ -17,9 +17,10 @@
 //   - a "make a video like this" Reel (lib/studioClips/referenceSource.ts
 //     ReelSource): what the platform published about it, nothing seen.
 //
-// Kept as little as the feature needs: the public link, the account's handle,
-// the Reel's own code, the published numbers, the measured pace and the
-// schema's own enumerated values. Never an account's display name, never the
+// Kept as little as the feature needs: the Reel's public link (always written
+// as instagram.com/reel/<code>/, so no account name rides along in it), the
+// Reel's own code, the published numbers, the measured pace and the schema's
+// own enumerated values. Never an account's handle or display name, never the
 // words on screen, a caption or a model's free-text description: those stay
 // in the playbook, which the next research run replaces. Never anything heard,
 // a visual value without footage or frames from it, a content format (one
@@ -48,10 +49,8 @@ const isoOrNull = (v: string | null | undefined): string | null => {
 const urlOrNull = (v: string | null | undefined): string | null => {
   try { const u = new URL(String(v)); return u.protocol === "https:" ? u.toString() : null; } catch { return null; }
 };
-const cleanHandle = (h: string | null | undefined) => {
-  const s = h ? h.replace(/^@/, "").trim() : "";
-  return /^[A-Za-z0-9._]{1,30}$/.test(s) ? s : null;
-};
+/** The one way a Reel's link is kept: by its code alone, so no account name in the link's path is kept with it. */
+export const reelLink = (code: string): string => `https://www.instagram.com/reel/${code}/`;
 const metricOf = (n: number | null | undefined) => (typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1e12 ? Math.round(n) : undefined);
 const fin = (n: unknown, lo: number, hi: number): number | null => (typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi ? n : null);
 
@@ -81,6 +80,7 @@ export const LIMITS = {
   watch: "What a model saw in a few frames taken across the video; no frame times, no numbers and nothing measured.",
   noFormat: "No content format: a Reel format is not one of the style schema's formats.",
   chosen: "Chosen in Discover or by its link; SOCIA's server has not looked at it (the editor reads it in the person's browser).",
+  linkOnly: "Only its link is held: the numbers the platform published about it were not with the request.",
 } as const;
 /** The fixed words of an observation: SOCIA's, never the video's or a model's. */
 export const SAID = {
@@ -168,9 +168,10 @@ function numbersOnly(r: ReferenceInput): ReferenceInput {
  * a reference. Pure.
  */
 export function referenceFromWatched(r: WatchedReel, o: { niche: string | null; now: Date }): ReferenceInput | null {
-  const contentUrl = urlOrNull(r.url);
-  const code = contentUrl ? reelKey(contentUrl) : null;
-  if (r.platform !== "instagram" || !contentUrl || !code) return null;
+  const given = urlOrNull(r.url);
+  const code = given ? reelKey(given) : null;
+  if (r.platform !== "instagram" || !code) return null;
+  const contentUrl = reelLink(code);
   const framesRead = r.read === "frames";
   const pace = paceOf(r.editing);
   const footage = Boolean(pace) || framesRead;
@@ -201,7 +202,7 @@ export function referenceFromWatched(r: WatchedReel, o: { niche: string | null; 
   const kept = Object.fromEntries(Object.entries(metrics).filter(([, v]) => v !== undefined));
   const ref: ReferenceInput = {
     platform: "instagram",
-    accountHandle: cleanHandle(r.handle),
+    accountHandle: null,
     accountName: null,
     contentUrl,
     publishedAt: isoOrNull(r.publishedAt),
@@ -240,9 +241,9 @@ export function referenceFromWatch(w: { reelKey: string; handle: string | null; 
   if (w.watch.people !== "unclear") observations.push({ fromSec: 0, toSec: 0, kind: "framing", text: SAID.people(w.watch.people), basis: "described" });
   return {
     platform: "instagram",
-    accountHandle: cleanHandle(w.handle),
+    accountHandle: null,
     accountName: null,
-    contentUrl: `https://www.instagram.com/reel/${w.reelKey}/`,
+    contentUrl: reelLink(w.reelKey),
     analyzedAt: isoOrNull(w.watchedAt) ?? o.now.toISOString(),
     industry: o.niche?.trim() ? o.niche.trim().slice(0, 80) : null,
     format: null,
@@ -260,26 +261,32 @@ export function referenceFromWatch(w: { reelKey: string; handle: string | null; 
 
 /**
  * A "make a video like this" Reel as a reference: what the platform published (views), nothing seen, so no
- * characteristics and no observations. `pending`: SOCIA's server has not looked at it. Null without a Reel link. Pure.
+ * characteristics and no observations. `pending`: SOCIA's server has not looked at it. Without any published number
+ * (the brief route holds only the Reel's code) `metadata` is false and a limitation says only the link is held.
+ * Instagram only; null without an Instagram Reel link. Pure.
  */
-export function referenceFromSource(src: ReelSource, o: { now: Date }): ReferenceInput | null {
-  const contentUrl = urlOrNull(src.link);
-  const code = contentUrl ? reelKey(contentUrl) : null;
-  if (!contentUrl || !code) return null;
+export function referenceFromSource(src: Pick<ReelSource, "link"> & Partial<ReelSource>, o: { now: Date }): ReferenceInput | null {
+  const given = urlOrNull(src.link);
+  const code = given ? reelKey(given) : null;
+  if (!given || !/(^|\.)instagram\.com$/i.test(new URL(given).hostname) || !code || !/^[A-Za-z0-9_-]{5,40}$/.test(code)) return null;
+  const contentUrl = reelLink(code);
   const views = metricOf(src.views);
-  const limitations: string[] = [LIMITS.chosen];
   const m = fin(src.multiplier, 0, 1e6);
+  // What the platform published about it, when the request carried any; otherwise only the link, and it says so.
+  const published = views !== undefined || m != null;
+  const limitations: string[] = [LIMITS.chosen];
+  if (!published) limitations.push(LIMITS.linkOnly);
   if (m != null) limitations.push(LIMITS.multiple(m));
   limitations.push(NO_SOUND, LIMITS.noFormat);
   return {
     platform: "instagram",
-    accountHandle: cleanHandle(src.handle),
+    accountHandle: null,
     accountName: null,
     contentUrl,
     format: null,
     metrics: views !== undefined ? { views } : {},
     metricsAt: views !== undefined ? o.now.toISOString() : null,
-    availability: { metadata: true, thumbnail: false, footage: false, audio: false, transcript: false },
+    availability: { metadata: published, thumbnail: false, footage: false, audio: false, transcript: false },
     permissions: PERMISSIONS,
     analysisStatus: "pending",
     limitations,
