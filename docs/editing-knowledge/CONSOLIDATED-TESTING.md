@@ -10,14 +10,14 @@ ordered list. Each step says what it needs, its command, the most it can cost by
 
 ## The most it can cost
 
-**At most $48.40 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
+**At most $48.00 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
 table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider's price page before step 2.
 
 | Part | Paid as | At most (estimate) | Basis |
 | --- | --- | --- | --- |
 | Evaluation levels 1 to 6, the decision cases (steps 2 to 6) | API money, through the guarded runners | $14.25 | `EVALUATIONS.md`, "Cost: measured without a model": 78 calls, every one at its worst case, no retry |
 | Phase 3 on the two test brands' own videos (step 7) | API money, through the study's own limits | $5.60 | 40 videos (a study samples at most 20 a brand): a look at most $0.10 a video, a transcript at most $0.02, a reading at most $0.02 (`PERSONAL-DNA.md`) |
-| A competitor video's look (step 8, only if workstream C is merged) | API money, through the look's own limit | $1.00 | 10 Reels at most $0.10 each |
+| A competitor video's look (step 8) | API money, through the look's own limit | $0.60 | one niche scan asks a look for at most 6 Reels (`SCAN_LOOKS.max`), each stopped at $0.10 by its estimate (`STUDY_LOOK.maxUsdPerVideo`); the second scan pays for none |
 | The cut's own model call, 11 live cuts (steps 9 to 11) | SOCIA credits on the test accounts; API money behind them | $15.40 | `studio_edl`, $1.40 a cut at worst (below) |
 | Graphics and SOCIA's fuller version, 11 live cuts | as above | $3.63 | `studio_visuals` $0.25 and `brief_enhance` $0.08 a cut at worst (below) |
 | Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
@@ -170,12 +170,21 @@ and only for the two test accounts.
   row's recorded cost is at or under its estimate; nothing about one brand appears in the other's.
 - Written: tracker Phase 3 rows 1, 2, 5, 6, 8, 9, 25 (live model and cost), with the counts seen.
 
-### 8. A competitor video's look (only if workstream C is merged)
+### 8. A competitor video's look on real public Reels
 
-- Needs: step 7's `video-observations.sql` and `EDITING_DNA_LOOK=1`; a niche scan for one test brand.
-- At most $1.00 (10 Reels). Passed: each look kept under the Reel's public key once, shared by no brand's
-  preferences; a second scan pays for none of them again.
-- Written: tracker Phase 5 row 5d.
+- Needs: step 7's `video-observations.sql`; the editing knowledge SQL pack; `EDITING_KNOWLEDGE=1` with one test
+  account listed; `EDITING_DNA_LOOK=1` on the server for the test only; the privacy page sentence on competitors'
+  Reels (tracker row 5d) live first. How: start a niche scan for that brand (Discover, research again); the scan's
+  write step queues the looks and the next steps of the same job ask them
+  (`lib/editingKnowledge/references/scanLook.ts`). Then start a second scan of the same brand.
+- At most $0.60: the first scan asks a look for at most 6 Reels, each stopped at $0.10 by its estimate, every cost
+  counted toward the day's ceiling for automatic jobs; the second scan pays for none. Check the job's
+  `result.look.reasons` and the day's job total (`api_rate_counters`, key `jobs:ai-micro-usd:<day>`) after each scan.
+- Passed: one `video_observations` row per looked-at kind under each Reel's `ig:<code>` key, with no owner; each of
+  the brand's competitor references to those Reels shows `captions.seen` or `composition.seen` with "Look:"
+  observations marked described with the model's confidence; the second scan's reasons show no `look_seen`; each
+  row's recorded cost is at or under $0.10; the scan still ends done. Then `EDITING_DNA_LOOK` is unset again.
+- Written: tracker Phase 5 row 5d (live model and cost).
 
 ### 9. The two-brand test
 

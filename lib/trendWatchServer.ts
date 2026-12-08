@@ -33,6 +33,8 @@ import { WATCH_SCHEMA, WATCH_SYSTEM, formatKey, pickToWatch, sanitizeWatch, watc
 import type { FeedReel } from "@/lib/discoverFeed";
 import { openGate, type Gate } from "@/lib/backgroundAi/load";
 import type { RunCounts } from "@/lib/backgroundAi/rule";
+import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
+import { saveWatchReferences } from "@/lib/editingKnowledge/references/save";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Svc = SupabaseClient<any, any, any>;
@@ -256,6 +258,33 @@ async function watchOne(svc: Svc, ownerId: string, r: FeedReel, key: string, pri
 }
 
 // ---------------------------------------------------------------------------
+// The brand's references (editing knowledge, Phase 5)
+// ---------------------------------------------------------------------------
+
+/**
+ * The brand's niche Reels that have a finished watch, as the brand's reference videos (lib/editingKnowledge/
+ * references/save.ts saveWatchReferences; docs/editing-knowledge/README.md, "Competitive library"). Only when the
+ * editing knowledge switch is on for the brand's account: with EDITING_KNOWLEDGE not 1 (every server today) it
+ * returns before anything is read. Only watches already on record; nothing is watched or paid for here. Bounded by its
+ * own deadline, counted, and never thrown: a failure never slows past that deadline or fails the run.
+ */
+export async function keepAsReferences(svc: Svc, ctx: Ctx, keys: string[], niche: string | null, now: Date): Promise<string> {
+  if (!editingKnowledgeMasterOn() || !ctx.workspace) return "off";
+  try {
+    const refCtx = { client: svc, ownerId: ctx.ownerId, workspace: { id: ctx.workspace.id } };
+    const load = async () => {
+      const { ok } = await readWatches(keys);
+      // In the brand's ranking order.
+      return new Map(keys.filter((k) => ok.has(k)).map((k) => [k, ok.get(k)!] as const));
+    };
+    const r = await saveWatchReferences(refCtx, load, niche, now);
+    return r.on ? `created=${r.created} existing=${r.existing} failed=${r.failed} skipped=${r.skipped} removed=${r.removed}` : r.reason ?? "off";
+  } catch {
+    return "failed";
+  }
+}
+
+// ---------------------------------------------------------------------------
 // A run for one brand
 // ---------------------------------------------------------------------------
 
@@ -339,12 +368,15 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
   const knownIdeas = new Set(ranked.niche.filter((r) => watched.has(reelKey(r.url) ?? r.url)).flatMap((r) => [...r.structures.map((s) => `h:${s.toLowerCase()}`), ...r.topics.map((s) => `t:${s.toLowerCase()}`)]));
   const max = mode === "auto" ? TREND_LIMITS.autoPerBrandDay : TREND_LIMITS.manualPerRefresh;
   const picks = pickToWatch(ranked.reels, skip, knownIdeas, max);
+  const references = () => keepAsReferences(svc, ctx, keys, profile?.niche ?? null, now);
 
   if (!picks.length || !process.env.ANTHROPIC_API_KEY) {
+    await references();
     await setDiscovery(ctx.ownerId, brandKey, stamp);
     return { ...out, ok: true, reason: picks.length ? "no_ai" : undefined };
   }
   if (await aiBudgetDenied(ctx.ownerId, ent).catch(() => null)) {
+    await references();
     await setDiscovery(ctx.ownerId, brandKey, stamp);
     return { ...out, ok: true, reason: "allowance" };
   }
@@ -364,8 +396,9 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
     out.watched += done.filter(Boolean).length;
     if (out.reason) break;
   }
+  const refs = await references();
   await setDiscovery(ctx.ownerId, brandKey, stamp);
-  console.log(`[trend-watch] ${mode} ${ctx.ownerId}/${brandKey} read=${out.read} judged=${out.judged} watched=${out.watched} reused=${out.reused} ${out.reason ?? ""}`);
+  console.log(`[trend-watch] ${mode} ${ctx.ownerId}/${brandKey} read=${out.read} judged=${out.judged} watched=${out.watched} reused=${out.reused} ${out.reason ?? ""} references: ${refs}`);
   return { ...out, ok: true };
 }
 

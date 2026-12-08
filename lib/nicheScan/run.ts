@@ -6,7 +6,8 @@
 
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
-import { SCAN_REFERENCES, deadlineIn, removeStaleScanReferences, saveScanReferences } from "../editingKnowledge/references/save";
+import { SCAN_REFERENCES, deadlineIn, removeOldStartedReferences, removeStaleScanReferences, saveScanReferences, switchedOn } from "../editingKnowledge/references/save";
+import { SCAN_LOOKS, cdnStills, runScanLooks, scanLookQueue } from "../editingKnowledge/references/scanLook";
 import { createServiceClient } from "../supabase/service";
 import { brandWorkspace, nicheScopeId, type Ctx } from "../context";
 import { workspacesByIds, scopeToWorkspace } from "../workspaces";
@@ -26,7 +27,7 @@ import { nicheVetted } from "../discovery";
 import { storeInsights } from "../intel/insightStore";
 import { loadDiscoveryInputs, readStoredDiscovery, runFreshDiscovery } from "../discoveryRun";
 import {
-  NICHE_SCAN_KIND, SCAN_SIZES, initialState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
+  NICHE_SCAN_KIND, SCAN_SIZES, STEP_MS, initialState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
   type ScanAccount, type ScanProgress, type ScanSize, type ScanState, type ScanStatus,
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
@@ -260,6 +261,27 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       return state;
     }
     case "write": {
+      // The competitor looks queued by the write below (only with the look setting on, which no server has): one
+      // step of them, then the next, until none is left (docs/editing-knowledge/README.md, "Competitive library").
+      if (state.look) {
+        const svc = createServiceClient();
+        const refCtx = { client: svc ?? ctx.client, ownerId: ctx.ownerId, workspace: ctx.workspace ? { id: ctx.workspace.id } : null };
+        const stepEnd = Date.now() + STEP_MS.write - SCAN_LOOKS.marginMs;
+        if (svc) {
+          // Loaded only here: a scan with no look queued (every scan today) never loads the model call.
+          const { JOB_LOOK } = await import("../videoObservations/askModel");
+          await runScanLooks(refCtx, state.look, {
+            access: () => switchedOn(refCtx),
+            look: { svc, ...JOB_LOOK, leftMs: () => stepEnd - Date.now(), now: () => new Date() },
+            stills: cdnStills,
+          });
+        } else {
+          state.look.reasons.no_server = (state.look.reasons.no_server ?? 0) + state.look.queue.length;
+          state.look.queue = [];
+        }
+        if (!state.look.queue.length) state.phase = "done";
+        return state;
+      }
       const watched = Object.values(state.watched) as WatchedReel[];
       const templates = watched.length ? await writeTemplates(ctx.ownerId, state.niche, watched).catch(() => ({ texts: [], hooks: [] })) : { texts: [], hooks: [] };
       const playbook = buildPlaybook({ niche: state.niche, now, watched, read: state.picked, accountsRead: state.counts.accountsRead, texts: templates.texts, hooks: templates.hooks, notes: state.notes });
@@ -278,7 +300,13 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       const patternsSaved = await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids), { sourced: Boolean(refs?.on) });
       // Only once the new patterns are saved: no saved pattern then names a removed reference.
       if (refs?.on && patternsSaved) await removeStaleScanReferences(refCtx, refs.keep, refDeadline).catch(() => null);
+      // Started Reels ("make a video like this") past their time go with any write the switch is on for.
+      if (refs?.on) await removeOldStartedReferences(refCtx, now, refDeadline).catch(() => null);
       state.counts.patterns = patternCount(playbook);
+      // A competitor look for the studied Reels, only with the look setting on (scanLookQueue is null otherwise) and
+      // the switch on: the phase stays "write" for the steps that ask them. Off, the scan ends here as before.
+      const looks = refs?.on ? scanLookQueue(watched, refs.ids) : null;
+      if (looks?.length) { state.look = { queue: looks, reasons: {} }; return state; }
       state.phase = "done";
       return state;
     }
@@ -314,6 +342,11 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
   }
   const ctx = await ctxFor(svc, job.user_id, job.workspace_id);
   if (!ctx) { await finish(svc, jobId, state, "This brand is paused or was removed."); return state.phase; }
+  // The last slice a job may have: competitor looks still waiting are dropped (counted), so the scan ends done.
+  if (state.look?.queue.length && job.attempts >= MAX_SLICES) {
+    state.look.reasons.out_of_slices = (state.look.reasons.out_of_slices ?? 0) + state.look.queue.length;
+    state.look.queue = [];
+  }
   try {
     let checkedBudget = false;
     while (state.phase !== "done" && stepFits(state.phase, budgetMs - (Date.now() - started))) {
