@@ -19,6 +19,8 @@ import type { RunView } from "@/lib/editingDna/runView";
 import { Preview, PreviewsProvider } from "./Previews";
 import FromYourEdits from "@/components/editingLearning/FromYourEdits";
 import { ColdStart } from "./ColdStart";
+import { ReferenceVideos, type HeldChoiceView } from "./ReferenceVideos";
+import { REFERENCE_WORDS } from "@/lib/editingDna/referenceVideos";
 import { COLD_START, coldStart, startSavedWords, startingStyles, type StartingStyle } from "@/lib/editingDna/coldStart";
 import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, toldLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, TOLD_NOTHING_KEPT_WORDS, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
@@ -704,6 +706,8 @@ function Screen({ initial, rules, things, starting }: { initial: ProfileView; ru
   const kindLevel = sharedKindLevel(view.patterns.kinds);
   const kindNotes = sharedKindNotes(view.patterns.kinds);
   const videos = new Map(view.videos.map((v) => [v.id, v]));
+  const ownVideos = view.videos.filter((v) => v.whose === "own");
+  const referenceVideos = view.videos.filter((v) => v.whose === "reference");
   const kinds = Array.from(new Set(view.videos.map((v) => v.kind?.name).filter((k): k is string => Boolean(k)))).sort();
   const studied = view.run.status !== "none";
   // The server confirms a profile only when there is something to confirm: a video that counts, or a preference the
@@ -785,7 +789,7 @@ function Screen({ initial, rules, things, starting }: { initial: ProfileView; ru
 
       {/* Only for a brand whose last study found no videos of its own (lib/editingDna/coldStart.ts); nothing else on the page changes. */}
       {coldStart(view) && (
-        <ColdStart styles={starting ?? startingStyles()} references={view.videos.filter((v) => v.whose === "reference")} nameOf={nameOf} confirmed={confirmed} busy={busy}
+        <ColdStart styles={starting ?? startingStyles()} references={referenceVideos} nameOf={nameOf} confirmed={confirmed} busy={busy}
           onStart={(style) => void startFrom(style)} notice={<Note notice={notice} at="cold-start" />} />
       )}
 
@@ -927,8 +931,8 @@ function Screen({ initial, rules, things, starting }: { initial: ProfileView; ru
         </TabPanel>
 
         <TabPanel value="videos" className="es-panel">
-          {view.videos.length === 0 ? (
-            <Empty>No videos have been listed for this brand yet. A study lists the brand&apos;s published videos and reads a sample of them.</Empty>
+          {ownVideos.length === 0 ? (
+            <Empty>No videos of this brand&apos;s own have been listed yet. A study lists the brand&apos;s published videos and reads a sample of them.</Empty>
           ) : (
             <>
               <p className="es-lead">{count(view.counts.own, "video")} of this brand&apos;s own{view.counts.references ? ` and ${count(view.counts.references, "reference")} you picked` : ""}. {view.counts.read} read, {view.counts.excluded} taken out. The patterns rest on {view.counts.counted}: the brand&apos;s own, read, not taken out, each file once. The next time SOCIA studies this brand&apos;s videos it takes favourites first, among the recent posts the connected account still offers.</p>
@@ -936,12 +940,19 @@ function Screen({ initial, rules, things, starting }: { initial: ProfileView; ru
                 <table className="s-table es-table">
                   <thead><tr><th scope="col">Video</th><th scope="col">SOCIA read</th><th scope="col">Kind of video</th><th scope="col"><span className="s-sr">Actions</span></th></tr></thead>
                   <tbody>
-                    {view.videos.map((v) => <VideoRow key={v.id} v={v} kinds={kinds} busy={busy} notice={notice} onMark={(id, body, key) => change(key, `video:${id}`, () => call(`/api/editing-dna/videos/${id}`, "PATCH", body), "Saved.")} />)}
+                    {ownVideos.map((v) => <VideoRow key={v.id} v={v} kinds={kinds} busy={busy} notice={notice} onMark={(id, body, key) => change(key, `video:${id}`, () => call(`/api/editing-dna/videos/${id}`, "PATCH", body), "Saved.")} />)}
                   </tbody>
                 </table>
               </TableWrap>
             </>
           )}
+          {/* The brand's references, apart from its own videos (lib/editingDna/referenceVideos.ts): added by link or picked, removed whole. */}
+          <ReferenceVideos references={referenceVideos} busy={busy}
+            onAdd={(body) => change("link" in body ? "ref-add" : `ref-held:${body.held}`, "refs", () => call("/api/editing-dna/references", "POST", body),
+              (b) => { const r = b.reference as { created?: boolean; lookOnRecord?: boolean } | undefined; return `${r?.created === false ? REFERENCE_WORDS.already : REFERENCE_WORDS.added}${r?.lookOnRecord ? ` ${REFERENCE_WORDS.lookOnRecord}` : ""}`; })}
+            onRemove={(id) => void change(`ref-remove:${id}`, "refs", () => call(`/api/editing-dna/references/${id}`, "DELETE"), REFERENCE_WORDS.removed)}
+            loadChoices={async () => { const r = await call("/api/editing-dna/references", "GET"); return r.ok ? ((r.body.choices as HeldChoiceView[] | undefined) ?? []) : r.error; }}
+            notice={<Note notice={notice} at="refs" />} />
         </TabPanel>
       </Tabs>
 

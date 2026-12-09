@@ -1,4 +1,5 @@
-import { referenceOf, sourceOfLink, sourceOfRef } from "@/lib/studioClips/referenceSource";
+import { referenceOf, sourceOfLink } from "@/lib/studioClips/referenceSource";
+import { planPostReference } from "@/lib/planReferences";
 import type { HandoffReference } from "@/lib/studioClips/handoff";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
@@ -62,8 +63,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     let fromPlan: { title: string; day: string; prompt: string; from?: "post"; reference?: HandoffReference | null; plan?: { id: string; index: number } } | null = null;
     if (variant === "edit" && plan && i != null && /^\d{1,2}$/.test(i)) {
       const post = await planPost(await resolveContext(supabase, user.id), plan, Number(i)).catch(() => null);
-      // Its Reel goes as the reference video, never into the prompt: the one to film it like, else the one it's built on.
-      if (post) fromPlan = { title: planPostTitle(post), day: post.day, prompt: editorBrief(post), reference: referenceOf(sourceOfRef(post.filmRef) ?? sourceOfRef(post.ref)), plan: { id: plan, index: Number(i) } };
+      // Its Reel goes as the reference video, never into the prompt: the one the person picked for it on the plan form
+      // (lib/planReferences.ts), else the one to film it like, else the one it's built on.
+      if (post) fromPlan = { title: planPostTitle(post), day: post.day, prompt: editorBrief(post), reference: planPostReference(post), plan: { id: plan, index: Number(i) } };
     }
     // A published post's diagnosis (lib/postDiagnosis.ts, "Make a better opening") or an Ask SOCIA script: its brief,
     // as written there, and the reference Reel the person chose in Ask SOCIA when there is one (?refUrl, ?refBy).

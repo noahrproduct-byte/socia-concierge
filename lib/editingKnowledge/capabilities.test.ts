@@ -65,11 +65,11 @@ describe("the capability map", () => {
   it("the new entry points at the lines it says it read", () => {
     const line = (file: string, n: number) => readFileSync(join(process.cwd(), file), "utf8").split("\n")[n - 1];
     const refs = [...CAPABILITIES.text_look_per_purpose.ref.matchAll(/((?:lib|components|app)\/[\w./[\]-]+\.tsx?):(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
-    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 115], ["lib/studioClips/types.ts", 467]]);
+    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 118], ["lib/studioClips/types.ts", 471]]);
     expect(line("lib/studioClips/types.ts", 303)).toMatch(/^export type EdlText = \{/);
-    expect(line("lib/textPresets.ts", 115)).toMatch(/^export const TEXT_PRESETS\b/);
-    expect(line("lib/studioClips/types.ts", 467)).toMatch(/^export type EndCard = \{ location: string; cta: string; site: string; look\?: EndCardLook \};$/);
-    expect(line("lib/studioClips/types.ts", 468)).toBe('export type EndCardLook = "style" | "bold";');
+    expect(line("lib/textPresets.ts", 118)).toMatch(/^export const TEXT_PRESETS\b/);
+    expect(line("lib/studioClips/types.ts", 471)).toMatch(/^export type EndCard = \{ location: string; cta: string; site: string; look\?: EndCardLook \};$/);
+    expect(line("lib/studioClips/types.ts", 472)).toBe('export type EndCardLook = "style" | "bold";');
     // What the entry says of the editor, held against the editor: a line stores a preset and a role and no field of its look.
     const edlText = readFileSync(join(process.cwd(), "lib/studioClips/types.ts"), "utf8").split("\n").slice(302, 317).join("\n");
     expect(edlText).toMatch(/presetId\?: TextPresetId/);

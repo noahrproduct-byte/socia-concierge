@@ -124,3 +124,15 @@
   .es-table .act .s-btn { margin: 0; }
   .es-kind-input { max-width: none; }
 }
+
+/* Reference videos (ReferenceVideos.tsx): a cover drawn from the platform's own image server, the link, its notes and one action. */
+.es-refs { max-width: 68ch; }
+.es-ref-list { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.es-ref { display: flex; align-items: flex-start; gap: var(--sp-3); padding-block: var(--sp-2); border-bottom: 1px solid var(--rule); }
+.es-ref-cover { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: var(--r-chip); }
+.es-ref-cover--none { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--rule); color: var(--ink-3); font-size: var(--fs-meta); }
+.es-ref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); overflow-wrap: anywhere; }
+.es-ref-text .sub { color: var(--ink-2); font-size: var(--fs-meta); }
+.es-ref-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.es-ref-add .s-field { flex: 1; min-width: 220px; }
+.es-ref-held { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-4); }

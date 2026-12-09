@@ -2,8 +2,7 @@
 
 // My editing style for a brand with no videos of its own to study (lib/editingDna/coldStart.ts says when, what a
 // ready-made style saves and every sentence). Two parts: one of the editor's ready-made styles saved as the
-// customer's own preferences, and the brand's reference videos, listed, with a plain line that one cannot be added
-// from here yet. The screen adds nothing of its own: what is saved is shown before it is saved, and the save goes
+// customer's own preferences, and the brand's reference videos, listed, with a line saying where one is added. The screen adds nothing of its own: what is saved is shown before it is saved, and the save goes
 // through the preferences route's existing "add", once for each preference (EditingStyle.tsx onStart).
 
 import { useState, type ReactNode } from "react";
@@ -64,7 +63,7 @@ export function ColdStart({ styles, references, nameOf, confirmed, busy, onStart
         {references.length
           ? <ul className="es-notes">{references.map((v) => <li key={v.id}>{nameOf(v.id)}. {v.stateLabel}{v.excluded ? ". Taken out of this brand's style" : ""}</li>)}</ul>
           : <p className="es-note">{COLD_START.refNone}</p>}
-        <p className="es-note">{COLD_START.refCannot}</p>
+        <p className="es-note">{COLD_START.refWhere}</p>
       </div>
     </Card>
   );

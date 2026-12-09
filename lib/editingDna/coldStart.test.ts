@@ -138,6 +138,6 @@ describe("what the start says", () => {
     expect(all).not.toMatch(/\b(will|guarantee|learns? your|AI|smart|magic)\b/i);
     expect(COLD_START.refLead).toMatch(/^A reference is a video you want SOCIA to learn from\./);
     expect(COLD_START.refLead).toMatch(/never counted as what this brand does/);
-    expect(COLD_START.refCannot).toMatch(/not built yet/);
+    expect(COLD_START.refWhere).toMatch(/under Videos/);
   });
 });

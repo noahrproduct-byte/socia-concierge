@@ -6,6 +6,7 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { APIError } from "@anthropic-ai/sdk";
 import { StepError } from "@/lib/planSteps";
+import { cleanPlanReferences } from "@/lib/planReferences";
 import { acceptStep, editStep, retryStep, rewriteStep, startStepPlan, stepPlan, pickEarlierStep } from "@/lib/planStepsServer";
 import type { GenerateInput, IdeaCard } from "@/lib/schema";
 
@@ -95,6 +96,8 @@ export async function POST(req: Request) {
         clientHandle: String(form.clientHandle ?? ""), niche: String(form.niche ?? ""), platform: String(form.platform ?? "Instagram"),
         brandVoice: String(form.brandVoice ?? ""), recentPosts: String(form.recentPosts ?? ""), competitors: String(form.competitors ?? ""),
         goal: String(form.goal ?? ""), ideas: typeof form.ideas === "string" ? form.ideas : undefined,
+        // Reels the person picked as references: made safe here, kept apart from their ideas (lib/planReferences.ts).
+        references: cleanPlanReferences(form.references),
         audienceWindows: typeof form.audienceWindows === "string" ? form.audienceWindows : undefined,
         onCamera: typeof form.onCamera === "number" ? form.onCamera : undefined, animated: typeof form.animated === "number" ? form.animated : undefined,
         skipCompetitors: Array.isArray(form.skipCompetitors) ? form.skipCompetitors : undefined,

@@ -131,6 +131,37 @@ export default function PrivacyPage() {
           idea). Each new research keeps your brand&apos;s 8 most recent ideas
           at most and removes ones older than a day; deleting the brand removes
           them all.
+          When SOCIA&apos;s editing knowledge is on for your account, SOCIA also
+          keeps with your brand a short record of each public Instagram Reel
+          that its niche research studies, that its trend watch watches for
+          your niche, or that you start Make a video like this from: the
+          Reel&apos;s link, when it was posted, its published numbers, how it is
+          cut (measured on our server) and fixed descriptions of what a model
+          saw in it, never the account&apos;s name, its caption or the words on
+          screen. Research and trend watch records are replaced by the next
+          research or trend watch run while the feature is on; a Reel you
+          started from is removed after 30 days, unless SOCIA&apos;s research or
+          trend watch already had a record of it, which then follows that
+          record&apos;s rule; if the feature is turned off for your account, the
+          records already kept stay until the brand is deleted, and deleting
+          the brand removes them all. A history of changes to these records,
+          including removed ones, is kept with your brand until the brand is
+          deleted. To describe how a Reel&apos;s text and framing look, SOCIA may
+          send a few still frames from its public video to Anthropic; that
+          description is kept by SOCIA under the Reel&apos;s link, shared by every
+          brand that studies it, holds nothing about any brand and is kept
+          until SOCIA removes it; the frames are not kept.
+          A reference video you add on My editing style (a public Instagram
+          Reel or YouTube video) is kept as its platform, the video&apos;s id and
+          its link, until you remove it or the brand is deleted. A Reel you add
+          to your plan from Discover is kept with that plan as its link, the
+          account that posted it, its opening structure, its published numbers
+          and the link Instagram gave to its cover, never its caption. Neither
+          is a copy of the video and neither is counted as what your brand
+          does. Adding one sends nothing to Anthropic; when SOCIA writes a plan
+          that uses a Discover reference, that reference&apos;s link, account,
+          opening structure and numbers are sent to Anthropic with the rest of
+          the plan&apos;s request.
         </li>
         <li>
           <b>Reading your own account</b>: when you set up a brand, and when
@@ -154,6 +185,29 @@ export default function PrivacyPage() {
           anyone. SOCIA keeps that description, those counts and links to the
           Reels, which you can change in Settings; the video files and frames
           are deleted as soon as they are measured.
+        </li>
+        <li>
+          <b>My editing style</b>: where it is switched on for your account,
+          when SOCIA studies a brand&apos;s videos it keeps a record of each of
+          the brand&apos;s own videos it chose: the post&apos;s link and publish
+          date, the platform&apos;s numbers for it and how it did against the
+          brand&apos;s others, why it was chosen, what SOCIA measured in its file
+          on our server, and a fingerprint of the file (not the file itself).
+          These records stay until the brand is deleted, so later studies add to
+          them; a video you take out stays on record but no longer counts.
+          SOCIA also keeps the changes you make by hand to a cut (which setting,
+          its value before and after, and when, with no person named) for as
+          long as the cut exists, and which of the brand&apos;s preferences you
+          set aside or chose, with who did it. Where the settings for it are
+          on, SOCIA sends a few still frames of your own videos to Anthropic to
+          describe how the text on screen, the framing, the editing and the
+          colour look, and sends their sound to AssemblyAI to write down what is
+          said, and that transcript to Anthropic to describe how the video is
+          told. Those descriptions and transcripts are kept for you, shared by
+          your brands, while the video is in one of your brands&apos; editing
+          styles; the words on screen are not kept, and neither are the frames
+          or the sound. Where you answer a finding made from them, your answer
+          is kept with your preferences after the video has gone.
         </li>
         <li>
           <b>Invitations</b>: if you open SOCIA through someone&apos;s invite
@@ -272,7 +326,9 @@ export default function PrivacyPage() {
           build from or clip. For a video you analyze or caption, the audio file
           is deleted from our storage as soon as the transcript is back; for
           Build from Clips it is kept with the clip&apos;s footage and deleted
-          with it; for the AI Clipper it is kept as described below.
+          with it; for the AI Clipper it is kept as described below; for My
+          editing style, where it is switched on, the sound of your own videos
+          is removed from our storage after each try.
         </li>
         <li>
           <b>ElevenLabs</b>: makes the original music tracks in a video&apos;s

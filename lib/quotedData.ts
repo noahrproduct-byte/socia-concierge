@@ -63,4 +63,5 @@ export const QUOTED_PROMPTS = [
   "lib/generation/ideas.ts ideaPrompt: AI Studio ideas from trending Reels",
   "lib/intel/opportunities.ts opportunitiesEvidence: the plan, the growth strategy, Ask",
   "lib/research/direction.ts directionBlock: Ask, the creative direction chosen from research",
+  "lib/planReferences.ts referenceLines: plan steps, a Reel the person picked as a reference",
 ] as const;

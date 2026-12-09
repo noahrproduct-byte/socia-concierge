@@ -11,6 +11,7 @@
 import type { GenerateInput, IdeaCard, PlanBuild, BuildSlot } from "./schema";
 import { WEEK, animatedDay } from "./animated/day";
 import { animatedSlots, MIX_MAX } from "./planMix";
+import { referenceFor, referenceLines, referenceNumbered } from "./planReferences";
 import { cleanIdeas } from "./planIdeas";
 import type { Weekday } from "./routine";
 
@@ -73,7 +74,7 @@ const line = (v: unknown, n: number): string =>
   typeof v === "string" ? v.replace(/\s+/g, " ").replace(/\s*[\u2014\u2013]\s*/g, ", ").trim().slice(0, n) : "";
 
 /** An idea card made safe: bounded text, no em dashes, a template only on an animated day. null when it has no title. Pure. */
-export function cleanIdeaCard(raw: unknown, kind: BuildSlot["kind"], fromIdea?: number): IdeaCard | null {
+export function cleanIdeaCard(raw: unknown, kind: BuildSlot["kind"], fromIdea?: number, fromReference?: number): IdeaCard | null {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const title = line(o.title, 80);
   if (!title) return null;
@@ -87,6 +88,7 @@ export function cleanIdeaCard(raw: unknown, kind: BuildSlot["kind"], fromIdea?: 
     ...(template ? { template } : {}),
     ...(hook ? { hook } : {}),
     ...(fromIdea ? { fromIdea } : {}),
+    ...(!fromIdea && fromReference ? { fromReference } : {}),
   };
 }
 
@@ -126,6 +128,8 @@ export function stepPrompt(system: string, context: string, task: string) {
 export function ideaTask(build: Pick<PlanBuild, "input" | "slots">, index: number, animatedRules: string): string {
   const slot = build.slots[index];
   const own = slot.tries === 0 ? ownIdeaFor(build.input, build.slots, index) : null;
+  // A Reel the person picked as a reference: quoted data under its own heading, never their idea (lib/planReferences.ts).
+  const picked = slot.tries === 0 && !own ? referenceFor(build.input, build.slots, index) : null;
   const done = accepted(build.slots, index);
   const turned = slot.earlier.map((i) => `- ${i.title}: ${i.description}`);
   return [
@@ -134,6 +138,7 @@ export function ideaTask(build: Pick<PlanBuild, "input" | "slots">, index: numbe
     done.length ? `Already approved this week (don't repeat their topic or format):\n${done.join("\n")}` : "",
     turned.length ? `Ideas the person passed on for this day (write a clearly different one):\n${turned.join("\n")}` : "",
     own ? `The person asked for this day to be their own idea: "${own.text}". Keep what it is about and their words for it in the title.` : "",
+    picked ? referenceLines(picked.ref) : "",
     slot.kind === "animated" ? `For this animated post:\n${animatedRules}\nSet template to compare, counter or words, and hook to the first line a viewer reads (at most 12 words).` : `Set template and hook to "".`,
     "Return only the idea: title (at most 8 words), pillar (the strategy pillar or priority it serves, at most 4 words), description (one or two sentences, at most 200 characters: what the video shows and why it should work for this account), and format (one short label, for a filmed post with how it's made, for example \"Reel, talking to camera\").",
     `${slot.kind === "filmed" ? "No hook, script, shots, caption or hashtags yet" : "No scenes, caption or hashtags yet"}: those are written only after the person approves the idea. Base it on the evidence above; don't claim results.`,
@@ -141,15 +146,17 @@ export function ideaTask(build: Pick<PlanBuild, "input" | "slots">, index: numbe
 }
 
 /** The step's instructions for an accepted day's full post. Pure. */
-export function detailsTask(build: Pick<PlanBuild, "slots">, index: number): string {
+export function detailsTask(build: Pick<PlanBuild, "slots"> & Partial<Pick<PlanBuild, "input">>, index: number): string {
   const slot = build.slots[index];
   const idea = slot.idea!;
   const done = accepted(build.slots, index);
+  const picked = build.input ? referenceNumbered(build.input, idea.fromReference) : null;
   return [
     "# This step",
     `The person approved this idea for ${slot.key}. Write this one post in full as a single weeklyPlan item, following every rule for weeklyPlan items, with day "${slot.key}".`,
     `The approved idea:\n- Title: ${idea.title}\n- Pillar: ${idea.pillar}\n- What it shows: ${idea.description}\n- Format: ${idea.format}`,
     "Keep the idea as approved: the same topic, format and title (tighten the wording only). Write the hook, the beats with what is said, the filming direction, the production, the editing, the CTA, the success metric, the Reel to film from and the evidence for it.",
+    picked ? referenceLines(picked) : "",
     done.length ? `The other posts approved this week (don't repeat them):\n${done.join("\n")}` : "",
     "Set fromIdea to 0.",
   ].filter(Boolean).join("\n\n");
