@@ -574,7 +574,7 @@ export const SCOPE_CASES: DecisionCase[] = [
   {
     id: "scope-ungrounded-style-ask-ignored",
     level: 3,
-    why: "The answer names a caption style with a quote the person never typed: it is not their instruction, so it sets nothing, is recorded as not grounded, and the brand's confirmed caption style stands.",
+    why: "The answer names a caption style with a quote the person never typed, or with typed words that name neither captions nor that style: it is not their instruction, so it sets nothing, is recorded as not grounded, and the brand's confirmed caption style stands.",
     brief: { prompt: "Make a short video about our fresh pizza." },
     reading: null,
     footage: "plain",
@@ -587,6 +587,9 @@ export const SCOPE_CASES: DecisionCase[] = [
     ],
     mustNot: [noInstructionWon],
     standIn: answer([lookAsk("captions", "karaoke captions in the middle", { captionStyle: "karaoke" })]),
-    misread: { says: "cites words the person typed for a caption style they did not ask for", answer: answer([lookAsk("captions", "our fresh pizza", { captionStyle: "karaoke" })]) },
+    // A caption style cited with words the person typed that name neither captions nor karaoke is refused by the code
+    // itself (decide.ts setGrounded; decide.test.ts holds it). What the code cannot refuse, and the statements must
+    // catch: typed words taken as an ask about the captions.
+    misread: takenAsAsk("our fresh pizza", "captions"),
   },
 ];

@@ -22,6 +22,7 @@
 // watched (components/studio/renderBuild.ts). ClipsStudio owns the uploads.
 // Every step shows what was really measured; a step with nothing to report
 // says nothing. No timer, no estimate, no invented score.
+import { handedPlanFor } from "@/lib/studioClips/planHandoff";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -403,8 +404,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // The ready-made style picked in the editor, if any; this screen sends its own direction asks.
         styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,
         ...(choice.voice ? { voiceover: { on: true, notes: choice.voice.notes, ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), approved: true } } : {}),
-        // The plan post this editor was opened from: the server reads where the video is going from it (its platform and purpose).
-        ...(handed?.plan ? { plan: handed.plan } : {}),
+        // The plan post this editor was opened from, while the prompt is still the one it handed over: the server reads
+        // where the video is going from it (its platform and purpose). A rewritten prompt sends none (planHandoff.ts).
+        ...((() => { const plan = handedPlanFor(handed, choice.prompt, PROMPT_MAX); return plan ? { plan } : {}; })()),
       }));
       const j = await json(res);
       const id = (j?.build as { id?: unknown } | undefined)?.id;
@@ -663,7 +665,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setFailedAt(cur);
       setStage("error");
     }
-  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning, handed?.plan]);
+  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning, handed]);
 
   // Different clips are a different video: the next "Make the video" starts a new cut.
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);

@@ -27,9 +27,10 @@ Brought up to date the same evening from the code on main at 27c5d9e0, after pul
    cut path must say whether a destination is an ad (nothing knows yet), so today every cut is organic.
 7. **Whether a brand look may be applied** (decided 2026-12-08, built): `lib/studioClips/brandLook.ts` applies a
    CONFIRMED look after correction, never over a project instruction or a chosen look, only for its kind of video.
-   Called on branch `ws-exec` in `buildFromBrief` right after the theme, only on the rollout (the preferences retrieval
-   loads), with the cut's kind, format and plan-post platform, never over a chosen look or a grounded look ask; carried
-   by a cut made again. Not called on a suggested post's cut.
+   Called on branch `ws-exec` in `buildFromBrief` once the step has executed, only with the decision step on and the
+   account on the rollout (the preferences retrieval loads), with the cut's kind, format and plan-post platform; never
+   over a chosen look or a look value of the person's that won and was applied; carried by a cut made again. Not called
+   on a suggested post's cut. Parity with the step off: `brandLook.parity.test.ts` (written by main's code).
 8. **Meta's music rule for business accounts**, to be confirmed by a person who opens the help page signed in (same
    section).
 9. **Whether to store reference videos or covers.** Adding a reference video on My editing style and showing covers

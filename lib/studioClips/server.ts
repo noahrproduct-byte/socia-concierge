@@ -56,7 +56,7 @@ import { decisionRecordFrom, parsedRecord, readDecision } from "@/lib/creativeDe
 import type { CutDecision, DecisionCost } from "@/lib/creativeDecision/types";
 import type { EditingContextPackage } from "@/lib/editingKnowledge/types";
 import { withDestinationZone } from "@/lib/safeZones";
-import { withBrandLook, type LookPref } from "./brandLook";
+import { lookPrefOf, withBrandLook, type LookPref } from "./brandLook";
 import { afterAsksEntry, decideCut, decidedRecord, decisionEngineOn, decisionsAfterAsks, executeDecided, type MovedInputs, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
 import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
 import { planAfterCut, planTechniques, type TechniquePlan } from "@/lib/creativeDecision/plan";
@@ -889,7 +889,7 @@ export async function buildFromBrief(client: Supa, args: {
   // The brand's preferences this cut reads, as retrieval loads them: only where the account is on the editing
   // knowledge rollout (nothing is loaded otherwise), for its confirmed look (withBrandLook below).
   let brandPrefs: LookPref[] | null = null;
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p as unknown as LookPref[]; }, ...leftOf(waitFrom) });
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p.map(lookPrefOf); }, ...leftOf(waitFrom) });
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
   const before = engine ? safely(() => styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })) : null;
@@ -929,13 +929,7 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  // The brand's confirmed look (lib/studioClips/brandLook.ts), right after the theme: only where the account is on the
-  // rollout (its preferences were loaded), never over a look the person chose or one their typed words set (a grounded
-  // look ask of the decision step's; never read from the words here). No confirmed colour look: the cut as it was.
-  const lookSetByAsk = Boolean(decided?.settings.lookAsks && decided.settings.asks.some((a) => a.set && Object.keys(a.set).length));
-  const themedBase = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
-  const prefsRead = brandPrefs as LookPref[] | null;
-  const themed = prefsRead ? (safely(() => withBrandLook(themedBase, { preferences: prefsRead, scope: { kindKey: kind, format: (requested as FilledInputs | null)?.format ?? null, platform: (requested as FilledInputs | null)?.platform ?? null }, projectSetsLook: lookKept || lookSetByAsk }).edl) ?? themedBase) : themedBase;
+  const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
   const { edl: mine, done } = personalized(themed, lookKept ? null : knowledge, forEdl, decided?.settings.keyWords ?? undefined, planned);
   Object.assign(edl, asNewCut(mine, { brief: asked }));
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
@@ -949,6 +943,15 @@ export async function buildFromBrief(client: Supa, args: {
   // on the ladder (decide.ts afterAsksEntry): no second retrieval, no model call; a record of what the asks did to it.
   const afterAsks = planned && knowledge && executed?.asked?.length ? safely(() => afterAsksEntry(planned, techniquePlanFor({ ...knowledge, pkg: { ...knowledge.pkg, decisions: decisionsAfterAsks(knowledge.pkg.decisions, executed.asked!) } }, inputs, before, lookKept, personSaid(parts) || Boolean(parts.expanded?.trim()), requested as FilledInputs | null), executed.asked!.length)) : null;
   if (afterAsks && executed) executed.properties.push(afterAsks);
+  // The brand's confirmed look (lib/studioClips/brandLook.ts), drawn on the theme's grade, which nothing above sets
+  // (the theme is the one withDefaultTheme gave; personalisation and the step set the style and the key words). Only
+  // with the decision step on and the account on the rollout (its preferences were loaded); never over a look the
+  // person chose, nor where a look value of the person's own typed words won and was applied (executed.asked).
+  const prefsRead = brandPrefs as LookPref[] | null;
+  if (engine && prefsRead) {
+    const looked = safely(() => withBrandLook(edl, { preferences: prefsRead, scope: { kindKey: kind, format: (requested as FilledInputs | null)?.format ?? null, platform: (requested as FilledInputs | null)?.platform ?? null }, projectSetsLook: lookKept || Boolean(executed?.asked?.length) }));
+    if (looked?.applied) replaceCut(edl, looked.edl);
+  }
   // The text safe zone of where the video is going (lib/safeZones.ts), only with the decision step and a plan post's
   // platform. No destination says whether a post is an ad (no such field exists), so `ad` is false: the editor's zone,
   // which is never stamped, so the cut is unchanged until a destination can say so.

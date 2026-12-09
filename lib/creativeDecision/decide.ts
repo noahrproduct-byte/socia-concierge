@@ -27,7 +27,7 @@
 
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { decidedByRejection, resolveConflicts, type Candidate, type Rejection } from "@/lib/editingKnowledge/conflicts";
-import { personalizeEdl, type KeyWordsRule, type PersonalizeChange, type PersonalizeSkip } from "@/lib/editingKnowledge/personalize";
+import { TEXT_BOX_LABEL, personalizeEdl, type KeyWordsRule, type PersonalizeChange, type PersonalizeSkip } from "@/lib/editingKnowledge/personalize";
 import { EDITOR_FONT_CATEGORY, textBoxStyle } from "@/lib/editingKnowledge/existingStyle";
 import type { ConflictRank, EditingContextPackage, EditAsset, Provenance, StyleDecision } from "@/lib/editingKnowledge/types";
 import { STYLE_CAPABILITY, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
@@ -39,7 +39,7 @@ import { EDIT_STYLES, GENRE_STYLE, askedSeconds, styleForFootage, type EditStyle
 import { captionsForEdl } from "@/lib/studioClips/timeline";
 import { isHouseGenre } from "@/lib/studioClips/houseStyle";
 import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
-import type { EdlStyle } from "@/lib/studioClips/style";
+import { CAPTION_STYLES, FONTS, type EdlStyle } from "@/lib/studioClips/style";
 import { ASK_SET_FIELDS, readAnswer, type Ask, type AskSetField, type AskTarget } from "./answer";
 import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, withLeftOut, type DecisionRecordArgs } from "./record";
 import { LIMITS, rankIndex, type Classification, type CutDecision, type Direction, type EditorRuleRecord, type PlanRecord, type PropertyDecision, type Reader, type RequestRecord, type UnsupportedAsk } from "./types";
@@ -293,6 +293,8 @@ export const NOTES = {
   lookChosen: "Not applied: the person chose this cut's look (a reference video or a ready-made style), and it is kept.",
   editorCannot: "Not done: SOCIA's editor cannot do this, so it is recorded and not claimed.",
   alreadySo: "The cut already had what the person asked for.",
+  setNotGrounded: "Not followed: the quote does not name both this setting and this value in the editor's own words for them, so the value is not the person's.",
+  setNotAsked: "Not followed: a look value is set only by an ask to change or add it.",
 } as const;
 
 /** Targets the model's own answer carries out (its segments, its text lines, its ending). */
@@ -334,6 +336,37 @@ export const LOOK_SETS: Record<AskSetField, { path: string; targets: readonly As
   shadow: { path: "typography.shadow", targets: ["typography"], value: (v) => (typeof v === "boolean" ? v : null), field: "style.textBox, style.captions.textBox" },
   textCorner: { path: "typography.position", targets: ["typography"], value: (v) => CORNERS[String(v)] ?? null, field: null },
 };
+
+/**
+ * The editor's own names for each look setting and each of its values: the labels the editor shows (lib/studioClips/
+ * style.ts CAPTION_STYLES and FONTS, the Style tab's caption position and "Box behind captions", the text background
+ * names of personalize.ts TEXT_BOX_LABEL) and the setting's own name, plus each value's id. Derived from those
+ * definitions, not a list of phrases. A value with no name the person could have typed (a box or a shadow turned off:
+ * the editor calls that "None") is never grounded.
+ */
+const names = (...xs: string[]) => xs.map((x) => plain(x.replace(/\(.*\)/g, ""))).filter(Boolean);
+const LOOK_NAMES: Record<AskSetField, { field: string[]; value: (v: string | boolean) => string[] }> = {
+  captionStyle: { field: names("captions", "caption"), value: (v) => { const c = CAPTION_STYLES.find((x) => x.id === v); return c ? names(c.id, c.label) : []; } },
+  captionPlacement: { field: names("captions", "caption"), value: (v) => (v === "top" || v === "middle" || v === "bottom" ? names(String(v)) : []) },
+  captionBox: { field: names("captions", "caption"), value: (v) => (v === true ? names("box") : []) },
+  font: { field: names("font"), value: (v) => { const f = FONTS.find((x) => x.id === v); return f ? names(f.id, f.label) : []; } },
+  textBackground: { field: names("text"), value: (v) => (v === "dark_box" ? names(TEXT_BOX_LABEL.dark) : v === "light_box" ? names(TEXT_BOX_LABEL.light) : v === "none" ? names(TEXT_BOX_LABEL.none) : []) },
+  shadow: { field: names("shadow"), value: (v) => (v === true ? names(TEXT_BOX_LABEL.none) : []) },
+  textCorner: { field: names("text"), value: (v) => (typeof v === "string" && Object.hasOwn(CORNERS, v) ? names(v.replace(/_/g, " ")) : []) },
+};
+
+/**
+ * Whether the person's own quoted words (already found in what they typed: groundedIn) name both the setting and the
+ * value the model's answer gives, in the editor's own names (LOOK_NAMES), as whole words. This checks the model's
+ * claim against the person's text; it reads no intent: the model still does the reading, and software only refuses a
+ * value the person's words do not contain. Pure.
+ */
+export function setGrounded(k: AskSetField, v: string | boolean, quote: string | null | undefined): boolean {
+  const q = ` ${plain(quote ?? "")} `;
+  const n = LOOK_NAMES[k];
+  const has = (w: string) => q.includes(` ${w} `);
+  return n.field.some(has) && n.value(v).some(has);
+}
 
 /**
  * The person's ask on the ladder at one path: the ask (rank 2, the person's words as the model read them) against the
@@ -400,10 +433,15 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
     // main's controls can set for that field, and only on a field the ask is about. An ask that carries look values does
     // nothing else (its target's other handling below is for asks with none).
     const fields = decided.settings.lookAsks && a.set ? ASK_SET_FIELDS.filter((k) => a.set![k] !== undefined) : [];
-    if (fields.length && a.operation !== "keep") {
+    if (fields.length) {
       for (const k of fields) {
         const m = LOOK_SETS[k];
         const path = m.path;
+        // A look value is the person's only where their own quoted words name both the setting and the value, in the
+        // editor's own names for them (setGrounded), and the ask is to have it (change or add). Anything else sets
+        // nothing and is recorded as not grounded, with no source: it is not their instruction.
+        const why = a.operation !== "change" && a.operation !== "add" ? NOTES.setNotAsked : !setGrounded(k, a.set![k] as string | boolean, a.quote) ? NOTES.setNotGrounded : null;
+        if (why) { properties.push({ path: "instruction.not_grounded", kind: "execution", value: { target: a.target, field: k, ...askValue(a) }, losers: [], execution: "not_applied", notes: [why] }); continue; }
         if (!m.targets.includes(a.target)) { properties.push(prop(path, a, "not_applied", [NOTES.notNamed])); continue; }
         if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.scope); continue; }
         const value = m.value(a.set![k] as string | boolean);

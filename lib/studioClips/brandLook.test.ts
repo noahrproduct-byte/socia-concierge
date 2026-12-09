@@ -54,3 +54,17 @@ describe("brand look", () => {
     expect(withBrandLook(e, { preferences: [] })).toMatchObject({ applied: false, edl: e });
   });
 });
+
+describe("a preference with no stored scope lists (review of PR #536)", () => {
+  it("reads missing formats and platforms as none: every kind of video, every platform", async () => {
+    const { confirmedLookFor, lookPrefOf } = await import("./brandLook");
+    const raw = { id: "TEST-colour", category: "color", kind: "explicit", confidence: "confirmed", status: "active", value: { color: { contrast: 0.5 } } };
+    const p = lookPrefOf(raw);
+    expect(p.formats).toEqual([]);
+    expect(p.platforms).toEqual([]);
+    expect(confirmedLookFor([p], {})?.id).toBe("TEST-colour");
+    // Even without the mapping: absent lists are not read as arrays.
+    expect(confirmedLookFor([raw as never], { platform: "tiktok", kindKey: "talking head" })?.id).toBe("TEST-colour");
+    expect(confirmedLookFor([{ ...raw, formats: null, platforms: null } as never], {})?.id).toBe("TEST-colour");
+  });
+});
