@@ -7,6 +7,7 @@
 // renderer (lib/textRender.ts) draws a preset identically for the preview
 // and the export. Pure: no DOM here.
 import type { FontId } from "./studioClips/style";
+import { EDITOR_INSETS, ZONES, type SafeZoneId } from "./safeZones";
 
 /** The reference frame the numbers below are written for. */
 export const REF_FRAME = { width: 1080, height: 1920 } as const;
@@ -17,14 +18,16 @@ export const REF_FRAME = { width: 1080, height: 1920 } as const;
  * of icons. Insets scale with the frame: left/right by its width, top/bottom
  * by its height.
  */
-export const SAFE_INSETS_REF = { top: 250, bottom: 480, left: 60, right: 140 } as const;
+export const SAFE_INSETS_REF = EDITOR_INSETS;
 
 export type SafeZone = { x: number; y: number; width: number; height: number };
 
-export function safeZoneFor(width: number, height: number): SafeZone {
+/** `zone` is the cut's own (lib/safeZones.ts); absent is the editor's zone, as it has always been. */
+export function safeZoneFor(width: number, height: number, zone: SafeZoneId = "editor"): SafeZone {
+  const ins = ZONES[zone].insets;
   const sx = width / REF_FRAME.width, sy = height / REF_FRAME.height;
-  const left = Math.round(SAFE_INSETS_REF.left * sx), right = Math.round(SAFE_INSETS_REF.right * sx);
-  const top = Math.round(SAFE_INSETS_REF.top * sy), bottom = Math.round(SAFE_INSETS_REF.bottom * sy);
+  const left = Math.round(ins.left * sx), right = Math.round(ins.right * sx);
+  const top = Math.round(ins.top * sy), bottom = Math.round(ins.bottom * sy);
   return { x: left, y: top, width: Math.max(0, width - left - right), height: Math.max(0, height - top - bottom) };
 }
 

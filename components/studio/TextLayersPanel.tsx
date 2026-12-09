@@ -13,6 +13,7 @@ import { PresetThumb } from "./TextOverlay";
 import { fmtClock, type EdlText } from "@/lib/studioClips/types";
 import { MAX_TEXT_LAYERS, TEXT_PRESETS, TEXT_PRESET_IDS, TEXT_SLOTS, charCount, clampChars, clampWords, defaultTiming, presetInStyle, presetOf, type TextPresetId, type TextSlot } from "@/lib/textPresets";
 import type { FontId } from "@/lib/studioClips/style";
+import type { SafeZoneId } from "@/lib/safeZones";
 import { canvasMeasure, fitMessage, layoutTextLayer, presetFonts } from "@/lib/textRender";
 import { ensureTextFonts } from "@/lib/textFonts";
 
@@ -36,6 +37,8 @@ export function newTextLayer(presetId: TextPresetId, durationSec: number, atSec?
 export type TextLayersPanelProps = {
   layers: EdlText[];
   onChange: (layers: EdlText[]) => void;
+  /** The cut's text safe zone (lib/safeZones.ts); absent = the editor's. */
+  zone?: SafeZoneId;
   durationSec: number;
   /** The output frame the lines are laid out for. */
   frame: { width: number; height: number };
@@ -72,7 +75,7 @@ function PresetPicker({ onPick, onClose, current }: { onPick: (id: TextPresetId)
   );
 }
 
-export default function TextLayersPanel({ layers, onChange, durationSec, frame, canEdit = true, busy = false, playhead, onOpen, openId, title = "Text on the video", style }: TextLayersPanelProps) {
+export default function TextLayersPanel({ layers, onChange, durationSec, frame, canEdit = true, busy = false, playhead, onOpen, openId, title = "Text on the video", style, zone }: TextLayersPanelProps) {
   const [picking, setPicking] = useState<"new" | string | null>(null);
   const [open, setOpen] = useState<string | null>(openId ?? null);
   useEffect(() => { if (openId) setOpen(openId); }, [openId]);
@@ -90,7 +93,7 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
   const fit = (l: EdlText): string | null => {
     if (!measure || !frame.width || !frame.height) return null;
     const preset = presetInStyle(presetOf(l), style?.font, style?.textBox, style?.accent);
-    return fitMessage(preset, layoutTextLayer({ preset, text: l.text, slot: l.slot, width: frame.width, height: frame.height, measure }));
+    return fitMessage(preset, layoutTextLayer({ preset, text: l.text, slot: l.slot, width: frame.width, height: frame.height, measure, zone }));
   };
 
   const update = (id: string, patch: Partial<EdlText>) => onChange(layers.map((l) => {

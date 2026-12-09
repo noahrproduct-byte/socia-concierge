@@ -32,6 +32,7 @@ import MotionEffectsPanel from "./MotionEffectsPanel";
 import { SCENE_FX } from "@/lib/studioClips/sceneFx";
 import { addScene, effectAt, findScenes, sceneSpans } from "@/lib/studioClips/scenes";
 import { useSafeZoneGuide } from "./TextOverlay";
+import { zoneIdOf } from "@/lib/safeZones";
 import Timeline, { editorKey, type TimelineSelection } from "./Timeline";
 import { reorder, tracksFor, trimCut } from "@/lib/studioClips/tracks";
 import { cleanSounds, releaseCleanSounds } from "@/lib/studioClips/cleanSound";
@@ -1473,6 +1474,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 durationSec={tl.durationSec}
                 frame={{ width: edl.width, height: edl.height }}
                 style={st}
+                zone={zoneIdOf(edl)}
                 canEdit={data.canEdit}
                 busy={busy}
                 playhead={() => at()?.sec ?? null}

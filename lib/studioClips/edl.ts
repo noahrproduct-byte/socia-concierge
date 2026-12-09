@@ -21,6 +21,7 @@ import { sanitizeCaptionOverrides } from "./captionMotion";
 import { sanitizeScenes } from "./scenes";
 import { sanitizeLogo } from "./types";
 import { isSplitSkin } from "./splitSkins";
+import { isSafeZoneId } from "../safeZones";
 
 /** The most highlighted words a cut keeps. */
 const MAX_EMPHASIS = 40;
@@ -415,6 +416,9 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
   if (grid) r.edl.grid = grid;
   if (typeof edited.lookAuto === "string" && !Number.isNaN(Date.parse(edited.lookAuto))) r.edl.lookAuto = new Date(edited.lookAuto).toISOString();
+  // The destination's text zone stays with the cut; the editor's zone is never written (absent means it).
+  if (isSafeZoneId(edited.safeZone) && edited.safeZone !== "editor") r.edl.safeZone = edited.safeZone;
+  if (edited.brandLook && typeof edited.brandLook.id === "string" && typeof edited.brandLook.at === "string" && !Number.isNaN(Date.parse(edited.brandLook.at))) r.edl.brandLook = { id: edited.brandLook.id.slice(0, 80), at: new Date(edited.brandLook.at).toISOString() };
   // A cut built with the clean default keeps saying so (lib/studioClips/types.ts textLook); a stored cut never gains it.
   if (edited.textLook === "clean") r.edl.textLook = "clean";
   return r;
