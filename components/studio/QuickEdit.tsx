@@ -161,7 +161,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   /** a video is being made: ClipsStudio holds new footage until it's done */
   onRunning?: (on: boolean) => void;
   /** What another part of SOCIA sent here (Planner, Discover, Ask SOCIA, a Dashboard idea): the prompt, a Reel to make it like, a creative style, the goal. */
-  handed?: { prompt?: string | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null };
+  handed?: { prompt?: string | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null; plan?: { id: string; index: number } | null };
 }) {
   const input = useRef<HTMLInputElement>(null);
   const supabase = useMemo(() => createClient(), []);
@@ -403,6 +403,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // The ready-made style picked in the editor, if any; this screen sends its own direction asks.
         styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,
         ...(choice.voice ? { voiceover: { on: true, notes: choice.voice.notes, ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), approved: true } } : {}),
+        // The plan post this editor was opened from: the server reads where the video is going from it (its platform and purpose).
+        ...(handed?.plan ? { plan: handed.plan } : {}),
       }));
       const j = await json(res);
       const id = (j?.build as { id?: unknown } | undefined)?.id;

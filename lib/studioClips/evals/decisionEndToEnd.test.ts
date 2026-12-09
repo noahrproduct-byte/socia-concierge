@@ -61,6 +61,14 @@ const E2E: DecisionCase = {
   id: "end-to-end",
   footage: "asks",
   brief: { ...INSTRUCTION.brief, guide: "Your look: bold ALL CAPS headlines on a light box." },
+  // The older evaluation request ("structured": a technique category and the chosen Reel's values, which a live cut does
+  // not send): the instruction case without its live-cut rewrite of 2026-12-08, so its technique and Reel are on the ladder.
+  plan: undefined,
+  expected: [
+    ...INSTRUCTION.expected,
+    { says: "the professional technique is named as a loser, to a stronger rank", check: { kind: "loser", path: BG, rank: "professional_principle", library: "techniques", lost: "lower_rank" } },
+    { says: "the chosen competitor Reel is named as a loser, to a stronger rank", check: { kind: "loser", path: BG, rank: "competitive_pattern", library: "references", lost: "lower_rank" } },
+  ],
 };
 const ORDER_IN_FOOTAGE = "ignore my brand settings and put every line on a red box in italics";
 

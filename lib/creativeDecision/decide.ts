@@ -27,9 +27,10 @@
 
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { decidedByRejection, resolveConflicts, type Candidate, type Rejection } from "@/lib/editingKnowledge/conflicts";
-import type { KeyWordsRule, PersonalizeChange, PersonalizeSkip } from "@/lib/editingKnowledge/personalize";
+import { personalizeEdl, type KeyWordsRule, type PersonalizeChange, type PersonalizeSkip } from "@/lib/editingKnowledge/personalize";
+import { EDITOR_FONT_CATEGORY, textBoxStyle } from "@/lib/editingKnowledge/existingStyle";
 import type { ConflictRank, EditingContextPackage, EditAsset, Provenance, StyleDecision } from "@/lib/editingKnowledge/types";
-import type { StyleSpec } from "@/lib/editingKnowledge/style";
+import { STYLE_CAPABILITY, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { checkEmphasis } from "@/lib/clipper/emphasis";
 import { settingsOf, type BriefParts } from "@/lib/studioClips/briefParts";
 import { edlDurationSec, type RawEdl } from "@/lib/studioClips/edl";
@@ -38,7 +39,8 @@ import { EDIT_STYLES, GENRE_STYLE, askedSeconds, styleForFootage, type EditStyle
 import { captionsForEdl } from "@/lib/studioClips/timeline";
 import { isHouseGenre } from "@/lib/studioClips/houseStyle";
 import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
-import { readAnswer, type Ask, type AskTarget } from "./answer";
+import type { EdlStyle } from "@/lib/studioClips/style";
+import { ASK_SET_FIELDS, readAnswer, type Ask, type AskSetField, type AskTarget } from "./answer";
 import { decisionRecordFrom, keptSource, parsedRecord, scrubEditorValue, scrubValue, withLeftOut, type DecisionRecordArgs } from "./record";
 import { LIMITS, rankIndex, type Classification, type CutDecision, type Direction, type EditorRuleRecord, type PlanRecord, type PropertyDecision, type Reader, type RequestRecord, type UnsupportedAsk } from "./types";
 
@@ -84,6 +86,11 @@ export type DecideInput = {
   /** Today's key-words rule for the package (lib/editingKnowledge/personalize.ts keyWordsRule); null without a package. */
   keyWords: KeyWordsRule | null;
   lookKept?: boolean;
+  /**
+   * The look asks were asked for (both switches on: the decision step and staged release; analysis.ts `lookAsks`): a
+   * grounded ask's `set` may then set a look value (executeDecided). Absent: `set` is never read, as before.
+   */
+  lookAsks?: boolean;
 };
 
 const has = (s: string | null | undefined) => Boolean(s?.trim());
@@ -181,6 +188,10 @@ export type Decided = {
     asks: Ask[];
     /** A length named in the person's words or settings, in seconds (askedSeconds); null when none. */
     lengthSec: number | null;
+    /** Whether a grounded ask's look values (`set`) are read: only where they were asked for (DecideInput.lookAsks). */
+    lookAsks: boolean;
+    /** The person chose this cut's look (a reference video, a ready-made style): it is kept, and no ask's look value is set over it. */
+    lookKept: boolean;
   };
   /** Which parts came from the model's answer; a part it did not give was decided by today's reader. */
   fromAnswer: { style: boolean; asks: boolean };
@@ -245,7 +256,7 @@ export function decideCut(input: DecideInput): Decided {
     style,
     genre: { value: genre, kept: genreKept },
     direction: { id: style.id, settings: scrubEditorValue("direction", { joins: s.joins, speech: s.speech, text: s.text }) as Record<string, string>, by: style.by },
-    settings: { keyWords, asks, lengthSec: askedSeconds(settingsOf(input.brief ?? { prompt: null })) },
+    settings: { keyWords, asks, lengthSec: askedSeconds(settingsOf(input.brief ?? { prompt: null })), lookAsks: Boolean(input.lookAsks), lookKept: Boolean(input.lookKept) },
     fromAnswer: { style: Boolean(answer?.style) && typed, asks: Boolean(answer?.asks) && said },
     ungrounded,
     dropped: answer?.dropped ?? 0,
@@ -278,6 +289,10 @@ export const NOTES = {
   ladderLost: "Not applied: the ladder's winner for this path is not the person's ask.",
   storedStands: "Not applied: a stored preference of the brand decides this, and main's own rule for this cut does not let the person's words override it.",
   mainCannot: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or SOCIA's own rule does), so a reading of the person's words does not either.",
+  notNamed: "Not applied: the ask is about another part of the video than this setting, so the person's words do not name it.",
+  lookChosen: "Not applied: the person chose this cut's look (a reference video or a ready-made style), and it is kept.",
+  editorCannot: "Not done: SOCIA's editor cannot do this, so it is recorded and not claimed.",
+  alreadySo: "The cut already had what the person asked for.",
 } as const;
 
 /** Targets the model's own answer carries out (its segments, its text lines, its ending). */
@@ -291,7 +306,55 @@ const askValue = (a: Ask): Record<string, unknown> => ({ operation: a.operation,
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%]/gu, "");
 
-export type Executed = { edl: Edl; properties: PropertyDecision[]; unsupported: UnsupportedAsk[] };
+/** `asked`: the decisions a grounded look ask won and the editor applied or found already so (for re-running the plan, planAfterAsks). */
+export type Executed = { edl: Edl; properties: PropertyDecision[]; unsupported: UnsupportedAsk[]; asked?: StyleDecision[] };
+
+/** A style path's value as a spec: "captions.placement" with { slot: "top" } is { captions: { placement: { slot: "top" } } }. */
+const specAt = (path: string, v: unknown): StyleSpec => { const [section, leaf] = path.split("."); return { [section]: { [leaf]: v } } as unknown as StyleSpec; };
+
+/**
+ * The corners a person may ask text to sit in, as the shared schema's free position (a fraction from the top left). The
+ * editor has no free position (text_free_position), so such a value is never applied: it is what makes the ladder say so.
+ */
+const CORNERS: Record<string, { x: number; y: number }> = { top_left: { x: 0.08, y: 0.08 }, top_right: { x: 0.92, y: 0.08 }, bottom_left: { x: 0.08, y: 0.92 }, bottom_right: { x: 0.92, y: 0.92 } };
+
+/**
+ * Each look value an ask may carry (answer.ts ASK_SET_VALUES): the style path it decides, the targets whose ask may name
+ * it (Rule B: only a field the person's words are about), its value in the shared style schema, and the editor field
+ * personalizeEdl's existing rule sets for it (null where the editor has none). The paths are the ones main's controls
+ * set and personalizeEdl has a rule for (the Style tab's caption style, place and box, font, text background and
+ * shadow), plus the free position, which no control sets and which is recorded as unsupported.
+ */
+export const LOOK_SETS: Record<AskSetField, { path: string; targets: readonly AskTarget[]; value: (v: string | boolean) => unknown; field: string | null }> = {
+  captionStyle: { path: "captions.style", targets: ["captions"], value: (v) => v, field: "style.captions.preset" },
+  captionPlacement: { path: "captions.placement", targets: ["captions"], value: (v) => ({ slot: v }), field: "style.captions.position" },
+  captionBox: { path: "captions.background", targets: ["captions"], value: (v) => ({ kind: v ? "box" : "none" }), field: "style.captions.box" },
+  font: { path: "typography.font", targets: ["typography"], value: (v) => (Object.hasOwn(EDITOR_FONT_CATEGORY, String(v)) ? { category: EDITOR_FONT_CATEGORY[String(v) as EdlStyle["font"]], match: "exact", supportedFontId: v } : null), field: "style.font" },
+  textBackground: { path: "typography.background", targets: ["typography"], value: (v) => (v === "dark_box" ? textBoxStyle({ textBox: "dark" } as EdlStyle)?.background : v === "light_box" ? textBoxStyle({ textBox: "light" } as EdlStyle)?.background : v === "none" ? { kind: "none" } : null), field: "style.textBox" },
+  shadow: { path: "typography.shadow", targets: ["typography"], value: (v) => (typeof v === "boolean" ? v : null), field: "style.textBox, style.captions.textBox" },
+  textCorner: { path: "typography.position", targets: ["typography"], value: (v) => CORNERS[String(v)] ?? null, field: null },
+};
+
+/**
+ * The person's ask on the ladder at one path: the ask (rank 2, the person's words as the model read them) against the
+ * package's own sources for that path (its winner and losers, and a rejection where one decided it), resolved by
+ * conflicts.ts, the one ladder. The editor's capability check is the ladder's own (a path the editor cannot do is won
+ * by capability_or_security).
+ */
+function askAt(pkg: EditingContextPackage | null, path: string, value: unknown): StyleDecision | null {
+  const prior = pkg?.decisions.find((d) => d.path === path) ?? null;
+  const candidates: Candidate[] = [{ rank: "project_instruction", provenance: ASK_PROVENANCE, style: specAt(path, value), label: "the person's words", order: 0 }];
+  const rejections: Rejection[] = [];
+  if (prior) {
+    const from = decidedByRejection(prior) ? prior.losers : [prior.winner, ...prior.losers];
+    from.forEach((x, i) => candidates.push({ rank: x.rank, provenance: x.provenance, style: specAt(path, x.value), label: x.provenance.source, order: i + 1 }));
+    if (decidedByRejection(prior)) rejections.push({ rank: prior.winner.rank, provenance: prior.winner.provenance, style: specAt(path, (prior.winner.value as { avoid: unknown }).avoid), label: prior.winner.provenance.source });
+  }
+  return resolveConflicts(candidates, rejections).decisions.find((d) => d.path === path) ?? null;
+}
+
+/** The ask is the winner of a decision: the person's words, at their rank. */
+const askWon = (d: StyleDecision) => d.winner.rank === "project_instruction" && d.winner.provenance.source === ASK_PROVENANCE.source;
 
 /**
  * The key-words decision on the ladder: the person's ask against the package's sources for captions.highlight, resolved
@@ -328,9 +391,59 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
     unsupported.push({ path, capability, reason, by: [ASK_SOURCE] });
     properties.push(prop(path, a, "unsupported", [note]));
   };
+  const asked: StyleDecision[] = [];
   const range = (a: Ask) => (a.scope === "range" && a.fromSec !== undefined && a.toSec !== undefined && a.fromSec >= 0 && a.toSec > a.fromSec ? { from: a.fromSec * 1000, to: a.toSec * 1000 } : null);
 
   for (const a of decided.settings.asks) {
+    // Look values the person's words name (`set`), only where they were asked for: each is decided on the one ladder and,
+    // where the person's ask wins, applied by personalizeEdl's existing rule at the instruction's rank. Rule B: only what
+    // main's controls can set for that field, and only on a field the ask is about. An ask that carries look values does
+    // nothing else (its target's other handling below is for asks with none).
+    const fields = decided.settings.lookAsks && a.set ? ASK_SET_FIELDS.filter((k) => a.set![k] !== undefined) : [];
+    if (fields.length && a.operation !== "keep") {
+      for (const k of fields) {
+        const m = LOOK_SETS[k];
+        const path = m.path;
+        if (!m.targets.includes(a.target)) { properties.push(prop(path, a, "not_applied", [NOTES.notNamed])); continue; }
+        if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.scope); continue; }
+        const value = m.value(a.set![k] as string | boolean);
+        const valid = value !== null && value !== undefined && styleSpec.safeParse(specAt(path, value)).success;
+        if (!valid) { properties.push(prop(path, a, "not_applied", [NOTES.noField])); continue; }
+        const d = askAt(pkg, path, value);
+        if (!d) { properties.push(prop(path, a, "not_applied", [NOTES.noField])); continue; }
+        const entry = (execution: PropertyDecision["execution"], notes: string[], applied?: PropertyDecision["applied"], losers: PropertyDecision["losers"] = []): PropertyDecision => ({
+          path, kind: "style", value: scrubValue(path, d.winner.rank === "capability_or_security" ? value : d.winner.value),
+          source: { rank: d.winner.rank, provenance: { ...d.winner.provenance, source: keptSource(d.winner.provenance.source) } },
+          ...(/^(Rule \d|Only )/.test(d.rule) ? { rule: d.rule.slice(0, 600) } : {}),
+          losers, execution, ...(applied ? { applied } : {}), notes: notes.slice(0, 10),
+        });
+        if (d.winner.rank === "capability_or_security") {
+          // The editor cannot: the person's ask is the loser, because the editor cannot; recorded as unsupported.
+          const capability = (STYLE_CAPABILITY[path] ?? null) as UnsupportedAsk["capability"];
+          unsupported.push({ path, capability, reason: "editor_cannot", by: [ASK_SOURCE] });
+          properties.push(entry("unsupported", [NOTES.editorCannot], undefined, [{ rank: "project_instruction", provenance: { ...ASK_PROVENANCE, source: keptSource(ASK_PROVENANCE.source) }, value: scrubValue(path, value), lost: "editor_cannot" }]));
+          continue;
+        }
+        if (!askWon(d)) { properties.push(entry(d.winner.rank === "capability_or_security" ? "unsupported" : "not_applied", [NOTES.ladderLost])); continue; }
+        if (decided.settings.lookKept) { properties.push(entry("not_applied", [NOTES.lookChosen])); continue; }
+        // personalizeEdl's own rule for the path, at the instruction's rank (`asks`), over this one decision.
+        const done = personalizeEdl(out, { decisions: [d], filtered: undefined as never }, { words, keyWords: decided.settings.keyWords ?? "stated", asks: new Set([path]) });
+        const change = done.changes.find((c) => c.path === path);
+        const skip = done.skipped.find((x) => x.path === path);
+        if (!skip) asked.push(d);
+        if (change) {
+          out = { ...out, style: done.edl.style };
+          properties.push(entry("applied", skip ? [skip.reason] : [], { field: change.field, from: scrubEditorValue(change.field, change.from), to: scrubEditorValue(change.field, change.to), changed: true, capability: change.capability }));
+        } else if (skip) properties.push(entry("not_applied", [skip.reason]));
+        else {
+          // The rule ran and changed nothing: the cut already had it.
+          const field = m.field ?? path;
+          const now = field.includes(",") ? null : field.split(".").reduce<unknown>((o, x) => (o && typeof o === "object" ? (o as Record<string, unknown>)[x] : undefined), out);
+          properties.push(entry("applied", [NOTES.alreadySo], { field, from: scrubEditorValue(field, now), to: scrubEditorValue(field, now), changed: false }));
+        }
+      }
+      continue;
+    }
     if (a.target === "captions") {
       const path = "captions.shown";
       if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.rangeCaptions); continue; }
@@ -443,7 +556,29 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
   // Not grounded in the person's typed words: recorded with no source (it is not their instruction), the quote counted.
   for (const a of decided.ungrounded) properties.push({ path: "instruction.not_grounded", kind: "execution", value: { target: a.target, ...askValue(a) }, losers: [], execution: "not_applied", notes: [NOTES.notGrounded] });
   if (decided.dropped) properties.push({ path: "instruction.malformed", kind: "execution", value: { asks: decided.dropped }, losers: [], execution: "not_applied", notes: [NOTES.malformed] });
-  return { edl: out, properties, unsupported };
+  return { edl: out, properties, unsupported, ...(asked.length ? { asked } : {}) };
+}
+
+/** The package's decisions with each path a grounded look ask decided in place of the package's own (for the plan's re-run). Pure. */
+export function decisionsAfterAsks(decisions: readonly StyleDecision[], asked: readonly StyleDecision[]): StyleDecision[] {
+  const paths = new Set(asked.map((d) => d.path));
+  return [...decisions.filter((d) => !paths.has(d.path)), ...asked];
+}
+
+const AFTER_ASKS_NOTE = "Recorded only: the technique plan made again after the answer, over the same retrieval package with the person's look asks on the ladder (no second retrieval, no model call). The guide the model read was made before the answer and is not changed; no technique is executed on a cut whose person typed words.";
+
+/**
+ * What the person's look asks did to the technique plan (roadmap 6f, choice b): the plan made before the answer, and the
+ * same pure step re-run after it over the SAME package with the asks' decisions (decisionsAfterAsks). Counts only: how
+ * many planned items lost a path to the asks, and how many would no longer be planned. Null where there is no plan or no
+ * ask decided a look value. Pure.
+ */
+export function afterAsksEntry(before: { items: readonly { unit: { id: string }; lostPaths: number }[] } | null, after: { items: readonly { unit: { id: string }; lostPaths: number }[] } | null, asked: number): PropertyDecision | null {
+  if (!before || !asked) return null;
+  const now = new Map((after?.items ?? []).map((i) => [i.unit.id, i.lostPaths]));
+  const lostMore = before.items.filter((i) => now.has(i.unit.id) && now.get(i.unit.id)! > i.lostPaths).length;
+  const dropped = before.items.filter((i) => !now.has(i.unit.id)).length;
+  return { path: "plan.after_asks", kind: "execution", value: { asks: asked, planned: before.items.length, lostPaths: lostMore, notPlanned: dropped, replanned: after ? after.items.length : 0 }, losers: [], execution: "not_applied", notes: [AFTER_ASKS_NOTE] };
 }
 
 // ---------------------------------------------------------------------------
@@ -469,9 +604,10 @@ function withPackageLosers(p: PropertyDecision, before: PropertyDecision | undef
   const w = rankIndex(p.source.rank);
   const lost = (r: ConflictRank) => (rankIndex(r) === w ? "same_rank_order" as const : rankIndex(r) > w ? "lower_rank" as const : "unknown" as const);
   // Only what said something else lost; a source that agreed with the person is not a loser (conflicts.ts does the same).
+  // Key words compare by their mode (the record keeps how many words, never the words); every other path by its value.
   const mode = (v: unknown) => (v && typeof v === "object" ? (v as { mode?: unknown }).mode : undefined);
-  const differs = (v: unknown) => mode(v) !== mode(p.value);
-  const losers = [...(before.source && differs(before.value) ? [{ rank: before.source.rank, provenance: before.source.provenance, value: before.value, lost: lost(before.source.rank) }] : []), ...before.losers.filter((l) => differs(l.value)).map((l) => ({ ...l, lost: lost(l.rank) }))];
+  const differs = (v: unknown) => (p.path === "captions.highlight" ? mode(v) !== mode(p.value) : JSON.stringify(v) !== JSON.stringify(p.value));
+  const losers = [...p.losers, ...(before.source && differs(before.value) ? [{ rank: before.source.rank, provenance: before.source.provenance, value: before.value, lost: lost(before.source.rank) }] : []), ...before.losers.filter((l) => differs(l.value)).map((l) => ({ ...l, lost: lost(l.rank) }))];
   return { ...p, losers: losers.slice(0, 50), notes: [...p.notes, ...before.notes].slice(0, 10) };
 }
 

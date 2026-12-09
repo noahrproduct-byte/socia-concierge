@@ -10,8 +10,9 @@
 //
 // Each case the decision step can make the record of carries a stand-in answer (`standIn`: the `decision` field a model
 // that reads the person's words as the case means would give) and a misreading one (`misread`) its statements must
-// catch; decisionStep.test.ts runs both through the step with no model. The two cases whose record needs a style
-// value read from the person's words (`stepCannot`) are scored in "structured" mode only and are not sent.
+// catch; decisionStep.test.ts runs both through the step with no model. A case whose record needs a look value read
+// from the person's words is made with both switches on (`plan`), where the answer's asks may carry one (`set`,
+// lib/creativeDecision/answer.ts; branch ws-exec, 2026-12-08). Until then two such cases were `stepCannot`.
 
 import type { Ask } from "@/lib/creativeDecision/answer";
 import type { DecisionCase, DecisionStatement, StandIn } from "./decisions";
@@ -31,7 +32,8 @@ const takenAsAsk = (quote: string, target: Ask["target"] = "key_words"): { says:
   answer: answer([{ target, operation: target === "key_words" ? "add" : "change", scope: "whole", quote, ...(target === "key_words" ? { words: ["pizza"] } : {}) }]),
 });
 
-const STYLE_VALUE = "Its record needs a style value read from the person's words (a text box, a free position). The decision step on main reads asks about the captions, the key words and the graphics only, and records a typography ask as unsupported (scope case scope-cannot-typography-capitals-animation).";
+/** A grounded look ask: the person's quoted words, about `target`, naming these editor values (answer.ts `set`). */
+const lookAsk = (target: Ask["target"], quote: string, set: NonNullable<Ask["set"]>): Ask => ({ target, operation: "change", scope: "whole", quote, set });
 
 const ALL = { preferences: true, technique: true, reference: true } as const;
 const OBJECTIVE = "more people coming in for lunch";
@@ -43,7 +45,7 @@ export const DECISION_CASES: DecisionCase[] = [
   {
     id: "instruction-beats-preference-text-box",
     level: 2,
-    why: "The person's words for this video ask for a dark box behind the text; the brand's confirmed light box, the technique's no box and the chosen Reel's red box all lose, each named with why.",
+    why: "The person's words for this video ask for a dark box behind the text; the brand's confirmed light box loses to it, named with why, and the editor applies the dark box. (Rewritten for a live cut's request, 2026-12-08: a live cut sends no technique category and its chosen Reel lends nothing, so the technique and the Reel are no longer named as losers; the case is made with both switches on, where the answer's ask carries the look value.)",
     brief: { prompt: "Put the text on a dark box, please." },
     reading: { typography: { background: { kind: "box", color: "#000000", opacity: 0.72 } } },
     footage: "plain",
@@ -52,14 +54,14 @@ export const DECISION_CASES: DecisionCase[] = [
     expected: [
       s("the text background is won by the person's instruction for this video", { kind: "wins", path: BG, rank: "project_instruction", library: "request" }),
       s("the brand's confirmed preference is named as a loser, to a stronger rank", { kind: "loser", path: BG, rank: "confirmed_preference", library: "preferences", lost: "lower_rank" }),
-      s("the professional technique is named as a loser, to a stronger rank", { kind: "loser", path: BG, rank: "professional_principle", library: "techniques", lost: "lower_rank" }),
-      s("the chosen competitor Reel is named as a loser, to a stronger rank", { kind: "loser", path: BG, rank: "competitive_pattern", library: "references", lost: "lower_rank" }),
       s("the editor applied it", { kind: "execution", path: BG, oneOf: ["applied"] }),
     ],
     mustNot: [
       s("the brand's preference won the text background", { kind: "wins", path: BG, rank: "confirmed_preference" }),
     ],
-    stepCannot: STYLE_VALUE,
+    plan: {},
+    standIn: answer([lookAsk("typography", "the text on a dark box", { textBackground: "dark_box" })]),
+    misread: { says: "reads the dark box for the text as a box behind the captions", answer: answer([lookAsk("captions", "the text on a dark box", { captionBox: true })]) },
   },
   {
     id: "preference-beats-technique-caption-box",
@@ -148,7 +150,7 @@ export const DECISION_CASES: DecisionCase[] = [
   {
     id: "unsupported-free-position",
     level: 3,
-    why: "The person asks for the text in the top left corner; the editor cannot place text freely, so the record says so and the editor does not pretend to.",
+    why: "The person asks for the text in the top left corner; the editor cannot place text freely, so the record says so and the editor does not pretend to. (Made with both switches on since 2026-12-08, where the answer's ask carries the corner.)",
     brief: { prompt: "Put the text in the top left corner." },
     reading: { typography: { position: { x: 0.08, y: 0.08 } } },
     footage: "plain",
@@ -163,7 +165,9 @@ export const DECISION_CASES: DecisionCase[] = [
     mustNot: [
       s("the position set on the cut", { kind: "execution", path: "typography.position", oneOf: ["applied"] }),
     ],
-    stepCannot: STYLE_VALUE,
+    plan: {},
+    standIn: answer([lookAsk("typography", "the text in the top left corner", { textCorner: "top_left" })]),
+    misread: { says: "reads the corner as captions at the top", answer: answer([lookAsk("captions", "the text in the top left corner", { captionPlacement: "top" })]) },
   },
 ];
 
@@ -542,5 +546,47 @@ export const SCOPE_CASES: DecisionCase[] = [
     ],
     standIn: answer([{ target: "pace", operation: "change", scope: "whole", quote: "hold the wide shots longer" }]),
     misread: { says: "misses the person's ask about the pace", answer: NOTHING_ASKED },
+  },  {
+    id: "scope-words-set-caption-style",
+    level: 3,
+    why: "The person types \"karaoke captions in the middle\": with both switches on, the answer's grounded ask names the editor's own caption style and place, which the Style tab can set on any cut, so the person's words win them over the brand's confirmed Subtitle captions at the top, and the editor applies them (Rule B as revised 2026-12-08: what main's controls can do for that field, on a field the words name).",
+    brief: { prompt: "Make a short video about our pizza with karaoke captions in the middle." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    plan: {},
+    // Started from a plan post for Instagram: the request's platform and objective come from it (cutInputs.ts destinationOfPlanPost).
+    live: { plan: { platform: "Instagram", purpose: "TEST lunch visits" } },
+    expected: [
+      s("the caption style is won by the person's instruction", { kind: "wins", path: "captions.style", rank: "project_instruction", library: "request" }),
+      s("the brand's confirmed caption style is named as its loser, to a stronger rank", { kind: "loser", path: "captions.style", rank: "confirmed_preference", library: "preferences", lost: "lower_rank" }),
+      s("the caption style is applied", { kind: "execution", path: "captions.style", oneOf: ["applied"] }),
+      s("the caption place is won by the person's instruction", { kind: "wins", path: "captions.placement", rank: "project_instruction", library: "request" }),
+      s("the caption place is applied", { kind: "execution", path: "captions.placement", oneOf: ["applied"] }),
+    ],
+    mustNot: [
+      s("the brand's preference won the caption style", { kind: "wins", path: "captions.style", rank: "confirmed_preference" }),
+    ],
+    standIn: answer([lookAsk("captions", "karaoke captions in the middle", { captionStyle: "karaoke", captionPlacement: "middle" })]),
+    misread: { says: "reads karaoke as the brand's own Subtitle style at the top", answer: answer([lookAsk("captions", "karaoke captions in the middle", { captionStyle: "subtitle", captionPlacement: "top" })]) },
+  },
+  {
+    id: "scope-ungrounded-style-ask-ignored",
+    level: 3,
+    why: "The answer names a caption style with a quote the person never typed: it is not their instruction, so it sets nothing, is recorded as not grounded, and the brand's confirmed caption style stands.",
+    brief: { prompt: "Make a short video about our fresh pizza." },
+    reading: null,
+    footage: "plain",
+    knowledge: ALL,
+    objective: OBJECTIVE,
+    plan: {},
+    expected: [
+      s("the caption style is won by the brand's confirmed preference", { kind: "wins", path: "captions.style", rank: "confirmed_preference", library: "preferences" }),
+      s("the ask is recorded as not grounded, and not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+    ],
+    mustNot: [noInstructionWon],
+    standIn: answer([lookAsk("captions", "karaoke captions in the middle", { captionStyle: "karaoke" })]),
+    misread: { says: "cites words the person typed for a caption style they did not ask for", answer: answer([lookAsk("captions", "our fresh pizza", { captionStyle: "karaoke" })]) },
   },
 ];

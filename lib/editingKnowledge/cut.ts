@@ -109,6 +109,12 @@ export type CutKnowledgeInputs = {
    * for that Reel); absent on every other way a cut is made.
    */
   startedReel?: string | null;
+  /**
+   * Where the video is going, where the cut was started from a plan post (the brief route's `plan`, read from the plan
+   * by its id, this brand's only; cutInputs.ts destinationOfPlanPost). A read deferred until the cut knows the decision
+   * step makes it: called only then, so with the step off nothing is read. Absent on every other way a cut is made.
+   */
+  destination?: () => Promise<CutSources["destination"]>;
 };
 
 /**

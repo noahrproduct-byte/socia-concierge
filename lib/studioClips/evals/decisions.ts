@@ -44,7 +44,7 @@ import { shaped, withDefaultTheme } from "../server";
 import { asNewCut } from "../newCut";
 import { CLEAN_STYLE } from "../style";
 import { CUT_LIMITS, cutBrief, requestFor, type CutKnowledgeArgs } from "@/lib/editingKnowledge/cut";
-import { KIND_FORMAT, requestRecordOf, sourcesOf, type FilledInputs } from "@/lib/editingKnowledge/cutInputs";
+import { KIND_FORMAT, destinationOfPlanPost, requestRecordOf, sourcesOf, type FilledInputs } from "@/lib/editingKnowledge/cutInputs";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { keyWordsRule, personalizeEdl, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
@@ -54,7 +54,7 @@ import { P1, WS_A, brandAPrefs, deps, pref, ref, seedTechniques, seen, stated } 
 import { decisionRecordFrom, parsedRecord } from "@/lib/creativeDecision/record";
 import { DECISION_INPUTS, EXECUTIONS, INPUT_STATUSES, LOST_BECAUSE, PLAN_BLOCKED, PLAN_FATES, PLAN_KNOWLEDGE, RANKS, type CutDecision, type DecisionCost, type DecisionInput, type Execution, type LostBecause } from "@/lib/creativeDecision/types";
 import { planAfterCut, planTechniques, type TechniquePlan } from "@/lib/creativeDecision/plan";
-import { NOTES, decideCut, decidedRecord, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided, type Executed } from "@/lib/creativeDecision/decide";
+import { NOTES, afterAsksEntry, decideCut, decidedRecord, decisionsAfterAsks, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided, type Executed } from "@/lib/creativeDecision/decide";
 import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
 import type { ANSWER_STYLES, Ask } from "@/lib/creativeDecision/answer";
 import { personalizeNote } from "@/lib/editingKnowledge/personalize";
@@ -279,7 +279,11 @@ export type DecisionCase = {
    * video under "Kind of video" (a key; offered only where the brand's confirmed profile governs and it has a preference
    * for that kind, KIND_PREFERENCE). "step" mode only; a sent case naming `plan.format` names it through this.
    */
-  live?: { kind: string };
+  live?: {
+    kind?: string;
+    /** The plan post the cut was started from (its platform and purpose, as the plan holds them): the request's destination (cutInputs.ts destinationOfPlanPost). */
+    plan?: { platform?: string; purpose?: string };
+  };
 };
 
 /** Why a case cannot be exercised by a live cut today, by what a live cut's request lacks (lib/editingKnowledge/cutInputs.ts). */
@@ -316,6 +320,8 @@ export type DecisionRequest = {
   read: boolean;
   /** What the request was filled with (cut.ts requestFor, cutInputs.ts filledInputs); "step" mode only. */
   filled?: FilledInputs | null;
+  /** The look asks are asked for (both switches on, as server.ts `lookAsks`); "step" mode only. */
+  lookAsks?: boolean;
 };
 
 /**
@@ -395,7 +401,7 @@ export async function stepRequest(c: DecisionCase): Promise<DecisionRequest> {
   const inputs = { decisionStep: true, footage: footageForRetrieval({ clips: decideClipsOf(offered), allClipIds: clips.map((x) => x.id), repeats: new Set<string>() }), lessons: DECISION_ACCOUNT.learned ?? null, playbook: DECISION_ACCOUNT.playbook ?? null, ...(c.plan ? { plan: true } : {}) };
   // The kind of video the case's person chose (buildFromBrief passes it only where the confirmed profile governs).
   const kind = c.live?.kind ?? null;
-  const args: CutKnowledgeArgs = { client: null as unknown as CutKnowledgeArgs["client"], ownerId: FIXTURE_OWNER, wsId: WS_A, brief: cutBrief(parts, false), industry: DECISION_ACCOUNT.niche, brandDetail: DECISION_ACCOUNT.brand, patternScope: null, projectId: P1, holdBack: null, ...(kind ? { kind } : {}), ...inputs, sources: sourcesOf(kind, null) };
+  const args: CutKnowledgeArgs = { client: null as unknown as CutKnowledgeArgs["client"], ownerId: FIXTURE_OWNER, wsId: WS_A, brief: cutBrief(parts, false), industry: DECISION_ACCOUNT.niche, brandDetail: DECISION_ACCOUNT.brand, patternScope: null, projectId: P1, holdBack: null, ...(kind ? { kind } : {}), ...inputs, sources: sourcesOf(kind, null, destinationOfPlanPost(c.live?.plan)) };
   const { req, deps: loaders, filled } = await requestFor(args, kind ? deps({ prefs: c.knowledge.preferences ? [...PREFERENCES, KIND_PREFERENCE] : [KIND_PREFERENCE], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [], ...(c.plan ? { stagedReleased: true } : {}) }) : libraries(c));
   if (!req) throw new Error("No retrieval request for this case.");
   const pkg = await retrieveEditingContext(req, loaders);
@@ -405,7 +411,7 @@ export async function stepRequest(c: DecisionCase): Promise<DecisionRequest> {
   const read = Boolean(block);
   const acct: AccountContext = read ? { ...DECISION_ACCOUNT, knowledge: block } : DECISION_ACCOUNT;
   const before = styleBeforeCut({ clips: decideClipsOf(offered), brief: parts });
-  const base = { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords, blockRecord, read, before, filled };
+  const base = { parts, brief, text: briefText(brief), opp, clips, acct, pick, pkg, keyWords, blockRecord, read, before, filled, lookAsks: Boolean(inputs.plan) };
   // techniquePlanFor: only where retrieval was asked for the plan and the package carries its candidates.
   if (!read || !inputs.plan || !pkg.planning) return base;
   const planned = planTechniques({ pkg, classification: { style: before, format: filled?.format ?? null }, footage: inputs.footage?.counts ?? null, objective: Boolean(filled?.objective), lookKept: false, personSpoke: personSaid(parts) || Boolean(parts.expanded?.trim()) });
@@ -422,8 +428,8 @@ export const decideClipsOf = (clips: ClipInput[]): DecideClip[] =>
  * decided before the answer (opportunityEdl's `style`), and the answer's `decision` field asked for where the person
  * said something (`decisionStep: personSaid(parts)`). The runner and the tests pass these to opportunityEdl.
  */
-export function stepAsk(r: DecisionRequest): { style: EditStyleId | undefined; opts: { decisionStep: boolean } } {
-  return { style: r.before ?? undefined, opts: { decisionStep: personSaid(r.parts) } };
+export function stepAsk(r: DecisionRequest): { style: EditStyleId | undefined; opts: { decisionStep: boolean; lookAsks: boolean } } {
+  return { style: r.before ?? undefined, opts: { decisionStep: personSaid(r.parts), lookAsks: Boolean(r.lookAsks) } };
 }
 
 // ------------------------------------------------------------ the cut and its record ----
@@ -496,7 +502,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   const offered = r.clips.filter((x) => r.opp.clipIds.includes(x.id));
   // knowledgeForCut gives no knowledge when the block is empty: then no package reaches the step or personalisation.
   const knowledge = r.read ? { pkg: r.pkg, keyWords: r.keyWords } : null;
-  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false });
+  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) });
   const decided = decideOn(raw);
   const edl = shaped(decided.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, r.acct, settingsOf(r.parts), decided.style.id, decided.style.note, true, askedOf(r.parts));
   // decidedFloor: a cut far too short is asked for once more. The runner never makes that call.
@@ -525,6 +531,9 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const executed = executeDecided(edl, decided, words, knowledge?.pkg ?? null);
   const out = executed.edl;
+  // server.ts afterAsks: the plan made again over the same package with the look asks on the ladder; a record only.
+  const afterAsks = r.planned && knowledge && executed.asked?.length ? afterAsksEntry(r.planned, planTechniques({ pkg: { ...knowledge.pkg, decisions: decisionsAfterAsks(knowledge.pkg.decisions, executed.asked) }, classification: { style: r.before ?? null, format: r.filled?.format ?? null }, footage: footageForRetrieval({ clips: decideClipsOf(offered) }).counts, objective: Boolean(r.filled?.objective), lookKept: false, personSpoke: personSaid(r.parts) || Boolean(r.parts.expanded?.trim()) }), executed.asked.length) : null;
+  if (afterAsks) executed.properties.push(afterAsks);
   const done = personalized ? { changes: personalized.changes, skipped: personalized.skipped } : null;
   const decision = decidedRecord(decided, { brief: r.parts, pkg: r.pkg, block: r.blockRecord, personalized: done, lookKept: false, footageClips: r.clips.length, brandRead: false, executed, ...(cost ? { cost } : {}), editorRules: editorRulesFor(r.pkg.editorRules, out, forEdl), request: requestRecordOf(r.filled ?? null), ...(r.planned ? { plan: planAfterCut(r.planned, { edl: out, clips: forEdl, changes: done?.changes ?? [], skipped: done?.skipped ?? [], ran: done !== null }) } : {}) });
   // decidedRecord gives null for a record it cannot make (the cut is then saved without one); an evaluation needs one.

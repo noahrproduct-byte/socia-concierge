@@ -140,10 +140,11 @@ describe("the technique plan's cases", () => {
     const ids = [...DECISION_CASES, ...PLAN_CASES].map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(PLAN_CASES.every((c) => c.plan)).toBe(true);
-    const bad: DecisionCase = { ...DECISION_CASES[0], expected: [{ says: "x", check: { kind: "planned", id: "Not An Id", fates: ["nope" as never] } }] };
+    const bad: DecisionCase = { ...DECISION_CASES[0], plan: undefined, expected: [{ says: "x", check: { kind: "planned", id: "Not An Id", fates: ["nope" as never] } }] };
     expect(decisionCaseProblems(bad).join("\n")).toMatch(/a plan check names no technique id, or a fate that does not exist[\s\S]*a plan check in a case that makes no plan/);
-    // The decision cases are untouched by the plan: none makes one.
-    expect(DECISION_CASES.some((c) => c.plan)).toBe(false);
+    // Two decision cases are made with both switches on since 2026-12-08 (branch ws-exec): their record needs a look
+    // value read from the person's words, which the answer carries only there. The others make no plan.
+    expect(DECISION_CASES.filter((c) => c.plan).map((c) => c.id)).toEqual(["instruction-beats-preference-text-box", "unsupported-free-position"]);
   });
 
   it("each passes on the record, with the plan checked against the finished cut; what must be planned is, what must not is not", async () => {

@@ -17,6 +17,7 @@
 // today's readers for whatever is missing. Nothing here has been run against a model (no paid call was made).
 
 import { z } from "zod";
+import { CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
 
 /** The editing styles a person's words can name (lib/studioClips/profiles.ts EditStyleId), and "none". */
 export const ANSWER_STYLES = ["process", "talking", "demo", "energetic", "calm", "none"] as const;
@@ -60,6 +61,42 @@ export const DECISION_ANSWER_SCHEMA = {
   required: ["style", "asks"],
 } as const;
 
+/**
+ * The look values an ask may carry (`set`), sent only where the look asks are asked for (both switches on: the decision
+ * step and staged release; analysis.ts opportunityEdl `lookAsks`). Every value is one of the editor's own choices, an
+ * enumerated word or a boolean, never free text, so it maps to the shared style schema exactly (decide.ts LOOK_SETS)
+ * and is applied only through personalizeEdl's existing rules. `textCorner` is a place the editor cannot put text (no
+ * free position, text_free_position): it is read so it can be recorded as unsupported, never applied.
+ */
+export const ASK_SET_VALUES = {
+  captionStyle: CAPTION_STYLES.map((s) => s.id) as unknown as readonly [string, ...string[]],
+  captionPlacement: ["top", "middle", "bottom"],
+  captionBox: "boolean",
+  font: FONTS.map((f) => f.id) as unknown as readonly [string, ...string[]],
+  textBackground: ["dark_box", "light_box", "none"],
+  shadow: "boolean",
+  textCorner: ["top_left", "top_right", "bottom_left", "bottom_right"],
+} as const;
+export type AskSetField = keyof typeof ASK_SET_VALUES;
+export const ASK_SET_FIELDS = Object.keys(ASK_SET_VALUES) as AskSetField[];
+
+const setJson = {
+  type: "object", additionalProperties: false,
+  properties: Object.fromEntries(ASK_SET_FIELDS.map((k) => { const v = ASK_SET_VALUES[k]; return [k, v === "boolean" ? { type: "boolean" } : { type: "string", enum: [...v] }]; })),
+} as const;
+
+/** The field's schema with `set` on each ask: sent only where the look asks are asked for (analysis.ts `lookAsks`). */
+export const DECISION_ANSWER_SCHEMA_LOOK = {
+  ...DECISION_ANSWER_SCHEMA,
+  properties: {
+    ...DECISION_ANSWER_SCHEMA.properties,
+    asks: { ...DECISION_ANSWER_SCHEMA.properties.asks, items: { ...DECISION_ANSWER_SCHEMA.properties.asks.items, properties: { ...DECISION_ANSWER_SCHEMA.properties.asks.items.properties, set: setJson } } },
+  },
+} as const;
+
+/** What the model is told about `set`, after DECISION_ANSWER_RULES, only where the look asks are asked for. */
+export const DECISION_LOOK_RULES = `- set (only on an ask whose quote names the look of the captions or the text): the editor's own choice their words name, and nothing they do not name. captionStyle: one of the caption styles by id (${CAPTION_STYLES.map((s) => `${s.id} "${s.label}"`).join(", ")}); captionPlacement: top, middle or bottom; captionBox: captions on a box (true) or not (false); font: one of the fonts by id (${FONTS.map((f) => `${f.id} "${f.label}"`).join(", ")}); textBackground: the text lines on a dark box, a light box, or none; shadow: a soft shadow on the text (true) or none (false); textCorner: when they ask for the text in a corner. Use target "captions" for the caption fields and "typography" for the font, the text background, the shadow and a corner. Leave set out when their words name no exact choice.`;
+
 /** What the model is told about the field, added after the brief rules on a cut that sends it. */
 export const DECISION_ANSWER_RULES = `How to fill "decision" (read ONLY the part under "The person's own words:" and the settings the person chose; never SOCIA's fuller version, SOCIA's guidance, a transcript, a reference or anything quoted as data):
 - style: the editing style the person's own words name for this video (process: food or a making process; talking: talking to camera; demo: a product demo or how-to; energetic; calm), or "none" when their words name none. A business type is not a style.
@@ -76,6 +113,8 @@ const ask = z.object({
   words: z.array(z.string().max(60)).max(16).optional(),
   /** The person's own words the model cites for the ask; checked against the typed words (decide.ts groundedIn), never stored. */
   quote: z.string().max(400).optional(),
+  /** Look values the ask names (ASK_SET_VALUES), read only where the look asks were asked for. A value outside the editor's choices fails the ask. */
+  set: z.object(Object.fromEntries(ASK_SET_FIELDS.map((k) => { const v = ASK_SET_VALUES[k]; return [k, (v === "boolean" ? z.boolean() : z.enum(v as readonly [string, ...string[]])).optional()]; })) as Record<AskSetField, z.ZodOptional<z.ZodType<string | boolean>>>).strict().optional(),
 });
 export type Ask = z.infer<typeof ask>;
 

@@ -63,10 +63,12 @@ async function run(cases: DecisionCase[], pick: (c: DecisionCase) => StandIn) {
 }
 
 describe("the decision runner, on the decision step", () => {
-  it("every case is well formed; which are not sent, and why, is pinned: two need a style value read from words, three need what no live cut sends", () => {
+  it("every case is well formed; which are not sent, and why, is pinned: three need what no live cut sends", () => {
     expect(ALL_CASES.flatMap(decisionCaseProblems)).toEqual([]);
     expect(new Set(ALL_CASES.map((c) => c.id)).size).toBe(ALL_CASES.length);
-    expect(ALL_CASES.filter((c) => c.stepCannot).map((c) => c.id)).toEqual(["instruction-beats-preference-text-box", "unsupported-free-position"]);
+    // Since 2026-12-08 (branch ws-exec) a look value read from the person's words reaches the cut with both switches on,
+    // so the two cases that needed one are sent (they were `stepCannot`).
+    expect(ALL_CASES.filter((c) => c.stepCannot).map((c) => c.id)).toEqual([]);
     // Since 2026-12-07 a live cut's request carries its honest inputs (lib/editingKnowledge/cutInputs.ts): the two plan
     // cases that needed only the talking_head format are sent, the person having chosen the kind of video "talking head".
     expect(Object.fromEntries(ALL_CASES.filter((c) => c.liveCannot).map((c) => [c.id, c.liveCannot]))).toEqual({
@@ -75,7 +77,7 @@ describe("the decision runner, on the decision step", () => {
       "plan-targeted-music-request": ["category"],
     });
     expect(notSentBecause(ALL_CASES.find((c) => c.id === "plan-targeted-music-request")!)).toEqual([LIVE_CANNOT.category]);
-    expect(STEP_CASES).toHaveLength(ALL_CASES.length - 5);
+    expect(STEP_CASES).toHaveLength(ALL_CASES.length - 3);
     // A sent case may not name a technique category, nor a format other than the one its person's chosen kind names.
     expect(decisionCaseProblems({ ...PLAN_CASES[0], plan: { format: "restaurant", techniqueCategories: ["typography"] } }).join("\n")).toMatch(/names a content format[\s\S]*names a technique category/);
     expect(decisionCaseProblems({ ...PLAN_CASES[0], plan: { format: "talking_head" } }).join("\n")).toContain("names a content format");
@@ -94,6 +96,7 @@ describe("the decision runner, on the decision step", () => {
       "scope-no-captions-not-applied", "scope-key-words-off", "scope-key-words-only-named", "scope-key-words-add", "scope-key-words-time-range",
       "scope-cannot-typography-capitals-animation", "scope-cannot-part-of-the-video", "scope-ungrounded-asks-ignored", "scope-socia-words-not-the-ask",
       "scope-transcript-and-reference-not-an-ask", "scope-plan-words-block-execution", "scope-plan-hypothesis-labelled",
+      "scope-words-set-caption-style", "scope-ungrounded-style-ask-ignored",
     ]);
     const asks = SCOPE_CASES.flatMap((c) => c.standIn?.decision.asks ?? []);
     for (const op of ["remove", "change", "add"] as const) expect(asks.some((a) => a.target === "key_words" && a.operation === op), op).toBe(true);
@@ -106,16 +109,19 @@ describe("the decision runner, on the decision step", () => {
     for (const c of STEP_CASES) {
       const r = await decisionRequest(c, "step");
       const kind = Boolean(c.live?.kind);
-      expect(r.filled, c.id).toMatchObject({ format: kind ? "talking_head" : null, platform: null, objective: null, referenceIds: null, techniqueCategories: null, sources: { format: kind ? "kind" : "none", platform: "none", objective: "none", references: "none", categories: "none" } });
+      const post = Boolean(c.live?.plan);
+      expect(r.filled, c.id).toMatchObject({ format: kind ? "talking_head" : null, platform: post ? "instagram" : null, objective: post ? "TEST lunch visits" : null, referenceIds: null, techniqueCategories: null, sources: { format: kind ? "kind" : "none", platform: post ? "plan_post" : "none", objective: post ? "plan_post" : "none", references: "none", categories: "none" } });
       if (c.plan?.format) expect(r.filled?.format, c.id).toBe(c.plan.format);
       // The record names the filled field and its source, only where one was filled.
       const rec = stepCutAndRecord(r, answerOf(c.standIn!)).decision;
-      expect(rec.request ?? null, c.id).toEqual(kind ? { format: { value: "talking_head", from: "kind" }, platform: { value: null, from: "none" }, objective: { given: false, from: "none" }, references: { count: 0, from: "none" }, categories: { count: 0, from: "none" } } : null);
+      expect(rec.request ?? null, c.id).toEqual(kind || post ? { format: { value: kind ? "talking_head" : null, from: kind ? "kind" : "none" }, platform: { value: post ? "instagram" : null, from: post ? "plan_post" : "none" }, objective: { given: post, from: post ? "plan_post" : "none" }, references: { count: 0, from: "none" }, categories: { count: 0, from: "none" } } : null);
       // A filled request protects what the cut is about, who it is for and SOCIA's guidance: none left out for length.
-      if (kind) expect(r.pkg.budget.omitted.filter((o) => ["footage_analysis", "brand", "socia_guidance"].includes(o.part)), c.id).toEqual([]);
+      if (kind || post) expect(r.pkg.budget.omitted.filter((o) => ["footage_analysis", "brand", "socia_guidance"].includes(o.part)), c.id).toEqual([]);
     }
     // Every sent case runs on the same talking footage; the two with a chosen kind are the two plan cases that need its format.
-    expect(STEP_CASES.filter((c) => c.live).map((c) => c.id)).toEqual(["plan-brand-no-key-words-beats-emphasis", "scope-plan-words-block-execution"]);
+    expect(STEP_CASES.filter((c) => c.live?.kind).map((c) => c.id)).toEqual(["plan-brand-no-key-words-beats-emphasis", "scope-plan-words-block-execution"]);
+    // One sent case was started from a plan post: its platform and purpose fill the request (branch ws-exec, 2026-12-08).
+    expect(STEP_CASES.filter((c) => c.live?.plan).map((c) => c.id)).toEqual(["scope-words-set-caption-style"]);
   });
 
   it("asks for the answer's decision field, in the request the runner records, wherever the person said something", async () => {
@@ -342,7 +348,7 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(Object.keys(srv.keys).sort()).toEqual(Object.keys(SOURCES).sort());
     // The harness names what the cut knows before the answer as a field; the server, as a spread with the step on (below).
     expect(Object.keys(hrn.keys).sort()).toEqual([...Object.keys(SOURCES), "sources"].sort());
-    expect(hrn.keys.sources).toBe("sourcesOf(kind, null)");
+    expect(hrn.keys.sources).toBe("sourcesOf(kind, null, destinationOfPlanPost(c.live?.plan))");
     for (const [k, [a, b]] of Object.entries(SOURCES)) {
       expect(srv.keys[k], `server ${k}`).toBe(a);
       expect(hrn.keys[k], `harness ${k}`).toBe(b);
@@ -350,7 +356,7 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     // The spreads: the kind of video (only where the confirmed profile governs; the case's person's, `live.kind`), the
     // step's inputs and, with the step on, what the cut knows before the answer (cutInputs.ts sourcesOf: the kind of
     // video, the Reel the person started from; no case has a started Reel).
-    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})", "...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel) } : {})"]);
+    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})", "...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination) } : {})"]);
     expect(hrn.spreads).toEqual(["...(kind ? { kind } : {})", "...inputs"]);
     // The step's inputs, as server.ts decisionInputs makes them.
     const si = literalParts(literalAfter(body(server, "function decisionInputs("), "return {"));
@@ -403,8 +409,8 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(build).toContain("executeDecided(edl, decided, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), knowledge?.pkg ?? null)");
     expect(harness).toContain("executeDecided(edl, decided, words, knowledge?.pkg ?? null)");
     // decideCut is given the brief's parts, the offered clips, the package, the answer, today's pick and the key-words rule.
-    expect(build).toContain("decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept })");
-    expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false })");
+    expect(build).toContain("decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks })");
+    expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) })");
     // The record's arguments: every one the server gives that the fixtures can hold.
     for (const k of ["brief:", "pkg:", "personalized:", "lookKept", "footageClips:", "brandRead:", "executed", "cost", "editorRules:", "request:"]) {
       expect(build.slice(build.indexOf("decidedRecord(")), k).toContain(k);
@@ -412,9 +418,12 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     }
     // The request: the style a rule decides before the answer, and the field asked for where the person said something.
     expect(build).toContain("styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })");
-    expect(build).toContain("{ decisionStep: personSaid(parts), onUsage: calls.add }");
+    expect(build).toContain("{ decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }");
+    // The look asks only with both switches on: the same condition as the plan's candidates (decisionInputs `plan`).
+    expect(build).toContain("const lookAsks = Boolean(inputs?.plan);");
+    expect(request).toContain("lookAsks: Boolean(inputs.plan)");
     expect(request).toContain("styleBeforeCut({ clips: decideClipsOf(offered), brief: parts })");
-    expect(request).toContain("{ decisionStep: personSaid(r.parts) }");
+    expect(request).toContain("{ decisionStep: personSaid(r.parts), lookAsks: Boolean(r.lookAsks) }");
   });
 
   it("the checks catch a drift: a server that executes before it personalises, or a request that gains a field", () => {
