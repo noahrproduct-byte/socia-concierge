@@ -5,6 +5,7 @@
 // is always what is made. Layout (wrapping, shrinking to fit, position in the
 // safe zone) is pure and tested; only drawTextLayer() touches a canvas.
 import { canvasFont, ensureTextFonts } from "./textFonts";
+import type { SafeZoneId } from "./safeZones";
 import { TEXT_PRESETS, frameScale, safeZoneFor, type SafeZone, type TextFont, type TextPreset, type TextSlot, presetInStyle } from "./textPresets";
 import type { FontId } from "./studioClips/style";
 
@@ -32,7 +33,7 @@ export type TextLayout = {
   rtl: boolean;
 };
 
-export type LayoutArgs = { preset: TextPreset; text: string; slot?: TextSlot | null; width: number; height: number; measure: Measure };
+export type LayoutArgs = { preset: TextPreset; text: string; slot?: TextSlot | null; width: number; height: number; measure: Measure; /** the cut's safe zone (lib/safeZones.ts); absent = the editor's */ zone?: SafeZoneId };
 
 const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 /** Hebrew, Arabic and the scripts written right to left: the line is laid out that way. */
@@ -111,9 +112,9 @@ function wrapAt(paras: string[], font: TextFont, px: number, maxWidth: number, m
  * outside the zone: when it can't fit, `fits` is false and nothing should be
  * drawn or exported.
  */
-export function layoutTextLayer({ preset, text, slot, width, height, measure }: LayoutArgs): TextLayout {
+export function layoutTextLayer({ preset, text, slot, width, height, measure, zone: zoneId }: LayoutArgs): TextLayout {
   const scale = frameScale(width, height);
-  const zone = safeZoneFor(width, height);
+  const zone = safeZoneFor(width, height, zoneId);
   const pad = { x: Math.round(preset.box.padding.x * scale), y: Math.round(preset.box.padding.y * scale) };
   const barW = preset.box.accentBar ? Math.round(10 * scale) : 0, barGap = preset.box.accentBar ? Math.round(18 * scale) : 0;
   const boxW = Math.round(zone.width * preset.widthPct);
@@ -256,12 +257,12 @@ export function drawTextLayer(ctx: Ctx, preset: TextPreset, layout: TextLayout):
   ctx.restore();
 }
 
-export type RenderArgs = { presetId: TextPreset["id"]; text: string; slot?: TextSlot | null; width: number; height: number; /** the video's font (its Style); the preset's own when absent */ font?: FontId | null; /** the video's text background (its Style): "outline", the clean shadow, or a dark, light or brand-coloured box */ textBox?: string | null; /** the brand colour, for the "accent" background */ accent?: string | null };
+export type RenderArgs = { presetId: TextPreset["id"]; text: string; slot?: TextSlot | null; width: number; height: number; /** the video's font (its Style); the preset's own when absent */ font?: FontId | null; /** the video's text background (its Style): "outline", the clean shadow, or a dark, light or brand-coloured box */ textBox?: string | null; /** the brand colour, for the "accent" background */ accent?: string | null; /** the cut's safe zone; absent = the editor's */ zone?: SafeZoneId };
 export type RenderedText = { url: string; width: number; height: number; layout: TextLayout };
 
 const cache = new Map<string, Promise<RenderedText>>();
 const CACHE_MAX = 48;
-export const renderKey = (a: RenderArgs): string => JSON.stringify([a.presetId, a.text, a.slot ?? null, a.width, a.height, a.font ?? null, a.textBox ?? null, a.textBox === "accent" ? a.accent ?? null : null]);
+export const renderKey = (a: RenderArgs): string => JSON.stringify([a.presetId, a.text, a.slot ?? null, a.width, a.height, a.font ?? null, a.textBox ?? null, a.textBox === "accent" ? a.accent ?? null : null, ...(a.zone && a.zone !== "editor" ? [a.zone] : [])]);
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** Text widths from a shared 2D context, for live fit checks in the UI. Null where there is no canvas. */
@@ -293,7 +294,7 @@ export function renderTextLayer(a: RenderArgs): Promise<RenderedText> {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("no canvas");
     const measure: Measure = (text, font) => { ctx.font = font; return ctx.measureText(text).width; };
-    const layout = layoutTextLayer({ preset, text: a.text, slot: a.slot, width: canvas.width, height: canvas.height, measure });
+    const layout = layoutTextLayer({ preset, text: a.text, slot: a.slot, width: canvas.width, height: canvas.height, measure, zone: a.zone });
     drawTextLayer(ctx, preset, layout);
     return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, layout };
   })();

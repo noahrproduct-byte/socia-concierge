@@ -371,6 +371,10 @@ export type Edl = {
   actionSound?: boolean;
   /** The sound mixed in, from the person's own playlist (lib/music/tracks.ts), and the two levels they chose. */
   soundtrack?: Soundtrack;
+  /** The text safe zone of the destination the cut was made for (lib/safeZones.ts). Absent = the editor's zone, which every cut made before platform zones keeps. */
+  safeZone?: import("../safeZones").SafeZoneId;
+  /** The brand's confirmed look was applied to this cut, once (lib/studioClips/brandLook.ts): the preference and when. Absent = not applied. */
+  brandLook?: { id: string; at: string };
   /** When SOCIA coloured the cut on its own (lib/studioClips/autoLook.ts), once per cut whatever happened. */
   lookAuto?: string;
   /** The editing style the cut was made in (lib/studioClips/profiles.ts): its pacing, joins and speech trimming. Absent = food and process. */

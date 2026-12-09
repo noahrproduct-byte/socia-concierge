@@ -26,7 +26,8 @@
 // browser export draw the same frame.
 import React from "react";
 import { Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { readableOn, safeZoneFor } from "@/lib/textPresets";
+import { readableOn } from "@/lib/textPresets";
+import { useSafeZone } from "./zoneContext";
 import type { SceneSpan } from "@/lib/studioClips/scenes";
 import { SCENE_ICONS, type IconShape, type SceneIconId } from "@/lib/studioClips/sceneIcons";
 import type { ArtMove, ArtTone, SceneArt } from "@/lib/studioClips/sceneArt";
@@ -157,7 +158,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   const soft = (a: number) => (light ? `rgba(33,33,38,${a})` : `rgba(255,255,255,${a})`);
   const f = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const { scene } = span;
   // A split-screen panel has the whole top of the frame to itself, so its type is set larger than a card's.
   const s = (Math.min(width, height) / 1080) * (split ? (scene.kind === "steps" ? 1.2 : 1.25) : 1);

@@ -53,14 +53,17 @@ published source an entry cites: the seed's test checks that each cited address 
 
 ## Open items for the owner
 
-- **The safe zone.** The editor keeps the bottom 480 px of 1920 (25%) clear of text (`lib/textPresets.ts`
-  `SAFE_INSETS_REF`). Meta's Reels ads page asks for the bottom 35% (672 px) to be kept clear, so the editor's text
-  zone runs 192 px into that area. Meta's figure is ads guidance; no official page documents organic Reels, and no
-  official top or side figures were found. The comment in `lib/textPresets.ts` that calls the zone clear on Reels and
-  TikTok has no support in the research. Nothing was changed; it is the owner's decision.
-- **A brand look against "grade only to fix".** `look-serves-the-brand-mood` records a creative look as a preference a
-  brand can state; the editor's own rule that colour correction fixes and never stylises (`grade-only-to-fix`, held
-  back) stands. Nothing was changed.
+- **The safe zone (built 2026-12-08).** One table, `lib/safeZones.ts`: organic keeps the editor's zone (no official
+  organic, top or side figure exists); Meta ads use Meta's official bottom 35% (672 px of 1920; top and sides stay the
+  editor's); TikTok and YouTube ads publish no figure, so the editor's zone stands there too. A cut stores `safeZone`
+  only for a Meta ad; every saved cut has none and renders as before, and a cut with a hand-placed line is never
+  stamped. The editor's overlay and text fit check read the cut's zone. Not yet reachable: nothing in a cut knows its
+  destination or that it is an ad, so `withDestinationZone` waits for the cut path to pass one.
+- **A brand look against "grade only to fix" (built 2026-12-08).** `lib/studioClips/brandLook.ts`: only a look the
+  person stated and confirmed is applied, as the theme's grade over the corrected picture (contrast and saturation;
+  brightness and a named grade are not applied). Observed or proposed looks, a project instruction, a look already
+  chosen, and a different kind of video all leave the cut as it was; brands without a confirmed look keep
+  `grade-only-to-fix`. Waits for one call in `lib/studioClips/server.ts` after `withDefaultTheme`.
 - **Meta's music rule for business accounts.** Whether Meta gives business accounts fewer tracks for organic posts is
   not confirmed: the help page did not load and only a search snippet says so. No entry states it as fact; a person
   must open it signed in.
