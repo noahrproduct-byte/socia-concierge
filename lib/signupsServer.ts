@@ -13,8 +13,8 @@ const LIVE_SUBSCRIPTION = ["active", "trialing", "past_due"];
  * failed membership read counts as no membership (only post-close accounts
  * ever reach that read, so no existing customer can be locked out by it).
  */
-export async function closedOut(user: Pick<User, "id" | "created_at">, client?: SupabaseClient | null): Promise<boolean> {
-  if (SIGNUPS_OPEN || !madeAfterClose(user.created_at)) return false;
+export async function closedOut(user: Pick<User, "id" | "created_at">, client?: SupabaseClient | null, open: boolean = SIGNUPS_OPEN): Promise<boolean> {
+  if (open || !madeAfterClose(user.created_at)) return false;
   const db = client ?? createServiceClient();
   if (!db) return true;
   const [members, profile] = await Promise.all([
