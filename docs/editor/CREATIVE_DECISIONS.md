@@ -729,7 +729,11 @@ style is taken only where the person typed words. Absent or malformed, each
 part reads as not said (`readAnswer`), and today's readers decide it: pickStyle's style and the genre acted on as before
 when the field is missing (so in that fallback the business type can decide the style, as it does today, and the record
 says `pick_style` with its basis, `niche` included), the typed-word reading of pickStyle for the style alone when only the style is missing, and
-today's key-words rule. No call is added, and no customer credit is charged.
+today's key-words rule. No call is added, and no customer credit is charged. With both switches on (branch
+`ws-exec`) each ask may also carry `set`: the look values the person's words name, as the editor's own ids (a caption
+style, top/middle/bottom, a box on or off, a font, a dark or light text box or none, a shadow, a corner); the schema
+(`DECISION_ANSWER_SCHEMA_LOOK`) and one added rule line (`DECISION_LOOK_RULES`) are sent only there, so the step-on,
+staged-off request is byte for byte what it was (`cutKnowledgeOn.parity.test.ts`).
 
 **What is done with the asks (6e): never more than main.** What decides each property on main today, for a new cut on
 the server, and what a grounded ask may do with the step on:
@@ -743,14 +747,21 @@ the server, and what a grounded ask may do with the step on:
 | Key words in a time range | Nothing: marks are words, matched wherever said | Changes only marks said inside the range and nowhere else; every mark said outside it stays as the switch-off path has it. `add` adds the named words said only inside; `change` keeps inside only the named words and the numbers and names main always adds. A word said on both sides is left as it was. A range wholly past the end is `unsupported`, one past the end is held to it; taking marks off in a range changes nothing |
 | Graphics none | The editor's graphics control (off for a new cut); no model field | Records that the cut has none (a new cut never has graphics) |
 | Graphics some or many | The graphics control, or a style the person chose (in the browser) | Recorded `unsupported`, `no_field` |
+| Caption style, place and box; font; text background; shadow (whole video) | The editor's Style tab controls, on any cut; a confirmed preference through `personalizeEdl`'s rules | Only with both switches on (the decision step and staged release, branch `ws-exec`): an ask whose target names the field and which carries the value (`answer.ts` `set`, the editor's own ids and words only) is decided on the ladder (`decide.ts` `askAt`: the person's words at rank 2 against the package's sources for the path) and, where it wins, applied by `personalizeEdl`'s existing rule at the instruction's rank (its `asks` option). Over a confirmed preference: the ladder's order, as the Style tab overrides a saved style on any cut. Not over a look the person chose (a reference, a ready-made style): `not_applied`. Another target than the field's: `not_applied`. Part of the video or one element: `unsupported`, `scope`. With either switch off, `set` is never asked for or read |
+| (any look value above) | | Grounded only where the quote names both the setting and the value in the editor's own names (`LOOK_NAMES`: the labels the editor shows for each caption style, font, caption position, "Box behind captions", the text backgrounds "Dark box", "Light box", "Soft shadow", and each setting's own name, derived from those option definitions), and only for an ask to `change` or `add`. Otherwise nothing is set and the record has `instruction.not_grounded`, with no source and the reason. This checks the model's claim against the person's text with the editor's own names; it is not a reader of intent: the model still does the reading, and software only refuses a value the person's words do not contain. A value the editor calls "None" (a box or a shadow turned off) has no name to ground and is never set this way |
+| Text in a corner | Nothing: the editor has no free position | Recorded `unsupported`, `editor_cannot`, capability `text_free_position`; the person's ask the loser, `editor_cannot` |
 
-Rule A, stored preferences: an ask never overrides a brand's stored preference (confirmed, or a rejection) by itself; it
-does only where main's own rule for that property lets the person's words decide this cut (for key words,
-`keyWordsRule` as `knowledgeForCut` calls it). Otherwise the preference stands, the ask is not applied, the ladder's own
+Rule A, stored preferences: the person's own typed words for this video are this video's instruction and rank above a
+brand's stored preference (confirmed, or a rejection), the owner's order; but a reading of them overrides one only where
+the words themselves carry it, and nothing else does. For key words, that is where main's own rule lets the person's
+words decide this cut (`keyWordsRule` as `knowledgeForCut` calls it). For a look value (the rows above, both switches
+on), that is where the quote, already found in what they typed, names both the setting and the value in the editor's
+own names for them (`decide.ts` `setGrounded`, below) and the ask is to change or add it. Otherwise the preference stands, the ask is not applied, the ladder's own
 winner is recorded, and the note says: "Not applied: a stored preference of the brand decides this, and main's own rule
 for this cut does not let the person's words override it." Rule B, nothing stored in the way: an ask is followed only if
 its quote is grounded and holds at least two words of the typed prompt, and only for what main's model answer could
-already set; otherwise: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or
+already set or, since branch `ws-exec` with both switches on, what main's controls can set for that field through a rule
+`personalizeEdl` already has, and only on a field the ask is about (its target); never more; otherwise: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or
 SOCIA's own rule does), so a reading of the person's words does not either." The key-words ladder is obeyed: where its
 winner is not the person's ask, the ask is not applied and the record says why. For key words the trust left in the
 model's reading is main's: a grounded ask does only what main's model could do with the same words in its own answer.
@@ -760,7 +771,8 @@ rightly is what the paid, deferred evaluation cases test (`lib/studioClips/evals
 decision cases in `lib/studioClips/evals/`), not this code.
 
 Every other ask: captions or anything else over a part, and any ask about one element, is recorded in `unsupported`
-with reason `scope`; typography, capitalisation and animation (G5 to G7) with reason `no_field`; lines, the ending, pace,
+with reason `scope`; typography, capitalisation and animation (G5 to G7) carrying no look value the editor has a rule
+for, with reason `no_field` (capitals: the editor's case control has no rule; animation and per-element typography: no field); lines, the ending, pace,
 transitions and length as done by the model's own answer (`elsewhere`). The step does not change who acts on a stored
 "no key words" from the model's reading (the S1 rule of section 13 is not built: it would trust the model's reading of
 what the person's words are about).
@@ -955,6 +967,13 @@ its rules' checks, each planned technique's check on the record); the plan's eva
 (`decisions.cases.ts` `PLAN_CASES`, scored with no model in `decisions.test.ts`, each statement shown to fail on a plan
 changed to break it; a paid run, `scripts/evals/decision-cases.ts --plan`, adds whether the model followed the guide).
 
+**After the answer (branch `ws-exec`).** The plan is made before the call and cannot see the person's look asks. After
+the answer the same pure step is run again over the SAME package with the asks' decisions on the ladder
+(`decide.ts` `decisionsAfterAsks`, `afterAsksEntry`; no second retrieval, no model call), and the record says how many
+planned items lost a path to the asks or would not be planned (`plan.after_asks`). It changes no cut: the guide was
+already sent, and no technique executes where the person typed words. Categories from the brief's chosen controls
+were not built instead: they reach the server only as text.
+
 **Not built, not known.** Whether the model follows the guide, and whether a cut is better for it, is untested: no paid
 call was made, and nothing here may be claimed as an improvement before the consolidated testing stage
 (`docs/editing-knowledge/CONSOLIDATED-TESTING.md`, step 6b). With the decision step a real cut names a content format
@@ -982,8 +1001,8 @@ with its source, as ids, counts and fixed words: never the objective's words.
 | Field | Source | Mapping | Null when |
 | --- | --- | --- | --- |
 | `format` | the kind of video the person chose ("Kind of video", `cutKinds.ts` `chosenKind`; offered only where the confirmed profile governs and the brand has a preference for that kind) | `KIND_FORMAT`: a kind whose key is one of the ten formats' own names in words ("talking head" is `talking_head`); any other kind, none | no such kind. Not from the footage: footage measured as talk (`styleBeforeCut`) is not a person talking to camera (a voice-over over b-roll measures the same), and nothing the server holds before the model call establishes one (the clip card's `people` and `speech.present` say a person is in the clip and speech is heard, not that they speak to the lens; its `action` and `tags` are a model's words, and reading them would be a word list). Never from the niche (R9), the person's words or the model's answer |
-| `platform` | the destination the cut is made for, set by the person or the plan (a plan post, an opportunity, a destination chosen in the brief) | as set | always today: no cut path knows a destination |
-| `objective` | the same destination's goal or objective, as set | as set (retrieval orders with its words and selects nothing, R7) | always today, as `platform`; never inferred from words |
+| `platform` | the plan post the cut was started from (the Planner's "Open the editor" passes `plan` and `i` to the editor, which sends them to the brief route; the post is read from this brand's plan only with the step on; branch `ws-exec`) | `destinationOfPlanPost`: the plan's platform when it names one of the four exactly | not started from a plan post (an opportunity carries none, the brief has no destination control), or the post names no platform |
+| `objective` | the same plan post's purpose (the pillar or priority it serves) | at most 200 characters (retrieval orders with its words and selects nothing, R7) | as `platform`; never inferred from the person's words |
 | `referenceIds` | the brand's reference row for the public Reel the person started "make a video like this" from (the brief's Reel code) | the row whose link is the Reel's rebuilt link, of this brand only | no row yet (the first cut from a Reel: the row is written after it), another brand's row only, a file instead of a Reel, or no code |
 | `techniqueCategories` | none | none | always: a category both filters and selects every technique in it, so it would claim an ask the cut never made; the plan does the selecting |
 

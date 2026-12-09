@@ -55,7 +55,9 @@ import { personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized }
 import { decisionRecordFrom, parsedRecord, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision, DecisionCost } from "@/lib/creativeDecision/types";
 import type { EditingContextPackage } from "@/lib/editingKnowledge/types";
-import { decideCut, decidedRecord, decisionEngineOn, executeDecided, type MovedInputs, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
+import { withDestinationZone } from "@/lib/safeZones";
+import { lookPrefOf, withBrandLook, type LookPref } from "./brandLook";
+import { afterAsksEntry, decideCut, decidedRecord, decisionEngineOn, decisionsAfterAsks, executeDecided, type MovedInputs, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
 import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
 import { planAfterCut, planTechniques, type TechniquePlan } from "@/lib/creativeDecision/plan";
 import { stagedReleased } from "@/lib/editingKnowledge/stagedFlag";
@@ -608,6 +610,9 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // The sound chosen from the playlist stays with the cut.
   if (row.edl.soundtrack) edl.soundtrack = row.edl.soundtrack;
   if (row.edl.lookAuto) edl.lookAuto = row.edl.lookAuto;
+  // Where the cut was made for (its text safe zone) and the brand's look decided for it stay with the cut, as its look does.
+  if (row.edl.safeZone) edl.safeZone = row.edl.safeZone;
+  if (row.edl.brandLook) edl.brandLook = row.edl.brandLook;
   // The voiceover was paid for: it stays, and "Write it again" fits it to the new cut.
   if (row.edl.voiceover) edl.voiceover = row.edl.voiceover;
   if (row.edl.voiceAuto) edl.voiceAuto = row.edl.voiceAuto;
@@ -872,10 +877,19 @@ export async function buildFromBrief(client: Supa, args: {
   let notRead: KnowledgeNotRead | null = null;
   let emptyPkg: EditingContextPackage | null = null;
   const inputs = engine ? decisionInputs(offered, all, takes, acct) : null;
+  // Where the video is going (a plan post's platform and purpose), read only with the decision step and only where the
+  // cut was started from one (CutKnowledgeInputs.destination); it fills the request's platform and objective
+  // (cutInputs.ts filledInputs) and is never read from words. A read that fails is no destination.
+  const destination = engine && args.knowledge?.destination ? await args.knowledge.destination().catch(() => null) : null;
+  // The look values the person's words name (answer.ts `set`), asked for only with both switches on (the plan's release).
+  const lookAsks = Boolean(inputs?.plan);
   // What the request was filled with (lib/editingKnowledge/cutInputs.ts filledInputs: the kind of video the person
   // chose, the Reel they started from), for the record and the plan; only with the decision step.
   let requested: FilledInputs | null = null;
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, ...leftOf(waitFrom) });
+  // The brand's preferences this cut reads, as retrieval loads them: only where the account is on the editing
+  // knowledge rollout (nothing is loaded otherwise), for its confirmed look (withBrandLook below).
+  let brandPrefs: LookPref[] | null = null;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p.map(lookPrefOf); }, ...leftOf(waitFrom) });
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
   const before = engine ? safely(() => styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })) : null;
@@ -887,10 +901,10 @@ export async function buildFromBrief(client: Supa, args: {
   // With the decision step, one classification for the cut (lib/creativeDecision/decide.ts): the prompt names only the
   // style a rule can decide before the answer; the answer's reading of the person's words, the footage measured and the
   // model's genre then decide it, in that order, and the genre shapes the cut only where it agrees. Off: as before.
-  const decideOn = (raw: RawEdl | null) => decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept });
+  const decideOn = (raw: RawEdl | null) => decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks });
   // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
   const calls = usageList();
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked) : null;
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked) : null;
   const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked);
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   let stepFailed = Boolean(floor) && !decided;
@@ -925,6 +939,23 @@ export async function buildFromBrief(client: Supa, args: {
   const executed = decided ? safely(() => executeDecided(edl, decided, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), knowledge?.pkg ?? null)) : null;
   if (executed) replaceCut(edl, executed.edl);
   else if (decided) stepFailed = true;
+  // The technique plan made again after the answer over the SAME package, with the look asks the person's words decided
+  // on the ladder (decide.ts afterAsksEntry): no second retrieval, no model call; a record of what the asks did to it.
+  const afterAsks = planned && knowledge && executed?.asked?.length ? safely(() => afterAsksEntry(planned, techniquePlanFor({ ...knowledge, pkg: { ...knowledge.pkg, decisions: decisionsAfterAsks(knowledge.pkg.decisions, executed.asked!) } }, inputs, before, lookKept, personSaid(parts) || Boolean(parts.expanded?.trim()), requested as FilledInputs | null), executed.asked!.length)) : null;
+  if (afterAsks && executed) executed.properties.push(afterAsks);
+  // The brand's confirmed look (lib/studioClips/brandLook.ts), drawn on the theme's grade, which nothing above sets
+  // (the theme is the one withDefaultTheme gave; personalisation and the step set the style and the key words). Only
+  // with the decision step on and the account on the rollout (its preferences were loaded); never over a look the
+  // person chose, nor where a look value of the person's own typed words won and was applied (executed.asked).
+  const prefsRead = brandPrefs as LookPref[] | null;
+  if (engine && prefsRead) {
+    const looked = safely(() => withBrandLook(edl, { preferences: prefsRead, scope: { kindKey: kind, format: (requested as FilledInputs | null)?.format ?? null, platform: (requested as FilledInputs | null)?.platform ?? null }, projectSetsLook: lookKept || Boolean(executed?.asked?.length) }));
+    if (looked?.applied) replaceCut(edl, looked.edl);
+  }
+  // The text safe zone of where the video is going (lib/safeZones.ts), only with the decision step and a plan post's
+  // platform. No destination says whether a post is an ad (no such field exists), so `ad` is false: the editor's zone,
+  // which is never stamped, so the cut is unchanged until a destination can say so.
+  if (engine && destination?.platform) Object.assign(edl, withDestinationZone(edl, { platform: destination.platform, ad: false }));
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };

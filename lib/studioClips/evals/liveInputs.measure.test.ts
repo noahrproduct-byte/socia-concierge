@@ -22,7 +22,8 @@ import { PROTECTED_PARTS, retrieveEditingContext } from "@/lib/editingKnowledge/
 import { P1, WS_A, deps, seedTechniques } from "@/lib/editingKnowledge/testFixtures";
 import { PLAN_LIMITS, planTechniques, sentIds } from "@/lib/creativeDecision/plan";
 import { footageForRetrieval, styleBeforeCut } from "@/lib/creativeDecision/decide";
-import { DECISION_ACCOUNT, KIND_PREFERENCE, PREFERENCES, REFERENCE, decideClipsOf, decisionClips } from "./decisions";
+import { DECISION_ACCOUNT, KIND_PREFERENCE, PREFERENCES, REFERENCE, answerOf, decideClipsOf, decisionClips, stepCutAndRecord, stepRequest, type DecisionCase } from "./decisions";
+import type { Ask } from "@/lib/creativeDecision/answer";
 
 const OBJECTIVE = "more people coming in for lunch";
 const PARTS = {
@@ -97,6 +98,44 @@ describe("a live cut's honest inputs, measured (both switches on, no model)", ()
     const after = (name: string) => rows.find((r) => r.cut === name && r.when === "after")!;
     expect(after("talk + kind").format).toBe("talking_head");
     expect(after("demo + plan").format).toBe("product_demo");
+    if (process.env.SHOW_MEASURES === "1") console.table(rows);
+  });
+
+  // Branch ws-exec (2026-12-08): the destination from a plan post, and look values read from the person's typed words,
+  // through the decision runner's live request and the step's own execution (decisions.ts stepRequest, stepCutAndRecord),
+  // with a stand-in answer. "executed" is the plan's techniques set by rule; "look applied" the person's look values
+  // set by personalizeEdl's rules at the instruction's rank; "after asks" the plan re-run over the same package.
+  it("a plan post's destination, typed caption words, and nothing chosen: eligible, planned, guided, executed", async () => {
+    const ask = (quote: string, set: NonNullable<Ask["set"]>): Ask => ({ target: "captions", operation: "change", scope: "whole", quote, set });
+    const base: DecisionCase = { id: "measure", level: 3, why: "measure", brief: { prompt: PARTS.prompt }, reading: null, footage: "plain", knowledge: { preferences: true, technique: true, reference: true }, objective: OBJECTIVE, expected: [], mustNot: [], plan: {}, standIn: { decision: { style: "none", asks: [] } } };
+    const runs: [string, DecisionCase][] = [
+      ["plan post (Instagram, its purpose)", { ...base, live: { plan: { platform: "Instagram", purpose: OBJECTIVE } } }],
+      ["typed: subtitle style captions at the top", { ...base, brief: { prompt: "Make a short video about our pizza with subtitle style captions at the top." }, standIn: { decision: { style: "none", asks: [ask("subtitle style captions at the top", { captionStyle: "subtitle", captionPlacement: "top" })] } } }],
+      ["nothing chosen", base],
+    ];
+    const rows: Record<string, unknown>[] = [];
+    for (const [name, c] of runs) {
+      const r = await stepRequest(c);
+      const made = stepCutAndRecord(r, answerOf(c.standIn!));
+      const fates = (r.planned?.items ?? []).flatMap((i) => [i.fate, ...i.members.map((m) => m.fate)]);
+      const look = made.decision.properties.filter((p) => ["captions.style", "captions.placement"].includes(p.path) && p.source?.rank === "project_instruction");
+      rows.push({
+        cut: name, platform: r.filled?.platform ?? null, objective: Boolean(r.filled?.objective),
+        eligible: r.pkg.planning?.techniques.length ?? 0, planned: r.planned?.items.length ?? 0,
+        guided: fates.filter((x) => x === "guide").length, executed: fates.filter((x) => x === "execute").length,
+        lookApplied: look.filter((p) => p.execution === "applied").length,
+        afterAsks: JSON.stringify(made.decision.properties.find((p) => p.path === "plan.after_asks")?.value ?? null),
+        guideChars: r.planned?.guide?.length ?? 0,
+      });
+      if (name === "nothing chosen") {
+        // Nothing filled: the request and the record are what they were (no `request` on the record).
+        expect(r.filled?.platform ?? null).toBeNull();
+        expect(made.decision.request).toBeUndefined();
+      }
+    }
+    const row = (n: string) => rows.find((x) => String(x.cut).startsWith(n))!;
+    expect(row("plan post")).toMatchObject({ platform: "instagram", objective: true });
+    expect(row("typed")).toMatchObject({ lookApplied: 2, executed: 0 });
     if (process.env.SHOW_MEASURES === "1") console.table(rows);
   });
 

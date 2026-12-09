@@ -192,7 +192,7 @@ function fromSheet(raw: unknown, workspaceId: string, drops: Drops): ExistingPre
 // ---------------------------------------------------------------------------
 
 /** The editor's fonts by kind, for the schema's font category. */
-const EDITOR_FONT_CATEGORY: Record<EdlStyle["font"], FontSpec["category"]> = {
+export const EDITOR_FONT_CATEGORY: Record<EdlStyle["font"], FontSpec["category"]> = {
   inter: "sans", montserrat: "sans", tiktok: "sans", poppins: "sans", instrument: "sans", intertight: "sans", nunito: "sans",
   anton: "display", bebas: "display", playfair: "serif", serif: "serif", spacemono: "mono", kaushan: "script",
 } as Record<EdlStyle["font"], FontSpec["category"]>;
@@ -242,7 +242,7 @@ function setFields(raw: Record<string, unknown>, s: EdlStyle): { set: Set<string
 }
 
 /** The editor's video-wide text box as the schema's text background (lib/textPresets.ts presetInStyle draws these). */
-function textBoxStyle(s: EdlStyle): StyleSpec["typography"] {
+export function textBoxStyle(s: EdlStyle): StyleSpec["typography"] {
   switch (s.textBox) {
     case "none": return { background: { kind: "none" } };
     case "outline": return { background: { kind: "none" }, outline: {} };

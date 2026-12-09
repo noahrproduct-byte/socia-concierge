@@ -16,9 +16,10 @@
 //                 is heard, not that they speak to the lens; its `action` and `tags` are a model's words, which are not
 //                 read here). Never from the business type or niche (R9), the person's words, or the model's answer:
 //                 the request is made before the answer.
-//   platform,     the destination the cut is made for, set by the person or the plan (a plan post's platform and goal,
-//   objective     an opportunity's, a destination chosen in the brief), else null. No cut path knows one today: the
-//                 brief route, the opportunity route and the Studio project carry none. Never inferred from words.
+//   platform,     the destination the cut is made for, set by the plan: a cut started from a plan post (the editor
+//   objective     opened from the Planner, the brief route's `plan`) carries the post's platform and its purpose
+//                 (destinationOfPlanPost). An opportunity carries neither, and the brief has no destination control, so
+//                 every other cut has none. Never inferred from words.
 //   referenceIds  the brand's reference row for the public Reel the person started "make a video like this" from
 //                 (by its link, rebuilt from its code), when the brand holds one; else none. Nothing else.
 //   techniqueCategories  always none. A category in the request both filters the techniques to it and selects every
@@ -37,7 +38,7 @@ export const KIND_FORMAT: Readonly<Record<string, ContentFormat>> = Object.fromE
 export type CutSources = {
   /** The kind of video the person chose, as a key already matched against the kinds offered (cutKinds.ts chosenKind). */
   kind?: string | null;
-  /** The destination the cut is made for, set by the person or the plan; none is known on any cut path today. */
+  /** The destination the cut is made for, set by the plan (a plan post: destinationOfPlanPost); none on any other cut path. */
   destination?: { platform?: Platform | null; objective?: string | null; from: Exclude<RequestSources["platform"], "none"> } | null;
   /** The Instagram short code of the Reel the person started "make a video like this" from. */
   startedReel?: string | null;
@@ -54,12 +55,29 @@ export type FilledInputs = {
 
 /**
  * What a cut the decision step makes knows before the model is asked, as buildFromBrief gives it (and the decision
- * runner, lib/studioClips/evals/decisions.ts stepRequest): the kind of video the person chose and the public Reel they
- * started from, where each exists. No cut path knows a destination (a platform or an objective set by the person or a
- * plan) today, so none is given; a suggested post (buildOpportunity) knows none of these. Pure.
+ * runner, lib/studioClips/evals/decisions.ts stepRequest): the kind of video the person chose, the public Reel they
+ * started from and the destination of the plan post it was started from, where each exists; a suggested post
+ * (buildOpportunity) knows none of these. Pure.
  */
-export function sourcesOf(kind: string | null, startedReel: string | null | undefined): CutSources {
-  return { ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}) };
+export function sourcesOf(kind: string | null, startedReel: string | null | undefined, destination?: CutSources["destination"]): CutSources {
+  return { ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}), ...(destination ? { destination } : {}) };
+}
+
+/** A plan's own platform names (lib/schema.ts weeklyPlan `platform`: "Where it goes: Instagram, Facebook, YouTube or TikTok"), exact after case and spacing. */
+const PLAN_PLATFORM: Readonly<Record<string, Platform>> = { instagram: "instagram", facebook: "facebook", youtube: "youtube", tiktok: "tiktok" };
+
+/**
+ * A plan post's destination: its platform, where the plan names one of the four exactly, and its purpose ("which
+ * strategy pillar or priority it serves", the plan's goal for the post) as the objective, at most 200 characters. Both
+ * are the plan's own structured fields, written when the plan was made; nothing is read from the person's words. Null
+ * where the post names neither. Pure.
+ */
+export function destinationOfPlanPost(post: { platform?: string | null; purpose?: string | null } | null | undefined): CutSources["destination"] {
+  if (!post) return null;
+  const key = (post.platform ?? "").toLowerCase().replace(/\s+/g, "");
+  const platform = Object.hasOwn(PLAN_PLATFORM, key) ? PLAN_PLATFORM[key] : null;
+  const objective = post.purpose?.replace(/\s+/g, " ").trim().slice(0, 200) || null;
+  return platform || objective ? { platform, objective, from: "plan_post" } : null;
 }
 
 const CODE = /^[A-Za-z0-9_-]{5,40}$/;

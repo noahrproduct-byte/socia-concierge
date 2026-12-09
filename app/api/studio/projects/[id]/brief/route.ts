@@ -21,6 +21,8 @@ import { chosenKind, kindsForRequest } from "@/lib/editingDna/cutKinds";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { saveStartedReference } from "@/lib/editingKnowledge/references/save";
 import { scheduleBackground } from "@/lib/background";
+import { planPost } from "@/lib/studioGuideLoad";
+import { destinationOfPlanPost } from "@/lib/editingKnowledge/cutInputs";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -35,7 +37,9 @@ export const maxDuration = 300;
 //        written breakdown, on the cut and, for 30 days, for this brand only,
 //        by the Reel's short code or the file's fingerprint, so the same video
 //        isn't paid for again (lib/studioClips/referenceStore.ts). `kind` (optional): the kind of video the
-//        person chose, honoured only as said where it is read below.
+//        person chose, honoured only as said where it is read below. `plan` (optional): { id, index } of the plan
+//        post the editor was opened from; only its destination is read, from this brand's plan, and only by a cut
+//        the decision step makes.
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -59,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; kind?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; kind?: unknown; plan?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
   // Four parts, kept apart by who said them (lib/studioClips/briefParts.ts): `prompt` is what the person typed and
@@ -148,7 +152,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const kind = typeof body?.kind === "string" && personal.governs === "dna" ? chosenKind(body.kind, await kindsForRequest(ctx, personal)) : null;
     // The public Reel the person started "make a video like this" from, by its code: read only by a cut the decision
     // step makes, which looks for the brand's reference row for it (lib/editingKnowledge/cutInputs.ts). Off, unread.
-    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}), ...(reference?.code ? { startedReel: reference.code } : {}) };
+    // The plan post the editor was opened from (the Planner's "Open the editor"), by its plan id and place: its platform
+    // and purpose are where the video is going. Read from this brand's own plan (planPost scopes to the workspace), and
+    // only when a cut the decision step makes asks for it (CutKnowledgeInputs.destination); never from the words.
+    const sentPlan = body?.plan as { id?: unknown; index?: unknown } | null | undefined;
+    const planRef = sentPlan && typeof sentPlan.id === "string" && /^[0-9a-f-]{36}$/i.test(sentPlan.id) && Number.isInteger(sentPlan.index) && (sentPlan.index as number) >= 0 && (sentPlan.index as number) < 100 ? { id: sentPlan.id, index: sentPlan.index as number } : null;
+    const destination = planRef ? async () => destinationOfPlanPost(await planPost(ctx, planRef.id, planRef.index)) : null;
+    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}), ...(reference?.code ? { startedReel: reference.code } : {}), ...(destination ? { destination } : {}) };
     const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).

@@ -18,7 +18,7 @@ import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from ".
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
 import { HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
-import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA } from "@/lib/creativeDecision/answer";
+import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA, DECISION_ANSWER_SCHEMA_LOOK, DECISION_LOOK_RULES } from "@/lib/creativeDecision/answer";
 
 export type AccountContext = {
   niche: string | null; location: string | null; goals: string | null; brand: BrandDetail | null;
@@ -375,10 +375,13 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
  * `decisionStep` (CREATIVE_DECISION_ENGINE=1, a cut from a brief only; lib/creativeDecision/decide.ts): the answer may
  * also carry the reading of the person's own words the decision step needs (lib/creativeDecision/answer.ts), in the same
  * call. Absent or false, the schema and the text are byte for byte what they were. `onUsage`: the call's usage, handed
- * back for the cut's decision record (its `cost`); it changes nothing that is sent.
+ * back for the cut's decision record (its `cost`); it changes nothing that is sent. `lookAsks` (with `decisionStep`, both
+ * switches on: the decision step and staged release): each ask may also carry the look values the person's words name
+ * (answer.ts `set`, DECISION_LOOK_RULES); absent, the field is the step's as it was.
  */
-export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean; onUsage?: OnUsage } = {}): Promise<{ raw: RawEdl; model: string }> {
+export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean; lookAsks?: boolean; onUsage?: OnUsage } = {}): Promise<{ raw: RawEdl; model: string }> {
   const decide = Boolean(opts.decisionStep && brief);
+  const look = decide && Boolean(opts.lookAsks);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
     ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}`
@@ -417,7 +420,7 @@ The house style above sets the genre, length, pace and text density; the format 
   const content: Content = [
     { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
-${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
+${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.
 ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.opener!.clipId)?.position ?? 0)} ${opp.opener.start.toFixed(1)}–${opp.opener.end.toFixed(1)}s (${opp.opener.why}).` : "No opener was identified; choose the strongest available moment."}${previous}
 
@@ -434,7 +437,7 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
+  const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
   const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) });
   return { raw: data, model };
 }

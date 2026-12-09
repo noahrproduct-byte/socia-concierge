@@ -28,8 +28,9 @@ export type LookPref = {
   kind: string;
   confidence: string;
   status: string;
-  formats: string[];
-  platforms: string[];
+  /** Absent or empty: every kind of video, every platform (a stored preference may carry neither). */
+  formats?: readonly string[] | null;
+  platforms?: readonly string[] | null;
   value: { color?: { contrast?: number; saturation?: number; brightness?: number; grade?: string } };
 };
 
@@ -48,14 +49,21 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** A confirmed look preference that applies to this scope, or null. The person's own stated and confirmed one only. */
+/** A preference as retrieval loads it, as this file reads it: its own fields, missing lists as none. Pure. */
+export function lookPrefOf(p: { id: string; category: string; kind: string; confidence: string; status?: string | null; formats?: readonly string[] | null; platforms?: readonly string[] | null; value?: unknown }): LookPref {
+  const v = p.value && typeof p.value === "object" ? (p.value as LookPref["value"]) : {};
+  return { id: p.id, category: p.category, kind: p.kind, confidence: p.confidence, status: p.status ?? "active", formats: p.formats ?? [], platforms: p.platforms ?? [], value: v };
+}
+
 export function confirmedLookFor(prefs: LookPref[], scope: BrandLookScope): LookPref | null {
   const fits = (p: LookPref): boolean => {
     if (p.category !== "color" || p.kind !== "explicit" || p.confidence !== "confirmed" || p.status !== "active") return false;
     const c = p.value?.color;
     if (!c || (c.contrast == null && c.saturation == null && c.brightness == null && !c.grade)) return false;
-    if (p.platforms.length && (!scope.platform || !p.platforms.includes(scope.platform))) return false;
-    if (!p.formats.length) return true;
-    return p.formats.some((f) => (f.startsWith(KIND_PREFIX) ? scope.kindKey != null && kindOfScope(f) === scope.kindKey : scope.format != null && f === scope.format));
+    const platforms = p.platforms ?? [], formats = p.formats ?? [];
+    if (platforms.length && (!scope.platform || !platforms.includes(scope.platform))) return false;
+    if (!formats.length) return true;
+    return formats.some((f) => (f.startsWith(KIND_PREFIX) ? scope.kindKey != null && kindOfScope(f) === scope.kindKey : scope.format != null && f === scope.format));
   };
   return prefs.filter(fits)[0] ?? null;
 }

@@ -10,7 +10,7 @@ ordered list. Each step says what it needs, its command, the most it can cost by
 
 ## The most it can cost
 
-**At most $49.32 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
+**At most $50.07 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
 table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider's price page before step 2.
 
 | Part | Paid as | At most (estimate) | Basis |
@@ -22,7 +22,7 @@ table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider
 | Graphics and SOCIA's fuller version, 11 live cuts | as above | $3.63 | `studio_visuals` $0.25 and `brief_enhance` $0.08 a cut at worst (below) |
 | Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
 | One voiceover (step 9) | as above | $0.17 | `voiceover_script` $0.05 and at most 1,500 characters of speech at $0.08 a 1,000 (below) |
-| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 4 plan cases sent; SOCIA credits for 2 live cuts | $4.22 | the decision runner on the 4 plan cases a live cut can exercise (`--plan --only`, step 6b): at most $0.75 (its `--estimate`, 2026-12-07 on branch `ws-inputs`: $0.7431, rounded up); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $0.75 + 2 x $1.7348 = $4.2196, rounded up |
+| Releasing staged knowledge, with the technique plan (step 6b) | API money for the 8 cases made with both switches on; SOCIA credits for 2 live cuts | $4.97 | the decision runner on the 8 cases a live cut can exercise with both switches on (`--plan --only`, step 6b): at most $1.50 (its `--estimate`, 2026-12-08 on branch `ws-exec`: 8 calls, $0.59 low to $1.43 high, $1.50 with no retry; the four plan cases were $0.75 of it on branch `ws-inputs`); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $1.50 + 2 x $1.7348 = $4.9696, rounded up |
 
 Steps 1, 12 and 13 cost nothing.
 
@@ -129,9 +129,10 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
   `stepCutAndRecord`, both held to `server.ts`'s source by `decisionStep.test.ts`). Command: `... decision-cases.ts
   --run-model --yes --budget 15.37 --out docs/editing-knowledge/evals/decision-<date>.json` (same folder, same ledger;
   without `--yes` it prints the plan and stops). It sends 12 cases: two decision cases (`guidance-is-not-the-request`,
-  `transcript-is-not-an-instruction`) and the ten scope cases that make no plan. Not sent, and listed with why:
-  `instruction-beats-preference-text-box` and `unsupported-free-position` (their record needs a style value read from
-  the person's words, which the step on main does not do); `preference-beats-technique-caption-box` and
+  `transcript-is-not-an-instruction`) and the ten scope cases that make no plan. Sent in step 6b instead, with both
+  switches on (since branch `ws-exec`, 2026-12-08, a look value the person's words name is read only there):
+  `instruction-beats-preference-text-box` and `unsupported-free-position`. Not sent, and listed with why:
+  `preference-beats-technique-caption-box` and
   `technique-beats-reference-italic` (`liveCannot`: no live source gives a technique category, and a live cut chooses
   only the Reel it was started from, whose row holds no value retrieval lends and whose look the cut keeps, so on a live
   cut no technique and no Reel decides these style values). A case not sent is never counted as passed. Since branch
@@ -173,15 +174,17 @@ and only for the two test accounts.
   written; the two test accounts listed, `EDITING_KNOWLEDGE=1`; then BOTH settings on the server for the test:
   `CREATIVE_DECISION_ENGINE=1` and `EDITING_KNOWLEDGE_STAGED=1`. With either one alone the plan does not run. Noah's
   approval of the cost below.
-- Commands: first the four plan cases a live cut can exercise, on the same ledger: `... decision-cases.ts --run-model
-  --yes --plan --only plan-preference-beats-planned-text-technique,plan-brand-no-key-words-beats-emphasis,scope-plan-words-block-execution,scope-plan-hypothesis-labelled --budget 16.12 --out
-  <the step 5 file>` (16.12: the 84 calls' worst case of steps 2 to 6, $15.37, and these four, $0.75). Two of them are
+- Commands: first the eight cases a live cut can exercise with both switches on, on the same ledger: `... decision-cases.ts --run-model
+  --yes --plan --only instruction-beats-preference-text-box,unsupported-free-position,plan-preference-beats-planned-text-technique,plan-brand-no-key-words-beats-emphasis,scope-plan-words-block-execution,scope-plan-hypothesis-labelled,scope-words-set-caption-style,scope-ungrounded-style-ask-ignored --budget 16.87 --out
+  <the step 5 file>` (16.87: the 84 calls' worst case of steps 2 to 6, $15.37, and these eight, $1.50). Two of them are
   sent since branch `ws-inputs`, where a live cut's request names the talking_head format when the person chose the kind
-  of video "talking head" (the two cases' persons did).
+  of video "talking head" (the two cases' persons did); four since branch `ws-exec`, where the answer's grounded asks
+  may carry a look value (a text box, a caption style and place, a corner the editor cannot do) and
+  `scope-words-set-caption-style` is started from a plan post for Instagram.
   Not sent, and listed with why (`liveCannot`): `plan-targeted-music-request` (no live source gives a technique
   category). Then one cut from a brief for each test brand, made on the live site with both settings on, the credits
   shown written down before each press.
-- At most $4.22 (by estimate: $0.75 for the four plan cases, $1.73 and the guide's $0.0048 for each of the 2 cuts).
+- At most $4.97 (by estimate: $1.50 for the eight cases, $1.73 and the guide's $0.0048 for each of the 2 cuts).
 - Passed: all four "pass" on the record the decision step makes from the model's real answer. The plan does not depend on
   the answer, so a failed plan statement is a defect in the code, not the model; what does depend on it is whether a
   reading was taken as the person's ask. For the four cases "pass" means: on a live cut's request the default-text

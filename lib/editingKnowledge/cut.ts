@@ -109,6 +109,12 @@ export type CutKnowledgeInputs = {
    * for that Reel); absent on every other way a cut is made.
    */
   startedReel?: string | null;
+  /**
+   * Where the video is going, where the cut was started from a plan post (the brief route's `plan`, read from the plan
+   * by its id, this brand's only; cutInputs.ts destinationOfPlanPost). A read deferred until the cut knows the decision
+   * step makes it: called only then, so with the step off nothing is read. Absent on every other way a cut is made.
+   */
+  destination?: () => Promise<CutSources["destination"]>;
 };
 
 /**
@@ -334,7 +340,17 @@ export async function decisionStepFor(a: { ownerId: string; wsId: string | null 
  * in tests; `opts.svc` replaces the service-role client (the account list check,
  * and the store when no `deps`). Tests only: production passes neither.
  */
-export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead, pkg?: EditingContextPackage) => void; onInputs?: (filled: FilledInputs) => void } = {}): Promise<CutKnowledge | null> {
+/**
+ * The same loaders, telling `report` the brand's preferences this cut reads (after any held back), as retrieval loads
+ * them; nothing is read twice and a read that fails reports nothing. For the brand's confirmed look (server.ts
+ * withBrandLook), which needs the preferences' own scope and value rather than the package's decisions.
+ */
+function reporting(deps: RetrievalDeps, report: ((prefs: Awaited<ReturnType<RetrievalDeps["loadPreferences"]>>) => void) | undefined): RetrievalDeps {
+  if (!report) return deps;
+  return { ...deps, loadPreferences: async () => { const p = await deps.loadPreferences(); try { report(p); } catch { /* a report never costs the cut */ } return p; } };
+}
+
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead, pkg?: EditingContextPackage) => void; onInputs?: (filled: FilledInputs) => void; onPreferences?: (prefs: Awaited<ReturnType<RetrievalDeps["loadPreferences"]>>) => void } = {}): Promise<CutKnowledge | null> {
   // Why there is no package, for the cut's decision record (lib/creativeDecision/record.ts knowledgeNotRead). The first
   // reason given is the one kept: retrieval that answers after the time limit has run out changes nothing. A package
   // read with nothing to show is handed over with its reason, so the record can say it was read.
@@ -349,7 +365,7 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return none("off");
       const loaders = deps ?? depsFor(a, svc);
       if (!cutRequest(a) || !loaders) return none("off");
-      const held = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
+      const held = reporting(a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders, opts.onPreferences);
       const { req, deps: d, filled } = await requestFor(a, held);
       if (!req) return none("off");
       // What the request was filled with, for the cut's record, whether or not the block has anything to show.

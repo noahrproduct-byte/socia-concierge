@@ -306,8 +306,13 @@ export type CutKnowledge = Pick<EditingContextPackage, "decisions" | "filtered">
  * brand's on the path, nothing said by the person for this video, no model field). Such a path is applied by the same
  * rule as a confirmed one, recorded at the technique's own rank; never the key words or the length. Absent, nothing a
  * technique says is applied, as before.
+ *
+ * `asks` (the decision step's grounded asks that name a look value, lib/creativeDecision/decide.ts executeDecided, both
+ * switches on; absent everywhere else): the paths the person's own typed words decided for this video. A path whose
+ * winner is the person's ask (library "request", rank project_instruction) is applied by the same rule as a confirmed
+ * one; never the key words or the length. Absent, nothing changes.
  */
-export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule; techniques?: ReadonlyMap<string, readonly string[]> } = {}): Personalized {
+export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule; techniques?: ReadonlyMap<string, readonly string[]>; asks?: ReadonlySet<string> } = {}): Personalized {
   const keyWords = opts.keyWords ?? "enforced";
   const changes: PersonalizeChange[] = [];
   const skipped: PersonalizeSkip[] = [];
@@ -326,7 +331,8 @@ export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Reco
     const prov = d.winner.provenance;
     // Never the key words (the model's answer always sets them, and the person's words are read for them) or the length.
     const planned = prov.library === "techniques" && !!prov.entryId && path !== "captions.highlight" && path !== LENGTH_PATH && !!opts.techniques?.get(prov.entryId)?.includes(path);
-    if (!planned && (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed")) {
+    const asked = prov.library === "request" && d.winner.rank === "project_instruction" && path !== "captions.highlight" && path !== LENGTH_PATH && !!opts.asks?.has(path);
+    if (!planned && !asked && (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed")) {
       skipped.push({ path, reason: d.winner.rank === "capability_or_security" ? "The editor cannot do this." : "Not confirmed by the person; the model reads it as knowledge only.", provenance: prov });
       continue;
     }

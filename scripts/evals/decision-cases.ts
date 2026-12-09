@@ -7,7 +7,7 @@
 //   ANTHROPIC_API_KEY=... npx tsx scripts/evals/decision-cases.ts --run-model --yes --out <results.json>   (runs)
 //
 // By default: the decision cases (decisions.cases.ts DECISION_CASES) and the scope cases (SCOPE_CASES) that make no
-// plan. --plan adds the technique plan's cases (PLAN_CASES) and the scope cases about the plan, each made as a cut the
+// plan. --plan adds the technique plan's cases (PLAN_CASES), the scope cases and decision cases made with both switches on, each made as a cut the
 // decision step makes with staged knowledge released (the plan's guide sent, the plan on the record). Not sent, and
 // listed with why: the cases whose record needs a style value read from the person's words (`stepCannot`), and the
 // cases that need what no live cut has today (`liveCannot`: a content format no live source gives, a technique
@@ -42,7 +42,8 @@ async function main(): Promise<number> {
 
   // Loaded only past the checks above.
   const { DECISION_CASES: DECISIONS, PLAN_CASES, SCOPE_CASES } = await import("../../lib/studioClips/evals/decisions.cases");
-  const ALL_CASES = flag("--plan") ? [...DECISIONS, ...SCOPE_CASES, ...PLAN_CASES] : [...DECISIONS, ...SCOPE_CASES.filter((c) => !c.plan)];
+  // A decision case made with both switches on (its look value is read only there, branch ws-exec) goes with --plan.
+  const ALL_CASES = flag("--plan") ? [...DECISIONS, ...SCOPE_CASES, ...PLAN_CASES] : [...DECISIONS.filter((c) => !c.plan), ...SCOPE_CASES.filter((c) => !c.plan)];
   const { decisionJobs, decisionRequest, notSentBecause, sentCases, stepAsk } = await import("../../lib/studioClips/evals/decisions");
   const DECISION_CASES = sentCases(ALL_CASES);
   const notSentAll = ALL_CASES.filter((c) => !DECISION_CASES.includes(c));
