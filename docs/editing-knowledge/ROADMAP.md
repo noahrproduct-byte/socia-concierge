@@ -20,10 +20,13 @@ Brought up to date the same evening from the code on main at 27c5d9e0, after pul
 5. **Privacy page lines** before any account is switched on: what Personal Editing DNA keeps
    (`PHASE-3-REPORT.md`, section 25) and what is kept about other accounts' Reels (`README.md`, "Competitive
    library").
-6. **The text safe zone**: the editor keeps the bottom 25% clear; Meta's Reels ads guidance asks for 35%
-   (`docs/video-editing/professional/README.md`, "Open items for the owner").
-7. **Whether a brand look may be applied** against the editor's rule that colour correction only fixes (same
-   section).
+6. **The text safe zone** (decided 2026-12-08, built): `lib/safeZones.ts` is one table; organic keeps the editor's zone (no
+   official organic figure), Meta ads use the official bottom 35%, TikTok and YouTube ads publish no figure so keep
+   the editor's. A cut carries `safeZone` only when made for a Meta ad; saved cuts and hand-placed lines never move.
+   Owed: the cut path must say whether a destination is an ad (nothing knows yet), so today every cut is organic.
+7. **Whether a brand look may be applied** (decided 2026-12-08, built): `lib/studioClips/brandLook.ts` applies a
+   CONFIRMED look after correction, never over a project instruction or a chosen look, only for its kind of video.
+   Owed: the one call in `lib/studioClips/server.ts` (see `docs/video-editing/professional/README.md`, "Open items").
 8. **Meta's music rule for business accounts**, to be confirmed by a person who opens the help page signed in (same
    section).
 9. **Whether to store reference videos or covers.** Adding a reference video on My editing style and showing covers

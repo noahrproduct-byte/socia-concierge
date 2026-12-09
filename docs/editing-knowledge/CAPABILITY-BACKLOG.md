@@ -34,7 +34,7 @@ Most needed first. A capability no technique lists yet is named too, with none w
 | `j_cut` | A J cut: the next shot's sound starting before its picture. | 2: `audio-led-opening`, `j-cut-leads-the-next-shot` |
 | `manual_color_correction` | White balance (temperature and tint), hue and saturation set per shot, and an adjustment for skin only. | 2: `neutral-white-balance-first`, `skin-on-the-skin-line` |
 | `music_trim_to_grid` | Cutting a music track at bar or song-part lines, closing the gap and crossfading, to fit it to the video. | 2: `music-ends-on-its-own-ending`, `music-trimmed-at-bar-boundaries` |
-| `platform_safe_zone` | A safe zone for each platform; the editor has one fixed zone for every platform. | 2: `one-master-checks-per-platform`, `safe-zone-by-platform-ui` |
+| `platform_safe_zone` | A safe zone for each platform and use: a table exists (lib/safeZones.ts: the editor's zone for organic posts, Meta's official bottom 35% for Meta ads), but no cut is given a destination yet, so every cut uses the editor's zone. | 2: `one-master-checks-per-platform`, `safe-zone-by-platform-ui` |
 | `reference_template` | A structure template read from a reference that the editor can fill with the brand's own footage. | 2: `keep-adapt-replace-table`, `trend-as-template-not-copy` |
 | `rights_record` | The source, licence and consent of each clip, kept with it. | 2: `footage-rights-check`, `stock-footage-blends-and-is-cleared` |
 | `short_shot` | A shot shorter than 0.8 s (a burst of 0.2 to 0.5 s cuts). | 2: `burst-then-hold`, `edit-rate-raises-arousal` |

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { peekRendered, renderKey, renderTextLayer, type RenderArgs, type RenderedText } from "@/lib/textRender";
 import { safeZoneFor, TEXT_PRESETS, type TextPresetId } from "@/lib/textPresets";
+import type { SafeZoneId } from "@/lib/safeZones";
 import type { EdlText } from "@/lib/studioClips/types";
 
 /** The rendered PNG for these inputs, once the fonts and the canvas are done; null until then. */
@@ -48,9 +49,9 @@ export function useSafeZoneGuide(): [boolean, (on: boolean) => void, boolean] {
 }
 
 /** The safe zone as a dashed box over a frame of this size (the parent is the frame, position: relative). */
-export function SafeZoneGuide({ width, height }: { width: number; height: number }) {
+export function SafeZoneGuide({ width, height, zone }: { width: number; height: number; zone?: SafeZoneId }) {
   if (!width || !height) return null;
-  const z = safeZoneFor(width, height);
+  const z = safeZoneFor(width, height, zone);
   const pct = (n: number, of: number) => `${(n / of) * 100}%`;
   return (
     <div className="txo-guide" aria-hidden style={{ left: pct(z.x, width), top: pct(z.y, height), width: pct(z.width, width), height: pct(z.height, height) }}>
@@ -72,12 +73,12 @@ function OverlayImage({ layer, width, height }: { layer: EdlText; width: number;
  * (the parent fills that frame). No animation here: the Rate preview shows
  * where a line sits, the composition plays it in.
  */
-export function TextOverlayPreview({ layers, t, width, height, guide }: { layers: EdlText[]; t: number; width: number; height: number; guide?: boolean }) {
+export function TextOverlayPreview({ layers, t, width, height, guide, zone }: { layers: EdlText[]; t: number; width: number; height: number; guide?: boolean; zone?: SafeZoneId }) {
   if (!width || !height) return null;
   return (
     <>
       {layers.filter((l) => l.text.trim() && t >= l.at && t < l.end).map((l) => <OverlayImage key={l.id} layer={l} width={width} height={height} />)}
-      {guide && <SafeZoneGuide width={width} height={height} />}
+      {guide && <SafeZoneGuide width={width} height={height} zone={zone} />}
     </>
   );
 }

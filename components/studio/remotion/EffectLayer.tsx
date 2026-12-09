@@ -34,7 +34,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Easing, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import { drawRibbon, ribbonScratch, RIBBON_FORMS, type RibbonForm, type RibbonScratch } from "@/lib/studioClips/ribbon";
-import { readableOn, safeZoneFor } from "@/lib/textPresets";
+import { readableOn } from "@/lib/textPresets";
+import { useSafeZone } from "./zoneContext";
 import type { SceneSpan } from "@/lib/studioClips/scenes";
 import type { SceneFxId } from "@/lib/studioClips/sceneFx";
 
@@ -166,7 +167,7 @@ const fit = (text: string, width: number, max: number, perChar = 0.62) => Math.m
 export function EffectLayer({ span, fontFamily, accent }: { span: SceneSpan; fontFamily: string; accent: string }) {
   const f = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const s = width / 1080;
   const { scene } = span;
   const fx = scene.fx;
