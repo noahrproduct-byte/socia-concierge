@@ -157,8 +157,11 @@ export default function PrivacyPage() {
           to your plan from Discover is kept with that plan as its link, the
           account that posted it, its opening structure, its published numbers
           and the link Instagram gave to its cover, never its caption. Neither
-          is a copy of the video, adding one sends nothing to Anthropic, and
-          neither is counted as what your brand does.
+          is a copy of the video and neither is counted as what your brand
+          does. Adding one sends nothing to Anthropic; when SOCIA writes a plan
+          that uses a Discover reference, that reference&apos;s link, account,
+          opening structure and numbers are sent to Anthropic with the rest of
+          the plan&apos;s request.
         </li>
         <li>
           <b>Reading your own account</b>: when you set up a brand, and when

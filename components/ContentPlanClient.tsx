@@ -383,7 +383,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
           {(form.references?.length ?? 0) > 0 && (
             <div className="cpl-side">
               <h3>Reference Reels</h3>
-              <p className="cpl-ideas-help">Reels you picked in Discover for SOCIA to learn from. Each one becomes a post made your way, with your own subject and words. They are other accounts&apos; videos, so they are kept apart from your ideas.</p>
+              <p className="cpl-ideas-help">Reels you picked in Discover for SOCIA to learn from. SOCIA uses them for filmed posts your own ideas leave free, made your way, with your own subject and words. They are other accounts&apos; videos, so they are kept apart from your ideas.</p>
               <ul className="cpl-refs">
                 {(form.references ?? []).map((r) => (
                   <li key={r.url} className="cpl-ref">
