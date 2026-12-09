@@ -60,6 +60,8 @@ import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/component
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
 import { cleanIdeas, MAX_IDEAS_TEXT } from "@/lib/planIdeas";
+import { cleanPlanReferences, planReferenceFromParam } from "@/lib/planReferences";
+import { refResult } from "@/lib/trendSignals";
 import ContentIdeas from "@/components/plan/ContentIdeas";
 import VideoWorkspace from "@/components/plan/VideoWorkspace";
 import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
@@ -184,10 +186,11 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
       const q = new URLSearchParams(window.location.search);
       const note = q.get("note");
       if (note) setForm((f) => ({ ...f, recentPosts: f.recentPosts ? `${f.recentPosts}\n${note}` : note }));
-      // "Add to my plan" from Discover: the idea goes in Your ideas, so the next plan makes it one of the week's posts.
-      const idea = q.get("idea")?.replace(/\s+/g, " ").trim().slice(0, 300);
-      if (idea) { setForm((f) => ({ ...f, ideas: f.ideas?.trim() ? `${f.ideas.trim()}\n${idea}` : idea })); setSetup(true); }
-      if (note || idea) window.history.replaceState(null, "", "/plan");
+      // "Add to my plan" from Discover: the Reel comes as a reference, kept apart from Your ideas, so it is never read
+      // as the person's own idea (lib/planReferences.ts). Shown on the form, where it can be removed.
+      const reference = planReferenceFromParam(q.get("reference"));
+      if (reference) { setForm((f) => ({ ...f, references: cleanPlanReferences([...(f.references ?? []).filter((r) => r.url !== reference.url), reference]) })); setSetup(true); }
+      if (note || reference || q.has("idea")) window.history.replaceState(null, "", "/plan");
     } catch {
       /* no-op */
     }
@@ -263,6 +266,13 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
     : mix.onCamera === 0 ? "Your ideas go into on-camera posts. Add on-camera posts above to use them."
     : ideaCount > mix.onCamera ? `This week has ${mix.onCamera} on-camera post${mix.onCamera === 1 ? "" : "s"}, so the first ${mix.onCamera} idea${mix.onCamera === 1 ? " is" : "s are"} used. Add posts above to fit more.`
     : `${ideaCount} of this week's ${mix.onCamera} on-camera post${mix.onCamera === 1 ? "" : "s"} will be your idea${ideaCount === 1 ? "" : "s"}.`;
+  // The Reels picked as references take the on-camera posts the person's ideas leave (lib/planReferences.ts).
+  const refCount = form.references?.length ?? 0;
+  const refRoom = Math.max(0, mix.onCamera - Math.min(ideaCount, mix.onCamera));
+  const referencesNote = !refCount ? null
+    : refRoom === 0 ? "Your ideas take every on-camera post this week, so no post is planned on these Reels. Add on-camera posts above to use them."
+    : refCount > refRoom ? `${refRoom} of these Reel${refRoom === 1 ? " is" : "s are"} used this week, after your ideas. Add on-camera posts above to fit more.`
+    : `${refCount} of this week's on-camera posts will be planned on ${refCount === 1 ? "this Reel" : "these Reels"}.`;
   // An animated-led account turns on-camera videos on and off as a whole.
   function toggleOnCamera(on: boolean) {
     setAddOnCamera(on);
@@ -369,6 +379,31 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
             />
             {ideasNote && <small className="cpl-auto" role="status">{ideasNote}</small>}
           </div>
+
+          {(form.references?.length ?? 0) > 0 && (
+            <div className="cpl-side">
+              <h3>Reference Reels</h3>
+              <p className="cpl-ideas-help">Reels you picked in Discover for SOCIA to learn from. Each one becomes a post made your way, with your own subject and words. They are other accounts&apos; videos, so they are kept apart from your ideas.</p>
+              <ul className="cpl-refs">
+                {(form.references ?? []).map((r) => (
+                  <li key={r.url} className="cpl-ref">
+                    {r.thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={r.thumb} alt="" width={36} height={64} loading="lazy" referrerPolicy="no-referrer" />
+                    ) : <span className="cpl-ref-noimg" aria-hidden>Reel</span>}
+                    <span className="cpl-ref-text">
+                      <a href={r.url} target="_blank" rel="noopener noreferrer">Reel by {r.account}</a>
+                      <small>{[r.structure ? `Opens with: ${r.structure}` : null, refResult(r) || null].filter(Boolean).join(". ")}</small>
+                    </span>
+                    <button type="button" className="ov-btn ghost small" onClick={() => setForm((f) => ({ ...f, references: (f.references ?? []).filter((x) => x.url !== r.url) }))}>
+                      Remove<span className="s-sr"> the Reel by {r.account}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {referencesNote && <small className="cpl-auto" role="status">{referencesNote}</small>}
+            </div>
+          )}
 
           <div className="cpl-side">
             <h3>Goal</h3>

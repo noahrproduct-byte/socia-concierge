@@ -441,7 +441,7 @@ Known limits of this part:
   product ships.
 - No job runs it and no route ships ffmpeg for it yet (`next.config.mjs` lists the routes that do), so nothing in
   the product calls it.
-- Uploads are not read: there is no upload route for a brand's own videos or references yet.
+- Uploads are not read: there is no upload route for a brand's own videos or references yet. A reference is added by its link and kept as its identifier only (`lib/editingDna/referenceVideos.ts`); nothing is read from it.
 - The cut scan here reads the whole file at full size; the niche scan's reads the first 30 seconds at a lower
   size with a slightly different threshold. The two can count cuts differently for the same file.
 

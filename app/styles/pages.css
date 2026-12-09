@@ -418,6 +418,13 @@
 .cpl-side h3 label { font: inherit; color: inherit; margin: 0; }
 .cpl-ideas-help { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
 .cpl-form #cpl-ideas { min-height: 88px; resize: vertical; }
+/* Reels picked as references (lib/planReferences.ts): kept apart from Your ideas, each removable. */
+.cpl-refs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.cpl-ref { display: flex; align-items: center; gap: var(--sp-2); }
+.cpl-ref img, .cpl-ref-noimg { flex: none; width: 36px; height: 64px; border-radius: var(--r-chip); object-fit: cover; background: var(--surface-raised); border: 1px solid var(--border); }
+.cpl-ref-noimg { display: inline-grid; place-items: center; font-size: var(--fs-meta); color: var(--ink-3); }
+.cpl-ref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.cpl-ref-text small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
 .cpl-acct { display: flex; align-items: center; gap: var(--sp-3); }
 .cpl-acct-av { flex: none; width: 44px; height: 44px; border-radius: var(--r-pill); object-fit: cover; display: inline-grid; place-items: center; background: var(--surface-raised); border: 1px solid var(--border); font-weight: var(--fw-semibold); color: var(--ink-2); }
 .cpl-acct-id { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: 1; }

@@ -18,6 +18,8 @@ import { reelKey } from "@/lib/discoverStyle";
 import { STATUS_LABEL, STATUS_MEANS } from "@/lib/trendMomentum";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf, sourceOfReel } from "@/lib/studioClips/referenceSource";
+import { planReferenceHref } from "@/lib/planReferences";
+import { refOf } from "@/lib/trendSignals";
 import { PLATFORM, ago, brief, makeLikeReel, metricLine } from "@/components/competitors/TrendingNiche";
 import "./reel-feed.css";
 
@@ -334,7 +336,8 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
                     <Clapperboard size={13} aria-hidden /> Make a video like this
                   </Button>
                   <span className="rf-row">
-                    <Link href={`/plan?idea=${encodeURIComponent(`${r.format} like @${(r.accountHandle ?? r.accountName).replace(/^@/, "")}'s: ${r.line ?? r.title ?? "same format and hook, my own subject"}`.slice(0, 280))}`} className="ov-btn outline small"><Plus size={13} aria-hidden /> Add to my plan</Link>
+                    {/* The Reel goes to the plan form as a reference, never as words in Your ideas (lib/planReferences.ts). */}
+                    {planReferenceHref(refOf(r)) && <Link href={planReferenceHref(refOf(r))!} className="ov-btn outline small"><Plus size={13} aria-hidden /> Add to my plan</Link>}
                     <button type="button" className="ov-btn ghost small" onClick={() => copyBrief(r.url, brief(r))}>
                       {copied === r.url ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />} {copied === r.url ? "Copied" : "Copy brief"}
                     </button>
@@ -422,7 +425,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
                 {a.why && (<><h4>Why it could work</h4><p>{a.why}</p></>)}
                 <div className="rf-panel-actions">
                   <Button variant="primary" onClick={() => make(open, a)}><Clapperboard size={14} aria-hidden /> Make this video</Button>
-                  <Link href={`/plan?idea=${encodeURIComponent(`${a.concept}${a.hook ? ` Opening: "${a.hook}"` : ""}`.slice(0, 280))}`} className="ov-btn outline small"><Plus size={13} aria-hidden /> Add to my plan</Link>
+                  {planReferenceHref(refOf(open)) && <Link href={planReferenceHref(refOf(open))!} className="ov-btn outline small"><Plus size={13} aria-hidden /> Add to my plan</Link>}
                   <button type="button" className="ov-btn ghost small" onClick={() => copyBrief(`a:${panelKey}:${pick}`, adaptationText(a, open))}>
                     {copied === `a:${panelKey}:${pick}` ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />} {copied === `a:${panelKey}:${pick}` ? "Copied" : "Copy brief"}
                   </button>
