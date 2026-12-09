@@ -16,8 +16,8 @@
 // what leads) and the style's written notes are not saved, and the screen says so before anything is saved.
 //
 // References: a reference is stored apart from the brand's own videos (./types.ts origin "selected_reference") and
-// never counts as the brand's evidence. No route adds one, so the screen lists the ones there are and says plainly
-// that one cannot be added from it yet.
+// never counts as the brand's evidence. They are added by link and removed under Videos (./referenceVideos.ts); this
+// part lists the ones there are and says where.
 
 import { directionLabel, directionStyle } from "@/lib/editingKnowledge/directionStyle";
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
@@ -86,7 +86,8 @@ export const COLD_START = {
   refTitle: "Reference videos",
   refLead: "A reference is a video you want SOCIA to learn from. It is kept apart from this brand's own videos and is never counted as what this brand does. No finding on this page is made from a reference yet.",
   refNone: "This brand has no reference videos.",
-  refCannot: "Adding a reference video from this page is not built yet. A video you give the Video editor as a reference is used for that one video and is not kept here.",
+  /** Where references are added and removed (the Videos tab, components/editingStyle/ReferenceVideos.tsx). */
+  refWhere: "Add a reference by its link, or remove one, under Videos. A video you give the Video editor as a reference is used for that one video and is not kept here.",
 } as const;
 
 /** The line under a style's choices that names what it holds and is not saved. Null when everything is saved. */

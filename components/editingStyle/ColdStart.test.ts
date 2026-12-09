@@ -43,7 +43,7 @@ const html = (s: string) => s.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").rep
 describe("the start without videos on My editing style", () => {
   it("is drawn for a brand whose last study found none of its own: every sentence, the first style's saves, and the brand's references", () => {
     const page = draw(profileView(studied(0), [row({ origin: "selected_reference", platform: null, sourceRef: "upload:TEST-ref", label: "TEST a reference you picked" })], []));
-    for (const s of [COLD_START.title, COLD_START.lead, COLD_START.styleTitle, COLD_START.styleLead, COLD_START.notConfirmed, COLD_START.refTitle, COLD_START.refLead, COLD_START.refCannot]) expect(page).toContain(html(s));
+    for (const s of [COLD_START.title, COLD_START.lead, COLD_START.styleTitle, COLD_START.styleLead, COLD_START.notConfirmed, COLD_START.refTitle, COLD_START.refLead, COLD_START.refWhere]) expect(page).toContain(html(s));
     const first = startingStylesWithLevels()[0];
     // Each choice with its level's label, and each level's sentence once.
     for (const p of first.saves) expect(page).toContain(`<dt>${html(p.choice)}</dt><dd>${html(p.level!.label)}</dd>`);

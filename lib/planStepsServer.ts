@@ -10,6 +10,7 @@ import { recordAiUsage } from "@/lib/aiUsage";
 import { SYSTEM, buildUserPrompt } from "@/lib/prompt";
 import { deliverableSchema, type BuildSlot, type Deliverable, type GenerateInput, type IdeaCard, type PlanBuild, type SavedPlan } from "@/lib/schema";
 import { polishItem, savePlan } from "@/lib/planGenerate";
+import { referenceFor, referenceNumbered } from "@/lib/planReferences";
 import { planHeadline } from "@/lib/planHeadline";
 import { withItemIds } from "@/lib/planItems";
 import { requireUsage } from "@/lib/planGuard";
@@ -69,7 +70,8 @@ async function writeIdea(ctx: Ctx, build: PlanBuild, index: number, bundle: Bund
   const slot = build.slots[index];
   const raw = await stepCall(ctx.ownerId, `idea ${slot.key}`, bundle.context, ideaTask(build, index, ANIMATED_SYSTEM), IDEA_SCHEMA, "plan_step_idea");
   const own = slot.tries === 0 ? ownIdeaFor(build.input, build.slots, index) : null;
-  const idea = cleanIdeaCard(raw, slot.kind, own?.n);
+  const picked = slot.tries === 0 && !own ? referenceFor(build.input, build.slots, index) : null;
+  const idea = cleanIdeaCard(raw, slot.kind, own?.n, picked?.n);
   if (!idea) throw new StepError("No idea came back. Try again.", 502);
   return idea;
 }
@@ -247,7 +249,9 @@ async function writeDay(ctx: Ctx, planId: string, index: number): Promise<void> 
       if (!raw?.post) throw new StepError("No post came back.", 502);
       item = polishItem({ ...raw.post, day: slot.key }, bundle.evidence);
     }
-    const [withId] = withItemIds([{ ...item, ...(slot.idea.fromIdea ? { source: "own" as const } : {}) }]);
+    // The Reel the person picked for this day travels with its post as the post's own reference, never as words.
+    const pickedRef = referenceNumbered(build.input, slot.idea.fromReference);
+    const [withId] = withItemIds([{ ...item, ...(slot.idea.fromIdea ? { source: "own" as const } : {}), ...(pickedRef ? { pickedRef } : {}) }]);
     item = withId;
   } catch (e) {
     error = e instanceof StepError ? e.message : "SOCIA couldn't write this post just now.";

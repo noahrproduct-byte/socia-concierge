@@ -71,6 +71,8 @@ export type Deliverable = {
     reference?: string;
     /** The niche Reel this post is built on, with the numbers SOCIA read for it (lib/trendSignals.ts ReelRef). Set by SOCIA from `reference`, never by the model. */
     ref?: import("./trendSignals").ReelRef;
+    /** The Reel the person picked as this post's reference on the plan form (lib/planReferences.ts). Set by SOCIA, never by the model; the Video editor takes it first. */
+    pickedRef?: import("./trendSignals").ReelRef;
     /** An animated post SOCIA added because the brand posts animated videos (lib/animated/planPosts.ts); its day reads "Monday (animated)". Not part of the model's schema. */
     animated?: boolean;
     /** Which of the day's animated posts this is, when there are two a day. Not part of the model's schema. */
@@ -103,7 +105,7 @@ import type { ProductionGuide } from "./studioGuide";
  * ai-media folder (turned into a link on the server, never used as one directly).
  */
 /** A day's short idea, before its full post is written (lib/planSteps.ts). */
-export type IdeaCard = { title: string; pillar: string; description: string; format: string; template?: "compare" | "counter" | "words"; /** Animated days only: the first line a viewer reads. */ hook?: string; fromIdea?: number };
+export type IdeaCard = { title: string; pillar: string; description: string; format: string; template?: "compare" | "counter" | "words"; /** Animated days only: the first line a viewer reads. */ hook?: string; fromIdea?: number; /** The number of the plan form's reference this day is planned on (lib/planReferences.ts). */ fromReference?: number };
 
 /** One day of a plan built one day at a time. `key` is the day its post is saved under ("Monday", "Monday (animated)"). */
 export type BuildSlot = {
@@ -315,6 +317,8 @@ export type GenerateInput = {
   goal: string;
   /** The person's own video ideas for this week, one per line (lib/planIdeas.ts). Optional. */
   ideas?: string;
+  /** Reels the person picked as references (Discover's "Add to my plan"; lib/planReferences.ts): other accounts' videos, never ideas. Optional. */
+  references?: import("./trendSignals").ReelRef[];
   /** Audience timing, computed in the browser (viewer's time zone) from the
    *  account's own posts. Optional; empty when there isn't enough data. */
   audienceWindows?: string;
