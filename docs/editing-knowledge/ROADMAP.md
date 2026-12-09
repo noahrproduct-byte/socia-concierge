@@ -23,10 +23,13 @@ Brought up to date the same evening from the code on main at 27c5d9e0, after pul
 6. **The text safe zone** (decided 2026-12-08, built): `lib/safeZones.ts` is one table; organic keeps the editor's zone (no
    official organic figure), Meta ads use the official bottom 35%, TikTok and YouTube ads publish no figure so keep
    the editor's. A cut carries `safeZone` only when made for a Meta ad; saved cuts and hand-placed lines never move.
-   Owed: the cut path must say whether a destination is an ad (nothing knows yet), so today every cut is organic.
+   Called on branch `ws-exec` in `buildFromBrief` with the step on and a plan post's platform, `ad` false. Owed: the
+   cut path must say whether a destination is an ad (nothing knows yet), so today every cut is organic.
 7. **Whether a brand look may be applied** (decided 2026-12-08, built): `lib/studioClips/brandLook.ts` applies a
    CONFIRMED look after correction, never over a project instruction or a chosen look, only for its kind of video.
-   Owed: the one call in `lib/studioClips/server.ts` (see `docs/video-editing/professional/README.md`, "Open items").
+   Called on branch `ws-exec` in `buildFromBrief` right after the theme, only on the rollout (the preferences retrieval
+   loads), with the cut's kind, format and plan-post platform, never over a chosen look or a grounded look ask; carried
+   by a cut made again. Not called on a suggested post's cut.
 8. **Meta's music rule for business accounts**, to be confirmed by a person who opens the help page signed in (same
    section).
 9. **Whether to store reference videos or covers.** Adding a reference video on My editing style and showing covers

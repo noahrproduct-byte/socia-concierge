@@ -663,7 +663,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setFailedAt(cur);
       setStage("error");
     }
-  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning]);
+  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning, handed?.plan]);
 
   // Different clips are a different video: the next "Make the video" starts a new cut.
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);

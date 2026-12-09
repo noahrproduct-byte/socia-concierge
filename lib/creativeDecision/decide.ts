@@ -424,7 +424,7 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
           properties.push(entry("unsupported", [NOTES.editorCannot], undefined, [{ rank: "project_instruction", provenance: { ...ASK_PROVENANCE, source: keptSource(ASK_PROVENANCE.source) }, value: scrubValue(path, value), lost: "editor_cannot" }]));
           continue;
         }
-        if (!askWon(d)) { properties.push(entry(d.winner.rank === "capability_or_security" ? "unsupported" : "not_applied", [NOTES.ladderLost])); continue; }
+        if (!askWon(d)) { properties.push(entry("not_applied", [NOTES.ladderLost])); continue; }
         if (decided.settings.lookKept) { properties.push(entry("not_applied", [NOTES.lookChosen])); continue; }
         // personalizeEdl's own rule for the path, at the instruction's rank (`asks`), over this one decision.
         const done = personalizeEdl(out, { decisions: [d], filtered: undefined as never }, { words, keyWords: decided.settings.keyWords ?? "stated", asks: new Set([path]) });

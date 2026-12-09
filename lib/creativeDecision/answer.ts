@@ -114,7 +114,15 @@ const ask = z.object({
   /** The person's own words the model cites for the ask; checked against the typed words (decide.ts groundedIn), never stored. */
   quote: z.string().max(400).optional(),
   /** Look values the ask names (ASK_SET_VALUES), read only where the look asks were asked for. A value outside the editor's choices fails the ask. */
-  set: z.object(Object.fromEntries(ASK_SET_FIELDS.map((k) => { const v = ASK_SET_VALUES[k]; return [k, (v === "boolean" ? z.boolean() : z.enum(v as readonly [string, ...string[]])).optional()]; })) as Record<AskSetField, z.ZodOptional<z.ZodType<string | boolean>>>).strict().optional(),
+  set: z.object({
+    captionStyle: z.enum(ASK_SET_VALUES.captionStyle).optional(),
+    captionPlacement: z.enum(ASK_SET_VALUES.captionPlacement).optional(),
+    captionBox: z.boolean().optional(),
+    font: z.enum(ASK_SET_VALUES.font).optional(),
+    textBackground: z.enum(ASK_SET_VALUES.textBackground).optional(),
+    shadow: z.boolean().optional(),
+    textCorner: z.enum(ASK_SET_VALUES.textCorner).optional(),
+  } satisfies Record<AskSetField, unknown>).strict().optional(),
 });
 export type Ask = z.infer<typeof ask>;
 
