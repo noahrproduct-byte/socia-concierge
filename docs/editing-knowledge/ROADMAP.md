@@ -17,9 +17,8 @@ Brought up to date the same evening from the code on main at 27c5d9e0, after pul
    reverse), and before any account is switched on**: see "The SQL pack" below.
 4. **The two test accounts** (Keybits and Salvo's Pizza) listed for the editing knowledge and Personal Editing DNA,
    with about 146 SOCIA credits on them (`CONSOLIDATED-TESTING.md`, "What is needed first").
-5. **Privacy page lines** before any account is switched on: what Personal Editing DNA keeps
-   (`PHASE-3-REPORT.md`, section 25) and what is kept about other accounts' Reels (`README.md`, "Competitive
-   library").
+5. **Privacy page lines**: written (PR #534, 2026-12-08): what Personal Editing DNA keeps and what is kept about
+   other accounts' Reels and references. Noah reviews the wording.
 6. **The text safe zone** (decided 2026-12-08, built): `lib/safeZones.ts` is one table; organic keeps the editor's zone (no
    official organic figure), Meta ads use the official bottom 35%, TikTok and YouTube ads publish no figure so keep
    the editor's. A cut carries `safeZone` only when made for a Meta ad; saved cuts and hand-placed lines never move.
@@ -33,12 +32,26 @@ Brought up to date the same evening from the code on main at 27c5d9e0, after pul
    on a suggested post's cut. Parity with the step off: `brandLook.parity.test.ts` (written by main's code).
 8. **Meta's music rule for business accounts**, to be confirmed by a person who opens the help page signed in (same
    section).
-9. **Whether to store reference videos or covers.** Adding a reference video on My editing style and showing covers
-   beside findings both need stored media and a privacy page change (`PERSONAL-DNA.md`).
+9. **Reference videos and covers** (decided 2026-12-08, built in PR #534): identifiers and reusable analysis, never a
+   media copy; Planner references kept apart from the person's ideas.
 10. **Cost on every cut's record**: approve regenerating `__snapshots__/cutFunctions.flag-off.json` so a cut made with
     the decision step off also carries its cost (`lib/studioClips/server.ts` `COST_ON_SWITCH_OFF`).
 11. **Where a chosen reference and a named technique rank** (`README.md`, "Open questions for Noah"; the cautious
     choice is in place).
+
+### The SQL checklist
+
+**A. Security, now: the code these need is deployed.** The protections already work in code without them; what each closes is said in its doc. Run each, then its check.
+
+| Order | Run | Prerequisite | What it closes until run | Verify |
+| --- | --- | --- | --- | --- |
+| A1 | `intelligence-jobs-server-only.sql` | PR #531 deployed (done) | an owner's session can still write its own job rows (refused by the scan), edit its own insight-run rows, delete its own job history | `intelligence-jobs-check.sql` (read-only) lists tampered-looking rows; `docs/security/intelligence-jobs-2026-12-07.md` |
+| A2 | `competitor-caches-server-only.sql` | PR #533 deployed (done) | an owner's session can still write its own cache rows (seen only by its own brand) | `competitor-caches-check.sql` (read-only; set `deployed_at` at its top); `docs/security/competitor-caches-2026-12-07.md` |
+| A3 | `niche-playbook-guard.sql` | PR #522 deployed | session-writable playbook keys | the audit query in `docs/security/playbook-guard-audit.md` |
+
+No security protection depends on these to stop another customer's data from being read or planted: every remaining exposure until they run is an account affecting itself.
+
+**B. Editing intelligence, before any account is switched on.** The editing pack below, in its order. Deploy first, then SQL, never the reverse; a rollback of the code below a version that reads `reach` and `detail` needs the SQL rolled back first (`PRODUCTION-ROLLOUT.md`).
 
 ### The SQL pack
 

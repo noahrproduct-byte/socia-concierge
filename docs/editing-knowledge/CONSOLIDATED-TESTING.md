@@ -48,6 +48,16 @@ shows each cut's price in credits before the button is pressed; write it down be
 ask for it). The new footage is an assumption from the two-brand plan (about four clips for Keybits, five or six for
 Salvo's Pizza); more clips cost $0.27 each.
 
+## A smaller first batch (proposed 2026-12-08, for Noah's approval)
+
+The total above is a ceiling: every call at its worst case, no prompt caching, no reuse. Spend in batches and expand only on a pass.
+
+**Batch 1, at most about $11 by the same estimates** (cases about $3.70, two live cuts $3.46, one footage set watched once about $2.20, a 10-video study $1.40): the decision, scope and plan cases (steps 5 and 6b's cases), whose failure would mean the hierarchy or the instruction boundary is wrong; two live cuts on one test brand from one footage set, watched once (the shared per-video store and the transcript reuse mean the second cut pays for no new watching or transcription); a Phase 3 study of 10 of that brand's videos instead of 40. One run of each, measured cost recorded beside quality (`cutCostReport`), so the cost per cut is measured, not estimated.
+
+**Batch 2, only if batch 1 passes:** the second brand, the remaining live cuts, the competitor look (step 8), and evaluation levels 1 to 6 in a sample chosen by the failures batch 1 found rather than all 84 calls.
+
+**What is never cut to save money:** the security and isolation checks (free: automated), the hierarchy and instruction-boundary cases (in batch 1), and the rule that a failed case is rerun only after a fix.
+
 ## The ceiling to give the runner
 
 Steps 2 to 6 run on one shared spend ledger, so one budget covers all three runners. Give every run in that folder
