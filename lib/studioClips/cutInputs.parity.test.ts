@@ -136,4 +136,22 @@ describe("a live cut's honest inputs, with the decision step off: main's params 
     await expect(out).toMatchFileSnapshot("./__snapshots__/cutInputs.knowledge-on.staged-on.step-off.json");
     vi.unstubAllEnvs();
   });
+
+  // Branch ws-exec (2026-12-08): a cut that knows its destination (a plan post's platform and purpose, given as
+  // `knowledge.destination`, a field main does not know and ignores) and whose person typed a caption style and place.
+  // The expected file was written by THIS test at main c9a6721a, on branch ws-exec before any of its changes.
+  it("a destination and typed look words, editing knowledge and staged release on, the decision step off", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "1");
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    h.create.mockReset();
+    h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
+    const saved: Row[] = [];
+    const destination = async () => ({ platform: "instagram", objective: "TEST more people in for lunch", from: "plan_post" });
+    await buildFromBrief(savingDb(saved), { ownerId: OWNER, wsId: WS, project, acct: ACCT, prompt: "Subtitle style captions at the top, please.", reference: null, knowledge: { patternScope: `${OWNER}:${WS}`, personal: DNA, kind: "talking head", destination } as never });
+    const out = JSON.stringify({ params: h.create.mock.calls.map((c) => c[0]), saved: saved.map((r) => strip(r as Saved)) }, null, 2);
+    expect(out).not.toContain("\"madeBy\": \"decision_step\"");
+    await expect(out).toMatchFileSnapshot("./__snapshots__/cutInputs.destination.step-off.json");
+    vi.unstubAllEnvs();
+  });
 });
