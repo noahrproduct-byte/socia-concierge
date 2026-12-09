@@ -1,4 +1,5 @@
-// Whether new people can create a SOCIA account. Closed on 2026-12-06 (Noah):
+// Whether new people can create a SOCIA account. Reopened on 2026-12-09 (Noah).
+// While closed (from 2026-12-06):
 // every "Get started" button leads to the waitlist, /signup sends people
 // there, and the log-in page's magic link no longer offers to create accounts.
 // Supabase can still create an auth user (a first Google sign-in, or its
@@ -10,7 +11,7 @@
 // minutes between SIGNUPS_CLOSED_AT and the deploy that already pays is let
 // in too (only Stripe can set that; an account's own niche never counts).
 // To reopen sign-ups, set SIGNUPS_OPEN to true.
-export const SIGNUPS_OPEN = false;
+export const SIGNUPS_OPEN = true;
 export const SIGNUPS_CLOSED_AT = "2026-12-06T03:45:49Z";
 
 /** Where a signed-out "start" button goes, and what it says. */
