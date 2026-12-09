@@ -38,7 +38,7 @@ export const CAPABILITIES = {
     status: "full",
     what: "Place a text line in the top, middle or bottom slot of the safe zone.",
     editorFields: ["text[].slot"],
-    ref: "lib/studioClips/types.ts:313; lib/textPresets.ts:34",
+    ref: "lib/studioClips/types.ts:313; lib/textPresets.ts:37",
   },
   text_free_position: {
     status: "none",
@@ -56,7 +56,7 @@ export const CAPABILITIES = {
     status: "full",
     what: "Pick a text line's locked preset (its face, size range, colours, italic or not, box and slot).",
     editorFields: ["text[].presetId"],
-    ref: "lib/studioClips/types.ts:310-311; lib/textPresets.ts:113",
+    ref: "lib/studioClips/types.ts:310-311; lib/textPresets.ts:116",
   },
   text_timing: {
     status: "full",
@@ -74,13 +74,13 @@ export const CAPABILITIES = {
     status: "full",
     what: "One text background for the whole video: none (clean), outline, dark, light or the brand accent; captions have their own box switch.",
     editorFields: ["style.textBox", "style.captions.box"],
-    ref: "lib/studioClips/style.ts:40,115-117; lib/textPresets.ts:217",
+    ref: "lib/studioClips/style.ts:40,115-117; lib/textPresets.ts:220",
   },
   text_background_per_line: {
     status: "none",
     what: "A background box on one text line while the other lines stay without one.",
     editorFields: [],
-    ref: "lib/studioClips/types.ts:303-316 (EdlText has no box field); lib/textPresets.ts:217 (presetInStyle applies the video's box to every line); audit.md section 5",
+    ref: "lib/studioClips/types.ts:303-316 (EdlText has no box field); lib/textPresets.ts:220 (presetInStyle applies the video's box to every line); audit.md section 5",
   },
   font_video_wide: {
     status: "full",
@@ -92,14 +92,14 @@ export const CAPABILITIES = {
     status: "none",
     what: "A different font on one text line.",
     editorFields: [],
-    ref: "lib/studioClips/types.ts:303-316; lib/textPresets.ts:217; audit.md section 5",
+    ref: "lib/studioClips/types.ts:303-316; lib/textPresets.ts:220; audit.md section 5",
   },
   text_look_per_purpose: {
     status: "none",
     what: "Setting the look of one kind of on-screen text field by field: a font, size, colour, case, background or animation that a brand names for its headlines, its labels, its calls to action or its end card. The editor has no field for any of these. A line's look can only be picked whole from the editor's locked presets (text_preset), and the end card's from its two looks (end_card_style).",
     editorFields: [],
     // Read at 1d1ef7f3 (2026-12-02), for Phase 3's typography by purpose; the file's other entries were read at ce233cce.
-    ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and no field of its look); lib/textPresets.ts:115 (the presets a line's look is picked from); lib/studioClips/types.ts:467 (the end card's look is one of two)",
+    ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and no field of its look); lib/textPresets.ts:118 (the presets a line's look is picked from); lib/studioClips/types.ts:471 (the end card's look is one of two)",
   },
   look_as_seen: {
     status: "none",
@@ -126,7 +126,7 @@ export const CAPABILITIES = {
     what: "The ending card (place, ask, website) over the last shot. A card in the look every new cut gets is drawn in the cut's own font, case and text edge, with the brand colour on the ask (the text colour instead when the cut's text background is a box).",
     editorFields: ["endCard.location", "endCard.cta", "endCard.site", "endCard.look"],
     // Read again at origin/main fad7dde2 (2026-12-01), after PR #439 gave the card a look.
-    ref: "lib/studioClips/types.ts:467; lib/studioClips/endCardLook.ts:39; components/studio/remotion/ClipComposition.tsx:299-303",
+    ref: "lib/studioClips/types.ts:471; lib/studioClips/endCardLook.ts:39; components/studio/remotion/ClipComposition.tsx:299-303",
     limits: "The card has words only. In the look every new cut gets (endCard.look \"style\", shown as Match the video) it takes the video's font, the captions' case, the text background as its edge and, on the ask, the brand colour (the text colour when the text background is a box; white when no valid brand colour is set); it cannot have a font of its own, apart from the video's. A card stored before the look existed, or set to Bold capitals, is drawn in Anton, upper case with a black outline, white unless a theme colours the ask. The Showroom theme's lockup ignores the look: it keeps its script face and never follows the video's font.",
   },
 
@@ -333,7 +333,7 @@ export const CAPABILITIES = {
   shot_fit: { status: "none", what: "A fit mode for a shot: the whole picture inside the frame with bars or a fill, instead of a crop.", editorFields: [], ref: "lib/studioClips/types.ts:281-285 (the frame's zoom starts at 1, a full cover)" },
   caption_sound_labels: { status: "none", what: "Sound cues and speaker labels in the captions.", editorFields: [], ref: "lib/studioClips/types.ts:346 (captions come from the transcript's words)" },
   caption_page_placement: { status: "none", what: "A place for one caption page (the captions have one position for the whole track).", editorFields: [], ref: "lib/studioClips/style.ts:41-42 (one caption position)" },
-  text_line_spacing: { status: "none", what: "Line height and alignment set for a text line; the presets fix both.", editorFields: [], ref: "lib/textPresets.ts:75,82 (lineHeight and align are the preset's)" },
+  text_line_spacing: { status: "none", what: "Line height and alignment set for a text line; the presets fix both.", editorFields: [], ref: "lib/textPresets.ts:78,85 (lineHeight and align are the preset's)" },
   music_level_at_time: { status: "none", what: "The music's level set at a chosen moment of the cut (a dip or a stop), beyond one level and ducking under speech.", editorFields: [], ref: "lib/music/taste.ts:5-11" },
   footage_labels: { status: "none", what: "Labels read from the footage: which clip shows the problem, the result, the reaction, the reveal, the turn of a story, the end state, a face and its feeling. A cut can carry each shot's purpose in SOCIA's plan (hook, context, development, payoff, close), and nothing finds the rest.", editorFields: [], ref: "lib/studioClips/types.ts:254-255 (SEGMENT_PURPOSES)" },
   event_boundaries: { status: "none", what: "Where each action in the footage starts and ends.", editorFields: [], ref: "lib/studioClips/edl.ts:34-50 (silences and words, no action boundaries)" },
@@ -343,7 +343,7 @@ export const CAPABILITIES = {
   product_detect: { status: "none", what: "Finding the product or the brand in the footage, so its appearances can be placed, counted and timed.", editorFields: [], ref: "lib/studioClips/edl.ts:34-50 (what a clip holds)" },
   loop_crossfade: { status: "none", what: "A loop: the last sound and picture running into the first at the loop point.", editorFields: [], ref: "lib/studioClips/timeline.ts:125-131 (each shot's own edge fade only)" },
   reference_template: { status: "none", what: "A structure template read from a reference that the editor can fill with the brand's own footage.", editorFields: [], ref: "lib/studioClips/types.ts:367 (brief: what a cut follows, as words)" },
-  platform_safe_zone: { status: "none", what: "A safe zone for each platform; the editor has one fixed zone for every platform.", editorFields: [], ref: "lib/textPresets.ts:20-27 (SAFE_INSETS_REF: one safe zone)" },
+  platform_safe_zone: { status: "none", what: "A safe zone for each platform and use: a table exists (lib/safeZones.ts: the editor's zone for organic posts, Meta's official bottom 35% for Meta ads), but no cut is given a destination yet, so every cut uses the editor's zone.", editorFields: [], ref: "lib/safeZones.ts:1-70 (the zone table; no cut sets a destination yet)" },
   spoken_ask: { status: "none", what: "A spoken call to action placed by the editor.", editorFields: [], ref: "lib/studioClips/types.ts:381 (voiceover: lines SOCIA writes for cuts nobody talks in)" },
   music_trim_to_grid: { status: "none", what: "Cutting a music track at bar or song-part lines, closing the gap and crossfading, to fit it to the video.", editorFields: [], ref: "lib/music/taste.ts:5-11 (one start point; the track plays on from there)" },
   music_ending: { status: "none", what: "Finding a track's own ending (its final hit or chord) and placing it at the video's end, or building a sting.", editorFields: [], ref: "lib/music/taste.ts:5-11" },
