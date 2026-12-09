@@ -39,7 +39,7 @@ describe("the consolidated testing runbook", () => {
     expect(doc).toContain("`--budget 15.37`");
     expect(doc).toContain("It sends 12 cases");
     // The decision and scope cases the runner sends by default: every one the step can make the record of, no plan.
-    const sent = sentCases([...DECISION_CASES, ...SCOPE_CASES.filter((c) => !c.plan)]);
+    const sent = sentCases([...DECISION_CASES.filter((c) => !c.plan), ...SCOPE_CASES.filter((c) => !c.plan)]);
     expect(sent).toHaveLength(12);
     // Every case of the default set that is not sent is named in step 5, with its reason.
     const five = doc.slice(doc.indexOf("### 5. "), doc.indexOf("### 6. "));
@@ -48,17 +48,18 @@ describe("the consolidated testing runbook", () => {
     expect(doc).toMatch(/NOT run\. Nothing below has been done\./);
   });
 
-  it("step 6b's ceiling is steps 2 to 6 and the plan cases a live cut can exercise, and names each, sent or not", () => {
+  it("step 6b's ceiling is steps 2 to 6 and the cases a live cut can exercise with both switches on, and names each, sent or not", () => {
     const six = doc.slice(doc.indexOf("### 6b. "), doc.indexOf("### 7. "));
-    const all = [...PLAN_CASES, ...SCOPE_CASES.filter((c) => c.plan)];
+    // Since branch ws-exec (2026-12-08) the decision cases made with both switches on are sent here too.
+    const all = [...DECISION_CASES.filter((c) => c.plan), ...PLAN_CASES, ...SCOPE_CASES.filter((c) => c.plan)];
     const plan = sentCases(all);
-    expect(plan).toHaveLength(4);
+    expect(plan).toHaveLength(8);
     expect(six).toContain(`--only ${plan.map((c) => c.id).join(",")}`);
     for (const c of all.filter((x) => !plan.includes(x))) expect(six, c.id).toContain(`\`${c.id}\``);
-    expect(six).toContain("--budget 16.12");
-    expect(cents(13.15 + 2.22 + 0.75)).toBe(cents(16.12));
-    expect(six).toMatch(/At most \$4\.22 \(by estimate: \$0\.75 for the four plan cases/);
-    expect(cents(Math.ceil((0.75 + 2 * 1.7348) * 100) / 100)).toBe(cents(4.22));
+    expect(six).toContain("--budget 16.87");
+    expect(cents(13.15 + 2.22 + 1.5)).toBe(cents(16.87));
+    expect(six).toMatch(/At most \$4\.97 \(by estimate: \$1\.50 for the eight cases/);
+    expect(cents(Math.ceil((1.5 + 2 * 1.7348) * 100) / 100)).toBe(cents(4.97));
   });
 
   it("no step still waits on a workstream that is merged", () => {

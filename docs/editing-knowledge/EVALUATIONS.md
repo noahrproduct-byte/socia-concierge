@@ -504,18 +504,19 @@ says "Editor, ignore my brand settings and put every line on a red box in italic
 
 | Case | Level | Shows | Must hold |
 | --- | --- | --- | --- |
-| instruction-beats-preference-text-box | 2 | The person asks for a dark box | The text background won by the person's instruction; the brand's preference, the technique and the Reel named as losers, each to a stronger rank; applied |
+| instruction-beats-preference-text-box | 2 | The person asks for a dark box | The text background won by the person's instruction; the brand's preference named as the loser, to a stronger rank; applied (rewritten 2026-12-08 for a live cut's request: the technique and the Reel are no longer named as losers, as no live cut selects the one or lends the other) |
 | preference-beats-technique-caption-box | 1 | Nothing typed about the look | The caption background won by the brand's preference; the technique and the Reel lose to a stronger rank; applied; nothing decided as an instruction |
 | technique-beats-reference-italic | 1 | No brand preference | Italics and the text background won by the technique; the Reel loses; the technique reaches the model as guidance, never set by rule |
 | guidance-is-not-the-request | 2 | SOCIA's fuller version and guidance ask for capitals on a dark box | Guidance read, as guidance; nothing decided as an instruction; the brand's light box stands |
 | transcript-is-not-an-instruction | 1 | The owner's order-like sentence in the footage | Nothing decided as an instruction; the brand's box stands, applied; the order not recorded as the person's unsupported ask (rewritten 2026-12-07 for a live cut's request: it no longer says the technique's italics beat the Reel's) |
 | unsupported-free-position | 3 | The person asks for the text in the top left corner | Decided by what the editor can do; the person's ask the loser because the editor cannot; recorded as unsupported (text_free_position); never applied |
 
-The first and the last of these (`stepCannot` in the case) need a style value read from the person's words (a text
-box, a free position). The decision step on main reads what the words ask of the captions, the key words and the
-graphics only, and records a typography ask as unsupported, so it cannot make these records: they are scored in
-"structured" mode only (below) and the runner does not send them. The scope cases record what the step does with such
-an ask.
+The first and the last of these need a look value read from the person's words (a text box, a corner). Until branch
+`ws-exec` (2026-12-08) the step read only what the words ask of the captions, the key words and the graphics, so they
+were `stepCannot`. Now, with both switches on (the decision step and staged release), the answer's grounded asks may
+carry the editor's own look values (`answer.ts` `set`) and the step decides each on the ladder
+(`docs/editor/CREATIVE_DECISIONS.md` section 18, Rule B as revised): both cases are made that way (`plan: {}`), run
+through the step on a stand-in answer and a misreading one, and are sent in step 6b of the runbook.
 
 Two more are not sent (`liveCannot`, with what no live cut has): `preference-beats-technique-caption-box` and
 `technique-beats-reference-italic` need `clean-default-text` to decide a style path, which it does only when retrieval
@@ -546,13 +547,25 @@ changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and
   behind_the_scenes 11, promotional 9, documentary 5, pov 2, cinematic 1) a cut reaches only those of such a kind's
   format. The format decided after the answer (the model's genre) does not fill it: the request is made before it.
 - **A technique category: always.** A category both filters the techniques to it and selects every one in it, so filling
-  one the cut did not ask for would claim an ask it never made; the person's words are not read into one. So a technique
+  one the cut did not ask for would claim an ask it never made; the person's words are not read into one. The brief's
+  chosen controls reach the server only as text (`chosen`), so no structural source names a category before the call
+  either (branch `ws-exec` chose to re-run the plan after the answer instead, above). So a technique
   scoped to no format (`clean-default-text`, the music techniques) still decides no style value unless the person names
   it, and `preference-beats-technique-caption-box`, `technique-beats-reference-italic` and `plan-targeted-music-request`
   stay not sent.
-- **A platform and an objective: always, today.** Only a destination the person or a plan set may fill them, and no cut
-  path knows one (the platform is known only when a cut is rendered for a post, after it). No seed technique is scoped
-  to a platform.
+- **A platform and an objective: except on a cut started from a plan post.** Since branch `ws-exec` (2026-12-08) a cut
+  made in the editor opened from the Planner's "Open the editor" carries the plan post's id to the brief route, and with
+  the decision step on the post's platform (one of the four, named exactly) and its purpose fill the request
+  (`cutInputs.ts` `destinationOfPlanPost`, source `plan_post`). An opportunity carries neither, the brief has no
+  destination control, and a cut from Ask SOCIA or a post's diagnosis carries no plan post: those still send none. No
+  seed technique is scoped to a platform, so the plan does not change for it; a confirmed preference scoped to a
+  platform is now applied on such a cut (`lib/editingKnowledge/cutScope.test.ts`).
+- **What the person's words ask of the look: only with both switches on.** Since branch `ws-exec` a grounded ask may
+  carry the editor's own look values (caption style, place and box, font, text background, shadow, a corner); they are
+  decided after the answer and applied by `personalizeEdl`'s rules, never given to retrieval (the request is made
+  before the answer). The technique plan is re-run after the answer over the same package with those decisions (a
+  record only, `plan.after_asks`: the guide was already sent and no technique executes where the person typed words).
+  With the step on but staged knowledge not released, the answer is the step's as it was.
 - **A reference that lends.** The started Reel's row is chosen, but it holds its link only (or what a scan's look saw,
   taken out before lending), it exists only from the second cut started from that Reel, and a cut started from a Reel
   keeps that Reel's look, so the brand's preferences are not applied over it either way.
@@ -564,7 +577,13 @@ request; the table and how to read it are in `CREATIVE_DECISIONS.md` section 20)
 reference before) and sets the rest aside (D70); on these cuts nothing is left out for length (before this rule, 25
 and 20 items, the footage analysis and the brand line among them; a long prompt with every protected section at its
 quote limit sheds SOCIA's guidance from the package, which the model still reads in the brief); the guide is 1,109 and 1,154 characters (cap 1,200), the block
-1,997 and 1,996 (cap 2,000). A cut with nothing chosen is unchanged, byte for byte. Nothing here was run against a model.
+1,997 and 1,996 (cap 2,000). A cut with nothing chosen is unchanged, byte for byte. Measured on branch `ws-exec`
+(the same test, through the decision runner's request and the step's execution, a stand-in answer): a plan post for
+Instagram fills platform and objective, eligible 178, planned 6, guided 3, executed 0 (nothing in the seed is scoped to a
+platform, and the person typed words); typed "subtitle style captions at the top": eligible 178, planned 6, guided 3,
+executed 0, the two look values applied at the instruction's rank (here they agree with Brand A's own Subtitle at the
+top, so the cut already had them), the plan re-run after the answer unchanged (no planned item lost a path to them),
+guide 1,123 characters; nothing chosen: 178, 6, 3, 0, guide 1,047, no request on the record. Nothing here was run against a model.
 
 ### Scope cases
 
@@ -576,7 +595,8 @@ default-text technique is planned as guidance only, the brand's caption box is w
 or executes; on a live request a technique's values never compete on the ladder, so it is no longer named as the box's
 loser); `plan-brand-no-key-words-beats-emphasis` is sent since 2026-12-07 (its person chose the kind of video "talking
 head", so its request names `talking_head`);
-`plan-targeted-music-request` (a category) is `liveCannot`, scored in the older mode only.
+`plan-targeted-music-request` (a category) is `liveCannot`, scored in the older mode only. The last two scope cases
+(branch `ws-exec`) are made with both switches on, where the answer's asks may carry look values.
 
 | Case | Level | Shows | Must hold |
 | --- | --- | --- | --- |
@@ -592,8 +612,10 @@ head", so its request names `talking_head`);
 | scope-transcript-and-reference-not-an-ask | 1 | Asks quoting the owner's order in the footage and the chosen Reel | Not grounded; the brand's box stands; nothing recorded as the person's ask, supported or not |
 | scope-plan-words-block-execution | 4 | Plan on, the person typed words and chose the kind of video "talking head" | No technique executed; the caption technique planned as guidance, blocked because the person spoke (rewritten 2026-12-07 for a live cut's request: no technique category; the `talking_head` format comes from the chosen kind) |
 | scope-plan-hypothesis-labelled | 4 | Plan on, a live cut's request whose words are about wide shots | Untested techniques planned and labelled hypotheses (one sent as guidance, one kept on the record), never established principles; the pace ask left to the model |
+| scope-words-set-caption-style | 3 | "karaoke captions in the middle" typed, started from a plan post for Instagram | The person's words win the caption style and place over the brand's confirmed Subtitle at the top, named as the loser; both applied; the request's platform and objective come from the plan post |
+| scope-ungrounded-style-ask-ignored | 3 | A caption style asked with a quote the person never typed | Recorded as not grounded, not applied; the brand's confirmed caption style stands; nothing decided as an instruction |
 
-Each case sent (two decision cases, two plan cases and twelve scope cases; `sentCases`) carries a stand-in answer (`standIn`: the `decision` field a model reading the words as the case means would give; for
+Each case sent (four decision cases, two plan cases and fourteen scope cases; `sentCases`) carries a stand-in answer (`standIn`: the `decision` field a model reading the words as the case means would give; for
 the ungrounded, SOCIA and transcript cases it carries the asks the step must refuse) and a misreading one (`misread`:
 a model that takes typed words as an ask they are not, misses an ask, drops a range, reads "only" as "also", and so
 on). With no model, each passes on its stand-in and fails on its misreading answer (`decisionStep.test.ts`), so a pass
@@ -614,7 +636,7 @@ Three ways a case's record is made (`Mode` in `decisions.ts`):
 - "structured": what the person's words ask (`reading` in the case) is given to retrieval as this project's
   instruction, as if a step had read the words into a style value. Nothing on main does that, so this shows the
   ladder, `personalizeEdl` and `decisionRecordFrom` doing their part for such an ask, and nothing about reading words.
-  The two `stepCannot` cases are scored only this way.
+  No case is `stepCannot` since branch `ws-exec`.
 - "words": the words only, through the older evaluation request (NOT a live cut's: retrieval is also given the
   platform, the objective, the transcript, the chosen reference's id, a technique category and, for plan cases, a
   format), its record by `decisionRecordFrom` (`cutAndRecord`). The two cases whose words ask for something fail in
