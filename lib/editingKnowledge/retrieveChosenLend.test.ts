@@ -31,17 +31,27 @@ describe("a chosen reference lends what a look saw", () => {
     expect(decided(pkg, "captions.placement")?.winner.rank).toBe("competitive_pattern");
   });
 
-  it("loses to a confirmed preference and to the person's words", async () => {
+  it("never lends a place a preference or the person's words hold", async () => {
     const r = ref(WS_A, STARTED);
     const p = pref(WS_A, { ...stated, category: "captions", name: "TEST captions at the bottom", value: { captions: { placement: { slot: "bottom" } } } });
     const a = await retrieveEditingContext(ask(r.id), on(deps({ refs: [r], prefs: [p], techniques: [] })));
     expect(decided(a, "captions.placement")?.winner).toMatchObject({ rank: "confirmed_preference", value: { slot: "bottom" } });
-    expect(decided(a, "captions.placement")?.losers.map((l) => l.rank)).toEqual(["competitive_pattern"]);
+    expect(decided(a, "captions.placement")?.losers.map((l) => l.rank)).not.toContain("competitive_pattern");
     // The person's words for this cut reach the ladder as a project instruction (a temporary preference of the project).
     const w = pref(WS_A, { kind: "temporary", confidence: "confirmed", source: "TEST customer words for this video", isSynthetic: true, projectId: P1, category: "captions", name: "TEST captions in the middle", value: { captions: { placement: { slot: "middle" } } } });
     const b = await retrieveEditingContext(ask(r.id, { projectId: P1 }), on(deps({ refs: [r], prefs: [w], techniques: [] })));
     expect(decided(b, "captions.placement")?.winner).toMatchObject({ rank: "project_instruction", value: { slot: "middle" } });
-    expect(decided(b, "captions.placement")?.losers.map((l) => l.rank)).toEqual(["competitive_pattern"]);
+    expect(decided(b, "captions.placement")?.losers.map((l) => l.rank)).not.toContain("competitive_pattern");
+  });
+
+  it("never outranks SOCIA's own reading of the brand (an inferred preference), at any confidence", async () => {
+    const r = ref(WS_A, STARTED);
+    for (const confidence of ["low", "medium", "high"] as const) {
+      const p = pref(WS_A, { kind: "inferred", confidence, source: "TEST read from the brand's videos", isSynthetic: true, category: "captions", name: "TEST inferred bottom", value: { captions: { placement: { slot: "bottom" } } } });
+      const pkg = await retrieveEditingContext(ask(r.id), on(deps({ refs: [r], prefs: [p], techniques: [] })));
+      expect(decided(pkg, "captions.placement")?.winner.value, confidence).toEqual({ slot: "bottom" });
+      expect(pkg.parts.competitive.find((i) => i.provenance.entryId === r.id)?.style?.captions?.placement, confidence).toBeUndefined();
+    }
   });
 
   it("a niche scan's or trend watch's reference still lends nothing new", async () => {

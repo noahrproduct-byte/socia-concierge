@@ -449,7 +449,7 @@ function techniqueRank(t: Technique): ConflictRank {
 /** The sources whose references are other accounts' public Reels: never named by their account in what a cut is sent. */
 const OTHERS_REELS: ReadonlySet<string> = new Set(["competitor", "discover", "user_selected"]);
 
-function reachable(r: ReferenceVideo, lendSeen = false): { characteristics: StyleSpec; observations: ReferenceVideo["observations"]; struck: string[]; lent: SeenLent[] } {
+function reachable(r: ReferenceVideo, lendSeen = false, held: ReadonlySet<string> = new Set()): { characteristics: StyleSpec; observations: ReferenceVideo["observations"]; struck: string[]; lent: SeenLent[] } {
   const heard = r.availability.audio || r.availability.transcript;
   const struck: string[] = [];
   const characteristics: Record<string, unknown> = {};
@@ -459,7 +459,7 @@ function reachable(r: ReferenceVideo, lendSeen = false): { characteristics: Styl
   // ("Look: ...", described) stay, as data. The one exception: a reference the person chose (lendSeen, below) lends
   // the parts whose word names an editor's choice exactly, mapped onto that choice (references/chosenLend.ts).
   const own = withoutSeen(r.characteristics ?? {}).style;
-  const lent = lendSeen && r.availability.footage ? seenLendable(r, own) : [];
+  const lent = lendSeen && r.availability.footage ? seenLendable(r, own).filter((l) => !held.has(l.path)) : [];
   const style: Record<string, Record<string, unknown>> = structuredClone((own ?? {}) as Record<string, Record<string, unknown>>);
   for (const [s, v] of Object.entries(asStyle(lent))) style[s] = { ...(style[s] ?? {}), ...v };
   for (const [k, v] of Object.entries(style)) {
@@ -1039,13 +1039,17 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     });
   });
 
+  const prefPaths = new Set(prefs.flatMap((p) => Object.entries((p.value ?? {}) as Record<string, Record<string, unknown> | undefined>).flatMap(([s, leaves]) => Object.keys(leaves ?? {}).map((l) => `${s}.${l}`))));
   refs.forEach((x, i) => {
     const r = x.r;
     // Only a Reel the person started from, chosen for this edit, with the decision step on, lends what a look saw on
     // it; a niche scan's or a trend watch's row never does. (Open PR #540's shared study of public Reels,
     // lib/nicheScan/studyCache.ts, not on main: where it lands, a started Reel's study would be read here, by address,
     // as one more thing SOCIA already holds, and mapped through references/chosenLend.ts the same way.)
-    const { characteristics, observations, struck, lent } = reachable(r, !!deps.lendChosen && x.sel === 1 && r.source === "user_selected");
+    // A place any preference of the brand speaks to (confirmed, observed or inferred) is never lent: a lent value ranks
+    // as a competitive pattern, above an unconfirmed hypothesis on the ladder, and must not outrank SOCIA's own reading
+    // of the brand's videos.
+    const { characteristics, observations, struck, lent } = reachable(r, !!deps.lendChosen && x.sel === 1 && r.source === "user_selected", prefPaths);
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
     // Another account's Reel (a scan's, a trend watch's or one a person started from) is never named by its account,
     // whatever an older row still holds (docs/editing-knowledge/README.md, "Competitive library").
