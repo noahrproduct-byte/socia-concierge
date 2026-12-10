@@ -241,5 +241,1385 @@
       ]
     }
   ],
-  "saved": []
+  "saved": [
+    {
+      "project_id": "p-test",
+      "user_id": "u-test",
+      "opportunity_idx": 0,
+      "edl": {
+        "version": 1,
+        "fps": 30,
+        "width": 1080,
+        "height": 1920,
+        "targetSec": {
+          "min": 15,
+          "max": 30
+        },
+        "segments": [
+          {
+            "id": "s1",
+            "clipId": "clip-a",
+            "in": 0.4,
+            "out": 5.84,
+            "role": "opener",
+            "note": ""
+          },
+          {
+            "id": "s2",
+            "clipId": "clip-b",
+            "in": 0.5,
+            "out": 3.5,
+            "role": "body",
+            "note": "",
+            "volume": 0
+          },
+          {
+            "id": "s3",
+            "clipId": "clip-a",
+            "in": 5.54,
+            "out": 9.44,
+            "role": "ending",
+            "note": ""
+          }
+        ],
+        "text": [
+          {
+            "id": "t1",
+            "at": 0,
+            "end": 2,
+            "text": "the morning dish",
+            "role": "opening",
+            "presetId": "hook_title"
+          }
+        ],
+        "captions": {
+          "source": "transcript"
+        },
+        "enhance": [],
+        "audio": [],
+        "cta": null,
+        "music": null,
+        "caption": "TEST caption",
+        "notes": [
+          "This cut runs 12.33s, under the recommended 15s. Add another moment or let a clip breathe longer.",
+          "Camera sound stays off on the one shot where no one speaks: the voice carries the cut, and the shop noise under it is gone.",
+          "SOCIA chose each join: 2 hard cuts where someone is talking, so the words stay clear.",
+          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. In that style: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
+          "SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box; no key words highlighted."
+        ],
+        "editStyle": "talking",
+        "style": {
+          "font": "playfair",
+          "accent": "#ffffff",
+          "textBox": "light",
+          "captions": {
+            "position": "top",
+            "size": "m",
+            "box": true,
+            "uppercase": false,
+            "preset": "subtitle",
+            "highlight": "#ffd60a",
+            "animation": "none",
+            "font": "playfair",
+            "textBox": "light"
+          }
+        },
+        "cleanSound": true,
+        "theme": {
+          "id": "clean",
+          "overrides": {
+            "typography": {
+              "captionFont": "playfair",
+              "captionTextBox": "light"
+            }
+          }
+        },
+        "textLook": "clean",
+        "decision": {
+          "version": 1,
+          "madeBy": "decision_step",
+          "inputs": {
+            "instruction": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "guidance": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "footage": {
+              "status": "present",
+              "count": 2,
+              "unit": "clips"
+            },
+            "brand": {
+              "status": "present",
+              "count": 2,
+              "unit": "items"
+            },
+            "personal_dna": {
+              "status": "present",
+              "count": 4,
+              "unit": "items"
+            },
+            "professional": {
+              "status": "present",
+              "count": 5,
+              "unit": "items"
+            },
+            "competitive": {
+              "status": "present",
+              "count": 1,
+              "unit": "items"
+            },
+            "objective": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "platform": {
+              "status": "absent",
+              "count": 0,
+              "unit": "items"
+            },
+            "capabilities": {
+              "status": "present",
+              "count": 4,
+              "unit": "items"
+            }
+          },
+          "classification": {
+            "scheme": "edit_style",
+            "value": "talking",
+            "by": "decision_step",
+            "basis": "footage"
+          },
+          "otherClassifications": [
+            {
+              "scheme": "edit_style",
+              "value": "talking",
+              "by": "pick_style",
+              "basis": "footage"
+            }
+          ],
+          "direction": {
+            "id": "talking",
+            "settings": {
+              "joins": "cut",
+              "speech": "tight",
+              "text": "hook"
+            },
+            "by": "decision_step"
+          },
+          "properties": [
+            {
+              "path": "classification.edit_style",
+              "kind": "execution",
+              "value": "talking",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "editStyle",
+                "from": "talking",
+                "to": "talking",
+                "changed": false
+              },
+              "notes": [
+                "Decided by the decision step: the person's typed words as the editing model read them, else the footage measured, else the plain default; never the business type."
+              ]
+            },
+            {
+              "path": "captions.background",
+              "kind": "style",
+              "value": {
+                "kind": "box"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000058",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.captions.box",
+                "from": false,
+                "to": true,
+                "changed": true,
+                "capability": "text_background_video_wide"
+              },
+              "notes": []
+            },
+            {
+              "path": "captions.highlight",
+              "kind": "style",
+              "value": {
+                "mode": "none"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000058",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "emphasis",
+                "from": {
+                  "keyWords": 2
+                },
+                "to": {
+                  "keyWords": 0
+                },
+                "changed": true,
+                "capability": "caption_word_highlight"
+              },
+              "notes": []
+            },
+            {
+              "path": "captions.placement",
+              "kind": "style",
+              "value": {
+                "slot": "top"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000058",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.captions.position",
+                "from": "lower",
+                "to": "top",
+                "changed": true,
+                "capability": "caption_placement"
+              },
+              "notes": []
+            },
+            {
+              "path": "captions.style",
+              "kind": "style",
+              "value": "subtitle",
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000058",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.captions.preset",
+                "from": "classic",
+                "to": "subtitle",
+                "changed": true,
+                "capability": "caption_style"
+              },
+              "notes": []
+            },
+            {
+              "path": "pacing.avgShotSec",
+              "kind": "style",
+              "value": {
+                "min": 2.5,
+                "max": 4
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000060",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "pacing.rhythm",
+              "kind": "style",
+              "value": "slow",
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000060",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "transitions.frequency",
+              "kind": "style",
+              "value": "minimal",
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000059",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "transitions.preferred",
+              "kind": "style",
+              "value": [
+                "cut"
+              ],
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000059",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "guidance",
+              "notes": [
+                "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."
+              ]
+            },
+            {
+              "path": "typography.background",
+              "kind": "style",
+              "value": {
+                "kind": "box",
+                "color": "#ffffff",
+                "opacity": 0.92
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000057",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.textBox",
+                "from": "none",
+                "to": "light",
+                "changed": true,
+                "capability": "text_background_video_wide"
+              },
+              "notes": []
+            },
+            {
+              "path": "typography.font",
+              "kind": "style",
+              "value": {
+                "category": "serif",
+                "weight": 700,
+                "match": "exact",
+                "supportedFontId": "playfair"
+              },
+              "source": {
+                "rank": "confirmed_preference",
+                "provenance": {
+                  "library": "preferences",
+                  "entryId": "00000000-0000-4000-8000-000000000057",
+                  "version": 1,
+                  "source": "source not kept",
+                  "evidence": "confirmed_preference",
+                  "confidence": "confirmed"
+                }
+              },
+              "rule": "Only confirmed preference speaks to this, so it stands.",
+              "losers": [],
+              "execution": "applied",
+              "applied": {
+                "field": "style.font",
+                "from": "montserrat",
+                "to": "playfair",
+                "changed": true,
+                "capability": "font_video_wide"
+              },
+              "notes": []
+            }
+          ],
+          "unsupported": [
+            {
+              "path": null,
+              "capability": "cursor_highlight",
+              "reason": "editor_cannot",
+              "by": []
+            },
+            {
+              "path": null,
+              "capability": "shot_tags",
+              "reason": "editor_cannot",
+              "by": []
+            },
+            {
+              "path": null,
+              "capability": "frame_measure",
+              "reason": "editor_cannot",
+              "by": []
+            }
+          ],
+          "cost": {
+            "modelCalls": 1,
+            "ms": "(time)"
+          },
+          "editorRules": [
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "action-sound-leads",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "ask-in-post-caption",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "statistical_association",
+                "confidence": "medium"
+              },
+              "applies": "unknown",
+              "by": "genre",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "clean-cut-no-glitches",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 3,
+                "notMet": 0,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "end-on-the-payoff",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "professional_principle",
+                "confidence": "medium"
+              },
+              "applies": "unknown",
+              "by": "genre",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "ending-room-to-land",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "fewer-segments-hold-longer",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "statistical_association",
+                "confidence": "medium"
+              },
+              "applies": "unknown",
+              "by": "genre",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "hook-inside-three-seconds",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "professional_principle",
+                "confidence": "medium"
+              },
+              "applies": "unknown",
+              "by": "genre",
+              "on": {},
+              "check": "not_checkable",
+              "lines": {
+                "met": 0,
+                "notMet": 0,
+                "notCheckable": 2
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "no-shot-drags",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "one-hero-hold",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "professional_principle",
+                "confidence": "medium"
+              },
+              "applies": "unknown",
+              "by": "genre",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "one-take-per-line",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "speech",
+              "on": {
+                "speech": true
+              },
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "opener-on-the-action",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "punch-in-for-variety",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "not_checkable",
+              "lines": {
+                "met": 0,
+                "notMet": 0,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "safe-zone-for-text",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "not_checkable",
+              "lines": {
+                "met": 0,
+                "notMet": 0,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "short-form-average-cut",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "not_met",
+              "lines": {
+                "met": 0,
+                "notMet": 1,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "short-text-lines",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "professional_principle",
+                "confidence": "medium"
+              },
+              "applies": "unknown",
+              "by": "genre",
+              "on": {},
+              "check": "not_met",
+              "lines": {
+                "met": 1,
+                "notMet": 1,
+                "notCheckable": 1
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "speech-pauses-tightened",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "speech",
+              "on": {
+                "speech": true
+              },
+              "check": "not_checkable",
+              "lines": {
+                "met": 0,
+                "notMet": 0,
+                "notCheckable": 2
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "text-starts-and-ends-with-its-shot",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "text-time-to-read",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "every_cut",
+              "on": {},
+              "check": "met",
+              "lines": {
+                "met": 2,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            },
+            {
+              "provenance": {
+                "library": "techniques",
+                "entryId": "voice-first-quiet-b-roll",
+                "version": 1,
+                "source": "source not kept",
+                "evidence": "technical_fact",
+                "confidence": "high"
+              },
+              "applies": "yes",
+              "by": "speech",
+              "on": {
+                "speech": true
+              },
+              "check": "met",
+              "lines": {
+                "met": 1,
+                "notMet": 0,
+                "notCheckable": 0
+              }
+            }
+          ],
+          "plan": {
+            "for": {
+              "style": "talking",
+              "format": null,
+              "speech": true,
+              "objective": false
+            },
+            "items": [
+              {
+                "id": "originality-contribution-test",
+                "version": 1,
+                "type": "technique",
+                "reach": "staged",
+                "category": "reference_analysis",
+                "rank": "professional_principle",
+                "knowledge": "platform_recommendation",
+                "support": "guidance_only",
+                "fate": "guide",
+                "position": 1,
+                "order": 0,
+                "check": {
+                  "check": "not_checkable",
+                  "lines": {
+                    "met": 0,
+                    "notMet": 0,
+                    "notCheckable": 1
+                  }
+                }
+              },
+              {
+                "id": "native-sound-and-captions",
+                "version": 1,
+                "type": "technique",
+                "reach": "staged",
+                "category": "social_editing",
+                "rank": "professional_principle",
+                "knowledge": "platform_recommendation",
+                "support": "fully_executable",
+                "fate": "guide",
+                "position": 2,
+                "order": 1,
+                "check": {
+                  "check": "met",
+                  "lines": {
+                    "met": 1,
+                    "notMet": 0,
+                    "notCheckable": 3
+                  }
+                }
+              },
+              {
+                "id": "screen-recording-clean-then-guide",
+                "version": 1,
+                "type": "technique",
+                "reach": "staged",
+                "category": "cinematography",
+                "rank": "professional_principle",
+                "knowledge": "established_principle",
+                "support": "not_supported",
+                "fate": "record_only",
+                "position": 3,
+                "order": 2,
+                "missing": [
+                  "cursor_highlight",
+                  "speed_change"
+                ],
+                "check": {
+                  "check": "not_checkable",
+                  "lines": {
+                    "met": 0,
+                    "notMet": 0,
+                    "notCheckable": 3
+                  }
+                }
+              },
+              {
+                "id": "shot-size-matches-purpose",
+                "version": 1,
+                "type": "technique",
+                "reach": "staged",
+                "category": "cinematography",
+                "rank": "professional_principle",
+                "knowledge": "established_principle",
+                "support": "not_supported",
+                "fate": "record_only",
+                "position": 4,
+                "order": 3,
+                "missing": [
+                  "shot_tags"
+                ],
+                "check": {
+                  "check": "not_checkable",
+                  "lines": {
+                    "met": 0,
+                    "notMet": 0,
+                    "notCheckable": 2
+                  }
+                }
+              },
+              {
+                "id": "vertical-composition-for-the-feed",
+                "version": 1,
+                "type": "technique",
+                "reach": "staged",
+                "category": "cinematography",
+                "rank": "professional_principle",
+                "knowledge": "platform_recommendation",
+                "support": "not_supported",
+                "fate": "record_only",
+                "position": 5,
+                "order": 4,
+                "missing": [
+                  "frame_measure"
+                ],
+                "check": {
+                  "check": "not_checkable",
+                  "lines": {
+                    "met": 0,
+                    "notMet": 0,
+                    "notCheckable": 1
+                  }
+                }
+              }
+            ],
+            "unchosen": [
+              {
+                "id": "reference-adaptation-pack",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "native-talking-head-pack",
+                "type": "combination",
+                "reason": "missing_member",
+                "missing": [
+                  "talking-head-one-take"
+                ]
+              },
+              {
+                "id": "screen-demo-that-explains",
+                "type": "combination",
+                "reason": "missing_member",
+                "missing": [
+                  "screen-demo-zoom-fade"
+                ]
+              },
+              {
+                "id": "product-detail-moment",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "the-vertical-frame",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "aspect-and-resolution-floor",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "caption-style-independent",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "captions-present-in-sync-and-complete",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "check-auto-captions-for-meaning-flips",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "sound-off-caption-stack",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "clean-default-text",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "correct-before-grade",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "correct-match-look-deliver",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "b-roll-that-works",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "cut-to-a-different-angle-or-size",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "moving-without-drift",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "talking-head-covered",
+                "type": "combination",
+                "reason": "missing_member",
+                "missing": [
+                  "strongest-line-first"
+                ]
+              },
+              {
+                "id": "ending-follows-brand",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "flash-rate-limit",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "join-with-meaning",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "hdr-iphone-footage-deliberate-conversion",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "keep-screen-direction",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "cross-posting-pack",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "length-targets-by-platform",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "niche-repeated-opening-lines",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "no-automatic-opening-headline",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "no-foreign-watermark-and-originality",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "one-master-checks-per-platform",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "set-exposure-and-levels-by-scope",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "structured-font-matching",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "anchor-overlays-to-their-shot",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "ask-placement-by-objective",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "proof-to-ask-pack",
+                "type": "combination",
+                "reason": "missing_member",
+                "missing": [
+                  "testimonial-customer-voice"
+                ]
+              },
+              {
+                "id": "av-sync-on-the-file",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "release-check",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "caps-for-short-text-with-letterspacing",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "legible-type-kit",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "caption-line-breaks-by-phrase",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "caption-minimum-time-and-audio-alignment",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "caption-pages-respect-the-cut",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "captions-never-block-faces-or-featured-text",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "subject-and-text-share-the-frame",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "captions-vs-onscreen-text",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "change-one-element",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "check-export-spec-against-platform",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "check-the-export-not-the-preview",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "cut-to-beat-vs-action-vs-sentence",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "grid-for-the-feel",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "dont-interrupt-the-payoff",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "downrank-and-exclusion-map",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "duration-scales-with-distance-and-size",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "motion-that-settles",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "ease-never-linear",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "edit-captions-by-deletion-not-rewording",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "choosing-between-takes",
+                "type": "combination",
+                "reason": "not_eligible",
+                "why": "no_member_selected"
+              },
+              {
+                "id": "emotion-before-continuity",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "entrance-decelerates-exit-accelerates",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "exits-shorter-than-entrances",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "eye-trace-continuity",
+                "type": "technique",
+                "reason": "no_score"
+              },
+              {
+                "id": "eyes-on-the-upper-third",
+                "type": "technique",
+                "reason": "no_score"
+              }
+            ],
+            "counts": {
+              "eligible": 178,
+              "combinations": 36,
+              "unchosen": 209,
+              "byReason": {
+                "not_eligible": 22,
+                "missing_member": 14,
+                "no_score": 173
+              }
+            },
+            "guide": {
+              "chars": 888,
+              "items": 2
+            },
+            "checked": true
+          }
+        }
+      },
+      "guide": [
+        {
+          "n": 1,
+          "text": "Start with Clip 2, 0:00–0:05",
+          "kind": "cut",
+          "clipId": "clip-a",
+          "range": [
+            0.4,
+            5.84
+          ]
+        },
+        {
+          "n": 2,
+          "text": "Cut to Clip 3, 0:00–0:03",
+          "kind": "cut",
+          "clipId": "clip-b",
+          "range": [
+            0.5,
+            3.5
+          ]
+        },
+        {
+          "n": 3,
+          "text": "Finish on Clip 2, 0:05–0:09",
+          "kind": "cut",
+          "clipId": "clip-a",
+          "range": [
+            5.54,
+            9.44
+          ]
+        },
+        {
+          "n": 4,
+          "text": "Put “the morning dish” on screen as it opens.",
+          "kind": "text"
+        },
+        {
+          "n": 5,
+          "text": "Add captions from the transcript (speech is in Clip 2).",
+          "kind": "captions"
+        },
+        {
+          "n": 6,
+          "text": "Recommended length: 15–30 seconds (this cut runs 12.33s).",
+          "kind": "length"
+        }
+      ],
+      "caption": "TEST caption",
+      "model": "claude-sonnet-5-5",
+      "updated_at": "(now)",
+      "workspace_id": "aaaaaaaa-1111-4000-8000-000000000001"
+    }
+  ]
 }

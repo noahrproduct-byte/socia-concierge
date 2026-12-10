@@ -167,8 +167,13 @@ describe("a live cut's honest inputs, with the decision step off: main's params 
     h.create.mockReset();
     h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
     const saved: Row[] = [];
-    await buildOpportunity(savingDb(saved), { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT, knowledge: { patternScope: `${OWNER}:${WS}` } });
+    // savingDb keeps inserted rows only; a suggested post's cut is upserted, so its row is kept here.
+    const db = savingDb(saved) as unknown as { from: (t: string) => Record<string, (r: Row) => unknown> };
+    const from = db.from;
+    db.from = (t: string) => { const q = from(t); const up = q.upsert; q.upsert = (r: Row) => { saved.push(r); return up(r); }; return q; };
+    await buildOpportunity(db as never, { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT, knowledge: { patternScope: `${OWNER}:${WS}` } });
     const out = JSON.stringify({ params: h.create.mock.calls.map((c) => c[0]), saved: saved.map((r) => strip(r as Saved)) }, null, 2);
+    expect(saved.length).toBe(1);
     await expect(out).toMatchFileSnapshot("./__snapshots__/cutInputs.opportunity.step-on.json");
     vi.unstubAllEnvs();
   });
