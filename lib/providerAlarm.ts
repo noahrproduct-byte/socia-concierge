@@ -21,7 +21,7 @@ export const PROVIDER_ALARM_COPY: Record<PaidProvider, { title: string; body: st
   },
   higgsfield: {
     title: "Higgsfield balance ran out",
-    body: "Higgsfield refused a request because SOCIA's API balance is empty, so AI Studio can't make videos or images for anyone. Add funds in Higgsfield's API console under Billing, and turn on auto top-up there.",
+    body: "Higgsfield refused a request because SOCIA's API balance is empty, so storyboard drawings can't be made for anyone. Add funds in Higgsfield's API console under Billing, and turn on auto top-up there.",
   },
 };
 

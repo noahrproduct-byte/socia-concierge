@@ -128,7 +128,7 @@ export async function quoteGeneration(input: Pick<CreateGenerationInput, "kind" 
   const shape = checkGeneration(input);
   if ("error" in shape) throw new GenerationError(shape.error, "bad_model");
   const provider = generationProvider();
-  if (!provider) throw new GenerationError("AI Studio's generation service is not configured.", "not_configured");
+  if (!provider) throw new GenerationError("The drawing service is not configured.", "not_configured");
   const usd = await provider.estimate({
     kind: input.kind, model: shape.model, prompt: (input.prompt || "price check").slice(0, 2500),
     durationSec: shape.durationSec, aspectRatio: shape.aspectRatio,
@@ -168,7 +168,7 @@ export async function submitGenerationJob(svc: Supa, job: GenerationJobRow, webh
   if (job.status !== "queued") return job;
   const provider = generationProvider();
   const model = modelById(job.model);
-  if (!provider) return fail(svc, job, "AI Studio's generation service is not configured.", true);
+  if (!provider) return fail(svc, job, "The drawing service is not configured.", true);
   if (!model) return fail(svc, job, "That model is no longer offered.", true);
   let imageUrl: string | undefined;
   if (job.kind === "image_to_video") {
@@ -188,7 +188,7 @@ export async function submitGenerationJob(svc: Supa, job: GenerationJobRow, webh
       // Another submission of this job is open or done: leave the job for the poll. Past a ceiling: the job
       // stops and its credits go back (enforce mode only).
       if (e.reason === "duplicate" || e.reason === "key_conflict" || e.reason === "retries_exhausted") return job;
-      return fail(svc, job, "AI Studio can't start this generation right now. Your credits were returned.", true);
+      return fail(svc, job, "SOCIA can't start this drawing right now. Your credits were returned.", true);
     }
     throw e;
   }
