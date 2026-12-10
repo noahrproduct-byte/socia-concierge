@@ -28,6 +28,7 @@
 import { can, type Ctx } from "@/lib/context";
 import { withoutSeen } from "@/lib/editingKnowledge/conflicts";
 import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
+import { dnaFormat, type DnaFormat } from "@/lib/editingKnowledge/cutInputs";
 import { isKindKey, kindKey, scopedKind } from "@/lib/editingKnowledge/kindScope";
 import { kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { listPreferences } from "@/lib/editingKnowledge/store";
@@ -116,4 +117,32 @@ export function chosenKind(sent: unknown, offered: readonly CutKind[]): string |
   const key = kindKey(sent);
   if (!isKindKey(key)) return null;
   return offered.find((k) => k.key === key)?.key ?? null;
+}
+
+/**
+ * The content format the brand's own studied videos give a cut with no kind chosen (cutInputs.ts dnaFormat), read now
+ * under the same gates as cutKinds (the kinds setting, the confirmed profile governing, a brand). Null where any gate
+ * fails, nothing qualifies, or the read fails or is slow. `speech`: whether the cut's footage has speech (null unknown).
+ * Called only by a cut the decision step makes.
+ */
+export async function dnaFormatFor(svc: () => Supa | null, brand: { ownerId: string; wsId: string | null | undefined }, personal: Pick<StyleAuthority, "governs" | "setAside">, speech: boolean | null, opts: { timeoutMs?: number } = {}): Promise<DnaFormat | null> {
+  if (!kindsOn() || personal.governs !== "dna" || !brand.wsId || !brand.ownerId) return null;
+  const client = svc();
+  if (!client) return null;
+  const store = { client, ownerId: brand.ownerId, workspace: { id: brand.wsId } };
+  const read = async (): Promise<DnaFormat | null> => {
+    try {
+      const [prefs, videos] = await Promise.all([listPreferences(store), listKindRows(store)]);
+      if (!videos.ok) return null;
+      const counts = new Map<string, number>();
+      for (const k of kindsOf(videos.data).of.values()) counts.set(k.key, (counts.get(k.key) ?? 0) + 1);
+      const confirmed = prefs.ok ? chooserKinds(prefs.data, personal.setAside, videos.data).map((k) => k.key) : [];
+      return dnaFormat({ counts, confirmed, speech });
+    } catch {
+      return null;
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS); });
+  try { return await Promise.race([read(), late]); } finally { clearTimeout(timer); }
 }

@@ -409,7 +409,7 @@ export type PlanItemRecord = z.infer<typeof planItem>;
  *   categories   always `none`: no structural source exists (the technique plan's caps select).
  */
 export const REQUEST_SOURCES = {
-  format: ["kind", "none"],
+  format: ["kind", "dna_confirmed", "dna_dominant", "none"],
   platform: ["plan_post", "opportunity", "brief", "none"],
   objective: ["plan_post", "opportunity", "brief", "none"],
   references: ["started_reel", "none"],

@@ -33,16 +33,21 @@ const PARTS = {
   chosen: null,
 };
 
-type Cut = { name: string; sources: CutSources; lookKept?: boolean };
+type Cut = { name: string; sources: CutSources; lookKept?: boolean; product?: boolean };
 const CUTS: Cut[] = [
   { name: "talk + kind", sources: { kind: "talking head" } },
   { name: "demo + plan", sources: { kind: "product demo", destination: { platform: "instagram", objective: OBJECTIVE, from: "plan_post" } } },
   { name: "started Reel", sources: { startedReel: "TEST_red_box_pizza" }, lookKept: true },
   { name: "nothing", sources: {} },
+  // Branch ws-auto: nothing chosen, the format from the brand's own studied videos (cutInputs.ts dnaFormat).
+  { name: "talk, DNA", sources: { dna: { format: "talking_head", from: "dna_dominant" } } },
+  { name: "product clip, DNA", sources: { dna: { format: "product_demo", from: "dna_dominant" } }, product: true },
+  { name: "product clip, nothing", sources: {}, product: true },
 ];
 
 async function measure(cut: Cut, filled: boolean) {
-  const clips = decisionClips("plain");
+  // A product clip cut: the fixture's silent oven clip alone, no speech.
+  const clips = decisionClips("plain").filter((c) => !cut.product || c.id !== "clip-talk");
   const footage = footageForRetrieval({ clips: decideClipsOf(clips) });
   const args: CutKnowledgeArgs = { client: null, ownerId: "u-test", wsId: WS_A, brief: cutBrief(PARTS, Boolean(cut.lookKept)), industry: DECISION_ACCOUNT.niche, projectId: P1, decisionStep: true, footage, plan: true, ...(cut.sources.kind ? { kind: cut.sources.kind } : {}), ...(filled ? { sources: cut.sources } : {}) };
   const { req, deps: d, filled: f } = await requestFor(args, deps({ prefs: [...PREFERENCES, KIND_PREFERENCE], refs: [REFERENCE], techniques: seedTechniques(), stagedReleased: true }));
@@ -86,7 +91,7 @@ describe("a live cut's honest inputs, measured (both switches on, no model)", ()
         expect(m.row.packageChars, cut.name).toBeLessThanOrEqual(CUT_LIMITS.packageChars);
       }
       rows.push({ cut: cut.name, when: "before", ...a.row }, { cut: cut.name, when: "after", ...b.row });
-      if (cut.name === "nothing") {
+      if (cut.name.endsWith("nothing")) {
         expect(JSON.stringify(b.req)).toBe(JSON.stringify(a.req));
         // The package, apart from how long retrieval took.
         const timeless = (p: typeof a.pkg) => JSON.stringify({ ...p, stats: { ...p.stats, latencyMs: 0 } });
@@ -98,6 +103,8 @@ describe("a live cut's honest inputs, measured (both switches on, no model)", ()
     const after = (name: string) => rows.find((r) => r.cut === name && r.when === "after")!;
     expect(after("talk + kind").format).toBe("talking_head");
     expect(after("demo + plan").format).toBe("product_demo");
+    expect(after("talk, DNA").format).toBe("talking_head");
+    expect(after("product clip, DNA").format).toBe("product_demo");
     if (process.env.SHOW_MEASURES === "1") console.table(rows);
   });
 
