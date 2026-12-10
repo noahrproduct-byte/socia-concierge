@@ -125,6 +125,7 @@ import { carriedFrom, hasRejected, leaves, rankIndex, resolveConflicts, withoutS
 import type { Confidence, Evidence } from "./evidence";
 import { patternForLibrary3, readExistingStyle, savedOnCaptions, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
+import { asStyle, seenLendable, type SeenLent } from "./references/chosenLend";
 import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
 import {
@@ -259,6 +260,12 @@ export type RetrievalDeps = {
    * the ladder, and the plan's record names it). Absent: as before.
    */
   protectSupport?: boolean;
+  /**
+   * Given with `protectSupport` only (cut.ts requestFor, a cut the decision step makes): a started Reel's reference
+   * (source "user_selected") chosen for this edit also lends what a look saw on it, mapped onto the editor's own places
+   * (references/chosenLend.ts seenLendable), at the competitive rank like the rest of its values. Absent: as before.
+   */
+  lendChosen?: boolean;
   planBound?: (draft: Pick<EditingContextPackage, "decisions" | "planning" | "editorRules">) => ReadonlySet<string> | null;
   /** Milliseconds, for latency. Defaults to performance.now. */
   clock?: () => number;
@@ -442,15 +449,20 @@ function techniqueRank(t: Technique): ConflictRank {
 /** The sources whose references are other accounts' public Reels: never named by their account in what a cut is sent. */
 const OTHERS_REELS: ReadonlySet<string> = new Set(["competitor", "discover", "user_selected"]);
 
-function reachable(r: ReferenceVideo): { characteristics: StyleSpec; observations: ReferenceVideo["observations"]; struck: string[] } {
+function reachable(r: ReferenceVideo, lendSeen = false): { characteristics: StyleSpec; observations: ReferenceVideo["observations"]; struck: string[]; lent: SeenLent[] } {
   const heard = r.availability.audio || r.availability.transcript;
   const struck: string[] = [];
   const characteristics: Record<string, unknown> = {};
   // What a look saw in a reference's frames (its "as seen" places, style.ts FOUND_LEAVES: a competitor Reel's look,
   // references/lookMap.ts) is a model's words about stills, never a value a cut may take: taken out here, as
   // withoutSeen takes it out of a preference, so a reference that lends its style never lends these. Its observations
-  // ("Look: ...", described) stay, as data.
-  for (const [k, v] of Object.entries(withoutSeen(r.characteristics ?? {}).style ?? {})) {
+  // ("Look: ...", described) stay, as data. The one exception: a reference the person chose (lendSeen, below) lends
+  // the parts whose word names an editor's choice exactly, mapped onto that choice (references/chosenLend.ts).
+  const own = withoutSeen(r.characteristics ?? {}).style;
+  const lent = lendSeen && r.availability.footage ? seenLendable(r, own) : [];
+  const style: Record<string, Record<string, unknown>> = structuredClone((own ?? {}) as Record<string, Record<string, unknown>>);
+  for (const [s, v] of Object.entries(asStyle(lent))) style[s] = { ...(style[s] ?? {}), ...v };
+  for (const [k, v] of Object.entries(style)) {
     const visual = (VISUAL_SECTIONS as readonly string[]).includes(k);
     if ((visual && !r.availability.footage) || (k === "audio" && !heard)) struck.push(k);
     else characteristics[k] = v;
@@ -461,7 +473,7 @@ function reachable(r: ReferenceVideo): { characteristics: StyleSpec; observation
     if (!ok) struck.push(`observation ${o.kind}`);
     return ok;
   });
-  return { characteristics: characteristics as StyleSpec, observations, struck };
+  return { characteristics: characteristics as StyleSpec, observations, struck, lent };
 }
 
 /** Builds the editing context package for one request. Never throws for a library that cannot be read; the package says so instead. */
@@ -1029,7 +1041,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
 
   refs.forEach((x, i) => {
     const r = x.r;
-    const { characteristics, observations, struck } = reachable(r);
+    // Only a Reel the person started from, chosen for this edit, with the decision step on, lends what a look saw on
+    // it; a niche scan's or a trend watch's row never does. (Open PR #540's shared study of public Reels,
+    // lib/nicheScan/studyCache.ts, not on main: where it lands, a started Reel's study would be read here, by address,
+    // as one more thing SOCIA already holds, and mapped through references/chosenLend.ts the same way.)
+    const { characteristics, observations, struck, lent } = reachable(r, !!deps.lendChosen && x.sel === 1 && r.source === "user_selected");
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
     // Another account's Reel (a scan's, a trend watch's or one a person started from) is never named by its account,
     // whatever an older row still holds (docs/editing-knowledge/README.md, "Competitive library").
@@ -1054,7 +1070,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     if (struck.length) own.push({ kind: "missing_data", text: `Reference ${handleOf ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
     const handle = handleOf ? `@${handleOf.replace(/^@/, "")}` : r.id;
     unit({
-      item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
+      item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly, lent.length && hasChars ? `lends what a model saw in still frames, not measured: ${lent.map((l) => `${l.path} from ${l.from} (the model's confidence: ${l.confidence})`).join("; ")}` : null].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
       constraints: own, chosen: x.sel === 1, tier: TIER.reference, sub: i,
       // Chosen for this video, with or without usable characteristics, or in the request's format with them: a
       // competitive pattern, as its values are (they are SOCIA's reading of it, not the person's words). Chosen puts it

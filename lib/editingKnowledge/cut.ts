@@ -296,7 +296,7 @@ export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Prom
     const p = planTechniques({ pkg: draft, classification: { style: null, format: filled.format }, footage: counts });
     return p ? sentIds(p) : null;
   } : undefined;
-  d = { ...d, protectSupport: true, ...(planBound ? { planBound } : {}) };
+  d = { ...d, protectSupport: true, lendChosen: true, ...(planBound ? { planBound } : {}) };
   return { req: cutRequest({ ...a, format: filled.format, platform: filled.platform, objective: filled.objective, referenceIds: filled.referenceIds, techniqueCategories: filled.techniqueCategories }), deps: d, filled };
 }
 

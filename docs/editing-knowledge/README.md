@@ -1126,6 +1126,18 @@ colour) in one call, as a study's look does; 5d reads typography and composition
 - **Real looks are paid and deferred:** no server has the setting on, and the look has been run only with stand-ins
   (runbook step 8).
 
+**What a chosen reference lends from a look (5b/17, branch `ws-reflearn`).** Only on a cut the decision step makes
+(`RetrievalDeps.lendChosen`, set beside `protectSupport` in `cut.ts` `requestFor`), and only for the Reel the person
+started "make a video like this" from (source `user_selected`, sent as a request `referenceIds`), the parts of a look
+whose word names an editor choice exactly are mapped onto that choice (`references/chosenLend.ts` `seenLendable`):
+caption position top, middle or bottom to `captions.placement`; letter case upper or lower to `captions.case`; framing
+to `shots.framing`. Each is lent only where the look left its observation with a confidence, which the item's `why`
+repeats, and never where the reference already holds that place. It ranks `competitive_pattern`, so every preference
+and the person's words win. A niche scan's or a trend watch's row lends nothing new; a look's description with no
+exact choice (mixed case, extreme wide, weight, typeface) lends nothing. A look holds no caption style family, hooks,
+transitions or audio, so none is mapped. Where 3 or more chosen references agree (`LEND_MIN_REFERENCES`),
+`lib/editingLearning/fromReferences.ts` makes a proposal the person confirms or dismisses; nothing changes a preference.
+
 ## Conflicts
 
 `lib/editingKnowledge/conflicts.ts`. Every source that carries a style value is a candidate with a rank
