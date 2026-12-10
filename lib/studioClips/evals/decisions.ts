@@ -36,6 +36,7 @@
 
 import type { AccountContext, ClipInput } from "../analysis";
 import type { ClipForEdl, RawEdl } from "../edl";
+import type { DnaFormat } from "@/lib/editingKnowledge/cutInputs";
 import { briefText, opportunityFromBrief, titleFor } from "../reference";
 import { askedSeconds, styleForFootage, type StylePick } from "../profiles";
 import { askedOf, settingsOf, type BriefParts } from "../briefParts";
@@ -283,6 +284,8 @@ export type DecisionCase = {
     kind?: string;
     /** The plan post the cut was started from (its platform and purpose, as the plan holds them): the request's destination (cutInputs.ts destinationOfPlanPost). */
     plan?: { platform?: string; purpose?: string };
+    /** The format the brand's own studied videos give where no kind is chosen (cutInputs.ts dnaFormat; buildFromBrief reads it with dnaFormatFor). */
+    dna?: DnaFormat;
   };
 };
 
@@ -401,7 +404,7 @@ export async function stepRequest(c: DecisionCase): Promise<DecisionRequest> {
   const inputs = { decisionStep: true, footage: footageForRetrieval({ clips: decideClipsOf(offered), allClipIds: clips.map((x) => x.id), repeats: new Set<string>() }), lessons: DECISION_ACCOUNT.learned ?? null, playbook: DECISION_ACCOUNT.playbook ?? null, ...(c.plan ? { plan: true } : {}) };
   // The kind of video the case's person chose (buildFromBrief passes it only where the confirmed profile governs).
   const kind = c.live?.kind ?? null;
-  const args: CutKnowledgeArgs = { client: null as unknown as CutKnowledgeArgs["client"], ownerId: FIXTURE_OWNER, wsId: WS_A, brief: cutBrief(parts, false), industry: DECISION_ACCOUNT.niche, brandDetail: DECISION_ACCOUNT.brand, patternScope: null, projectId: P1, holdBack: null, ...(kind ? { kind } : {}), ...inputs, sources: sourcesOf(kind, null, destinationOfPlanPost(c.live?.plan)) };
+  const args: CutKnowledgeArgs = { client: null as unknown as CutKnowledgeArgs["client"], ownerId: FIXTURE_OWNER, wsId: WS_A, brief: cutBrief(parts, false), industry: DECISION_ACCOUNT.niche, brandDetail: DECISION_ACCOUNT.brand, patternScope: null, projectId: P1, holdBack: null, ...(kind ? { kind } : {}), ...inputs, sources: sourcesOf(kind, null, destinationOfPlanPost(c.live?.plan), c.live?.dna ?? null) };
   const { req, deps: loaders, filled } = await requestFor(args, kind ? deps({ prefs: c.knowledge.preferences ? [...PREFERENCES, KIND_PREFERENCE] : [KIND_PREFERENCE], refs: c.knowledge.reference ? [REFERENCE] : [], techniques: c.knowledge.technique ? seedTechniques() : [], ...(c.plan ? { stagedReleased: true } : {}) }) : libraries(c));
   if (!req) throw new Error("No retrieval request for this case.");
   const pkg = await retrieveEditingContext(req, loaders);
