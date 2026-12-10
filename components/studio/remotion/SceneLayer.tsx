@@ -16,6 +16,14 @@
 //          with a headline under it;
 //   line   the sentence arrives word by word, then the word that carries it is
 //          boxed in the accent.
+//   counter, timer, progress, chart, logo, icon, sequence: the motion cards
+//          (lib/studioClips/scenes.ts CardKind), each drawn from its fields only:
+//          a figure counting up, a stopwatch running to the time said, a bar
+//          filling to the percent said, bars or a line through the figures
+//          said, the brand's own logo, one built-in icon with its line, and
+//          two to four things landing in order on one beat.
+// With reduced motion in the preview (`still`) every card is drawn as it
+// lands, with nothing moving; the export never sets it.
 // A card can carry a small icon for what it is about (lib/studioClips/sceneIcons.ts),
 // popped in an accent disc above the figure or the line.
 // An accent bar draws down the card's edge as it lands; it leaves by lifting
@@ -32,6 +40,23 @@ import type { SceneSpan } from "@/lib/studioClips/scenes";
 import { SCENE_ICONS, type IconShape, type SceneIconId } from "@/lib/studioClips/sceneIcons";
 import type { ArtMove, ArtTone, SceneArt } from "@/lib/studioClips/sceneArt";
 import { skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
+import { figureValue, TIMER_UNIT_SEC } from "@/lib/studioClips/scenes";
+
+/** Reduced motion in the preview: cards are drawn in their landed state. Never set in the export. */
+export const StillCtx = React.createContext(false);
+/** The frame a card's entrance reads: past every entrance when motion is reduced. */
+const LANDED = 10_000;
+function useCardFrame(): number {
+  const f = useCurrentFrame();
+  return React.useContext(StillCtx) ? LANDED : f;
+}
+/** A stopwatch reading: "0:42", "12:05", "1:02:00". */
+export function clockText(sec: number): string {
+  const t = Math.max(0, Math.floor(sec));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return h ? `${h}:${two(m)}:${two(x)}` : `${m}:${two(x)}`;
+}
 
 const OUT_FRAMES = 7;
 const CLAMP = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -52,7 +77,7 @@ export function splitShare(f: number, frames: number, fps: number): number {
 
 /** The card's icon: a line drawing on an accent disc that pops in just after the card lands. */
 function SceneIcon({ id, size, accent, on, at = 4, style }: { id: SceneIconId; size: number; accent: string; on: string; at?: number; style?: React.CSSProperties }) {
-  const f = useCurrentFrame();
+  const f = useCardFrame();
   const { fps } = useVideoConfig();
   const pop = spring({ frame: f - at, fps, config: { damping: 11, stiffness: 190 }, durationInFrames: 14 });
   const shapes: readonly IconShape[] = SCENE_ICONS[id].shapes;
@@ -80,7 +105,7 @@ function acting(move: ArtMove | undefined, since: number, fps: number): React.CS
 
 /** One drawing of a picture scene, on its 100 by 100 grid: the outline draws on, the fill comes in behind it, a map gets its pin. */
 function ArtPiece({ art, size, accent, at, s, ink = "#fff", ground = PANEL }: { art: SceneArt; size: number; accent: string; at: number; s: number; /** the look's ink and ground, on a light split screen */ ink?: string; ground?: string }) {
-  const f = useCurrentFrame();
+  const f = useCardFrame();
   const { fps } = useVideoConfig();
   const tone = (t: ArtTone) => (t === "accent" ? accent : t === "light" ? ink : t === "mid" ? (ink === "#fff" ? "rgba(255,255,255,0.4)" : "rgba(60,60,66,0.4)") : t === "dark" ? ground : "none");
   const pop = spring({ frame: f - at, fps, config: { damping: 14, stiffness: 150 }, durationInFrames: 16 });
@@ -140,7 +165,7 @@ export function countTo(text: string, share: number): string {
   return `${pre}${grouped}${d ? `.${d}` : ""}${post}`;
 }
 
-export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId }: {
+export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId, logo }: {
   span: SceneSpan; fontFamily: string;
   /** the cut's accent: the figure, the bar, the row numbers, the boxed word */
   accent: string;
@@ -150,22 +175,26 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   split?: boolean;
   /** split screen: the look the panel wears (lib/studioClips/splitSkins.ts) */
   skin?: SplitSkinId;
+  /** the logo kept with the cut (edl.logo.src), for a logo card */
+  logo?: string;
 }) {
   const skin = skinOf(split ? skinId : undefined);
   const accent = (split && skin.accent) || cutAccent;
   const ink = split ? skin.ink : "#fff";
   const light = ink !== "#ffffff" && ink !== "#fff" && ink !== "#fefefe" && ink !== "#edeef1";
   const soft = (a: number) => (light ? `rgba(33,33,38,${a})` : `rgba(255,255,255,${a})`);
-  const f = useCurrentFrame();
+  // The real frame times the card's leaving; `f` its entrance, which is past when motion is reduced.
+  const frame = useCurrentFrame();
+  const f = useCardFrame();
   const { fps, width, height } = useVideoConfig();
   const zone = useSafeZone(width, height);
   const { scene } = span;
   // A split-screen panel has the whole top of the frame to itself, so its type is set larger than a card's.
   const s = (Math.min(width, height) / 1080) * (split ? (scene.kind === "steps" ? 1.2 : 1.25) : 1);
   const land = spring({ frame: f, fps, config: { damping: 15, stiffness: 160 }, durationInFrames: 14 });
-  const leave = interpolate(f, [span.durationInFrames - OUT_FRAMES, span.durationInFrames], [0, 1], CLAMP);
+  const leave = interpolate(frame, [span.durationInFrames - OUT_FRAMES, span.durationInFrames], [0, 1], CLAMP);
   const on = readableOn(accent);
-  const share = split ? splitShare(f, span.durationInFrames, fps) : 0;
+  const share = split ? splitShare(f === LANDED ? Math.min(frame + 14, span.durationInFrames) : frame, span.durationInFrames, fps) : 0;
   const card: React.CSSProperties = split ? {
     // A panel of its own across the top; it slides down as the picture moves under it.
     position: "absolute", left: 0, top: 0, width, height: Math.round(height * skin.panel), boxSizing: "border-box",
@@ -230,6 +259,138 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
           <span style={{ fontSize: size * s, lineHeight: 1, fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, opacity: Math.min(1, Math.max(0, (f - 24) / 3)), transform: `scale(${0.5 + 0.5 * pop})` }}>{scene.text}</span>
         </div>
         {scene.label && <div style={{ marginTop: 26 * s, fontSize: 48 * s, lineHeight: 1.15, fontWeight: 800, textTransform: "uppercase", letterSpacing: `${0.05 * 48 * s}px`, opacity: interpolate(f, [26, 34], [0, 1], CLAMP) }}>{scene.label}</div>}
+      </div>
+    );
+  }
+
+  const caps = (size: number, at: number): React.CSSProperties => ({ marginTop: 22 * s, fontSize: size * s, lineHeight: 1.15, fontWeight: 800, textTransform: "uppercase", letterSpacing: `${0.05 * size * s}px`, opacity: interpolate(f, [at, at + 8], [0, 1], CLAMP) });
+  const track = soft(0.16);
+
+  if (scene.kind === "counter") {
+    // Counts over most of the card's time, easing into the figure said, then holds it.
+    const runs = Math.max(18, Math.round(span.durationInFrames * 0.6));
+    const counted = interpolate(f, [2, runs], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+    const size = scene.text.length <= 4 ? 236 : scene.text.length <= 7 ? 172 : 124;
+    return (
+      <div style={{ ...card, textAlign: "center" }}>
+        {bar}
+        {icon}
+        <div style={{ fontSize: size * s, lineHeight: 1, fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, fontVariantNumeric: "tabular-nums" }}>{countTo(scene.text, counted)}</div>
+        {scene.label && <div style={caps(50, 8)}>{scene.label}</div>}
+      </div>
+    );
+  }
+
+  if (scene.kind === "timer") {
+    const target = (figureValue(scene.text) ?? 0) * TIMER_UNIT_SEC[scene.unit ?? "sec"];
+    const runs = Math.max(18, Math.round(span.durationInFrames * 0.7));
+    const share = interpolate(f, [4, runs], [0, 1], { ...CLAMP, easing: Easing.out(Easing.quad) });
+    const r = 150 * s, w = Math.max(6, 18 * s), c = 2 * Math.PI * (r - w / 2);
+    return (
+      <div style={{ ...card, textAlign: "center" }}>
+        {bar}
+        <div style={{ position: "relative", width: r * 2, height: r * 2, margin: "0 auto" }}>
+          <svg width={r * 2} height={r * 2} style={{ position: "absolute", inset: 0, transform: "rotate(-90deg)" }}>
+            <circle cx={r} cy={r} r={r - w / 2} fill="none" stroke={track} strokeWidth={w} />
+            <circle cx={r} cy={r} r={r - w / 2} fill="none" stroke={accent} strokeWidth={w} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - share)} />
+          </svg>
+          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: (target >= 3600 ? 64 : 92) * s, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{clockText(target * share)}</div>
+        </div>
+        {scene.label && <div style={caps(46, 6)}>{scene.label}</div>}
+      </div>
+    );
+  }
+
+  if (scene.kind === "progress") {
+    const pct = Math.min(100, Math.max(0, figureValue(scene.text) ?? 0));
+    const fill = interpolate(f, [6, Math.max(20, Math.round(span.durationInFrames * 0.6))], [0, pct], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+    return (
+      <div style={card}>
+        {bar}
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 20 * s }}>
+          <span style={{ fontSize: 50 * s, lineHeight: 1.15, fontWeight: 800 }}>{scene.label ?? ""}</span>
+          <span style={{ fontSize: 96 * s, lineHeight: 1, fontWeight: 800, color: accent, fontVariantNumeric: "tabular-nums" }}>{countTo(scene.text, pct ? fill / pct : 1)}</span>
+        </div>
+        <div style={{ marginTop: 26 * s, height: 34 * s, borderRadius: 999, backgroundColor: track, overflow: "hidden" }}>
+          <div style={{ width: `${fill}%`, height: "100%", borderRadius: 999, backgroundColor: accent }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (scene.kind === "chart") {
+    const points = (scene.points ?? []).map((p) => ({ ...p, n: Math.max(0, figureValue(p.value) ?? 0) }));
+    const max = Math.max(...points.map((p) => p.n), 1e-9);
+    const H = 300 * s, gap = 24 * s;
+    const grow = (i: number) => interpolate(f, [6 + i * 5, 20 + i * 5], [0, 1], EASE);
+    const line = scene.chart === "line";
+    const W = width - zone.x * 2 - (58 + 44) * s;
+    const xs = points.map((_, i) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * (W - 60 * s) + 30 * s));
+    const ys = points.map((p) => H - (p.n / max) * (H - 20 * s));
+    const draw = interpolate(f, [6, 30], [0, 1], EASE);
+    const len = xs.reduce((sum, x, i) => (i ? sum + Math.hypot(x - xs[i - 1], ys[i] - ys[i - 1]) : 0), 0);
+    return (
+      <div style={card}>
+        {bar}
+        {scene.text && <div style={{ fontSize: 54 * s, lineHeight: 1.15, fontWeight: 800, marginBottom: 22 * s }}>{scene.text}</div>}
+        {line ? (
+          <svg width={W} height={H} style={{ display: "block", overflow: "visible" }}>
+            <path d={xs.map((x, i) => `${i ? "L" : "M"}${x} ${ys[i]}`).join(" ")} fill="none" stroke={accent} strokeWidth={Math.max(4, 10 * s)} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={len} strokeDashoffset={len * (1 - draw)} />
+            {xs.map((x, i) => <circle key={i} cx={x} cy={ys[i]} r={14 * s} fill={accent} opacity={interpolate(f, [6 + i * 6, 10 + i * 6], [0, 1], CLAMP)} />)}
+          </svg>
+        ) : (
+          <div style={{ display: "flex", alignItems: "flex-end", gap, height: H }}>
+            {points.map((p, i) => <div key={i} style={{ flex: 1, height: `${(p.n / max) * 100 * grow(i)}%`, minHeight: 4 * s, borderRadius: 14 * s, backgroundColor: accent }} />)}
+          </div>
+        )}
+        <div style={{ display: "flex", gap, marginTop: 16 * s }}>
+          {points.map((p, i) => (
+            <div key={i} style={{ flex: 1, textAlign: "center", opacity: interpolate(f, [12 + i * 5, 20 + i * 5], [0, 1], CLAMP) }}>
+              <div style={{ fontSize: 50 * s, fontWeight: 800, color: accent, lineHeight: 1.1 }}>{p.value}</div>
+              <div style={{ fontSize: 32 * s, fontWeight: 700, lineHeight: 1.15, opacity: 0.8 }}>{p.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (scene.kind === "logo") {
+    if (!logo) return null;
+    const pop = spring({ frame: f - 2, fps, config: { damping: 14, stiffness: 170 }, durationInFrames: 16 });
+    return (
+      <div style={{ ...card, textAlign: "center" }}>
+        {bar}
+        <Img src={logo} style={{ display: "block", margin: "0 auto", maxWidth: "60%", maxHeight: 260 * s, objectFit: "contain", transform: `scale(${0.7 + 0.3 * pop})` }} />
+        {scene.text && <div style={caps(46, 10)}>{scene.text}</div>}
+      </div>
+    );
+  }
+
+  if (scene.kind === "icon" && scene.icon) {
+    return (
+      <div style={{ ...card, display: "flex", alignItems: "center", gap: 32 * s }}>
+        {bar}
+        <SceneIcon id={scene.icon} size={150 * s} accent={accent} on={on} at={2} />
+        <div style={{ fontSize: 72 * s, lineHeight: 1.15, fontWeight: 800, opacity: interpolate(f, [6, 14], [0, 1], CLAMP), transform: `translateX(${interpolate(f, [6, 14], [-24, 0], EASE) * s}px)` }}>{scene.text}</div>
+      </div>
+    );
+  }
+
+  if (scene.kind === "sequence") {
+    // One beat: the rows land a fixed 5 frames apart from the card's word, in the order said.
+    return (
+      <div style={{ ...card, display: "flex", flexDirection: "column", gap: 18 * s }}>
+        {bar}
+        {span.rows.map((r, i) => {
+          const pop = spring({ frame: f - 3 - i * 5, fps, config: { damping: 12, stiffness: 200 }, durationInFrames: 12 });
+          return (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 22 * s, opacity: Math.min(1, Math.max(0, (f - 3 - i * 5) / 3)), transform: `translateY(${(1 - pop) * 26 * s}px)` }}>
+              <span style={{ flex: "none", width: 22 * s, height: 22 * s, borderRadius: 999, backgroundColor: accent }} />
+              <span style={{ fontSize: 66 * s, lineHeight: 1.15, fontWeight: 800 }}>{r.text}</span>
+            </div>
+          );
+        })}
       </div>
     );
   }
