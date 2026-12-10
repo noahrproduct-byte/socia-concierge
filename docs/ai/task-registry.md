@@ -59,8 +59,6 @@ job and from a click.
 | plan_step_review | advanced | Opus | medium | 16,000 | ANTHROPIC_MODEL_PLAN_STEPS | 1 per plan | no | yes, 1 hour (unchanged) | effort low |
 | video_ideas | standard | Opus | high | 10,000 | ANTHROPIC_MODEL_VIDEO_IDEAS | 1 | no | no: one call | effort medium, then Sonnet |
 | discover_adapt | standard | Opus | medium | 8,000 | ANTHROPIC_MODEL_DISCOVER_ADAPT | 1 (answer cached per reel) | no | no: one call | Sonnet, medium |
-| studio_ideas | standard | Opus | medium | 6,000 | ANTHROPIC_MODEL_STUDIO_IDEAS | 1 | no | no: one call | Sonnet, medium |
-| studio_brief | standard | Opus | medium | 5,000 | ANTHROPIC_MODEL_STUDIO_BRIEF | 1 | no | no: one call | Sonnet, medium |
 | video_workspace_understand | light | Sonnet | low | 1,200 | ANTHROPIC_MODEL_VIDEO_WORKSPACE_UNDERSTAND | 1 per research | no | no: one call | Haiku, low |
 | video_workspace_research | advanced | Opus | medium | 12,000 | ANTHROPIC_MODEL_VIDEO_WORKSPACE_RESEARCH | 1 per research | no | no: one call | effort low |
 | video_workspace_details | standard | Sonnet | low | 2,500 | ANTHROPIC_MODEL_VIDEO_WORKSPACE_DETAILS | 3 in parallel | no | no: the three start together, so none could read another's cache | none yet |

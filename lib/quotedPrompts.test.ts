@@ -32,7 +32,6 @@ const { studioNicheText, studioRivalsText } = await import("./studioNicheLines")
 const { starterReelLines } = await import("./starter/load");
 const { STRATEGY_SYSTEM } = await import("./strategy");
 const { NICHE_CHECK_SYSTEM, nicheCheckPrompt } = await import("./nicheCheck");
-const { STUDIO_IDEAS_SYSTEM, ideaPrompt } = await import("./generation/ideas");
 const { SYSTEM: PLAN_SYSTEM } = await import("./prompt");
 const { IDEAS_SYSTEM } = await import("./ideas/prompt");
 const { ANIMATED_FIT_SYSTEM } = await import("./animated/fit");
@@ -114,7 +113,6 @@ const RUNNERS: Record<string, () => Promise<Built> | Built> = {
   "lib/studioNicheLines.ts studioRivalsText": () => ({ systems: [analyzeSystem], user: studioRivalsText([reel()]) }),
   "lib/starter/load.ts starterReelLines": () => ({ systems: [STRATEGY_SYSTEM], user: starterReelLines([reel()]).join("\n") }),
   "lib/nicheCheck.ts nicheCheckPrompt": () => ({ systems: [NICHE_CHECK_SYSTEM], user: nicheCheckPrompt("Niche: Pizza.", [{ id: "V1", kind: "video", name: NAME, text: CAPTION }]) }),
-  "lib/generation/ideas.ts ideaPrompt": () => ({ systems: [STUDIO_IDEAS_SYSTEM], user: ideaPrompt("Brand: Salvo's", 3, null, { goal: "trending", trending: [{ url: "u", account: NAME, line: CAPTION, result: null }] } as never) }),
   "lib/intel/opportunities.ts opportunitiesEvidence": () => ({
     systems: [PLAN_SYSTEM, STRATEGY_SYSTEM, askSystem],
     user: opportunitiesEvidence([{ id: "hook:x", kind: "hook", title: "Try the list hook", observed: "o.", you: "y.", why: "w", how: "h.", strength: 1, examples: [{ account: NAME, line: CAPTION, url: "u" }] } as never]),

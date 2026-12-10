@@ -39,7 +39,7 @@ export default function SpendView({ s }: { s: SpendSummary }) {
         </Card>
 
         <Card>
-          <CardHeader title="Higgsfield (AI Studio)" period="This month" />
+          <CardHeader title="Higgsfield (storyboard drawings)" period="This month" />
           {s.higgsfield ? (
             <>
               <KpiStrip cols={3}>
@@ -61,7 +61,7 @@ export default function SpendView({ s }: { s: SpendSummary }) {
                 <p>By model this month: {s.higgsfield.models.map((m) => `${modelById(m.model)?.name ?? m.model} ${usd(m.usd)} (${m.count})`).join(", ")}.</p>
               )}
             </>
-          ) : <Unavailable reason="AI Studio's jobs (supabase/ai-studio.sql) couldn't be read." />}
+          ) : <Unavailable reason="Higgsfield jobs (supabase/ai-studio.sql) couldn't be read." />}
           <CardSource>From the price Higgsfield quoted for each finished generation. Generations a customer deleted are not counted.</CardSource>
         </Card>
       </CardGrid>

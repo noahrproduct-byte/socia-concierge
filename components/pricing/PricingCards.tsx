@@ -78,7 +78,6 @@ function highlightsFor(p: PlanConfig, interval: BillingInterval): (string | null
         workspaces,
         credits,
         buys,
-        "AI Studio: AI-made videos and images, clips up to 10 seconds",
         `Live stream clips: ${L.stream_channels} streams at a time, ${L.stream_hours_month} hours a month`,
         formatHistory(L.analytics_history_days),
         "Cross-brand analytics, client reports and approvals",
@@ -90,7 +89,6 @@ function highlightsFor(p: PlanConfig, interval: BillingInterval): (string | null
       return [
         credits,
         buys,
-        "AI Studio premium: Seedance 2.5 and 15-second clips",
         `Live stream clips: ${L.stream_hours_month} hours a month`,
         workspaces,
         formatHistory(L.analytics_history_days),

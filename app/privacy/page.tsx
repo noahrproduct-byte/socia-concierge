@@ -344,9 +344,10 @@ export default function PrivacyPage() {
           you save.
         </li>
         <li>
-          <b>Higgsfield</b>: makes the videos and images in AI Studio. The
-          written description of the scene is sent, and for image to video the
-          start image you upload. The finished file is copied into our storage;
+          <b>Higgsfield</b>: draws storyboard pictures when you ask, and made
+          the videos and images in AI Studio while it was open. The written
+          description of the scene is sent, and for image to video the start
+          image you uploaded. The finished file is copied into our storage;
           Higgsfield keeps its copy of the request&apos;s files for seven days.
         </li>
         <li>

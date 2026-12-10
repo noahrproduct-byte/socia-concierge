@@ -32,8 +32,6 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   plan_step_review: [OPUS, "medium", 16000, "ANTHROPIC_MODEL_PLAN_STEPS"],
   video_ideas: [OPUS, "high", 10000, "ANTHROPIC_MODEL_VIDEO_IDEAS"],
   discover_adapt: [OPUS, "medium", 8000, "ANTHROPIC_MODEL_DISCOVER_ADAPT"],
-  studio_ideas: [OPUS, "medium", 6000, "ANTHROPIC_MODEL_STUDIO_IDEAS"],
-  studio_brief: [OPUS, "medium", 5000, "ANTHROPIC_MODEL_STUDIO_BRIEF"],
   video_workspace_understand: [SONNET, "low", 1200, "ANTHROPIC_MODEL_VIDEO_WORKSPACE_UNDERSTAND"],
   video_workspace_research: [OPUS, "medium", 12000, "ANTHROPIC_MODEL_VIDEO_WORKSPACE_RESEARCH"],
   video_workspace_details: [SONNET, "low", 2500, "ANTHROPIC_MODEL_VIDEO_WORKSPACE_DETAILS"],

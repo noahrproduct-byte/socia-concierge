@@ -33,7 +33,6 @@ export const FEATURES: ProductFeature[] = [
   { name: "Production guide (Plan a post)", route: "/studio", does: "Opened from a planned post: hooks, structure, script, shot list, filming and editing notes, caption.", doesNot: "Comes before filming; it doesn't edit video." },
   { name: "Animated videos (Make the video)", route: null, does: "SOCIA writes the scenes of an animated video (words on screen, counters, comparisons), you check them, and your browser renders it and saves it as a draft. A setting adds animated posts to every plan.", doesNot: "No filming, no AI footage, never posts by itself. Starter and up (animated videos allowance)." },
   { name: "AI Clipper", route: "/clipper", does: "Turns a long video into captioned vertical clips; Live streams clips the moments a Twitch chat spikes.", doesNot: "Live clipping is Twitch only.", gate: { key: "ai_clipper", plan: "starter" } },
-  { name: "AI Studio", route: "/ai-studio", does: "Generates new AI video or images from text or an image (models such as Kling and Wan), paid in credits.", doesNot: "Pro clips are up to 10 seconds; it's AI footage, not your own clips.", gate: { key: "ai_studio", plan: "pro" } },
   { name: "Ask SOCIA (with SIO)", route: null, does: "The assistant in every page: answers from your data, writes scripts, captions and hooks, proposes plan changes and schedules (nothing changes until you confirm), and saves footage you add as drafts. SIO is its face and asks your routine questions on the Dashboard.", doesNot: "Never changes anything without a click." },
   { name: "Comments (Inbox)", route: "/comments", does: "Drafts a reply to new Instagram and Facebook comments for you to approve; optional automatic replies to praise and to questions it can answer, every 30 minutes; complaints always wait for you.", doesNot: "No DMs, no YouTube or TikTok comments; it doesn't send links or anything privately.", gate: { key: "comment_replies", plan: "growth" } },
   { name: "Contacts", route: "/contacts", does: "People who commented or signed up on your page, with tags, notes and CSV export.", doesNot: "Doesn't send emails or messages.", gate: { key: "contacts", plan: "starter" } },
@@ -51,7 +50,7 @@ export const FEATURES: ProductFeature[] = [
  */
 export const ALIASES: { said: string; means: string }[] = [
   { said: "AI Content Plan", means: "the Content Plan: SOCIA plans the week's posts (what to post and why). It plans; it doesn't make the videos." },
-  { said: "AI Content Generation", means: "the tools that make the content itself: animated videos (Make the video), the Video editor's Make This Video from your clips, AI Studio's AI footage, and captions, scripts and hooks from Ask SOCIA and Generate Caption. Never the Content Plan." },
+  { said: "AI Content Generation", means: "the tools that make the content itself: animated videos (Make the video), the Video editor's Make This Video from your clips, and captions, scripts and hooks from Ask SOCIA and Generate Caption. Never the Content Plan." },
   { said: "Reel Rater", means: "Content Studio's Rate tab." },
   { said: "Competitor Intelligence", means: "Discover's competitors and Reels to copy, plus the Weekly roundup's competitor moves." },
   { said: "AI Video Editor", means: "Content Studio's Video editor." },
