@@ -18,7 +18,7 @@ import type { ProductRequest } from "./costEval";
 
 // ------------------------------------------------------------------ plans ----
 
-export type PlanName = "small" | "medium" | "large";
+export type PlanName = "first" | "small" | "medium" | "large";
 export type PlanTask = { task: TaskId; arms: Exclude<ArmId, "baseline">[]; cases: number };
 
 /**
@@ -31,6 +31,18 @@ export type PlanTask = { task: TaskId; arms: Exclude<ArmId, "baseline">[]; cases
  * lib/ai/evals/costEval.test.ts holds each under its target.
  */
 export const PLANS: Record<PlanName, { targetUsd: number; tasks: PlanTask[] }> = {
+  // The smallest batch that can move a decision (Noah, 2026-12-10): the four light tasks named in the brief, on
+  // their cheaper model, 4 cases each. Answers whether account audits, niche descriptions, captions and video ideas
+  // can leave Opus / high effort before any larger spend.
+  first: {
+    targetUsd: 4.5,
+    tasks: [
+      { task: "video_ideas", arms: ["cheaper-model"], cases: 4 },
+      { task: "caption", arms: ["cheaper-model"], cases: 4 },
+      { task: "account_audit", arms: ["cheaper-model"], cases: 4 },
+      { task: "niche_describe", arms: ["cheaper-model"], cases: 4 },
+    ],
+  },
   small: {
     targetUsd: 10,
     tasks: [
@@ -74,7 +86,7 @@ export const PLANS: Record<PlanName, { targetUsd: number; tasks: PlanTask[] }> =
   },
 };
 
-export const isPlanName = (v: unknown): v is PlanName => v === "small" || v === "medium" || v === "large";
+export const isPlanName = (v: unknown): v is PlanName => v === "first" || v === "small" || v === "medium" || v === "large";
 
 /** One case of one task: the arm calls (baseline first) and the bound on each judge call that compares an arm with the baseline. */
 export type Unit = {

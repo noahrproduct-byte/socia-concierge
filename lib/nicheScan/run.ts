@@ -44,6 +44,7 @@ import {
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
 import { studyBatch, writeTemplates } from "./study";
+import { readStudies, saveStudies, splitBatch } from "./studyCache";
 import { automaticAiOn, openGate, pauseFor, type Gate } from "../backgroundAi/load";
 import { rateHit } from "../oauth/runtime";
 import { competitorsScopedEnabled, ensureDefaultWorkspace } from "../workspaces";
@@ -384,6 +385,16 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
       const studied = { ...state, picked: state.picked.slice(0, cfg.watch + cfg.weak) };
       const batch = nextBatch(studied);
       if (!batch.length) { state.phase = "write"; return state; }
+      // Reels studied in the last 60 days (by any scan) are reused, not paid for again (lib/nicheScan/studyCache.ts).
+      const cacheSvc = createServiceClient();
+      const prior = cacheSvc ? splitBatch(batch.map(forStudy), await readStudies(cacheSvc, batch.map(forStudy)), new Date()) : { reused: [], toStudy: batch.map(forStudy) };
+      for (const w of prior.reused) state.watched[w.id] = w;
+      state.counts.reused = (state.counts.reused ?? 0) + prior.reused.length;
+      if (!prior.toStudy.length) {
+        state.counts.watched = Object.keys(state.watched).length;
+        if (!nextBatch(studied).length) state.phase = "write";
+        return state;
+      }
       if (!(await take(`study:${jobId}`, studyCallsFor(state.size)))) {
         state.notes.push("SOCIA studied fewer Reels this time.");
         state.picked = state.picked.filter((r) => r.id in state.watched);
@@ -391,8 +402,9 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         state.phase = "write";
         return state;
       }
-      const watched = await studyBatch(ctx.ownerId, await nicheNow(ctx).catch(() => null), batch.map(forStudy));
+      const watched = await studyBatch(ctx.ownerId, await nicheNow(ctx).catch(() => null), prior.toStudy);
       for (const w of watched) state.watched[w.id] = w;
+      if (cacheSvc) await saveStudies(cacheSvc, watched, new Date());
       state.counts.watched = Object.keys(state.watched).length;
       state.counts.withFrames = Object.values(state.watched).filter((w) => (w as { read?: string }).read === "frames").length;
       if (!nextBatch(studied).length) state.phase = "write";
@@ -740,6 +752,7 @@ export async function refreshDue(
 ): Promise<{ started: number; counts: RunCounts }> {
   const pageSize = opts.pageSize ?? DUE_PAGE;
   let started = 0;
+  let skippedPlan = 0;
   for (let page = 0; page < (opts.pages ?? DUE_PAGES) && started < limit; page++) {
     // Always the first page: what this run looked at is stamped and drops out of the list.
     const due = await duePlaybooks(svc, now, pageSize);
@@ -749,18 +762,31 @@ export async function refreshDue(
       if (started >= limit) break;
       const d = await gate.check({ ownerId: b.userId, workspaceId: b.workspaceId }, { resultAt: b.updatedAt, changed: () => competitorsPostedSince(svc, b, b.updatedAt) });
       // Nothing can run while SOCIA can't see which brands are in use; nothing is stamped, so they're looked at again next run.
-      if (!d.run && d.reason === "unreadable") return { started, counts: await gate.finish({ started, stopped: "unreadable" }) };
+      if (!d.run && d.reason === "unreadable") return { started, counts: await gate.finish({ started, skippedPlan, stopped: "unreadable" }) };
       // A workspace that can't be read is left exactly as it is (not stamped), so it is looked at again next run. One
       // that is paused, gone or not this user's is stamped checked like any other skip: its playbook's date is untouched.
       const look = await ctxLookup(svc, b.userId, b.workspaceId);
       if (look.unreadable) continue;
       await markChecked(svc, b, now);
       if (!d.run || !look.ctx) continue;
+      // Free brands (no niche intelligence) are refreshed automatically once a month, not weekly (Noah, 2026-12-10:
+      // no unnecessary automatic paid research on free accounts). Their first scan and a refresh they ask for are unchanged.
+      if (!freeRefreshDue(await planSize(svc, b.userId), b.updatedAt, now)) { skippedPlan++; continue; }
       if (await startNicheScan(look.ctx, "cron", { force: true })) started++;
     }
     if (due.length < pageSize) break;
   }
-  return { started, counts: await gate.finish({ started }) };
+  return { started, counts: await gate.finish({ started, skippedPlan }) };
+}
+
+/** A free (lite) brand's automatic refresh waits this long after its last research; paid brands stay weekly. */
+export const FREE_REFRESH_MS = 28 * 86_400_000;
+
+/** Whether the automatic refresh may run for a brand of this scan size. Unknown dates run, as before. Pure. */
+export function freeRefreshDue(size: ScanSize, updatedAt: string | null, now: Date): boolean {
+  if (size === "full") return true;
+  const t = updatedAt ? Date.parse(updatedAt) : NaN;
+  return !Number.isFinite(t) || now.getTime() - t >= FREE_REFRESH_MS;
 }
 
 /** Start the weekly refresh for a brand from the scheduled job. */

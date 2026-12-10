@@ -21,13 +21,13 @@ import { exitOnStop, fail, flag, money, plainStreamSender, value } from "./guard
 
 import { maxUsdRefusal, paidRunRefusal } from "../../lib/ai/evals/costEval";
 
-const USAGE = "Usage: npx tsx scripts/evals/cost-efficiency.ts --plan <small|medium|large> (--dry-run | --plan-only | --max-usd <n> --run) [--out <dir>] [--seed <n>]";
+const USAGE = "Usage: npx tsx scripts/evals/cost-efficiency.ts --plan <first|small|medium|large> (--dry-run | --plan-only | --max-usd <n> --run) [--out <dir>] [--seed <n>]";
 
 async function main(): Promise<number> {
   const name = value("--plan");
   const modes = ["--dry-run", "--run", "--plan-only"].filter(flag);
   const seedArg = value("--seed");
-  if (!name || !["small", "medium", "large"].includes(name) || modes.length !== 1 || (seedArg != null && !Number.isInteger(Number(seedArg)))) {
+  if (!name || !["first", "small", "medium", "large"].includes(name) || modes.length !== 1 || (seedArg != null && !Number.isInteger(Number(seedArg)))) {
     console.error(USAGE);
     return 2;
   }
@@ -43,7 +43,7 @@ async function main(): Promise<number> {
   const { buildPlan } = await import("../../lib/ai/evals/run");
   const { planSummary } = await import("../../lib/ai/evals/report");
   const { PRICE_WARNING } = await import("../../lib/studioClips/evals/spendGuard");
-  const plan = buildPlan(name as "small" | "medium" | "large");
+  const plan = buildPlan(name as "first" | "small" | "medium" | "large");
   console.log(planSummary(plan, PRICE_WARNING));
   const out = resolve(value("--out") ?? `evals/out/cost-efficiency/${plan.name}`);
 

@@ -89,6 +89,8 @@ export type ScanCounts = {
   watched: number;
   /** Of the studied ones, how many were read from frames inside the video (not just the cover); absent on scans before frames. */
   withFrames?: number;
+  /** Of the studied ones, how many reused an earlier study instead of a new paid one (lib/nicheScan/studyCache.ts). */
+  reused?: number;
   /** Patterns the playbook kept. */
   patterns: number;
 };
