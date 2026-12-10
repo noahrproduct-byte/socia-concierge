@@ -21,6 +21,13 @@ const SPANS: { name: string; what: string; span: SceneSpan; frames: number; stil
   { name: "Logo of what is named", what: "When a company or product is named, its real mark is fetched: \"we moved everything into Notion\". (Here it is loaded straight from the web.)", frames: 110, stills: [20, 60], span: { scene: { id: "g6", kind: "picture", key: "lab@0", dur: 3, text: "Everything in Notion", art: [{ kind: "logo", name: "Notion", src: "https://www.google.com/s2/favicons?domain=notion.so&sz=256" }, DEMO_WAREHOUSE] }, from: 0, durationInFrames: 92, rows: [] } },
   { name: "Real web page", what: "When a site is named, its page is photographed and shown in a browser window. (Here it is loaded straight from the screenshot service.)", frames: 130, stills: [20, 90], span: { scene: { id: "g7", kind: "picture", key: "lab@0", dur: 3.6, text: "Notion's home page", art: [{ kind: "page", name: "notion.so", src: "https://api.microlink.io/?url=https%3A%2F%2Fwww.notion.so%2F&screenshot=true&meta=false&embed=screenshot.url&screenshot.type=jpeg&viewport.width=720&viewport.height=860&viewport.deviceScaleFactor=1" }] }, from: 0, durationInFrames: 110, rows: [] } },
   { name: "Key line", what: "When a short line carries the point: \"nobody else does it this way\".", frames: 108, stills: [16, 30, 70], span: { scene: { id: "g3", kind: "line", key: "lab@0", dur: 3, text: "Nobody else does it this way", icon: "star" }, from: 0, durationInFrames: 90, rows: [] } },
+  { name: "Counter", what: "When a figure is said: it counts up to it. \"we sell 200 burgers a day\".", frames: 100, stills: [10, 30, 80], span: { scene: { id: "c1", kind: "counter", key: "lab@0", dur: 3, text: "200", label: "burgers a day" }, from: 0, durationInFrames: 90, rows: [] } },
+  { name: "Timer", what: "When a length of time is said: \"it takes 30 seconds to cook\".", frames: 130, stills: [10, 50, 110], span: { scene: { id: "c2", kind: "timer", key: "lab@0", dur: 4, text: "30", unit: "sec", label: "to cook" }, from: 0, durationInFrames: 120, rows: [] } },
+  { name: "Progress bar", what: "When a percent is said: \"we are 75% of the way\".", frames: 100, stills: [10, 40, 80], span: { scene: { id: "c3", kind: "progress", key: "lab@0", dur: 3, text: "75%", label: "of the way" }, from: 0, durationInFrames: 90, rows: [] } },
+  { name: "Chart", what: "When figures are said for things or times: \"last year it was 80, now 200\".", frames: 130, stills: [10, 30, 100], span: { scene: { id: "c4", kind: "chart", key: "lab@0", dur: 4, text: "Burgers a day", chart: "bar", points: [{ label: "Last year", value: "80" }, { label: "Now", value: "200" }] }, from: 0, durationInFrames: 120, rows: [] } },
+  { name: "Icon", what: "When a moment names a built-in icon: \"order it to your door\".", frames: 90, stills: [6, 20, 70], span: { scene: { id: "c5", kind: "icon", key: "lab@0", dur: 2.6, text: "Order it to your door", icon: "delivery" }, from: 0, durationInFrames: 78, rows: [] } },
+  { name: "Sequence", what: "When things are said together: \"the grill, the buns and the beef\".", frames: 100, stills: [5, 15, 70], span: { scene: { id: "c6", kind: "sequence", key: "lab@0", dur: 3, text: "", items: [] }, from: 0, durationInFrames: 90, rows: [{ text: "the grill", at: 0 }, { text: "the buns", at: 0 }, { text: "the beef", at: 0 }] } },
+  { name: "Your logo", what: "The logo kept with the cut, never a made-up one. (Here a stand-in mark.)", frames: 90, stills: [6, 20, 70], span: { scene: { id: "c7", kind: "logo", key: "lab@0", dur: 2.6, text: "Burger Co" }, from: 0, durationInFrames: 78, rows: [] } },
 ];
 const ACCENTS = [["SOCIA blue", "#3d7bff"], ["Gold", "#e8b84a"], ["Yellow", "#ffd400"], ["Red", "#ff4d4d"], ["White", "#ffffff"]] as const;
 
@@ -43,7 +50,7 @@ function Demo({ span, accent, split, skin }: { span: SceneSpan; accent: string; 
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily: "Inter, system-ui, sans-serif" }}>
       <Backdrop span={span} split={split} skin={skin} />
       <Sequence from={9} durationInFrames={span.durationInFrames}>
-        <SceneLayer span={span} fontFamily="Inter, system-ui, sans-serif" accent={accent} split={split} skin={skin} />
+        <SceneLayer span={span} fontFamily="Inter, system-ui, sans-serif" accent={accent} split={split} skin={skin} logo={span.scene.kind === "logo" ? LOGO : undefined} />
       </Sequence>
     </AbsoluteFill>
   );

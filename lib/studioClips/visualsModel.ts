@@ -6,7 +6,8 @@ import { countryArt } from "./countryMap";
 import { bareDomain, brandLogo } from "./brandLogo";
 import { pageCapture, publicPage } from "./pageCapture";
 import { sanitizeArt, ART_MAX, type SceneArt } from "./sceneArt";
-import { MAX_PICTURES, SCENE_LABEL_MAX, type EdlScene } from "./scenes";
+import { CHART_LABEL_MAX, CHART_POINTS_MAX, MAX_PICTURES, SCENE_LABEL_MAX, SEQUENCE_MAX, figureValue, isCardKind, type EdlScene } from "./scenes";
+import { isSceneIcon, SCENE_ICON_IDS } from "./sceneIcons";
 import { FX_LINE_MAX, FX_TEXT_MAX, MAX_EFFECTS, SCENE_FX, isSceneFx, type SceneFxId } from "./sceneFx";
 
 // Picture scenes from what is said and what the person asked for: the model
@@ -15,6 +16,9 @@ import { FX_LINE_MAX, FX_TEXT_MAX, MAX_EFFECTS, SCENE_FX, isSceneFx, type SceneF
 // map (it only names the country; the outline is real, from countryMap.ts) or
 // a thing as a flat drawing of a few shapes. Everything it returns is checked
 // by sanitizeArt before it reaches a cut.
+
+/** The most motion cards one answer may place. */
+export const MAX_CARDS = 3;
 
 const SYSTEM = `You are the motion designer for SOCIA's short-video editor. You are given the words said in a short vertical video, numbered, each with the second it is said, and sometimes what the person editing asked for. Choose the moments that deserve a picture on screen and design each one.
 
@@ -68,9 +72,94 @@ Effects. Separately from pictures you may give up to ${MAX_EFFECTS} effect scene
 - "reveal": the video pulls back into a window. text = a 1 to 3 word window title.
 - "phone": a phone slides in with notes on its screen, for apps, messages, steps on a phone. text = a 1 to 3 word title; lines = 2 or 3 lines of 2 to 5 words.
 
-Answer with JSON only, no prose: {"scenes":[{"word":N,"dur":S,"headline":"...","label":"...","art":[...]}],"effects":[{"word":N,"dur":S,"fx":"...","text":"...","label":"...","lines":["..."]}]}`;
+Cards. Separately you may give up to ${MAX_CARDS} motion cards, small and exact, each on the word it is about, never at the same time as a picture, an effect or another card (3 seconds apart). Every figure on a card must be a figure said in the words, written as it is said; never work one out, round one or invent one. Leave a card out when the figure is not said. Each is {"word":N,"dur":S,"kind":KIND,...}:
+- "counter": a number counting up to a figure said. "text" = the figure ("1,500", "$9", "40%"); "label" = up to 4 words it counts, said.
+- "timer": a stopwatch running up to a length of time said. "text" = the number said; "unit" = "sec", "min" or "hr"; "label" = optional words said.
+- "progress": a bar filling to a percentage said. "text" = the percent ("80%"); "label" = what it measures, said.
+- "chart": two to ${CHART_POINTS_MAX} figures said for different things or times. "points" = [{"label":"...","value":"..."}] in the order said, labels up to 2 words; "chart" = "bar" or "line" (a line for the same thing over time); "text" = an optional 2 to 4 word title, said.
+- "icon": one icon with a short line, for a moment that names one of these: ${SCENE_ICON_IDS.join(", ")}. "icon" = its id; "text" = 2 to 5 words said.
+- "sequence": two to ${SEQUENCE_MAX} things said together in one breath ("the camera, the light and the mic"), entering one after another. "items" = [{"word":N,"text":"..."}], each the number of the word it is said on and 1 to 3 words said.
+- "logo": the brand's own logo, when the brand is named or for the sign-off. Only when the brand has a logo (told below). "text" = optional brand name.
+
+Answer with JSON only, no prose: {"scenes":[{"word":N,"dur":S,"headline":"...","label":"...","art":[...]}],"effects":[{"word":N,"dur":S,"fx":"...","text":"...","label":"...","lines":["..."]}],"cards":[{"word":N,"dur":S,"kind":"...","text":"..."}]}`;
 
 export type SaidWord = { text: string; key: string; sec: number };
+
+/** How many words either side of a card's word its figures and items must be said in. */
+const NEAR_WORDS = 30;
+const SMALL_WORD = /^(a|an|the|and|or|but|so|to|of|in|on|at|is|it|for|with|as|by|my|our|your)$/i;
+const wordOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}'.%$,-]/gu, "").replace(/^[^\p{L}\p{N}$]+|[^\p{L}\p{N}%]+$/gu, "");
+/** Whether a figure was said among these words: the same number, however it was written ("$1,500" and "1500"). */
+export function figureSaid(figure: string, near: SaidWord[]): boolean {
+  const v = figureValue(figure.replace(/\s+/g, ""));
+  if (v == null) return false;
+  return near.some((w) => figureValue(wordOf(w.text)) === v);
+}
+/** Whether every word that carries a phrase was said among these words. */
+export function phraseSaid(phrase: string, near: SaidWord[]): boolean {
+  const said = new Set(near.map((w) => wordOf(w.text)));
+  const words = phrase.split(/\s+/).map(wordOf).filter((w) => w && !SMALL_WORD.test(w));
+  return words.length > 0 && words.every((w) => said.has(w));
+}
+
+/**
+ * The motion cards in a model's answer (lib/studioClips/scenes.ts CardKind), on the words it names. A card
+ * whose figure, item or line was not said near its word is dropped, so nothing on one is invented; a logo
+ * card only when the cut has the brand's logo. Clamping is sanitizeScenes's, on save. Pure.
+ */
+export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false): EdlScene[] {
+  const list = (data as { cards?: unknown } | null)?.cards;
+  if (!Array.isArray(list)) return [];
+  const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\u2014/g, ",").replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const out: EdlScene[] = [];
+  for (const raw of list.slice(0, 10)) {
+    const o = raw as Record<string, unknown> | null;
+    if (!o || out.length >= MAX_CARDS || !isCardKind(o.kind)) continue;
+    const i = typeof o.word === "number" ? Math.round(o.word) - 1 : -1;
+    const at = said[i];
+    if (!at) continue;
+    const near = said.slice(Math.max(0, i - NEAR_WORDS), i + NEAR_WORDS + 1);
+    const kind = o.kind;
+    const text = clean(o.text, 60), label = clean(o.label, SCENE_LABEL_MAX);
+    const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(kind === "chart" || kind === "sequence" || kind === "timer" ? 6 : 4, Math.max(2, o.dur)) : 3;
+    const base: EdlScene = { id: `c${out.length + 1}`, kind, key: at.key, dur, text };
+    // A label is kept only when it was said; a card is not dropped for its label.
+    if (label && kind !== "logo" && kind !== "sequence" && phraseSaid(label, near)) base.label = label;
+    if (kind === "counter" || kind === "progress" || kind === "timer") {
+      if (!figureSaid(text, near)) continue;
+      if (kind === "progress" && !/%$/.test(text) && !near.some((w) => /^(percent|%)$/i.test(wordOf(w.text)))) continue;
+      if (kind === "timer") base.unit = o.unit === "min" || o.unit === "hr" ? o.unit : "sec";
+    } else if (kind === "chart") {
+      const points = (Array.isArray(o.points) ? o.points : []).flatMap((p) => {
+        const r = p as Record<string, unknown> | null;
+        const value = clean(r?.value, 12), l = clean(r?.label, CHART_LABEL_MAX);
+        return r && l && figureSaid(value, near) && phraseSaid(l, near) ? [{ label: l, value }] : [];
+      }).slice(0, CHART_POINTS_MAX);
+      if (points.length < 2) continue;
+      base.points = points;
+      base.chart = o.chart === "line" ? "line" : "bar";
+      if (text && !phraseSaid(text, near)) base.text = "";
+    } else if (kind === "icon") {
+      if (!isSceneIcon(o.icon) || !text || !phraseSaid(text, near)) continue;
+      base.icon = o.icon;
+    } else if (kind === "sequence") {
+      const items = (Array.isArray(o.items) ? o.items : []).flatMap((it) => {
+        const r = it as Record<string, unknown> | null;
+        const w = typeof r?.word === "number" ? said[Math.round(r.word) - 1] : undefined;
+        const t = clean(r?.text, SCENE_LABEL_MAX);
+        return w && t && phraseSaid(t, near) ? [{ key: w.key, text: t }] : [];
+      }).slice(0, SEQUENCE_MAX);
+      if (items.length < 2) continue;
+      base.items = items;
+      base.text = "";
+    } else if (kind === "logo") {
+      if (!hasLogo) continue;
+      base.text = text.slice(0, SCENE_LABEL_MAX);
+    }
+    out.push(base);
+  }
+  return out;
+}
 
 function jsonIn(text: string): unknown {
   const t = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
@@ -129,13 +218,14 @@ export function effectsFrom(data: unknown, said: SaidWord[]): EdlScene[] {
   return out;
 }
 
-export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = []): Promise<EdlScene[]> {
+export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false): Promise<EdlScene[]> {
   if (!said.length) return [];
   const model = modelFor("studio_visuals");
   const words = said.slice(0, 900).map((w, i) => `${i + 1}|${w.sec.toFixed(1)}|${w.text}`).join("\n");
   const user = `The words (number|second|word):\n${words}\n\n${prompt.trim() ? `The person editing asked: """${prompt.trim().slice(0, 1200)}"""` : "The person editing gave no instructions: picture only what clearly deserves it, and use an effect only where the words clearly call for one."}`;
   const picked = wanted.length ? `\n\nThe person picked these effects themselves: ${wanted.map((id) => `"${id}"`).join(", ")}. Use every one of them exactly once, each on the moment in the words it fits best, with its text taken from what is said there. Use no effect they did not pick.` : "";
-  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: SYSTEM, messages: [{ role: "user", content: user + picked }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
+  const logoNote = hasLogo ? "\n\nThe brand has a logo: a \"logo\" card may be used." : "\n\nThe brand has no logo here: give no \"logo\" card.";
+  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: SYSTEM, messages: [{ role: "user", content: user + picked + logoNote }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
@@ -152,5 +242,5 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   const urls = [...new Set(((data as { scenes?: { art?: { kind?: string; url?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "page").map((a) => publicPage(a.url)?.url).filter((u): u is string => Boolean(u)))].slice(0, 2);
   const shots = await Promise.all(urls.map((u) => pageCapture(u, ownerId)));
   const pages = Object.fromEntries(urls.flatMap((u, i) => (shots[i] ? [[u, shots[i] as { src: string; host: string }]] : [])));
-  return [...picturesFrom(data, said, logos, pages), ...effectsFrom(data, said)];
+  return [...picturesFrom(data, said, logos, pages), ...effectsFrom(data, said), ...cardsFrom(data, said, hasLogo)];
 }

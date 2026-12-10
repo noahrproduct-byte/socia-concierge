@@ -10,7 +10,7 @@ import { SCENE_ICONS, SCENE_ICON_IDS, isSceneIcon } from "@/lib/studioClips/scen
 import { SCENE_PLACES } from "@/lib/studioClips/scenes";
 import { SPLIT_SKINS, SPLIT_SKIN_IDS, isSplitSkin, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { FX_LINE_MAX, FX_TEXT_MAX, SCENE_FX, SCENE_FX_IDS, isSceneFx } from "@/lib/studioClips/sceneFx";
-import { SCENE_ITEMS_MAX, SCENE_KIND_LABEL, SCENE_LABEL_MAX, SCENE_TEXT_MAX, type EdlScene, type SceneSpan } from "@/lib/studioClips/scenes";
+import { CHART_LABEL_MAX, SCENE_ITEMS_MAX, SCENE_KIND_LABEL, SCENE_LABEL_MAX, SCENE_TEXT_MAX, isCardKind, type EdlScene, type SceneSpan, type TimerUnit } from "@/lib/studioClips/scenes";
 
 export type ScenePlace = "over" | "behind" | "split";
 
@@ -49,7 +49,7 @@ export default function ScenesPanel({ scenes, spans, disabled, hasWords, place, 
   return (
     <div className="ov-card cbb-caption-copy">
       <b><LayoutPanelTop size={14} aria-hidden /> Animated graphics</b>
-      <small className="sd-fx-note">Cards over the top of the picture, timed to the words they show: a figure, a list counted out loud, a short key line. They come from what is said and move with their words when you trim.</small>
+      <small className="sd-fx-note">Cards over the top of the picture, timed to the words they show: a figure, a list counted out loud, a short key line, a counter, a timer, a progress bar, a chart, your logo. They come from what is said and move with their words when you trim.</small>
       {scenes.map((s) => {
         const span = spans.find((x) => x.scene.id === s.id);
         return (
@@ -96,6 +96,64 @@ export default function ScenesPanel({ scenes, spans, disabled, hasWords, place, 
                   <label>Line under it<input type="text" maxLength={SCENE_LABEL_MAX} value={s.label ?? ""} disabled={disabled} onChange={(e) => set(s.id, { label: e.target.value })} /></label>
                 </>
               )}
+              {(s.kind === "counter" || s.kind === "progress") && (
+                <>
+                  <label>{s.kind === "progress" ? "Percent" : "Figure"}<input type="text" maxLength={12} value={s.text} disabled={disabled} onChange={(e) => set(s.id, { text: e.target.value })} /></label>
+                  <label>What it counts<input type="text" maxLength={SCENE_LABEL_MAX} value={s.label ?? ""} disabled={disabled} onChange={(e) => set(s.id, { label: e.target.value })} /></label>
+                </>
+              )}
+              {s.kind === "timer" && (
+                <>
+                  <label>Runs to<input type="text" inputMode="decimal" maxLength={6} value={s.text} disabled={disabled} onChange={(e) => set(s.id, { text: e.target.value })} /></label>
+                  <label>In
+                    <select value={s.unit ?? "sec"} disabled={disabled} onChange={(e) => set(s.id, { unit: e.target.value as TimerUnit })}>
+                      <option value="sec">Seconds</option>
+                      <option value="min">Minutes</option>
+                      <option value="hr">Hours</option>
+                    </select>
+                  </label>
+                  <label>Line under it<input type="text" maxLength={SCENE_LABEL_MAX} value={s.label ?? ""} disabled={disabled} onChange={(e) => set(s.id, { label: e.target.value })} /></label>
+                </>
+              )}
+              {s.kind === "chart" && (
+                <>
+                  <label>Title<input type="text" maxLength={SCENE_TEXT_MAX} value={s.text} disabled={disabled} onChange={(e) => set(s.id, { text: e.target.value })} /></label>
+                  <label>Draw as
+                    <select value={s.chart ?? "bar"} disabled={disabled} onChange={(e) => set(s.id, { chart: e.target.value === "line" ? "line" : "bar" })}>
+                      <option value="bar">Bars</option>
+                      <option value="line">A line</option>
+                    </select>
+                  </label>
+                  {(s.points ?? []).map((p, i) => (
+                    <div key={i} className="cbb-endcard-fields">
+                      <label>Name {i + 1}<input type="text" maxLength={CHART_LABEL_MAX} value={p.label} disabled={disabled} onChange={(e) => set(s.id, { points: (s.points ?? []).map((x, k) => (k === i ? { ...x, label: e.target.value } : x)) })} /></label>
+                      <label>Figure {i + 1}<input type="text" maxLength={12} value={p.value} disabled={disabled} onChange={(e) => set(s.id, { points: (s.points ?? []).map((x, k) => (k === i ? { ...x, value: e.target.value } : x)) })} /></label>
+                    </div>
+                  ))}
+                </>
+              )}
+              {s.kind === "logo" && (
+                <>
+                  <label>Name under it<input type="text" maxLength={SCENE_LABEL_MAX} value={s.text} disabled={disabled} onChange={(e) => set(s.id, { text: e.target.value })} /></label>
+                  {!span && <small className="sd-fx-note">Add your logo under Logo to show this card.</small>}
+                </>
+              )}
+              {s.kind === "icon" && (
+                <>
+                  <label>Line<input type="text" maxLength={SCENE_TEXT_MAX} value={s.text} disabled={disabled} onChange={(e) => set(s.id, { text: e.target.value })} /></label>
+                  <label>Icon
+                    <select value={s.icon ?? SCENE_ICON_IDS[0]} disabled={disabled} onChange={(e) => setIcon(s.id, e.target.value)}>
+                      {SCENE_ICON_IDS.map((id) => <option key={id} value={id}>{SCENE_ICONS[id].label}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
+              {s.kind === "sequence" && (s.items ?? []).map((it, i) => (
+                <label key={it.key}>Item {i + 1}<input type="text" maxLength={SCENE_LABEL_MAX} value={it.text} disabled={disabled} onChange={(e) => set(s.id, { items: (s.items ?? []).map((x, k) => (k === i ? { ...x, text: e.target.value } : x)) })} /></label>
+              ))}
+              {(s.kind === "counter" || s.kind === "timer" || s.kind === "progress" || s.kind === "chart" || s.kind === "sequence") && (
+                <label>Seconds on screen<input type="number" min={1} max={8} step={0.5} value={s.dur} disabled={disabled} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) set(s.id, { dur: Math.min(8, Math.max(1, v)) }); }} /></label>
+              )}
               {s.kind === "line" && <label>Line<input type="text" maxLength={SCENE_TEXT_MAX} value={s.text} disabled={disabled} onChange={(e) => set(s.id, { text: e.target.value })} /></label>}
               {place === "over" && s.kind !== "effect" && (
                 <label>Where it sits
@@ -107,7 +165,7 @@ export default function ScenesPanel({ scenes, spans, disabled, hasWords, place, 
                   </select>
                 </label>
               )}
-              {s.kind !== "steps" && s.kind !== "picture" && s.kind !== "effect" && (
+              {s.kind !== "steps" && s.kind !== "picture" && s.kind !== "effect" && (!isCardKind(s.kind) || s.kind === "counter" || s.kind === "timer" || s.kind === "progress") && (
                 <label>Icon
                   <select value={s.icon ?? ""} disabled={disabled} onChange={(e) => setIcon(s.id, e.target.value)}>
                     <option value="">None</option>
