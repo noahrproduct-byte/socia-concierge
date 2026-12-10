@@ -266,7 +266,7 @@ export const FEATURE_LABEL: Record<FeatureKey, string> = {
   ai_assistant_publishing: "AI assistants can create, schedule and publish posts",
   developer_api: "Developer API",
   ai_clipper: "AI Clipper: long videos cut into short clips with captions",
-  ai_studio: "AI Studio: ideas turned into AI-made videos and images",
+  ai_studio: "AI Studio videos and images made before it closed",
   stream_clipper: "Live stream clips: SOCIA watches Twitch chat and clips the moments it spikes",
   stream_clip_video: "Live stream clips saved as videos in SOCIA, on your own or edited Twitch channels",
 };

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Clapperboard, Gauge, Images, Scissors } from "lucide-react";
+import { Clapperboard, Gauge, Scissors } from "lucide-react";
 import "./studio-hub.css";
 
-export type StudioModeId = "quick" | "clips" | "edit" | "audio" | "guide" | "make" | "animate" | "clipper" | "ai";
+export type StudioModeId = "quick" | "clips" | "edit" | "audio" | "guide" | "make" | "animate" | "clipper";
 
 // Content Studio's four tools, each a tile: the Video editor (which asks
 // whether to animate a video or edit clips), Rate, the AI Clipper and
@@ -24,14 +24,12 @@ const HINT: Record<StudioModeId, string> = {
   make: "Animate a video from a prompt, or edit clips you filmed.",
   animate: "Say what the video is about, add a video to copy if you have one, and SOCIA animates it.",
   clipper: "Turn a long video into short clips with captions.",
-  ai: "Ideas from your brand, made into AI videos and images.",
 };
 
 const TILES: { id: StudioModeId; also?: StudioModeId[]; href: string; label: string; sub: string; Icon: typeof Gauge }[] = [
   { id: "make", also: ["edit", "animate", "clips"], href: "/studio?mode=make", label: "Video editor", sub: "Animate or edit", Icon: Scissors },
   { id: "quick", href: "/studio", label: "Rate", sub: "Score a video", Icon: Gauge },
   { id: "clipper", href: "/clipper", label: "AI Clipper", sub: "Long video to clips", Icon: Clapperboard },
-  { id: "ai", href: "/ai-studio", label: "AI Studio", sub: "AI videos and images", Icon: Images },
 ];
 
 export default function StudioMode({ mode }: { mode: StudioModeId }) {
