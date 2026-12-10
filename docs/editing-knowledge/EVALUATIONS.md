@@ -545,7 +545,13 @@ changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and
   where the confirmed profile governs and the brand has a preference for that kind. Of the 37 format-scoped seed
   techniques (counted 2026-12-07: product_demo 16, ugc 16, talking_head 15, restaurant 14, educational 11,
   behind_the_scenes 11, promotional 9, documentary 5, pov 2, cinematic 1) a cut reaches only those of such a kind's
-  format. The format decided after the answer (the model's genre) does not fill it: the request is made before it.
+  format. Since branch `ws-auto` (2026-12-10) a cut with no kind chosen may take the format of the kind a strict
+  majority of the brand's own studied videos are (section 20, `dnaFormat`); measured with no model, both switches on,
+  eligible / selected / planned / guided / record-only: a talking cut 178/0/6/3/3 before, 190/12/6/3/8 with
+  `talking_head`; a product clip cut (silent) 178/0/6/3/3 before, 190/12/6/3/7 with `product_demo`
+  (`liveInputs.measure.test.ts`). The format decided after the answer (the model's genre) does not fill it: the request
+  is made before it, and re-running the plan with it would change nothing executed, because the plan reads the format
+  only for its record (`plan.ts`: which items are chosen and their fates do not depend on it); not built.
 - **A technique category: always.** A category both filters the techniques to it and selects every one in it, so filling
   one the cut did not ask for would claim an ask it never made; the person's words are not read into one. The brief's
   chosen controls reach the server only as text (`chosen`), so no structural source names a category before the call
@@ -556,7 +562,8 @@ changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and
 - **A platform and an objective: except on a cut started from a plan post.** Since branch `ws-exec` (2026-12-08) a cut
   made in the editor opened from the Planner's "Open the editor" carries the plan post's id to the brief route, and with
   the decision step on the post's platform (one of the four, named exactly) and its purpose fill the request
-  (`cutInputs.ts` `destinationOfPlanPost`, source `plan_post`). An opportunity carries neither, the brief has no
+  (`cutInputs.ts` `destinationOfPlanPost`, source `plan_post`). An opportunity carries neither (since `ws-auto` its cut
+  runs the same request, record and brand-look steps, with nothing to fill here), the brief has no
   destination control, and a cut from Ask SOCIA or a post's diagnosis carries no plan post: those still send none. No
   seed technique is scoped to a platform, so the plan does not change for it; a confirmed preference scoped to a
   platform is now applied on such a cut (`lib/editingKnowledge/cutScope.test.ts`).
@@ -568,7 +575,10 @@ changes, byte for byte (`cutInputs.parity.test.ts`). What is still left out, and
   With the step on but staged knowledge not released, the answer is the step's as it was.
 - **A reference that lends.** The started Reel's row is chosen, but it holds its link only (or what a scan's look saw,
   taken out before lending), it exists only from the second cut started from that Reel, and a cut started from a Reel
-  keeps that Reel's look, so the brand's preferences are not applied over it either way.
+  keeps that Reel's look, so the brand's preferences are not applied over it either way. Lending a reference's
+  measured pace and its seen look as real style leaves at the competitive rank, and offering repeats as a proposal on
+  My editing style, was asked for on branch `ws-auto` and not built (the shared 60-day study cache, PR #540, is not on
+  main either).
 - **The transcript.** Never sent: its words are data, and the footage is described by counts.
 
 Measured with no model (`lib/studioClips/evals/liveInputs.measure.test.ts`; both switches on; before is today's step-on

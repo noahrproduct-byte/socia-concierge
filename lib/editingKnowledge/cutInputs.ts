@@ -16,6 +16,15 @@
 //                 is heard, not that they speak to the lens; its `action` and `tags` are a model's words, which are not
 //                 read here). Never from the business type or niche (R9), the person's words, or the model's answer:
 //                 the request is made before the answer.
+//                 Where the person chose no kind, the brand's own studied videos (Personal Editing DNA) may fill it,
+//                 with the decision step on, the kinds setting on and the confirmed profile governing (cutKinds.ts
+//                 dnaFormatFor): the kind a strict majority of the brand's kinded videos are, with at least
+//                 DNA_MIN_VIDEOS of them, whose key is a content format's name (KIND_FORMAT, exact); "dna_confirmed"
+//                 where that kind also has a preference of the brand's (a kind offered in the chooser), else
+//                 "dna_dominant". One fixed footage rule (dnaFormat): a talking_head kind is not filled for footage
+//                 with no speech in it. The footage alone never fills a format (above), nor does a plan post's or a
+//                 suggested post's own `format` (a plan post's is the media type, "Reel / carousel / static / story";
+//                 a suggested post has none).
 //   platform,     the destination the cut is made for, set by the plan: a cut started from a plan post (the editor
 //   objective     opened from the Planner, the brief route's `plan`) carries the post's platform and its purpose
 //                 (destinationOfPlanPost). An opportunity carries neither, and the brief has no destination control, so
@@ -42,7 +51,34 @@ export type CutSources = {
   destination?: { platform?: Platform | null; objective?: string | null; from: Exclude<RequestSources["platform"], "none"> } | null;
   /** The Instagram short code of the Reel the person started "make a video like this" from. */
   startedReel?: string | null;
+  /** The format the brand's own studied videos give (dnaFormat), only where no kind was chosen. */
+  dna?: DnaFormat | null;
 };
+
+/** A content format from the brand's own studied videos, with its source. */
+export type DnaFormat = { format: ContentFormat; from: "dna_confirmed" | "dna_dominant" };
+
+/** The fewest of the brand's kinded videos the dominant kind must be before it fills a cut's format. */
+export const DNA_MIN_VIDEOS = 3;
+
+/**
+ * The format the brand's own studied videos give a cut with no kind chosen: the kind a strict majority of its kinded
+ * videos are (`counts`: kind key to videos, lib/editingDna/kinds.ts kindsOf), at least DNA_MIN_VIDEOS of them, where the
+ * key is a content format's name (KIND_FORMAT). Not talking_head where the footage has no speech (`speech` false). The
+ * source says whether the kind also has a preference of the brand's (`confirmed`: the kinds the chooser offers). Pure.
+ */
+export function dnaFormat(a: { counts: ReadonlyMap<string, number>; confirmed: readonly string[]; speech: boolean | null }): DnaFormat | null {
+  let total = 0;
+  let top: [string, number] | null = null;
+  for (const [k, n] of a.counts) {
+    total += n;
+    if (!top || n > top[1] || (n === top[1] && k < top[0])) top = [k, n];
+  }
+  if (!top || top[1] < DNA_MIN_VIDEOS || top[1] * 2 <= total || !Object.hasOwn(KIND_FORMAT, top[0])) return null;
+  const format = KIND_FORMAT[top[0]];
+  if (format === "talking_head" && a.speech === false) return null;
+  return { format, from: a.confirmed.includes(top[0]) ? "dna_confirmed" : "dna_dominant" };
+}
 
 export type FilledInputs = {
   format: ContentFormat | null;
@@ -59,8 +95,8 @@ export type FilledInputs = {
  * started from and the destination of the plan post it was started from, where each exists; a suggested post
  * (buildOpportunity) knows none of these. Pure.
  */
-export function sourcesOf(kind: string | null, startedReel: string | null | undefined, destination?: CutSources["destination"]): CutSources {
-  return { ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}), ...(destination ? { destination } : {}) };
+export function sourcesOf(kind: string | null, startedReel: string | null | undefined, destination?: CutSources["destination"], dna?: DnaFormat | null): CutSources {
+  return { ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}), ...(destination ? { destination } : {}), ...(dna && !kind ? { dna } : {}) };
 }
 
 /** A plan's own platform names (lib/schema.ts weeklyPlan `platform`: "Where it goes: Instagram, Facebook, YouTube or TikTok"), exact after case and spacing. */
@@ -87,7 +123,10 @@ const CODE = /^[A-Za-z0-9_-]{5,40}$/;
  * them (only read for a started Reel); `brandId`: the cut's brand, so another brand's row is never chosen. Pure.
  */
 export function filledInputs(s: CutSources, refs: { brandId: string | null; references?: readonly { id: string; contentUrl: string; workspaceId: string }[] | null } = { brandId: null }): FilledInputs {
-  const format = s.kind && Object.hasOwn(KIND_FORMAT, s.kind) ? KIND_FORMAT[s.kind] : null;
+  const chosen = s.kind && Object.hasOwn(KIND_FORMAT, s.kind) ? KIND_FORMAT[s.kind] : null;
+  // The brand's studied videos only where no kind was chosen (a chosen kind that is no format fills nothing).
+  const dna = !s.kind && s.dna && (FORMATS as readonly string[]).includes(s.dna.format) ? s.dna : null;
+  const format = chosen ?? dna?.format ?? null;
   const dest = s.destination ?? null;
   const platform = dest?.platform ?? null;
   const objective = dest?.objective?.trim() ? dest.objective.trim() : null;
@@ -98,7 +137,7 @@ export function filledInputs(s: CutSources, refs: { brandId: string | null; refe
     referenceIds: row ? [row.id] : null,
     techniqueCategories: null,
     sources: {
-      format: format ? "kind" : "none",
+      format: chosen ? "kind" : dna ? dna.from : "none",
       platform: platform && dest ? dest.from : "none",
       objective: objective && dest ? dest.from : "none",
       references: row ? "started_reel" : "none",
