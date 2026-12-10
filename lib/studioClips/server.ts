@@ -66,6 +66,7 @@ import { PLAYBOOK_SOURCE } from "@/lib/editingKnowledge/retrieve";
 import { brandContext } from "@/lib/prompt";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
+import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -889,7 +890,10 @@ export async function buildFromBrief(client: Supa, args: {
   // The brand's preferences this cut reads, as retrieval loads them: only where the account is on the editing
   // knowledge rollout (nothing is loaded otherwise), for its confirmed look (withBrandLook below).
   let brandPrefs: LookPref[] | null = null;
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p.map(lookPrefOf); }, ...leftOf(waitFrom) });
+  // With no kind chosen, the format the brand's own studied videos give (cutInputs.ts dnaFormat), with the decision
+  // step only, under the kinds setting and the confirmed profile (cutKinds.ts dnaFormatFor). Null otherwise.
+  const dna = engine && !kind ? await dnaFormatFor(() => createServiceClient(), { ownerId, wsId }, personal, speechOf(inputs), leftOf(waitFrom)) : null;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination, dna) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p.map(lookPrefOf); }, ...leftOf(waitFrom) });
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
   const before = engine ? safely(() => styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })) : null;
@@ -1211,6 +1215,13 @@ function toDecideClip(r: ClipRow): DecideClip {
   return { id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words, unread: !r.transcript && Boolean(r.audio_path) && r.facts?.audio?.hasAudio !== false && r.facts?.audio?.level !== "silent", card: r.card };
 }
 
+/** Whether the cut's footage has speech, from the decision step's counts: true, false, or null where a clip is not read yet. */
+function speechOf(inputs: ReturnType<typeof decisionInputs> | null): boolean | null {
+  const c = inputs?.footage?.counts;
+  if (!c) return null;
+  return c.withSpeech > 0 ? true : c.unread > 0 ? null : false;
+}
+
 /** What retrieval is given for a cut the decision step makes (roadmap 6d): the footage counted and described, each clip's role, the lessons and the playbook. */
 function decisionInputs(offered: ClipRow[], seen: ClipRow[], takes: Takes, acct: AccountContext): Pick<CutKnowledgeArgs, "footage" | "lessons" | "playbook" | "decisionStep" | "plan"> {
   // With staged knowledge released too (EDITING_KNOWLEDGE_STAGED=1, read now), retrieval is asked for the technique
@@ -1356,12 +1367,18 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   let notRead: KnowledgeNotRead | null = null;
   let emptyPkg: EditingContextPackage | null = null;
   const inputs = engine ? decisionInputs(used, picked, takes, acct) : null;
-  // A suggested post knows no kind of video, started Reel or destination: its request is never filled (cutInputs.ts).
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(inputs ?? {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, ...leftOf(waitFrom) });
+  // A suggested post knows no kind of video, started Reel or destination (an Opportunity carries no platform, purpose or
+  // format): with the decision step, its request is filled as a brief's is (cutInputs.ts filledInputs), from the one
+  // source it has, the brand's own studied videos (dnaFormatFor); with nothing to fill, the request is as it was.
+  const dna = engine ? await dnaFormatFor(() => createServiceClient(), { ownerId, wsId }, personal, speechOf(inputs), leftOf(waitFrom)) : null;
+  let requested: FilledInputs | null = null;
+  // The brand's preferences, as retrieval loads them, for its confirmed look (withBrandLook below), as in buildFromBrief.
+  let brandPrefs: LookPref[] | null = null;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(null, null, null, dna) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, ...(engine ? { onInputs: (f: FilledInputs | null) => { requested = f; }, onPreferences: (p: Parameters<typeof lookPrefOf>[0][]) => { brandPrefs = p.map(lookPrefOf); } } : {}), ...leftOf(waitFrom) });
   const before = engine ? safely(() => styleBeforeCut({ clips: used.map(toDecideClip), brief: null })) : null;
   // The technique plan, only with both switches on (lib/creativeDecision/plan.ts), as in buildFromBrief.
   // Nothing was asked in words or settings here: the post is SOCIA's suggestion, so the person said nothing.
-  const planned = techniquePlanFor(knowledge, inputs, before, false, false, null);
+  const planned = techniquePlanFor(knowledge, inputs, before, false, false, requested as FilledInputs | null);
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}), ...(planned?.guide ? { techniqueGuide: planned.guide } : {}) } : acct;
   // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this
   // post is SOCIA's own suggestion, so nothing was asked for it that the stored length could override. A cut made from
@@ -1388,10 +1405,18 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
+  // The brand's confirmed look (brandLook.ts), as in buildFromBrief: with the decision step and the brand's preferences
+  // loaded; nothing here sets a look of the project's. No destination zone (withDestinationZone): a suggested post has
+  // no platform.
+  const oppPrefs = brandPrefs as LookPref[] | null;
+  if (engine && oppPrefs) {
+    const looked = safely(() => withBrandLook(edl, { preferences: oppPrefs, scope: { kindKey: null, format: (requested as FilledInputs | null)?.format ?? null, platform: null }, projectSetsLook: false }));
+    if (looked?.applied) replaceCut(edl, looked.edl);
+  }
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   withRecord(edl, () => decided
-    ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)), ...plannedRecord(planned, edl, forEdl, done) })
+    ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)), request: requestRecordOf(knowledge || emptyPkg ? requested as FilledInputs | null : null), ...plannedRecord(planned, edl, forEdl, done) })
     : failedStep(withPlan(decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };

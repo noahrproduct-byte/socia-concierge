@@ -154,4 +154,27 @@ describe("a live cut's honest inputs, with the decision step off: main's params 
     await expect(out).toMatchFileSnapshot("./__snapshots__/cutInputs.destination.step-off.json");
     vi.unstubAllEnvs();
   });
+
+  // Branch ws-auto (2026-12-10): a suggested post's cut with BOTH switches on (the decision step and staged release),
+  // the kinds setting off, so no kind of the brand's can fill its format. buildOpportunity now runs the same request,
+  // look and zone steps as buildFromBrief; here nothing fills and the brand holds no colour look, so the cut must be
+  // main's. The expected file was written by THIS test at main c0499d9c, on branch ws-auto before any of its changes.
+  it("a suggested post's cut, the decision step and staged release on, nothing to fill: main's params and saved row", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.stubEnv("EDITING_KNOWLEDGE_STAGED", "1");
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    delete process.env.EDITING_DNA_KINDS;
+    h.create.mockReset();
+    h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
+    const saved: Row[] = [];
+    // savingDb keeps inserted rows only; a suggested post's cut is upserted, so its row is kept here.
+    const db = savingDb(saved) as unknown as { from: (t: string) => Record<string, (r: Row) => unknown> };
+    const from = db.from;
+    db.from = (t: string) => { const q = from(t); const up = q.upsert; q.upsert = (r: Row) => { saved.push(r); return up(r); }; return q; };
+    await buildOpportunity(db as never, { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT, knowledge: { patternScope: `${OWNER}:${WS}` } });
+    const out = JSON.stringify({ params: h.create.mock.calls.map((c) => c[0]), saved: saved.map((r) => strip(r as Saved)) }, null, 2);
+    expect(saved.length).toBe(1);
+    await expect(out).toMatchFileSnapshot("./__snapshots__/cutInputs.opportunity.step-on.json");
+    vi.unstubAllEnvs();
+  });
 });

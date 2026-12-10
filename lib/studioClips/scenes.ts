@@ -18,7 +18,25 @@ import { FX_LINE_MAX, FX_TEXT_MAX, SCENE_FX, isSceneFx, type SceneFxId } from ".
 import { captionsForEdl, FPS, timeline, type CaptionLike } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
 
-export type SceneKind = "stat" | "change" | "steps" | "line" | "picture" | "effect";
+export type SceneKind = "stat" | "change" | "steps" | "line" | "picture" | "effect" | CardKind;
+/**
+ * Motion cards the cut's visuals call places (lib/studioClips/visualsModel.ts cardsFrom), each drawn from its
+ * fields only (SceneLayer), and every figure on one was said in the cut or typed by the person:
+ *   counter   a figure that counts up from zero to the one said;
+ *   timer     a stopwatch that runs up to a length of time said ("30 seconds");
+ *   progress  a bar that fills to a percentage said;
+ *   chart     two to five figures said, as bars or a line;
+ *   logo      the brand's own logo (edl.logo), never a generated one; not drawn when the cut has none;
+ *   icon      one icon from the built-in set (sceneIcons.ts) with a short line that is said;
+ *   sequence  two to four things said, entering in order on one beat.
+ */
+export type CardKind = "counter" | "timer" | "progress" | "chart" | "logo" | "icon" | "sequence";
+export const CARD_KINDS: CardKind[] = ["counter", "timer", "progress", "chart", "logo", "icon", "sequence"];
+export const isCardKind = (v: unknown): v is CardKind => typeof v === "string" && (CARD_KINDS as string[]).includes(v);
+export type TimerUnit = "sec" | "min" | "hr";
+export const TIMER_UNIT_SEC: Record<TimerUnit, number> = { sec: 1, min: 60, hr: 3600 };
+export type ScenePoint = { label: string; value: string };
+export const CHART_POINTS_MAX = 5, CHART_LABEL_MAX = 16, SEQUENCE_MAX = 4;
 /** Where a card sits so it clears the person's head: at the top, a little lower, or under the middle of the frame. */
 export type ScenePlace = "top" | "upper" | "lower";
 export const SCENE_PLACES: ScenePlace[] = ["top", "upper", "lower"];
@@ -49,6 +67,12 @@ export type EdlScene = {
   art?: SceneArt[];
   /** where the card sits, when the picture was looked at (lib/studioClips/placement.ts); absent = the cut's default */
   place?: ScenePlace;
+  /** timer: what the said figure counts in */
+  unit?: TimerUnit;
+  /** chart: the figures, in the order said */
+  points?: ScenePoint[];
+  /** chart: bars (default) or a line */
+  chart?: "bar" | "line";
 };
 
 export const MAX_SCENES = 6;
@@ -56,7 +80,7 @@ export const SCENE_TEXT_MAX = 60;
 export const SCENE_LABEL_MAX = 40;
 export const SCENE_ITEMS_MAX = 5;
 const KEY = /^[\w-]{1,64}@\d{1,9}$/;
-const KINDS: SceneKind[] = ["stat", "change", "steps", "line", "picture", "effect"];
+const KINDS: SceneKind[] = ["stat", "change", "steps", "line", "picture", "effect", ...CARD_KINDS];
 
 /** The opening seconds belong to the hook line, the last to the ending. */
 const HEAD_SEC = 3, TAIL_SEC = 2.5;
@@ -247,6 +271,8 @@ export function sceneSpans(edl: Edl, words: Record<string, TranscriptWord[] | nu
   const total = timeline(edl).durationFrames;
   const out: SceneSpan[] = [];
   for (const scene of edl.scenes) {
+    // The brand's logo card draws the logo kept with the cut; without one there is nothing to show.
+    if (scene.kind === "logo" && !edl.logo?.src) continue;
     const rows = (scene.items ?? []).flatMap((it) => (at.has(it.key) ? [{ text: it.text, ms: at.get(it.key)! }] : []));
     const startMs = scene.kind === "steps" ? (rows.length ? Math.min(...rows.map((r) => r.ms)) : undefined) : at.get(scene.key);
     if (startMs == null) continue;
@@ -292,6 +318,7 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
     const kind = KINDS.find((k) => k === o.kind);
     if (!kind || !okKey(o.key) || typeof o.dur !== "number" || !Number.isFinite(o.dur)) continue;
     const scene: EdlScene = { id: `g${out.length + 1}`, kind, key: o.key, dur: r2(Math.min(STEPS_MAX_SEC, Math.max(0.8, o.dur))), text: str(o.text, SCENE_TEXT_MAX) };
+    if (isCardKind(kind)) { const c = sanitizeCard(kind, o, scene, okKey); if (c) out.push(c); continue; }
     if (kind === "stat" || kind === "change") { const label = str(o.label, SCENE_LABEL_MAX); if (label) scene.label = label; }
     if (kind === "change") { const was = str(o.was, SCENE_TEXT_MAX); if (!was) continue; scene.was = was; }
     if (kind !== "steps" && kind !== "picture" && isSceneIcon(o.icon)) scene.icon = o.icon;
@@ -318,9 +345,63 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
   return out.length ? out : undefined;
 }
 
+/** The number in a figure as written or said: "$1,500" is 1500, "4.5k" is 4.5, "30%" is 30. Null when it is not one. */
+export function figureValue(text: string): number | null {
+  const m = text.trim().match(/^[$£€]?(\d[\d,]*)(\.\d+)?(%|x|k|m|\+)?$/i);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, "") + (m[2] ?? ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** A motion card's fields, checked and clamped; null when it cannot be drawn from them. */
+function sanitizeCard(kind: CardKind, o: Record<string, unknown>, scene: EdlScene, okKey: (k: unknown) => k is string): EdlScene | null {
+  const place = SCENE_PLACES.find((p) => p === o.place);
+  if (place) scene.place = place;
+  const label = str(o.label, SCENE_LABEL_MAX);
+  if (label && kind !== "logo" && kind !== "sequence") scene.label = label;
+  if (isSceneIcon(o.icon) && (kind === "counter" || kind === "timer" || kind === "progress" || kind === "icon")) scene.icon = o.icon;
+  if (kind === "counter") {
+    const v = figureValue(scene.text);
+    if (v == null || v > 1e9) return null;
+    scene.text = scene.text.slice(0, 12);
+  } else if (kind === "timer") {
+    const v = figureValue(scene.text);
+    const unit: TimerUnit = o.unit === "min" || o.unit === "hr" ? o.unit : "sec";
+    if (v == null || v <= 0 || v * TIMER_UNIT_SEC[unit] > 24 * 3600) return null;
+    scene.text = String(Math.round(v * 100) / 100);
+    scene.unit = unit;
+  } else if (kind === "progress") {
+    const v = figureValue(scene.text);
+    if (v == null) return null;
+    scene.text = `${Math.round(Math.min(100, Math.max(0, v)) * 10) / 10}%`;
+  } else if (kind === "chart") {
+    const points = (Array.isArray(o.points) ? o.points : []).flatMap((p) => {
+      const r = p as Record<string, unknown> | null;
+      const value = str(r?.value, 12), l = str(r?.label, CHART_LABEL_MAX);
+      const n = figureValue(value);
+      return r && l && n != null && n <= 1e9 ? [{ label: l, value }] : [];
+    }).slice(0, CHART_POINTS_MAX);
+    if (points.length < 2) return null;
+    scene.points = points;
+    scene.chart = o.chart === "line" ? "line" : "bar";
+  } else if (kind === "logo") {
+    scene.text = str(o.text, SCENE_LABEL_MAX);
+    scene.dur = r2(Math.min(4, Math.max(1.5, scene.dur)));
+  } else if (kind === "icon") {
+    if (!scene.icon || !scene.text) return null;
+  } else if (kind === "sequence") {
+    const items = (Array.isArray(o.items) ? o.items : []).flatMap((it) => { const r = it as Record<string, unknown> | null; const text = str(r?.text, SCENE_LABEL_MAX); return r && okKey(r.key) && text ? [{ key: r.key, text }] : []; }).slice(0, SEQUENCE_MAX);
+    if (items.length < 2) return null;
+    scene.items = items;
+  }
+  if (kind !== "chart" && kind !== "sequence") scene.dur = r2(Math.min(kind === "timer" ? 8 : 5, scene.dur));
+  else scene.dur = r2(Math.min(8, scene.dur));
+  return scene;
+}
+
 /** What a scene shows, in a few words, for a list. */
-export const sceneSummary = (s: EdlScene): string => (s.kind === "change" ? `${s.was ?? ""} to ${s.text}${s.label ? ` ${s.label}` : ""}` : s.kind === "stat" ? `${s.text}${s.label ? ` ${s.label}` : ""}` : s.kind === "steps" ? (s.items ?? []).map((i) => i.text).join(" · ") : s.text);
-export const SCENE_KIND_LABEL: Record<SceneKind, string> = { stat: "Figure", change: "Before and after", steps: "List", line: "Key line", picture: "Picture", effect: "Effect" };
+export const sceneSummary = (s: EdlScene): string => (s.kind === "chart" ? (s.points ?? []).map((p) => `${p.label} ${p.value}`).join(" · ") : s.kind === "sequence" ? (s.items ?? []).map((i) => i.text).join(" · ") : s.kind === "timer" ? `${s.text} ${s.unit ?? "sec"}` : s.kind === "change" ? `${s.was ?? ""} to ${s.text}${s.label ? ` ${s.label}` : ""}` : s.kind === "stat" ? `${s.text}${s.label ? ` ${s.label}` : ""}` : s.kind === "steps" ? (s.items ?? []).map((i) => i.text).join(" · ") : s.text);
+export const SCENE_KIND_LABEL: Record<SceneKind, string> = { stat: "Figure", change: "Before and after", steps: "List", line: "Key line", picture: "Picture", effect: "Effect", counter: "Counter", timer: "Timer", progress: "Progress bar", chart: "Chart", logo: "Logo", icon: "Icon", sequence: "Sequence" };
 export { captionKey };
 
 /**

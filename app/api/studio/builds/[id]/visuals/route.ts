@@ -40,7 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const said = tokens(body.edl, words).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
     if (!said.length) return NextResponse.json({ scenes: body.edl.scenes ?? [], pictures: 0, effects: 0 });
     const wanted = (Array.isArray(body.wanted) ? body.wanted : []).filter(isSceneFx).filter((v, i, a) => a.indexOf(v) === i).slice(0, MAX_EFFECTS);
-    const pictures = await picturesFor(said, prompt, ctx.ownerId, wanted);
+    const pictures = await picturesFor(said, prompt, ctx.ownerId, wanted, Boolean(body.edl.logo?.src));
     let scenes = pictures.length ? withPictures(body.edl, pictures, words) : body.edl.scenes ?? [];
     // An effect the person picked is always used: where the model left one out, it goes on the first
     // free moment of the video, with its words from what is said there.

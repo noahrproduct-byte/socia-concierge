@@ -245,3 +245,31 @@ describe("the budget rule of a filled request", () => {
     expect(input.parse({ status: "present", count: 2, unit: "items", leftOut: 1 })).toEqual({ status: "present", count: 2, unit: "items", leftOut: 1 });
   });
 });
+
+// Branch ws-auto (2026-12-10): a cut with no kind chosen takes its format from the brand's own studied videos.
+import { DNA_MIN_VIDEOS, dnaFormat } from "./cutInputs";
+
+describe("the format from the brand's own studied videos (dnaFormat)", () => {
+  const counts = (o: Record<string, number>) => new Map(Object.entries(o));
+  it("fills only from a strict-majority kind of at least DNA_MIN_VIDEOS videos whose key is a format's name", () => {
+    expect(dnaFormat({ counts: counts({ "talking head": 3, "food reel": 2 }), confirmed: [], speech: true })).toEqual({ format: "talking_head", from: "dna_dominant" });
+    expect(dnaFormat({ counts: counts({ "talking head": 3 }), confirmed: ["talking head"], speech: null })).toEqual({ format: "talking_head", from: "dna_confirmed" });
+    expect(dnaFormat({ counts: counts({ "talking head": DNA_MIN_VIDEOS - 1 }), confirmed: [], speech: true })).toBeNull();
+    expect(dnaFormat({ counts: counts({ "talking head": 3, "product demo": 3 }), confirmed: [], speech: true })).toBeNull();
+    // A kind that is not a format's name, in words, fills nothing.
+    expect(dnaFormat({ counts: counts({ "morning specials": 9 }), confirmed: [], speech: true })).toBeNull();
+    expect(dnaFormat({ counts: new Map(), confirmed: [], speech: true })).toBeNull();
+  });
+  it("a talking head is not filled for footage with no speech; other formats are", () => {
+    expect(dnaFormat({ counts: counts({ "talking head": 4 }), confirmed: [], speech: false })).toBeNull();
+    expect(dnaFormat({ counts: counts({ "product demo": 4 }), confirmed: [], speech: false })).toEqual({ format: "product_demo", from: "dna_dominant" });
+  });
+  it("a chosen kind wins; the record names the source", () => {
+    const dna = { format: "product_demo", from: "dna_dominant" } as const;
+    expect(filledInputs(sourcesOf(null, null, null, dna))).toMatchObject({ format: "product_demo", sources: { format: "dna_dominant" } });
+    expect(sourcesOf("talking head", null, null, dna).dna).toBeUndefined();
+    expect(filledInputs({ kind: "morning specials", dna })).toMatchObject({ format: null, sources: { format: "none" } });
+    expect(requestRecordOf(filledInputs(sourcesOf(null, null, null, dna)))?.format).toEqual({ value: "product_demo", from: "dna_dominant" });
+    expect(cutDecisionSchema.shape.request).toBeDefined();
+  });
+});
