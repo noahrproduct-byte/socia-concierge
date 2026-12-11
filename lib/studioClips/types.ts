@@ -107,7 +107,7 @@ export type ClipCard = {
   model: string;
   createdAt: string;
   /** How closely it was looked at (lib/studioClips/teach.ts CARD_DETAIL); absent = the first, coarse cards. */
-  detail?: number;
+  detail?: number; /** The content format the model read this clip as (editingKnowledge/style.ts FORMATS), asked only with the decision step on (analysis.ts clipCard `format`); on one line: lines below are pinned by number. */ format?: import("@/lib/editingKnowledge/style").ContentFormat;
 };
 
 export type StudioClip = {

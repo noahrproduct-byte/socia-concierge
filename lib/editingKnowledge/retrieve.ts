@@ -266,6 +266,11 @@ export type RetrievalDeps = {
    * (references/chosenLend.ts seenLendable), at the competitive rank like the rest of its values. Absent: as before.
    */
   lendChosen?: boolean;
+  /**
+   * With `lendChosen`: the request's references the person added on My editing style (cut.ts requestFor), which lend
+   * what a look saw on them as a started Reel does, whatever their row's source. Absent: only "user_selected" rows.
+   */
+  chosenIds?: ReadonlySet<string>;
   planBound?: (draft: Pick<EditingContextPackage, "decisions" | "planning" | "editorRules">) => ReadonlySet<string> | null;
   /** Milliseconds, for latency. Defaults to performance.now. */
   clock?: () => number;
@@ -1042,14 +1047,15 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const prefPaths = new Set(prefs.flatMap((p) => Object.entries((p.value ?? {}) as Record<string, Record<string, unknown> | undefined>).flatMap(([s, leaves]) => Object.keys(leaves ?? {}).map((l) => `${s}.${l}`))));
   refs.forEach((x, i) => {
     const r = x.r;
-    // Only a Reel the person started from, chosen for this edit, with the decision step on, lends what a look saw on
-    // it; a niche scan's or a trend watch's row never does. (Open PR #540's shared study of public Reels,
+    // Only a Reel the person started from, or a video they added on My editing style (deps.chosenIds), chosen for this
+    // edit, with the decision step on, lends what a look saw on it; a niche scan's or a trend watch's row never does
+    // unless the person added that video themselves. (Open PR #540's shared study of public Reels,
     // lib/nicheScan/studyCache.ts, not on main: where it lands, a started Reel's study would be read here, by address,
     // as one more thing SOCIA already holds, and mapped through references/chosenLend.ts the same way.)
     // A place any preference of the brand speaks to (confirmed, observed or inferred) is never lent: a lent value ranks
     // as a competitive pattern, above an unconfirmed hypothesis on the ladder, and must not outrank SOCIA's own reading
     // of the brand's videos.
-    const { characteristics, observations, struck, lent } = reachable(r, !!deps.lendChosen && x.sel === 1 && r.source === "user_selected", prefPaths);
+    const { characteristics, observations, struck, lent } = reachable(r, !!deps.lendChosen && x.sel === 1 && (r.source === "user_selected" || !!deps.chosenIds?.has(r.id)), prefPaths);
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
     // Another account's Reel (a scan's, a trend watch's or one a person started from) is never named by its account,
     // whatever an older row still holds (docs/editing-knowledge/README.md, "Competitive library").

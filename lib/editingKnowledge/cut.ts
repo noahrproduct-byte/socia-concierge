@@ -281,7 +281,7 @@ export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Prom
   if (!a.sources) return { req: cutRequest(a), deps, filled: null };
   let d = deps;
   let references: Awaited<ReturnType<RetrievalDeps["loadReferences"]>> | null = null;
-  if (a.sources.startedReel) {
+  if (a.sources.startedReel || a.sources.myStyle?.length) {
     let failed: unknown = null;
     try { references = await deps.loadReferences(); } catch (e) { failed = e ?? new Error("the references could not be read"); }
     const held = references;
@@ -296,7 +296,9 @@ export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Prom
     const p = planTechniques({ pkg: draft, classification: { style: null, format: filled.format }, footage: counts });
     return p ? sentIds(p) : null;
   } : undefined;
-  d = { ...d, protectSupport: true, lendChosen: true, ...(planBound ? { planBound } : {}) };
+  // My editing style's references lend as a started Reel does (retrieve.ts chosenIds), whatever library row source they have.
+  const mine = filled.sources.references === "my_style" || filled.sources.references === "started_reel_and_my_style" ? new Set(filled.referenceIds ?? []) : null;
+  d = { ...d, protectSupport: true, lendChosen: true, ...(mine ? { chosenIds: mine } : {}), ...(planBound ? { planBound } : {}) };
   return { req: cutRequest({ ...a, format: filled.format, platform: filled.platform, objective: filled.objective, referenceIds: filled.referenceIds, techniqueCategories: filled.techniqueCategories }), deps: d, filled };
 }
 

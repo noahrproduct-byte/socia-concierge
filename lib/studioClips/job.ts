@@ -29,7 +29,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type UnderstandResult = { ok: true; yield: YieldResult } | { ok: false; error: string };
 
-export async function runUnderstand(client: Supa, args: { projectId: string; ownerId: string; acct: AccountContext; deadlineAt: number }): Promise<UnderstandResult> {
+/**
+ * `format`: the decision step is on for this account (lib/editingKnowledge/cut.ts decisionStepFor, read by the route),
+ * so each new card also says which content format its clip is (analysis.ts clipCard). Absent: the cards are asked as before.
+ */
+export async function runUnderstand(client: Supa, args: { projectId: string; ownerId: string; acct: AccountContext; deadlineAt: number; format?: boolean }): Promise<UnderstandResult> {
   const { projectId, ownerId, acct, deadlineAt } = args;
   const startedAt = new Date().toISOString();
   let progress: UnderstandProgress = { stage: "understanding", done: 0, total: 0, startedAt, updatedAt: startedAt };
@@ -67,7 +71,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; own
     await pool(inputs, CARD_CONCURRENCY, async (input) => {
       if (Date.now() > deadlineAt - 45_000) { failures++; return; }
       try {
-        const card = await clipCard(input, acct, { cache });
+        const card = await clipCard(input, acct, args.format ? { cache, format: true } : { cache });
         await client.from("studio_clips").update({ card, status: "ready", error: null, updated_at: new Date().toISOString() }).eq("id", input.id);
       } catch (e) {
         failures++;

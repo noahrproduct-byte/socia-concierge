@@ -50,7 +50,8 @@ import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, MusicUnserved, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type KnowledgeNotRead, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
-import { requestRecordOf, sourcesOf, type FilledInputs } from "@/lib/editingKnowledge/cutInputs";
+import { footageFormat, requestRecordOf, sourcesOf, type FilledInputs } from "@/lib/editingKnowledge/cutInputs";
+import { myStyleLinksFor } from "@/lib/editingDna/referenceVideosServer";
 import { personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, parsedRecord, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision, DecisionCost } from "@/lib/creativeDecision/types";
@@ -892,8 +893,15 @@ export async function buildFromBrief(client: Supa, args: {
   let brandPrefs: LookPref[] | null = null;
   // With no kind chosen, the format the brand's own studied videos give (cutInputs.ts dnaFormat), with the decision
   // step only, under the kinds setting and the confirmed profile (cutKinds.ts dnaFormatFor). Null otherwise.
-  const dna = engine && !kind ? await dnaFormatFor(() => createServiceClient(), { ownerId, wsId }, personal, speechOf(inputs), leftOf(waitFrom)) : null;
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination, dna) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p.map(lookPrefOf); }, ...leftOf(waitFrom) });
+  // With the decision step only, read together: the brand's studied videos' format, and the videos the person added on
+  // My editing style (their links; they join the request's references, cutInputs.ts `myStyle`). Neither read otherwise.
+  const [dna, myStyle] = engine ? await Promise.all([
+    kind ? null : dnaFormatFor(() => createServiceClient(), { ownerId, wsId }, personal, speechOf(inputs), leftOf(waitFrom)),
+    myStyleLinksFor(() => createServiceClient(), { ownerId, wsId }, personal, leftOf(waitFrom)),
+  ]) : [null, []];
+  // Where neither a kind nor the brand's videos give a format: the one the clips' own cards were read as (cutInputs.ts footageFormat).
+  const footage = engine && !kind && !dna ? footageFormat(offered.map((r) => r.card), speechOf(inputs)) : null;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination, dna, { footage, myStyle }) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, onInputs: (f) => { requested = f; }, onPreferences: (p) => { brandPrefs = p.map(lookPrefOf); }, ...leftOf(waitFrom) });
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
   const before = engine ? safely(() => styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })) : null;
@@ -1344,7 +1352,7 @@ export async function markRendered(client: Supa, ownerId: string, wsId: string |
 }
 
 /** Pass 3 for one opportunity: EDL proposal → validated EDL → edit guide, saved. */
-export async function buildOpportunity(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; idx: number; acct: AccountContext; knowledge?: Pick<CutKnowledgeInputs, "patternScope"> }): Promise<StudioBuild> {
+export async function buildOpportunity(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; idx: number; acct: AccountContext; knowledge?: Pick<CutKnowledgeInputs, "patternScope" | "destination"> }): Promise<StudioBuild> {
   const { ownerId, wsId, project, idx, acct } = args;
   const opp: Opportunity | undefined = project.yield?.opportunities.find((o) => o.idx === idx);
   if (!opp) throw new Error("That post is not in this project's results.");
@@ -1367,14 +1375,21 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   let notRead: KnowledgeNotRead | null = null;
   let emptyPkg: EditingContextPackage | null = null;
   const inputs = engine ? decisionInputs(used, picked, takes, acct) : null;
-  // A suggested post knows no kind of video, started Reel or destination (an Opportunity carries no platform, purpose or
-  // format): with the decision step, its request is filled as a brief's is (cutInputs.ts filledInputs), from the one
-  // source it has, the brand's own studied videos (dnaFormatFor); with nothing to fill, the request is as it was.
-  const dna = engine ? await dnaFormatFor(() => createServiceClient(), { ownerId, wsId }, personal, speechOf(inputs), leftOf(waitFrom)) : null;
+  // A suggested post knows no kind of video or started Reel (an Opportunity carries no platform, purpose or format):
+  // with the decision step, its request is filled as a brief's is (cutInputs.ts filledInputs), from the brand's own
+  // studied videos (dnaFormatFor), else the clips' own cards (footageFormat), and My editing style's references; with
+  // nothing to fill, the request is as it was. A destination only where the caller gives one with an exact platform
+  // (CutKnowledgeInputs.destination; no caller does today: no suggested post is tied to a plan post).
+  const [dna, myStyle, destination] = engine ? await Promise.all([
+    dnaFormatFor(() => createServiceClient(), { ownerId, wsId }, personal, speechOf(inputs), leftOf(waitFrom)),
+    myStyleLinksFor(() => createServiceClient(), { ownerId, wsId }, personal, leftOf(waitFrom)),
+    args.knowledge?.destination ? args.knowledge.destination().catch(() => null) : null,
+  ]) : [null, [], null];
+  const footage = engine && !dna ? footageFormat(used.map((r) => r.card), speechOf(inputs)) : null;
   let requested: FilledInputs | null = null;
   // The brand's preferences, as retrieval loads them, for its confirmed look (withBrandLook below), as in buildFromBrief.
   let brandPrefs: LookPref[] | null = null;
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(null, null, null, dna) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, ...(engine ? { onInputs: (f: FilledInputs | null) => { requested = f; }, onPreferences: (p: Parameters<typeof lookPrefOf>[0][]) => { brandPrefs = p.map(lookPrefOf); } } : {}), ...leftOf(waitFrom) });
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(inputs ?? {}), ...(engine ? { sources: sourcesOf(null, null, destination, dna, { footage, myStyle }) } : {}) }, undefined, { onNull: (why, pkg) => { notRead ??= why; emptyPkg = pkg ?? null; }, ...(engine ? { onInputs: (f: FilledInputs | null) => { requested = f; }, onPreferences: (p: Parameters<typeof lookPrefOf>[0][]) => { brandPrefs = p.map(lookPrefOf); } } : {}), ...leftOf(waitFrom) });
   const before = engine ? safely(() => styleBeforeCut({ clips: used.map(toDecideClip), brief: null })) : null;
   // The technique plan, only with both switches on (lib/creativeDecision/plan.ts), as in buildFromBrief.
   // Nothing was asked in words or settings here: the post is SOCIA's suggestion, so the person said nothing.
@@ -1406,13 +1421,15 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   // The brand's confirmed look (brandLook.ts), as in buildFromBrief: with the decision step and the brand's preferences
-  // loaded; nothing here sets a look of the project's. No destination zone (withDestinationZone): a suggested post has
-  // no platform.
+  // loaded; nothing here sets a look of the project's.
   const oppPrefs = brandPrefs as LookPref[] | null;
   if (engine && oppPrefs) {
-    const looked = safely(() => withBrandLook(edl, { preferences: oppPrefs, scope: { kindKey: null, format: (requested as FilledInputs | null)?.format ?? null, platform: null }, projectSetsLook: false }));
+    const looked = safely(() => withBrandLook(edl, { preferences: oppPrefs, scope: { kindKey: null, format: (requested as FilledInputs | null)?.format ?? null, platform: (requested as FilledInputs | null)?.platform ?? null }, projectSetsLook: false }));
     if (looked?.applied) replaceCut(edl, looked.edl);
   }
+  // The text safe zone of where the post is going, as in buildFromBrief: only with the decision step and a destination
+  // with an exact platform (none today, so nothing changes); otherwise nothing.
+  if (engine && destination?.platform) Object.assign(edl, withDestinationZone(edl, { platform: destination.platform, ad: false }));
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   withRecord(edl, () => decided
