@@ -33,13 +33,15 @@ import { presetOf, safeZoneFor } from "@/lib/textPresets";
 import { liveTypeBaseSize, liveTypeBleed, liveTypeLook, liveTypeSize, type LiveTypeLook } from "@/lib/studioClips/liveType";
 import { endCardDraw, endCardFace } from "@/lib/studioClips/endCardLook";
 import { renderTextLayer } from "@/lib/textRender";
+import { ZoneCtx, useSafeZone } from "./zoneContext";
+import { zoneIdOf } from "@/lib/safeZones";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
 import type { CaptionAnimation } from "@/lib/studioClips/style";
 import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
-import { SceneLayer, splitShare } from "./SceneLayer";
+import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
 import { PersonCutout } from "./PersonCutout";
@@ -131,7 +133,8 @@ function TextLayer({ line, width, height, font, textBox, accent, animation, capt
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const preset = presetOf(line);
-  const args = useMemo(() => ({ presetId: preset.id, text: line.text, slot: line.slot, width, height, font, textBox, accent }), [preset.id, line.text, line.slot, width, height, font, textBox, accent]);
+  const zone = useContext(ZoneCtx);
+  const args = useMemo(() => ({ presetId: preset.id, text: line.text, slot: line.slot, width, height, font, textBox, accent, zone }), [preset.id, line.text, line.slot, width, height, font, textBox, accent, zone]);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -210,7 +213,7 @@ function KineticLine({ text, slot, family, accent, width, height, look }: { text
   const out = interpolate(frame, [durationInFrames - 6, durationInFrames], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const ruleAt = letters * 1.2 + 4;
   const rule = interpolate(frame, [ruleAt, ruleAt + 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const z = safeZoneFor(width, height);
+  const z = useSafeZone(width, height);
   const top = slot === "top" ? z.y + z.height * 0.06 : slot === "middle" ? z.y + z.height * 0.42 : z.y + z.height * 0.74;
   const px = (n: number) => Math.round((n * width) / 1080);
   const ruleBar = <div style={{ height: px(6), width: `${rule * 100}%`, backgroundImage: `linear-gradient(90deg, ${lighten(accent)} 0%, ${accent} 50%, ${darken(accent)} 100%)`, borderRadius: 3, marginBottom: px(10) }} />;
@@ -282,7 +285,7 @@ const lastLayouts = new Map<string, { width: number; box: { x: number; y: number
 
 /** The Instagram/TikTok safe zone as a dashed box, for checking the preview; never in the export. */
 function SafeZoneLayer({ width, height }: { width: number; height: number }) {
-  const z = safeZoneFor(width, height);
+  const z = useSafeZone(width, height);
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
       <div style={{ position: "absolute", left: z.x, top: z.y, width: z.width, height: z.height, border: "4px dashed rgba(45,156,255,0.9)", borderRadius: 12, boxSizing: "border-box" }} />
@@ -604,7 +607,7 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
 function CutoutFrame({ s, index, offset, low, full, grow, lift = 0, children }: { s: TimelineSegment; index: number; /** frames into the cut where this run starts */ offset: number; low: boolean; /** the whole frame, not just the band a card sits in (an effect scene) */ full?: boolean; /** how much larger the person is drawn, from their feet (a dolly zoom) */ grow?: number; /** how far down they are moved, in pixels (the open canvas, where they stand in the smaller picture) */ lift?: number; children: React.ReactNode }) {
   const f = useCurrentFrame() + offset;
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const clipSec = clipSecAt(s, f);
   const punch = s.punches?.length ? punchScaleAt(s, clipSec) : 1;
   const mo = motionAt(s.motion, f, s.durationFrames, clipSec, index);
@@ -699,7 +702,7 @@ function ProgressBar({ total, color }: { total: number; color: string }) {
 function LowerThird({ name, line, theme, fontFamily }: { name: string; line: string; theme: Theme; fontFamily: string }) {
   const f = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const k = spring({ frame: f, fps, config: { damping: 18, stiffness: 180 }, durationInFrames: 10 });
   const s = width / 1080;
   const kind = theme.layout.lowerThird;
@@ -731,7 +734,7 @@ const readable = (hex: string): string => { const n = parseInt(hex.slice(1), 16)
 function DateStamp({ fontFamily, color, hideFrames }: { fontFamily: string; color: string; /** frame ranges a text line is up: the stamp steps aside so the two never overlap */ hideFrames: [number, number][] }) {
   const f = useCurrentFrame();
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const s = width / 1080;
   const t = f / FPS;
   if (hideFrames.some(([a, b]) => f >= a - 2 && f < b + 2)) return null;
@@ -747,7 +750,7 @@ function DateStamp({ fontFamily, color, hideFrames }: { fontFamily: string; colo
 /** A small brand mark in the top-right corner, inside the safe zone. */
 function Watermark({ url }: { url: string }) {
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const size = Math.round(88 * (width / 1080));
   return <Img src={url} style={{ position: "absolute", right: width - (zone.x + zone.width), top: zone.y, width: size, height: size, objectFit: "contain", opacity: 0.85 }} pauseWhenLoading />;
 }
@@ -756,7 +759,7 @@ function Watermark({ url }: { url: string }) {
 export function LogoCorner({ src, until }: { src: string; until: number }) {
   const f = useCurrentFrame();
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const size = Math.round(120 * (width / 1080));
   const opacity = interpolate(f, [0, 8, until - 6, until], [0, 0.92, 0.92, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return <Img src={src} style={{ position: "absolute", right: width - (zone.x + zone.width), top: zone.y, width: size, height: size, objectFit: "contain", objectPosition: "right top", opacity }} />;
@@ -903,6 +906,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
+  // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
+  const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments);
   const split = Boolean(edl.scenesSplit);
   const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
@@ -918,6 +923,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
 
   return (
     <PreviewCtx.Provider value={Boolean(preview)}>
+    <ZoneCtx.Provider value={zoneIdOf(edl)}>
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily }}>
       <PictureShift spans={split ? cards : NO_SPANS} effects={fxSpans} skin={edl.scenesSkin} focus={edl.scenesFocus}>
       {tl.segments.map((s, i) => {
@@ -1095,7 +1101,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       ))}
       {cards.map((sp) => (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} />
+          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} /></StillCtx.Provider>
         </Sequence>
       ))}
       {cutouts.map((c) => {
@@ -1130,6 +1136,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       )}
       {safeZoneGuide && <SafeZoneLayer width={width} height={height} />}
     </AbsoluteFill>
+    </ZoneCtx.Provider>
     </PreviewCtx.Provider>
   );
 };

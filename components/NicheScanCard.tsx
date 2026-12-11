@@ -10,10 +10,10 @@ import { Check, ExternalLink, Loader2 } from "lucide-react";
 import { Button, Card, CardHeader, CardSource } from "@/components/system";
 import type { ScanView } from "@/lib/nicheScan/run";
 import { nothingRead, type Evidence, type Pattern, type Playbook, type TextTemplate } from "@/lib/nicheScan/playbook";
+import { day, pausedLineFor } from "@/lib/nicheScan/cardLines";
 
 const POLL_MS = 5000;
 
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null);
 const basis = (p: { reels: number; accounts: number; medianMultiplier?: number | null }) =>
   `${p.reels} Reels, ${p.accounts} accounts${p.medianMultiplier != null ? `, median ${p.medianMultiplier}× their usual` : ""}`;
 
@@ -92,8 +92,12 @@ function PlaybookView({ p }: { p: Playbook }) {
   );
 }
 
-export default function NicheScanCard({ compact = false }: { compact?: boolean }) {
-  const [view, setView] = useState<ScanView | null>(null);
+export default function NicheScanCard({ compact = false, initial }: {
+  compact?: boolean;
+  /** Fixture lab only (app/dev/background-lab): show this view instead of reading it. */
+  initial?: ScanView;
+}) {
+  const [view, setView] = useState<ScanView | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -108,8 +112,8 @@ export default function NicheScanCard({ compact = false }: { compact?: boolean }
 
   const running = view?.progress && (view.progress.status === "queued" || view.progress.status === "running");
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!initial) void load();
+  }, [load, initial]);
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => void load(), POLL_MS);
@@ -175,9 +179,18 @@ export default function NicheScanCard({ compact = false }: { compact?: boolean }
   }
 
   if (view.playbook) {
+    // The weekly refresh is off or paused for this brand (lib/backgroundAi): the playbook stays, with when it was
+    // last read (a refresh by hand included) and a refresh on demand. The state comes from the switch as it is now.
+    const paused = pausedLineFor(view);
     return (
       <Card className="s-niche">
-        <CardHeader title={`What goes viral in ${niche}`} period={`Read ${day(view.playbookAt ?? view.playbook.builtAt)}`} actions={compact ? undefined : <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research again"}</Button>} />
+        <CardHeader title={`What goes viral in ${niche}`} period={`Read ${day(view.playbookAt ?? view.playbook.builtAt)}`} actions={compact || paused ? undefined : <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research again"}</Button>} />
+        {paused && (
+          <div className="s-niche-paused">
+            <p className="s-niche-note">{paused}</p>
+            <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Refresh now"}</Button>
+          </div>
+        )}
         {p?.status === "failed" && <p className="s-niche-note">The last research run stopped before it finished; this is the playbook from before.</p>}
         <PlaybookView p={view.playbook} />
         {error && <p className="s-niche-note" role="alert">{error}</p>}

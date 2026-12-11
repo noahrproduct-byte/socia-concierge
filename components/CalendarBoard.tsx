@@ -67,6 +67,7 @@ import "./calendar-destinations.css";
 import "./teamwork.css";
 import { StatusPill } from "@/components/system";
 import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/DeleteOnPlatform";
+import ReuseVideo from "@/components/ReuseVideo";
 
 /** Phone width: the Calendar shows the week only. Matches the CSS that hides the Week/Month switch. */
 const PHONE_QUERY = "(max-width: 760px)";
@@ -1461,6 +1462,7 @@ function Composer({
           )}
           {post.status === "failed" && post.error && <p className="cal2-status-err">{post.error}</p>}
           {post.status === "published" && <LegacyPlatformDelete post={post} onDeleted={(deletedAt) => onSaved({ ...post, deleted_at: deletedAt })} />}
+          {post.status === "published" && post.media_path && <ReuseVideo source={{ kind: "post", id: post.id }} from="instagram" kind={post.media_type === "IMAGE" ? "image" : "video"} />}
         </div>
       )}
 

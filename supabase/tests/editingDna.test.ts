@@ -20,7 +20,7 @@ const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
 import { KIND_IS_THE_CUSTOMERS_TO_SET, KIND_NAME, NO_PERSON, ROW_BUSY, VIDEO_EXCLUDED, type ReadingInput } from "@/lib/editingDna/store";
 import { SAME_ID_OTHER_PLATFORM } from "@/lib/editingDna/store";
 import { KIND_IS_THE_CUSTOMERS, LISTING_BUSY, LISTING_HOLDS_NO_READING, MAX_BRAND_VIDEOS, NOTHING_TO_CONFIRM, STILL_STUDYING, TOO_MANY_VIDEOS } from "@/lib/editingDna/store";
-import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
+import { STYLE_CATEGORIES, audio as audioSection, isFoundPath } from "@/lib/editingKnowledge/style";
 import { AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
 import { createPreference } from "@/lib/editingKnowledge/store";
 
@@ -241,9 +241,14 @@ describe("what a video may claim", () => {
     const audioAt = sql.indexOf("and (a - 'musicGenres'");
     expect(audioAt).toBeGreaterThan(-1);
     const audioKeys = Array.from(sql.slice(audioAt, sql.indexOf("= '{}'::jsonb", audioAt)).matchAll(/- '([^']+)'/g)).map((m) => m[1]);
-    expect(audioKeys.sort()).toEqual(Object.keys(audioSection.shape).sort());
+    // The check is on one video's own audio section. A place that holds what was found ACROSS a brand's videos
+    // (lib/editingKnowledge/style.ts FOUND_LEAVES: `audio.heard`) is a preference's, is never written on a video, and
+    // is not one of the check's keys: the database refuses it there, as it should.
+    const videoAudioKeys = Object.keys(audioSection.shape).filter((k) => !isFoundPath(`audio.${k}`));
+    expect(videoAudioKeys.length).toBeLessThan(Object.keys(audioSection.shape).length);
+    expect(audioKeys.sort()).toEqual(videoAudioKeys.sort());
     // Every audio key has its own typed line, and the three lists of words are the schema's.
-    for (const k of Object.keys(audioSection.shape)) expect(sql, k).toContain(`not a ? '${k}' or`);
+    for (const k of videoAudioKeys) expect(sql, k).toContain(`not a ? '${k}' or`);
     const words = (k: "energy" | "soundEffects" | "voiceover") => [...(audioSection.shape[k].unwrap() as unknown as { options: string[] }).options];
     expect(list("(a ->> 'energy')")).toEqual(words("energy"));
     expect(list("(a ->> 'soundEffects')")).toEqual(words("soundEffects"));

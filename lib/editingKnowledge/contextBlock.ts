@@ -61,10 +61,13 @@
 // priority (a constraint, say) keeps the room it was chosen with while a higher-priority technique line can stay cut
 // mid-statement for want of room (docs/editing-knowledge/EVALUATIONS.md, case 16).
 
-import { RANK_RULE } from "./conflicts";
+import { RANK_RULE, blockedPath } from "./conflicts";
 import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
 import { MEASURED_LEAVES } from "./style";
 import type { Constraint, EditingContextPackage, PackageItem, StyleDecision } from "./types";
+
+/** Where the account's own lessons are said to come from (retrieve.ts makes the item; shown here with the data). */
+export const LESSONS_SOURCE = "this account's earlier Content Studio posts against its median";
 
 /** Target size of the block, in characters. */
 export const BLOCK_MAX = 2000;
@@ -89,6 +92,9 @@ export const INTRO_NO_KEY_WORDS = "Not the person's request. The editor applies 
 
 /** The line that states the brand's "no key words" to the model when the person's words may ask for some (personalize.ts keyWordsRule). */
 export const KEY_WORDS_LINE = "- Key words: the brand prefers none; mark some only if the person's words ask.";
+
+/** The package parts whose items each section shows, for what the package's budget removed before the block. */
+const BUDGET_PARTS: Partial<Record<keyof typeof SECTION, readonly string[]>> = { personal: ["personal_dna"], guidance: ["professional"], data: ["competitive", "footage_analysis", "dialogue"] };
 
 /** The line naming the library sections that are empty for this cut. */
 export const EMPTY_LEAD = "## Nothing retrieved for: ";
@@ -207,11 +213,29 @@ const gloss = (path: string): string => (MEASURED_LEAVES[path] ? ` (${MEASURED_L
  * "color.pictureWarmth -9 to -3 (measured, ...)", and one of several reads "a 1; b 2-3 (b: measured, ...)".
  */
 const styleText = (style: NonNullable<PackageItem["style"]>): string => {
-  const leaves = Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => ({ path: `${sec}.${leaf}`, leaf, text: `${sec}.${leaf} ${compactValue(x)}` })));
+  // A part SOCIA's editor has no means for is not written here as a value: see cannotText.
+  const leaves = Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => ({ path: `${sec}.${leaf}`, leaf, text: `${sec}.${leaf} ${compactValue(x)}` }))).filter((l) => !blockedPath(l.path));
+  if (!leaves.length) return "";
   const measured = leaves.filter((l) => MEASURED_LEAVES[l.path]);
   const values = leaves.map((l) => l.text).join("; ");
   if (!measured.length) return values;
   return leaves.length === 1 ? `${values}${gloss(measured[0].path)}` : `${values} (${measured.map((l) => `${l.leaf}: ${MEASURED_LEAVES[l.path].gloss}`).join("; ")})`;
+};
+
+/** Said in a preference's own line for the parts SOCIA's editor has no means for, in place of their values. */
+export const CANNOT_LEAD = "kept, not for this edit (SOCIA's editor cannot do it)";
+/**
+ * The parts of a preference SOCIA's editor has no means for (conflicts.ts blockedPath), named in the preference's
+ * own line and never cut from it. Their values are not given to the model: a value in a confirmed preference's line
+ * reads as something to follow, and the separate line saying the editor cannot set it is of low priority and is
+ * left out when the block is full. So what a customer is told about such a preference holds: it is kept, and it
+ * does not change a video today. "" when there is none. (A REJECTION at such a path is another line, "Avoid: ...",
+ * which does name the value: it tells the model to stay away from something the editor cannot do anyway. Not so for
+ * a rejection of what was SEEN in the brand's videos: no line is written for it at all, conflicts.ts rejectedWords.)
+ */
+const cannotText = (style: NonNullable<PackageItem["style"]>): string => {
+  const paths = Object.entries(style).flatMap(([sec, v]) => Object.keys(v ?? {}).map((leaf) => `${sec}.${leaf}`)).filter((p) => blockedPath(p));
+  return paths.length ? `${CANNOT_LEAD}: ${paths.join(", ")}` : "";
 };
 
 const RANK_WORDS: Record<string, string> = {
@@ -249,7 +273,7 @@ export type BlockShortening = { stage: "block"; section: Section; priority: numb
 export type ContextBlock = { text: string; maxChars: number; kept: { section: Section; priority: number }[]; omitted: BlockOmission[]; shortened: BlockShortening[] };
 
 /** The name, kind and confidence at the head of a preference item's text (retrieve.ts writes "<name>, <kind>, <confidence>: ..."). */
-const PREF_HEAD = /^(.*?), (explicit|observed|inferred|temporary|rejected), (confirmed|high|medium|low|unknown)/;
+const PREF_HEAD = /^([\s\S]*?), (explicit|observed|inferred|temporary|rejected), (confirmed|high|medium|low|unknown)/;
 
 /** A line built with both cuts: as chosen (`cut`) and whole. */
 const built = (f: (c: Cut) => string, forms?: string[]): Built => ({ text: f(cut), whole: f(whole), ...(forms ? { forms } : {}) });
@@ -258,7 +282,7 @@ function prefLine(i: PackageItem): Built {
   const p = i.provenance;
   const head = i.text.match(PREF_HEAD);
   return built((c) => {
-    const what = head && i.style ? `${c(head[1], 50)} (${head[2]}, ${head[3]}): ${c(styleText(i.style), 130)}` : c(i.text, 180);
+    const what = head && i.style ? `${c(head[1], 50)} (${head[2]}, ${head[3]}): ${[c(styleText(i.style), 130), cannotText(i.style)].filter(Boolean).join("; ")}` : c(i.text, 180);
     return `- ${what} [${c(p.source, 40)}${p.version ? `, v${p.version}` : ""}]`;
   });
 }
@@ -328,7 +352,7 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
  * lines sent shorter than whole (BlockShortening). `fullerLines: false` sends every line at its fixed cut, as before
  * P25.5 (for the tests that compare the two: the kept and omitted lines must be the same).
  */
-export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean } = {}): ContextBlock {
+export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean; namesBudgetCuts?: boolean } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;
   if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [], shortened: [] };
   const lines: Line[] = [];
@@ -352,7 +376,15 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7, { constraint: c.kind, ...(c.provenance.entryId ? { entryId: c.provenance.entryId } : {}) });
   for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", built((c) => `- Requirement: ${c(r.text, 120)} [${c(r.provenance.source, 50)}]`), 1, of(r));
   pkg.parts.professional.forEach((i, n) => add("guidance", techniqueLine(i), 4, of(i), n === 0));
-  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
+  // The account's own lessons are a data item of the brand part (retrieve.ts LESSONS_SOURCE, sent only by a cut the
+  // decision step makes); the brand's other fields are not shown here, as before.
+  const lessons = pkg.parts.brand.filter((i) => i.provenance.library === "brand" && i.provenance.source === LESSONS_SOURCE);
+  // A package that protected its supporting text from the budget (budget.protectedChars: a cut the decision step makes
+  // whose request was filled, retrieve.ts RetrievalDeps.protectSupport) keeps the footage analysis and the brand's own
+  // lessons here too, with the requirements (priority 1), so no technique or competitor line displaces them. Without
+  // it, every data line is as before.
+  const guarded = new Set(pkg.budget?.protectedChars !== undefined ? [...pkg.parts.footage_analysis, ...lessons] : []);
+  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue, ...lessons].forEach((i, n) => add("data", dataLine(i), guarded.has(i) ? 1 : 4, of(i), n === 0));
   // A conflict the person's confirmed choice won comes before one SOCIA's knowledge settled.
   for (const d of pkg.decisions) if (d.losers.length) add("decided", decisionLine(d), d.winner.provenance.confidence === "confirmed" ? 3 : 5, { path: d.path });
 
@@ -364,9 +396,14 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
       const mine = kept.filter((l) => l.section === key).sort((a, b) => a.order - b.order);
       const all = lines.filter((l) => l.section === key).length;
       const name = SECTION[key].replace(/^## /, "").replace(/ \(.*$/, "");
+      // Items retrieved and then removed by the package's own budget (pkg.budget.omitted) were retrieved: with
+      // `namesBudgetCuts` (a cut the decision step makes) a section with only those is named as left out for length,
+      // never as "Nothing retrieved". Without it the block is main's, word for word.
+      const cut = all || !opts.namesBudgetCuts ? 0 : (pkg.budget?.omitted ?? []).filter((o) => o.role !== "attached" && (BUDGET_PARTS[key] ?? []).includes(o.part)).length;
       if (mine.length) out.push(SECTION[key], ...mine.map((l) => l.text));
-      else if (!all && key !== "decided") none.push(name);
+      else if (!all && !cut && key !== "decided") none.push(name);
       if (all > mine.length) left.push(`${name} ${all - mine.length}`);
+      else if (cut) left.push(`${name} ${cut}`);
     }
     // Empty sections, and what the length budget left out, are named, so the model knows they are not forgotten.
     if (none.length) out.push(`${EMPTY_LEAD}${none.join("; ")}.`);

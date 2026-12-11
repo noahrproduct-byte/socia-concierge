@@ -8,12 +8,12 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
-import { DECISION_NOTES, DECISION_SOURCE, SETTLED, addPreference, addRange, changePreference, changeRange, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
-import { RANGE_NOTES } from "@/lib/editingDna/ownRange";
+import { DECISION_NOTES, DECISION_SOURCE, SETTLED, STAGING_NOTES, addPreference, addRange, changePreference, changeRange, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
+import { RANGE_NOTES, rangeEffect } from "@/lib/editingDna/ownRange";
 import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
 import { measurementsFrom } from "@/lib/editingDna/measure";
 import { profileView } from "@/lib/editingDna/profileView";
-import { NOTHING_TO_CONFIRM, clearConfirmation, confirmProfile, ensureProfile, getProfile, listVideos, saveVideo, setVideoExcluded } from "@/lib/editingDna/store";
+import { NOTHING_TO_CONFIRM, clearConfirmation, confirmProfile, ensureProfile, getProfile, listSetAside, listVideos, saveVideo, setVideoExcluded } from "@/lib/editingDna/store";
 
 let db: Db;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,9 +37,9 @@ const read = async (b: BrandCtx, secs: number, every: number, look?: { brightnes
 };
 const prefs = async (b: BrandCtx) => { const r = await listPreferences(b, { includeInactive: true }); if (!r.ok) throw new Error(r.error); return r.data; };
 const view = async (b: BrandCtx) => {
-  const [p, v, f] = [await getProfile(b), await listVideos(b), await listPreferences(b)];
-  if (!p.ok || !v.ok || !f.ok) throw new Error("not loaded");
-  return profileView(p.data, v.data, f.data);
+  const [p, v, f, m] = [await getProfile(b), await listVideos(b), await listPreferences(b), await listSetAside(b)];
+  if (!p.ok || !v.ok || !f.ok || !m.ok) throw new Error("not loaded");
+  return profileView(p.data, v.data, f.data, m.data);
 };
 
 beforeAll(async () => {
@@ -135,19 +135,35 @@ describe("a preference of the customer's own", () => {
     expect((await prefs(mine())).length).toBe(count);
   });
 
-  it("changed by the customer it is theirs, whatever it was; a rejection stays a rejection; one for a single project is changed there", async () => {
+  it("changed by the customer it is theirs, by a copy that takes its place: what a cut already reads is not touched; a rejection stays a rejection; one for a single project is changed there", async () => {
     const observed = await createPreference(mine(), { kind: "observed", confidence: "low", category: "audio", name: "TEST music low", value: { audio: { musicVolume: 0.2 } }, source: "TEST scan", observations: 1, isSynthetic: true });
     if (!observed.ok) throw new Error(observed.error);
     const changed = await changePreference(mine(), observed.data.id, { value: { audio: { musicVolume: 0.4 } } }, NOW);
-    expect(changed.ok && [changed.data.kind, changed.data.confidence, changed.data.value, changed.data.source, changed.data.confirmedAt, changed.data.name]).toEqual(["explicit", "confirmed", { audio: { musicVolume: 0.4 } }, DECISION_SOURCE.changed, NOW.toISOString(), "TEST music low"]);
+    expect(changed.ok && [changed.data.id !== observed.data.id, changed.data.kind, changed.data.confidence, changed.data.value, changed.data.source, changed.data.confirmedAt, changed.data.name]).toEqual([true, "explicit", "confirmed", { audio: { musicVolume: 0.4 } }, DECISION_SOURCE.changed, NOW.toISOString(), "TEST music low"]);
+    // What SOCIA noticed is as it was: not a field of it moved, and its history holds no change.
+    const seen = await getPreference(mine(), observed.data.id);
+    expect(seen.ok && [seen.data.kind, seen.data.value, seen.data.source, seen.data.status, seen.data.version]).toEqual(["observed", { audio: { musicVolume: 0.2 } }, "TEST scan", "active", 1]);
     const h = await listHistory(svc, "preferences", observed.data.id, mine());
-    expect(h.ok && h.data.map((e) => e.change)).toEqual(["create", "override"]);
+    expect(h.ok && h.data.map((e) => e.change)).toEqual(["create"]);
+    // The screen is told which takes the place of which.
+    const rows = (await view(mine())).preferences;
+    expect(rows.find((x) => x.id === observed.data.id)).toMatchObject({ stage: "leaving", setAside: { reason: "replaced", by: "TEST music low" }, range: null });
+    expect(changed.ok && rows.find((x) => x.id === changed.data.id)).toMatchObject({ stage: "held", replaces: "TEST music low", setAside: null });
     const no = await createPreference(mine(), { kind: "rejected", confidence: "confirmed", category: "animation", name: "TEST no glitch", value: { animation: { avoidEffects: ["glitch"] } }, source: "TEST customer", isSynthetic: true });
     if (!no.ok) throw new Error(no.error);
     const LATER = new Date("2026-12-05T09:00:00.000Z");
     const renamed = await changePreference(mine(), no.data.id, { name: "TEST no glitch or shake" }, LATER);
-    // It was already the customer's: it keeps where it came from, and their change is when they last confirmed it.
-    expect(renamed.ok && [renamed.data.kind, renamed.data.name, renamed.data.value, renamed.data.source, renamed.data.confirmedAt]).toEqual(["rejected", "TEST no glitch or shake", { animation: { avoidEffects: ["glitch"] } }, "TEST customer", LATER.toISOString()]);
+    // It was already the customer's and a cut reads it today: the new name is on a copy, still a rejection, and theirs is untouched.
+    expect(renamed.ok && [renamed.data.id !== no.data.id, renamed.data.kind, renamed.data.name, renamed.data.value, renamed.data.source, renamed.data.confirmedAt]).toEqual([true, "rejected", "TEST no glitch or shake", { animation: { avoidEffects: ["glitch"] } }, DECISION_SOURCE.changed, LATER.toISOString()]);
+    const kept = await getPreference(mine(), no.data.id);
+    expect(kept.ok && [kept.data.name, kept.data.source, kept.data.version]).toEqual(["TEST no glitch", "TEST customer", 1]);
+    // Said to do it now, it is changed where it is: it keeps where it came from, and their change is when they last confirmed it.
+    const other = await createPreference(mine(), { kind: "rejected", confidence: "confirmed", category: "animation", name: "TEST no shake", value: { animation: { avoidEffects: ["shake"] } }, source: "TEST customer", isSynthetic: true });
+    if (!other.ok) throw new Error(other.error);
+    const direct = await changePreference(mine(), other.data.id, { name: "TEST no shaking" }, LATER, { applyNow: true });
+    expect(direct.ok && [direct.data.id, direct.data.kind, direct.data.name, direct.data.source, direct.data.confirmedAt]).toEqual([other.data.id, "rejected", "TEST no shaking", "TEST customer", LATER.toISOString()]);
+    // One that has been replaced is changed through its replacement.
+    expect(await changePreference(mine(), no.data.id, { name: "TEST again" }, LATER)).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.replaced("TEST no glitch or shake") });
     // The value must still be of the preference's own category, and something must be changed.
     expect((await changePreference(mine(), no.data.id, { value: { pacing: { rhythm: "fast" } } })).ok).toBe(false);
     expect(await changePreference(mine(), no.data.id, {})).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.nothingToChange });
@@ -160,7 +176,7 @@ describe("a preference of the customer's own", () => {
     const added = await addPreference(mine(), { category: "transitions", name: "TEST cuts only", value: { transitions: { preferred: ["cut"] } } }, NOW);
     if (!added.ok) throw new Error(added.error);
     const gone = await resetPreference(mine(), added.data.id);
-    expect(gone.ok && gone.data.status).toBe("removed");
+    expect(gone.ok && [gone.data.setAside, gone.data.preference.status]).toEqual([false, "removed"]);
     expect((await view(mine())).preferences.some((p) => p.id === added.data.id)).toBe(false);
     const h = await listHistory(svc, "preferences", added.data.id, mine());
     expect(h.ok && h.data.length).toBeGreaterThanOrEqual(2);
@@ -311,7 +327,7 @@ describe("an answer never touches what the customer wrote themselves, and a bran
     expect(still.ok && [still.data.status, still.data.name, still.data.version]).toEqual(["active", target.name, target.version]);
     // A reset says where it was made.
     const gone = await resetPreference(clash(), target.id);
-    expect(gone.ok && gone.data.status).toBe("removed");
+    expect(gone.ok && [gone.data.setAside, gone.data.preference.status]).toEqual([false, "removed"]);
     const h = await listHistory(svc, "preferences", target.id, clash());
     expect(h.ok && h.data[h.data.length - 1].reason).toBe("Reset in My Editing Style");
   });
@@ -319,10 +335,13 @@ describe("an answer never touches what the customer wrote themselves, and a bran
   it("a new name alone does not make something SOCIA noticed the customer's: setting its value does", async () => {
     const seen = await createPreference(clash(), { kind: "observed", confidence: "low", category: "audio", name: "TEST music low", value: { audio: { musicVolume: 0.2 } }, source: "TEST scan", observations: 3, isSynthetic: true });
     if (!seen.ok) throw new Error(seen.error);
-    const renamed = await changePreference(clash(), seen.data.id, { name: "TEST quiet music" }, NOW);
-    expect(renamed.ok && [renamed.data.name, renamed.data.kind, renamed.data.confidence, renamed.data.source, renamed.data.confirmedAt]).toEqual(["TEST quiet music", "observed", "low", "TEST scan", null]);
+    expect(await changePreference(clash(), seen.data.id, { name: "TEST quiet music" }, NOW)).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.sociaName });
+    // Nor is it changed where it is, even when asked to do it now: a cut would then lose what SOCIA noticed before anything of the customer's replaced it.
+    expect(await changePreference(clash(), seen.data.id, { value: { audio: { musicVolume: 0.3 } } }, NOW, { applyNow: true })).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.notInPlace });
     const set = await changePreference(clash(), seen.data.id, { value: { audio: { musicVolume: 0.3 } } }, NOW);
-    expect(set.ok && [set.data.kind, set.data.confidence, set.data.source]).toEqual(["explicit", "confirmed", DECISION_SOURCE.changed]);
+    expect(set.ok && [set.data.id !== seen.data.id, set.data.kind, set.data.confidence, set.data.source]).toEqual([true, "explicit", "confirmed", DECISION_SOURCE.changed]);
+    const still = await getPreference(clash(), seen.data.id);
+    expect(still.ok && [still.data.name, still.data.kind, still.data.confidence, still.data.source, still.data.value, still.data.version]).toEqual(["TEST music low", "observed", "low", "TEST scan", { audio: { musicVolume: 0.2 } }, 1]);
   });
 });
 
@@ -381,7 +400,10 @@ describe("what a cut would quietly not use is refused, by the resolver's own tes
     // And their value for that kind can be changed beside the brand's: it is checked as what it is for, not as a second value for the whole brand.
     const LONGER = { pacing: { durationSec: { min: 30, max: 40 } } };
     const changed = await changePreference(cont(), scoped.data.id, { value: LONGER }, NOW);
-    expect(changed.ok && [changed.data.value, changed.data.formats, changed.data.source]).toEqual([LONGER, ["talking_head"], "TEST customer instruction"]);
+    // A cut reads theirs today, so the new value is on a copy for the same kind of video, and theirs is as it was.
+    expect(changed.ok && [changed.data.id !== scoped.data.id, changed.data.value, changed.data.formats, changed.data.source]).toEqual([true, LONGER, ["talking_head"], DECISION_SOURCE.changed]);
+    const theirs = await getPreference(cont(), scoped.data.id);
+    expect(theirs.ok && [theirs.data.value, theirs.data.version]).toEqual([length.value, 1]);
   });
 });
 
@@ -439,11 +461,11 @@ describe("a range the customer sets or changes by hand", () => {
     // An answer first, then a range by hand about the same thing: the answer's numbers can be changed on the page too.
     const yes = await made(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW));
     expect(await addRange(ranges(), { path: "pacing.durationSec", min: 30, max: 40 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.changeYoursInstead(yes.name) });
-    // Theirs from somewhere else has no such control here, so the sentence does not send them to one.
+    // Theirs from somewhere else can have its numbers changed here too (by a copy that takes its place), so the sentence sends them there.
     const elsewhere = await createPreference(ranges(), { kind: "explicit", confidence: "confirmed", category: "pacing", name: "TEST middle third, said in the editor", value: { pacing: { middle: { cutsPerMin: { min: 10, max: 20 } } } }, source: "TEST customer instruction", isSynthetic: true });
     if (!elsewhere.ok) throw new Error(elsewhere.error);
-    expect(await addRange(ranges(), { path: "pacing.middle", min: 12, max: 22 }, NOW)).toEqual({ ok: false, code: "invalid", error: 'You already have a preference of your own about this ("TEST middle third, said in the editor"). Remove that one first.' });
-    await resetPreference(ranges(), elsewhere.data.id);
+    expect(await addRange(ranges(), { path: "pacing.middle", min: 12, max: 22 }, NOW)).toEqual({ ok: false, code: "invalid", error: 'You already have a preference of your own about this ("TEST middle third, said in the editor"). Change that one\'s numbers instead.' });
+    await resetPreference(ranges(), elsewhere.data.id, { applyNow: true });
     // Theirs is a "no" to that very range: changing its numbers would leave a "no", never the range they asked to add. So: remove.
     const said = await made(await decidePattern(ranges(), "pacing.opening", "reject", NOW));
     const held = (said.value as { pacing: { opening: { cutsPerMin: { min: number; max: number } } } }).pacing.opening.cutsPerMin;
@@ -489,7 +511,12 @@ describe("a range the customer sets or changes by hand", () => {
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.answer).toBeNull();
     expect(v.preferences.find((x) => x.id === before.id)!.range).toEqual({ path: "pacing.durationSec", min: 18, max: 30 });
     expect(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes(before.name) });
-    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toEqual({ name: before.name, blocksYes: true, blocksNo: false });
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toMatchObject({ id: before.id, name: before.name, blocksYes: true, blocksNo: false, standing: "stated", outside: false });
+    // Under such a finding nothing is said about what saying yes would do: the sentence about the editor is about a range for this thing.
+    // The video's length is the one measure the editor holds a cut to (lib/editingKnowledge/lengthAim.ts): its sentence says it is used.
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. /);
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toBe(rangeEffect("pacing.durationSec", "blocked"));
+    expect(v.patterns.all.filter((x) => !x.own?.blocksYes && !(x.answer?.matches && x.answer.standing === "stated")).every((x) => x.effect.startsWith("If you say this is your style, it "))).toBe(true);
     const h = await listHistory(svc, "preferences", before.id, ranges());
     expect(h.ok && h.data.at(-1)).toMatchObject({ change: "update", reason: DECISION_SOURCE.changed, changedBy: U.B });
     // The same numbers again are not a change; numbers the schema has no room for are refused with its limits.
@@ -508,18 +535,12 @@ describe("a range the customer sets or changes by hand", () => {
     expect((await view(ranges())).preferences.find((x) => x.id === no.id)).toMatchObject({ standing: "rejected", range: { path: "pacing.cutsPerMin", min: held.min, max: held.max + 10 } });
   });
 
-  it("only a range of their own is changed here: not something SOCIA noticed, not a value of another shape, not one project's, not another brand's", async () => {
-    const noticed = await createPreference(ranges(), { kind: "observed", confidence: "medium", category: "pacing", name: "TEST first shot noticed", value: { pacing: { openingShotSec: { min: 1, max: 2 } } }, source: "TEST scan", observations: 3, isSynthetic: true });
+  it("only one range is changed this way: not a value of another shape, not one project's, not another brand's, not one that was removed", async () => {
     const words = await addPreference(ranges(), { category: "pacing", name: "TEST fast", value: { pacing: { rhythm: "fast" } } }, NOW);
     const two = await addPreference(ranges(), { category: "pacing", name: "TEST two things", value: { pacing: { opening: { cutsPerMin: { min: 30, max: 40 }, avgShotSec: { min: 1, max: 2 } } } } }, NOW);
     const project = await createPreference(ranges(), { kind: "temporary", confidence: "confirmed", category: "pacing", name: "TEST this project", value: { pacing: { middle: { cutsPerMin: { min: 10, max: 20 } } } }, source: "TEST instruction", projectId: "99999999-5555-4000-8000-00000000aaaa", isSynthetic: true });
-    if (!noticed.ok || !words.ok || !two.ok || !project.ok) throw new Error("not made");
-    // A range the customer already had from somewhere else: a cut reads it today, so its numbers are not changed from here.
-    const elsewhere = await createPreference(ranges(), { kind: "explicit", confidence: "confirmed", category: "pacing", name: "TEST last third, said in the editor", value: { pacing: { ending: { cutsPerMin: { min: 10, max: 20 } } } }, source: "TEST customer instruction", isSynthetic: true });
-    if (!elsewhere.ok) throw new Error(elsewhere.error);
+    if (!words.ok || !two.ok || !project.ok) throw new Error("not made");
     const all = await stored(words.data.id);
-    expect(await changeRange(ranges(), elsewhere.data.id, { min: 12, max: 22 }, NOW)).toEqual({ ok: false, code: "invalid", error: "Only a preference made on this page can be changed here." });
-    expect(await changeRange(ranges(), noticed.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notYours });
     expect(await changeRange(ranges(), words.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notRange });
     expect(await changeRange(ranges(), two.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notRange });
     expect(await changeRange(ranges(), project.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.oneProject });
@@ -532,11 +553,10 @@ describe("a range the customer sets or changes by hand", () => {
     await resetPreference(ranges(), words.data.id);
     expect(await changeRange(ranges(), words.data.id, { min: 2, max: 3 }, NOW)).toMatchObject({ ok: false, code: "not_found" });
     expect(await stored(words.data.id)).toBe(all);
-    // What the view offers a change for is exactly what the rule changes.
+    // The view offers a change of numbers for exactly the preferences that hold one range, and for no other.
     const v = await view(ranges());
     expect(v.preferences.filter((p) => p.range).map((p) => p.source).sort()).toEqual([DECISION_SOURCE.added, DECISION_SOURCE.changed, DECISION_SOURCE.changed].sort());
-    expect(v.preferences.find((p) => p.id === noticed.data.id)!.range).toBeNull();
-    expect(v.preferences.find((p) => p.id === elsewhere.data.id)).toMatchObject({ standing: "stated", madeHere: false, range: null });
+    expect(v.preferences.find((p) => p.id === two.data.id)!.range).toBeNull();
   });
 });
 
@@ -586,6 +606,31 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     const kept = await getPreference(looks(), grade.data.id);
     expect(kept.ok && [kept.data.status, kept.data.version, kept.data.value]).toEqual(["active", 1, { color: { grade: "TEST bright, punchy colour" } }]);
     expect(beside("color.pictureSaturation", await view(looks()))).toEqual(["TEST bright, punchy colour"]);
+    // The form that adds a range by hand is told the same, for each measured thing, before anything is added; and a range on its row afterwards.
+    const after = await view(looks());
+    expect(after.beside).toEqual({ "color.pictureBrightness": ["TEST bright, punchy colour"], "color.pictureContrast": ["TEST bright, punchy colour"], "color.pictureSaturation": ["TEST bright, punchy colour"], "color.pictureWarmth": ["TEST bright, punchy colour"] });
+    // Another brand of the same customer is told nothing about this brand's preference.
+    expect(JSON.stringify((await view(mine())).beside)).not.toContain("TEST bright, punchy colour");
+    const mineNow = after.preferences.find((p) => p.source === DECISION_SOURCE.confirmed && JSON.stringify(p.value).includes("pictureSaturation"))!;
+    expect([mineNow.beside, mineNow.effect]).toEqual([["TEST bright, punchy colour"], "It is guidance for the editing model when SOCIA makes a new cut. Nothing in SOCIA's editor can aim at a number for it, and no cut is checked against it."]);
+    // The worded preference itself is not a range: it has no such line, and nothing beside it.
+    expect(after.preferences.find((p) => p.id === grade.data.id)).toMatchObject({ effect: null, beside: [] });
+    // Every finding carries what the editor does with it.
+    // ...as an "if" while it is not the customer's style, and as a fact once they have said it is.
+    for (const p of after.patterns.all) {
+      const theirs = p.answer?.matches && p.answer.standing === "stated";
+      // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts).
+      if (p.path === "pacing.durationSec") {
+        expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. / : /^If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. /);
+        expect(p.effect, p.path).toBe(rangeEffect(p.path, theirs ? "answered" : "finding"));
+        continue;
+      }
+      expect(p.effect, p.path).toMatch(/no cut is checked against it\./);
+      expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\./ : /^If you say this is your style, it is guidance/);
+    }
+    expect(after.patterns.all.map((p) => p.path)).toContain("pacing.durationSec");
+    expect(after.patterns.all.filter((p) => p.answer?.matches && p.answer.standing === "stated").map((p) => p.path)).toContain("color.pictureSaturation");
+    expect(after.patterns.all.some((p) => !p.answer)).toBe(true);
   });
 
   it("a brand whose videos have no measured picture or sound has nothing found about them, and the page says so once for each", async () => {

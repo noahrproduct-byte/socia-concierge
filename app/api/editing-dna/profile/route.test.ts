@@ -21,11 +21,16 @@ const PROFILE = {
 };
 const getProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: PROFILE }) as unknown);
 const listVideos = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
-vi.mock("@/lib/editingDna/store", async (orig) => ({ TOO_MANY_VIDEOS: (await orig<typeof import("@/lib/editingDna/store")>()).TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a) }));
+const listSetAside = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
+const listKept = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
+vi.mock("@/lib/editingDna/store", async (orig) => ({ TOO_MANY_VIDEOS: (await orig<typeof import("@/lib/editingDna/store")>()).TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a), listSetAside: (...a: unknown[]) => listSetAside(...a), listKept: (...a: unknown[]) => listKept(...a) }));
 const perUserLimit = vi.fn(async (..._a: unknown[]) => null as Response | null);
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: (...a: unknown[]) => perUserLimit(...a) }));
 const listPreferences = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
 vi.mock("@/lib/editingKnowledge/store", () => ({ listPreferences: (...a: unknown[]) => listPreferences(...a) }));
+
+const savedCaptionsFor = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: false }) as unknown);
+vi.mock("@/lib/editingDna/savedStyleLoad", async (orig) => ({ ...(await orig<Record<string, unknown>>()), savedCaptionsFor: (...a: unknown[]) => savedCaptionsFor(...a) }));
 
 const { GET } = await import("./route");
 const route = await import("./route");
@@ -102,6 +107,30 @@ describe("the editing profile route", () => {
         expect([res.status, body]).toEqual([502, { error: "SOCIA couldn't load this just now. Try again in a minute." }]);
       }
       expect(spy).toHaveBeenCalledTimes(3);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("a profile that holds an answer about the captions as seen: the saved video settings are read for it, and where they cannot be the profile is not shown in part", async () => {
+    const seenRow = {
+      id: "33333333-3333-4333-8333-333333333333", workspaceId: "ws-1", category: "captions", name: "TEST row", kind: "explicit", confidence: "confirmed", status: "active",
+      value: { captions: { seen: { position: "top" } } }, formats: [], platforms: [], projectId: null, source: "Confirmed in My Editing Style", evidence: [], updatedAt: "2026-12-06T10:00:00.000Z", createdAt: "2026-12-06T10:00:00.000Z", version: 1,
+    };
+    savedCaptionsFor.mockClear();
+    // No such answer: not asked.
+    expect((await GET()).status).toBe(200);
+    expect(savedCaptionsFor).not.toHaveBeenCalled();
+    listPreferences.mockResolvedValueOnce({ ok: true, data: [seenRow] });
+    savedCaptionsFor.mockResolvedValueOnce({ ok: true, data: true });
+    const told = await GET();
+    expect(told.status).toBe(200);
+    expect((await told.json()).profile.preferences[0].level.level).toBe("saved");
+    expect(savedCaptionsFor).toHaveBeenCalledTimes(1);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      listPreferences.mockResolvedValueOnce({ ok: true, data: [seenRow] });
+      savedCaptionsFor.mockResolvedValueOnce({ ok: false, error: "TEST workspaces could not be read" });
+      const res = await GET();
+      expect([res.status, await res.json()]).toEqual([502, { error: "SOCIA couldn't load this just now. Try again in a minute." }]);
     } finally { spy.mockRestore(); }
   });
 

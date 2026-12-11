@@ -11,16 +11,26 @@ export const RANGE_NOTES = {
   order: "The first number cannot be higher than the second.",
   outside: (name: string, l: { min: number; max: number }, unit: string) => `${name} can be from ${l.min} to ${l.max}${unit ? ` ${unit}` : ""}.`,
   notRange: "This preference is not a single range of numbers, so it cannot be changed here.",
-  notYours: "Only a preference of your own can be changed here.",
-  notMadeHere: "Only a preference made on this page can be changed here.",
   unchanged: "Those are the numbers it already has.",
+  nothing: (name: string) => `${name} cannot be 0 to 0 seconds. Give a second number above 0.`,
 } as const;
 
 /**
- * One thing a range can be set for, as the screen's form is handed it: its name as the form lists it, its unit, a
- * sentence about its scale where the numbers do not explain themselves ("" otherwise), and the numbers it can hold.
+ * A range that describes nothing: a length in seconds that ends at 0. The style schema keeps 0 (a measured value
+ * is never refused for being small), so this is a rule about what a person may type, said by the form and checked
+ * again by the server (./ownRange.ts rangeValue) through this one test.
  */
-export type RangeThing = { path: string; name: string; unit: string; note: string; min: number; max: number };
+export const describesNothing = (unit: string, max: number): boolean => unit === "seconds" && max <= 0;
+
+/**
+ * One thing a range can be set for, as the screen's form is handed it: its name as the form lists it, its unit, a
+ * sentence about its scale where the numbers do not explain themselves ("" otherwise), what the editor does with a
+ * range for it, and the numbers it can hold.
+ */
+export type RangeThing = { path: string; name: string; unit: string; note: string; /** What SOCIA's editor does with a range for it today (./ownRange.ts rangeEffect). */ effect: string;
+  /** The level of SOCIA's editor's support a range for it has (./supportLevel.ts): its label, and what is said once it is added. */
+  level: { label: string; added: { confirmed: string; notConfirmed: string } };
+  min: number; max: number };
 
 /** "0 to 3600 seconds": the numbers a thing can hold, with its unit where it has one. */
 export const rangeHint = (t: Pick<RangeThing, "min" | "max" | "unit">): string => `${t.min} to ${t.max}${t.unit ? ` ${t.unit}` : ""}`;
@@ -57,10 +67,25 @@ export function readRange(from: string, to: string, thing: Pick<RangeThing, "nam
   if (min > max) return { ok: false, error: RANGE_NOTES.order, fields: ["from", "to"] };
   const out: RangeField[] = [...(min < thing.min || min > thing.max ? (["from"] as const) : []), ...(max < thing.min || max > thing.max ? (["to"] as const) : [])];
   if (out.length) return { ok: false, error: RANGE_NOTES.outside(thing.name, thing, thing.unit), fields: out };
+  if (describesNothing(thing.unit, max)) return { ok: false, error: RANGE_NOTES.nothing(thing.name), fields: ["to"] };
   if (held && held.min === min && held.max === max) return { ok: false, error: RANGE_NOTES.unchanged, fields: ["from", "to"] };
   return { ok: true, min, max };
 }
 
 /** What the screen sends to add a range (POST /api/editing-dna/preferences) and to change one's numbers (PATCH .../<id>). */
 export const addRangeBody = (path: string, min: number, max: number) => ({ addRange: { path, min, max } });
-export const changeRangeBody = (min: number, max: number) => ({ range: { min, max } });
+export const changeRangeBody = (min: number, max: number, now = false) => ({ range: { min, max }, ...(now ? { now: true } : {}) });
+/**
+ * What the screen sends for the three choices where a finding conflicts with the customer's own preference
+ * (POST /api/editing-dna/preferences; lib/editingDna/decisions.ts). Each names that preference by its id: the
+ * approval is for the one the person was shown.
+ */
+/** What the person was looking at when they chose (lib/editingDna/decisions.ts Shown): sent with each of the three. */
+export type ShownBody = { found: { min: number; max: number } | null; version: number };
+export const shownOf = (f: { found: { min: number; max: number } | null; own: { version: number } }): ShownBody => ({ found: f.found ? { min: f.found.min, max: f.found.max } : null, version: f.own.version });
+export const keepMineBody = (path: string, preference: string, shown: ShownBody) => ({ keepMine: { path, preference, shown } });
+export const adoptDiscoveredBody = (path: string, replacing: string, shown: ShownBody) => ({ confirm: path, replacing, shown });
+export const customizeBody = (path: string, replacing: string, min: number, max: number, shown: ShownBody) => ({ customize: { path, replacing, min, max, shown } });
+/** What the screen sends with a removal to do it now (DELETE .../<id>), and to keep a preference it had set aside (PATCH .../<id>). */
+export const removeNowBody = () => ({ now: true });
+export const keepBody = () => ({ keep: true });

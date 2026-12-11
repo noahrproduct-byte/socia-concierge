@@ -24,6 +24,10 @@
   --wl-ok: #1d7a46;
   --wl-ok-tint: #e7f4ec;
   --wl-error: #b42318;
+  --wl-gold: #8a6a2c;
+  --wl-gold-tint: #f8f3e9;
+  --wl-gold-line: rgba(138, 106, 44, 0.35);
+  --wl-track: #ebeae6;
 
   --wl-font: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --wl-head: var(--font-instrument-sans), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
@@ -103,6 +107,46 @@ html:has(.wl) { background: #f7f6f3; }
 .wl-done-body { margin: 4px 0 0; font-size: 15px; color: var(--wl-ash); overflow-wrap: anywhere; }
 .wl-done-body b { font-weight: 600; color: var(--wl-ink); }
 
+
+/* The road to 100: the live count, the offer and the bar. One card, gold kept
+   to the badge and the bar so the offer reads as a reward, not a sale. */
+.wl-road { width: 100%; max-width: 480px; margin: 36px auto 0; padding: 24px 24px 22px; text-align: left; background: var(--wl-card); border-radius: 16px; box-shadow: var(--wl-window); }
+.wl-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 5px 11px; border: 1px solid var(--wl-gold-line); border-radius: 999px; background: var(--wl-gold-tint); color: var(--wl-gold); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
+.wl-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--wl-gold); }
+.wl-road-title { margin: 16px 0 0; font-family: var(--wl-head); font-size: 19px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--wl-ink); }
+.wl-road-sub { margin: 4px 0 0; font-size: 16px; color: var(--wl-ash); }
+.wl-count { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; margin: 10px 0 0; color: var(--wl-ink); font-variant-numeric: tabular-nums; }
+.wl-count-n { font-family: var(--wl-display); font-style: italic; font-size: clamp(56px, 9vw, 72px); line-height: 1; letter-spacing: -0.02em; }
+.wl-count-of { font-family: var(--wl-head); font-size: 24px; font-weight: 600; color: var(--wl-smoke); }
+.wl-count-label { margin-left: 8px; font-size: 15px; color: var(--wl-ash); }
+.wl-bar { position: relative; height: 10px; margin-top: 16px; border-radius: 999px; background: var(--wl-track); overflow: hidden; }
+.wl-bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--wl-gold); transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1); animation: wl-grow 1.1s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes wl-grow { from { transform: scaleX(0); transform-origin: left; } to { transform: scaleX(1); transform-origin: left; } }
+.wl-road-note { margin: 14px 0 0; font-size: 15px; line-height: 1.5; color: var(--wl-ash); text-wrap: pretty; }
+.wl-road-note b { color: var(--wl-ink); font-weight: 600; }
+.wl-road.is-reached .wl-road-title { font-size: clamp(26px, 4vw, 32px); }
+.wl-road + .wl-form { margin-top: 20px; }
+
+/* The confirmation: a ticket with the person's number. */
+.wl-ticket { width: 100%; max-width: 480px; margin: 20px auto 0; padding: 28px 24px 24px; text-align: center; background: var(--wl-card); border-radius: 18px; box-shadow: var(--wl-window); animation: wl-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.wl-ticket.is-supporter { box-shadow: var(--wl-gold-line) 0 0 0 1px, rgba(23, 25, 29, 0.1) 0 30px 50px 0, rgba(138, 106, 44, 0.08) 0 4px 24px 0; }
+@keyframes wl-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.wl-ticket-title { margin: 14px 0 0; font-family: var(--wl-head); font-size: 22px; font-weight: 600; letter-spacing: -0.015em; color: var(--wl-ink); }
+.wl-ticket-title:focus { outline: none; }
+.wl-ticket:not(.is-supporter) .wl-ticket-title { margin-top: 0; }
+.wl-ticket-no { margin: 6px 0 0; color: var(--wl-ink); font-family: var(--wl-display); font-style: italic; font-size: clamp(72px, 16vw, 104px); line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.wl-ticket-of { font-family: var(--wl-head); font-style: normal; font-size: 0.3em; font-weight: 600; letter-spacing: -0.01em; color: var(--wl-smoke); }
+.wl-ticket-lead { margin: 14px auto 0; max-width: 36ch; font-size: 17px; font-weight: 500; line-height: 1.45; color: var(--wl-ink); }
+.wl-ticket-body { margin: 8px auto 0; max-width: 40ch; font-size: 15px; line-height: 1.55; color: var(--wl-ash); overflow-wrap: anywhere; }
+.wl-ticket-body b { color: var(--wl-ink); font-weight: 600; }
+.wl-ticket-progress { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--wl-rule); text-align: left; }
+.wl-ticket-meta { margin: 0; font-size: 13px; color: var(--wl-smoke); font-variant-numeric: tabular-nums; }
+.wl-ticket-progress .wl-bar { height: 8px; margin-top: 10px; }
+.wl-ticket-actions { display: flex; gap: 8px; margin-top: 22px; }
+.wl-ticket-actions .wl-btn { flex: 1; }
+.wl-btn.is-quiet { background: var(--wl-card); color: var(--wl-ink); box-shadow: inset 0 0 0 1px var(--wl-border); }
+.wl-btn.is-quiet:hover:not(:disabled) { background: var(--wl-canvas); }
+
 /* The product */
 .wl-shot { margin-block: 0; }
 .wl-shot-frame { border-radius: 16px; overflow: hidden; background: var(--wl-card); box-shadow: var(--wl-window); }
@@ -139,7 +183,12 @@ html:has(.wl) { background: #f7f6f3; }
   .wl-shot-frame { border-radius: 12px; }
   .wl-list { grid-template-columns: 1fr; gap: 32px; margin-top: 36px; }
   .wl-foot { flex-direction: column; align-items: flex-start; }
+  .wl-road { margin-top: 28px; padding: 20px 18px 18px; }
+  .wl-ticket { padding: 24px 18px 20px; }
+  .wl-ticket-actions { flex-direction: column; }
+  .wl-ticket-actions .wl-btn { flex: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wl-field, .wl-btn { transition: none; }
+  .wl-field, .wl-btn, .wl-bar-fill { transition: none; }
+  .wl-bar-fill, .wl-ticket { animation: none; }
 }

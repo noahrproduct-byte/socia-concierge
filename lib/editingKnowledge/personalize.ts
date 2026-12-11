@@ -8,7 +8,11 @@
 //     source the person confirmed: a confirmed preference, or an explicit
 //     instruction for this project. Observed preferences, techniques and
 //     competitors' patterns are never applied here; the model reads them in the
-//     knowledge block, as knowledge, and nothing is set from them by rule.
+//     knowledge block, as knowledge, and nothing is set from them by rule. The
+//     one exception, only where the caller passes `techniques` (the decision
+//     step's technique plan with staged knowledge released, both switches on):
+//     a path a planned technique won and nothing of the brand's or the person's
+//     spoke to, set at the technique's rank.
 //   - Through a field the editor already has and the capability map
 //     (capabilities.ts) marks "full". One "partial" capability is used inside
 //     the part that is supported, named in INSIDE_SUPPORTED_PART: chosen key
@@ -81,7 +85,15 @@ export const KEY_WORDS_STATED = "Stated to the model as the brand's preference: 
 type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule; captionEdge: { rank: ConflictRank; value: unknown } | null };
 /** `alsoSkip`: a part of the decision that was not applied, recorded in `skipped` beside the change. */
 type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown; alsoSkip?: string };
-type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
+type Mapping = {
+  capability: CapabilityId;
+  /**
+   * Where the rule sets only part of what the path's value can say, whatever the value: what it sets and what it
+   * leaves out, in words. Not for a rule that skips a value the editor has no setting for (that is said on the cut).
+   */
+  only?: string;
+  set: (value: unknown, c: Ctx) => Set1 | { skip: string };
+};
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -119,6 +131,7 @@ const MAPPINGS: Record<string, Mapping> = {
   },
   "captions.background": {
     capability: "text_background_video_wide",
+    only: "the caption box on or off; its colour, opacity and shape are not set",
     set: (v) => {
       if (!isObj(v) || typeof v.kind !== "string") return { skip: "No background kind given." };
       const box = v.kind !== "none";
@@ -134,6 +147,7 @@ const MAPPINGS: Record<string, Mapping> = {
   },
   "captions.placement": {
     capability: "caption_placement",
+    only: "the slot (top, middle or bottom); an exact position is not set",
     set: (v) => {
       const slot = isObj(v) ? v.slot : null;
       if (slot !== "top" && slot !== "middle" && slot !== "bottom") return { skip: "No slot given." };
@@ -220,7 +234,7 @@ const MAPPINGS: Record<string, Mapping> = {
 };
 
 /** The caption edge the person saved in the brand video style: its confirmed record in the package (existingStyle.ts BRAND_CAPTION_EDGE_ID), by entry id. */
-function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
+function savedCaptionEdge(pkg: CutKnowledge): Ctx["captionEdge"] {
   const r = pkg.filtered?.items.find((i) => i.entryId === BRAND_CAPTION_EDGE_ID && i.kind === "confirmed" && i.rank);
   return r?.rank && r.editorValue?.field === "style.captions.textBox" ? { rank: r.rank, value: r.editorValue.value } : null;
 }
@@ -228,11 +242,24 @@ function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
 /** The Style tab's names for the caption edge (components/studio/ClipBuilder.tsx, Caption edge). */
 const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
 /**
+ * How long the brand's videos run: the one path a rule acts on that is not a field of the cut's style. It is held
+ * where the cut is shaped, before its joins and checks (./lengthAim.ts, lib/studioClips/server.ts), not by
+ * personalizeEdl, which runs last and changes the look only. It is listed here so that everything that reads "which
+ * paths does a rule act on" (lib/editingDna/support.ts, the customer's support levels) says the truth about it.
+ */
+export const LENGTH_PATH = "pacing.durationSec";
+/** What the rule for the length does and leaves out: said after "a rule sets only this part: ". */
+export const LENGTH_ONLY = "the length of a post SOCIA suggests from your footage (a cut longer than your range is trimmed toward it; not on a video made from a brief, a reference or a voiceover, not on a cut made again from an earlier one, and not for a range that ends under three seconds)";
+export const LENGTH_HELD_ELSEWHERE = "Where it applies to a cut, its length is held to this where the cut is shaped, before its joins (lengthAim.ts); nothing is set here.";
+
+/**
  * The style paths a rule here can set on a cut, each with the capability it uses. A path that is not listed here or in
  * RULE_PATHS_READ_WITH is never read by a rule: a confirmed preference for it is skipped and reaches the model as
  * knowledge only.
  */
-export const RULE_PATHS: Readonly<Record<string, CapabilityId>> = Object.fromEntries(Object.entries(MAPPINGS).map(([path, m]) => [path, m.capability]));
+export const RULE_PATHS: Readonly<Record<string, CapabilityId>> = { ...Object.fromEntries(Object.entries(MAPPINGS).map(([path, m]) => [path, m.capability])), [LENGTH_PATH]: "cut_trim_reorder" };
+/** The paths whose rule sets only part of what a value there can say, with what it sets and leaves out (Mapping.only). */
+export const RULE_SETS_ONLY: Readonly<Record<string, string>> = { ...Object.fromEntries(Object.entries(MAPPINGS).flatMap(([path, m]) => (m.only ? [[path, m.only]] : []))), [LENGTH_PATH]: LENGTH_ONLY };
 /** A path read only as part of another path's rule: the outline chooses between the editor's two looks for "no text background". */
 export const RULE_PATHS_READ_WITH: Readonly<Record<string, string>> = { "typography.outline": "typography.background" };
 
@@ -265,12 +292,27 @@ function applySavedCaptionEdge(c: Ctx, changes: PersonalizeChange[], skipped: Pe
 // The saved caption edge after the caption style and box (which decide whether an edge is drawn) and before the shadow.
 const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", CAPTION_EDGE_STEP, "typography.shadow", "captions.highlight"];
 
+/** What of a package the rules here read: its decisions, and the record of the caption edge the person saved. */
+export type CutKnowledge = Pick<EditingContextPackage, "decisions" | "filtered">;
+
 /**
  * Applies the package's confirmed decisions to a copy of the cut. The cut
  * passed in is not changed. `words` are the clips' transcripts, for picking key
  * words when the cut has none.
  */
-export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule } = {}): Personalized {
+/**
+ * `techniques` (the decision step's technique plan, lib/creativeDecision/plan.ts, both switches on; absent everywhere
+ * else): technique ids with the paths the plan lets the editor set (plan.ts EXECUTE_PATHS says when: nothing of the
+ * brand's on the path, nothing said by the person for this video, no model field). Such a path is applied by the same
+ * rule as a confirmed one, recorded at the technique's own rank; never the key words or the length. Absent, nothing a
+ * technique says is applied, as before.
+ *
+ * `asks` (the decision step's grounded asks that name a look value, lib/creativeDecision/decide.ts executeDecided, both
+ * switches on; absent everywhere else): the paths the person's own typed words decided for this video. A path whose
+ * winner is the person's ask (library "request", rank project_instruction) is applied by the same rule as a confirmed
+ * one; never the key words or the length. Absent, nothing changes.
+ */
+export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule; techniques?: ReadonlyMap<string, readonly string[]>; asks?: ReadonlySet<string> } = {}): Personalized {
   const keyWords = opts.keyWords ?? "enforced";
   const changes: PersonalizeChange[] = [];
   const skipped: PersonalizeSkip[] = [];
@@ -287,11 +329,15 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
     if (path === CAPTION_EDGE_STEP) { applySavedCaptionEdge(c, changes, skipped); continue; }
     const d = c.decisions.get(path)!;
     const prov = d.winner.provenance;
-    if (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed") {
+    // Never the key words (the model's answer always sets them, and the person's words are read for them) or the length.
+    const planned = prov.library === "techniques" && !!prov.entryId && path !== "captions.highlight" && path !== LENGTH_PATH && !!opts.techniques?.get(prov.entryId)?.includes(path);
+    const asked = prov.library === "request" && d.winner.rank === "project_instruction" && path !== "captions.highlight" && path !== LENGTH_PATH && !!opts.asks?.has(path);
+    if (!planned && !asked && (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed")) {
       skipped.push({ path, reason: d.winner.rank === "capability_or_security" ? "The editor cannot do this." : "Not confirmed by the person; the model reads it as knowledge only.", provenance: prov });
       continue;
     }
     if (decidedByRejection(d)) { skipped.push({ path, reason: REJECTION_SETS_NOTHING, provenance: prov }); continue; }
+    if (path === LENGTH_PATH) { skipped.push({ path, reason: LENGTH_HELD_ELSEWHERE, provenance: prov }); continue; }
     const m = MAPPINGS[path];
     if (!m) {
       if (path !== "typography.outline") skipped.push({ path, reason: "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block.", provenance: prov });

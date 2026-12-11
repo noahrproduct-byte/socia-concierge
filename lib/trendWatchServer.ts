@@ -3,7 +3,8 @@
 // ones (lib/trendWatch.ts pickToWatch), each Reel once for all brands. Runs are:
 //   manual     the Refresh button, any brand, cooldown per brand, daily limits per account;
 //   automatic  every six hours (app/api/jobs/trend-watch), only for brands whose owner turned it on, active brands
-//              first, and never for one not opened in a month.
+//              first, and never for one not opened in a month; since 2026-12-06 also only for brands a person used
+//              in the last two weeks (lib/backgroundAi), with the pause said on Trending.
 // Every watch is reserved against the brand, account and SOCIA-wide daily limits before anything is paid
 // (lib/trendWatchLimits.ts), and claimed in reel_watches so no two runs pay for the same Reel. What a watch cost is
 // recorded on its row and in the owner's AI spend; no customer credits are used. Server only.
@@ -11,7 +12,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { brandWorkspace, type Ctx } from "@/lib/context";
 import { createServiceClient } from "@/lib/supabase/service";
 import { rateHit } from "@/lib/oauth/runtime";
-import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { aiBudgetDenied, claudeMicros } from "@/lib/aiSpend";
 import { canUseFeature, getEntitlements } from "@/lib/entitlements";
@@ -29,6 +31,10 @@ import { reelFrames } from "@/lib/nicheScan/frames";
 import { TREND_LIMITS } from "@/lib/trendWatchLimits";
 import { WATCH_SCHEMA, WATCH_SYSTEM, formatKey, pickToWatch, sanitizeWatch, watchInput, type Watch } from "@/lib/trendWatch";
 import type { FeedReel } from "@/lib/discoverFeed";
+import { openGate, type Gate } from "@/lib/backgroundAi/load";
+import type { RunCounts } from "@/lib/backgroundAi/rule";
+import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
+import { saveWatchReferences } from "@/lib/editingKnowledge/references/save";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Svc = SupabaseClient<any, any, any>;
@@ -120,7 +126,9 @@ export async function reserveWatch(ownerId: string, brandKey: string, mode: RunM
   checks.push([`tw:global:${d}`, TREND_LIMITS.globalWatchesDay]);
   for (const [key, limit] of checks) {
     if (limit <= 0) return false;
-    if ((await rateHit(key, 2 * 86_400, limit)) !== "ok") return false;
+    // One UTC day exactly: a two-day window began yesterday on every other day, and the nightly counter cleanup
+    // (socia_ai_cleanup, 04:20 UTC) then wiped the day's counts made before 04:20, so the day caps could be passed twice.
+    if ((await rateHit(key, 86_400, limit)) !== "ok") return false;
   }
   return true;
 }
@@ -227,26 +235,54 @@ async function watchOne(svc: Svc, ownerId: string, r: FeedReel, key: string, pri
     if (!frames.length) return await fail("Video frames couldn't be read.");
     const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
     const text = watchInput(frames.map((f) => f.at), await knownFormats(svc, now));
+    const model = modelFor("trend_watch");
     const res = await anthropic.messages.create({
-      model: FAST_MODEL, max_tokens: 900, system: WATCH_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: WATCH_SCHEMA }, ...effortFor(FAST_MODEL, "low") },
+      model, max_tokens: TASKS.trend_watch.maxTokens, system: WATCH_SYSTEM,
+      output_config: { format: { type: "json_schema", schema: WATCH_SCHEMA }, ...effortFor(model, TASKS.trend_watch.effort) },
       messages: [{ role: "user", content: [...images, { type: "text", text }] }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(ownerId, "trend_watch", res);
+    recordAiUsage(ownerId, "trend_watch", res, { task: "trend_watch" });
     const m = res as { model?: string; usage?: Parameters<typeof claudeMicros>[1]; stop_reason?: string; content: { type: string; text?: string }[] };
-    const cost = claudeMicros(m.model ?? FAST_MODEL, m.usage);
-    if (m.stop_reason === "max_tokens") return await fail("The answer was cut off.", cost, m.model ?? FAST_MODEL);
+    const cost = claudeMicros(m.model ?? model, m.usage);
+    if (m.stop_reason === "max_tokens") return await fail("The answer was cut off.", cost, m.model ?? model);
     let parsed: unknown = null;
     try { parsed = JSON.parse((m.content.find((b) => b.type === "text")?.text ?? "").trim()); } catch { parsed = null; }
     const w = sanitizeWatch(parsed);
-    if (!w) return await fail("The answer couldn't be read.", cost, m.model ?? FAST_MODEL);
+    if (!w) return await fail("The answer couldn't be read.", cost, m.model ?? model);
     const { error } = await svc.from("reel_watches").update({
-      status: "ok", observations: w, format: formatKey(w.format), model: m.model ?? FAST_MODEL, cost_micros: prior + cost, error: null, watched_at: new Date().toISOString(),
+      status: "ok", observations: w, format: formatKey(w.format), model: m.model ?? model, cost_micros: prior + cost, error: null, watched_at: new Date().toISOString(),
     }).eq("reel_key", key);
     return !error;
   } catch (e) {
     return await fail((e as Error)?.message ?? "Watching failed.");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The brand's references (editing knowledge, Phase 5)
+// ---------------------------------------------------------------------------
+
+/**
+ * The brand's niche Reels that have a finished watch, as the brand's reference videos (lib/editingKnowledge/
+ * references/save.ts saveWatchReferences; docs/editing-knowledge/README.md, "Competitive library"). Only when the
+ * editing knowledge switch is on for the brand's account: with EDITING_KNOWLEDGE not 1 (every server today) it
+ * returns before anything is read. Only watches already on record; nothing is watched or paid for here. Bounded by its
+ * own deadline, counted, and never thrown: a failure never slows past that deadline or fails the run.
+ */
+export async function keepAsReferences(svc: Svc, ctx: Ctx, keys: string[], niche: string | null, now: Date): Promise<string> {
+  if (!editingKnowledgeMasterOn() || !ctx.workspace) return "off";
+  try {
+    const refCtx = { client: svc, ownerId: ctx.ownerId, workspace: { id: ctx.workspace.id } };
+    const load = async () => {
+      const { ok } = await readWatches(keys);
+      // In the brand's ranking order.
+      return new Map(keys.filter((k) => ok.has(k)).map((k) => [k, ok.get(k)!] as const));
+    };
+    const r = await saveWatchReferences(refCtx, load, niche, now);
+    return r.on ? `created=${r.created} existing=${r.existing} failed=${r.failed} skipped=${r.skipped} removed=${r.removed}` : r.reason ?? "off";
+  } catch {
+    return "failed";
   }
 }
 
@@ -294,8 +330,8 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
   let res: Awaited<ReturnType<typeof igCompetitorRows>> | null;
   try {
     const parts = await Promise.all([
-      fresh.length ? igCompetitorRows(ctx.client, ctx.ownerId, fresh, true, { max: fresh.length }) : null,
-      rest.length ? igCompetitorRows(ctx.client, ctx.ownerId, rest, false, { max: rest.length }) : null,
+      fresh.length ? igCompetitorRows(ctx.client, ctx.ownerId, fresh, true, { max: fresh.length, by: ctx }) : null,
+      rest.length ? igCompetitorRows(ctx.client, ctx.ownerId, rest, false, { max: rest.length, by: ctx }) : null,
     ]);
     const got = parts.filter((p): p is NonNullable<typeof p> => p != null);
     res = { enabled: got.every((p) => p.enabled), reason: got.find((p) => !p.enabled)?.reason, competitors: got.flatMap((p) => p.competitors) };
@@ -334,12 +370,15 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
   const knownIdeas = new Set(ranked.niche.filter((r) => watched.has(reelKey(r.url) ?? r.url)).flatMap((r) => [...r.structures.map((s) => `h:${s.toLowerCase()}`), ...r.topics.map((s) => `t:${s.toLowerCase()}`)]));
   const max = mode === "auto" ? TREND_LIMITS.autoPerBrandDay : TREND_LIMITS.manualPerRefresh;
   const picks = pickToWatch(ranked.reels, skip, knownIdeas, max);
+  const references = () => keepAsReferences(svc, ctx, keys, profile?.niche ?? null, now);
 
   if (!picks.length || !process.env.ANTHROPIC_API_KEY) {
+    await references();
     await setDiscovery(ctx.ownerId, brandKey, stamp);
     return { ...out, ok: true, reason: picks.length ? "no_ai" : undefined };
   }
   if (await aiBudgetDenied(ctx.ownerId, ent).catch(() => null)) {
+    await references();
     await setDiscovery(ctx.ownerId, brandKey, stamp);
     return { ...out, ok: true, reason: "allowance" };
   }
@@ -359,8 +398,9 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
     out.watched += done.filter(Boolean).length;
     if (out.reason) break;
   }
+  const refs = await references();
   await setDiscovery(ctx.ownerId, brandKey, stamp);
-  console.log(`[trend-watch] ${mode} ${ctx.ownerId}/${brandKey} read=${out.read} judged=${out.judged} watched=${out.watched} reused=${out.reused} ${out.reason ?? ""}`);
+  console.log(`[trend-watch] ${mode} ${ctx.ownerId}/${brandKey} read=${out.read} judged=${out.judged} watched=${out.watched} reused=${out.reused} ${out.reason ?? ""} references: ${refs}`);
   return { ...out, ok: true };
 }
 
@@ -391,23 +431,28 @@ export function autoOrder(rows: AutoRow[], now: Date): AutoRow[] {
 }
 
 /** One automatic run across SOCIA, within `budgetMs`. The account and brand limits decide how much each gets. */
-export async function runAutoDiscovery(svc: Svc, now: Date, budgetMs: number): Promise<{ brands: number; watched: number; skipped: number }> {
+export async function runAutoDiscovery(svc: Svc, now: Date, budgetMs: number, gate: Gate = openGate(svc, "trend_watch", now)): Promise<{ brands: number; watched: number; skipped: number; gated?: RunCounts }> {
   const deadline = Date.now() + budgetMs;
   const { data, error } = await svc.from("trend_discovery").select("owner_id, brand_key, seen_at, refreshed_at, auto_at").eq("auto", true).limit(2000);
   if (error) return { brands: 0, watched: 0, skipped: 0 };
   const order = autoOrder((data ?? []) as AutoRow[], now);
   const wsIds = [...new Set(order.map((r) => r.brand_key).filter((k) => k !== "default"))];
   const spaces = await workspacesByIds(svc, wsIds);
+  // One batched read of what the rule needs for these brands (their owners' opens, notes, workspaces).
+  await gate.prime(order.map((r) => ({ ownerId: r.owner_id, workspaceId: r.brand_key === "default" ? null : r.brand_key })));
   let brands = 0, watched = 0, skipped = 0;
   for (const r of order) {
     // A brand starts only with time for its reads, its niche check and one batch of watches.
     if (deadline - Date.now() < JUDGE_NEEDS_MS + BATCH_NEEDS_MS) { skipped += order.length - brands - skipped; break; }
     const ws = r.brand_key === "default" ? null : spaces.get(r.brand_key) ?? null;
     if (r.brand_key !== "default" && (!ws || ws.suspended || ws.ownerId !== r.owner_id)) { skipped++; continue; }
+    // The owner turned automatic discovery on: kept while the brand is in use, paused while nobody opens it.
+    const d = await gate.check({ ownerId: r.owner_id, workspaceId: r.brand_key === "default" ? null : r.brand_key }, { promised: true, resultAt: r.refreshed_at });
+    if (!d.run) { skipped++; continue; }
     const ctx: Ctx = { viewerId: r.owner_id, ownerId: r.owner_id, workspace: ws, role: "owner", client: svc, isOwner: true };
     const res = await refreshTrending(ctx, "auto", now, deadline).catch(() => null);
     brands++;
     watched += res?.watched ?? 0;
   }
-  return { brands, watched, skipped };
+  return { brands, watched, skipped, gated: await gate.finish({ watched }) };
 }

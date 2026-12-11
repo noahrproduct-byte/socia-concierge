@@ -10,7 +10,7 @@ import { aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import type { Deliverable } from "@/lib/schema";
 import { brandWorkspace } from "@/lib/context";
 import { accountContext } from "@/lib/studioClips/server";
-import { breakDownReference } from "@/lib/studioClips/analysis";
+import { breakDownOnce } from "@/lib/studioClips/referenceStore";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats } from "@/lib/studioClips/reference";
 
 export const runtime = "nodejs";
@@ -85,7 +85,7 @@ export async function POST(req: Request) {
     // A video to copy: broken down once into its structure, pace and text style, in words.
     if (reference) {
       const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-      const { raw: brokenDown } = await withDeadline(breakDownReference(reference, acct), deadlineFor(maxDuration));
+      const { raw: brokenDown } = await withDeadline(breakDownOnce(reference, acct, { workspaceId: ctx.workspace?.id ?? null }), deadlineFor(maxDuration));
       const breakdown = cleanBreakdown(brokenDown, reference.durationSec);
       if (!breakdown) {
         await u?.release();

@@ -73,7 +73,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
   const nicheHandles = Object.keys(memory.nicheFound).filter((h) => !tracked.includes(h));
   const handles = [...new Set([...tracked, ...suggested, ...styleSources, ...copyHandles, ...nicheHandles])].filter((h) => !triedRecently(memory, styleKey("instagram", h), now));
   const res = handles.length
-    ? await igCompetitorRows(ctx.client, ctx.ownerId, handles, false, { max: handles.length })
+    ? await igCompetitorRows(ctx.client, ctx.ownerId, handles, false, { max: handles.length, by: ctx })
     : { enabled: true, competitors: [] };
   const at = now.toISOString();
   const tried: Record<string, Tried> = {};
@@ -85,7 +85,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
   let styled = 0;
   let found: Record<string, AccountStyle> = {};
   if (process.env.ANTHROPIC_API_KEY) {
-    const jobs: { key: string; thumbs: (string | null)[] }[] = [];
+    const jobs: { key: string; thumbs: (string | null)[]; codes?: (string | null)[] }[] = [];
     if (styleStale(memory.own, now) && !triedRecently(memory, "own", now)) {
       tried.own = { at };
       const snap = await getIgSnapshot(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null).catch(() => null);
@@ -97,7 +97,9 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
       if (!c.found || !c.media?.length) continue;
       const key = styleKey("instagram", c.handle);
       if (!styleStale(memory.accounts[key], now)) continue;
-      jobs.push({ key, thumbs: c.media.slice(0, COVERS_PER_ACCOUNT).map((m) => m.thumbnail) });
+      // The posts' short codes: a cover this owner had read before (for any of its brands) is not read again (lib/discoverStyleLoad.ts).
+      const media = c.media.slice(0, COVERS_PER_ACCOUNT);
+      jobs.push({ key, thumbs: media.map((m) => m.thumbnail), codes: media.map((m) => reelKey(m.permalink)) });
     }
     if (jobs.length) {
       found = await styleAccounts(ctx.ownerId, jobs, now);
@@ -121,11 +123,11 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
       }
     }
     if (picks.length) {
-      const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length }).catch(() => null);
+      const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length, by: ctx }).catch(() => null);
       const got = (read?.competitors ?? []);
       for (const c of got) tried[styleKey("instagram", c.handle)] = c.found ? { at } : { at, miss: missKind(c.reasonKind) };
       const withMedia = got.filter((c) => c.found && c.media?.length);
-      const styles = withMedia.length ? await styleAccounts(ctx.ownerId, withMedia.map((c) => ({ key: styleKey("instagram", c.handle), thumbs: (c.media ?? []).slice(0, COVERS_PER_ACCOUNT).map((m) => m.thumbnail) })), now) : {};
+      const styles = withMedia.length ? await styleAccounts(ctx.ownerId, withMedia.map((c) => { const media = (c.media ?? []).slice(0, COVERS_PER_ACCOUNT); return { key: styleKey("instagram", c.handle), thumbs: media.map((m) => m.thumbnail), codes: media.map((m) => reelKey(m.permalink)) }; }), now) : {};
       for (const c of withMedia) {
         const key = styleKey("instagram", c.handle);
         if (styles[key]) found[key] = styles[key];
@@ -160,7 +162,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
         }
       }
       if (picks.length) {
-        const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length }).catch(() => null);
+        const read = await igCompetitorRows(ctx.client, ctx.ownerId, picks.map((p) => p.handle), false, { max: picks.length, by: ctx }).catch(() => null);
         for (const c of read?.competitors ?? []) {
           tried[styleKey("instagram", c.handle)] = c.found ? { at } : { at, miss: missKind(c.reasonKind) };
           if (!c.found || tooSmallToSuggest(c.followers ?? null) || c.followers == null) continue;

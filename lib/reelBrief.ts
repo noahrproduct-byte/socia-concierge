@@ -28,13 +28,18 @@ export function does(r: ProvenReel): string[] {
   ];
 }
 
-/** How to make your own version, from what the Reel does. */
-export function recipe(r: ProvenReel): string {
+/**
+ * How to make your own version, from what the Reel does. `words: false` leaves the Reel's own opening line and
+ * caption out: for the Video editor's prompt, which the cut maker reads as the person's own words, so another
+ * account's caption must never be in it (it travels as the labelled reference instead).
+ */
+export function recipe(r: ProvenReel, opts: { words?: boolean } = {}): string {
   // Without a named hook, the Reel's own opening line (or caption) says what to borrow, so no two cards read the same.
-  const own = (t: string | null | undefined) => (t ? t.replace(/\s+/g, " ").trim().slice(0, 70) : "");
+  const own = (t: string | null | undefined) => (opts.words === false ? "" : t ? t.replace(/\s+/g, " ").trim().slice(0, 70) : "");
   const open = HOOK_HOW[r.structures[0] ?? ""]
     ?? (own(r.line) ? `Open the way it does, "${own(r.line)}", said your own way.`
       : own(r.title) ? `Borrow its idea, "${own(r.title)}", and show it at your place.`
+      : opts.words === false && (r.line || r.title) ? "Open the way the reference video does, said your own way."
       : "Open on the moment itself, with no setup line.");
   return `${open} Film it as a ${r.format} with your own subject, footage and words.`;
 }
@@ -48,7 +53,7 @@ export function reelEditorPrompt(r: ProvenReel): string {
   return [
     `Make my own version of this ${r.format}'s idea with my clips.`,
     ...does(r).filter((x) => !x.startsWith("Format:")),
-    `How to make mine: ${r.make ?? recipe(r)}`,
+    `How to make mine: ${r.make ?? recipe(r, { words: false })}`,
     "Keep the same format, hook structure and angle, with my own subject, footage and words; never its wording.",
     "Follow the reference video's length, pace, order of shots and on-screen text style.",
   ].join("\n");

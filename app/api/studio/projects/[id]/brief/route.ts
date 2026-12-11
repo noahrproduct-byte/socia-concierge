@@ -8,7 +8,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMi
 import { accountContext, buildFromBrief, getProjectRow, listBriefBuilds, guideOnly, wholeFromBrief } from "@/lib/studioClips/server";
 import { wholeAsk } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
-import { breakDownReference } from "@/lib/studioClips/analysis";
+import { breakDownOnce } from "@/lib/studioClips/referenceStore";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
 import { joinText } from "@/lib/studioClips/briefParts";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, styleName, templateById } from "@/lib/studioClips/styleTemplates";
@@ -17,6 +17,12 @@ import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse, publicMessage } from "@/lib/dbError";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
+import { chosenKind, kindsForRequest } from "@/lib/editingDna/cutKinds";
+import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
+import { saveStartedReference } from "@/lib/editingKnowledge/references/save";
+import { scheduleBackground } from "@/lib/background";
+import { planPost } from "@/lib/studioGuideLoad";
+import { destinationOfPlanPost } from "@/lib/editingKnowledge/cutInputs";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -28,7 +34,12 @@ export const maxDuration = 300;
 //        pacing and text style. The reference arrives as what the browser
 //        measured (length, cut times, a few frames, timed speech); the video
 //        itself never reaches SOCIA and nothing of it is stored except the
-//        written breakdown on the cut.
+//        written breakdown, on the cut and, for 30 days, for this brand only,
+//        by the Reel's short code or the file's fingerprint, so the same video
+//        isn't paid for again (lib/studioClips/referenceStore.ts). `kind` (optional): the kind of video the
+//        person chose, honoured only as said where it is read below. `plan` (optional): { id, index } of the plan
+//        post the editor was opened from; only its destination is read, from this brand's plan, and only by a cut
+//        the decision step makes.
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -52,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; kind?: unknown; plan?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
   // Four parts, kept apart by who said them (lib/studioClips/briefParts.ts): `prompt` is what the person typed and
@@ -95,7 +106,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
     let ref: { name: string; breakdown: NonNullable<ReturnType<typeof cleanBreakdown>>; brief: string } | null = null;
     if (reference) {
-      const { raw } = await breakDownReference(reference, acct);
+      const { raw } = await breakDownOnce(reference, acct, { workspaceId: ctx.workspace?.id ?? null });
       const breakdown = cleanBreakdown(raw, reference.durationSec);
       if (!breakdown) {
         await release?.();
@@ -133,11 +144,34 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
     // For the editing knowledge (EDITING_KNOWLEDGE=1 only): the look the person chose and the brand's pattern scope.
     // The brief's parts reach it from buildFromBrief, kept apart as above.
-    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal };
+    // The kind of video the person said this cut is ("Kind of video" in Make a video your way), as a key: only where
+    // one of the kinds offered to this person for this brand right now (lib/editingDna/cutKinds.ts: the setting on,
+    // the confirmed profile governing, an owner or Admin, a kind with a preference in use). Anything else sent is
+    // ignored without a word and the cut is made as before; nothing is read unless a kind was sent and the profile
+    // governs. A kind is never read from the brief's words.
+    const kind = typeof body?.kind === "string" && personal.governs === "dna" ? chosenKind(body.kind, await kindsForRequest(ctx, personal)) : null;
+    // The public Reel the person started "make a video like this" from, by its code: read only by a cut the decision
+    // step makes, which looks for the brand's reference row for it (lib/editingKnowledge/cutInputs.ts). Off, unread.
+    // The plan post the editor was opened from (the Planner's "Open the editor"), by its plan id and place: its platform
+    // and purpose are where the video is going. Read from this brand's own plan (planPost scopes to the workspace), and
+    // only when a cut the decision step makes asks for it (CutKnowledgeInputs.destination); never from the words.
+    const sentPlan = body?.plan as { id?: unknown; index?: unknown } | null | undefined;
+    const planRef = sentPlan && typeof sentPlan.id === "string" && /^[0-9a-f-]{36}$/i.test(sentPlan.id) && Number.isInteger(sentPlan.index) && (sentPlan.index as number) >= 0 && (sentPlan.index as number) < 100 ? { id: sentPlan.id, index: sentPlan.index as number } : null;
+    const destination = planRef ? async () => destinationOfPlanPost(await planPost(ctx, planRef.id, planRef.index)) : null;
+    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}), ...(reference?.code ? { startedReel: reference.code } : {}), ...(destination ? { destination } : {}) };
     const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);
+    // "Make a video like this" from a public Reel: the Reel's link as the brand's reference video, only for an account
+    // the editing knowledge switch is on for (lib/editingKnowledge/references/save.ts saveStartedReference;
+    // docs/editing-knowledge/README.md, "Competitive library"). After the answer is sent, so it never slows or fails
+    // the cut; with EDITING_KNOWLEDGE not 1 (every server today) nothing is scheduled.
+    if (reference?.code && ctx.workspace && editingKnowledgeMasterOn()) {
+      const refCtx = { client: ctx.client, ownerId: ctx.ownerId, workspace: { id: ctx.workspace.id }, viewerId: ctx.viewerId };
+      const code = reference.code;
+      scheduleBackground("studio brief reference", () => saveStartedReference(refCtx, code, new Date(), { svc: createServiceClient() }));
+    }
     return NextResponse.json({ build: guideOnly(build), breakdown: ref?.breakdown ?? null });
   } catch (e) {
     await release?.();

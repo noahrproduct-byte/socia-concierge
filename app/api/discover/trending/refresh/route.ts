@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     const m = started.waitMinutes;
     return NextResponse.json({ error: `Trends were refreshed recently. You can refresh again in ${m} minute${m === 1 ? "" : "s"}.` }, { status: 429 });
   }
-  const day = await rateHit(`tw:refresh:${ctx.ownerId}:${now.toISOString().slice(0, 10)}`, 2 * 86_400, TREND_LIMITS.manualRefreshesPerAccountDay);
+  const day = await rateHit(`tw:refresh:${ctx.ownerId}:${now.toISOString().slice(0, 10)}`, 86_400, TREND_LIMITS.manualRefreshesPerAccountDay);
   if (day !== "ok") {
     await undoManual(ctx.ownerId, brandKey, started.previous);
     return NextResponse.json({ error: day === "unavailable" ? BUSY : "You've refreshed trends as often as you can today. You can refresh again tomorrow." }, { status: day === "unavailable" ? 503 : 429 });

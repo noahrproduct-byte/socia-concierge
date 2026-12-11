@@ -48,6 +48,14 @@ export const evidence = z.object({
   note: z.string().trim().min(1).max(500),
   /** ISO date-time the evidence was observed or stated. */
   observedAt: z.string().datetime({ offset: true }).optional(),
+  // A published source (added 2026-12-07 for the research format, all optional): its title, publisher, address, the
+  // section or heading read, and its publication or last-updated date as the page shows it. `note` is the principle it
+  // supports.
+  title: z.string().trim().min(1).max(300).optional(),
+  publisher: z.string().trim().min(1).max(200).optional(),
+  url: z.string().trim().url().max(1000).optional(),
+  section: z.string().trim().min(1).max(300).optional(),
+  date: z.string().trim().min(1).max(40).optional(),
 }).strict();
 export type Evidence = z.infer<typeof evidence>;
 

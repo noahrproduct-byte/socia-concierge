@@ -2,16 +2,18 @@
 // chosen by TRANSCRIPTION_PROVIDER (default assemblyai); a missing key means
 // "no transcription" — the pipeline then says so, it never pretends.
 import { assemblyAI } from "./assemblyai";
+import { withTranscriptionCost } from "./cost";
 import type { Transcript, TranscriptionProvider } from "./types";
 
 export type { Transcript, TranscriptWord, TranscriptionJob, TranscriptionPoll, TranscriptionProvider } from "./types";
 
 const PROVIDERS: Record<string, TranscriptionProvider> = { assemblyai: assemblyAI };
 
+/** The configured provider, every submission reserved and settled through the cost guard (./cost.ts); null when none is. */
 export function getTranscriptionProvider(): TranscriptionProvider | null {
   const name = (process.env.TRANSCRIPTION_PROVIDER || "assemblyai").trim().toLowerCase();
   const p = PROVIDERS[name];
-  return p && p.configured() ? p : null;
+  return p && p.configured() ? withTranscriptionCost(p) : null;
 }
 
 export const transcriptionConfigured = (): boolean => getTranscriptionProvider() != null;
@@ -27,7 +29,7 @@ export async function transcribeUrl(
   provider: TranscriptionProvider,
   audioUrl: string,
   deadlineAt: number,
-  opts?: { language?: string | null },
+  opts?: { language?: string | null; ownerId?: string | null; costSeconds?: number | null },
 ): Promise<Transcript | null> {
   const job = await provider.submit(audioUrl, opts);
   let wait = 2000;

@@ -33,13 +33,39 @@
 //     typography.slot and the call to action's is cta.placement, and there is
 //     no second place for either. Captions keep their own section.
 //   - Pacing by part of the video (above), beside the whole-video values.
-// A video's structure stays the sentence in storytelling.structure. An ordered
-// list of beats would be a second place for the same fact, and nothing decides
-// between two places that hold one fact.
+//   - What was SEEN in the brand's own videos, kept in the words it was seen
+//     in (Phase 3, workstreams B and C). A look at a video's frames says
+//     "bold", "large", "lower middle", "close up", "a warm film look": words,
+//     not the editor's numbers and settings. Nine places hold what a customer
+//     confirms of that, one for each kind of text and one each for framing,
+//     treatment and colour (SEEN_LEAVES below). Noah, 2026-12-05: "SOCIA's
+//     knowledge system must not be limited by the current capabilities of its
+//     video editor... Preserve these preferences so future editing engine
+//     improvements can use them without requiring customers to rebuild their
+//     profiles." The editor has no operation that takes such a description
+//     (capability look_as_seen), nothing of one reaches a cut in a look's
+//     words (retrieve.ts takes it out first), and a customer is told it is
+//     "Learned and saved, but not yet supported by the editor". One
+//     exception: three parts of the captions as seen name a choice the editor
+//     already has a rule for, and are carried over into the editor's own
+//     places for a cut (conflicts.ts SEEN_IN_EDITOR_TERMS, carriedFrom).
+//   - What was HEARD in the brand's own videos and how they are told, as found
+//     across them (heard step 2b): four places, audio.heard, hooks.found,
+//     storytelling.found and cta.found (TOLD_LEAVES below). Held to the same as
+//     the nine (capability as_told: "Learned and saved, but not yet supported
+//     by the editor", and nothing of them reaches a cut), with no exception.
+// A brand's wish for its structure stays the sentence in storytelling.structure.
+// An ordered list of beats the brand asks for would be a second place for the
+// same wish, and nothing decides between two places that hold one fact. The
+// roles in storytelling.found are not that: they are what readings of the
+// brand's transcripts found, beside the sentence like any found place, and
+// nothing compares the two.
 
 import { z } from "zod";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
 import { TRANSITIONS } from "@/lib/studioClips/types";
+import { ALIGNS, ASK_KINDS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, HOOK_ANGLES, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, STORY_ROLES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
+import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, GRAPHICS, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
 import type { HookStyle } from "@/lib/studio";
 
 export const FORMATS = ["talking_head", "cinematic", "educational", "product_demo", "restaurant", "behind_the_scenes", "pov", "ugc", "documentary", "promotional"] as const;
@@ -127,6 +153,99 @@ export type TextPurpose = (typeof TEXT_PURPOSES)[number];
 export const textLook = z.object(lookShape).strict().refine(says, "A look says at least one thing.");
 export type TextLook = z.infer<typeof textLook>;
 
+/**
+ * One kind of text as a look at the brand's own videos saw it, in the look's own words
+ * (lib/videoObservations/vocab.ts). Every part is optional and it says at least one thing. A colour that belongs to
+ * something (an outline's, a background's, a highlight's) is a part of its own, as the look gives it. A typeface's
+ * name is a name and nothing more: what the editor can do with it is worked out where it is used, never here.
+ */
+const seenTextShape = {
+  font: z.object({ category: z.enum(FONT_CATEGORIES).optional(), width: z.enum(FONT_WIDTHS).optional(), name: z.string().trim().min(2).max(60).optional() }).strict().refine(says, "A typeface says at least one thing.").optional(),
+  weight: z.enum(WEIGHTS).optional(),
+  size: z.enum(SIZES).optional(),
+  letterCase: z.enum(LETTER_CASES).optional(),
+  color: hex.optional(),
+  align: z.enum(ALIGNS).optional(),
+  position: z.enum(POSITIONS).optional(),
+  lineSpacing: z.enum(LINE_SPACINGS).optional(),
+  shadow: z.enum(SHADOWS).optional(),
+  outline: z.enum(OUTLINES).optional(),
+  outlineColor: hex.optional(),
+  background: z.enum(TEXT_BACKGROUNDS).optional(),
+  backgroundColor: hex.optional(),
+  highlight: z.enum(HIGHLIGHTS).optional(),
+  highlightColor: hex.optional(),
+};
+const AS_SEEN = "What was seen says at least one thing.";
+export const textAsSeen = z.object(seenTextShape).strict().refine(says, AS_SEEN);
+/** Captions also say how many words are on screen together. */
+export const captionsAsSeen = z.object({ ...seenTextShape, grouping: z.enum(GROUPINGS).optional() }).strict().refine(says, AS_SEEN);
+export type TextAsSeen = z.infer<typeof captionsAsSeen>;
+
+/** How the picture is framed, as a look saw it (lib/videoObservations/visual.ts composition). */
+export const framingAsSeen = z.object({
+  framing: z.enum(FRAMINGS).optional(),
+  subject: z.enum(SUBJECTS).optional(),
+  angle: z.enum(ANGLES).optional(),
+  subjectPlace: z.enum(PLACES).optional(),
+  people: z.enum(PEOPLE).optional(),
+}).strict().refine(says, AS_SEEN);
+/** What was done to the picture in the edit, as a look saw it (visual.ts techniques). `graphics`: the ones seen; a graphic that was not seen is not listed, which is not a wish to leave it out. */
+export const treatmentAsSeen = z.object({
+  layout: z.enum(LAYOUTS).optional(),
+  background: z.enum(BACKGROUNDS).optional(),
+  effect: z.enum(EFFECTS).optional(),
+  graphics: z.array(z.enum(GRAPHICS)).min(1).max(GRAPHICS.length).refine((g) => new Set(g).size === g.length, "Each graphic once.").optional(),
+}).strict().refine(says, AS_SEEN);
+/** The picture's colour in words, as a look saw it (visual.ts colour). The measured ranges (pictureBrightness and the rest) are numbers from the file; these are a model's words about frames. */
+export const colorAsSeen = z.object({
+  temperature: z.enum(TEMPERATURES).optional(),
+  saturation: z.enum(STRENGTHS).optional(),
+  contrast: z.enum(CONTRASTS).optional(),
+  brightness: z.enum(LIGHTS).optional(),
+  grade: z.enum(GRADES).optional(),
+  mainColor: hex.optional(),
+}).strict().refine(says, AS_SEEN);
+
+/**
+ * What was found, across the brand's own videos, in what was HEARD in them (each video's transcript) and in how each is
+ * told (a model's reading of that transcript), with, for the hook and the call to action, what a look saw in the
+ * opening and in the frames (TOLD_LEAVES, `from`). Counted in lib/editingDna/toldPatterns.ts. Numbers from a
+ * transcript are counted from a recogniser's output; they are never a measurement of the sound.
+ */
+const AS_FOUND = "What was found says at least one thing.";
+/** A list of words from a fixed list, each once. */
+const eachOnce = <T extends readonly [string, ...string[]]>(values: T) => z.array(z.enum(values)).min(1).max(values.length).refine((g) => new Set(g).size === g.length, "Each once.");
+/** How a video opens: words said in its first seconds, text on screen in its first seconds. */
+export const OPENS_WITH = ["speech", "text_on_screen"] as const;
+/** How a call to action reaches the viewer: said (in the transcript), or on screen (text a look saw). */
+export const ASK_HOW = ["said", "on_screen"] as const;
+export const VIDEO_THIRDS = ["start", "middle", "end"] as const;
+/** Speech as counted from the transcripts: the share of the video with words said, words a minute, when the first word starts, pauses a minute. */
+export const heardAsCounted = z.object({
+  share: rangeOf(frac).optional(),
+  wordsPerMin: rangeOf(z.number().min(0).max(600)).optional(),
+  startsSec: secRange.optional(),
+  pausesPerMin: rangeOf(z.number().min(0).max(600)).optional(),
+}).strict().refine(says, AS_FOUND);
+/** The opening: what it opens with, the spoken hook's angle as a reading of the words tells it, what the opening frame shows as a look saw it. */
+export const hookAsFound = z.object({
+  opensWith: eachOnce(OPENS_WITH).optional(),
+  angle: z.enum(HOOK_ANGLES).optional(),
+  shows: z.enum(SUBJECTS).optional(),
+}).strict().refine(says, AS_FOUND);
+/** How the speech is told: the roles of its parts in order (never the same role twice in a row), and the role it ends on. */
+export const storyAsFound = z.object({
+  parts: z.array(z.enum(STORY_ROLES)).min(1).max(20).refine((r) => r.every((x, i) => i === 0 || r[i - 1] !== x), "A role is not given twice in a row.").optional(),
+  ends: z.enum(STORY_ROLES).optional(),
+}).strict().refine(says, AS_FOUND);
+/** A call to action: how it reaches the viewer, what a said one asks for, and in which third of the video it comes. */
+export const askAsFound = z.object({
+  how: eachOnce(ASK_HOW).optional(),
+  kind: z.enum(ASK_KINDS).optional(),
+  when: z.enum(VIDEO_THIRDS).optional(),
+}).strict().refine(says, AS_FOUND);
+
 // The look of all text, with where it sits. The fields are in the order they have always been in, so a value
 // parses to the same thing, key for key, as before the looks by kind were added.
 const { font: lookFont, sizeFrac: lookSize, color: lookColor, align: lookAlign, ...lookRest } = lookShape;
@@ -144,6 +263,12 @@ export const typography = z.object({
   callToAction: textLook.optional(),
   endCard: textLook.optional(),
   animated: textLook.optional(),
+  /** Each kind of text as a look at the brand's own videos saw it (SEEN_LEAVES). Captions' is captions.seen. */
+  headlineSeen: textAsSeen.optional(),
+  supportingSeen: textAsSeen.optional(),
+  labelSeen: textAsSeen.optional(),
+  callToActionSeen: textAsSeen.optional(),
+  endCardSeen: textAsSeen.optional(),
 }).strict();
 
 export const captions = z.object({
@@ -158,6 +283,8 @@ export const captions = z.object({
   animation: z.enum(ids(CAPTION_ANIMATIONS)).optional(),
   background: textBackground.optional(),
   case: z.enum(["as_spoken", "upper", "lower", "sentence"]).optional(),
+  /** Captions as a look at the brand's own videos saw them, in the look's own words (SEEN_LEAVES). */
+  seen: captionsAsSeen.optional(),
 }).strict();
 
 const cutsPerMinRange = rangeOf(z.number().min(0).max(600));
@@ -204,6 +331,9 @@ export const composition = z.object({
   safeMarginFrac: z.number().min(0).max(0.3).optional(),
   logo: z.object({ use: z.boolean(), slot: slot.optional(), position: point.optional() }).strict().optional(),
   consistency: short.optional(),
+  /** The framing, and what was done to the picture in the edit, as a look at the brand's own videos saw them (SEEN_LEAVES). */
+  seen: framingAsSeen.optional(),
+  treatmentSeen: treatmentAsSeen.optional(),
 }).strict();
 
 const transitionId = z.enum(ids(TRANSITIONS));
@@ -228,6 +358,8 @@ export const audio = z.object({
    * is louder). A measurement of the whole sound (lib/editingDna/look.ts), not the level of one part of it.
    */
   loudnessLufs: rangeOf(z.number().min(-70).max(5)).optional(),
+  /** Speech as counted from the transcripts of the brand's own videos (TOLD_LEAVES). Counted, not measured. */
+  heard: heardAsCounted.optional(),
 }).strict();
 
 export const color = z.object({
@@ -251,6 +383,8 @@ export const color = z.object({
   pictureContrast: rangeOf(z.number().min(0).max(100)).optional(),
   pictureSaturation: rangeOf(z.number().min(0).max(100)).optional(),
   pictureWarmth: rangeOf(z.number().min(-100).max(100)).optional(),
+  /** The picture's colour in words, as a look at the brand's own videos saw it (SEEN_LEAVES). */
+  seen: colorAsSeen.optional(),
 }).strict();
 
 /**
@@ -264,18 +398,71 @@ export const color = z.object({
  *   beside  the leaves that speak about the same property another way (an adjustment, a look in words). A measured
  *           range and one of those cannot be compared by any rule, so a contradiction between them is not detected.
  *           What is done instead: the person is told when they hold both (lib/editingDna/answers.ts besideMeasured),
- *           and the model is told by the gloss.
+ *           and the model is told by the gloss. (A range the customer REJECTED reaches the model as something to
+ *           avoid, with its numbers and the preference's own name and without the gloss: lib/editingKnowledge/
+ *           conflicts.ts writes that line.)
+ * The gloss names the scale and does not say "measured": a range typed by hand sits at the same place as one
+ * SOCIA measured, and the model must not read a person's wish as a measurement of their videos.
  * Loudness has no leaf beside it: `audio.musicVolume` is the level of the music alone, not of the whole sound.
  */
 const ON_A_CUT = "not checked on a cut";
 const UNCHECKED = `${ON_A_CUT} or against a grade or adjustment`;
 export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly string[] }> = {
-  "color.pictureBrightness": { gloss: `measured, 0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
-  "color.pictureContrast": { gloss: `measured, 0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
-  "color.pictureSaturation": { gloss: `measured, 0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
-  "color.pictureWarmth": { gloss: `measured, below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
-  "audio.loudnessLufs": { gloss: `measured in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
+  "color.pictureBrightness": { gloss: `0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
+  "color.pictureContrast": { gloss: `0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
+  "color.pictureSaturation": { gloss: `0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
+  "color.pictureWarmth": { gloss: `below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
+  "audio.loudnessLufs": { gloss: `in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
 };
+
+/**
+ * The places that hold what a look at the brand's own videos saw, in the look's own words. Each has:
+ *   of      what it is about: one kind of text (a look's role), or one of the three things a look says of the
+ *           picture;
+ *   from    what it was found in: always "look" here (a model's look at still frames). The places for what was heard
+ *           are TOLD_LEAVES, below; FOUND_LEAVES is both lists;
+ *   beside  the other places of this schema that can say the same thing another way (a hex colour, a slot, a
+ *           font, a grade, a look for one kind of text, a measured range). Not all of them are places the editor
+ *           has a setting for.
+ *           One fact can so be held twice, once as seen and once at another place. Nothing compares the two.
+ *           The person is told when they hold both (lib/editingDna/answers.ts besideSeen). A place here reaches no
+ *           cut as it is (lib/editingKnowledge/retrieve.ts takes it out first); what the other places do on a cut
+ *           is theirs. For the captions, the three parts whose word names an editor's choice exactly are carried
+ *           over into those places, and only where nothing else of the brand's speaks there (conflicts.ts carriedFrom).
+ */
+export type FoundFrom = "look" | "transcript" | "both";
+export const SEEN_LEAVES: Record<string, { of: "caption" | "headline" | "supporting" | "label" | "call_to_action" | "end_card" | "composition" | "techniques" | "color"; from: "look"; beside: readonly string[] }> = {
+  "captions.seen": { of: "caption", from: "look", beside: ["captions.style", "captions.font", "captions.color", "captions.placement", "captions.sizeFrac", "captions.wordsPerPage", "captions.highlight", "captions.background", "captions.case"] },
+  "typography.headlineSeen": { of: "headline", from: "look", beside: ["typography.headline"] },
+  "typography.supportingSeen": { of: "supporting", from: "look", beside: ["typography.supporting"] },
+  "typography.labelSeen": { of: "label", from: "look", beside: ["typography.label"] },
+  "typography.callToActionSeen": { of: "call_to_action", from: "look", beside: ["typography.callToAction", "cta.placement"] },
+  "typography.endCardSeen": { of: "end_card", from: "look", beside: ["typography.endCard"] },
+  "composition.seen": { of: "composition", from: "look", beside: ["shots.framing", "composition.subject"] },
+  "composition.treatmentSeen": { of: "techniques", from: "look", beside: ["composition.logo", "animation.effects", "animation.avoidEffects"] },
+  "color.seen": { of: "color", from: "look", beside: ["color.grade", "color.brightness", "color.contrast", "color.saturation", "color.brandColors", "color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth"] },
+};
+
+/**
+ * The places that hold what was found in what was HEARD in the brand's own videos (each video's transcript) and in
+ * how each is told (a model's reading of that transcript), with, for the hook and the call to action, what a look saw
+ * in the frames (lib/editingDna/toldPatterns.ts). The same three fields as SEEN_LEAVES; `from` is "transcript" (the
+ * transcript and a reading of it only) or "both" (those, and what a look saw). They are held to everything the
+ * places of SEEN_LEAVES are held to on a cut (conflicts.ts withoutSeen reads FOUND_LEAVES), and nothing of them is
+ * carried into any of the editor's places. They are a list of their own, not in SEEN_LEAVES, because the findings
+ * from a look (lib/editingDna/seenFindings.ts) are named and worded from SEEN_LEAVES one by one.
+ */
+export const TOLD_LEAVES: Record<string, { of: "heard" | "hook" | "story" | "ask"; from: Exclude<FoundFrom, "look">; beside: readonly string[] }> = {
+  "audio.heard": { of: "heard", from: "transcript", beside: ["audio.voiceover"] },
+  "hooks.found": { of: "hook", from: "both", beside: ["hooks.kinds", "hooks.styles", "shots.opening"] },
+  "storytelling.found": { of: "story", from: "transcript", beside: ["storytelling.opening", "storytelling.structure", "storytelling.ending"] },
+  "cta.found": { of: "ask", from: "both", beside: ["cta.kind", "cta.timing"] },
+};
+
+/** Every place that holds what was found in the brand's own videos, in the words it was found in: what a look saw, and what was heard. None reaches a cut as it is. */
+export const FOUND_LEAVES: Readonly<Record<string, { of: (typeof SEEN_LEAVES)[string]["of"] | (typeof TOLD_LEAVES)[string]["of"]; from: FoundFrom; beside: readonly string[] }>> = { ...SEEN_LEAVES, ...TOLD_LEAVES };
+/** Whether a path is one of FOUND_LEAVES (own keys only: "toString" is not a place). */
+export const isFoundPath = (path: string): boolean => Object.hasOwn(FOUND_LEAVES, path);
 
 export const animation = z.object({
   zoom: usage.optional(),
@@ -289,17 +476,23 @@ export const storytelling = z.object({
   structure: short.optional(),
   productPresentation: short.optional(),
   ending: short.optional(),
+  /** How the brand's own videos are told, as readings of their transcripts found it (TOLD_LEAVES). */
+  found: storyAsFound.optional(),
 }).strict();
 
 export const hooks = z.object({
   kinds: z.array(z.enum(HOOK_KINDS)).max(12).optional(),
   styles: z.array(z.enum(HOOK_STYLES)).max(6).optional(),
+  /** How the brand's own videos open, as found in their transcripts and frames (TOLD_LEAVES). */
+  found: hookAsFound.optional(),
 }).strict();
 
 export const cta = z.object({
   kind: z.enum(["follow", "comment", "save", "share", "visit", "buy", "book", "dm", "none"]).optional(),
   placement: slot.optional(),
-  timing: z.enum(["start", "middle", "end"]).optional(),
+  timing: z.enum(VIDEO_THIRDS).optional(),
+  /** Calls to action in the brand's own videos, as found in their transcripts and frames (TOLD_LEAVES). */
+  found: askAsFound.optional(),
 }).strict();
 
 export const styleSpec = z.object({
@@ -363,4 +556,8 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "color.brightness": "color_grade",
   "color.contrast": "color_grade",
   "color.saturation": "color_grade",
+  // What was seen in the brand's own videos, in a look's words: the editor has no operation that takes it.
+  ...Object.fromEntries(Object.keys(SEEN_LEAVES).map((path) => [path, "look_as_seen"])),
+  // What was heard in them and how they are told, as found: nor anything that takes that.
+  ...Object.fromEntries(Object.keys(TOLD_LEAVES).map((path) => [path, "as_told"])),
 };

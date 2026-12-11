@@ -6,6 +6,7 @@
 
 import { DAY_MS, fmtNum, relTime } from "../overview";
 import type { TtVideo } from "../tiktokAuth";
+import { followerPoints as toFollowerPoints, type FollowerPoint } from "../followers";
 
 export type TtConnRow = {
   display_name?: string | null;
@@ -19,10 +20,34 @@ export type TtConnRow = {
   last_synced_at?: string | null;
 };
 
-/** Likes + comments + shares on a video, or null when TikTok returned none. */
+/** Likes + comments + shares on a video, or null unless TikTok returned all three (never a partial sum). */
 export function ttVideoEngagement(v: TtVideo): number | null {
-  const parts = [v.likes, v.comments, v.shares].filter((x): x is number => x != null);
-  return parts.length ? parts.reduce((a, b) => a + b, 0) : null;
+  if (v.likes == null || v.comments == null || v.shares == null) return null;
+  return v.likes + v.comments + v.shares;
+}
+
+const SETTLE_MS = 2 * DAY_MS;
+
+/**
+ * True when TikTok's per-video counts can't be real: the account has lifetime
+ * likes, yet every listed video older than two days reports 0 views. A public
+ * video that has been up for days does not have 0 views, so these zeros mean
+ * TikTok withheld the counts for this connection (seen in production: every
+ * video "0 views, 0 likes" beside a large lifetime like count). They are shown
+ * as not reported, never as zeros, and nothing is ranked or averaged on them.
+ */
+export function ttCountsWithheld(lifetimeLikes: number | null | undefined, videos: TtVideo[], now = new Date()): boolean {
+  if (!lifetimeLikes || lifetimeLikes <= 0) return false;
+  const settled = videos.filter((v) => v.createdAt && now.getTime() - new Date(v.createdAt).getTime() >= SETTLE_MS);
+  return settled.length > 0 && settled.every((v) => v.views === 0);
+}
+
+/** The row's videos with withheld counts turned into "not reported" (null). */
+export function trustedTtVideos(row: TtConnRow, now = new Date()): { videos: TtVideo[]; withheld: boolean } {
+  const raw: TtVideo[] = Array.isArray(row.videos) ? (row.videos as TtVideo[]) : [];
+  const withheld = ttCountsWithheld(row.likes_count, raw, now);
+  if (!withheld) return { videos: raw, withheld };
+  return { videos: raw.map((v) => ({ ...v, views: null, likes: null, comments: null, shares: null })), withheld };
 }
 
 export type TtStat = { key: string; label: string; value: string; note: string; status: "ok" | "unavailable" | "collecting" };
@@ -45,6 +70,15 @@ export type TikTokAnalyticsData = {
   stats: TtStat[];
   topVideos: TtTopVideo[];
   videosInRange: number;
+  /** Every listed video (TikTok's 20 most recent), newest first, for the content table. */
+  videos: TtTopVideo[];
+  /** What the top list is ordered by; "recent" when no count is reported for every video. */
+  rankBasis: "views" | "engagement" | "recent";
+  /** Set when TikTok's per-video counts were withheld (see ttCountsWithheld). */
+  countsNote: string | null;
+  /** SOCIA's own daily follower snapshots (TikTok gives no history), and their summary inside the range. */
+  followerPoints: FollowerPoint[];
+  followerStats: { now: number | null; net: number | null; days: number; firstDay: string | null };
   /** Honest note about the missing daily trend (no fake chart is drawn). */
   historyNote: string;
   /** When SOCIA last read these counts from TikTok, and that age in words. */
@@ -53,10 +87,10 @@ export type TikTokAnalyticsData = {
   unavailable: { label: string; why: string }[];
 };
 
-export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rangeLabel: string; now?: Date }): TikTokAnalyticsData {
+export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rangeLabel: string; now?: Date; snapshots?: { day: string; followers: number | null }[] }): TikTokAnalyticsData {
   const { row, days, rangeLabel } = input;
   const now = input.now ?? new Date();
-  const videos: TtVideo[] = Array.isArray(row.videos) ? (row.videos as TtVideo[]) : [];
+  const { videos, withheld } = trustedTtVideos(row, now);
   const since = now.getTime() - days * DAY_MS;
   const inRange = videos.filter((v) => v.createdAt && new Date(v.createdAt).getTime() >= since);
 
@@ -94,29 +128,40 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
       key: "avg",
       label: "Avg engagement / video",
       value: avgEng != null ? fmtNum(avgEng) : "—",
-      note: avgEng != null ? `likes + comments + shares · last ${engVideos.length} videos` : "needs video data",
+      note: avgEng != null ? `likes + comments + shares · last ${engVideos.length} videos` : videos.length ? "not reported by TikTok" : "no videos synced yet",
       status: avgEng != null ? "ok" : "unavailable",
     },
   ];
 
-  // Rank by views when TikTok served them, else by engagement.
-  const haveViews = videos.some((v) => v.views != null);
-  const topVideos: TtTopVideo[] = [...videos]
-    .map((v) => ({ v, key: haveViews ? v.views ?? -1 : ttVideoEngagement(v) ?? -1 }))
-    .sort((a, b) => b.key - a.key)
-    .slice(0, 6)
-    .map(({ v }) => ({
-      id: v.id,
-      title: (v.caption ?? "").split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 80) || "(no caption)",
-      cover: v.cover,
-      url: v.url,
-      views: v.views,
-      likes: v.likes,
-      comments: v.comments,
-      shares: v.shares,
-      engagement: ttVideoEngagement(v),
-      published: v.createdAt,
-    }));
+  // Rank only on a count every video has: never on missing views.
+  const rankBasis: TikTokAnalyticsData["rankBasis"] = videos.length && videos.every((v) => v.views != null)
+    ? "views"
+    : videos.length && videos.every((v) => ttVideoEngagement(v) != null) ? "engagement" : "recent";
+  const toRow = (v: TtVideo): TtTopVideo => ({
+    id: v.id,
+    title: (v.caption ?? "").split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 80) || "(no caption)",
+    cover: v.cover,
+    url: v.url,
+    views: v.views,
+    likes: v.likes,
+    comments: v.comments,
+    shares: v.shares,
+    engagement: ttVideoEngagement(v),
+    published: v.createdAt,
+  });
+  const newest = [...videos].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  const ranked = rankBasis === "recent" ? newest : [...videos].sort((a, b) => (rankBasis === "views" ? b.views! - a.views! : ttVideoEngagement(b)! - ttVideoEngagement(a)!));
+  const topVideos = ranked.slice(0, 6).map(toRow);
+
+  const followerPoints = toFollowerPoints(input.snapshots ?? []);
+  const sinceDay = new Date(since).toISOString().slice(0, 10);
+  const rangePts = followerPoints.filter((p) => p.day >= sinceDay);
+  const followerStats = {
+    now: row.follower_count ?? null,
+    net: rangePts.length >= 2 ? rangePts[rangePts.length - 1].followers - rangePts[0].followers : null,
+    days: followerPoints.length,
+    firstDay: followerPoints[0]?.day ?? null,
+  };
 
   return {
     profile: {
@@ -129,10 +174,17 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     stats,
     topVideos,
     videosInRange: inRange.length,
+    videos: newest.map(toRow),
+    followerPoints: rangePts,
+    followerStats,
+    rankBasis,
+    countsNote: withheld
+      ? "TikTok sent 0 views for every recent video, but your account has lifetime likes, so those counts can't be right. SOCIA shows them as not reported instead of zero, and asks TikTok again on every daily sync."
+      : null,
     syncedAt,
     syncedLabel,
     historyNote:
-      "TikTok's developer API doesn't provide a day-by-day performance series for connected accounts, so SOCIA shows per-video totals instead of a daily trend. If TikTok grants analytics access to this connection, the trend will appear here.",
+      "TikTok's developer API doesn't provide a day-by-day performance series for connected accounts, so SOCIA shows per-video totals instead of a daily trend.",
     unavailable: [
       { label: "Daily performance trend", why: "TikTok's current API returns per-video totals, not a per-day time series, for this connection type." },
       { label: "Audience demographics", why: "Not available through TikTok's current developer API for connected accounts." },

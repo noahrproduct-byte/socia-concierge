@@ -120,7 +120,7 @@ export class HiggsfieldProvider implements GenerationProvider {
   }
 
   private async call(url: string, init: RequestInit = {}): Promise<{ status: number; json: unknown }> {
-    if (!this.key) throw new GenerationError("AI Studio's generation service is not configured.", "not_configured");
+    if (!this.key) throw new GenerationError("The drawing service is not configured.", "not_configured");
     const res = await this.fetchImpl(url, {
       ...init,
       headers: { "Content-Type": "application/json", Authorization: `Key ${this.key}`, ...(init.headers ?? {}) },

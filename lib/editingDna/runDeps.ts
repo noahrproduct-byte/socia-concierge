@@ -5,11 +5,39 @@
 import { editingKnowledgeFor } from "@/lib/editingKnowledge/flag";
 import { getIgSnapshot } from "@/lib/instagramSync";
 import { workspacesByIds } from "@/lib/workspaces";
-import { readVideoFile } from "./readFile";
+import { addJobSpend, jobBudgetSpent } from "@/lib/jobBudget";
+import { JOB_LOOK } from "@/lib/videoObservations/askModel";
+import { JOB_STORY } from "@/lib/videoObservations/askStory";
+import { getTranscriptionProvider } from "@/lib/transcribe";
+import { heldTranscript, soundBucket, storyMaxUsd, storyOn, transcriptMaxUsd, transcriptMode, type HeardDeps } from "./listenAgain";
+import { readVideoFile, soundOfFile, stillsOfFile } from "./readFile";
 import type { JobDeps } from "./runJob";
+import { lookMaxUsd, studyLook, studyLookOn, type StudyLookDeps } from "./studyLook";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
+
+/** The guards and the model of a look, as the product has them: the setting, the model with a time limit, the day's ceiling and total. */
+const lookDeps = (svc: Supa, leftMs: () => number): StudyLookDeps => ({ svc, on: studyLookOn, ...JOB_LOOK, spent: () => jobBudgetSpent("editing-dna-look"), addSpend: (micros) => addJobSpend(micros), leftMs, now: () => new Date(), maxUsd: () => lookMaxUsd() });
+
+/**
+ * The settings, guards, recogniser, bucket and model of the pass that hears videos already read. Each setting and the
+ * recogniser are asked at the moment of use, never kept from when this was made.
+ */
+const heardDeps = (svc: Supa, leftMs: () => number): HeardDeps => ({
+  svc, transcriptMode: () => transcriptMode(), storyOn: () => storyOn(),
+  spent: () => jobBudgetSpent("editing-dna-heard"), addSpend: (micros) => addJobSpend(micros), leftMs, now: () => new Date(),
+  transcriptMaxUsd: () => transcriptMaxUsd(), storyMaxUsd: () => storyMaxUsd(),
+  held: (ownerId, fingerprint) => heldTranscript(svc, ownerId, fingerprint),
+  bucket: soundBucket(svc),
+  // The app's one recogniser (lib/transcribe). Asked with no options: no speaker labels.
+  provider: () => {
+    const p = getTranscriptionProvider();
+    return p ? { name: p.name, submit: (url, o) => p.submit(url, { timeoutMs: o.timeoutMs }), poll: (job, o) => p.poll(job, { timeoutMs: o.timeoutMs }), remove: (job) => (p.remove ? p.remove(job).catch(() => ({ ok: false })) : Promise.resolve({ ok: false })) } : null;
+  },
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  ...JOB_STORY,
+});
 
 export function runDeps(svc: Supa): JobDeps {
   return {
@@ -41,6 +69,15 @@ export function runDeps(svc: Supa): JobDeps {
       if (!media.length && (snap.media_count ?? 0) > 0) throw new Error("The account has posts, but none could be loaded.");
       return { media, collectedAt: snap.last_synced_at ?? null };
     },
-    read: (url) => readVideoFile(url),
+    read: (url, opts) => readVideoFile(url, opts),
+    // The look at each video's frames: only with EDITING_DNA_LOOK=1 on this server, which no server has. With the
+    // setting off nothing is made here, so the reader is asked for no still and no model is reachable from a run.
+    // On, every look is under the automatic jobs' daily AI ceiling (lib/jobBudget.ts) and adds what it cost to it.
+    look: ({ leftMs }) => (studyLookOn() ? studyLook(lookDeps(svc, leftMs)) : undefined),
+    // The pass that looks at videos already read: the same setting, the same guards, the same model.
+    lookAgain: ({ leftMs }) => (studyLookOn() ? { look: lookDeps(svc, leftMs), stills: (url, a) => stillsOfFile(url, a) } : undefined),
+    // The pass that hears videos already read: only with EDITING_DNA_TRANSCRIPT or EDITING_DNA_STORY set on this
+    // server, which no server has. With both off nothing is made here, so no recogniser and no model is reachable.
+    listenAgain: ({ leftMs }) => (transcriptMode() !== "off" || storyOn() ? { heard: heardDeps(svc, leftMs), sound: (url, a) => soundOfFile(url, a) } : undefined),
   };
 }

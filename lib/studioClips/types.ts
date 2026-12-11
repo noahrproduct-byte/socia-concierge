@@ -107,7 +107,7 @@ export type ClipCard = {
   model: string;
   createdAt: string;
   /** How closely it was looked at (lib/studioClips/teach.ts CARD_DETAIL); absent = the first, coarse cards. */
-  detail?: number;
+  detail?: number; /** The content format the model read this clip as (editingKnowledge/style.ts FORMATS), asked only with the decision step on (analysis.ts clipCard `format`); on one line: lines below are pinned by number. */ format?: import("@/lib/editingKnowledge/style").ContentFormat;
 };
 
 export type StudioClip = {
@@ -371,6 +371,10 @@ export type Edl = {
   actionSound?: boolean;
   /** The sound mixed in, from the person's own playlist (lib/music/tracks.ts), and the two levels they chose. */
   soundtrack?: Soundtrack;
+  /** The text safe zone of the destination the cut was made for (lib/safeZones.ts). Absent = the editor's zone, which every cut made before platform zones keeps. */
+  safeZone?: import("../safeZones").SafeZoneId;
+  /** The brand's confirmed look was applied to this cut, once (lib/studioClips/brandLook.ts): the preference and when. Absent = not applied. */
+  brandLook?: { id: string; at: string };
   /** When SOCIA coloured the cut on its own (lib/studioClips/autoLook.ts), once per cut whatever happened. */
   lookAuto?: string;
   /** The editing style the cut was made in (lib/studioClips/profiles.ts): its pacing, joins and speech trimming. Absent = food and process. */
@@ -410,7 +414,7 @@ export type Edl = {
    * lines in a dark pill under the accent rule, captions following the video's font.
    */
   textLook?: "clean";
-};
+  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision };
 
 /** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
 export type EdlLogo = { src: string; name?: string; corner?: true; ending?: true };
@@ -486,6 +490,12 @@ export type EdlBrief = {
   guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */
   voiceover?: VoiceoverAsk;
+  /**
+   * The kind of video the person said this cut is ("Kind of video" in Make a video your way), as its key
+   * (lib/editingKnowledge/kindScope.ts kindKey), on a cut whose request named one (lib/editingDna/cutKinds.ts). A
+   * record of what this cut read: nothing reads it back, and it is never given to the editing model.
+   */
+  kind?: string;
 };
 
 /** A voiceover the person asked for: on, and their notes on what it should say (the business, the offer, the story, the tone). */
@@ -668,11 +678,21 @@ export type BuildPlayerData = {
   presets?: VideoPresets;
   /** The viewer may change the brand's preset (owners and admins). */
   canManageBrand?: boolean;
+  /** Whether the editor offers "Remember this" (lib/editingLearning/rememberGate.ts); absent is off. */
+  remember?: import("@/lib/editingLearning/rememberPrompt").RememberGateView;
   /** The cut's soundtrack, playable: signed URL by track id (one entry, when the cut has music). */
   music?: Record<string, string>;
+  /**
+   * The cut's stored soundtrack, when it was not served this time, and why: `cannot_verify` (a read failed; loading
+   * again may work) or `not_available` (not this account's file, or a former teammate's). The stored cut is unchanged
+   * either way.
+   */
+  musicUnserved?: MusicUnserved;
   /** The voiceover's voiced lines: signed URL by storage path. */
   voice?: Record<string, string>;
 };
+
+export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };
 
 /** Output canvas for every build (vertical, Reels/TikTok/Shorts). */
 export const OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;

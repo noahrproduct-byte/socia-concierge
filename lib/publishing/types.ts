@@ -162,7 +162,7 @@ export type FacebookSettings = {
   title: string | null;
 };
 
-/** TikTok has no integration yet. Shape follows the Content Posting API for when it does. */
+/** post_info for the Content Posting API. Interactions start off: TikTok's guidelines ask that the creator turns each one on. */
 export type TikTokSettings = {
   caption: string | null;
   /** Must be one of creator_info.privacy_level_options; null = not chosen. */
@@ -171,6 +171,8 @@ export type TikTokSettings = {
   allowDuet: boolean;
   allowStitch: boolean;
   coverTimestampMs: number | null;
+  /** The "Disclose video content" switch. Absent on older drafts: read as on when either choice below is set. */
+  disclose?: boolean;
   brandContent: boolean;
   brandOrganic: boolean;
   aiGenerated: boolean;
@@ -193,7 +195,7 @@ export function defaultSettings<P extends Platform>(platform: P): SettingsByPlat
       playlistId: null, notifySubscribers: true, license: "youtube", embeddable: true, recordingDate: null, language: null, thumbnailMediaId: null,
     },
     facebook: { format: "feed", caption: null, title: null },
-    tiktok: { caption: null, privacy: null, allowComments: true, allowDuet: true, allowStitch: true, coverTimestampMs: null, brandContent: false, brandOrganic: false, aiGenerated: false },
+    tiktok: { caption: null, privacy: null, allowComments: false, allowDuet: false, allowStitch: false, coverTimestampMs: null, disclose: false, brandContent: false, brandOrganic: false, aiGenerated: false },
   };
   return all[platform];
 }

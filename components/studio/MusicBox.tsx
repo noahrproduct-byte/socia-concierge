@@ -61,7 +61,9 @@ function peaksBetween(buf: AudioBuffer, fromSec: number, toSec: number, bars: nu
   return out;
 }
 
-export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0, onSoundtrack, onLevels, onDuck, onTrackUrl, onStart, videoSec = 0, trackUrl = null }: {
+export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0, onSoundtrack, onLevels, onDuck, onTrackUrl, onStart, videoSec = 0, trackUrl = null, notPlaying = false }: {
+  /** The cut's stored music wasn't served this time (components/studio/CutMusicCard.tsx says why): no levels for it, only taking it out. */
+  notPlaying?: boolean;
   buildId: string;
   edl: Edl;
   canEdit: boolean;
@@ -282,7 +284,9 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
   };
 
   const del = async (t: Track) => {
-    if (!window.confirm(`Remove “${t.name}” from your playlist? A video using it keeps playing it until you pick another sound.`)) return;
+    // A former team member's sound already plays in no video (lib/music/tracks.ts soundtrackOwned), so it says so.
+    const ask = t.unavailable ? `Remove “${t.name}” from your playlist? Videos that use it already play without it.` : `Remove “${t.name}” from your playlist? A video using it will need another sound before it can be exported.`;
+    if (!window.confirm(ask)) return;
     setBusyId(t.id);
     const res = await fetch(`/api/studio/tracks/${t.id}`, { method: "DELETE" }).catch(() => null);
     setBusyId(null);
@@ -383,6 +387,19 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
           <ol className="cbm-list">
             {filterTracks(tracks, lists, listId, query).map((t) => {
               const inUse = st?.trackId === t.id;
+              // A track a former team member left: SOCIA can't show it is this library's file, so it never plays or
+              // goes in a video (lib/music/tracks.ts formerTeamTrack). The owner can remove it.
+              if (t.unavailable) return (
+                <li key={t.id}>
+                  <div className="cbm-track">
+                    <b>{t.name}</b>
+                    <small>Uploaded by someone no longer on your team. You can remove it.</small>
+                  </div>
+                  <div className="sd-track-actions">
+                    {canEdit && <button type="button" className="sd-iconbtn" aria-label={`Remove ${t.name} from your playlist`} disabled={busyId === t.id} onClick={() => void del(t)}><Trash2 size={13} /></button>}
+                  </div>
+                </li>
+              );
               return (
                 <li key={t.id} className={inUse ? "on" : ""}>
                   <div className="cbm-track">
@@ -395,7 +412,7 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
                   <div className="sd-track-actions">
                     {t.url && <button type="button" className="sd-iconbtn" aria-label={listening === t.id ? `Stop ${t.name}` : `Listen to ${t.name}`} onClick={() => toggleListen(t)}>{listening === t.id ? <Pause size={13} /> : <Play size={13} />}</button>}
                     {canEdit && (inUse
-                      ? <span className="cb-badge built"><Check size={11} /> In the video</span>
+                      ? (notPlaying ? <span className="cb-badge">In the video, not playing</span> : <span className="cb-badge built"><Check size={11} /> In the video</span>)
                       : <button type="button" className="ov-btn ghost small" disabled={busyId === t.id || fixture} onClick={() => void putInCut(t)}>{busyId === t.id ? <Loader2 size={12} className="spin" /> : <Music size={12} />} Use this</button>)}
                     {canEdit && (
                       <details className="cbm-pl">
@@ -417,7 +434,12 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
           </>
         )}
 
-      {st && (
+      {st && notPlaying && canEdit && (
+        <div className="cbm-mix">
+          <button type="button" className="ov-btn ghost small" onClick={() => void remove()}><X size={12} /> Take the music out</button>
+        </div>
+      )}
+      {st && !notPlaying && (
         <div className="cbm-mix">
           <b>Mix: {st.name}</b>
           <SongPart key={st.trackId} url={trackUrl} name={st.name} startSec={st.startSec ?? 0} videoSec={videoSec} savedSec={tracks?.find((t) => t.id === st.trackId)?.durationSec ?? null} canEdit={canEdit && Boolean(onStart)} onStart={(sec) => onStart?.(sec)} />

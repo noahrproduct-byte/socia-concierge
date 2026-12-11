@@ -11,6 +11,7 @@
 // the next invocation (lib/nicheScan/run.ts). Everything here is pure.
 
 import { provenReels, type TrendingReel } from "../trendSignals";
+import type { ScanLookState } from "../editingKnowledge/references/scanLook";
 
 export const NICHE_SCAN_KIND = "niche_scan";
 
@@ -116,6 +117,13 @@ export type ScanState = {
   /** Plain notes on what could not be read, shown with the playbook. */
   notes: string[];
   startedAt: string;
+  /**
+   * The competitor looks begun after the playbook is written (lib/editingKnowledge/references/scanLook.ts): the
+   * Reel codes done this job and what came of each. Present only when the look setting and the editing knowledge
+   * switch were both on; absent on every scan today. Like the whole state, it can be written by the owner's own
+   * session, so scanLook.ts reads it through a strict schema and lets nothing in it choose a video, a key or a count.
+   */
+  look?: ScanLookState;
 };
 
 export function initialState(size: ScanSize, niche: string | null, now: Date): ScanState {
@@ -141,7 +149,10 @@ export function mergeReels(have: TrendingReel[], add: TrendingReel[]): TrendingR
     .slice(0, READ_CAP);
 }
 
-/** A stored state, or null when it isn't one this version wrote. */
+/**
+ * A loose check of a state's shape, or null. Not for running a job: a step runs only from a state the server signed
+ * and the strict schema accepts (lib/nicheScan/state.ts openState); the card reads it with viewState.
+ */
 export function readState(v: unknown): ScanState | null {
   const s = v as ScanState | null;
   return s && s.v === 1 && PHASE_ORDER.includes(s.phase) && s.counts ? s : null;
@@ -154,7 +165,21 @@ export const stepFits = (phase: ScanPhase, msLeft: number): boolean => phase !==
 export const nextPhase = (p: ScanPhase): ScanPhase => PHASE_ORDER[Math.min(PHASE_ORDER.length - 1, PHASE_ORDER.indexOf(p) + 1)];
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const compactCaption = (s: string | null) => (s ? s.replace(/\s+/g, " ").trim().slice(0, 300) : null);
+/**
+ * At most `max` UTF-16 units of `s`, cut between code points (an emoji is kept whole or left out), with any lone
+ * surrogate removed, so no half character is ever stored or sent in a prompt. Pure.
+ */
+export function cutText(s: string, max: number): string {
+  const clean = s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+  if (clean.length <= max) return clean;
+  let out = "";
+  for (const ch of clean) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out;
+}
+const compactCaption = (s: string | null) => (s ? cutText(s.replace(/\s+/g, " ").trim(), 300) : null);
 
 /** A ranked Reel as the scan keeps it. */
 export function toScanReel(r: TrendingReel, id: string, proven: boolean): ScanReel {

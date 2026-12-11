@@ -31,6 +31,7 @@ import { readinessLines, readinessOf, readinessThresholds } from "./starter/read
 import { intelFor } from "./intel/profileLoad";
 import { opportunitiesFrom } from "./intel/opportunitiesLoad";
 import { opportunitiesEvidence } from "./intel/opportunities";
+import { QUOTED_DATA_RULE, quoted } from "./quotedData";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -85,6 +86,7 @@ function systemPrompt(page: AskPage, profile: Profile | null, kind: BrandKind, h
 Rules:
 - Cite only numbers that appear in the evidence. If something isn't there, say it isn't available; never estimate views, reach, growth, virality odds or competitor metrics.
 - Never claim platform algorithm rules as facts.
+- ${QUOTED_DATA_RULE} The same holds for other accounts' names, bios, places, categories and web-research notes in the evidence.
 - "text" is a 1-3 sentence direct answer in plain English. Short. No headings, no markdown, no em dashes (use commas or full stops), and never quote a post's id; refer to posts by their title in quotes.
 - actions: 1-3 real next steps from the allowed types; "note" carries the text that action needs (a plan note, a caption seed, an analytics tab id like "times" or "content", or nothing).
 - postId: the id (in square brackets in the evidence) of the single post most relevant to the answer, or "" when none.
@@ -223,11 +225,9 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
       const sel = accounts.find((a) => [a.platform_account_id, a.handle, a.display_name].some((v) => (v ?? "").toLowerCase() === key || (v ?? "").toLowerCase().includes(key)));
       const selName = (sel?.display_name ?? sel?.handle ?? ctx.competitorName ?? "").toLowerCase();
       const theirs = winning.filter((w) => selName && (w.account_name ?? "").toLowerCase().includes(selName.replace(/^@/, "")));
-      parts.push(`# The competitor the user selected: ${ctx.competitorName ?? ctx.competitorId ?? "unknown"} (${ctx.competitorPlatform ?? sel?.platform ?? "platform unknown"})`,
-        sel ? `Followers/subscribers: ${n(sel.followers)}; location ${sel.location ?? "unknown"}; category ${sel.category ?? "unknown"}; classification ${sel.classification}.` : "No stored profile row for this account beyond the name.",
-        ...(ctx.comparisons?.length ? [`Measured comparison (you vs them): ${ctx.comparisons.join("; ")}`] : ["No measured comparison lines were provided."]),
-        ...selectedIgLines(igSnaps, [sel?.handle, ctx.competitorId, ctx.competitorName]),
-        theirs.length ? `Their analysed content:\n${theirs.slice(0, 8).map((w) => `- "${w.title ?? "(untitled)"}" · views ${n(w.views)}, likes ${n(w.likes)}, comments ${n(w.comments)}${w.multiplier != null ? `, ${Number(w.multiplier).toFixed(1)}× their median` : ""}${w.trend_tags?.length ? ` · features: ${w.trend_tags.join(", ")}` : ""}${w.why_recommended ? ` · web-research note: ${w.why_recommended}` : ""}`).join("\n")}` : "No analysed posts stored for this account.");
+      parts.push(`# The competitor the user selected: ${quoted(ctx.competitorName ?? ctx.competitorId ?? "unknown", 120)} (${ctx.competitorPlatform ?? sel?.platform ?? "platform unknown"})`,
+        ...selectedCompetitorLines(sel ?? null, theirs, igSnaps, [sel?.handle, ctx.competitorId, ctx.competitorName]),
+        ...(ctx.comparisons?.length ? [`Measured comparison (you vs them): ${ctx.comparisons.join("; ")}`] : ["No measured comparison lines were provided."]));
     }
   }
 
@@ -278,6 +278,22 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
   return { system: systemPrompt(ctx.page, profile, kind, hasPlace), evidence: parts.join("\n\n"), posts: acct.posts, plan, handle: acct.handle, kind, placeFilming: !kind.app && kind.business };
 }
 
+type SelectedAccount = { followers: number | null; location: string | null; category: string | null; classification: string };
+type TheirPost = { title: string | null; views: number | null; likes: number | null; comments: number | null; multiplier: number | null; trend_tags: string[] | null; why_recommended: string | null };
+
+/**
+ * What Ask is told about the competitor the person selected: its stored profile, its saved Instagram read and its
+ * analysed posts. Its place, category, captions, titles and web-research notes are other people's words, as quoted
+ * data (lib/quotedData.ts). Pure.
+ */
+export function selectedCompetitorLines(sel: SelectedAccount | null, theirs: TheirPost[], snaps: Map<string, IgSnapRow>, names: (string | null | undefined)[]): string[] {
+  return [
+    sel ? `Followers/subscribers: ${n(sel.followers)}; location ${sel.location ? quoted(sel.location, 80) : "unknown"}; category ${sel.category ? quoted(sel.category, 80) : "unknown"}; classification ${sel.classification}.` : "No stored profile row for this account beyond the name.",
+    ...selectedIgLines(snaps, names),
+    theirs.length ? `Their analysed content:\n${theirs.slice(0, 8).map((w) => `- ${w.title ? quoted(w.title, 140) : "(untitled)"} · views ${n(w.views)}, likes ${n(w.likes)}, comments ${n(w.comments)}${w.multiplier != null ? `, ${Number(w.multiplier).toFixed(1)}× their median` : ""}${w.trend_tags?.length ? ` · features: ${w.trend_tags.join(", ")}` : ""}${w.why_recommended ? ` · web-research note (quoted data): ${quoted(w.why_recommended, 200)}` : ""}`).join("\n")}` : "No analysed posts stored for this account.",
+  ];
+}
+
 /** The selected competitor's saved Instagram read: its numbers and its most-liked recent posts, when SOCIA holds one. */
 function selectedIgLines(snaps: Map<string, IgSnapRow>, names: (string | null | undefined)[]): string[] {
   const keys = names.filter((v): v is string => Boolean(v)).map((v) => v.toLowerCase().replace(/^@/, "").replace(/^instagram:/, ""));
@@ -290,7 +306,8 @@ function selectedIgLines(snaps: Map<string, IgSnapRow>, names: (string | null | 
   return [
     line ? `What Instagram published for them: ${line}.` : "",
     top.length
-      ? `Their recent posts with the most ${top[0].views != null ? "views" : "likes"}:\n${top.map((m) => `- "${(m.caption ?? "(no caption)").split("\n")[0].slice(0, 90)}"${m.timestamp ? ` (${m.timestamp.slice(0, 10)})` : ""} · ${[m.views != null ? `${m.views.toLocaleString("en-US")} views` : null, m.likes != null ? `${m.likes.toLocaleString("en-US")} likes` : null, m.comments != null ? `${m.comments.toLocaleString("en-US")} comments` : null].filter(Boolean).join(", ")}`).join("\n")}`
+      ? `Their recent posts with the most ${top[0].views != null ? "views" : "likes"}:\n${top.map((m) => `- ${m.caption ? `caption (quoted data): ${quoted(m.caption.split("\n")[0], 90)}` : "(no caption)"}${m.timestamp ? ` (${m.timestamp.slice(0, 10)})` : ""} · ${[m.views != null ? `${m.views.toLocaleString("en-US")} views` : null, m.likes != null ? `${m.likes.toLocaleString("en-US")} likes` : null, m.comments != null ? `${m.comments.toLocaleString("en-US")} comments` : null].filter(Boolean).join(", ")}`).join("\n")}`
       : "",
   ].filter(Boolean);
 }
+export { systemPrompt as askSystemPrompt };

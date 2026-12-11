@@ -5,7 +5,8 @@
 // are added to the plan as their own posts, "Monday (animated)", so they never
 // get mixed up with that day's filmed post; "Generate animated videos" makes
 // them all. Server only.
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import type { BrandDetail } from "@/lib/profile";
 import type { PlanItem } from "@/lib/planItems";
@@ -93,13 +94,14 @@ export async function writeAnimatedPosts(opts: { brand: BrandDetail | null; bran
   const filmed = opts.filmed.map((p) => `- ${p.day}: ${p.title ?? p.hook}`).join("\n");
   const wanted = slots ? slots.map((s) => `${WEEK[s.weekday]}${s.slot}`) : WEEK.flatMap((d) => (perDay === 2 ? [`${d}1`, `${d}2`] : [`${d}1`]));
   const call = async (ask: string, only: Set<string>): Promise<PlanItem[]> => {
+    const model = modelFor("animated_plan");
     const res = await anthropic.messages.create({
-      model: MODEL, max_tokens: 6000, system: ANIMATED_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(MODEL, "low") },
+      model, max_tokens: TASKS.animated_plan.maxTokens, system: ANIMATED_SYSTEM,
+      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.animated_plan.effort) },
       messages: [{ role: "user", content: `# Brand\n${opts.brandLine}\n\n# This week's filmed posts\n${filmed || "(none)"}\n\n${ask}` }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(opts.ownerId, "animated_plan", res);
+    recordAiUsage(opts.ownerId, "animated_plan", res, { task: "animated_plan" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
     const posts = cleanAnimatedPosts(JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()), perDay, opts.platform, only);

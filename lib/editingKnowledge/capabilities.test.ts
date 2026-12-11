@@ -8,6 +8,10 @@ import { describe, expect, it } from "vitest";
 import { BRIEF_16_EXAMPLES, CAPABILITIES, CAPABILITY_IDS, canExecute, type Capability } from "./capabilities";
 import { STYLE_CAPABILITY } from "./style";
 import { SEED_TECHNIQUES } from "./seed/techniques";
+import { RESEARCH_TECHNIQUES } from "./seed/research/index";
+
+/** The research entries the capability map blocks (a capability they need is missing), counted at the integration step. */
+const RESEARCH_BLOCKED = 88;
 
 const seed = (id: string) => SEED_TECHNIQUES.find((s) => s.technique.id === id)!.technique;
 
@@ -61,11 +65,11 @@ describe("the capability map", () => {
   it("the new entry points at the lines it says it read", () => {
     const line = (file: string, n: number) => readFileSync(join(process.cwd(), file), "utf8").split("\n")[n - 1];
     const refs = [...CAPABILITIES.text_look_per_purpose.ref.matchAll(/((?:lib|components|app)\/[\w./[\]-]+\.tsx?):(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
-    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 115], ["lib/studioClips/types.ts", 467]]);
+    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 118], ["lib/studioClips/types.ts", 471]]);
     expect(line("lib/studioClips/types.ts", 303)).toMatch(/^export type EdlText = \{/);
-    expect(line("lib/textPresets.ts", 115)).toMatch(/^export const TEXT_PRESETS\b/);
-    expect(line("lib/studioClips/types.ts", 467)).toMatch(/^export type EndCard = \{ location: string; cta: string; site: string; look\?: EndCardLook \};$/);
-    expect(line("lib/studioClips/types.ts", 468)).toBe('export type EndCardLook = "style" | "bold";');
+    expect(line("lib/textPresets.ts", 118)).toMatch(/^export const TEXT_PRESETS\b/);
+    expect(line("lib/studioClips/types.ts", 471)).toMatch(/^export type EndCard = \{ location: string; cta: string; site: string; look\?: EndCardLook \};$/);
+    expect(line("lib/studioClips/types.ts", 472)).toBe('export type EndCardLook = "style" | "bold";');
     // What the entry says of the editor, held against the editor: a line stores a preset and a role and no field of its look.
     const edlText = readFileSync(join(process.cwd(), "lib/studioClips/types.ts"), "utf8").split("\n").slice(302, 317).join("\n");
     expect(edlText).toMatch(/presetId\?: TextPresetId/);
@@ -129,12 +133,17 @@ describe("Test J: a technique needing an unsupported operation is not executable
   });
 
   it("the seed's not-executable techniques are exactly the ones the editor cannot do yet", () => {
-    const blocked = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !canExecute(t).executable)
-      .map((t) => [t.id, canExecute(t).missing.map((g) => g.id)]);
-    expect(blocked).toEqual([
+    const research = new Set(RESEARCH_TECHNIQUES.map((s) => s.technique.id));
+    const blocked = SEED_TECHNIQUES.map((s) => s.technique).filter((t) => !canExecute(t).executable);
+    // SOCIA's own entries: the three of before.
+    expect(blocked.filter((t) => !research.has(t.id)).map((t) => [t.id, canExecute(t).missing.map((g) => g.id)])).toEqual([
       ["change-one-element", ["text_follows_shot"]],
       ["per-line-text-box", ["text_background_per_line"]],
       ["burst-then-hold", ["short_shot"]],
     ]);
+    // The Phase 4 research (all staged, measured 2026-12-07): each blocked one claims no execution (the schema refuses more).
+    const r = blocked.filter((t) => research.has(t.id));
+    expect(r.length).toBe(RESEARCH_BLOCKED);
+    for (const t of r) expect(["not_supported", "guidance_only", undefined], t.id).toContain(t.support?.level);
   });
 });

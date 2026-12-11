@@ -418,6 +418,13 @@
 .cpl-side h3 label { font: inherit; color: inherit; margin: 0; }
 .cpl-ideas-help { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
 .cpl-form #cpl-ideas { min-height: 88px; resize: vertical; }
+/* Reels picked as references (lib/planReferences.ts): kept apart from Your ideas, each removable. */
+.cpl-refs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.cpl-ref { display: flex; align-items: center; gap: var(--sp-2); }
+.cpl-ref img, .cpl-ref-noimg { flex: none; width: 36px; height: 64px; border-radius: var(--r-chip); object-fit: cover; background: var(--surface-raised); border: 1px solid var(--border); }
+.cpl-ref-noimg { display: inline-grid; place-items: center; font-size: var(--fs-meta); color: var(--ink-3); }
+.cpl-ref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.cpl-ref-text small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
 .cpl-acct { display: flex; align-items: center; gap: var(--sp-3); }
 .cpl-acct-av { flex: none; width: 44px; height: 44px; border-radius: var(--r-pill); object-fit: cover; display: inline-grid; place-items: center; background: var(--surface-raised); border: 1px solid var(--border); font-weight: var(--fw-semibold); color: var(--ink-2); }
 .cpl-acct-id { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: 1; }
@@ -749,3 +756,19 @@ a.pf-basis:hover { text-decoration: underline; }
 .cbr-paste-row input { flex: 1 1 14rem; min-width: 0; }
 .cbr-paste-row .cbr-paste-handle { flex: 0 1 9rem; }
 .cbr-preview { display: block; width: 100%; max-width: 220px; aspect-ratio: 9 / 16; margin-top: var(--sp-2); border-radius: var(--r-card); background: var(--surface-hover); }
+
+/* Reuse video (components/ReuseVideo.tsx) */
+.reuse-video { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-card); min-width: 0; }
+.reuse-video legend { padding: 0 var(--sp-1); font-weight: 600; }
+.reuse-video-platforms { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.reuse-video-platforms label { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.reuse-video-note { margin: 0; color: var(--ink-3); font-size: var(--fs-meta); }
+.reuse-video-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.reuse-video-err { margin: 0; color: var(--negative-ink); font-size: var(--fs-meta); }
+
+/* Reposting settings (components/settings/RepostSettings.tsx) */
+.repost-opts { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-6); margin-top: var(--sp-3); }
+.repost-opt { display: grid; gap: var(--sp-1); min-width: 0; border: 0; padding: 0; margin: 0; font-size: var(--fs-meta); color: var(--ink-3); }
+.repost-opt input[type="number"] { width: 7rem; }
+.repost-opt legend { padding: 0; margin-bottom: var(--sp-1); }
+.repost-check { display: inline-flex; align-items: center; gap: var(--sp-1); margin-right: var(--sp-3); color: var(--ink); }

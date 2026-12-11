@@ -92,9 +92,15 @@ export async function POST(req: Request) {
   if (body.brand_detail && typeof body.brand_detail === "object") {
     let existing: BrandDetail;
     if (brandWs) {
-      existing = (brandWs.brand_detail ?? {}) as BrandDetail;
+      // Merge into the row as saved now, not the copy read when the request began: a save made since (the
+      // "Automatic niche research" switch, an idea set) must not be undone by this one.
+      const { data: cur, error: curErr } = await ctx.client.from("workspaces").select("brand_detail").eq("owner_id", ctx.ownerId).eq("id", brandWs.id).maybeSingle();
+      if (curErr) return NextResponse.json({ error: "Couldn't save the brand for this workspace." }, { status: 500 });
+      existing = ((cur as { brand_detail?: BrandDetail } | null)?.brand_detail ?? brandWs.brand_detail ?? {}) as BrandDetail;
     } else {
-      const { data: cur } = await supabase.from("profiles").select("brand_detail").eq("user_id", user.id).maybeSingle();
+      // A details row that can't be read is never merged into {}: that save would wipe everything else on it.
+      const { data: cur, error: curErr } = await supabase.from("profiles").select("brand_detail").eq("user_id", user.id).maybeSingle();
+      if (curErr) return NextResponse.json({ error: "Couldn't save your brand details. Try again in a minute." }, { status: 500 });
       existing = (cur?.brand_detail ?? {}) as BrandDetail;
     }
     // Only the fields people fill in here are taken from the request. What

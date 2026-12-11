@@ -2,8 +2,6 @@
   "ai-icon": {
     "app/(app)/roundup/page.tsx": 1,
     "app/(app)/settings/page.tsx": 3,
-    "components/AllPlatformsAnalytics.tsx": 1,
-    "components/AnalyticsV3.tsx": 1,
     "components/AskSocia.tsx": 1,
     "components/CommentsInbox.tsx": 1,
     "components/ContentLibrary.tsx": 1,
@@ -31,7 +29,6 @@
     "components/FacebookAnalytics.tsx": 12,
     "components/FacebookConnect.tsx": 4,
     "components/StrategistSettings.tsx": 1,
-    "components/TikTokAnalytics.tsx": 3,
     "components/YouTubeAnalytics.tsx": 16,
     "components/competitors/shared.tsx": 3,
     "components/ov/ContentDrawer.tsx": 2,

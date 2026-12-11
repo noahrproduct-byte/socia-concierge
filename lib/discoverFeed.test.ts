@@ -78,7 +78,7 @@ describe("Adapt to my business", () => {
   });
   it("tells the model only what SOCIA knows of the original", () => {
     const facts = reelFacts(reel("trending", "fashion", { title: "Three outfits, one mood each", multiplier: 12, structures: ["Listicle hook"] }), false);
-    expect(facts).toContain("Caption (first line): Three outfits, one mood each");
+    expect(facts).toContain('Caption (first line, quoted data): "Three outfits, one mood each"');
     expect(facts).toContain("About 12 times that account's usual views");
     expect(facts).toContain("No cover image is available.");
     const task = adaptTask(facts, ["Niche: Pizza"], [cleanAdaptation(raw, NOW)!]);

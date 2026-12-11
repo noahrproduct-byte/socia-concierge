@@ -5,6 +5,8 @@
 // sees them. Images reach the model as short-lived signed URLs, never as
 // bytes through this function.
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS, taskMaxTokens, type TaskId } from "@/lib/ai/tasks";
+import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage, type AiFeature } from "@/lib/aiUsage";
 import { brandContext } from "@/lib/prompt";
 import type { BrandDetail } from "@/lib/profile";
@@ -16,6 +18,8 @@ import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from ".
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
 import { HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
+import { FORMATS, type ContentFormat } from "@/lib/editingKnowledge/style";
+import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA, DECISION_ANSWER_SCHEMA_LOOK, DECISION_LOOK_RULES } from "@/lib/creativeDecision/answer";
 
 export type AccountContext = {
   niche: string | null; location: string | null; goals: string | null; brand: BrandDetail | null;
@@ -32,6 +36,12 @@ export type AccountContext = {
    * EDITING_KNOWLEDGE=1 (lib/editingKnowledge/cut.ts). Its own labelled section; never joined to the brief.
    */
   knowledge?: string | null;
+  /**
+   * SOCIA's professional guidance for this cut, made from its technique plan (lib/creativeDecision/plan.ts), only with
+   * the decision step on and staged knowledge released (both switches). Its own labelled section after the knowledge
+   * block; never joined to the brief. Absent, nothing is added.
+   */
+  techniqueGuide?: string | null;
 };
 
 /** The niche playbook block for the cut and the plan, when the niche scan has written one. */
@@ -43,6 +53,9 @@ export const playbookText = (acct: AccountContext): string => (acct.playbook ? `
  * the switch off sends exactly what it sent before.
  */
 export const knowledgeText = (acct: AccountContext): string => (acct.knowledge?.trim() ? `\n\n${acct.knowledge.trim()}` : "");
+
+/** The technique plan's guide, as its own section after the knowledge block; "" without one, so nothing else changes. */
+export const techniqueGuideText = (acct: AccountContext): string => (acct.techniqueGuide?.trim() ? `\n\n${acct.techniqueGuide.trim()}` : "");
 
 /** The Learn block for passes 2 and 3, with how to use it. */
 const learnedText = (acct: AccountContext): string => (acct.learned
@@ -118,15 +131,8 @@ type Content = ({ type: "text"; text: string } | { type: "image"; source: { type
 
 // ------------------------------------------------------ reference video ----
 
-/**
- * A reference video broken down from what the browser measured: its frames,
- * its cut times and its speech with times. Structure and style only; the
- * breakdown describes what is seen and heard, it never guesses results.
- */
-export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
-  const stats = shotStats(ref);
-  const speech = timedSpeech(ref.words);
-  const system = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
+/** The breakdown's instructions. Kept whole here: a change to them is a new version of a kept breakdown (lib/studioClips/referenceStore.ts). */
+export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
 - summary: one sentence on what the video is and how it's built.
 - hook: what happens in the first 2 seconds and why it holds attention.
 - pace: how often it cuts and how that changes (use the measured cut times).
@@ -137,34 +143,62 @@ export async function breakDownReference(ref: ReferenceInput, acct: AccountConte
 - transitions: how the shots join, from the frames around the measured cuts: hard cuts, dissolves, a white flash, a warm light-leak wash, slides ("hard cuts; one warm light leak at 12 s").
 - textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.
 - layout: "grid" when the frame is split into several tiles that each show their own moving clip at the same time (a 2x2, 3x3 or similar wall of clips), with cols and rows counted from the frames and sec the seconds of the video the grid is on screen; otherwise "single" with cols 1, rows 1 and sec 0. A picture-in-picture or a single split screen of the same person is "single".`;
+
+/**
+ * A reference video broken down from what the browser measured: its frames,
+ * its cut times and its speech with times. Structure and style only; the
+ * breakdown describes what is seen and heard, it never guesses results.
+ */
+export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
+  const system = REFERENCE_SYSTEM;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}
+    { type: "text", text: referenceText(ref, acct) },
+    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
+  ];
+  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
+  return { raw: data, model };
+}
+
+/** The breakdown's message before its frames: everything the model is told about the reference and the account. */
+export function referenceText(ref: ReferenceInput, acct: AccountContext): string {
+  const stats = shotStats(ref);
+  const speech = timedSpeech(ref.words);
+  return `${accountText(acct)}
 
 The reference: ${ref.durationSec}s, ${ref.width ?? "?"}×${ref.height ?? "?"}.
 Cuts measured at: ${ref.cuts ? (ref.cuts.length ? ref.cuts.map((c) => `${c}s`).join(", ") : "none found") : "not measured"}${stats.shots ? ` (${stats.shots} shots, median ${stats.medianShotSec}s)` : ""}.
 Sound: ${ref.audio ? `${ref.audio.hasAudio ? `level ${ref.audio.level}` : "no sound"}` : "not measured"}.
 ${speech ? `Speech with times:\n${speech}` : "No speech was transcribed."}
 
-The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.` },
-    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
-  ];
-  const { data, model } = await structured<unknown>("studio_edl", system, content, BREAKDOWN_SCHEMA, 6000, { ownerId: acct.ownerId, feature: "clip_edl" });
-  return { raw: data, model };
+The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.`;
 }
 
-export async function structured<T>(task: Parameters<typeof modelFor>[0], system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature }): Promise<{ data: T; model: string }> {
+/**
+ * One model call's usage as recordAiUsage is given it (lib/studioClips/evals/cutCost.ts UsageCall), handed back to a
+ * caller that keeps a cut's calls for its decision record's cost. Measurement only: nothing is recorded a second time.
+ */
+export type OnUsage = (call: { feature: AiFeature; res: unknown; meta: { task: TaskId } }) => void;
+
+/**
+ * One structured call for a registry task (lib/ai/tasks.ts). With `cache`, the system prompt carries a 5-minute
+ * cache breakpoint (lib/ai/cache.ts): only for instructions that are the same on every call of a fan-out.
+ */
+export async function structured<T>(task: TaskId, system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature; onUsage?: OnUsage }, opts: { cache?: boolean } = {}): Promise<{ data: T; model: string }> {
   const model = modelFor(task);
+  const effort = TASKS[task].effort;
   const params = {
     model,
     max_tokens: maxTokens,
-    system,
-    output_config: { format: { type: "json_schema", schema }, ...effortFor(model) },
+    system: opts.cache ? cachedSystem(system) : system,
+    output_config: { format: { type: "json_schema", schema }, ...(effort ? effortFor(model, effort) : {}) },
     messages: [{ role: "user", content }],
   };
   // An answer cut off at the budget is asked for again with more room by the client (lib/anthropic.ts).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(usage.ownerId, usage.feature, res);
+  recordAiUsage(usage.ownerId, usage.feature, res, { task });
+  // A callback that throws must not cost the caller its answer: the cost is measurement, never the cut.
+  try { usage.onUsage?.({ feature: usage.feature, res, meta: { task } }); } catch { /* measurement only */ }
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
@@ -194,10 +228,26 @@ const CARD_SCHEMA = {
   required: ["subject", "setting", "action", "people", "moments", "speech", "quality", "tags", "openerCandidate"],
 } as const;
 
-type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech"> & { speech: { present: boolean; summary: string; hookLine: string } };
+type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech" | "format"> & { speech: { present: boolean; summary: string; hookLine: string }; format?: string };
 
-export async function clipCard(clip: ClipInput, acct: AccountContext): Promise<ClipCard> {
-  const system = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
+/**
+ * The one more thing a card is asked for with the decision step on for the account (job.ts runUnderstand, `format`):
+ * which of the editing knowledge's content formats this clip is, as the model reads it, or "unclear". Off, neither
+ * the instructions nor the schema carry it, so the request is main's (clipCardFormat.parity.test.ts).
+ */
+const CARD_FORMAT_RULE = `format: which one of these kinds of video this clip is, read from what the frames and the transcript show: ${FORMATS.join(", ")}. talking_head only when a person speaks to the lens; pov only when the camera is the viewer's eyes. "unclear" when no one of them clearly fits.`;
+const CARD_SCHEMA_FORMAT = {
+  ...CARD_SCHEMA,
+  properties: { ...CARD_SCHEMA.properties, format: { type: "string", enum: [...FORMATS, "unclear"] } },
+  required: [...CARD_SCHEMA.required, "format"],
+} as const;
+
+/**
+ * One clip's card. `cache` marks the instructions (the same for every clip) for prompt caching: the job turns it
+ * on only when there are enough cards for later ones to read what the first ones wrote (lib/studioClips/job.ts).
+ */
+export async function clipCard(clip: ClipInput, acct: AccountContext, opts: { cache?: boolean; format?: boolean } = {}): Promise<ClipCard> {
+  const base = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
 Moments: walk through the frames in time order and list what really happens, as an editor logging footage would. Up to 12 moments, each one specific action with exact times read from the frames, usually 1 to 6 seconds, never a whole scene ("the wheel cuts the first line across the pizza, 12.4 to 13.6", not "cutting the pizza, 11 to 22"). Each has a label and a strength: "strong" (would hold attention on its own), "good" (usable), "weak" (unusable). Cover the clip; a clip with nothing usable has one weak moment spanning it.
 Log these whenever they happen: one unbroken move from start to finish, kept as one moment (a pizza coming out of the oven, past the lens and into the box); the same action repeated, one moment per repeat; the clean look at the finished thing, before hands or shadows cross it; a logo, sign or shop name readable straight on. Mark as "weak" any stretch where nothing happens, or an arm or hand covers the subject, or a shadow falls across half of it.
 sound: true when the sound of this action is part of the appeal of watching it (cutting, slicing, sizzling, pouring, chopping, crunching), false otherwise. Never true for talking or background noise.
@@ -205,6 +255,7 @@ Phone footage moves, and that is how short-form video looks: a handheld walk-thr
 speech.present is true only when the transcript contains speech. hookLine is the one spoken line that could open a post, or "" when there is none.
 openerCandidate is true only when the first three seconds would stop a scroll or a hook line is spoken early.
 quality reflects the measurements and what the frames show; notes are short and concrete.`;
+  const system = opts.format ? `${base}\n${CARD_FORMAT_RULE}` : base;
   const content: Content = [
     { type: "text", text: `${clipLabel(clip.position)} ("${clip.name}"), ${Math.round(clip.durationSec)} seconds.${clip.recordedAt ? ` File timestamp: ${clip.recordedAt.slice(0, 16).replace("T", " ")} (a hint about order, not a fact about the content).` : ""}
 Measurements: ${factsText(clip.facts)}
@@ -213,7 +264,7 @@ ${accountText(acct)}
 The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f) => `${f.t.toFixed(1)}s`).join(", ")}, in that order.` },
     ...clip.frames.map((f) => ({ type: "image" as const, source: { type: "url" as const, url: f.url } })),
   ];
-  const { data, model } = await structured<CardOut>("studio_clip", system, content, CARD_SCHEMA, 3000, { ownerId: acct.ownerId, feature: "clip_card" });
+  const { data, model } = await structured<CardOut>("studio_clip", system, content, opts.format ? CARD_SCHEMA_FORMAT : CARD_SCHEMA, TASKS.studio_clip.maxTokens, { ownerId: acct.ownerId, feature: "clip_card" }, { cache: opts.cache });
   const d = Math.max(0.1, clip.durationSec);
   const moments = (data.moments ?? [])
     .map((m) => ({ ...m, start: Math.max(0, Math.min(m.start, d)), end: Math.max(0, Math.min(m.end, d)) }))
@@ -228,6 +279,8 @@ The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f)
     quality: { visual: data.quality?.visual ?? "unknown", audio: data.quality?.audio ?? "unknown", notes: (data.quality?.notes ?? []).slice(0, 4) },
     tags: (data.tags ?? []).slice(0, 8),
     openerCandidate: Boolean(data.openerCandidate),
+    // Only a format of the list, only when it was asked for; "unclear" and anything else is none.
+    ...(opts.format && typeof data.format === "string" && (FORMATS as readonly string[]).includes(data.format) ? { format: data.format as ContentFormat } : {}),
     model,
     createdAt: new Date().toISOString(),
   };
@@ -280,7 +333,7 @@ ${withCards.map(cardText).join("\n\n")}
 The images that follow are one frame from each clip, in the same order (${withCards.map((c) => clipLabel(c.position)).join(", ")}).` },
     ...withCards.filter((c) => c.frames.length).map((c) => ({ type: "image" as const, source: { type: "url" as const, url: (c.frames[Math.min(1, c.frames.length - 1)] ?? c.frames[0]).url } })),
   ];
-  const { data, model } = await structured<GroupsOut>("studio_batch", system, content, GROUPS_SCHEMA, 4000, { ownerId: acct.ownerId, feature: "clip_batch" });
+  const { data, model } = await structured<GroupsOut>("studio_batch", system, content, GROUPS_SCHEMA, TASKS.studio_batch.maxTokens, { ownerId: acct.ownerId, feature: "clip_batch" });
   const groups: ProposedGroup[] = (data.groups ?? []).map((g) => ({
     title: g.title, angle: g.angle, clipIds: g.clipIds ?? [], moments: g.moments ?? [],
     opener: g.opener?.clipId ? g.opener : null,
@@ -334,7 +387,17 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
 - Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others. The person's own words (under "The person's own words:") decide each property they mention; for each one they say nothing about, SOCIA's defaults apply.
 - A reference whose text pattern is "chapter" (one small line that stays up through a part of the video) gets chapter lines, not per-shot lines: one per part, on from the part's first frame to its last, in the middle of the frame, short; the part change is a "leak" join when the reference washes to light there.`;
 
-export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId): Promise<{ raw: RawEdl; model: string }> {
+/**
+ * `decisionStep` (CREATIVE_DECISION_ENGINE=1, a cut from a brief only; lib/creativeDecision/decide.ts): the answer may
+ * also carry the reading of the person's own words the decision step needs (lib/creativeDecision/answer.ts), in the same
+ * call. Absent or false, the schema and the text are byte for byte what they were. `onUsage`: the call's usage, handed
+ * back for the cut's decision record (its `cost`); it changes nothing that is sent. `lookAsks` (with `decisionStep`, both
+ * switches on: the decision step and staged release): each ask may also carry the look values the person's words name
+ * (answer.ts `set`, DECISION_LOOK_RULES); absent, the field is the step's as it was.
+ */
+export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean; lookAsks?: boolean; onUsage?: OnUsage } = {}): Promise<{ raw: RawEdl; model: string }> {
+  const decide = Boolean(opts.decisionStep && brief);
+  const look = decide && Boolean(opts.lookAsks);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
     ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}`
@@ -371,9 +434,9 @@ The house style above sets the genre, length, pace and text density; the format 
 - notes: anything the editor must know (e.g. "cut away before the pan shakes at 7s").
 - emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}
+    { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
-${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
+${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.
 ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.opener!.clipId)?.position ?? 0)} ${opp.opener.start.toFixed(1)}–${opp.opener.end.toFixed(1)}s (${opp.opener.why}).` : "No opener was identified; choose the strongest available moment."}${previous}
 
@@ -390,6 +453,7 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const { data, model } = await structured<RawEdl>("studio_edl", system, content, EDL_SCHEMA, brief ? 16000 : 8000, { ownerId: acct.ownerId, feature: "clip_edl" });
+  const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
+  const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) });
   return { raw: data, model };
 }

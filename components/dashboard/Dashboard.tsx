@@ -35,6 +35,7 @@ import FilmingSessions from "@/components/filming/FilmingSessions";
 import ShareWins from "@/components/dashboard/ShareWins";
 import { ButtonLink, Card, CardHeader, Empty, PlatformMark, SegmentedControl, Skeleton, TableWrap, Unavailable, type Platform } from "@/components/system";
 import type { Candidate } from "@/lib/repurpose";
+import type { RepostPick } from "@/lib/smartRepost";
 import type { PlatformSummary } from "@/lib/metrics/allPlatforms";
 import { fmtNum, audienceInsight, type Kpi, type Series, type Insight, type PostCard, type Focus, type Upcoming, type GoalTracker } from "@/lib/overview";
 import type { CalPost } from "@/lib/audience";
@@ -82,6 +83,8 @@ export type DashboardData = {
   timed: (CalPost & { id: string; format: string; cover?: WeekCover | null })[];
   today: TodayCardProps;
   repurpose: Candidate[];
+  /** Smart reposting picks (empty unless the brand turned it on). */
+  reposts?: RepostPick[];
   /** The person's first name from their sign-in account; null when it carries none. */
   firstName?: string | null;
   /** The most recent published post SOCIA reads, for the priority line. */
@@ -772,6 +775,13 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
                   <CardHeader title="Video ideas" />
                   <p className="dash-line">Ideas in the theme of your own posts, with a shot plan.</p>
                   <Details label="Open" openLabel="Close"><div className="dash-nested"><VideoIdeasCard /></div></Details>
+                </Card>
+              )}
+              {(d.reposts?.length ?? 0) > 0 && (
+                <Card className="dash-lift">
+                  <CardHeader title="Ready to post again" />
+                  <p className="dash-line">Your best posts old enough to share again. Each becomes a draft for you to approve.</p>
+                  <Details label="Open" openLabel="Close"><div className="dash-nested"><RepurposeCard candidates={d.reposts!} variant="again" /></div></Details>
                 </Card>
               )}
               {d.repurpose.length > 0 && (

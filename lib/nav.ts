@@ -29,8 +29,6 @@ export const NAV: NavEntry[] = [
   { href: "/create", label: "Create post", key: "create", group: "create" },
   { href: "/studio", label: "Content Studio", key: "studio", group: "create" },
   { href: "/clipper", label: "AI Clipper", key: "clipper", group: "create" },
-  // AI Studio (Pro and Scale); the page shows the upgrade on lower plans.
-  { href: "/ai-studio", label: "AI Studio", key: "ai-studio", group: "create" },
   // AI comment replies (Growth+): drafts a reply to every new comment for approval.
   { href: "/comments", label: "Comments", key: "comments", group: "manage" },
   // Contacts (Starter+): commenters and sign-ups, with tags, notes and a sign-up page.
@@ -51,8 +49,8 @@ export const DOCK: { key: string; label: string; also?: string[] }[] = [
   { key: "dashboard", label: "Dashboard", also: ["analytics"] },
   // Planner: the plan, the Calendar and the post builder are one flow (Umar, 2026-11-21).
   { key: "plan", label: "Planner", also: ["calendar", "create"] },
-  // Content Studio holds the AI Clipper and AI Studio too (its tiles), so they light it.
-  { key: "studio", label: "Content Studio", also: ["clipper", "ai-studio"] },
+  // Content Studio holds the AI Clipper too (its tile), so it lights it.
+  { key: "studio", label: "Content Studio", also: ["clipper"] },
   { key: "comments", label: "Inbox" },
 ];
 

@@ -39,16 +39,36 @@
 .es-list--plain .es-item { padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
 .es-list--plain .es-item:last-child { border-bottom: 0; }
 .es-item-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
-.es-item-head h3 { margin: 0; min-width: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* A row under a kind of video names itself one level down (h4) and reads the same. */
+.es-item-head h3, .es-item-head h4 { margin: 0; min-width: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .es-item-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
 .es-says { margin: 0; max-width: 68ch; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); }
 .es-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* Which parts of what was seen are the customer's style: one checkbox a part, its words and count as its label. The
+   label wraps under its box on a phone; a long typeface name breaks rather than pushing the row sideways. */
+.es-parts { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.es-parts-ask { margin: 0 0 var(--sp-1); padding: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); }
+/* Up to eighteen parts in a row: at the primitive's own bold weight every line would shout, so the list reads at body weight. */
+.es-parts .es-part { align-items: flex-start; max-width: 68ch; font-weight: var(--fw-regular); }
+.es-parts .es-part input { margin-top: var(--sp-1); flex: none; }
+.es-parts .es-part > span { min-width: 0; overflow-wrap: anywhere; }
+.es-part-note { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+/* A finding beside the customer's own preference: the lead, the two sides, then the three choices. */
+.es-conflict { display: grid; gap: var(--sp-2); min-width: 0; }
 /* A range typed by hand: what it is about, two numbers, then the action, wrapping to one column on a phone. */
 .es-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); max-width: 68ch; }
 .es-range-what { flex: 1 1 220px; min-width: 0; }
 .es-range-field { flex: 0 1 140px; min-width: 96px; }
 .es-range .s-btn { flex: none; }
 .es-range-line { flex: 1 1 100%; margin: 0; }
+/* How a preference stands (still used today, set aside, held): said in the body colour, above its source line. */
+.es-stands { color: var(--ink-2); }
+/* What the editor does with a range: one plain line, kept to a readable width. */
+.es-effect { max-width: 68ch; }
+/* How far SOCIA's editor carries a thing out (lib/editingDna/supportLevel.ts): a plain text label in front of its
+   sentence, set apart by weight only. No pill, colour or icon: it is a fact about the editor, not a score. */
+.es-level-line { max-width: 68ch; }
+.es-level { color: var(--ink-2); font-weight: var(--fw-medium); }
 .es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
 .es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
 
@@ -71,6 +91,17 @@
 .es-links a:hover, .es-video-title a:hover { text-decoration-color: currentColor; }
 
 .es-kind { padding: var(--sp-4) 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--sp-2); }
+.es-kind-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* The fold that opens a kind's findings: a taller target than a row's own fold, as it is the way into the kind. */
+.es-kind-more > summary { padding-block: var(--sp-2); }
+.es-kind-more[open] > summary { margin-bottom: 0; }
+.es-kind-said { max-width: 68ch; margin-bottom: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+/* A start without videos of the brand's own (ColdStart.tsx): two parts, each a heading, its lines and its controls. */
+.es-cold .es-lead { margin-bottom: var(--sp-2); }
+.es-cold-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); max-width: 68ch; padding-top: var(--sp-4); margin-top: var(--sp-4); border-top: 1px solid var(--rule); }
+.es-cold-h { margin: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); }
+.es-cold-pick { width: 100%; max-width: 420px; }
+.es-cold-saves { width: 100%; }
 .es-notes { margin: 0; padding-left: var(--sp-5); max-width: 68ch; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); display: flex; flex-direction: column; gap: var(--sp-1); }
 
 /* The videos table. */
@@ -93,3 +124,15 @@
   .es-table .act .s-btn { margin: 0; }
   .es-kind-input { max-width: none; }
 }
+
+/* Reference videos (ReferenceVideos.tsx): a cover drawn from the platform's own image server, the link, its notes and one action. */
+.es-refs { max-width: 68ch; }
+.es-ref-list { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.es-ref { display: flex; align-items: flex-start; gap: var(--sp-3); padding-block: var(--sp-2); border-bottom: 1px solid var(--rule); }
+.es-ref-cover { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: var(--r-chip); }
+.es-ref-cover--none { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--rule); color: var(--ink-3); font-size: var(--fs-meta); }
+.es-ref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); overflow-wrap: anywhere; }
+.es-ref-text .sub { color: var(--ink-2); font-size: var(--fs-meta); }
+.es-ref-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.es-ref-add .s-field { flex: 1; min-width: 220px; }
+.es-ref-held { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-4); }

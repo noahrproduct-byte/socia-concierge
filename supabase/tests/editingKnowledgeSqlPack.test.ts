@@ -406,7 +406,7 @@ describe("applied earlier by hand, before any baseline existed (the likely produ
     const mine = (await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t where id = 'house-style-after'`)).rows[0].j;
 
     const report = await rollback(db);
-    expect(report.find((r) => r.object === "25 rows of public.editing_techniques")).toMatchObject({
+    expect(report.find((r) => r.object === `${SEED_TECHNIQUES.length} rows of public.editing_techniques`)).toMatchObject({
       action: "removed", detail: expect.stringContaining("1 of them had been changed since") });
     // seed_version held a value in the seed's rows only, which are gone: the report says so truthfully.
     expect(report.find((r) => r.object === "column editing_techniques.seed_version")).toMatchObject({
@@ -414,8 +414,16 @@ describe("applied earlier by hand, before any baseline existed (the likely produ
     // Only the admin's own technique is left, with its own history; none of the seed's history.
     expect((await db.query(`select id from public.editing_techniques`)).rows).toEqual([{ id: "house-style-after" }]);
     const kept = JSON.parse((await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t`)).rows[0].j);
-    const { seed_version, ...rest } = JSON.parse(mine);
+    // The seed adds three columns to the table that stays (seed_version; reach, branch ws-rules; detail, branch
+    // ws-phase4), and the rollback drops all three.
+    const { seed_version, reach, detail, ...rest } = JSON.parse(mine);
     expect(seed_version).toBeNull();
+    expect(reach).toBe("text");
+    expect(detail).toBeNull();
+    expect(report.find((r) => r.object === "column editing_techniques.detail")).toMatchObject({
+      action: "removed", detail: expect.stringContaining("no row held a value other than its default") });
+    expect(report.find((r) => r.object === "column editing_techniques.reach")).toMatchObject({
+      action: "removed", detail: expect.stringContaining("no row held a value other than its default") });
     expect(kept).toEqual(rest);
     expect((await db.query(`select entry_id from public.editing_knowledge_history where library = 'techniques' group by 1`)).rows)
       .toEqual([{ entry_id: "house-style-after" }]);
@@ -424,8 +432,8 @@ describe("applied earlier by hand, before any baseline existed (the likely produ
 
     // Applied again as the precheck says: the seed's techniques come back at their seed version, one create each.
     const post = await reapplyPasses(db);
-    expect(post.rows.filter((r) => r.check.startsWith("technique ")).map((r) => r.result)).toEqual(Array(25).fill("ok"));
-    expect(pick(post.rows, S3, "all techniques stored")).toMatchObject({ found: "26", result: "note: techniques beyond the seed exist" });
+    expect(post.rows.filter((r) => r.check.startsWith("technique ")).map((r) => r.result)).toEqual(Array(SEED_TECHNIQUES.length).fill("ok"));
+    expect(pick(post.rows, S3, "all techniques stored")).toMatchObject({ found: String(SEED_TECHNIQUES.length + 1), result: "note: techniques beyond the seed exist" });
   }, 180_000);
 
   it("the postcheck stands alone on a database where all four files were run by hand: no FAIL, the row comparisons say to compare by eye", async () => {
@@ -580,7 +588,7 @@ describe("same-named objects that were there before the pack, with rows", () => 
     await apply(db, BASE, ...APPLY_REST);
     const post = await check(db, POST);
     expect(fails(post.rows)).toEqual([]);
-    expect(pick(post.rows, S3, "all techniques stored")).toMatchObject({ found: "26", result: "note: techniques beyond the seed exist" });
+    expect(pick(post.rows, S3, "all techniques stored")).toMatchObject({ found: String(SEED_TECHNIQUES.length + 1), result: "note: techniques beyond the seed exist" });
     await rollback(db);
     expect(await has(db, "public.editing_techniques")).toBe(true);
     expect(await has(db, "public.reference_videos")).toBe(false);

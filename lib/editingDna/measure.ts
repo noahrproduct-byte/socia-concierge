@@ -12,6 +12,8 @@
 //     whole video.
 //   - A number that was not measured is absent, never zero and never guessed.
 
+import { MUSIC_LIKELY_AT } from "@/lib/audio/features";
+import { SPEECH_SHARE } from "@/lib/voiceRead";
 import { measurements, type Measurements } from "./types";
 
 export type RawMeasure = {
@@ -22,16 +24,31 @@ export type RawMeasure = {
   fps?: number | null;
   /** Where the picture changes, seconds from the start; null when the picture could not be scanned. */
   cutTimes?: number[] | null;
+  /**
+   * Where one picture is mixed into the next (./blends.ts), each at its middle with about how long it takes; null or
+   * absent when they were not looked for. Counted among the changes of shot only when the cuts are known.
+   */
+  blends?: { atSec: number; lengthSec: number }[] | null;
+  /**
+   * Where the text over the picture likely changes inside a shot (./textChanges.ts): a detector's likelihood, not a
+   * measurement. Null or absent when it was not looked for. Kept only beside cut times that were kept one by one
+   * (without them nothing could say a change of text is not at a change of shot).
+   */
+  textChanges?: number[] | null;
   /** How many seconds from the start the cut scan covered; absent = the whole picture. */
   scanSec?: number | null;
   /** Where the picture in the file ends, seconds, when that was read from the file itself; absent = taken to be the file's length. Shot lengths are measured to here. */
   pictureSec?: number | null;
   /** Whether the file has a sound track; null when unknown. */
   hasAudio?: boolean | null;
-  /** Share of the video with speech, with silence; null unless measured over sound that covers the video's length (see `covers`). */
-  speechShare?: number | null;
+  /** Share of the video that is silence; null unless measured over sound that covers the video's length (see `covers`). */
   silenceShare?: number | null;
-  musicPresent?: boolean | null;
+  /**
+   * What the speech detector (lib/voiceRead.ts) and the music detector (lib/audio/features.ts) made of that same
+   * sound: likelihoods, not measurements. Kept only beside a share of silence, so only for sound that covers the video.
+   */
+  speech?: { likely: boolean; glideShare: number } | null;
+  music?: { likely: boolean; score: number } | null;
   /** How the picture measures (./look.ts), only when the frames measured cover the video; null or absent when not measured. */
   look?: { frames: number; brightness: number; contrast: number; saturation: number; warmth: number } | null;
   /** How loud the sound is (./look.ts), only when the sound covers the video; null or absent when not measured. */
@@ -39,19 +56,30 @@ export type RawMeasure = {
 };
 
 export const MEASURE_LIMITS = {
-  joins: "Cuts are found where the picture changes sharply. A dissolve or a whip counts as a cut, and a fast camera move can read as one.",
+  joins: "Cuts are found where the picture changes all at once. A dissolve, a wipe or any other gradual change between shots was not looked for here, so there can be more shots than are counted. A fast camera move can read as a cut.",
+  joinsAndBlends: "Changes of shot are found where the picture changes all at once (a cut) or is mixed into the next (a dissolve, a dip through black). A wipe, a slide, a whip or a dissolve between two moving shots is not found, so there can be more shots than are counted. A fast camera move can read as a cut.",
   partial: (sec: number) => `Shot lengths were measured over the first ${sec} seconds only.`,
   noPicture: "The picture could not be scanned, so no cut or shot length was measured.",
   noLength: "The picture was scanned, but there is no usable length for the video, so the cuts are kept and no shot length was measured.",
   manyCuts: (n: number) => `${n} cuts were found, more than SOCIA keeps one by one. Their number and the shot lengths are kept; their times are not.`,
   odd: (what: string) => `The file reports a ${what} outside what SOCIA records, so it was left out.`,
   oddMeasured: (what: string) => `The ${what} that was measured is outside what SOCIA records, so it was left out.`,
+  oddHeard: (what: "speech" | "music") => `What the ${what} detector gave is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
+  textNoCuts: "This video has too many cuts to keep one by one, so changes to on-screen text were not kept either.",
+  manyText: "More changes to on-screen text were found than can be kept, so none were kept.",
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
+  // No figure of how often it is right is given, and nothing is said of which way it errs: the detector's own
+  // record (lib/voiceRead.ts: 57 clips, one quiet voice missed) is of other sound than a whole video, and the only
+  // other use of the detector hears the first 45 seconds of a Reel. A reading's notes are shown to the customer, so
+  // the note says only what holds here. That a voice in a small part can be missed follows from the detector's rule
+  // itself: it needs a share of the whole sound.
+  speech: "Whether someone speaks is a detector's likelihood, not a measurement, and how often it is right over a whole video is not known. A voice in a small part of a long video can be missed.",
+  music: "Whether music plays is a detector's likelihood, not a measurement, from how steady a beat is, how little the sound stops and how tonal it is. No accuracy is known for it. A steady tonal sound, such as a held tone, scores as music.",
 } as const;
 
 /** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
-const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000 } as const;
+const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000, blendSec: 10, textChanges: 400 } as const;
 
 /**
  * Whether a track that runs for `have` seconds covers a video of `length`
@@ -125,9 +153,27 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     // Rounded first, then kept only strictly inside the scanned part: a cut that rounds onto the start or the end is not a cut.
     const end = scanned != null ? r2(scanned) : null;
     const within = (t: number) => t > 0 && t <= MAX.seconds && (end == null || t < end);
-    const cuts = Array.from(new Set(raw.cutTimes.filter((t) => Number.isFinite(t)).map(r2).filter(within))).sort((a, b) => a - b);
+    const sharp = Array.from(new Set(raw.cutTimes.filter((t) => Number.isFinite(t)).map(r2).filter(within))).sort((a, b) => a - b);
+    // Blends, where they were looked for: each a change of shot at its middle, unless a cut is already at that moment.
+    const looked = Array.isArray(raw.blends);
+    const blends = new Map<number, number>();
+    if (looked) for (const b of raw.blends!) {
+      const t = Number.isFinite(b?.atSec) ? r2(b.atSec) : Number.NaN;
+      if (within(t) && !sharp.includes(t) && !blends.has(t) && Number.isFinite(b.lengthSec) && b.lengthSec > 0) blends.set(t, Math.min(MAX.blendSec, r2(b.lengthSec)));
+    }
+    const cuts = [...sharp, ...blends.keys()].sort((a, b) => a - b);
     m.cuts = cuts.length;
-    if (cuts.length <= MAX.cutTimes) m.cutTimes = cuts; else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
+    if (cuts.length <= MAX.cutTimes) {
+      m.cutTimes = cuts;
+      if (looked) { m.blendTimes = cuts.filter((t) => blends.has(t)); m.blendSec = m.blendTimes.map((t) => blends.get(t)!); }
+    } else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
+    // Where the text likely changes, where that was looked for: inside the scanned part, never at a change of shot.
+    if (Array.isArray(raw.textChanges) && !m.cutTimes) limitations.push(MEASURE_LIMITS.textNoCuts);
+    else if (Array.isArray(raw.textChanges)) {
+      const text = Array.from(new Set(raw.textChanges.filter((t) => Number.isFinite(t)).map(r2).filter((t) => within(t) && !cuts.includes(t)))).sort((a, b) => a - b);
+      if (text.length <= MAX.textChanges) m.likelyTextChanges = text;
+      else limitations.push(MEASURE_LIMITS.manyText);
+    }
     if (scanned != null && scanned > 0) {
       const edges = [0, ...cuts, r2(scanned)];
       const shots = edges.slice(1).map((t, i) => r2(t - edges[i])).filter((s) => s > 0);
@@ -142,15 +188,29 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
       const partial = duration == null || r2(scanned) < r2(pictureEnd ?? scanned) || (picture != null && !covers(picture, duration));
       if (partial) { m.cutScanSec = r2(scanned); limitations.push(MEASURE_LIMITS.partial(r2(scanned))); }
     } else limitations.push(MEASURE_LIMITS.noLength);
-    limitations.push(MEASURE_LIMITS.joins);
+    limitations.push(looked ? MEASURE_LIMITS.joinsAndBlends : MEASURE_LIMITS.joins);
   } else limitations.push(MEASURE_LIMITS.noPicture);
 
   if (typeof raw.hasAudio === "boolean") m.hasAudio = raw.hasAudio;
   // Nothing is heard in a file with no sound; a share is kept only when the sound was there to measure.
   if (raw.hasAudio !== false) {
-    if (share(raw.speechShare)) m.speechShare = r2(raw.speechShare);
     if (share(raw.silenceShare)) m.silenceShare = r2(raw.silenceShare);
-    if (typeof raw.musicPresent === "boolean") m.musicPresent = raw.musicPresent;
+    // The detectors' judgements: only where the sound was read over the whole video (a share of silence was kept),
+    // each with the number it decided from, and only when the two agree by the detector's own rule.
+    if (m.hasAudio === true && m.silenceShare != null) {
+      const s = raw.speech;
+      if (s && typeof s.likely === "boolean" && share(s.glideShare)) {
+        if (!s.likely || r2(s.glideShare) >= SPEECH_SHARE) { m.speechLikely = s.likely; m.speechGlideShare = r2(s.glideShare); }
+        else limitations.push(MEASURE_LIMITS.oddHeard("speech"));
+      } else if (s) limitations.push(MEASURE_LIMITS.oddHeard("speech"));
+      if (m.speechLikely != null) limitations.push(MEASURE_LIMITS.speech);
+      const mu = raw.music;
+      if (mu && typeof mu.likely === "boolean" && share(mu.score)) {
+        const score = r2(mu.score);
+        if (mu.likely === score >= MUSIC_LIKELY_AT) { m.musicLikely = mu.likely; m.musicScore = score; limitations.push(MEASURE_LIMITS.music); }
+        else limitations.push(MEASURE_LIMITS.oddHeard("music"));
+      } else if (mu) limitations.push(MEASURE_LIMITS.oddHeard("music"));
+    }
     // Loudness is kept as the tool states it, to a tenth. A peak outside what SOCIA records is left out by itself; a
     // loudness outside it takes the peak with it.
     const l = raw.loudness;

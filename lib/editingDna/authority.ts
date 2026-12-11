@@ -21,7 +21,15 @@
 
 import type { DnaProfile } from "./types";
 
-export type StyleAuthority = { governs: "legacy" | "dna"; reason: string };
+export type StyleAuthority = {
+  governs: "legacy" | "dna";
+  reason: string;
+  /**
+   * Under "dna": the brand's preferences the customer set aside in My Editing Style (./staging.ts), which this cut
+   * leaves unread. Read by ./cutAuthority.ts; never present under "legacy", where the marks change nothing.
+   */
+  setAside?: readonly { preferenceId: string; replacedBy: string | null }[];
+};
 
 export function styleAuthority(a: { enabled: boolean; profile: Pick<DnaProfile, "confirmedAt"> | null | undefined }): StyleAuthority {
   if (!a.enabled) return { governs: "legacy", reason: "Personal Editing DNA is not switched on for this account." };

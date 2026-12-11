@@ -11,19 +11,30 @@ import { clipCard, batchGroups, AnalysisError, type AccountContext } from "./ana
 import { validateYield, type ClipForYield } from "./yield";
 import { clipRows, frameUrls, toClipInputs, updateProject, type ClipRow } from "./server";
 import type { UnderstandProgress, UnderstandStage, YieldResult } from "./types";
+import { withoutHeldTranscripts } from "./transcriptReuse";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
 const CARD_CONCURRENCY = 4;
+/**
+ * The card instructions are cached (lib/ai/cache.ts) only when this many cards or more are made in one run. The
+ * first CARD_CONCURRENCY start together and each writes the cache (1.25x the instructions' input price); every
+ * later card reads it (0.1x). With 4 starting together that is cheaper than no cache from the 6th card on.
+ */
+export const CARD_CACHE_FROM = CARD_CONCURRENCY + 2;
 const STT_POLL_MS = 2500;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type UnderstandResult = { ok: true; yield: YieldResult } | { ok: false; error: string };
 
-export async function runUnderstand(client: Supa, args: { projectId: string; acct: AccountContext; deadlineAt: number }): Promise<UnderstandResult> {
-  const { projectId, acct, deadlineAt } = args;
+/**
+ * `format`: the decision step is on for this account (lib/editingKnowledge/cut.ts decisionStepFor, read by the route),
+ * so each new card also says which content format its clip is (analysis.ts clipCard). Absent: the cards are asked as before.
+ */
+export async function runUnderstand(client: Supa, args: { projectId: string; ownerId: string; acct: AccountContext; deadlineAt: number; format?: boolean }): Promise<UnderstandResult> {
+  const { projectId, ownerId, acct, deadlineAt } = args;
   const startedAt = new Date().toISOString();
   let progress: UnderstandProgress = { stage: "understanding", done: 0, total: 0, startedAt, updatedAt: startedAt };
   const setProgress = async (patch: Partial<UnderstandProgress>) => {
@@ -36,7 +47,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
   };
 
   try {
-    const rows = (await clipRows(client, projectId)).filter((r) => r.status === "uploaded" || r.status === "ready");
+    const rows = (await clipRows(client, projectId, ownerId)).filter((r) => r.status === "uploaded" || r.status === "ready");
     if (!rows.length) return fail("No uploaded clips to understand.");
     await setProgress({ total: rows.length, done: rows.filter((r) => r.card).length });
 
@@ -51,15 +62,16 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
 
     // 2) One card per clip that lacks one (reused clips already have theirs).
     await setProgress({ stage: "understanding", transcribing: 0 });
-    const fresh = await clipRows(client, projectId);
+    const fresh = await clipRows(client, projectId, ownerId);
     const todo = fresh.filter((r) => !r.card && (r.status === "uploaded" || r.status === "ready"));
     const urls = await frameUrls(client, todo);
     const inputs = toClipInputs(todo, urls);
     let failures = 0;
+    const cache = inputs.length >= CARD_CACHE_FROM;
     await pool(inputs, CARD_CONCURRENCY, async (input) => {
       if (Date.now() > deadlineAt - 45_000) { failures++; return; }
       try {
-        const card = await clipCard(input, acct);
+        const card = await clipCard(input, acct, args.format ? { cache, format: true } : { cache });
         await client.from("studio_clips").update({ card, status: "ready", error: null, updated_at: new Date().toISOString() }).eq("id", input.id);
       } catch (e) {
         failures++;
@@ -72,7 +84,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
     });
 
     // 3) The batch, then arithmetic over the proposals.
-    const ready = (await clipRows(client, projectId)).filter((r) => r.card);
+    const ready = (await clipRows(client, projectId, ownerId)).filter((r) => r.card);
     if (!ready.length) return fail(failures ? "SOCIA couldn't understand any of these clips. Try again, or re-export the files as H.264 MP4." : "No clip could be understood.");
     await setProgress({ stage: "grouping" });
     const batchUrls = await frameUrls(client, ready);
@@ -106,15 +118,19 @@ export function transcriptionOverrun(countedSec: number | null | undefined, hear
   return Math.max(0, heardMs / 1000 - Math.max(0, countedSec ?? 0));
 }
 
-/** Submit every clip's audio, poll together, store transcripts as they land. */
-export async function transcribeClips(client: Supa, provider: TranscriptionProvider, rows: ClipRow[], deadlineAt: number, onProgress: (pending: number, stage: UnderstandStage) => Promise<void>): Promise<void> {
+/**
+ * Submit every clip's audio, poll together, store transcripts as they land. A clip whose file the owner already has
+ * a transcript of (another copy of it, lib/studioClips/transcriptReuse.ts) takes that one and is not sent.
+ */
+export async function transcribeClips(client: Supa, provider: TranscriptionProvider, all: ClipRow[], deadlineAt: number, onProgress: (pending: number, stage: UnderstandStage) => Promise<void>): Promise<void> {
+  const rows = await withoutHeldTranscripts(client, all);
   const urls = await signUrls(client, rows.map((r) => r.audio_path!).filter((p, i) => clipOwnsPath(rows[i], p)));
   const jobs = new Map<string, TranscriptionJob>();
   for (const r of rows) {
     const url = urls[r.audio_path!];
     if (!url) continue;
     try {
-      jobs.set(r.id, await provider.submit(url));
+      jobs.set(r.id, await provider.submit(url, { ownerId: r.user_id, costSeconds: r.duration_s, costNoWait: true }));
       // Billed by audio length: counted toward the owner's monthly AI ceiling.
       recordTranscription(r.user_id, "studio_clip", r.duration_s ?? 0);
     }

@@ -1,11 +1,22 @@
-// TikTok analytics panel. Server component — no interactivity, no chart,
-// because TikTok's API gives no daily series. It shows real per-video totals
-// and says so honestly, rather than drawing a fabricated trend line.
+"use client";
 
-import { Users, Heart, Film, BarChart3, ExternalLink, Info, LineChart } from "lucide-react";
+// TikTok analytics, in the same frame and sections as every other platform
+// (components/analytics/AnalyticsFrame.tsx). Built only from what TikTok's
+// developer API gives: profile counts and per-video lifetime totals. Sections
+// TikTok can't fill say why (lib/analyticsSections.ts); no daily chart is drawn
+// because TikTok gives no daily series, and withheld counts show as NOT_REPORTED.
+
+import { useState } from "react";
+import { Users, Heart, Film, BarChart3, ExternalLink, Play, ArrowRight } from "lucide-react";
 import StatTile from "./ov/StatTile";
+import FollowerChart from "./ov/FollowerChart";
+import { useAnalyticsSection, PlatformLimit, NOT_REPORTED } from "./analytics/AnalyticsFrame";
+import { Locked, type AnalyticsGate } from "./AnalyticsV3";
+import { CAPABILITIES } from "@/lib/analyticsSections";
 import { fmtNum } from "@/lib/overview";
-import type { TikTokAnalyticsData, TtStat } from "@/lib/metrics/tiktok";
+import type { FollowerGranularity } from "@/lib/followers";
+import type { TikTokAnalyticsData, TtStat, TtTopVideo } from "@/lib/metrics/tiktok";
+import "./planRange.css";
 import "./platformAnalytics.css";
 
 const TILE: Record<string, { Icon: typeof Users; tone: string }> = {
@@ -15,72 +26,167 @@ const TILE: Record<string, { Icon: typeof Users; tone: string }> = {
   avg: { Icon: BarChart3, tone: "success" },
 };
 
-export default function TikTokAnalytics({ data }: { data: TikTokAnalyticsData }) {
+const CAP = CAPABILITIES.tiktok;
+const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const count = (n: number | null) => (n != null ? fmtNum(n) : NOT_REPORTED);
+
+function VideoTable({ rows, compact = false }: { rows: TtTopVideo[]; compact?: boolean }) {
   return (
-    <section className="pa" aria-label="TikTok analytics">
+    <div className="dsh-tablescroll">
+      <table className="dsh-table yt-table">
+        <thead>
+          <tr>
+            <th>Video</th>
+            <th className="num">Views</th>
+            <th className="num">Likes</th>
+            {!compact && <th className="num">Comments</th>}
+            {!compact && <th className="num">Shares</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((v) => (
+            <tr key={v.id}>
+              <td>
+                {/* Some videos come without a share link; the row still shows. */}
+                <a className="yt-vid" href={v.url ?? undefined} target="_blank" rel="noopener noreferrer">
+                  {v.cover ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={v.cover} alt="" width={36} height={64} style={{ objectFit: "cover" }} />
+                  ) : <span className="yt-vid-ph" aria-hidden><Play size={12} /></span>}
+                  <span className="yt-vid-meta">
+                    <b title={v.title}>{v.title}</b>
+                    <small>{v.published ? fmtDay(v.published) : ""}</small>
+                  </span>
+                  {v.url && <ExternalLink size={12} className="yt-vid-ext" />}
+                </a>
+              </td>
+              <td className="num">{count(v.views)}</td>
+              <td className="num">{count(v.likes)}</td>
+              {!compact && <td className="num">{count(v.comments)}</td>}
+              {!compact && <td className="num">{count(v.shares)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const BASIS: Record<TikTokAnalyticsData["rankBasis"], string> = {
+  views: "by views, lifetime",
+  engagement: "by likes, comments and shares, lifetime",
+  recent: "newest first: TikTok didn't report a count for every video",
+};
+
+export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyticsData; gate?: AnalyticsGate }) {
+  const { section: tab, setSection } = useAnalyticsSection();
+  const [fgran, setFgran] = useState<FollowerGranularity>("day");
+  const go = (t: "content" | "growth") => { setSection(t); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  return (
+    <div className="av yta2" aria-label="TikTok analytics">
       <header className="pa-head">
-        {data.profile.avatar ? (
+        {d.profile.avatar ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img className="pa-avatar" src={data.profile.avatar} alt="" width={40} height={40} />
+          <img className="pa-avatar" src={d.profile.avatar} alt="" width={40} height={40} />
         ) : (
           <span className="pa-avatar pa-avatar-ph" aria-hidden>t</span>
         )}
         <div className="pa-head-meta">
-          <h2>{data.profile.name ?? "TikTok"}</h2>
-          <small>TikTok{data.profile.username ? ` · @${data.profile.username}` : ""}{data.profile.verified ? " · Verified" : ""} · Counts {data.syncedLabel}</small>
+          <h2>{d.profile.name ?? "TikTok"}</h2>
+          <small>TikTok{d.profile.username ? ` · @${d.profile.username}` : ""}{d.profile.verified ? " · Verified" : ""} · Counts {d.syncedLabel}</small>
         </div>
-        <span className="pa-badge tiktok">TikTok</span>
       </header>
 
-      <div className="ov-kpis four">
-        {data.stats.map((s: TtStat) => {
-          const t = TILE[s.key] ?? TILE.videos;
-          return <StatTile key={s.key} Icon={t.Icon} tone={t.tone} label={s.label} value={s.value} note={s.note} status={s.status} />;
-        })}
-      </div>
+      {d.countsNote && <p className="pa-note" role="status">{d.countsNote}</p>}
 
-      <section className="ov-card">
-        <div className="ov-card-head"><h2>Top videos</h2><span className="ov-card-sub">by {data.topVideos.some((v) => v.views != null) ? "views" : "engagement"}</span></div>
-        {data.topVideos.length ? (
-          <ul className="pa-posts">
-            {data.topVideos.map((v) => (
-              <li key={v.id} className="pa-post">
-                {v.cover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={v.cover} alt="" width={52} height={52} />
-                ) : (
-                  <span className="pa-post-ph" aria-hidden />
-                )}
-                <span className="pa-post-title" title={v.title}>{v.title}</span>
-                <span className="pa-post-stats">
-                  <em>{v.views != null ? `${fmtNum(v.views)} views` : "—"}</em>
-                  <em>{v.likes != null ? `${fmtNum(v.likes)} likes` : "—"}</em>
-                  <em>{v.comments != null ? `${fmtNum(v.comments)} comments` : "—"}</em>
-                </span>
-                {v.url && (
-                  <a className="pa-post-link" href={v.url} target="_blank" rel="noopener noreferrer" aria-label="Open on TikTok"><ExternalLink size={14} /></a>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="ov-empty small"><b>No videos synced yet</b><p>Your recent TikTok videos will appear here with their view and engagement counts.</p></div>
-        )}
-      </section>
+      {/* ================================================== OVERVIEW */}
+      {tab === "overview" && (
+        <>
+          <div className="ov-kpis four">
+            {d.stats.map((s: TtStat) => {
+              const t = TILE[s.key] ?? TILE.videos;
+              return <StatTile key={s.key} Icon={t.Icon} tone={t.tone} label={s.label} value={s.value} note={s.note} status={s.status} />;
+            })}
+          </div>
+          <PlatformLimit title="Performance Over Time" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />
+          <section className="ov-card" aria-labelledby="tt-top-h">
+            <div className="ov-card-head wrap">
+              <h2 id="tt-top-h">Top videos</h2>
+              <span className="ov-card-sub">{BASIS[d.rankBasis]}</span>
+              {d.videos.length > d.topVideos.length && <button type="button" className="ov-link" onClick={() => go("content")}>All videos <ArrowRight size={13} /></button>}
+            </div>
+            {d.topVideos.length ? <VideoTable rows={d.topVideos} compact /> : (
+              <div className="ov-empty small"><b>No videos synced yet</b><p>Your recent TikTok videos appear here after the next sync, with the counts TikTok reports.</p></div>
+            )}
+          </section>
+        </>
+      )}
 
-      <section className="ov-card">
-        <div className="ov-card-head"><h2><LineChart size={15} /> Performance history</h2></div>
-        <div className="ov-empty"><b>A daily trend isn&apos;t available for TikTok</b><p>{data.historyNote}</p></div>
-      </section>
+      {/* ================================================== CONTENT */}
+      {tab === "content" && (
+        <section className="ov-card" id="posts" aria-labelledby="tt-ct-h">
+          <div className="ov-card-head wrap">
+            <h2 id="tt-ct-h">Content Performance</h2>
+            <span className="ov-card-sub">{CAP.content.note}</span>
+          </div>
+          {d.videos.length ? <VideoTable rows={d.videos} /> : (
+            <div className="ov-empty small"><b>No videos synced yet</b><p>Your recent TikTok videos appear here after the next sync.</p></div>
+          )}
+        </section>
+      )}
 
-      <section className="ov-card pa-unavail">
-        <div className="ov-card-head"><h2><Info size={15} /> Not available from TikTok</h2></div>
-        <ul>
-          {data.unavailable.map((u) => (
-            <li key={u.label}><b>{u.label}</b><span>{u.why}</span></li>
-          ))}
-        </ul>
-      </section>
-    </section>
+      {/* ================================================== AUDIENCE */}
+      {tab === "audience" && (
+        <>
+          <section className="ov-card" aria-labelledby="tt-au-h">
+            <div className="ov-card-head"><h2 id="tt-au-h">Followers</h2><button type="button" className="ov-link" onClick={() => go("growth")}>Follower history <ArrowRight size={13} /></button></div>
+            <div className="au-stats">
+              <div><small>Followers now</small><b>{d.followerStats.now != null ? d.followerStats.now.toLocaleString("en-US") : NOT_REPORTED}</b></div>
+              <div><small>History</small><b>{d.followerStats.days} day{d.followerStats.days === 1 ? "" : "s"}</b></div>
+            </div>
+          </section>
+          <PlatformLimit title="Audience demographics" cap={CAP.audience} platformName="TikTok" />
+        </>
+      )}
+
+      {/* ================================================== POSTING TIMES */}
+      {tab === "times" && <PlatformLimit title="Posting Times" cap={CAP.times} platformName="TikTok" />}
+
+      {/* ================================================== GROWTH */}
+      {tab === "growth" && gate?.growth && (
+        <section className="ov-card" aria-labelledby="tt-gr-lock-h">
+          <div className="ov-card-head"><h2 id="tt-gr-lock-h">Growth</h2><span className="ov-card-sub">How your followers are trending.</span></div>
+          <Locked plan={gate.growth} title="Growth analysis" blurb="Your TikTok follower history, recorded by SOCIA once a day." from="tiktok_growth_tab" />
+        </section>
+      )}
+      {tab === "growth" && !gate?.growth && (
+        <>
+          <section className="ov-card" aria-labelledby="tt-fol-h">
+            <div className="ov-card-head wrap">
+              <h2 id="tt-fol-h">Follower history</h2>
+              <div className="ov-seg" role="group" aria-label="Group by">
+                {(["day", "week", "month"] as const).map((g) => <button key={g} type="button" className={fgran === g ? "on" : ""} aria-pressed={fgran === g} onClick={() => setFgran(g)}>{g === "day" ? "Daily" : g === "week" ? "Weekly" : "Monthly"}</button>)}
+              </div>
+              <span className="ov-range-label">{d.rangeLabel}</span>
+            </div>
+            <div className="au-stats">
+              <div><small>Followers now</small><b>{d.followerStats.now != null ? d.followerStats.now.toLocaleString("en-US") : NOT_REPORTED}</b></div>
+              <div><small>Net change</small><b className={d.followerStats.net == null ? "" : d.followerStats.net >= 0 ? "up" : "down"}>{d.followerStats.net == null ? NOT_REPORTED : `${d.followerStats.net >= 0 ? "+" : "−"}${Math.abs(d.followerStats.net).toLocaleString("en-US")}`}</b></div>
+              <div><small>History</small><b>{d.followerStats.days} day{d.followerStats.days === 1 ? "" : "s"}</b></div>
+            </div>
+            {d.followerPoints.length >= 2 ? (
+              <FollowerChart points={d.followerPoints} granularity={fgran} height={220} />
+            ) : (
+              <div className="ov-empty small"><b>Not enough history yet</b><p>SOCIA records your follower count once a day. The chart appears after two days of records.</p></div>
+            )}
+            <div className="au-note">
+              <p>Recorded by SOCIA once a day{d.followerStats.firstDay ? ` since ${fmtDay(d.followerStats.firstDay + "T00:00:00Z")}` : ""}. Counts from before TikTok was connected aren&apos;t available from TikTok and are never estimated.</p>
+            </div>
+          </section>
+          <PlatformLimit title="Views trend" cap={{ support: "none", note: "TikTok gives lifetime totals per video, not views per day, so a views trend can't be drawn." }} platformName="TikTok" />
+        </>
+      )}
+    </div>
   );
 }

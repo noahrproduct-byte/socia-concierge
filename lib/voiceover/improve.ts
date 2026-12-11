@@ -15,6 +15,7 @@
 //   4. anything still missing is asked of the person and left out until then.
 // Server only.
 import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { readSite } from "@/lib/brandKnowledgeLoad";
 import { VOICE_WPS } from "@/lib/studioClips/voiceover";
@@ -75,10 +76,10 @@ export function cleanImproved(raw: Raw | null): { script: string; facts: FactSou
 export const wordsFor = (seconds: number) => Math.max(12, Math.round(Math.min(90, Math.max(5, seconds)) * VOICE_WPS));
 
 async function ask(ownerId: string, user: string): Promise<ReturnType<typeof cleanImproved>> {
-  const model = modelFor("improve");
+  const model = modelFor("voiceover_improve");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = await anthropic.messages.create({ model, max_tokens: 1500, system: SYSTEM, output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model) }, messages: [{ role: "user", content: user }] } as any);
-  recordAiUsage(ownerId, "voiceover_script", res);
+  const res = await anthropic.messages.create({ model, max_tokens: TASKS.voiceover_improve.maxTokens, system: SYSTEM, output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.voiceover_improve.effort) }, messages: [{ role: "user", content: user }] } as any);
+  recordAiUsage(ownerId, "voiceover_script", res, { task: "voiceover_improve" });
   const block = res.content.find((b) => b.type === "text");
   let raw: Raw | null = null;
   try { raw = JSON.parse(block && "text" in block ? block.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim() : "") as Raw; } catch { raw = null; }

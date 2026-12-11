@@ -6,9 +6,9 @@
 //
 // Requests on one database run one after the other (serial below).
 //
-// Supports: from(t).select(cols, { count, head }) / insert(row) / upsert(row,
+// Supports: from(t).select(cols, { count, head }) / insert(row | rows) / upsert(row | rows,
 // { onConflict, ignoreDuplicates }) / update(patch) / delete(), then eq, neq,
-// gt, gte, lt, lte, in, is, not(col, "is" | "eq", v), match, order, limit,
+// gt, gte, lt, lte, in, is, not(col, "is" | "eq" | "in", v), match, order, limit,
 // range, select, single, maybeSingle; and rpc. Anything else throws, so a test
 // can't pass by silently ignoring a filter.
 
@@ -16,7 +16,7 @@ import { asRequest, type As, type Db } from "./harness";
 
 type Result = { data: unknown; error: { message: string; code?: string } | null; count?: number | null };
 type ColType = { array: boolean; json: boolean; udt: string };
-type Filter = { col: string; op: "=" | "<>" | ">" | ">=" | "<" | "<=" | "in" | "is" | "is not"; value: unknown };
+type Filter = { col: string; op: "=" | "<>" | ">" | ">=" | "<" | "<=" | "in" | "not in" | "is" | "is not"; value: unknown };
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const ident = (s: string) => {
@@ -59,9 +59,17 @@ export function pgClient(db: Db, who: As) {
     /** A call to a public function with named arguments that returns one value (PostgREST rpc). */
     async rpc(fn: string, args: Record<string, unknown> = {}): Promise<Result> {
       const names = Object.keys(args).map(ident);
-      const sql = `select public.${ident(fn)}(${names.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as v`;
+      const call = `public.${ident(fn)}(${names.map((k, i) => `${k} => $${i + 1}`).join(", ")})`;
       try {
-        const r = await serial(db, () => asRequest(db, who, (tx) => tx.query<{ v: unknown }>(sql, names.map((k) => args[k] ?? null)), true));
+        // A function that returns a table (returns table / setof) answers with its rows, as PostgREST does;
+        // any other function with its one value.
+        const sql = `select (select p.proretset from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1 limit 1) as rs`;
+        const set = (await serial(db, () => asRequest(db, who, (tx) => tx.query<{ rs: boolean | null }>(sql, [fn]), true))).rows[0]?.rs === true;
+        if (set) {
+          const r = await serial(db, () => asRequest(db, who, (tx) => tx.query<Record<string, unknown>>(`select * from ${call}`, names.map((k) => args[k] ?? null)), true));
+          return { data: r.rows, error: null };
+        }
+        const r = await serial(db, () => asRequest(db, who, (tx) => tx.query<{ v: unknown }>(`select ${call} as v`, names.map((k) => args[k] ?? null)), true));
         return { data: r.rows[0]?.v ?? null, error: null };
       } catch (e) {
         const err = e as { message: string; code?: string };
@@ -74,6 +82,8 @@ export function pgClient(db: Db, who: As) {
       let cols = "*";
       let returning: string | null = null;
       let values: Record<string, unknown> | null = null;
+      // Several rows in one insert or upsert (one statement, as PostgREST makes it); every row has the first row's keys.
+      let rowsIn: Record<string, unknown>[] | null = null;
       let conflict: { cols: string[] | null; ignore: boolean } = { cols: null, ignore: false };
       const where: Filter[] = [];
       const orders: string[] = [];
@@ -104,10 +114,10 @@ export function pgClient(db: Db, who: As) {
             if (f.value !== null && f.value !== true && f.value !== false) throw new Error(`pgClient: is() takes null, true or false`);
             return `${c} ${f.op} ${f.value === null ? "null" : String(f.value)}`;
           }
-          if (f.op === "in") {
+          if (f.op === "in" || f.op === "not in") {
             const t = ct.get(c)!;
             params.push(f.value);
-            return `${c} = any($${params.length}::${t.udt}[])`;
+            return f.op === "in" ? `${c} = any($${params.length}::${t.udt}[])` : `not (${c} = any($${params.length}::${t.udt}[]))`;
           }
           return `${c} ${f.op} ${param(c, f.value)}`;
         };
@@ -119,8 +129,9 @@ export function pgClient(db: Db, who: As) {
           if (limit != null) sql += ` limit ${limit}`;
           if (offset != null) sql += ` offset ${offset}`;
         } else if (op === "insert" || op === "upsert") {
-          const names = Object.keys(values!).map(ident);
-          sql = `insert into public.${table} (${names.join(", ")}) values (${names.map((k) => param(k, values![k])).join(", ")})`;
+          const list = rowsIn ?? [values!];
+          const names = Object.keys(list[0]).map(ident);
+          sql = `insert into public.${table} (${names.join(", ")}) values ${list.map((row) => `(${names.map((k) => param(k, row[k])).join(", ")})`).join(", ")}`;
           if (op === "upsert") {
             const target = (conflict.cols ?? (await primaryKey(table))).map(ident);
             const rest = names.filter((k) => !target.includes(k));
@@ -157,13 +168,14 @@ export function pgClient(db: Db, who: As) {
           if (o.count) { count = true; head = Boolean(o.head); }
           return b;
         },
-        insert(row: Record<string, unknown>) {
-          if (Array.isArray(row)) throw new Error("pgClient: one row per insert");
-          op = "insert"; values = row; return b;
+        insert(row: Record<string, unknown> | Record<string, unknown>[]) {
+          op = "insert";
+          if (Array.isArray(row)) { if (!row.length) throw new Error("pgClient: no rows"); rowsIn = row; values = row[0]; } else values = row;
+          return b;
         },
-        upsert(row: Record<string, unknown>, o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
-          if (Array.isArray(row)) throw new Error("pgClient: one row per upsert");
-          op = "upsert"; values = row;
+        upsert(row: Record<string, unknown> | Record<string, unknown>[], o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
+          op = "upsert";
+          if (Array.isArray(row)) { if (!row.length) throw new Error("pgClient: no rows"); rowsIn = row; values = row[0]; } else values = row;
           conflict = { cols: o.onConflict ? o.onConflict.split(",").map((s) => s.trim()) : null, ignore: Boolean(o.ignoreDuplicates) };
           return b;
         },
@@ -180,6 +192,8 @@ export function pgClient(db: Db, who: As) {
         not(c: string, o: string, v: unknown) {
           if (o === "is") return filter(c, "is not", v);
           if (o === "eq") return filter(c, "<>", v);
+          // PostgREST's list form, "(a,b)".
+          if (o === "in" && typeof v === "string" && /^\(.*\)$/.test(v)) return filter(c, "not in", v.slice(1, -1).split(",").map((x) => x.trim()).filter(Boolean));
           throw new Error(`pgClient: unsupported not(${o})`);
         },
         match(m: Record<string, unknown>) { for (const [c, v] of Object.entries(m)) filter(c, "=", v); return b; },

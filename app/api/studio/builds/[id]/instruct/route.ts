@@ -34,7 +34,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
     if (!data) return buildMissing(ctx, id);
     // What SOCIA saw in each clip it has watched (its card), so a request about the picture can be followed.
-    const cards = new Map((await clipRows(ctx.client, data.build.projectId).catch(() => [])).map((row) => [row.id, row.card]));
+    const cards = new Map((await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => [])).map((row) => [row.id, row.card]));
     const clips: InstructClip[] = data.sources.map((s) => {
       const card = cards.get(s.clipId);
       return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };

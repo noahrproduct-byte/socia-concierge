@@ -6,6 +6,9 @@
 // replaced, docs 2026-11). Billed per character. Server only: the key never
 // leaves it, and only the reason for a failure is logged.
 import { featuredVoices, voiceStyle, type VoiceChoice } from "@/lib/studioClips/voiceover";
+import { voiceMicros } from "@/lib/aiSpend";
+import { elevenLabsFailure, isCostRefused, withCost } from "@/lib/costLedger/guard";
+import { timerOf } from "@/lib/ai/callTimeout";
 
 const API = "https://api.elevenlabs.io";
 export const VOICE_MODEL = () => process.env.ELEVENLABS_VOICE_MODEL?.trim() || "eleven_multilingual_v2";
@@ -75,8 +78,35 @@ export async function listVoices(): Promise<VoiceChoice[]> {
 
 export type Alignment = { characters: string[]; character_start_times_seconds: number[]; character_end_times_seconds: number[] };
 
-/** One line voiced: the MP3 bytes and its character timings. `previous`/`next` keep the read flowing across lines. */
-export async function speakLine(args: { text: string; voiceId: string; previous?: string; next?: string; signal?: AbortSignal }): Promise<{ audio: Uint8Array; alignment: Alignment | null }> {
+/**
+ * One line voiced: the MP3 bytes and its character timings. `previous`/`next` keep the read flowing across lines.
+ * Reserved, settled or released through the cost guard (lib/costLedger/guard.ts) at the line's characters' list
+ * price; `ownerId` is who pays.
+ */
+export async function speakLine(args: { text: string; voiceId: string; previous?: string; next?: string; signal?: AbortSignal; ownerId?: string | null }): Promise<{ audio: Uint8Array; alignment: Alignment | null }> {
+  const chars = args.text.length;
+  // A callTimeout signal (lib/ai/callTimeout.ts) stands still while the guard reserves: ElevenLabs gets its whole time.
+  const timer = timerOf(args.signal);
+  timer?.pause();
+  try {
+    return await withCost(
+      {
+        provider: "elevenlabs", feature: "voiceover", model: VOICE_MODEL(), ownerId: args.ownerId ?? undefined,
+        estimateMicros: voiceMicros(chars), estimateBasis: "characters_list_price", units: { characters: chars, purpose: "voice" },
+      },
+      () => { timer?.resume(); return speakOnce(args); },
+      () => ({ micros: voiceMicros(chars), units: { characters: chars, price_basis: "list_price" } }),
+      // The voice routes record the same call (lib/aiUsage.ts recordVoice): one ledger row for both.
+      { onError: elevenLabsFailure, claim: { kind: "voice", amount: chars } },
+    );
+  } catch (e) {
+    // Enforce mode only: the guard refused before anything was asked; the routes answer as for a busy service.
+    if (isCostRefused(e)) throw new VoiceError("busy", "Voiceovers are paused for a moment. Try again later. Nothing was counted.");
+    throw e;
+  }
+}
+
+async function speakOnce(args: { text: string; voiceId: string; previous?: string; next?: string; signal?: AbortSignal }): Promise<{ audio: Uint8Array; alignment: Alignment | null }> {
   const res = await fetch(`${API}/v1/text-to-speech/${encodeURIComponent(args.voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": key(), "content-type": "application/json" },

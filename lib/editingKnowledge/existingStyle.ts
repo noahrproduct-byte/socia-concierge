@@ -41,7 +41,7 @@
 
 import { z } from "zod";
 import type { EditPattern } from "@/lib/editPatterns/types";
-import { DIRECTION_OPTIONS, type DirectionKey } from "@/lib/studioClips/editDirection";
+import { directionLabel, directionStyle } from "./directionStyle";
 import { sanitizeSheet, sanitizeStyle, type EdlStyle } from "@/lib/studioClips/style";
 import { ASPECTS as SIZES } from "@/lib/studioClips/types";
 import { readSavedStyle, type FontId as ReadFontId } from "@/lib/videoStyle";
@@ -110,26 +110,9 @@ const named = (s: string): string => (s.length > 300 ? `${s.slice(0, 280)}... ($
 // The approved style sheet (brand_detail.video.sheet)
 // ---------------------------------------------------------------------------
 
-/**
- * The sheet's direction choices as style values. A fixed field-to-field
- * translation of the editor's own options (lib/studioClips/editDirection.ts),
- * not a reading of words. Options with no place in the schema (music mood,
- * what leads) stay as words.
- */
-const DIRECTION_STYLE: { [K in DirectionKey]?: Record<string, StyleSpec> } = {
-  pace: { calm: { pacing: { rhythm: "slow" } }, steady: { pacing: { rhythm: "steady" } }, fast: { pacing: { rhythm: "fast" } } },
-  captions: { clean: { captions: { highlight: { mode: "none" } } }, bold: { captions: { highlight: { mode: "selective" } } }, word: { captions: { wordsPerPage: 3 } } },
-  animation: { none: { animation: { motionEffects: "none" } }, subtle: { animation: { motionEffects: "minimal" } }, lots: { animation: { motionEffects: "frequent" } } },
-  transitions: { cuts: { transitions: { preferred: ["cut"], frequency: "minimal" } }, smooth: { transitions: { frequency: "moderate" } }, punchy: { transitions: { frequency: "frequent" } } },
-  look: { natural: { color: { grade: "Natural colour" } }, cinematic: { color: { grade: "Cinematic: richer contrast, a soft grade" } }, bright: { color: { grade: "Bright, punchy colour" } } },
-};
-
-const optionLabel = (key: string, value: string): string | null => {
-  if (!own(DIRECTION_OPTIONS, key)) return null;
-  const o = (DIRECTION_OPTIONS as Record<string, { label: string; options: readonly (readonly [string, string])[] }>)[key];
-  const hit = o.options.find(([id]) => id === value);
-  return hit ? `${o.label}: ${hit[1]}` : null;
-};
+// The sheet's direction choices as style values: the one fixed translation of the editor's own options
+// (./directionStyle.ts). Options with no place in the schema (music mood, what leads) stay as words.
+const optionLabel = directionLabel;
 
 /** The fields a style sheet holds. `sources` (the videos it was learned from) and `at` (when it was approved) are its record, not a choice. */
 const SHEET_FIELDS = ["direction", "notes", "cutPauses", "sources", "at"];
@@ -182,8 +165,7 @@ function fromSheet(raw: unknown, workspaceId: string, drops: Drops): ExistingPre
       drops.push({ inventory: "D19", field: `${F}.direction.${key}`, confirmed: true, what: `Style sheet choice ${key}: ${value}`, reason: "it is not one of the editor's direction options (lib/studioClips/editDirection.ts DIRECTION_OPTIONS), so it has no translation and no words SOCIA can stand behind", fields: [`${F}.direction.${key}`] });
       continue;
     }
-    const byValue = own(DIRECTION_STYLE, key) ? DIRECTION_STYLE[key as DirectionKey] : undefined;
-    const style = byValue && own(byValue, value) ? byValue[value] : undefined;
+    const style = directionStyle(key, value);
     const v = style ? valid(style) : null;
     if (!v) { words.push(label); wordFields.push(`${F}.direction.${key}`); continue; }
     out.push({
@@ -210,7 +192,7 @@ function fromSheet(raw: unknown, workspaceId: string, drops: Drops): ExistingPre
 // ---------------------------------------------------------------------------
 
 /** The editor's fonts by kind, for the schema's font category. */
-const EDITOR_FONT_CATEGORY: Record<EdlStyle["font"], FontSpec["category"]> = {
+export const EDITOR_FONT_CATEGORY: Record<EdlStyle["font"], FontSpec["category"]> = {
   inter: "sans", montserrat: "sans", tiktok: "sans", poppins: "sans", instrument: "sans", intertight: "sans", nunito: "sans",
   anton: "display", bebas: "display", playfair: "serif", serif: "serif", spacemono: "mono", kaushan: "script",
 } as Record<EdlStyle["font"], FontSpec["category"]>;
@@ -260,7 +242,7 @@ function setFields(raw: Record<string, unknown>, s: EdlStyle): { set: Set<string
 }
 
 /** The editor's video-wide text box as the schema's text background (lib/textPresets.ts presetInStyle draws these). */
-function textBoxStyle(s: EdlStyle): StyleSpec["typography"] {
+export function textBoxStyle(s: EdlStyle): StyleSpec["typography"] {
   switch (s.textBox) {
     case "none": return { background: { kind: "none" } };
     case "outline": return { background: { kind: "none" }, outline: {} };
@@ -521,6 +503,21 @@ function fromVideoStyle(raw: unknown, workspaceId: string, drops: Drops): Existi
  */
 export function existingStylePreferences(detail: unknown, workspaceId: string): ExistingPreference[] {
   return readExistingStyle(detail, workspaceId).preferences;
+}
+
+/**
+ * Whether what a brand saved for its videos says anything about captions, or may: a caption value read from the
+ * style sheet or the brand video style; a caption setting the person stored that is not a style value (a "lower"
+ * position, a highlight colour, a size, an animation, a caption font, the caption edge; a field that could not be
+ * read counts too, since it is theirs); or any note of the person's own on the approved style sheet. A note is free
+ * words, nothing reads what it is about, and it is given to the editing model as the person's choice, so a sheet
+ * with notes is taken to speak of captions rather than guessed not to. Asked by the one rule for carrying what was
+ * seen into the editor's settings (conflicts.ts carriedFrom). `read`: this brand's own, from readExistingStyle. Pure.
+ */
+export function savedOnCaptions(read: { preferences: Pick<ExistingPreference, "value" | "fields">[]; dropped: Pick<ExistingDrop, "confirmed" | "field" | "fields">[] }): boolean {
+  const about = (f: unknown) => typeof f === "string" && (/\.captions(\.|$)/.test(f) || /\.sheet\.notes$/.test(f));
+  return read.preferences.some((p) => (isObj(p.value) && isObj((p.value as Record<string, unknown>).captions) && Object.keys((p.value as Record<string, Record<string, unknown>>).captions).length > 0) || (p.fields ?? []).some(about))
+    || read.dropped.some((d) => d.confirmed && (about(d.field) || (d.fields ?? []).some(about)));
 }
 
 /**

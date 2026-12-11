@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MEASURES } from "./patterns";
 import { SAMPLE_REASONS, STEP_STATES } from "./types";
 import { schemaSupport, supportFor, supportOfPath } from "./support";
+import { EDITOR_ACTS, EFFECT, rangeEffect } from "./ownRange";
 import { CONFIDENCE_WORDS, NOT_USED_YET, PROGRESS_NOT_READ, NOT_KNOWN, REASON_WORDS, SETS_AS_FAR, SIGNED_OUT, STEP_STATE_WORDS, TRY_AGAIN, besideWords, callError, count, dayWords, differsWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "./words";
 
 describe("words for what the profile holds as codes", () => {
@@ -46,6 +47,17 @@ describe("words for what the profile holds as codes", () => {
     // Once the person has said it is their style, nothing is said about what saying so would do.
     expect(besideWords(["TEST bright, punchy colour"], true)).toBe('This brand also has a preference that says this in other words: "TEST bright, punchy colour". SOCIA cannot compare a measured range with it, so it does not check whether they agree. Both are kept as they are.');
     expect(besideWords(["TEST a", "TEST b"], true)).toMatch(/whether they agree\. All are kept as they are\.$/);
+    // Under a finding the person cannot say yes to, nothing is said about what saying yes would do (the two lines contradicted each other).
+    expect(besideWords(["TEST bright, punchy colour"], false, "answer", true)).toBe("");
+    expect(besideWords(["TEST bright, punchy colour"], true, "answer", true)).toMatch(/Both are kept as they are\.$/);
+    // Before a range is added by hand, and on its row afterwards.
+    expect(besideWords(["TEST bright, punchy colour"], false, "add")).toBe('This brand also has a preference that says this in other words: "TEST bright, punchy colour". SOCIA cannot compare a range of numbers with it, so it does not check whether they agree. If you add this, both are kept as they are.');
+    expect(besideWords(["TEST a", "TEST b"], false, "add")).toMatch(/If you add this, all are kept as they are\.$/);
+    expect(besideWords(["TEST bright, punchy colour"], false, "kept")).toMatch(/whether they agree\. Both are kept as they are\.$/);
+    // Only a finding's range is called measured: one typed into the form, or held on a row, was not measured from anybody's videos.
+    for (const how of ["add", "kept"] as const) { expect(besideWords(["TEST a"], false, how)).toMatch(/cannot compare a range of numbers with it/); expect(besideWords(["TEST a"], false, how)).not.toMatch(/measured/); }
+    expect(besideWords(["TEST a"], false, "answer")).toMatch(/cannot compare a measured range with it/);
+    expect(besideWords([], false, "add")).toBe("");
     expect(besideWords(["TEST a", "TEST b", "TEST c"])).toBe('This brand also has preferences that say this in other words: "TEST a", "TEST b" and "TEST c". SOCIA cannot compare a measured range with them, so it does not check whether they agree. If you say this is your style, all are kept as they are.');
   });
 
@@ -63,10 +75,20 @@ describe("words for what the profile holds as codes", () => {
     ]);
   });
 
+  it("inside a third's pace, a number counted in seconds keeps its name: only cuts a minute says what it counts by itself", () => {
+    const said = (v: object) => styleWords(v as never).map((l) => `${l.label}: ${l.words}`);
+    // "Pace of the middle third: 2 to 3 seconds" would read as the third's own length.
+    expect(said({ pacing: { middle: { avgShotSec: { min: 2, max: 3 } } } })).toEqual(["Pace of the middle third: average shot length 2 to 3 seconds"]);
+    expect(said({ pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 }, cutsPerMin: { min: 30, max: 40 } } } })).toEqual(["Pace of the opening third: rhythm fast, average shot length 0.8 to 1.2 seconds, 30 to 40 cuts a minute"]);
+    expect(said({ pacing: { ending: { cutsPerMin: { min: 10, max: 20 } } } })).toEqual(["Pace of the last third: 10 to 20 cuts a minute"]);
+    // No field's raw name is shown, and no number is left without what it counts.
+    for (const line of said({ pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 }, cutsPerMin: { min: 30, max: 40 } } } })) expect(line).not.toMatch(/avg shot sec|cuts per min|, \d[\d.]* to \d[\d.]* seconds/);
+  });
+
   it("a field with no plain word is shown by its own name, never dropped, and a part of the video says its own fields", () => {
     const lines = styleWords({ pacing: { opening: { cutsPerMin: { min: 30, max: 40 }, rhythm: "fast" } }, animation: { avoidEffects: ["glitch", "shake"] }, typography: { font: { family: "TEST Serif", category: "serif", match: "approximation" } } });
     expect(lines.map((l) => [l.section, l.label, l.words])).toEqual([
-      ["Pace", "Pace of the opening third", "cuts per min 30 to 40 cuts a minute, rhythm fast"],
+      ["Pace", "Pace of the opening third", "30 to 40 cuts a minute, rhythm fast"],
       ["Motion", "Avoid effects", "glitch, shake"],
       ["Text", "Font", "TEST Serif (not one of the editor's fonts)"],
     ]);
@@ -140,8 +162,8 @@ describe("words for what the profile holds as codes", () => {
     expect(at("typography.font", "this_project_only")).toBe(`${SETS_AS_FAR} This is for one project, so it applies to that project's videos only.`);
     // A text outline is read only with the text background: nothing is set from it alone.
     expect(at("typography.outline", "stated")).toBe("Used only together with the text background. It sets nothing by itself.");
-    expect(at("pacing.opening", "pattern")).toBe("If you make this your style: it is kept as guidance for SOCIA's editing. No editor setting is made from it yet.");
-    expect(at("storytelling.structure", "stated")).toBe("It is kept as guidance for SOCIA's editing. No editor setting is made from it yet.");
+    expect(at("pacing.opening", "pattern")).toBe("If you make this your style: it is kept as guidance for SOCIA's editing. No editor setting is made from it.");
+    expect(at("storytelling.structure", "stated")).toBe("It is kept as guidance for SOCIA's editing. No editor setting is made from it.");
     expect(at("typography.headline", "stated")).toBe("SOCIA's editor cannot do this yet. It is kept and not applied.");
     expect(at("typography.headline", "pattern")).toBe("If you make this your style: SOCIA's editor cannot do this yet. It is kept and not applied.");
     expect(at("typography.font", "rejected")).toBe("SOCIA is told to avoid this when it makes a new cut this applies to. Nothing is set from it.");
@@ -156,16 +178,30 @@ describe("words for what the profile holds as codes", () => {
     expect(scopeWords({ formats: [], platforms: [] })).toBe("");
     expect(scopeWords({})).toBe("");
     expect(scopeWords({ formats: null, platforms: undefined })).toBe("");
-    expect(scopeWords({ formats: ["educational"], platforms: [] })).toBe("Only for these kinds of video: educational. It is read only when SOCIA is asked for a video that names one of them.");
-    expect(scopeWords({ formats: [], platforms: ["instagram", "tiktok"] })).toBe("Only on: instagram, tiktok. It is read only when SOCIA is asked for a video that names one of them.");
-    expect(scopeWords({ formats: ["talking_head", "behind_the_scenes"], platforms: ["tiktok"] })).toBe("Only for these kinds of video: talking head, behind the scenes. Only on: tiktok. It is read only when SOCIA is asked for a video that names one of them.");
+    // No "yet": the sentence says what is so today and promises nothing.
+    expect(scopeWords({ formats: ["educational"], platforms: ["tiktok"] })).not.toMatch(/\byet\b/);
+    expect(scopeWords({ formats: ["educational"], platforms: [] })).toBe("Only for these kinds of video: educational. SOCIA's cuts do not name these kinds of video, so no cut reads this today.");
+    expect(scopeWords({ formats: [], platforms: ["instagram", "tiktok"] })).toBe("Only on: Instagram, TikTok. SOCIA's cuts do not name a platform, so no cut reads this today.");
+    expect(scopeWords({ formats: ["talking_head", "behind_the_scenes"], platforms: ["tiktok"] })).toBe("Only for these kinds of video: talking head, behind the scenes. Only on: TikTok. SOCIA's cuts do not name these kinds of video or a platform, so no cut reads this today.");
+    // A rejection is the exception: with no kind or platform named, the editing model is told to avoid it anyway
+    // (lib/editingKnowledge/retrieve.ts), so "no cut reads this" would be false of it.
+    expect(scopeWords({ formats: [], platforms: ["tiktok"], standing: "rejected" })).toBe("Only on: TikTok. SOCIA's cuts do not name a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.");
+    for (const standing of ["stated", "observed", "inferred", "this_project_only"]) expect(scopeWords({ formats: ["educational"], standing })).toMatch(/so no cut reads this today\.$/);
   });
 
-  it("a pattern's sentence answers what would happen if it became the customer's style, which holds because no pattern sits on a path a rule sets", () => {
-    // The screen gives a pattern its mark as a pattern (./profileView.ts), which is never "set". That is the right
-    // answer only while no measured pattern is on a path a rule sets: there, making it yours would set it. If this
-    // fails, the screen must be given the path's own mark for the "if you make this your style" sentence.
-    for (const m of MEASURES) expect(supportOfPath(m.path).level, m.path).not.toBe("set_by_rule");
+  it("a pattern's sentence answers what would happen if it became the customer's style, which holds because no pattern but the video's length sits on a path a rule sets, and the length's row says its own", () => {
+    // The screen gives a pattern its mark as a pattern (./profileView.ts), which is never "set", when it has no
+    // sentence of its own (components/editingStyle/EditingStyle.tsx: `p.effect || supportWords(p.support, "pattern")`).
+    // That is the right answer only while no measured pattern without its own sentence is on a path a rule sets:
+    // there, making it yours would set it. If this fails, the screen must be given the path's own mark for the "if
+    // you make this your style" sentence.
+    for (const m of MEASURES.filter((x) => x.path !== "pacing.durationSec")) expect(supportOfPath(m.path).level, m.path).not.toBe("set_by_rule");
+    // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts). Its row
+    // always has its own sentence, which says what the editor does with a confirmed range, so the pattern's mark is
+    // never what is shown for it.
+    expect(supportOfPath("pacing.durationSec").level).toBe("set_by_rule");
+    expect(MEASURES.filter((m) => supportOfPath(m.path).level === "set_by_rule").map((m) => m.path)).toEqual(["pacing.durationSec"]);
+    for (const at of ["finding", "answered", "blocked"] as const) expect(rangeEffect("pacing.durationSec", at), at).toBe(`${EFFECT.length(at)} ${EDITOR_ACTS.length}`);
   });
 
   it("a preference made on the page before the profile is confirmed says it is not used yet, and then what will hold", () => {
@@ -180,7 +216,10 @@ describe("words for what the profile holds as codes", () => {
       expect(supportWords(mark, holder, { notUsedYet: false })).toBe(now);
     }
     expect(supportWords(supportFor("typography.font", "stated"), "stated", { notUsedYet: true })).toBe(`Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: ${SETS_AS_FAR}`);
-    expect(supportWords(supportFor("pacing.durationSec", "stated"), "stated", { notUsedYet: true })).toBe("Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: it is kept as guidance for SOCIA's editing. No editor setting is made from it yet.");
+    // The video's length is held on a cut by rule (lib/editingKnowledge/lengthAim.ts), so it is said as a path a rule sets.
+    expect(supportWords(supportFor("pacing.durationSec", "stated"), "stated", { notUsedYet: true })).toBe("Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: SOCIA's editor has a setting for this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is kept as guidance.");
+    // Every other measure of pace is still guidance.
+    expect(supportWords(supportFor("pacing.avgShotSec", "stated"), "stated", { notUsedYet: true })).toBe("Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: it is kept as guidance for SOCIA's editing. No editor setting is made from it.");
   });
 
   it("what the screen says when a route refuses or fails: the route's own sentence, and never that nothing was changed where that is not known", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SIGNUPS_OPEN, START_HREF, START_LABEL } from "@/lib/signups";
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { PLANS, planRank, contactHref, type BillingInterval, type PlanId } from "@/lib/plans";
@@ -89,8 +90,8 @@ export default function PlanCta({
     body = signedIn
       ? <span className="pr-cta-muted">Included</span>
       : (
-        <Link href="/signup" className="hm-btn hm-btn--outline hm-btn--lg">
-          {p.cta} <ArrowRight size={14} />
+        <Link href={START_HREF} className="hm-btn hm-btn--outline hm-btn--lg">
+          {SIGNUPS_OPEN ? p.cta : START_LABEL} <ArrowRight size={14} />
         </Link>
       );
   } else if (!checkout) {
@@ -106,8 +107,8 @@ export default function PlanCta({
     );
   } else if (!signedIn) {
     body = (
-      <Link href="/signup" className={`hm-btn hm-btn--lg ${p.popular ? "hm-btn--primary" : "hm-btn--outline"}`}>
-        {p.cta} <ArrowRight size={14} />
+      <Link href={START_HREF} className={`hm-btn hm-btn--lg ${p.popular ? "hm-btn--primary" : "hm-btn--outline"}`}>
+        {SIGNUPS_OPEN ? p.cta : START_LABEL} <ArrowRight size={14} />
       </Link>
     );
   } else {

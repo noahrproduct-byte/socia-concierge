@@ -40,17 +40,26 @@ export function clipFolderOf(row: { id: string; project_id: string; source_path:
 
 /** Signed URLs for many paths at once; paths that fail to sign are left out. */
 export async function signUrls(client: Supa, paths: string[], expiresIn = SIGNED_URL_TTL_S): Promise<Record<string, string>> {
+  return (await signUrlsChecked(client, paths, expiresIn)).urls;
+}
+
+/**
+ * signUrls, telling apart a signing call that failed (`failed`: storage errored or threw; trying again may work) from
+ * one that answered with no link for a path (the object isn't there).
+ */
+export async function signUrlsChecked(client: Supa, paths: string[], expiresIn = SIGNED_URL_TTL_S): Promise<{ urls: Record<string, string>; failed: boolean }> {
   const out: Record<string, string> = {};
   const unique = Array.from(new Set(paths.filter(Boolean)));
-  if (!unique.length) return out;
+  if (!unique.length) return { urls: out, failed: false };
   try {
     const { data, error } = await storageClient(client).storage.from(STUDIO_BUCKET).createSignedUrls(unique, expiresIn);
     if (error) throw error;
     for (const r of data ?? []) if (r.signedUrl && r.path) out[r.path] = r.signedUrl;
+    return { urls: out, failed: false };
   } catch (e) {
     console.error("[studio] could not sign storage URLs:", (e as Error)?.message ?? e);
+    return { urls: out, failed: true };
   }
-  return out;
 }
 
 /** Remove every object under a clip's folder (source, frames, audio). Best-effort. */

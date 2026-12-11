@@ -14,15 +14,14 @@ import WhatChanged from "./ov/WhatChanged";
 import PostingHeatmap from "./ov/PostingHeatmap";
 import Mounted from "./ov/Mounted";
 import { InsightList } from "./ov/Insights";
-import DateRangeSelector from "./DateRangeSelector";
+import { useAnalyticsSection } from "./analytics/AnalyticsFrame";
+
 import { Locked, type AnalyticsGate } from "./AnalyticsV3";
 import { fmtNum, seriesBaseline, type Granularity } from "@/lib/overview";
 import { fmtClock, fmtHours, type YouTubeAnalyticsData, type YtMetric, type YtShare, type YtVideoRow } from "@/lib/metrics/youtube";
 import "./planRange.css";
 import "./platformAnalytics.css";
 
-type Tab = "overview" | "content" | "audience" | "times" | "growth";
-const TABS: [Tab, string][] = [["overview", "Overview"], ["content", "Content Performance"], ["audience", "Audience"], ["times", "Posting Times"], ["growth", "Growth"]];
 const METRICS: [YtMetric, string][] = [["views", "Views"], ["watch_time", "Watch time"], ["subscribers", "Subscribers"], ["engagement", "Engagement"]];
 const KPI_ICON = { views: { Icon: Eye, tone: "primary" }, watch: { Icon: Clock, tone: "info" }, subs: { Icon: Users, tone: "success" }, avd: { Icon: Timer, tone: "pink" } } as const;
 const OPEN_GATE: AnalyticsGate = { postingTimes: null, growth: null, comparison: null, deeperInsights: null, crossPlatform: null };
@@ -101,9 +100,9 @@ function VideoTable({ rows, basis, compact = false }: { rows: YtVideoRow[]; basi
   );
 }
 
-export default function YouTubeAnalytics({ data: d, gate: gateIn, maxDays }: { data: YouTubeAnalyticsData; gate?: AnalyticsGate; maxDays?: number }) {
+export default function YouTubeAnalytics({ data: d, gate: gateIn }: { data: YouTubeAnalyticsData; gate?: AnalyticsGate; maxDays?: number }) {
   const gate = gateIn ?? OPEN_GATE;
-  const [tab, setTab] = useState<Tab>("overview");
+  const { section: tab, setSection: setTab } = useAnalyticsSection();
   const [metric, setMetric] = useState<YtMetric>("views");
   const [gran, setGran] = useState<Granularity>(d.rangeDays > 31 ? "week" : "day");
   const [compare, setCompare] = useState(true);
@@ -136,18 +135,8 @@ export default function YouTubeAnalytics({ data: d, gate: gateIn, maxDays }: { d
           <h2>{d.channel.title}</h2>
           <small>YouTube{d.channel.handle ? ` · ${d.channel.handle}` : ""}{d.channel.subscribers != null ? ` · ${d.channel.subscribers.toLocaleString("en-US")} subscribers` : ""}</small>
         </div>
-        <div className="pa-head-actions">
-          <Mounted fallback={<span className="ov-ctl-ph" aria-hidden />}>
-            <DateRangeSelector maxDays={maxDays} />
-          </Mounted>
-        </div>
       </header>
 
-      <nav className="av-tabs" aria-label="YouTube analytics sections">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" className={tab === id ? "on" : ""} aria-current={tab === id ? "true" : undefined} onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </nav>
 
       {d.note && <p className="pa-note" role="status">{d.note}</p>}
 

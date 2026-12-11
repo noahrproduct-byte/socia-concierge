@@ -90,8 +90,18 @@ export async function saveSoundPart(buf: AudioBuffer, fromSec: number, toSec: nu
   const rj = reg ? ((await reg.json().catch(() => null)) as { id?: string; path?: string; error?: string } | null) : null;
   if (!reg?.ok || !rj?.id || !rj.path) throw new Error(rj?.error ?? "Couldn't save the sound. Try again.");
   await uploadMedia(createClient(), STUDIO_BUCKET, rj.path, file, (sent, total) => onProgress?.("Saving to your library…", total ? sent / total : 0));
-  const ok = await fetch(`/api/studio/tracks/${rj.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uploaded: true }) }).catch(() => null);
-  const oj = ok ? ((await ok.json().catch(() => null)) as { track?: Track; error?: string } | null) : null;
+  // Confirming asks again for the SAME record when the server couldn't check it just now (503 retry): never a second
+  // record or a second upload.
+  type Confirmed = { track?: Track; error?: string; retry?: boolean } | null;
+  const confirm = async (): Promise<{ ok: Response | null; oj: Confirmed }> => {
+    const res = await fetch(`/api/studio/tracks/${rj.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uploaded: true }) }).catch(() => null);
+    return { ok: res, oj: res ? ((await res.json().catch(() => null)) as Confirmed) : null };
+  };
+  let { ok, oj } = await confirm();
+  for (let attempt = 1; attempt < 3 && !ok?.ok && ok?.status === 503 && oj?.retry; attempt++) {
+    await new Promise((r) => setTimeout(r, 1500 * attempt));
+    ({ ok, oj } = await confirm());
+  }
   if (!ok?.ok || !oj?.track) throw new Error(oj?.error ?? "The sound was uploaded but couldn't be listed. Reload and look in your library.");
   return oj.track;
 }

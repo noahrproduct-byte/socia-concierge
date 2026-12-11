@@ -4,11 +4,13 @@
 // cached for an hour, so a plan's many small calls pay full price for that context once (Noah, 2026-11-23).
 // Every call logs its token use and cache reads under [plan-steps], so the savings can be checked.
 // Server only.
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS, type TaskId } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { SYSTEM, buildUserPrompt } from "@/lib/prompt";
 import { deliverableSchema, type BuildSlot, type Deliverable, type GenerateInput, type IdeaCard, type PlanBuild, type SavedPlan } from "@/lib/schema";
 import { polishItem, savePlan } from "@/lib/planGenerate";
+import { referenceFor, referenceNumbered } from "@/lib/planReferences";
 import { planHeadline } from "@/lib/planHeadline";
 import { withItemIds } from "@/lib/planItems";
 import { requireUsage } from "@/lib/planGuard";
@@ -21,7 +23,7 @@ import { loadPlanContext, planMixFor } from "@/lib/planContext";
 import {
   IDEA_SCHEMA, PLANS_PER_WEEK, StepError, acceptDay, allWritten, auditSchema, auditTask, beginRetry, cleanIdeaCard,
   detailsTask, editDay, finishDay, ideaTask, ideasBeyondSlots, newBuild, nextWaiting, ownIdeaFor, planSlots, reviewingIndex,
-  rewriteDay, pickEarlier, withIdea,
+  rewriteDay, pickEarlier, stepPrompt, withIdea,
 } from "@/lib/planSteps";
 
 const COLS = "id, client_handle, niche, platform, data, created_at";
@@ -35,20 +37,22 @@ async function bundleFor(ctx: Ctx, input: GenerateInput): Promise<Bundle> {
 }
 
 /** One step's call: the cached system prompt and account context, then this step's task; a JSON answer. */
-async function stepCall(ownerId: string, step: string, context: string, task: string, schema: object, maxTokens: number): Promise<unknown> {
+type StepTask = Extract<TaskId, "plan_step_idea" | "plan_step_post" | "plan_step_review">;
+
+async function stepCall(ownerId: string, step: string, context: string, task: string, schema: object, id: StepTask): Promise<unknown> {
+  const model = modelFor(id);
+  const { system, messages } = stepPrompt(SYSTEM, context, task);
   const params = {
-    model: MODEL,
-    max_tokens: maxTokens,
-    system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral", ttl: "1h" } }],
-    messages: [{ role: "user", content: [
-      { type: "text", text: context, cache_control: { type: "ephemeral", ttl: "1h" } },
-      { type: "text", text: task },
-    ] }],
-    output_config: { format: { type: "json_schema", schema }, ...effortFor(MODEL, "medium") },
+    model,
+    max_tokens: TASKS[id].maxTokens,
+    system,
+    messages,
+    output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS[id].effort) },
   };
+  const began = Date.now();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.stream(params as any).finalMessage();
-  recordAiUsage(ownerId, "content_plan", res);
+  recordAiUsage(ownerId, "content_plan", res, { task: id, ms: Date.now() - began });
   const u = res.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
   console.log(`[plan-steps] ${step} in=${u.input_tokens ?? 0} cache_read=${u.cache_read_input_tokens ?? 0} cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens ?? 0} stop=${res.stop_reason}`);
   if (res.stop_reason === "refusal") throw new StepError("The AI declined this one. Try another idea or edit it.", 422);
@@ -64,9 +68,10 @@ async function stepCall(ownerId: string, step: string, context: string, task: st
 
 async function writeIdea(ctx: Ctx, build: PlanBuild, index: number, bundle: Bundle): Promise<IdeaCard> {
   const slot = build.slots[index];
-  const raw = await stepCall(ctx.ownerId, `idea ${slot.key}`, bundle.context, ideaTask(build, index, ANIMATED_SYSTEM), IDEA_SCHEMA, 8000);
+  const raw = await stepCall(ctx.ownerId, `idea ${slot.key}`, bundle.context, ideaTask(build, index, ANIMATED_SYSTEM), IDEA_SCHEMA, "plan_step_idea");
   const own = slot.tries === 0 ? ownIdeaFor(build.input, build.slots, index) : null;
-  const idea = cleanIdeaCard(raw, slot.kind, own?.n);
+  const picked = slot.tries === 0 && !own ? referenceFor(build.input, build.slots, index) : null;
+  const idea = cleanIdeaCard(raw, slot.kind, own?.n, picked?.n);
   if (!idea) throw new StepError("No idea came back. Try again.", 502);
   return idea;
 }
@@ -240,11 +245,13 @@ async function writeDay(ctx: Ctx, planId: string, index: number): Promise<void> 
       bundle = await bundleFor(ctx, build.input);
       const raw = (await stepCall(ctx.ownerId, `post ${slot.key}`, bundle.context, detailsTask(build, index), {
         type: "object", additionalProperties: false, required: ["post"], properties: { post: deliverableSchema.properties.weeklyPlan.items },
-      }, 16000)) as { post?: Deliverable["weeklyPlan"][number] };
+      }, "plan_step_post")) as { post?: Deliverable["weeklyPlan"][number] };
       if (!raw?.post) throw new StepError("No post came back.", 502);
       item = polishItem({ ...raw.post, day: slot.key }, bundle.evidence);
     }
-    const [withId] = withItemIds([{ ...item, ...(slot.idea.fromIdea ? { source: "own" as const } : {}) }]);
+    // The Reel the person picked for this day travels with its post as the post's own reference, never as words.
+    const pickedRef = referenceNumbered(build.input, slot.idea.fromReference);
+    const [withId] = withItemIds([{ ...item, ...(slot.idea.fromIdea ? { source: "own" as const } : {}), ...(pickedRef ? { pickedRef } : {}) }]);
     item = withId;
   } catch (e) {
     error = e instanceof StepError ? e.message : "SOCIA couldn't write this post just now.";
@@ -272,7 +279,7 @@ async function writeWeekRead(ctx: Ctx, planId: string, given: Bundle | null): Pr
   if (claimed.data.build!.audit !== "writing") return;
   try {
     const bundle = given ?? (await bundleFor(ctx, claimed.data.build!.input));
-    const raw = (await stepCall(ctx.ownerId, "week read", bundle.context, auditTask(claimed.data.build!), auditSchema(deliverableSchema), 16000)) as Partial<Deliverable>;
+    const raw = (await stepCall(ctx.ownerId, "week read", bundle.context, auditTask(claimed.data.build!), auditSchema(deliverableSchema), "plan_step_review")) as Partial<Deliverable>;
     const general = !bundle.evidence?.competitorsBlock;
     await patchPlan(ctx, planId, (d) => ({
       ...d,

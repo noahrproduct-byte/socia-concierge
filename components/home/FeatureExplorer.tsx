@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { START_HREF, START_LABEL } from "@/lib/signups";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
@@ -1128,8 +1129,8 @@ export default function FeatureExplorer({ signedIn }: { signedIn: boolean }) {
                         See plans <ArrowRight aria-hidden />
                       </Link>
                     ) : (
-                      <Link href="/signup" className="hm-btn hm-btn--outline">
-                        Get started free <ArrowRight aria-hidden />
+                      <Link href={START_HREF} className="hm-btn hm-btn--outline">
+                        {START_LABEL} <ArrowRight aria-hidden />
                       </Link>
                     )}
                   </>

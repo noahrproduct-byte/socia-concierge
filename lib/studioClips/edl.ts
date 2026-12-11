@@ -21,6 +21,7 @@ import { sanitizeCaptionOverrides } from "./captionMotion";
 import { sanitizeScenes } from "./scenes";
 import { sanitizeLogo } from "./types";
 import { isSplitSkin } from "./splitSkins";
+import { isSafeZoneId } from "../safeZones";
 
 /** The most highlighted words a cut keeps. */
 const MAX_EMPHASIS = 40;
@@ -72,6 +73,12 @@ export type RawEdl = {
   emphasis?: unknown;
   /** house-style genre the model classified the post as */
   genre?: string;
+  /**
+   * The decision step's reading of the person's own words (lib/creativeDecision/answer.ts), asked for only with
+   * CREATIVE_DECISION_ENGINE=1. Read by decide.ts alone, tolerantly; never copied into the cut (validateEdl builds the
+   * cut field by field), and ignored when absent.
+   */
+  decision?: unknown;
 };
 
 export const EDL_DEFAULTS = {
@@ -222,6 +229,12 @@ export const edlDurationSec = (edl: Pick<Edl, "segments"> & Partial<Pick<Edl, "t
  * longer than `maxSec`, each new out-point snapped to a word or pause. Mutates
  * the segments; returns the new length.
  */
+/**
+ * The note a new cut carries about the brand's confirmed length (lib/editingKnowledge/lengthAim.ts lengthNote): it
+ * gives the length the cut ran when it was made, so it is dropped when the cut is saved after an edit (revalidateEdl).
+ */
+export const STYLE_LENGTH_NOTE = /^Your editing style says your videos run /;
+
 export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>, maxSec: number): number {
   let total = edlDurationSec({ segments });
   for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
@@ -344,7 +357,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened })),
     enhance: edited.enhance.map((e) => ({ clipId: e.clipId, kind: e.kind, amount: e.amount, why: e.why })),
     cta: edited.cta, music: edited.music, caption: edited.caption,
-    notes: edited.notes.filter((n) => !/^This cut runs/.test(n)),
+    // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.
+    notes: edited.notes.filter((n) => !/^This cut runs/.test(n) && !STYLE_LENGTH_NOTE.test(n)),
   };
   const r = validateEdl(raw, clips);
   // Captions are derived from speech; an explicit "off" from the person is kept, and so is an explicit "on"
@@ -402,6 +416,9 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
   if (grid) r.edl.grid = grid;
   if (typeof edited.lookAuto === "string" && !Number.isNaN(Date.parse(edited.lookAuto))) r.edl.lookAuto = new Date(edited.lookAuto).toISOString();
+  // The destination's text zone stays with the cut; the editor's zone is never written (absent means it).
+  if (isSafeZoneId(edited.safeZone) && edited.safeZone !== "editor") r.edl.safeZone = edited.safeZone;
+  if (edited.brandLook && typeof edited.brandLook.id === "string" && typeof edited.brandLook.at === "string" && !Number.isNaN(Date.parse(edited.brandLook.at))) r.edl.brandLook = { id: edited.brandLook.id.slice(0, 80), at: new Date(edited.brandLook.at).toISOString() };
   // A cut built with the clean default keeps saying so (lib/studioClips/types.ts textLook); a stored cut never gains it.
   if (edited.textLook === "clean") r.edl.textLook = "clean";
   return r;

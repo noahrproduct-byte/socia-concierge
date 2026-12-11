@@ -15,6 +15,7 @@ import { isGraphicsLost } from "@/lib/studioClips/renderErrors";
 import { beatFromStart } from "@/lib/studioClips/beats";
 import { beatOfTrack } from "@/lib/studioClips/beatClient";
 import { CAPTION_MOTIONS } from "@/lib/studioClips/captionMotion";
+import { musicLinkBlock } from "@/lib/studioClips/musicExport";
 
 /** Why this browser can't render, or null when it can. */
 export async function renderBlocker(width: number, height: number): Promise<string | null> {
@@ -33,6 +34,9 @@ export async function renderBlocker(width: number, height: number): Promise<stri
 export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null }> {
   const edl = data.build.edl;
   if (!edl) throw new Error("This video has no cut yet.");
+  // A stored soundtrack with no link from this load: refused before rendering, never a video without its music.
+  const musicBlock = musicLinkBlock(edl, data.music, data.musicUnserved);
+  if (musicBlock) throw new Error(musicBlock);
   const tl = timeline(edl);
   const sources = Object.fromEntries(data.sources.map((s) => [s.clipId, s])) as Record<string, BuildSource>;
   const missing = edl.segments.filter((s) => !sources[s.clipId]).length;

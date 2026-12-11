@@ -40,9 +40,12 @@
 //   - Confidence is a word from the counts, by PATTERN_RULE: it says how many
 //     videos agree out of how many, not how good the style is.
 // The thresholds are SOCIA's own and are stated; they were not tuned on real
-// accounts.
+// accounts. The arithmetic of this rule for one measure lives in
+// ./countRule.ts countNear, shared with the numbers counted from a transcript
+// (./toldPatterns.ts), so the two cannot drift apart.
 
 import { PACE_PARTS, styleSpec, type PacePartName, type StyleSpec } from "@/lib/editingKnowledge/style";
+import { countNear } from "./countRule";
 import { countedRead, wasRead } from "./evidence";
 import { paceOf } from "./pace";
 import { OWN_ORIGINS, type DnaVideo, type Measurements } from "./types";
@@ -73,10 +76,6 @@ export const PATTERN_CONFIDENCE = {
 export type PatternConfidence = keyof typeof PATTERN_CONFIDENCE;
 
 type Range = { min: number; max: number };
-const r2 = (n: number) => Math.round(n * 100) / 100;
-/** To two places, never past the number: up for the low end of a range and down for the high end. The small allowance is for 0.1 + 0.2 arithmetic only. */
-const up2 = (n: number) => Math.ceil(n * 100 - 1e-6) / 100 + 0;
-const down2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100 + 0;
 
 type Measure = {
   /** The style path the pattern would become a preference at. */
@@ -194,9 +193,8 @@ export type BrandPatterns = {
   notes: string[];
 };
 
-const median = (sorted: number[]): number => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
-
-function confidenceOf(of: number, share: number): PatternConfidence {
+/** The confidence word for `of` videos with a value of which `share` agree (PATTERN_RULE). Shared with ./textPatterns.ts, so there is one rule. */
+export function confidenceOf(of: number, share: number): PatternConfidence {
   if (share < PATTERN_RULE.usualShare) return "low";
   if (of >= PATTERN_RULE.high.videos && share >= PATTERN_RULE.high.share) return "high";
   return of >= PATTERN_RULE.medium.videos ? "medium" : "low";
@@ -274,26 +272,9 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
       notes.push(PATTERN_NOTES.tooFew(measure.what, had.length));
       continue;
     }
-    const sorted = had.map((x) => x.n).sort((a, b) => a - b);
-    const middle = median(sorted);
-    const typical = r2(middle);
-    // Rounded inward, kept inside a fixed scale's ends, and agreement is tested against the range as stated (see the header).
-    const range = scale
-      ? { min: Math.max(scale.min, up2(middle - scale.near)), max: Math.min(scale.max, down2(middle + scale.near)) }
-      : { min: up2(middle * (1 - PATTERN_RULE.tolerance)), max: down2(middle * (1 + PATTERN_RULE.tolerance)) };
+    // The middle value, the range as stated, and which videos agree (./countRule.ts countNear: the rule in the header).
+    const { typical, range, spread, agreeing, differing, share, usual, recent } = countNear(had, scale);
     const either = scale ? `${scale.near} either side of the middle` : "a quarter either side of the middle";
-    const agrees = (n: number) => n >= range.min && n <= range.max;
-    const agreeing = had.filter((x) => agrees(x.n));
-    const differing = had.filter((x) => !agrees(x.n));
-    const share = agreeing.length / had.length;
-    const usual = share >= PATTERN_RULE.usualShare;
-    const spread = { min: r2(sorted[0]), max: r2(sorted[sorted.length - 1]) };
-    // Recency: the newest third of the measured videos that have a date.
-    // By the moment each was published (not by how its date happens to be written), then by id.
-    const when = (x: { publishedAt: string | null }) => Date.parse(x.publishedAt ?? "");
-    const dated = had.filter((x) => Number.isFinite(when(x))).sort((a, b) => when(b) - when(a) || (a.id < b.id ? -1 : 1));
-    const newest = dated.slice(0, Math.ceil(dated.length / 3));
-    const recent = dated.length >= 3 ? { seen: newest.filter((x) => agrees(x.n)).length, of: newest.length } : null;
     const count = `${agreeing.length} of ${had.length} videos`;
     // What is said of the videos near the middle is said of the range as stated, the one agreement was tested
     // against, so the sentence and the count cannot disagree. A middle value of the length or the pace so small

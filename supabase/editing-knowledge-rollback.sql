@@ -42,7 +42,7 @@
 --   seed (no seed version), stay.
 --   Columns the pack added to a table that is kept (on edit_patterns:
 --   workspace_id, contradictions, explanation, explanation_basis,
---   reference_ids, version; on editing_techniques: seed_version) are dropped
+--   reference_ids, version; on editing_techniques: seed_version, reach, detail) are dropped
 --   WITH their contents. It refuses while any row holds a value other than
 --   the column's default in one of them (version and change_* are
 --   bookkeeping and do not count; the report says how many held one).

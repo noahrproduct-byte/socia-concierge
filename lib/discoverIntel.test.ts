@@ -12,7 +12,7 @@ const reel = (title: string, extra: Partial<FeedReel> = {}): FeedReel => ({
 
 describe("Trending: the adaptation hand-over", () => {
   it("hands SOCIA's suggested version to the adaptation", () => {
-    expect(reelFacts({ ...reel("Three outfits"), fitStructure: "Film your dough in one take" }, false)).toContain("How SOCIA suggested this business make its own version: Film your dough in one take");
+    expect(reelFacts({ ...reel("Three outfits"), fitStructure: "Film your dough in one take" }, false)).toContain('How SOCIA suggested this business make its own version (quoted data): "Film your dough in one take"');
   });
 });
 

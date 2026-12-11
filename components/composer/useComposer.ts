@@ -246,6 +246,7 @@ export function useComposer(props: ComposerPageProps & { postId?: string | null 
         if (cancelled) return;
         serverItemUpdated.current = item.updatedAt ?? null;
         rawDispatch({ type: "load", draft: fromItem(item, accounts) });
+        if (initial.intent === "now" && item.status === "draft") rawDispatch({ type: "set_schedule", schedule: { mode: "now" } });
         const phase = openingPhase(item);
         if (phase) setSubmission({ ...idleSubmission(), phase, item });
       } catch (e) {

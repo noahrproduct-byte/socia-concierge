@@ -43,8 +43,20 @@ import { SpendGuard, sizeOf, worstCaseUsd, type Price, type RequestSize, type Us
 
 export type Params = Record<string, unknown>;
 
-/** One call to make: a stable key (case, condition, run), the case it belongs to, the group that must fit the budget whole (a pair), and the request. */
-export type EvalJob = { key: string; caseId: string; group: string; label: string; params: Params };
+/**
+ * One call to make: a stable key (case, condition, run), the case it belongs to, the group that must fit the budget
+ * whole (a pair), and the request. `score`, where the runner gives one: how an answered call is scored, from its
+ * parsed answer and its response as it came (the decision cases: the answer run through the decision step, the record
+ * and the cut scored; decisions.ts decisionJobs). Never sent, never hashed: a change to it does not change the request.
+ */
+export type EvalJob = { key: string; caseId: string; group: string; label: string; params: Params; score?: (data: unknown, response: unknown) => JobScore };
+
+/**
+ * An answered call scored by its job's `score`. `detail`: what the score was made from (a decision case: the record).
+ * "not scored", with `reason`: the answer cannot be scored as a live cut would be (a decision case whose cut would make
+ * buildFromBrief ask the model again); never counted as passed.
+ */
+export type JobScore = { result: "pass" | "fail" | "not scored"; failed: string[]; notCompared?: string[]; reason?: string; detail?: unknown };
 
 export type CallStatus = "sending" | "answered" | "cut off" | "unreadable" | "refused" | "failed";
 export type CostBasis = "reserved worst case (no answer recorded yet)" | "usage" | "worst case (no usage returned)" | "none (the request was refused before generation)";
@@ -271,6 +283,20 @@ export type RunOptions = {
   maxCalls?: number;
   /** Provider cost spent outside the runners, in dollars (--prior-spend): recorded once in the ledger (priorSpend). */
   priorSpendUsd?: number | null;
+  /**
+   * The price of a request's model, when a run sends to more than one model (scripts/evals/cost-efficiency.ts). Each
+   * call's worst case is then priced on its own model; without it every call is priced on `price`.
+   */
+  priceFor?: (model: string) => Price;
+  /**
+   * Dollars that must still be left after a group's worst case for the group to start: the calls a later run will make
+   * from this group's answers (the cost evaluation's judge), so the budget can't be spent before they are made.
+   */
+  reserveUsd?: (group: string) => number;
+  /** How a request is sized for its worst case (default sizeOf); the cost evaluation gives strictSizeOf. */
+  sizeFor?: (params: Params) => RequestSize;
+  /** How an answer is read into a status (default readAnswer: JSON). A run whose answers are plain text gives its own. */
+  read?: (res: unknown) => ReturnType<typeof readAnswer>;
   log?: (line: string) => void;
   now?: () => string;
 };
@@ -342,20 +368,22 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
   const skipped = plan.filter((p) => p.state === "done").length;
   if (skipped) log(`${skipped} call(s) already answered in ${o.journalPath}: kept, not sent again.`);
 
+  const priceOfJob = (job: EvalJob): Price => (o.priceFor ? o.priceFor(String(job.params.model ?? "")) : o.price);
   const sent: JournalEntry[] = [];
   let stopped: string | null = null;
   const groups = [...new Set(plan.map((p) => p.job.group))];
   for (const g of groups) {
     const pending = plan.filter((p) => p.job.group === g && (p.state === "new" || p.state === "rerun"));
     if (!pending.length) continue;
-    const sizes = pending.map((p) => sizeOf(p.job.params));
+    const sizes = pending.map((p) => (o.sizeFor ?? sizeOf)(p.job.params));
     // A group (a pair) is started only when all its pending calls fit, under the budget and under --max-calls: half a
     // pair says nothing.
     if (o.maxCalls != null && sent.length + pending.length > o.maxCalls) {
       stopped = `Stopped before ${g}: its ${pending.length} call(s) would take this run past --max-calls ${o.maxCalls} (${sent.length} sent), and a pair is never split.`;
       break;
     }
-    const fit = guard.allows(sizes);
+    const prices = pending.map((p) => priceOfJob(p.job));
+    const fit = guard.allows(sizes, prices, o.reserveUsd?.(g) ?? 0);
     if (!fit.ok) { stopped = `Stopped before ${g}: ${fit.reason}`; break; }
     for (const [i, p] of pending.entries()) {
       const size: RequestSize = sizes[i];
@@ -364,7 +392,7 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
         v: 1 as const, callId, runner: o.runner, key: p.job.key, caseId: p.job.caseId, group: p.job.group, label: p.job.label, hash: p.hash,
         rerun: p.state === "rerun", model: String(p.job.params.model ?? ""), request: p.job.params,
       };
-      const reserved = worstCaseUsd(size, o.price);
+      const reserved = worstCaseUsd(size, prices[i]);
       const sending: JournalEntry = { ...base, at: now(), status: "sending", response: null, data: null, usage: null, usd: reserved, basis: "reserved worst case (no answer recorded yet)", stopReason: null, error: null };
       appendDurable(o.journalPath, sending);
       appendDurable(o.ledgerPath, ledgerLine(sending));
@@ -374,7 +402,7 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
         const r = (res ?? {}) as Response;
         const model = r.model ?? base.model;
         const cost = guard.record(model, r.usage ?? null, size);
-        const read = readAnswer(res);
+        const read = (o.read ?? readAnswer)(res);
         entry = { ...base, model, at: now(), status: read.status, response: res, data: read.data, usage: r.usage ?? null, usd: cost.usd, basis: cost.basis, stopReason: r.stop_reason ?? null, error: read.error };
       } catch (e) {
         // A refusal with an HTTP status came back before any answer was made: not billed. Anything else (a dropped
@@ -404,6 +432,22 @@ export function recordedFor(jobs: EvalJob[], journalPath: string): Map<string, J
     if (e && e.hash === requestHash(j.params)) out.set(j.key, e);
   }
   return out;
+}
+
+/**
+ * Every job with a `score`, scored on its recorded answer (recordedFor: the latest call whose request still matches):
+ * the score where it was answered; else null, with the status (not sent, failed, cut off, unreadable, refused). A score
+ * that throws is a failure that says so, never a pass. Reads the journal only; sends nothing.
+ */
+export function scoreRecorded(jobs: EvalJob[], journalPath: string): { job: EvalJob; entry: JournalEntry | null; status: CallStatus | "not sent"; score: JobScore | null }[] {
+  const rec = recordedFor(jobs, journalPath);
+  return jobs.filter((j) => j.score).map((job) => {
+    const entry = rec.get(job.key) ?? null;
+    if (entry?.status !== "answered" || entry.data == null) return { job, entry, status: entry?.status ?? "not sent", score: null };
+    let score: JobScore;
+    try { score = job.score!(entry.data, entry.response); } catch (e) { score = { result: "fail", failed: [`could not be scored: ${e instanceof Error ? e.message : String(e)}`] }; }
+    return { job, entry, status: entry.status, score };
+  });
 }
 
 /** The journal beside a results file. */

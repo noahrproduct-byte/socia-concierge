@@ -3,14 +3,14 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/
 import { loadBuildRow } from "@/lib/studioClips/server";
 import { signUrls } from "@/lib/studioClips/storage";
 import { scopeToWorkspace } from "@/lib/workspaces";
-import { loadTrack, touchTrack } from "@/lib/music/tracks";
+import { loadTrack, touchTrack, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { soundName } from "@/lib/music/soundName";
 import { errorResponse } from "@/lib/dbError";
 
 export const runtime = "nodejs";
 
-const bad = (e: unknown) => errorResponse("studio/builds/[id]/music/[trackId]", e);
+const bad = (e: unknown) => (e instanceof TrackCheckUnavailable ? NextResponse.json({ error: e.message, retry: true }, { status: 503 }) : errorResponse("studio/builds/[id]/music/[trackId]", e));
 
 // The music in a cut: one sound from the person's playlist (lib/music/tracks.ts).
 //   PUT    { musicVolume, originalVolume, duck } -> { soundtrack, url }: use it in the cut at those levels

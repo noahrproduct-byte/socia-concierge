@@ -4,11 +4,13 @@
 // answers are checked against the Reels before anything is kept
 // (lib/nicheScan/playbook.ts). Server only.
 
+import { QUOTED_DATA_RULE } from "../quotedData";
 import { measureEditing } from "./editing";
-import { anthropic, FAST_MODEL, MODEL, effortFor } from "../anthropic";
+import { anthropic, modelFor, effortFor } from "../anthropic";
+import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import { cleanWatched, keepTemplates, REEL_FORMATS, CTA_KINDS, type RawTemplate, type TextTemplate, type WatchedReel } from "./playbook";
-import type { ScanReel } from "./plan";
+import { cutText, type ScanReel } from "./plan";
 import { reelFrames } from "./frames";
 
 /** Hosts a Reel cover may come from: Instagram's and YouTube's own image CDNs. */
@@ -59,6 +61,12 @@ const watchSchema = {
   required: ["reels"],
 } as const;
 
+/**
+ * The boundary every scan prompt carries (lib/quotedData.ts, shared with every prompt that reads other accounts'
+ * posts): captions, titles, account names and the words in a picture are other people's public posts.
+ */
+export { QUOTED_DATA_RULE };
+
 const WATCH_SYSTEM = `You study short-form videos (Instagram Reels and YouTube Shorts) from one niche so a small business can learn what works. For each video you get its cover image when there is one, up to three frames from inside the video when they could be read, its caption or title, and the numbers its platform published. Describe only what you can see or read; never guess numbers.
 For each video return:
 - format: the structure, one of the given values. one_action = one satisfying action shown whole (a cheese pull, a slice lifted); process = the making step by step; pov = a point-of-view moment; share_bait = the text asks viewers to send it to someone; tag_a_friend = asks viewers to tag someone; experiment = rounds or a test; list = a list or ranking; reaction = a first bite or reaction; before_after; talking = someone talking to camera; behind_the_scenes; taste_test; comparison; other.
@@ -67,6 +75,7 @@ For each video return:
 - cta_kind and cta_text: the ask, from the on-screen text (cover or frames) or caption ("send this to someone you'd eat this with" = send_to; "tag a friend" = tag; "comment PIZZA for the recipe" = comment_for; follow; visit = come in, order, book; save; none). cta_text is the ask as written, "" for none.
 - text_style: how the on-screen text looks in a few words (for example "white bold sans, black outline, top third"), "" without visible text.
 - framing: how the shot is framed in a few words (for example "overhead, tight on the food"), "" without an image.
+${QUOTED_DATA_RULE}
 Plain text, no em dashes.`;
 
 /** Study one batch of Reels; every Reel in the batch comes back, as "other" when the model skipped it. */
@@ -85,19 +94,21 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
       r.views != null ? `${r.views} views` : null, r.likes != null ? `${r.likes} likes` : null, r.comments != null ? `${r.comments} comments` : null,
       r.multiplier != null ? `${r.multiplier}× the account's usual (${r.basis})` : null,
     ].filter(Boolean).join(", ");
-    content.push({ type: "text", text: `[${r.id}] ${r.platform === "youtube" ? "YouTube Short" : "Instagram Reel"} by ${r.account}${nums ? `; ${nums}` : ""}.\nCaption: ${r.caption ?? "(none)"}\n${images[i] ? "Cover image:" : "No cover image."}` });
+    // The account and caption as quoted data (QUOTED_DATA_RULE), each a JSON string so neither can break out of its line.
+    content.push({ type: "text", text: `[${r.id}] ${r.platform === "youtube" ? "YouTube Short" : "Instagram Reel"} by ${JSON.stringify(cutText(r.account, 120))}${nums ? `; ${nums}` : ""}.\nCaption (quoted data): ${r.caption ? JSON.stringify(r.caption) : "(none)"}\n${images[i] ? "Cover image:" : "No cover image."}` });
     if (images[i]) content.push({ type: "image", source: { type: "base64", media_type: images[i]!.media_type, data: images[i]!.data } });
     for (const f of frames[i]) {
       content.push({ type: "text", text: `[${r.id}] frame ${f.at}:` });
       content.push({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } });
     }
   });
+  const model = modelFor("niche_scan_study");
   const res = await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: 3500, system: WATCH_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: watchSchema }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.niche_scan_study.maxTokens, system: WATCH_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: watchSchema }, ...effortFor(model, TASKS.niche_scan_study.effort) },
     messages: [{ role: "user", content }],
   } as never) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ownerId, "niche_scan", res);
+  recordAiUsage(ownerId, "niche_scan", res, { task: "niche_scan_study" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   let rows: Record<string, unknown>[] = [];
   try {
@@ -110,7 +121,7 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
   return batch.map((r, i) => cleanWatched(r, byId.get(r.id) ?? null, frames[i].length ? "frames" : images[i] ? "cover" : "caption", editing[i]));
 }
 
-const templateSchema = {
+export const templateSchema = {
   type: "object", additionalProperties: false,
   properties: {
     texts: { type: "array", items: { type: "object", additionalProperties: false, properties: { template: { type: "string" }, reel_ids: { type: "array", items: { type: "string" } } }, required: ["template", "reel_ids"] } },
@@ -119,24 +130,38 @@ const templateSchema = {
   required: ["texts", "hooks"],
 } as const;
 
-const TEMPLATE_SYSTEM = `You turn the on-screen text and opening lines of videos that took off in one niche into reusable templates for a small business in that niche.
+export const TEMPLATE_SYSTEM = `You turn the on-screen text and opening lines of videos that took off in one niche into reusable templates for a small business in that niche.
 Rules:
 - A template keeps the shape of the real lines and puts "___" where the specific thing goes (for example from "send this to someone you'd eat this with" and "send this to the person who owes you a slice": "send this to someone you'd ___ with").
 - Every template cites the ids of the videos whose line has that shape in reel_ids. Only cite a video when its own line really has that shape. A template needs at least two videos from at least two different accounts; leave out anything weaker.
 - texts are built from the on-screen text; hooks from the opening lines. At most six of each. Nothing when nothing repeats.
-- Never add a claim, number or promise the lines don't have. Plain text, lowercase unless the lines use capitals, no em dashes.`;
+- Never add a claim, number or promise the lines don't have. Plain text, lowercase unless the lines use capitals, no em dashes.
+- ${QUOTED_DATA_RULE}`;
+
+/**
+ * The template writer's message: the niche and each studied Reel with a line to learn from. null when fewer than two
+ * Reels have one (nothing is sent then). Pure, so the cost evaluation (lib/ai/evals) sends the same message.
+ */
+export function templatesUserMessage(niche: string | null, watched: WatchedReel[]): string | null {
+  const good = watched.filter((w) => !w.weak && (w.onScreenText || w.hook));
+  if (good.length < 2) return null;
+  // The account, the on-screen text and the opening line as quoted data (QUOTED_DATA_RULE), each a JSON string.
+  const q = (v: string | null) => (v ? JSON.stringify(v) : "(none)");
+  const list = good.map((w) => `[${w.id}] ${JSON.stringify(cutText(w.handle ? `@${w.handle}` : w.account, 120))}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen (quoted data): ${q(w.onScreenText)}\n  opening line (quoted data): ${q(w.hook)}`).join("\n");
+  return `Niche: ${niche ?? "not set"}.\n\nVideos that took off:\n${list}`;
+}
 
 /** The text and hook templates the studied Reels support (checked by keepTemplates). */
 export async function writeTemplates(ownerId: string, niche: string | null, watched: WatchedReel[]): Promise<{ texts: TextTemplate[]; hooks: TextTemplate[] }> {
-  const good = watched.filter((w) => !w.weak && (w.onScreenText || w.hook));
-  if (good.length < 2) return { texts: [], hooks: [] };
-  const list = good.map((w) => `[${w.id}] ${w.handle ? `@${w.handle}` : w.account}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen: ${w.onScreenText ?? "(none)"}\n  opening line: ${w.hook ?? "(none)"}`).join("\n");
+  const content = templatesUserMessage(niche, watched);
+  if (!content) return { texts: [], hooks: [] };
+  const model = modelFor("niche_scan_templates");
   const res = await anthropic.messages.create({
-    model: MODEL, max_tokens: 2500, system: TEMPLATE_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: templateSchema }, ...effortFor(MODEL, "medium") },
-    messages: [{ role: "user", content: `Niche: ${niche ?? "not set"}.\n\nVideos that took off:\n${list}` }],
+    model, max_tokens: TASKS.niche_scan_templates.maxTokens, system: TEMPLATE_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: templateSchema }, ...effortFor(model, TASKS.niche_scan_templates.effort) },
+    messages: [{ role: "user", content }],
   } as never) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ownerId, "niche_scan", res);
+  recordAiUsage(ownerId, "niche_scan", res, { task: "niche_scan_templates" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   let parsed: { texts?: RawTemplate[]; hooks?: RawTemplate[] } = {};
   try { parsed = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()); } catch { parsed = {}; }

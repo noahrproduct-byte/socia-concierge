@@ -10,6 +10,8 @@
 import { z } from "zod";
 import { PLATFORMS, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { ANALYSIS_STATUSES, AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS, PERFORMANCE_CLASSES, VISUAL_OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
+import { MUSIC_LIKELY_AT } from "@/lib/audio/features";
+import { SPEECH_SHARE } from "@/lib/voiceRead";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const iso = z.string().datetime({ offset: true });
@@ -82,7 +84,10 @@ export type DnaObservation = z.infer<typeof dnaObservation>;
 
 /**
  * Numbers measured from the file (brief section 7), every one optional: a
- * number that could not be measured is absent, never guessed. Seconds are
+ * number that could not be measured is absent, never guessed. The exceptions
+ * are said where they are: whether speech and music are likely, and where the
+ * text over the picture likely changes, which are detectors' judgements kept
+ * beside the measurements, not measurements. Seconds are
  * seconds; shares are 0..1 of the video's length. Without the file only
  * durationSec may be present, because platforms publish it.
  */
@@ -93,8 +98,25 @@ export const measurements = z.object({
   /** "9:16", from width and height. */
   aspect: z.string().regex(/^\d{1,3}:\d{1,3}$/).optional(),
   fps: z.number().min(1).max(240).optional(),
-  /** Where the picture changes sharply, seconds from the start, ascending. */
+  /**
+   * Where one shot gives way to the next, seconds from the start, ascending: where the picture changes all at once
+   * (a cut) and, where they were looked for, where one picture is mixed into the next (a blend, below).
+   */
   cutTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
+  /**
+   * The ones among `cutTimes` that are blends (dissolves, dips through black), at their middle, with about how long
+   * each takes, in the same order (./blends.ts). Present, even when empty, only when blends were looked for and the
+   * changes of shot are kept one by one: absent never means that there are none.
+   */
+  blendTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
+  blendSec: z.array(z.number().min(0).max(10)).max(2000).optional(),
+  /**
+   * NOT a measurement: moments, seconds from the start, ascending, where the text laid over the picture LIKELY changes
+   * inside a shot (it appears, goes or is replaced), as a detector judges from the picture alone (./textChanges.ts),
+   * with no reading of letters and no known accuracy. Never at a change of shot. Present, even when empty, only when
+   * it was looked for: absent never means that the text does not change.
+   */
+  likelyTextChanges: z.array(z.number().min(0).max(36_000)).max(400).optional(),
   /** Seconds of the file the cut scan covered, when it did not cover all of it. */
   cutScanSec: z.number().min(0).max(36_000).optional(),
   cuts: count.optional(),
@@ -102,9 +124,19 @@ export const measurements = z.object({
   medianShotSec: z.number().min(0).max(36_000).optional(),
   openingShotSec: z.number().min(0).max(36_000).optional(),
   hasAudio: z.boolean().optional(),
-  speechShare: z.number().min(0).max(1).optional(),
   silenceShare: z.number().min(0).max(1).optional(),
-  musicPresent: z.boolean().optional(),
+  /**
+   * NOT measurements: what two detectors make of the sound, kept only when the sound was read over the whole video
+   * (so only beside a share of silence). Whether someone likely speaks (lib/voiceRead.ts readVoice), with the share
+   * of the sound's 10 ms frames it found to be a short gliding pitch, which is what it decides from; and whether
+   * music likely plays (lib/audio/features.ts), with the score it decides from. Each pair is kept whole or not at
+   * all. (This schema once had `speechShare` and `musicPresent`, which nothing ever wrote: they named as measured
+   * what no detector here measures, so they were removed.)
+   */
+  speechLikely: z.boolean().optional(),
+  speechGlideShare: z.number().min(0).max(1).optional(),
+  musicLikely: z.boolean().optional(),
+  musicScore: z.number().min(0).max(1).optional(),
   /** How many times the framing or layout changed without a cut, when counted. */
   compositionChanges: count.optional(),
   /**
@@ -124,9 +156,26 @@ export const measurements = z.object({
 }).strict().superRefine((m, ctx) => {
   if (m.cutTimes && m.cutTimes.some((t, i) => i > 0 && t < m.cutTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["cutTimes"], message: "Cut times are in order." });
   if (m.cutTimes && m.cuts != null && m.cuts !== m.cutTimes.length) ctx.addIssue({ code: "custom", path: ["cuts"], message: "The number of cuts is the number of cut times." });
+  if ((m.blendTimes == null) !== (m.blendSec == null) || (m.blendTimes && m.blendSec && m.blendTimes.length !== m.blendSec.length)) ctx.addIssue({ code: "custom", path: ["blendSec"], message: "Each blend has a time and a length." });
+  if (m.blendTimes && m.blendTimes.some((t, i) => i > 0 && t <= m.blendTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "Blend times are in order, each once." });
+  if (m.blendTimes && (!m.cutTimes || m.blendTimes.some((t) => !m.cutTimes!.includes(t)))) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "A blend is one of the changes of shot." });
+  if (m.likelyTextChanges && m.likelyTextChanges.some((t, i) => i > 0 && t <= m.likelyTextChanges![i - 1])) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are in order, each once." });
+  if (m.likelyTextChanges && !m.cutTimes) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "Changes of text are kept only beside the changes of shot, one by one." });
+  if (m.likelyTextChanges && m.cutTimes && m.likelyTextChanges.some((t) => m.cutTimes!.includes(t))) ctx.addIssue({ code: "custom", path: ["likelyTextChanges"], message: "A change of text is never a change of shot." });
   const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
   if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });
   if (m.truePeakDb != null && m.loudnessLufs == null) ctx.addIssue({ code: "custom", path: ["loudnessLufs"], message: "A peak comes with a loudness." });
+  const speech = [m.speechLikely, m.speechGlideShare].filter((v) => v != null).length;
+  const music = [m.musicLikely, m.musicScore].filter((v) => v != null).length;
+  if (speech === 1) ctx.addIssue({ code: "custom", path: ["speechGlideShare"], message: "Whether speech is likely comes with the share it was decided from." });
+  if (music === 1) ctx.addIssue({ code: "custom", path: ["musicScore"], message: "Whether music is likely comes with the score it was decided from." });
+  if ((speech || music) && (m.hasAudio !== true || m.silenceShare == null)) ctx.addIssue({ code: "custom", path: ["speechLikely"], message: "Speech and music are judged only from sound read over the whole video." });
+  // The detectors' own rules: speech needs at least SPEECH_SHARE of gliding voice; music is likely exactly from
+  // MUSIC_LIKELY_AT. The speech rule is held one way only. The detector decides on the share as it worked it out and
+  // the share kept here is rounded to two places, so a share just under the line (0.075 to 0.08) is kept as 0.08
+  // beside "not likely": the stored pair is then what the detector said, and the number alone does not give its answer.
+  if (m.speechLikely === true && m.speechGlideShare != null && m.speechGlideShare < SPEECH_SHARE) ctx.addIssue({ code: "custom", path: ["speechLikely"], message: "Speech is likely only at the detector's own share." });
+  if (m.musicLikely != null && m.musicScore != null && m.musicLikely !== (m.musicScore >= MUSIC_LIKELY_AT)) ctx.addIssue({ code: "custom", path: ["musicLikely"], message: "Music is likely exactly at the detector's own score." });
 });
 export type Measurements = z.infer<typeof measurements>;
 /** The one measurement a platform publishes without the file. */
@@ -204,6 +253,9 @@ export function unseenIssues(v: { availability: Availability; characteristics?: 
     if (chars.includes("audio")) out.push("Without the sound or a transcript there are no audio characteristics.");
     if (obs.some((o) => (AUDIO_OBSERVATION_KINDS as readonly string[]).includes(o.kind))) out.push("Without the sound or a transcript there are no speech, music or sound observations.");
   }
+  // The detectors listen to the sound itself; a transcript is not what they read.
+  const m = v.measurements ?? {};
+  if (!v.availability.audio && (m.speechLikely != null || m.musicLikely != null)) out.push("Without the sound nothing is judged about speech or music from it.");
   return out;
 }
 

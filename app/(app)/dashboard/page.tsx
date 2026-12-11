@@ -26,7 +26,9 @@ import {
 import { getEntitlements, maxHistoryDays, canUseFeature } from "@/lib/entitlements";
 import { minPlanWithFeature, pricingHref, PLANS } from "@/lib/plans";
 import { destinationOutcomes, loadWaitingComments, loadStudioNext, todayFacts } from "@/lib/dailyRecsLoad";
-import { loadRepurpose } from "@/lib/repurposeLoad";
+import { loadRepurposeAndReposts } from "@/lib/repurposeLoad";
+import { readRepostSettings } from "@/lib/smartRepostServer";
+import type { RepostPick } from "@/lib/smartRepost";
 import type { Candidate } from "@/lib/repurpose";
 import type { TodayCardProps } from "@/components/TodayCard";
 import type { TtVideo } from "@/lib/tiktokAuth";
@@ -187,15 +189,17 @@ export default async function DashboardPage({
   const ytSummary = youtubeSummary(yt);
   const ttSummary = tiktokSummary(ttConnected ? ttRow : null, ttConnected && ttRow ? buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now }) : null);
 
-  // Repurposing (Growth+): the best recent posts not yet on the other platforms.
-  const repurposeP: Promise<Candidate[]> = canUseFeature(ent, "repurposing")
-    ? loadRepurpose(ctx.client, ctx.ownerId, wsId, {
+  // Repurposing (Growth+): the best recent posts not yet on the other platforms,
+  // and, when the brand turned smart reposting on, its evergreen picks (lib/smartRepost.ts).
+  const repurposeP: Promise<{ repurpose: Candidate[]; reposts: RepostPick[] }> = canUseFeature(ent, "repurposing")
+    ? readRepostSettings(ctx.client, ctx.ownerId, wsId).then(({ settings }) => loadRepurposeAndReposts(ctx.client, ctx.ownerId, wsId, {
         igMedia: live ? snap!.media ?? [] : null,
         fbPosts: fbConnected ? fb!.posts : null,
         ttVideos: ttConnected && Array.isArray(ttRow!.videos) ? (ttRow!.videos as TtVideo[]) : null,
         now: now.getTime(),
-      }).catch(() => [])
-    : Promise.resolve([]);
+        repost: settings,
+      })).catch(() => ({ repurpose: [], reposts: [] }))
+    : Promise.resolve({ repurpose: [], reposts: [] });
 
   const [schedRes, plansRes] = await schedPlansP;
   const scheduled = (schedRes.data ?? []) as ScheduledPost[];
@@ -211,7 +215,7 @@ export default async function DashboardPage({
 
   // The Today card: the facts for Growth and up, an upgrade line below that.
   const failedIds = scheduled.filter((p) => p.status === "failed").map((p) => p.id);
-  const [[waiting, studioNext], repurpose, mine, outcomes] = await Promise.all([todayExtrasP, repurposeP, tasksP, recsOn ? destinationOutcomes(ctx.client, ctx.ownerId, failedIds) : Promise.resolve(undefined)]);
+  const [[waiting, studioNext], { repurpose, reposts }, mine, outcomes] = await Promise.all([todayExtrasP, repurposeP, tasksP, recsOn ? destinationOutcomes(ctx.client, ctx.ownerId, failedIds) : Promise.resolve(undefined)]);
   const lockedPlan = minPlanWithFeature("daily_recommendations");
   const today: TodayCardProps = recsOn
     ? {
@@ -383,6 +387,7 @@ export default async function DashboardPage({
     timed: media.filter((m) => m.timestamp).map((m) => ({ id: m.id ?? m.timestamp!, t: m.timestamp!, e: interactionsTotal(m), format: formatOf(m), cover: coverOf(m.thumbnail_url ?? m.media_url, m.media_type === "VIDEO" && !m.thumbnail_url) })),
     today,
     repurpose,
+    reposts,
     firstName,
     lastPost: lastIg ? { platform: "Instagram", at: lastIg } : null,
     competitors: comp ? { ...comp, you: { engagement: yourLC, followers: live ? snap!.followers_count ?? null : null } } : null,
