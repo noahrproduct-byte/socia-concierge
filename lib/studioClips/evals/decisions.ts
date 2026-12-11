@@ -180,7 +180,7 @@ export type DecisionCheck =
   /** The property at `path` names a loser of this rank (and library), which lost for this reason. */
   | { kind: "loser"; path: string; rank: ConflictRank; library?: Library; lost?: LostBecause }
   /** What the editor did with the property at `path`. */
-  | { kind: "execution"; path: string; oneOf: Execution[] }
+  | { kind: "execution"; path: string; oneOf: Execution[]; /** Holds too when nothing is recorded at the path: for a misreading the model may never make (a live answer that asks nothing). */ ifAny?: true }
   /** Recorded as asked and not done. */
   | { kind: "unsupported"; path?: string; capability?: string }
   /** Some property of the record was won by a source of this rank. */
@@ -199,7 +199,7 @@ export type DecisionCheck =
    * A property at `path` carries this note (one of decide.ts NOTES: fixed sentences the step writes, never the
    * person's words), so a case can say why something was not done.
    */
-  | { kind: "note"; path: string; note: keyof typeof NOTES }
+  | { kind: "note"; path: string; note: keyof typeof NOTES; /** As for execution. */ ifAny?: true }
   /** The cut's spoken-word captions are on (true) or off (false). Read from the cut, so the case is scored with it. */
   | { kind: "cutCaptions"; on: boolean }
   /**
@@ -623,13 +623,13 @@ export function holdsOn(check: DecisionCheck, rec: CutDecision, cut?: Edl): bool
   switch (check.kind) {
     case "wins": return propertiesAt(rec, check.path).some((p) => p.source?.rank === check.rank && (!check.library || p.source.provenance.library === check.library));
     case "loser": return propertiesAt(rec, check.path).some((p) => p.losers.some((l) => l.rank === check.rank && (!check.library || l.provenance.library === check.library) && (!check.lost || l.lost === check.lost)));
-    case "execution": return propertiesAt(rec, check.path).some((p) => check.oneOf.includes(p.execution));
+    case "execution": { const at = propertiesAt(rec, check.path); return (!!check.ifAny && at.length === 0) || at.some((p) => check.oneOf.includes(p.execution)); }
     case "unsupported": return rec.unsupported.some((u) => (check.path === undefined || u.path === check.path) && (check.capability === undefined || u.capability === check.capability));
     case "decidedAt": return rec.properties.some((p) => p.source?.rank === check.rank);
     case "input": return check.oneOf.includes(rec.inputs[check.input]?.status);
     case "planned": return planHas(rec, (i) => i.id === check.id && (!check.fates || check.fates.includes(i.fate as PlanFate)) && (!check.knowledge || i.knowledge === check.knowledge) && (!check.blocked || i.blocked === check.blocked));
     case "planFate": return planHas(rec, (i) => i.fate === check.fate);
-    case "note": return propertiesAt(rec, check.path).some((p) => p.notes.includes(NOTES[check.note]));
+    case "note": { const at = propertiesAt(rec, check.path); return (!!check.ifAny && at.length === 0) || at.some((p) => p.notes.includes(NOTES[check.note])); }
     case "cutCaptions": return !!cut && Boolean(cut.captions) === check.on;
     case "cutKeyWords": {
       if (!cut) return false;

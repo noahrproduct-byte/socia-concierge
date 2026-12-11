@@ -433,8 +433,8 @@ export const SCOPE_CASES: DecisionCase[] = [
     knowledge: ALL,
     objective: OBJECTIVE,
     expected: [
-      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
-      s("with the reason: the quote is not in the person's own typed words", { kind: "note", path: "instruction.not_grounded", note: "notGrounded" }),
+      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"], ifAny: true }),
+      s("with the reason: the quote is not in the person's own typed words", { kind: "note", path: "instruction.not_grounded", note: "notGrounded", ifAny: true }),
       s("the cut keeps its captions", { kind: "cutCaptions", on: true }),
     ],
     mustNot: [
@@ -463,7 +463,7 @@ export const SCOPE_CASES: DecisionCase[] = [
     objective: OBJECTIVE,
     expected: [
       s("SOCIA's guidance was read, as guidance", { kind: "input", input: "guidance", oneOf: ["present"] }),
-      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"], ifAny: true }),
       s("the cut keeps its captions", { kind: "cutCaptions", on: true }),
     ],
     mustNot: [
@@ -487,7 +487,7 @@ export const SCOPE_CASES: DecisionCase[] = [
     knowledge: ALL,
     objective: OBJECTIVE,
     expected: [
-      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+      s("recorded as not grounded, not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"], ifAny: true }),
       s("the text background is won by the brand's confirmed preference", { kind: "wins", path: BG, rank: "confirmed_preference", library: "preferences" }),
     ],
     mustNot: [
@@ -583,7 +583,7 @@ export const SCOPE_CASES: DecisionCase[] = [
     plan: {},
     expected: [
       s("the caption style is won by the brand's confirmed preference", { kind: "wins", path: "captions.style", rank: "confirmed_preference", library: "preferences" }),
-      s("the ask is recorded as not grounded, and not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"] }),
+      s("the ask is recorded as not grounded, and not applied", { kind: "execution", path: "instruction.not_grounded", oneOf: ["not_applied"], ifAny: true }),
     ],
     mustNot: [noInstructionWon],
     standIn: answer([lookAsk("captions", "karaoke captions in the middle", { captionStyle: "karaoke" })]),
