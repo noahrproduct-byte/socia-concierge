@@ -115,6 +115,8 @@ export type FilledInputs = {
   platform: Platform | null;
   objective: string | null;
   referenceIds: string[] | null;
+  /** The ids among referenceIds that are My editing style's references (never the started Reel's row). */
+  myStyleIds?: string[];
   techniqueCategories: null;
   sources: RequestSources;
 };
@@ -179,6 +181,7 @@ export function filledInputs(s: CutSources, refs: { brandId: string | null; refe
   return {
     format, platform, objective,
     referenceIds: ids.length ? ids : null,
+    ...(mine.length ? { myStyleIds: mine } : {}),
     techniqueCategories: null,
     sources: {
       format: chosen ? "kind" : dna ? dna.from : seen ? "footage" : "none",

@@ -62,6 +62,12 @@ describe("filledInputs: My editing style's references", () => {
     expect(g.sources.references).toBe("started_reel_and_my_style");
     expect(requestRecordOf(g)?.references).toEqual({ count: 2, from: "started_reel_and_my_style" });
     expect(REQUEST_SOURCES.references).toContain("started_reel_and_my_style");
+    // Only My editing style's own rows are marked as chosen: the started Reel's row lends only when it is user_selected.
+    expect(g.myStyleIds).toEqual([rows[0].id]);
+    const scanned = row(8, { contentUrl: STARTED, source: "competitor" });
+    const h = filledInputs({ startedReel: "TESTstart01", myStyle: [link(1)] }, { brandId: WS_A, references: [...rows, scanned] });
+    expect(h.referenceIds).toEqual([scanned.id, rows[0].id]);
+    expect(h.myStyleIds).toEqual([rows[0].id]);
   });
   it("another brand's row, a link the library holds no row for, or no brand: nothing", () => {
     expect(filledInputs({ myStyle: [link(1)] }, { brandId: WS_A, references: [row(1, {}, WS_B)] }).referenceIds).toBeNull();

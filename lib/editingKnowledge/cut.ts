@@ -297,7 +297,8 @@ export async function requestFor(a: CutKnowledgeArgs, deps: RetrievalDeps): Prom
     return p ? sentIds(p) : null;
   } : undefined;
   // My editing style's references lend as a started Reel does (retrieve.ts chosenIds), whatever library row source they have.
-  const mine = filled.sources.references === "my_style" || filled.sources.references === "started_reel_and_my_style" ? new Set(filled.referenceIds ?? []) : null;
+  // Only the videos the person added there: a started Reel's matched row lends only when it is user_selected (retrieve.ts).
+  const mine = filled.myStyleIds?.length ? new Set(filled.myStyleIds) : null;
   d = { ...d, protectSupport: true, lendChosen: true, ...(mine ? { chosenIds: mine } : {}), ...(planBound ? { planBound } : {}) };
   return { req: cutRequest({ ...a, format: filled.format, platform: filled.platform, objective: filled.objective, referenceIds: filled.referenceIds, techniqueCategories: filled.techniqueCategories }), deps: d, filled };
 }
