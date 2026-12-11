@@ -61,6 +61,7 @@ export default async function CreatePostPage({ searchParams }: { searchParams: P
   const fromParam = one(sp.from);
   const source: ComposerPageProps["initial"]["source"] = fromParam === "studio" ? "studio" : fromParam === "plan" ? "plan" : null;
   const mode: "quick" | "advanced" = one(sp.mode) === "quick" ? "quick" : "advanced";
+  const intent: "now" | null = one(sp.intent) === "now" ? "now" : null;
 
   const [ent, snap, accountsRes, ready] = await Promise.all([
     getEntitlements(ctx.client, ctx.ownerId),
@@ -106,7 +107,7 @@ export default async function CreatePostPage({ searchParams }: { searchParams: P
     accounts: accountsRes.accounts,
     accountsComplete: accountsRes.complete,
     timing,
-    initial: { item: null, caption, planId, planDay, source, mode, at },
+    initial: { item: null, caption, planId, planDay, source, mode, at, intent },
     canPublish,
     planError,
     ready,

@@ -26,7 +26,8 @@ import { handedPlanFor } from "@/lib/studioClips/planHandoff";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Columns2, Download, Film, Link2, Loader2, PenLine, RefreshCw, Scissors, SlidersHorizontal, Undo2, Upload, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, ArrowLeft, ArrowRight, CalendarClock, Check, Columns2, Download, Film, Link2, Loader2, PenLine, RefreshCw, Scissors, Send, SlidersHorizontal, Undo2, Upload, X } from "lucide-react";
 import { animate, motion, useReducedMotion } from "framer-motion";
 import "./quick-edit.css";
 import { createClient } from "@/lib/supabase/client";
@@ -75,6 +76,9 @@ import { renderBlocker, renderBuild } from "./renderBuild";
 
 type Stage = "setup" | "upload" | "words" | "picture" | "cut" | "render" | "check" | "done" | "error";
 type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; lines: string[]; report: RenderReport | null; edl: Edl; look: string; music: string | null; width: number; height: number };
+/** Create post for a saved draft; "now" opens it set to Publish now (still confirmed there). */
+const createHref = (postId: string, next: "schedule" | "now") => `/create?post=${encodeURIComponent(postId)}${next === "now" ? "&intent=now" : ""}`;
+
 type Draft = { phase: "idle" } | { phase: "saving"; progress: number } | { phase: "saved"; postId: string } | { phase: "error"; message: string };
 type Choice = {
   look: string; /** the person picked the style themselves (not SOCIA's default or the one kept on this computer) */ lookPicked: boolean;
@@ -335,6 +339,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   const [result, setResult] = useState<Result | null>(null);
   const [compare, setCompare] = useState(false);
   const [draft, setDraft] = useState<Draft>({ phase: "idle" });
+  const router = useRouter();
   const [pickNote, setPickNote] = useState<string | null>(null);
 
   const abort = useRef<AbortController | null>(null);
@@ -676,8 +681,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   });
 
   /** Upload the finished file and keep it as a draft in the Calendar (the editor's own export path and rules). */
-  const saveDraft = async () => {
+  const saveDraft = async (next: "schedule" | "now" | null = null) => {
     if (!result) return;
+    // Already saved: the same draft goes on to Create post. The video is never uploaded twice.
+    if (draft.phase === "saved") { if (next) router.push(createHref(draft.postId, next)); return; }
     const ctrl = new AbortController(); abort.current = ctrl;
     setDraft({ phase: "saving", progress: 0 });
     let path: string | null = null;
@@ -691,6 +698,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const dj = (await d.json().catch(() => null)) as { postId?: string; error?: string } | null;
       if (!d.ok || !dj?.postId) throw new Error(dj?.error ?? "Couldn't save the draft. The video is still here to download.");
       setDraft({ phase: "saved", postId: dj.postId });
+      if (next) router.push(createHref(dj.postId, next));
     } catch (e) {
       // Nothing was kept, so anything the export counted is given back.
       if (path) void fetch(`/api/studio/builds/${result.buildId}/export`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }).catch(() => null);
@@ -1097,15 +1105,18 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               <button type="button" className="qe-btn" onClick={() => onOpenEditor(result.buildId, result.title)}><Scissors size={15} aria-hidden /> Open in the editor</button>
               <button type="button" className="qe-btn is-quiet" onClick={again}>Edit another</button>
             </motion.div>
-            <div className="qe-actions">
+            <div className="qe-actions" role="group" aria-label="Post this video">
+              <button type="button" className="qe-btn is-primary" disabled={draft.phase === "saving"} onClick={() => void saveDraft("schedule")}><CalendarClock size={15} aria-hidden /> Schedule</button>
+              <button type="button" className="qe-btn" disabled={draft.phase === "saving"} onClick={() => void saveDraft("now")}><Send size={15} aria-hidden /> Publish now</button>
               {draft.phase === "saved" ? (
-                <Link className="qe-btn is-quiet" href={`/create?post=${draft.postId}`}>Saved as a draft. Review in Create Post <ArrowRight size={13} aria-hidden /></Link>
+                <Link className="qe-btn is-quiet" href={`/create?post=${draft.postId}`}>Saved as a draft in your Calendar. Open it <ArrowRight size={13} aria-hidden /></Link>
               ) : (
                 <button type="button" className="qe-btn is-quiet" disabled={draft.phase === "saving"} onClick={() => void saveDraft()}>
-                  {draft.phase === "saving" ? <><Loader2 size={13} className="spin" aria-hidden /> Saving the draft {Math.round(draft.progress * 100)}%</> : "Save as a draft in your Calendar"}
+                  {draft.phase === "saving" ? <><Loader2 size={13} className="spin" aria-hidden /> Saving the video {Math.round(draft.progress * 100)}%</> : "Save as a draft"}
                 </button>
               )}
             </div>
+            <p className="qe-fine">Schedule and Publish now open the video in Create post with its caption, where you pick the platforms, the time or the recommended time, and each platform&apos;s settings before anything goes out. After saving, you can also ask SOCIA, for example: schedule my newest draft for Friday at 6pm.</p>
             {draft.phase === "error" && <p className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /> {draft.message}</p>}
             {result.picture && result.lines.length > 0 && (
               <p className="qe-fine">SOCIA wrote the words on screen from what it saw in the clips: {result.lines.map((l) => `"${l.replace(/\n/g, " ")}"`).join(", ")}. Read them before you post; retype or remove them in the editor, under Words.</p>

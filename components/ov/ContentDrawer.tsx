@@ -14,6 +14,7 @@ import { deletedLine } from "@/lib/platformDelete/types";
 import { postVerdicts, standout } from "@/lib/postVerdicts";
 import { postDiagnosis } from "@/lib/postDiagnosis";
 import "@/app/(app)/dashboard/dashboard-week.css";
+import ReuseVideo from "@/components/ReuseVideo";
 
 type MediaDeleteAnswer = { canDelete: boolean; target: DeleteInfo };
 const pickMediaDelete = (j: unknown): MediaDeleteAnswer | null => {
@@ -135,6 +136,9 @@ export default function ContentDrawer({ post, posts, baseline, medianViews, onCl
             <Link href={`/plan/calendar?compose=1&caption=${encodeURIComponent(p.title)}`} className="ov-btn ghost"><CalendarPlus size={13} /> Create variation</Link>
             <Link href={`/plan?note=${encodeURIComponent(`Build on "${p.title.slice(0, 60)}" (${p.multiplier != null ? `${p.multiplier.toFixed(1)}× my median` : `${p.engagements} engagements`}).`)}`} className="ov-btn ghost"><Sparkles size={13} /> Add idea to Content Plan</Link>
           </div>
+          {p.platform === "instagram" && !deletedAt && !/carousel/i.test(p.format) && (
+            <ReuseVideo source={{ kind: "instagram", id: p.id }} from="instagram" kind={p.isVideo ? "video" : "image"} />
+          )}
           {delUrl && del.data && (
             <div className="ov-detail-actions">
               <DeleteOnPlatform

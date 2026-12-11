@@ -19,6 +19,7 @@ import type { FbPost } from "./facebookSync";
 import type { TtVideo } from "./tiktokAuth";
 import type { MediaItem, Platform } from "./publishing/types";
 import type { YtVideo } from "./youtube";
+import { repostPicks, REPOST_WINDOW_DAYS, type HeldPost, type RepostPick, type RepostSettings } from "./smartRepost";
 import { repurposeCandidates, WINDOW_DAYS, type Candidate, type PlatformTexts, type RepurposePost, type SociaPost } from "./repurpose";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,12 +30,34 @@ type PostRow = { id: string; caption: string | null; status: string; published_m
 const DAY = 86_400_000;
 const FORMAT: Record<Platform, string> = { instagram: "Post", youtube: "Video", tiktok: "Video", facebook: "Post" };
 
-export async function loadRepurpose(
-  client: Supa,
-  ownerId: string,
-  wsId: string | null,
-  input: { igMedia: IgMediaItem[] | null; fbPosts: FbPost[] | null; ttVideos: TtVideo[] | null; now: number },
-): Promise<Candidate[]> {
+type LoadInput = { igMedia: IgMediaItem[] | null; fbPosts: FbPost[] | null; ttVideos: TtVideo[] | null; now: number };
+
+/** "Worth posting again" on its own. */
+export async function loadRepurpose(client: Supa, ownerId: string, wsId: string | null, input: LoadInput): Promise<Candidate[]> {
+  return (await loadRepurposeAndReposts(client, ownerId, wsId, { ...input, repost: null })).repurpose;
+}
+
+/**
+ * "Worth posting again" and, when the brand turned smart reposting on, its
+ * repost picks (lib/smartRepost.ts), from one read. Reposts look back a year;
+ * "Worth posting again" still sees only the posts SOCIA made in its own window.
+ */
+export async function loadRepurposeAndReposts(
+  client: Supa, ownerId: string, wsId: string | null,
+  input: LoadInput & { repost: RepostSettings | null; repurpose?: boolean },
+): Promise<{ repurpose: Candidate[]; reposts: RepostPick[] }> {
+  const reposting = Boolean(input.repost?.enabled);
+  const g = await gather(client, ownerId, wsId, input, reposting ? Math.max(WINDOW_DAYS, REPOST_WINDOW_DAYS) : WINDOW_DAYS);
+  if (!g) return { repurpose: [], reposts: [] };
+  const since = input.now - WINDOW_DAYS * DAY;
+  const repurpose = input.repurpose === false ? [] : repurposeCandidates({
+    posts: g.posts, socia: g.socia.filter((s) => new Date(s.createdAt).getTime() >= since), texts: g.texts, connected: g.connected, now: input.now,
+  });
+  const reposts = reposting ? repostPicks({ posts: g.posts, held: g.held, connected: g.connected, settings: input.repost!, now: input.now }) : [];
+  return { repurpose, reposts };
+}
+
+async function gather(client: Supa, ownerId: string, wsId: string | null, input: LoadInput, windowDays: number) {
   const { igMedia, fbPosts, ttVideos, now } = input;
 
   // Platforms a draft can go to: connected, publishing now or after a reconnect.
@@ -45,7 +68,7 @@ export async function loadRepurpose(
       return s === "available" || s === "needs_scope";
     })
     .map((a) => a.platform)));
-  if (!connected.length) return [];
+  if (!connected.length) return null;
   const ytConnected = accounts.some((a) => a.platform === "youtube" && !a.suspended);
 
   // SOCIA's posts from the window, with where each went or is set to go.
@@ -53,7 +76,7 @@ export async function loadRepurpose(
   try {
     const { data } = await scopeToWorkspace(
       client.from("scheduled_posts").select("id, caption, status, published_media_id, media, media_path, media_type, media_url, created_at").eq("user_id", ownerId).neq("status", "cancelled")
-        .gte("created_at", new Date(now - WINDOW_DAYS * DAY).toISOString()),
+        .gte("created_at", new Date(now - windowDays * DAY).toISOString()),
       wsId,
     ).order("created_at", { ascending: false }).limit(200);
     rows = (data ?? []) as PostRow[];
@@ -61,12 +84,12 @@ export async function loadRepurpose(
     rows = [];
   }
   const dests = await loadDestinationsLite(client, rows.map((r) => r.id));
-  const socia: SociaPost[] = rows.map((r) => {
+  const socia: (SociaPost & { createdAt: string })[] = rows.map((r) => {
     const mine = dests.filter((d) => d.postId === r.id && d.status !== "cancelled");
     const platforms = new Set<Platform>(mine.map((d) => d.platform));
     if (r.published_media_id) platforms.add("instagram");
     return {
-      id: r.id, caption: r.caption ?? "", platforms: [...platforms],
+      id: r.id, caption: r.caption ?? "", platforms: [...platforms], createdAt: r.created_at,
       externalIds: [...mine.map((d) => d.externalPostId).filter((x): x is string => Boolean(x)), ...(r.published_media_id ? [r.published_media_id] : [])],
     };
   });
@@ -137,5 +160,11 @@ export async function loadRepurpose(
     youtube: ytRecent ? ytRecent.map((v) => v.title) : null,
     facebook: fbPosts ? fbPosts.map((p) => p.message ?? "") : null,
   };
-  return repurposeCandidates({ posts, socia, texts, connected, now });
+  // SOCIA's own posts for the repost guards: their text, status and when the last one went out.
+  const held: HeldPost[] = rows.map((r) => {
+    const mine = dests.filter((d) => d.postId === r.id && d.status !== "cancelled");
+    const out = mine.map((d) => d.publishedAt).filter((x): x is string => Boolean(x)).sort();
+    return { caption: r.caption ?? "", status: r.status, platforms: socia.find((x) => x.id === r.id)?.platforms ?? [], at: out[out.length - 1] ?? r.created_at };
+  });
+  return { posts, socia, texts, connected, held };
 }
