@@ -7,7 +7,7 @@
 // against the cut, a level is clamped, a theme id must exist, a text line is
 // fitted to its preset. Nothing here calls a model. Pure, unit-tested
 // (instruct.test.ts).
-import { finalTimeIn, formatStopwatch, timesIn } from "./stopwatch";
+import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
@@ -342,7 +342,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
       }
       case "stopwatch": {
         if (!op.on) { const { stopwatch: _s, ...rest } = out; void _s; out = rest; done.push("no stopwatch"); break; }
-        const sec = op.final ? finalTimeIn(`final time ${op.final}`) : null;
+        const sec = op.final ? typedTime(op.final) : null;
         out = { ...out, stopwatch: sec != null ? { final: sec } : (out.stopwatch ?? {}) };
         done.push(out.stopwatch?.final != null ? `stopwatch stopping on ${formatStopwatch(out.stopwatch.final)}` : "stopwatch, with no time shown until you give the real final time");
         break;
@@ -366,13 +366,13 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   return { edl: out, done, skipped, regenerate };
 }
 
-/** A stopwatch's final time is kept only when the person's own message holds that time; otherwise it is dropped (never made up). Pure. */
+/** A stopwatch's final time is kept only when the person's own message gives that time as the finish; otherwise it is dropped (never made up). Pure. */
 export function keepSaidFinals(ops: EditOp[], instruction: string): EditOp[] {
-  const said = timesIn(instruction);
+  const said = finalTimeIn(instruction, { onWatch: true });
   return ops.map((op) => {
     if (op.op !== "stopwatch" || !op.final) return op;
-    const sec = finalTimeIn(`final time ${op.final}`);
-    if (sec != null && said.some((t) => Math.abs(t - sec) < 0.05)) return op;
+    const sec = typedTime(op.final);
+    if (sec != null && said != null && Math.abs(said - sec) < 0.05) return op;
     const { final: _f, ...rest } = op; void _f;
     return rest;
   });

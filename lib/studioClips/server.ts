@@ -619,6 +619,8 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // The voiceover was paid for: it stays, and "Write it again" fits it to the new cut.
   if (row.edl.voiceover) edl.voiceover = row.edl.voiceover;
   if (row.edl.voiceAuto) edl.voiceAuto = row.edl.voiceAuto;
+  // The stopwatch and the final time the person gave stay with the cut.
+  if (row.edl.stopwatch) edl.stopwatch = row.edl.stopwatch;
   // Picture and sound corrections are per clip, so they still hold for the clips the new cut keeps;
   // cut pauses belonged to the old cut.
   const kept = sanitizeFinish(row.edl.finish, new Set(edl.segments.map((s) => s.clipId)));
