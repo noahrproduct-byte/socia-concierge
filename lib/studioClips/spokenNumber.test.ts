@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spokenNumbers } from "./spokenNumber";
+import { numberAt, numberTokens, spokenNumbers } from "./spokenNumber";
 import { cardsFrom, figureSaid } from "./visualsModel";
 
 // Numbers said in words (./spokenNumber.ts), and a motion card's figure counted as said when it was said in words
@@ -73,5 +73,14 @@ describe("figureSaid with numbers said in words", () => {
     const said = near("we sell two hundred burgers a day and we are seventy five percent of the way there");
     const got = cardsFrom({ cards: [{ word: 3, kind: "counter", text: "200" }, { word: 13, kind: "progress", text: "75%" }, { word: 13, kind: "progress", text: "90%" }] }, said);
     expect(got.map((c) => [c.kind, c.text])).toEqual([["counter", "200"], ["progress", "75%"]]);
+  });
+
+  it("a hyphenated word that is not all number words is no number", () => {
+    for (const w of ["the twenty-first time", "a twenty-something chef", "a one-off"]) {
+      const tokens = numberTokens(w.split(" "));
+      expect(tokens.some((x, i) => numberAt(tokens, i) !== null), w).toBe(false);
+    }
+    const ok = numberTokens(["twenty-five"]);
+    expect(numberAt(ok, 0)?.value).toBe(25);
   });
 });

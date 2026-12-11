@@ -20,13 +20,21 @@ const SCALES: Readonly<Record<string, number>> = { thousand: 1e3, million: 1e6, 
 
 type Last = "start" | "a" | "unit" | "teen" | "tens" | "hundred" | "scale";
 
-/** A transcript's words as this reads them: lower case, letters only, a hyphenated word split ("twenty-five"). */
-export function numberTokens(words: readonly string[]): string[] {
-  return words.flatMap((w) => w.toLowerCase().split(/[-‐‑]/).map((p) => p.replace(/[^a-z]/g, "")).filter(Boolean));
-}
-
 const has = (o: Readonly<Record<string, number>>, k: string | undefined): k is string => k !== undefined && Object.hasOwn(o, k);
 const isNumberWord = (k: string | undefined) => has(UNITS, k) || has(TEENS, k) || has(TENS, k);
+
+/**
+ * A transcript's words as this reads them: lower case, letters only. A hyphenated word is split only when every part
+ * is a number word ("twenty-five"); otherwise ("twenty-first", "twenty-something", "one-off") it is no number at all,
+ * kept as one token so no part of it can count as a figure said.
+ */
+export function numberTokens(words: readonly string[]): string[] {
+  return words.flatMap((w) => {
+    const parts = w.toLowerCase().split(/[-‐‑]/).map((p) => p.replace(/[^a-z]/g, "")).filter(Boolean);
+    if (parts.length > 1 && !parts.every((p) => isNumberWord(p))) return [parts.join("")];
+    return parts;
+  });
+}
 
 /** The number said from token `i` on, read as far as it goes, with the token after it; null where none starts there. */
 export function numberAt(tokens: readonly string[], i: number): { value: number; end: number } | null {
