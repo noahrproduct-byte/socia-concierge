@@ -59,7 +59,9 @@ export const opSchema = z.discriminatedUnion("op", [
   /** The stopwatch in the top corner (lib/studioClips/stopwatch.ts); `final` only as the person said it (checked in the instruct route). */
   z.object({ op: z.literal("stopwatch"), on: z.boolean(), final: z.string().max(16).optional() }),
   /** A structural re-cut SOCIA makes again from the footage (the editor's Make it again), not an edit of this cut. */
-  z.object({ op: z.literal("regenerate"), directive: z.enum(REGENERATE_OPTIONS.map((o) => o.id) as [string, ...string[]]) }),
+  z.object({ op: z.literal("regenerate"), directive: z.enum(["asked", ...REGENERATE_OPTIONS.map((o) => o.id)] as [string, ...string[]]), ask: z.string().max(400).optional() }),
+  /** Graphics the person asked for, in their words: made by the motion designer in the instruct route (visualsModel.ts picturesFor). */
+  z.object({ op: z.literal("graphics"), ask: z.string().min(2).max(400) }),
 ]);
 export type EditOp = z.infer<typeof opSchema>;
 
@@ -85,6 +87,10 @@ export type ApplyResult = {
   skipped: string[];
   /** A re-cut was asked for: the editor runs its Make it again with this directive after the edits above. */
   regenerate: RegenerateDirective | null;
+  /** With regenerate "asked": the change in the person's words. */
+  regenerateAsk?: string;
+  /** Graphics asked for, each in the person's words: the instruct route has them made and puts them on the cut. */
+  graphics?: string[];
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -143,6 +149,8 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   const done: string[] = [], skipped: string[] = [];
   let out: Edl = { ...edl, segments: [...edl.segments], text: [...edl.text] };
   let regenerate: RegenerateDirective | null = null;
+  let regenerateAsk: string | undefined;
+  const graphics: string[] = [];
   let cutsChanged = false;
   const label = (i: number) => `cut ${i + 1}`;
   const segs = (ref: number | "all" | "silent"): number[] => {
@@ -353,8 +361,14 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         break;
       }
       case "regenerate": {
+        if (op.directive === "asked" && !op.ask?.trim()) { skipped.push("a new cut was needed but what to change was missing; say it again"); break; }
         regenerate = op.directive as RegenerateDirective;
-        done.push(`SOCIA makes it again: ${REGENERATE_OPTIONS.find((o) => o.id === op.directive)?.label.toLowerCase() ?? op.directive}`);
+        if (op.directive === "asked") regenerateAsk = op.ask!.trim();
+        done.push(op.directive === "asked" ? `SOCIA makes the cut again with your change: ${op.ask!.trim()}` : `SOCIA makes it again: ${REGENERATE_OPTIONS.find((o) => o.id === op.directive)?.label.toLowerCase() ?? op.directive}`);
+        break;
+      }
+      case "graphics": {
+        graphics.push(op.ask.trim());
         break;
       }
     }
@@ -363,7 +377,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
     const forCheck = clips.map((c) => ({ ...c, silences: null, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: Boolean(c.words?.length) })) as ClipForEdl[];
     out = settleCut(out, forCheck, { keepTransitions: true }).edl;
   }
-  return { edl: out, done, skipped, regenerate };
+  return { edl: out, done, skipped, regenerate, ...(regenerateAsk ? { regenerateAsk } : {}), ...(graphics.length ? { graphics } : {}) };
 }
 
 /** A stopwatch's final time is kept only when the person's own message gives that time as the finish; otherwise it is dropped (never made up). Pure. */

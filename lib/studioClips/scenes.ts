@@ -45,8 +45,10 @@ export type SceneItem = { /** the word the row lands on */ key: string; text: st
 export type EdlScene = {
   id: string;
   kind: SceneKind;
-  /** the word it comes on with (lib/studioClips/captionMotion.ts captionKey) */
+  /** the word it comes on with (lib/studioClips/captionMotion.ts captionKey); "" when it is placed by time (atSec) */
   key: string;
+  /** Placed by time instead of on a word: the second of the finished video it starts on (a shot or a time the person named, or a video nobody talks in). */
+  atSec?: number;
   /** how long it stays, seconds (a list stays until its last row has been read) */
   dur: number;
   /** stat: the figure. change: the figure it became. line: the sentence. steps: unused ("") */
@@ -274,7 +276,7 @@ export function sceneSpans(edl: Edl, words: Record<string, TranscriptWord[] | nu
     // The brand's logo card draws the logo kept with the cut; without one there is nothing to show.
     if (scene.kind === "logo" && !edl.logo?.src) continue;
     const rows = (scene.items ?? []).flatMap((it) => (at.has(it.key) ? [{ text: it.text, ms: at.get(it.key)! }] : []));
-    const startMs = scene.kind === "steps" ? (rows.length ? Math.min(...rows.map((r) => r.ms)) : undefined) : at.get(scene.key);
+    const startMs = scene.atSec != null ? scene.atSec * 1000 : scene.kind === "steps" ? (rows.length ? Math.min(...rows.map((r) => r.ms)) : undefined) : at.get(scene.key);
     if (startMs == null) continue;
     const from = Math.round((startMs / 1000) * fps);
     const frames = Math.min(Math.round(scene.dur * fps), total - from);
@@ -307,6 +309,9 @@ export function cutoutSpans(spans: SceneSpan[], segments: { startFrame: number; 
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/—/g, ",").replace(/\s+/g, " ").trim().slice(0, max) : "");
 
+/** The latest second a scene placed by time may start on. */
+export const AT_SEC_MAX = 600;
+
 /** Scenes from anywhere (the browser, stored JSON), bounded; undefined when there are none. */
 export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | undefined {
   if (!Array.isArray(v)) return undefined;
@@ -316,8 +321,10 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
     if (!raw || typeof raw !== "object" || out.length >= MAX_SCENES) continue;
     const o = raw as Record<string, unknown>;
     const kind = KINDS.find((k) => k === o.kind);
-    if (!kind || !okKey(o.key) || typeof o.dur !== "number" || !Number.isFinite(o.dur)) continue;
-    const scene: EdlScene = { id: `g${out.length + 1}`, kind, key: o.key, dur: r2(Math.min(STEPS_MAX_SEC, Math.max(0.8, o.dur))), text: str(o.text, SCENE_TEXT_MAX) };
+    // A scene on a word of the cut, or placed by time (atSec, with no word: never a list, whose rows come on their words).
+    const atSec = o.key === "" && typeof o.atSec === "number" && Number.isFinite(o.atSec) && o.atSec >= 0 && o.atSec <= AT_SEC_MAX && kind !== "steps" && kind !== "sequence" ? r2(o.atSec) : null;
+    if (!kind || (atSec == null && !okKey(o.key)) || typeof o.dur !== "number" || !Number.isFinite(o.dur)) continue;
+    const scene: EdlScene = { id: `g${out.length + 1}`, kind, key: atSec == null ? (o.key as string) : "", ...(atSec == null ? {} : { atSec }), dur: r2(Math.min(STEPS_MAX_SEC, Math.max(0.8, o.dur))), text: str(o.text, SCENE_TEXT_MAX) };
     if (isCardKind(kind)) { const c = sanitizeCard(kind, o, scene, okKey); if (c) out.push(c); continue; }
     if (kind === "stat" || kind === "change") { const label = str(o.label, SCENE_LABEL_MAX); if (label) scene.label = label; }
     if (kind === "change") { const was = str(o.was, SCENE_TEXT_MAX); if (!was) continue; scene.was = was; }

@@ -368,9 +368,10 @@ const DIRECTIVE_TEXT: Record<RegenerateDirective, string> = {
   different_hook: "A different hook: open on a different moment than the previous cut and write a different opening line.",
   different_clips: "Use different footage: prefer clips and moments the previous cut did not use, where the material allows; keep the story coherent.",
   restyle: "Edit it again in the editing style named below: same footage and story, cut the way that style is cut.",
+  asked: "Make the change the person asked for, quoted below, and keep everything else about the cut that it does not touch.",
 };
 
-export type EdlVariant = { directive: RegenerateDirective; previous: Edl };
+export type EdlVariant = { directive: RegenerateDirective; previous: Edl; /** the person's own words for an "asked" change */ ask?: string };
 
 /**
  * How a cut from the person's own brief is made, on top of the general rules.
@@ -400,7 +401,7 @@ export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct:
   const look = decide && Boolean(opts.lookAsks);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
-    ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}`
+    ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}${variant.ask ? `\nThe person asked, in their own words: """${variant.ask.slice(0, 400)}"""` : ""}`
     : "";
   const system = `You are cutting ONE short-form vertical post (1080×1920) from the clips given, as an edit decision list another editor could follow exactly. ${HONESTY}
 

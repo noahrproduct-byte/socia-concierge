@@ -6,6 +6,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMiss
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import { applyOps, describeCut, keepSaidFinals, type InstructClip } from "@/lib/studioClips/instruct";
 import { opsFor } from "@/lib/studioClips/instructModel";
+import { askedGraphics } from "@/lib/studioClips/askedGraphics";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
@@ -44,8 +45,30 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const description = describeCut(body.edl, clips);
     const { ops, reply, rejected } = await opsFor(instruction, description, ctx.ownerId);
     const result = applyOps(body.edl, keepSaidFinals(ops, instruction), clips);
-    const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : result.skipped;
-    return NextResponse.json({ edl: result.edl, reply: reply || (result.done.length ? "Done." : "Nothing changed."), done: result.done, skipped, regenerate: result.regenerate, changed: result.done.length > 0 && Boolean(ops.length) });
+    const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
+    const done = [...result.done];
+    let edl = result.edl;
+    // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
+    // they go on the cut with the rest, so the request changes the video rather than being answered.
+    // The graphics count against the same hourly cap as the editor's own graphics step.
+    const graphicsCapped = result.graphics?.length ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
+    if (graphicsCapped) skipped.push("the graphic you asked for: the hourly limit for graphics is reached. Ask again in an hour");
+    if (result.graphics?.length && !graphicsCapped) {
+      const ask = result.graphics.join("; ").slice(0, 800);
+      const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));
+      const positions = Object.fromEntries(data.sources.map((s) => [s.clipId, s.position]));
+      const made = await askedGraphics(edl, words, ask, ctx.ownerId, positions).catch((e) => {
+        console.error("[studio] instruct graphics:", e instanceof Error ? e.message : e);
+        return null;
+      });
+      if (made && made.made > 0) {
+        edl = { ...edl, scenes: made.scenes };
+        done.push(`${made.made} graphic${made.made === 1 ? "" : "s"} added: ${ask}. Change or remove ${made.made === 1 ? "it" : "them"} under Words`);
+      } else {
+        skipped.push(made ? `the graphic you asked for (${ask}): nothing in the video or your words gave SOCIA what to put on it, so nothing was made up. Say the figure or the words it should show` : `the graphic you asked for (${ask}) couldn't be made this time. Ask again`);
+      }
+    }
+    return NextResponse.json({ edl, reply: reply || (done.length ? "Done." : "Nothing changed."), done, skipped, regenerate: result.regenerate, ...(result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && (Boolean(ops.length)) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/instruct", e);

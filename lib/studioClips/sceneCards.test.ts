@@ -142,3 +142,38 @@ describe("cards from the visuals call", () => {
     expect(cardsFrom({ cards: [{ word: 1, kind: "hologram", text: "200" }] }, said)).toEqual([]);
   });
 });
+
+// Graphics the person asked for (Noah, 2026-12-10: "it shouldn't just ignore the request"): placed by a second
+// of the finished video when no word marks the moment, and drawn from the words the person typed, never invented.
+import { typedWords } from "./visualsModel";
+describe("graphics asked for: placed by time, drawn from typed words", () => {
+  const cut = { cutSec: 20, typed: typedWords("Add a timer counting to 90 seconds at 4 seconds and a counter for 250 pizzas") };
+  it("places a card on a second when the answer names one, and only with the cut's length known", () => {
+    const answer = { cards: [{ sec: 4, kind: "timer", dur: 3, text: "90", unit: "sec" }] };
+    const got = cardsFrom(answer, said, false, cut);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ kind: "timer", text: "90", key: "", atSec: 4 });
+    expect(cardsFrom(answer, said)).toEqual([]);
+  });
+  it("takes a figure from the typed request, and refuses one in neither the words nor the request", () => {
+    const ok = cardsFrom({ cards: [{ sec: 8, kind: "counter", dur: 3, text: "250", label: "pizzas" }] }, said, false, cut);
+    expect(ok.map((c) => c.text)).toEqual(["250"]);
+    expect(cardsFrom({ cards: [{ sec: 8, kind: "counter", dur: 3, text: "999", label: "pizzas" }] }, said, false, cut)).toEqual([]);
+  });
+  it("works with no speech at all", () => {
+    const got = cardsFrom({ cards: [{ sec: 2, kind: "timer", dur: 3, text: "90", unit: "sec" }] }, [], false, cut);
+    expect(got).toHaveLength(1);
+  });
+  it("never places a card past the end of the video", () => {
+    expect(cardsFrom({ cards: [{ sec: 19.8, kind: "timer", dur: 3, text: "90", unit: "sec" }] }, said, false, cut)).toEqual([]);
+  });
+  it("keeps a timed scene through saving and shows it at its second", () => {
+    const kept = clean([{ id: "a1", kind: "timer", key: "", atSec: 4, dur: 3, text: "90", unit: "sec" }]);
+    expect(kept[0]).toMatchObject({ key: "", atSec: 4 });
+    const span = sceneSpans({ ...edl, scenes: kept }, words);
+    expect(span[0].from).toBe(120);
+    // A word key that is not in the cut, or a time with a word, stays as before: on its word only.
+    expect(clean([{ id: "b", kind: "timer", key: "", dur: 3, text: "90" }])).toEqual([]);
+    expect(clean([{ id: "c", kind: "sequence", key: "", atSec: 3, dur: 3, text: "" }])).toEqual([]);
+  });
+});

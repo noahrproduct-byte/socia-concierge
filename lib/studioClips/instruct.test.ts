@@ -93,3 +93,23 @@ describe("parseOps", () => {
     expect(r.rejected).toBe(3);
   });
 });
+
+// Tell SOCIA always changes the cut (Noah, 2026-12-10): an animation or graphic asked for goes to the motion
+// designer, and a change only a new cut can make is remade with the person's own words.
+describe("Tell SOCIA: graphics and remakes asked for in words", () => {
+  it("passes a graphics request on to be made, in the person's words", () => {
+    const r = applyOps(base, parseOps([{ op: "graphics", ask: "a stopwatch counting up at the start" }]).ops, clips);
+    expect(r.graphics).toEqual(["a stopwatch counting up at the start"]);
+  });
+  it("remakes the cut with the person's words for a change no edit can make", () => {
+    const r = applyOps(base, parseOps([{ op: "regenerate", directive: "asked", ask: "start on the dough being stretched" }]).ops, clips);
+    expect(r.regenerate).toBe("asked");
+    expect(r.regenerateAsk).toBe("start on the dough being stretched");
+    expect(r.done[0]).toContain("start on the dough being stretched");
+  });
+  it("never remakes with no words for what to change", () => {
+    const r = applyOps(base, parseOps([{ op: "regenerate", directive: "asked" }]).ops, clips);
+    expect(r.regenerate).toBeNull();
+    expect(r.skipped).toHaveLength(1);
+  });
+});

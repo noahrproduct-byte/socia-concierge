@@ -732,11 +732,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     }
   };
 
-  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId) => {
+  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId, ask?: string) => {
     if (!edl || fixture) return;
     setRegen(directive); setRegenErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}/regenerate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ directive, style }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}/regenerate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ directive, style, ...(ask ? { ask } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setRegenErr("SOCIA couldn't be reached. Check your connection and try again; the current cut is unchanged."); return; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setRegenErr(j?.error ?? "Couldn't regenerate. The current cut is unchanged."); return; }
@@ -1313,9 +1313,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             edl={edl}
             canEdit={data.canEdit}
             busy={busy}
+            remaking={Boolean(regen)}
+            remakeError={regenErr}
             fixture={Boolean(fixture)}
             onApply={(next) => { sociaWork(); commit(next); setSel(null); }}
-            onRegenerate={(directive) => { if (!data.manual) void regenerate(directive); }}
+            onRegenerate={(directive, ask) => { if (!data.manual) void regenerate(directive, undefined, ask); }}
           />
           </section>
         )}

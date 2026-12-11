@@ -147,6 +147,27 @@ export const motionCardsOn = (): boolean => process.env.STUDIO_MOTION_CARDS === 
 
 export type SaidWord = { text: string; key: string; sec: number };
 
+/**
+ * What a graphic may also be placed by and drawn from, besides the words said: the finished video's length (so a
+ * graphic can start on a second: a shot or a time the person named, or a video nobody talks in), and the words the
+ * person typed asking for it (a figure, a name or a line from their request may go on a card, never one from nowhere).
+ */
+export type GraphicsCtx = { cutSec?: number; typed?: SaidWord[] };
+
+/** The words someone typed, as words a card's figures and lines may be checked against. Pure. */
+export function typedWords(text: string | null | undefined): SaidWord[] {
+  return (text ?? "").split(/\s+/).filter(Boolean).slice(0, 400).map((w) => ({ text: w, key: "", sec: 0 }));
+}
+
+/** Where a graphic in a model's answer starts: on the word it names, or on the second it names when the cut's length is known. */
+function anchorOf(o: Record<string, unknown>, said: SaidWord[], ctx: GraphicsCtx): { key: string; i: number } | { atSec: number } | null {
+  const at = typeof o.word === "number" ? said[Math.round(o.word) - 1] : undefined;
+  if (at) return { key: at.key, i: Math.round(o.word as number) - 1 };
+  if (ctx.cutSec && typeof o.sec === "number" && Number.isFinite(o.sec) && o.sec >= 0 && o.sec < ctx.cutSec - 0.8) return { atSec: Math.round(o.sec * 100) / 100 };
+  return null;
+}
+const placed = (a: { key: string } | { atSec: number }) => ("atSec" in a ? { key: "", atSec: a.atSec } : { key: a.key });
+
 /** How many words either side of a card's word its figures and items must be said in. */
 const NEAR_WORDS = 30;
 const SMALL_WORD = /^(a|an|the|and|or|but|so|to|of|in|on|at|is|it|for|with|as|by|my|our|your)$/i;
@@ -176,7 +197,7 @@ export function phraseSaid(phrase: string, near: SaidWord[]): boolean {
  * whose figure, item or line was not said near its word is dropped, so nothing on one is invented; a logo
  * card only when the cut has the brand's logo. Clamping is sanitizeScenes's, on save. Pure.
  */
-export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false): EdlScene[] {
+export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx: GraphicsCtx = {}): EdlScene[] {
   const list = (data as { cards?: unknown } | null)?.cards;
   if (!Array.isArray(list)) return [];
   const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\u2014/g, ",").replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -184,14 +205,16 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false): Edl
   for (const raw of list.slice(0, 10)) {
     const o = raw as Record<string, unknown> | null;
     if (!o || out.length >= MAX_CARDS || !isCardKind(o.kind)) continue;
-    const i = typeof o.word === "number" ? Math.round(o.word) - 1 : -1;
-    const at = said[i];
+    const at = anchorOf(o, said, ctx);
     if (!at) continue;
-    const near = said.slice(Math.max(0, i - NEAR_WORDS), i + NEAR_WORDS + 1);
+    // What a card may show: what is said near its word (or anywhere, for one placed by time) and what the person typed.
+    const near = [...("i" in at ? said.slice(Math.max(0, at.i - NEAR_WORDS), at.i + NEAR_WORDS + 1) : said), ...(ctx.typed ?? [])];
     const kind = o.kind;
+    // A list's items come on their own words: never on a card placed by time.
+    if ("atSec" in at && kind === "sequence") continue;
     const text = clean(o.text, 60), label = clean(o.label, SCENE_LABEL_MAX);
     const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(kind === "chart" || kind === "sequence" || kind === "timer" ? 6 : 4, Math.max(2, o.dur)) : 3;
-    const base: EdlScene = { id: `c${out.length + 1}`, kind, key: at.key, dur, text };
+    const base: EdlScene = { id: `c${out.length + 1}`, kind, ...placed(at), dur, text };
     // A label is kept only when it was said; a card is not dropped for its label.
     if (label && kind !== "logo" && kind !== "sequence" && phraseSaid(label, near)) base.label = label;
     if (kind === "counter" || kind === "progress" || kind === "timer") {
@@ -238,14 +261,14 @@ function jsonIn(text: string): unknown {
 }
 
 /** The model's answer made into picture scenes: countries looked up, drawings checked, anything unusable dropped. Pure. */
-export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<string, string> = {}, pages: Record<string, { src: string; host: string }> = {}): EdlScene[] {
+export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<string, string> = {}, pages: Record<string, { src: string; host: string }> = {}, ctx: GraphicsCtx = {}): EdlScene[] {
   const list = (data as { scenes?: unknown } | null)?.scenes;
   if (!Array.isArray(list)) return [];
   const out: EdlScene[] = [];
   for (const raw of list.slice(0, 12)) {
     const o = raw as Record<string, unknown> | null;
     if (!o || out.length >= MAX_PICTURES) continue;
-    const at = typeof o.word === "number" ? said[Math.round(o.word) - 1] : undefined;
+    const at = anchorOf(o, said, ctx);
     if (!at) continue;
     const art: SceneArt[] = [];
     for (const a of Array.isArray(o.art) ? o.art.slice(0, 6) : []) {
@@ -263,13 +286,13 @@ export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<stri
     // A photographed page has the scene to itself.
     const page = art.find((x) => x.kind === "page");
     const shown = page ? [page] : art.slice(0, ART_MAX);
-    out.push({ id: `p${out.length + 1}`, kind: "picture", key: at.key, dur, text: headline || shown.map((x) => x.name).filter(Boolean).join(" and "), art: shown, ...(label ? { label } : {}) });
+    out.push({ id: `p${out.length + 1}`, kind: "picture", ...placed(at), dur, text: headline || shown.map((x) => x.name).filter(Boolean).join(" and "), art: shown, ...(label ? { label } : {}) });
   }
   return out;
 }
 
 /** The effect scenes in a model's answer, on the words it names; anything that is not a known effect is dropped. Pure. */
-export function effectsFrom(data: unknown, said: SaidWord[]): EdlScene[] {
+export function effectsFrom(data: unknown, said: SaidWord[], ctx: GraphicsCtx = {}): EdlScene[] {
   const list = (data as { effects?: unknown } | null)?.effects;
   if (!Array.isArray(list)) return [];
   const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\u2014/g, ",").replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -277,24 +300,31 @@ export function effectsFrom(data: unknown, said: SaidWord[]): EdlScene[] {
   for (const raw of list.slice(0, 10)) {
     const o = raw as Record<string, unknown> | null;
     if (!o || out.length >= MAX_EFFECTS || !isSceneFx(o.fx)) continue;
-    const at = typeof o.word === "number" ? said[Math.round(o.word) - 1] : undefined;
+    const at = anchorOf(o, said, ctx);
     if (!at) continue;
     const lines = (Array.isArray(o.lines) ? o.lines : []).map((l) => clean(l, FX_LINE_MAX)).filter(Boolean).slice(0, SCENE_FX[o.fx].lines);
     const label = clean(o.label, SCENE_LABEL_MAX);
     const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(3.5, Math.max(2, o.dur)) : 2.6;
-    out.push({ id: `e${out.length + 1}`, kind: "effect", fx: o.fx, key: at.key, dur, text: clean(o.text, FX_TEXT_MAX), ...(label ? { label } : {}), ...(lines.length ? { lines } : {}) });
+    out.push({ id: `e${out.length + 1}`, kind: "effect", fx: o.fx, ...placed(at), dur, text: clean(o.text, FX_TEXT_MAX), ...(label ? { label } : {}), ...(lines.length ? { lines } : {}) });
   }
   return out;
 }
 
-export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false): Promise<EdlScene[]> {
-  if (!said.length) return [];
+/**
+ * The graphics for a cut. `asked` (the person asking for graphics in their own words) lets them be placed by time
+ * and drawn from what was typed: with it, a cut nobody talks in can have graphics too. Without it the call and its
+ * answer are as they were.
+ */
+export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false, asked?: { cutSec: number; shots?: string }): Promise<EdlScene[]> {
+  if (!said.length && !asked) return [];
   const model = modelFor("studio_visuals");
   const words = said.slice(0, 900).map((w, i) => `${i + 1}|${w.sec.toFixed(1)}|${w.text}`).join("\n");
-  const user = `The words (number|second|word):\n${words}\n\n${prompt.trim() ? `The person editing asked: """${prompt.trim().slice(0, 1200)}"""` : "The person editing gave no instructions: picture only what clearly deserves it, and use an effect only where the words clearly call for one."}`;
+  const byTime = asked ? `\n\nThe finished video runs ${asked.cutSec.toFixed(1)} seconds.${asked.shots ? ` Its shots: ${asked.shots}` : ""} The person is asking for graphics, so make what they asked for. Any scene, effect or card may give "sec" (the second of the finished video it starts on) instead of "word", for a moment no word marks: a shot, a time they named, or when nobody talks. Words the person typed count as said: a figure, name or line from their request may go on a card or a headline, word for word; never one that is in neither. A timer card counts up to a length of time they gave or said. If something they asked for cannot be shown with these scenes, effects and cards, leave it out.` : "";
+  const user = `${said.length ? `The words (number|second|word):\n${words}` : "Nobody talks in this video: there are no words."}${byTime}\n\n${prompt.trim() ? `The person editing asked: """${prompt.trim().slice(0, 1200)}"""` : "The person editing gave no instructions: picture only what clearly deserves it, and use an effect only where the words clearly call for one."}`;
   const picked = wanted.length ? `\n\nThe person picked these effects themselves: ${wanted.map((id) => `"${id}"`).join(", ")}. Use every one of them exactly once, each on the moment in the words it fits best, with its text taken from what is said there. Use no effect they did not pick.` : "";
-  const logoNote = !motionCardsOn() ? "" : hasLogo ? "\n\nThe brand has a logo: a \"logo\" card may be used." : "\n\nThe brand has no logo here: give no \"logo\" card.";
-  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: motionCardsOn() ? SYSTEM : SYSTEM_WITHOUT_CARDS, messages: [{ role: "user", content: user + picked + logoNote }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
+  const cards = motionCardsOn() || Boolean(asked);
+  const logoNote = !cards ? "" : hasLogo ? "\n\nThe brand has a logo: a \"logo\" card may be used." : "\n\nThe brand has no logo here: give no \"logo\" card.";
+  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: cards ? SYSTEM : SYSTEM_WITHOUT_CARDS, messages: [{ role: "user", content: user + picked + logoNote }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
@@ -311,5 +341,7 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   const urls = [...new Set(((data as { scenes?: { art?: { kind?: string; url?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "page").map((a) => publicPage(a.url)?.url).filter((u): u is string => Boolean(u)))].slice(0, 2);
   const shots = await Promise.all(urls.map((u) => pageCapture(u, ownerId)));
   const pages = Object.fromEntries(urls.flatMap((u, i) => (shots[i] ? [[u, shots[i] as { src: string; host: string }]] : [])));
-  return [...picturesFrom(data, said, logos, pages), ...effectsFrom(data, said), ...(motionCardsOn() ? cardsFrom(data, said, hasLogo) : [])];
+  const ctx: GraphicsCtx = asked ? { cutSec: asked.cutSec, typed: typedWords(prompt) } : {};
+  // Cards the person asks for are made whatever the cards switch says; without an ask, only with it on.
+  return [...picturesFrom(data, said, logos, pages, ctx), ...effectsFrom(data, said, ctx), ...(cards ? cardsFrom(data, said, hasLogo, ctx) : [])];
 }

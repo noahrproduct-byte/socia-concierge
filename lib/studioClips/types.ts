@@ -626,7 +626,8 @@ export type StudioBuild = {
 // -------------------------------------------------------- Make This Video ----
 
 /** "restyle" makes the cut again in another editing style (lib/studioClips/profiles.ts), named with the request. */
-export type RegenerateDirective = "faster" | "energetic" | "professional" | "shorter" | "different_hook" | "different_clips" | "restyle";
+/** "asked": the change the person asked for in their own words (Tell SOCIA), carried with it as `ask`. */
+export type RegenerateDirective = "faster" | "energetic" | "professional" | "shorter" | "different_hook" | "different_clips" | "restyle" | "asked";
 
 export const REGENERATE_OPTIONS: { id: RegenerateDirective; label: string; hint: string }[] = [
   { id: "faster", label: "Faster paced", hint: "More, shorter cuts" },

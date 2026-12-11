@@ -576,7 +576,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
 }
 
 /** Pass 3 again with a directive ("faster", "different hook", …); the previous cut goes to history. */
-export async function regenerateBuild(client: Supa, args: { ownerId: string; wsId: string | null; buildId: string; directive: RegenerateDirective; acct: AccountContext; style?: EditStyleId }): Promise<StudioBuild> {
+export async function regenerateBuild(client: Supa, args: { ownerId: string; wsId: string | null; buildId: string; directive: RegenerateDirective; acct: AccountContext; style?: EditStyleId; ask?: string }): Promise<StudioBuild> {
   const { ownerId, wsId, buildId, directive, acct } = args;
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
@@ -599,7 +599,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const style = pick?.id ?? row.edl.editStyle ?? "process";
   // This cut's model calls, for its record's cost (lib/studioClips/evals/cutCost.ts): the calls of this version only.
   const calls = usageList();
-  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl }, brief ? briefText(brief) : null, null, style, { onUsage: calls.add });
+  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}) }, brief ? briefText(brief) : null, null, style, { onUsage: calls.add });
   const forEdl = rows.map(toClipForEdl);
   // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
   const person = brief ? storedAskedOf(brief) : null;
