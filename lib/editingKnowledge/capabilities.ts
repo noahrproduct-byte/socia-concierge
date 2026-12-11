@@ -99,7 +99,7 @@ export const CAPABILITIES = {
     what: "Setting the look of one kind of on-screen text field by field: a font, size, colour, case, background or animation that a brand names for its headlines, its labels, its calls to action or its end card. The editor has no field for any of these. A line's look can only be picked whole from the editor's locked presets (text_preset), and the end card's from its two looks (end_card_style).",
     editorFields: [],
     // Read at 1d1ef7f3 (2026-12-02), for Phase 3's typography by purpose; the file's other entries were read at ce233cce.
-    ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and no field of its look); lib/textPresets.ts:118 (the presets a line's look is picked from); lib/studioClips/types.ts:471 (the end card's look is one of two)",
+    ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and no field of its look); lib/textPresets.ts:118 (the presets a line's look is picked from); lib/studioClips/types.ts:473 (the end card's look is one of two)",
   },
   look_as_seen: {
     status: "none",
@@ -126,7 +126,7 @@ export const CAPABILITIES = {
     what: "The ending card (place, ask, website) over the last shot. A card in the look every new cut gets is drawn in the cut's own font, case and text edge, with the brand colour on the ask (the text colour instead when the cut's text background is a box).",
     editorFields: ["endCard.location", "endCard.cta", "endCard.site", "endCard.look"],
     // Read again at origin/main fad7dde2 (2026-12-01), after PR #439 gave the card a look.
-    ref: "lib/studioClips/types.ts:471; lib/studioClips/endCardLook.ts:39; components/studio/remotion/ClipComposition.tsx:299-303",
+    ref: "lib/studioClips/types.ts:473; lib/studioClips/endCardLook.ts:39; components/studio/remotion/ClipComposition.tsx:300-304",
     limits: "The card has words only. In the look every new cut gets (endCard.look \"style\", shown as Match the video) it takes the video's font, the captions' case, the text background as its edge and, on the ask, the brand colour (the text colour when the text background is a box; white when no valid brand colour is set); it cannot have a font of its own, apart from the video's. A card stored before the look existed, or set to Bold capitals, is drawn in Anton, upper case with a black outline, white unless a theme colours the ask. The Showroom theme's lockup ignores the look: it keeps its script face and never follows the video's font.",
   },
 

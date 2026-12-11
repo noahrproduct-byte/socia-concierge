@@ -28,6 +28,7 @@ import FinishPanel from "./FinishPanel";
 import TextLayersPanel from "./TextLayersPanel";
 import ScenesPanel from "./ScenesPanel";
 import LogoPanel from "./LogoPanel";
+import StopwatchPanel from "./StopwatchPanel";
 import MotionEffectsPanel from "./MotionEffectsPanel";
 import { SCENE_FX } from "@/lib/studioClips/sceneFx";
 import { addScene, effectAt, findScenes, sceneSpans } from "@/lib/studioClips/scenes";
@@ -1501,6 +1502,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 disabled={!data.canEdit || busy}
                 hasEndCard={Boolean(edl.endCard)}
                 onChange={(logo) => { const { logo: _old, ...rest } = edl; commit(logo ? { ...rest, logo } : rest); }}
+              />
+              <StopwatchPanel
+                stopwatch={edl.stopwatch}
+                disabled={!data.canEdit || busy}
+                onChange={(stopwatch) => { const { stopwatch: _old, ...rest } = edl; commit(stopwatch ? { ...rest, stopwatch } : rest); }}
               />
               <div className="ov-card cbb-caption-copy">
                 <b><Type size={14} /> Lower third</b>

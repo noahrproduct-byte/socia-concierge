@@ -20,6 +20,7 @@ import { readEmphasis } from "@/lib/clipper/emphasis";
 import { sanitizeCaptionOverrides } from "./captionMotion";
 import { sanitizeScenes } from "./scenes";
 import { sanitizeLogo } from "./types";
+import { sanitizeStopwatch } from "./stopwatch";
 import { isSplitSkin } from "./splitSkins";
 import { isSafeZoneId } from "../safeZones";
 
@@ -412,6 +413,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   if (scenes && edited.scenesSound === true) r.edl.scenesSound = true;
   const logo = sanitizeLogo(edited.logo);
   if (logo) r.edl.logo = logo;
+  const stopwatch = sanitizeStopwatch(edited.stopwatch);
+  if (stopwatch) r.edl.stopwatch = stopwatch;
   // The grid of clips over the start of the cut (lib/studioClips/grid.ts), for clips still in the project.
   const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
   if (grid) r.edl.grid = grid;

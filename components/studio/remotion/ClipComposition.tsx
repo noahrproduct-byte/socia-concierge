@@ -29,11 +29,12 @@ import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionSt
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
-import { presetOf, safeZoneFor } from "@/lib/textPresets";
+import { TEXT_PRESETS, isTextPresetId, presetForRole, presetOf, safeZoneFor } from "@/lib/textPresets";
 import { liveTypeBaseSize, liveTypeBleed, liveTypeLook, liveTypeSize, type LiveTypeLook } from "@/lib/studioClips/liveType";
 import { endCardDraw, endCardFace } from "@/lib/studioClips/endCardLook";
 import { renderTextLayer } from "@/lib/textRender";
 import { ZoneCtx, useSafeZone } from "./zoneContext";
+import { StopwatchCorner } from "./StopwatchCorner";
 import { zoneIdOf } from "@/lib/safeZones";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
@@ -1036,6 +1037,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {logo?.corner
         ? <Sequence from={0} durationInFrames={tl.durationFrames} name="logo"><LogoCorner src={logo.src} until={logo.ending ? Math.max(8, tl.durationFrames - LOGO_END_FRAMES) : tl.durationFrames + 99} /></Sequence>
         : theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
+      {edl.stopwatch && <Sequence from={0} durationInFrames={tl.durationFrames} name="stopwatch"><StopwatchCorner stopwatch={edl.stopwatch} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} dodge={edl.text.filter((t) => t.text.trim() && (t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot)) === "top").map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
       {music && (
         <Sequence from={0} durationInFrames={tl.durationFrames} name="soundtrack">
           <Audio
