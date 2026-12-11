@@ -586,7 +586,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const ask = choice.prompt.trim();
       const anyWords = Object.values(wordsById).some((w) => w?.length);
       // Pictures of what is being talked about, and of what the person asked for.
-      if (wantsPictures(choice.creative, anyWords)) {
+      const picturesRan = wantsPictures(choice.creative, anyWords);
+      // Graphics named in the prompt are made only from the person's own words: never from SOCIA's prompt helper text.
+      const graphicsAsked = !picturesRan && !choice.helper;
+      if (picturesRan) {
         setStep("Drawing the pictures");
         const res = await call(`/api/studio/builds/${id}/visuals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, prompt: choice.creative.graphics === "lots" ? `${ask} Animated text and graphics on the key points.`.trim() : ask, wanted: choice.fx }) });
         const j = await json(res);
@@ -608,17 +611,21 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         : composeBrief(ask, { ...choice.creative, captions: "style", transition: "style" }, 600 - NOT_PICTURES.length);
       if (instruction) {
         setStep("Following your instructions");
-        const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made }) });
+        const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: graphicsAsked ? instruction.slice(0, 600) : instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made, typed: graphicsAsked ? ask : "", noRemake: "first" }) });
         const j = await json(res);
         const done = Array.isArray(j?.done) ? (j.done as unknown[]).filter((d): d is string => typeof d === "string") : [];
         if (res?.ok && j?.changed && j.edl) {
           // The pictures and their layout stay as made; a change of cuts moves them with their words.
+          // Without the graphics step, graphics the person named were made here (Noah, 2026-12-10): the answer's scenes are the cut's.
           const next = j.edl as Edl;
-          made = { ...next, ...(made.scenes ? { scenes: made.scenes } : {}), ...(made.scenesSplit ? { scenesSplit: true as const } : {}), ...(made.scenesBehind ? { scenesBehind: true as const } : {}) };
+          made = { ...next, ...(!graphicsAsked && made.scenes ? { scenes: made.scenes } : {}), ...(made.scenesSplit ? { scenesSplit: true as const } : {}), ...(made.scenesBehind ? { scenesBehind: true as const } : {}) };
           aiNotes.push(`From your instructions: ${done.slice(0, 6).join("; ")}.`);
         } else if (!res?.ok) {
           aiNotes.push(`Your instructions couldn't be applied to the cut this time (${typeof j?.error === "string" ? j.error.replace(/\.$/, "") : "SOCIA couldn't be reached"}).`);
         }
+        // What was asked for and not done is said, whether or not anything else changed.
+        const notDone = res?.ok && Array.isArray(j?.skipped) ? (j.skipped as unknown[]).filter((d): d is string => typeof d === "string") : [];
+        if (notDone.length) aiNotes.push(`Not done: ${notDone.slice(0, 4).join("; ")}.`);
       }
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");

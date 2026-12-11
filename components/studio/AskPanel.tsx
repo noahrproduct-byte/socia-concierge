@@ -14,7 +14,7 @@ import { useSpeech } from "./useSpeech";
 import MicButton from "./MicButton";
 import type { Edl, RegenerateDirective } from "@/lib/studioClips/types";
 
-export type InstructReply = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; changed: boolean };
+export type InstructReply = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; regenerateAsk?: string; changed: boolean };
 
 const EXAMPLES = ["mute the background sound", "captions bigger", "cut the second shot", "no transitions", "add “come see this rug” over the close-ups", "make it shorter"];
 
@@ -28,7 +28,7 @@ export const QUICK_CHANGES = [
   "Show more of the product demo",
 ] as const;
 
-export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply, onRegenerate }: {
+export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply, onRegenerate, remaking = false, remakeError = null, canRemake = true }: {
   buildId: string;
   edl: Edl;
   canEdit: boolean;
@@ -36,8 +36,13 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
   fixture: boolean;
   /** The changed cut, to commit as one undoable step. */
   onApply: (next: Edl, reply: InstructReply) => void;
-  /** A structural re-cut asked for in words: the editor's own Make it again. */
-  onRegenerate: (directive: RegenerateDirective) => void;
+  /** SOCIA is making the cut again (a change only a new cut can make); and why the last try failed */
+  remaking?: boolean;
+  remakeError?: string | null;
+  /** false for the person's own edit, which SOCIA never remakes */
+  canRemake?: boolean;
+  /** A structural re-cut asked for in words: the editor's own Make it again, with the person's words when they named the change. */
+  onRegenerate: (directive: RegenerateDirective, ask?: string) => void;
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -58,13 +63,13 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
         setLast({ reply: "In the lab nothing is sent; on SOCIA this applies the change to the cut.", done: [], skipped: [] });
         return;
       }
-      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: edlRef.current }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: edlRef.current, ...(canRemake ? {} : { noRemake: "manual" }) }) }).catch(() => null);
       const j = res ? ((await res.json().catch(() => null)) as (InstructReply & { error?: string }) | null) : null;
       if (!res) { setErr("SOCIA couldn't be reached. Check your connection and try again; the cut is unchanged."); return; }
       if (!res.ok || !j) { setErr(j?.error ?? "Couldn't apply that. Try saying it another way."); return; }
       setLast({ reply: j.reply, done: j.done, skipped: j.skipped });
       if (j.changed) onApply(j.edl, j);
-      if (j.regenerate) onRegenerate(j.regenerate);
+      if (j.regenerate) onRegenerate(j.regenerate, j.regenerateAsk);
       setText("");
     } finally {
       setSending(false);
@@ -96,6 +101,8 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
           <button key={q} type="button" className="sd-ask-chip" disabled={locked} onClick={() => void send(q)}>{q.split(":")[0]}</button>
         ))}
       </div>
+      {remaking && <p className="sd-ask-reply" role="status"><Loader2 size={12} className="spin" aria-hidden /> SOCIA is making the cut again with your change. Undo brings back the cut you had.</p>}
+      {!remaking && remakeError && <p className="sd-ask-err" role="alert"><AlertTriangle size={12} aria-hidden /> {remakeError}</p>}
       {(err ?? speech.error) && <p className="sd-ask-err" role="alert"><AlertTriangle size={12} aria-hidden /> {err ?? speech.error}</p>}
       {last && (
         <div className="sd-ask-reply" role="status">

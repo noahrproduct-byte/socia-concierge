@@ -25,9 +25,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { directive?: string; style?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { directive?: string; style?: unknown; ask?: unknown } | null;
   // "restyle" makes it again in the editing style named with it (lib/studioClips/profiles.ts).
-  const directive = (body?.directive === "restyle" ? "restyle" : REGENERATE_OPTIONS.find((o) => o.id === body?.directive)?.id) as RegenerateDirective | undefined;
+  // "asked" makes it again with the change the person asked for, in their words (Tell SOCIA).
+  const ask = typeof body?.ask === "string" ? body.ask.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+  const directive = (body?.directive === "restyle" ? "restyle" : body?.directive === "asked" && ask ? "asked" : REGENERATE_OPTIONS.find((o) => o.id === body?.directive)?.id) as RegenerateDirective | undefined;
   if (!directive) return NextResponse.json({ error: "Pick one of the regenerate options." }, { status: 400 });
   const style = isEditStyle(body?.style) ? body.style : undefined;
   if (directive === "restyle" && !style) return NextResponse.json({ error: "Pick an editing style." }, { status: 400 });
@@ -42,7 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const limited = await perUserLimit(ctx.ownerId, "clip_edl", 40, "video edits");
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-    const build = await regenerateBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, directive, acct, style });
+    const build = await regenerateBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, directive, acct, style, ...(directive === "asked" ? { ask } : {}) });
     return NextResponse.json(build);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
