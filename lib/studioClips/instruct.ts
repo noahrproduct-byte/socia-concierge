@@ -7,6 +7,7 @@
 // against the cut, a level is clamped, a theme id must exist, a text line is
 // fitted to its preset. Nothing here calls a model. Pure, unit-tested
 // (instruct.test.ts).
+import { finalTimeIn, formatStopwatch, timesIn } from "./stopwatch";
 import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
@@ -55,6 +56,8 @@ export const opSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("music"), on: z.boolean().optional(), volume: z.number().min(0).max(1).optional(), duck: z.boolean().optional() }),
   z.object({ op: z.literal("lower_third"), name: z.string().max(60).optional(), line: z.string().max(80).optional(), off: z.boolean().optional() }),
   z.object({ op: z.literal("accent"), color: hex }),
+  /** The stopwatch in the top corner (lib/studioClips/stopwatch.ts); `final` only as the person said it (checked in the instruct route). */
+  z.object({ op: z.literal("stopwatch"), on: z.boolean(), final: z.string().max(16).optional() }),
   /** A structural re-cut SOCIA makes again from the footage (the editor's Make it again), not an edit of this cut. */
   z.object({ op: z.literal("regenerate"), directive: z.enum(REGENERATE_OPTIONS.map((o) => o.id) as [string, ...string[]]) }),
 ]);
@@ -122,6 +125,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
+    `Stopwatch: ${edl.stopwatch ? (edl.stopwatch.final != null ? `on, stops on ${formatStopwatch(edl.stopwatch.final)}` : "on, no time shown") : "none"}.`,
     `Ending: ${edl.endCard && (edl.endCard.cta || edl.endCard.location) ? `"${edl.endCard.cta}" / "${edl.endCard.location}" / "${edl.endCard.site}"` : "none"}.`,
     edl.lowerThird ? `Lower third: "${edl.lowerThird.name}" / "${edl.lowerThird.line}".` : "",
     `Clips in the project: ${clips.slice().sort((a, b) => a.position - b.position).map((c) => `${clipLabel(c.position)} (${c.durationSec.toFixed(1)}s${c.words?.length ? `, says "${c.words.slice(0, 8).map((w) => w.text).join(" ")}${c.words.length > 8 ? "…" : ""}"` : ""})`).join("; ")}.`,
@@ -336,6 +340,13 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         done.push(`lower third: "${out.lowerThird!.name}" / "${out.lowerThird!.line}"`);
         break;
       }
+      case "stopwatch": {
+        if (!op.on) { const { stopwatch: _s, ...rest } = out; void _s; out = rest; done.push("no stopwatch"); break; }
+        const sec = op.final ? finalTimeIn(`final time ${op.final}`) : null;
+        out = { ...out, stopwatch: sec != null ? { final: sec } : (out.stopwatch ?? {}) };
+        done.push(out.stopwatch?.final != null ? `stopwatch stopping on ${formatStopwatch(out.stopwatch.final)}` : "stopwatch, with no time shown until you give the real final time");
+        break;
+      }
       case "accent": {
         out = themed() ? setThemeOverride(out, { color: { accent: op.color } }, { words }) : { ...out, style: { ...styleOf(out), accent: op.color } };
         done.push(`brand colour ${op.color}`);
@@ -353,6 +364,18 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
     out = settleCut(out, forCheck, { keepTransitions: true }).edl;
   }
   return { edl: out, done, skipped, regenerate };
+}
+
+/** A stopwatch's final time is kept only when the person's own message holds that time; otherwise it is dropped (never made up). Pure. */
+export function keepSaidFinals(ops: EditOp[], instruction: string): EditOp[] {
+  const said = timesIn(instruction);
+  return ops.map((op) => {
+    if (op.op !== "stopwatch" || !op.final) return op;
+    const sec = finalTimeIn(`final time ${op.final}`);
+    if (sec != null && said.some((t) => Math.abs(t - sec) < 0.05)) return op;
+    const { final: _f, ...rest } = op; void _f;
+    return rest;
+  });
 }
 
 /** Read a model's answer: every operation that fits the schema, in order; the rest are named. */

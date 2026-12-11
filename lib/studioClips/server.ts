@@ -2,6 +2,7 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
+import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { CAPCUT_STYLE, CLEAN_STYLE, type EdlStyle } from "./style";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLimit, type Entitlements } from "@/lib/entitlements";
@@ -968,6 +969,10 @@ export async function buildFromBrief(client: Supa, args: {
   // platform. No destination says whether a post is an ad (no such field exists), so `ad` is false: the editor's zone,
   // which is never stamped, so the cut is unchanged until a destination can say so.
   if (engine && destination?.platform) Object.assign(edl, withDestinationZone(edl, { platform: destination.platform, ad: false }));
+  // A stopwatch when the person's own words ask for one (lib/studioClips/stopwatch.ts): never from SOCIA's guidance, and
+  // stopping on a final time only when they wrote it.
+  const stopwatch = stopwatchFromWords(prompt);
+  if (stopwatch) { edl.stopwatch = stopwatch; edl.notes = [...edl.notes, stopwatchNote(stopwatch)]; }
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };

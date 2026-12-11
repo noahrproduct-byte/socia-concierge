@@ -407,6 +407,8 @@ export type Edl = {
   scenesFocus?: number;
   /** The brand's logo on this cut (a small image kept with the cut): in the corner throughout, and/or on the ending. */
   logo?: EdlLogo;
+  /** A stopwatch in the top corner over the whole cut (lib/studioClips/stopwatch.ts); its final time only as the person gave it. Absent = none. */
+  stopwatch?: import("./stopwatch").EdlStopwatch;
   /**
    * "clean": the cut was built since 2026-11-29 with the clean default (lib/studioClips/newCut.ts asNewCut): a line of
    * live type (a theme's "letters" entrance) follows the Text background and wraps at whole words, and a change to the
