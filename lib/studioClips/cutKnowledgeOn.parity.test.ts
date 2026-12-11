@@ -40,7 +40,7 @@ import { buildFromBrief, buildOpportunity, type ProjectRow } from "./server";
 import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 import type { AccountContext } from "./analysis";
 
-// These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in storyCheck.test.ts.
+// These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in editQuality.test.ts.
 process.env.STUDIO_STORY_CHECK = "0";
 
 type Row = Record<string, unknown>;

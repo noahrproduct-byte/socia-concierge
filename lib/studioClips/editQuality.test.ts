@@ -5,7 +5,7 @@ import { trustedTranscripts, wordTrusted } from "./speechTrust";
 import { spokenShare, validateEdl, CAPTION_SPOKEN_SHARE, type ClipForEdl } from "./edl";
 import { stopwatchAt, stopwatchStopSec, stopwatchNote } from "./stopwatch";
 import { exportBitrate } from "./exportQuality";
-import { shotFrames, cutText, remakeAsk } from "./storyCheck";
+import { shotFrames, cutText, remakeAsk, briefRequest, suggestionRequest } from "./storyCheck";
 import type { Transcript } from "@/lib/transcribe/types";
 import type { Edl } from "./types";
 
@@ -50,8 +50,9 @@ const clip = (over: Partial<ClipForEdl> & { id: string; position: number }): Cli
 describe("captions only when someone talks through the video", () => {
   const chatter = clip({ id: "s", position: 0, hasSpeech: true, durationSec: 4.5, words: tr("en", [["How", 0, 200], ["do", 200, 300], ["you", 300, 300], ["want", 400, 700], ["it?", 1000, 1100]]).words });
   const b = clip({ id: "b", position: 1, durationSec: 35 });
-  it("a line of kitchen chatter in a 20 s food cut gets no captions", () => {
-    const { edl } = validateEdl({ targetSec: { min: 15, max: 25 }, segments: [{ clipId: "s", in: 0, out: 3 }, { clipId: "b", in: 0, out: 17 }], text: [] }, [chatter, b]);
+  // A cut that opens on words gets captions (a spoken hook; the director's check watches whether they belong).
+  it("a line of kitchen chatter inside a 20 s food cut gets no captions", () => {
+    const { edl } = validateEdl({ targetSec: { min: 15, max: 25 }, segments: [{ clipId: "b", in: 0, out: 8 }, { clipId: "s", in: 0, out: 3 }, { clipId: "b", in: 10, out: 19 }], text: [] }, [chatter, b]);
     expect(spokenShare(edl.segments, [chatter, b])).toBeLessThan(CAPTION_SPOKEN_SHARE);
     expect(edl.captions).toBeNull();
   });
@@ -91,7 +92,7 @@ describe("the stopwatch counts up and stops as the last shot starts", () => {
   });
   it("says what the numbers are", () => {
     expect(stopwatchNote({})).toMatch(/video's own seconds/);
-    expect(stopwatchNote({ final: 252 })).toMatch(/4:12, the time you gave/);
+    expect(stopwatchNote({ final: 252 })).toMatch(/4:12, the time you gave, near the end/);
   });
 });
 
@@ -121,7 +122,10 @@ describe("the director's check", () => {
     expect(t).toContain('"Dough ball → box. Go." from 0.0 s');
     expect(t).toContain("Captions of the speech: off.");
     expect(t).toContain("A stopwatch counts up");
-    expect(remakeAsk(["End on Clip 2 at 31 to 34.5 s"])).toContain("- End on Clip 2 at 31 to 34.5 s");
+    const ask = remakeAsk(["End on Clip 2 at 31 to 34.5 s"], t, 14);
+    expect(ask).toContain("- End on Clip 2 at 31 to 34.5 s");
+    expect(ask).toContain(t);
+    expect(ask).toContain("at least 14 seconds");
   });
 });
 
@@ -134,11 +138,89 @@ describe("the check's call", () => {
     const v = await checkStory(edl, [{ id: "a", position: 0, frames } as never], "Dough to box", {});
     expect(v).toEqual({ ok: true, problems: [] });
   });
+  it("an ok verdict is never remade over a remark listed anyway", async () => {
+    vi.doMock("./analysis", () => ({ storyVerdict: vi.fn().mockResolvedValue({ data: { ok: true, problems: ["Could open a touch earlier."] }, model: "m" }) }));
+    const { checkStory } = await import("./storyCheck");
+    const edl = { segments: [{ id: "s1", clipId: "a", in: 0, out: 2, role: "opener", note: "" }], text: [], captions: null } as unknown as Edl;
+    expect(await checkStory(edl, [{ id: "a", position: 0, frames } as never], "Dough to box", {})).toEqual({ ok: true, problems: [] });
+  });
   it("returns the problems it found, trimmed", async () => {
     vi.doMock("./analysis", () => ({ storyVerdict: vi.fn().mockResolvedValue({ data: { ok: false, problems: ["  The lid closing is missing: end on Clip 2 at 22 to 31 s. ", ""] }, model: "m" }) }));
     const { checkStory } = await import("./storyCheck");
     const edl = { segments: [{ id: "s1", clipId: "a", in: 0, out: 2, role: "opener", note: "" }], text: [], captions: null } as unknown as Edl;
     const v = await checkStory(edl, [{ id: "a", position: 0, frames } as never], "Dough to box", {});
     expect(v).toEqual({ ok: false, problems: ["The lid closing is missing: end on Clip 2 at 22 to 31 s."] });
+  });
+});
+
+describe("what the check is told was asked", () => {
+  it("the person's typed words come first and are labelled as theirs; SOCIA's guide is never shown", () => {
+    const r = briefRequest({ prompt: "Dough to box against the clock", reference: null, referenceName: null, expanded: "Show the dough opened, pressed, stretched, topped and boxed.", chosen: "Pace: fast", guide: "SOCIA GUIDE TEXT" } as never);
+    expect(r.indexOf("What the person typed:\nDough to box against the clock")).toBe(0);
+    expect(r).toContain("Settings the person chose:\nPace: fast");
+    expect(r).toContain("SOCIA's fuller version of it, which the person made the video from:");
+    expect(r).not.toContain("SOCIA GUIDE TEXT");
+  });
+  it("a suggested post is labelled as SOCIA's suggestion", () => {
+    expect(suggestionRequest("Dough to box", "the whole order in 20 s")).toBe("The post SOCIA suggested, which the person chose to make:\nDough to box. the whole order in 20 s");
+  });
+});
+
+describe("speed is never put on speech or the hook", () => {
+  it("a talking shot or a hook plays as filmed even when the model asks for speed", () => {
+    const words = Array.from({ length: 10 }, (_, i) => ({ text: `w${i}`, startMs: i * 500, endMs: i * 500 + 400, confidence: 1 }));
+    const talk = clip({ id: "t", position: 0, hasSpeech: true, durationSec: 10, words });
+    const quiet = clip({ id: "q", position: 1, durationSec: 20 });
+    const { edl } = validateEdl({ targetSec: { min: 3, max: 30 }, segments: [{ clipId: "t", in: 0, out: 5, speed: 1.6 }, { clipId: "q", in: 0, out: 6, speed: 1.8, purpose: "hook" }, { clipId: "q", in: 8, out: 14, speed: 1.8, purpose: "proof" }], text: [] }, [talk, quiet]);
+    expect(edl.segments.map((x) => x.motion?.speed?.rate ?? 1)).toEqual([1, 1, 1.8]);
+  });
+});
+
+describe("captions for a cut that opens on speech", () => {
+  it("a short spoken hook gets captions even in a cut that is mostly footage", () => {
+    const hook = clip({ id: "h", position: 0, hasSpeech: true, durationSec: 4, words: [{ text: "We", startMs: 1000, endMs: 1300, confidence: 1 }, { text: "fed", startMs: 1300, endMs: 1700, confidence: 1 }, { text: "two", startMs: 1800, endMs: 2200, confidence: 1 }, { text: "hundred", startMs: 2200, endMs: 2900, confidence: 1 }] });
+    const b = clip({ id: "b", position: 1, durationSec: 30 });
+    const { edl } = validateEdl({ targetSec: { min: 15, max: 25 }, segments: [{ clipId: "h", in: 0.9, out: 3.2 }, { clipId: "b", in: 0, out: 18 }], text: [] }, [hook, b]);
+    expect(spokenShare(edl.segments, [hook, b])).toBeLessThan(CAPTION_SPOKEN_SHARE);
+    expect(edl.captions).toEqual({ source: "transcript" });
+  });
+  it("talking is measured with its short pauses", () => {
+    const words = [{ text: "a", startMs: 0, endMs: 300, confidence: 1 }, { text: "b", startMs: 600, endMs: 900, confidence: 1 }, { text: "c", startMs: 3000, endMs: 3300, confidence: 1 }];
+    const c = clip({ id: "c", position: 0, durationSec: 10, words });
+    expect(spokenShare([{ clipId: "c", in: 0, out: 10 }] as never, [c])).toBeCloseTo(0.12);
+  });
+});
+
+describe("the remake after the check", () => {
+  const seg = (out: number) => ({ id: "s1", clipId: "a", in: 0, out, role: "opener", note: "" });
+  const cut = (sec: number) => ({ segments: [seg(sec)], text: [], notes: [] }) as unknown as Edl;
+  const remadeAs = (sec: number) => vi.fn(async (_ask: string) => ({ edl: cut(sec), model: "m2", raw: {} as never }));
+  const problems = async () => ({ problems: ["End on the closed box."], cut: "The cut, 14.0 s" });
+  it("replaces the cut when it fixes the problems at a usable length, and says so", async () => {
+    const { reviewed } = await import("./server");
+    const remake = remadeAs(15);
+    const out = await reviewed(cut(14), problems, remake, { startedAt: Date.now(), floorSec: 10 });
+    expect(out?.edl.segments[0].out).toBe(15);
+    expect(out?.edl.notes.at(-1)).toMatch(/^SOCIA watched its first cut, found a problem to fix, and made it again before showing it\.$/);
+    expect(remake.mock.calls[0][0]).toContain("The cut, 14.0 s");
+    expect(remake.mock.calls[0][0]).toContain("at least 11 seconds");
+  });
+  it("keeps the first cut when the remake falls under the floor, comes back empty or fails", async () => {
+    const { reviewed } = await import("./server");
+    expect(await reviewed(cut(14), problems, remadeAs(6), { startedAt: Date.now(), floorSec: 10 })).toBeNull();
+    expect(await reviewed(cut(14), problems, vi.fn(async () => ({ edl: { segments: [], text: [], notes: [] } as unknown as Edl, model: "m", raw: {} as never })), { startedAt: Date.now(), floorSec: 10 })).toBeNull();
+    expect(await reviewed(cut(14), problems, vi.fn(async () => { throw new Error("529"); }), { startedAt: Date.now(), floorSec: 10 })).toBeNull();
+  });
+  it("keeps the first cut when the check fails, passes, or there is no time left", async () => {
+    const { reviewed, REVIEW_START_BY_MS, REMAKE_START_BY_MS } = await import("./server");
+    const remake = remadeAs(15);
+    expect(await reviewed(cut(14), async () => { throw new Error("x"); }, remake, { startedAt: Date.now(), floorSec: 10 })).toBeNull();
+    expect(await reviewed(cut(14), async () => ({ problems: [], cut: "" }), remake, { startedAt: Date.now(), floorSec: 10 })).toBeNull();
+    const check = vi.fn(problems);
+    expect(await reviewed(cut(14), check, remake, { startedAt: 0, floorSec: 10, now: () => REVIEW_START_BY_MS + 1 })).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    let t = 0;
+    expect(await reviewed(cut(14), async () => { t = REMAKE_START_BY_MS + 1; return problems(); }, remake, { startedAt: 0, floorSec: 10, now: () => t })).toBeNull();
+    expect(remake).not.toHaveBeenCalled();
   });
 });

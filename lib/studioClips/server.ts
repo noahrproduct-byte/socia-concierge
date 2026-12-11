@@ -4,7 +4,7 @@
 // the active Brand Workspace, like the rest of SOCIA.
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { trustedTranscripts } from "./speechTrust";
-import { checkStory, remakeAsk, storyCheckOn } from "./storyCheck";
+import { briefRequest, checkStory, cutText, remakeAsk, storyCheckOn, suggestionRequest, type StoryReview } from "./storyCheck";
 import { CAPCUT_STYLE, CLEAN_STYLE, type EdlStyle } from "./style";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLimit, type Entitlements } from "@/lib/entitlements";
@@ -922,8 +922,8 @@ export async function buildFromBrief(client: Supa, args: {
   const decideOn = (raw: RawEdl | null) => decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks });
   // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
   const calls = usageList();
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefText(brief), acct, calls.add)) : null;
-  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefText(brief), acct, calls.add));
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add)) : null;
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add));
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   let stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
@@ -979,7 +979,7 @@ export async function buildFromBrief(client: Supa, args: {
   const stopwatch = stopwatchFromWords(prompt);
   // The model's own lines about a timer ("No stopwatch appears in any clip... Nothing was added") would contradict the
   // one SOCIA draws (Noah, 2026-12-11): the note about the drawn stopwatch is the only one.
-  if (stopwatch) { edl.stopwatch = stopwatch; edl.notes = [...edl.notes.filter((n) => !/\b(stop ?watch|timer)\b/i.test(n)), stopwatchNote(stopwatch)]; }
+  if (stopwatch) { edl.stopwatch = stopwatch; edl.notes = [...edl.notes.filter((n) => !STOPWATCH_DENIAL.test(n)), stopwatchNote(stopwatch)]; }
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
@@ -1307,35 +1307,48 @@ function remadeRecord(a: { brief: EdlBrief | null; pick: StylePick | null; kept:
   return { ...record, classification, otherClassifications: others };
 }
 
-/**
- * edlWithFloor for a cut the decision step decides (CREATIVE_DECISION_ENGINE=1): the same floor and the same rule for
- * asking again, with each answer shaped in the style decideOn gives for it, and its genre only where that agrees. The
- * answer kept is returned with the cut, for the record.
- */
-/** The check for one cut, against what was asked (the brief, or the post SOCIA proposed). */
-function storyReview(clips: ClipInput[], request: string | null | undefined, acct: AccountContext, onUsage: OnUsage): Review | undefined {
-  const asked = (request ?? "").trim();
-  return asked && storyCheckOn() ? async (edl) => (await checkStory(edl, clips, asked, { ownerId: acct.ownerId, onUsage })).problems : undefined;
+/** A model note saying the clock can't be shown or wasn't added (SOCIA draws it); a note that only names a timer, such as an oven timer, stays. */
+const STOPWATCH_DENIAL = /\b(stop ?watch|timer|clock)\b[^.]*\b(not|no|n't|cannot|without|isn't|wasn't)\b|\b(not|no|n't|cannot|without)\b[^.]*\b(stop ?watch|on-screen timer|clock)\b/i;
+
+/** The check for one cut, against what was asked (storyCheck.ts briefRequest or suggestionRequest). */
+function storyReview(clips: ClipInput[], request: string, acct: AccountContext, onUsage: OnUsage): Review | undefined {
+  const asked = request.trim();
+  return asked && storyCheckOn() ? async (edl) => ({ problems: (await checkStory(edl, clips, asked, { ownerId: acct.ownerId, onUsage })).problems, cut: cutText(edl, clips) }) : undefined;
 }
 
-/** What a post SOCIA proposed asks of its cut. Pure. */
-const opportunityRequest = (opp: Opportunity) => `${opp.title}. ${opp.angle}`;
-
 /** The director's check of a cut the model planned (lib/studioClips/storyCheck.ts): the problems it found, none when it passes. */
-type Review = (edl: Edl) => Promise<string[]>;
+type Review = (edl: Edl) => Promise<StoryReview>;
+
+// The cut routes run for at most 300 s (maxDuration). The check starts only while there is room for it and a remake,
+// and a remake only while there is room for it: a cut is never lost to running out of time.
+/** The check starts only this soon after the cut's first model call. */
+export const REVIEW_START_BY_MS = 100_000;
+/** The check is given this long; past it the first cut stands. */
+export const REVIEW_TIMEOUT_MS = 45_000;
+/** A remake starts only this soon after the cut's first model call. */
+export const REMAKE_START_BY_MS = 150_000;
 
 /**
- * The cut made once more when the check finds problems, with them named; kept only when the remake is still a usable
- * cut. Null when there was nothing to fix. The cut's notes say what was fixed.
+ * The cut made once more when the check finds problems, with them and the first cut named; kept only when it is a
+ * usable cut at least as long as the floor asks (and no shorter than three quarters of the first cut). Null when there
+ * was nothing to fix, no time to fix it, or the remake failed: then the first cut stands. The cut's notes say what was fixed.
  */
-async function reviewed(edl: Edl, review: Review | undefined, remake: (ask: string) => Promise<{ edl: Edl; model: string; raw: RawEdl }>): Promise<{ edl: Edl; model: string; raw: RawEdl } | null> {
-  if (!review || !edl.segments.length) return null;
-  const problems = await review(edl);
-  if (!problems.length) return null;
+export async function reviewed(edl: Edl, review: Review | undefined, remake: (ask: string) => Promise<{ edl: Edl; model: string; raw: RawEdl }>, opts: { startedAt: number; floorSec: number; now?: () => number }): Promise<{ edl: Edl; model: string; raw: RawEdl } | null> {
+  const now = opts.now ?? Date.now;
+  if (!review || !edl.segments.length || now() - opts.startedAt > REVIEW_START_BY_MS) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const verdict = await Promise.race([
+    review(edl).catch(() => null),
+    new Promise<null>((done) => { timer = setTimeout(() => done(null), REVIEW_TIMEOUT_MS); }),
+  ]).finally(() => clearTimeout(timer));
+  if (!verdict?.problems.length || now() - opts.startedAt > REMAKE_START_BY_MS) return null;
+  const firstSec = edlDurationSec(edl);
+  const minSec = Math.max(Math.min(opts.floorSec, firstSec), firstSec * 0.75);
   try {
-    const again = await remake(remakeAsk(problems));
-    if (!again.edl.segments.length) return null;
-    again.edl.notes = [...again.edl.notes, `SOCIA watched its first cut, found ${problems.length === 1 ? "a problem" : `${problems.length} problems`} with the story or the shots, and made it again before showing it.`];
+    const again = await remake(remakeAsk(verdict.problems, verdict.cut, minSec));
+    if (!again.edl.segments.length || edlDurationSec(again.edl) < minSec - 0.05) return null;
+    const n = verdict.problems.length;
+    again.edl.notes = [...again.edl.notes, `SOCIA watched its first cut, found ${n === 1 ? "a problem" : `${n} problems`} to fix, and made it again before showing it.`];
     return again;
   } catch (e) {
     console.error("[studio] remake after the story check failed; the first cut stands:", (e as Error)?.name ?? "error");
@@ -1343,6 +1356,11 @@ async function reviewed(edl: Edl, review: Review | undefined, remake: (ask: stri
   }
 }
 
+/**
+ * edlWithFloor for a cut the decision step decides (CREATIVE_DECISION_ENGINE=1): the same floor and the same rule for
+ * asking again, with each answer shaped in the style decideOn gives for it, and its genre only where that agrees. The
+ * answer kept is returned with the cut, for the record.
+ */
 async function decidedFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, decideOn: (raw: RawEdl | null) => Decided, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null, aim: LengthAim | null = null, review?: Review): Promise<{ edl: Edl; model: string; raw: RawEdl; failed: boolean }> {
   // If the step throws, the answer already paid for is shaped as the switch-off path shapes it (today's pick, the genre
   // acted on as before), and the caller records that the step failed: a cut is never lost to the step.
@@ -1353,6 +1371,7 @@ async function decidedFloor(make: (retry: string | null) => Promise<{ raw: RawEd
     if (!d) return shaped(raw, forEdl, acct, asked, pick.id, pick, briefed, person, withAim ? aim : null);
     return shaped(d.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, acct, asked, d.style.id, d.style.note, briefed, person, withAim ? aim : null);
   };
+  const startedAt = Date.now();
   const first = await make(null);
   let edl = shape(first.raw, true);
   let model = first.model, raw = first.raw;
@@ -1364,12 +1383,13 @@ async function decidedFloor(make: (retry: string | null) => Promise<{ raw: RawEd
     const second = shape(again.raw, true);
     if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; raw = again.raw; }
   }
-  const fixed = await reviewed(edl, review, async (ask) => { const again = await make(ask); return { edl: shape(again.raw, true), model: again.model, raw: again.raw }; });
+  const fixed = await reviewed(edl, review, async (ask) => { const again = await make(ask); return { edl: shape(again.raw, true), model: again.model, raw: again.raw }; }, { startedAt, floorSec: footageSec >= 6 ? floor : 0 });
   if (fixed) { edl = fixed.edl; model = fixed.model; raw = fixed.raw; }
   return { edl, model, raw, failed };
 }
 
 async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null, aim: LengthAim | null = null, review?: Review): Promise<{ edl: Edl; model: string }> {
+  const startedAt = Date.now();
   const first = await make(null);
   let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
   let model = first.model;
@@ -1385,7 +1405,7 @@ async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEd
     const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
     if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }
   }
-  const fixed = await reviewed(edl, review, async (ask) => { const again = await make(ask); return { edl: shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim), model: again.model, raw: again.raw }; });
+  const fixed = await reviewed(edl, review, async (ask) => { const again = await make(ask); return { edl: shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim), model: again.model, raw: again.raw }; }, { startedAt, floorSec: footageSec >= 6 ? floor : 0 });
   if (fixed) { edl = fixed.edl; model = fixed.model; }
   return { edl, model };
 }
@@ -1450,8 +1470,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const decideOn = (raw: RawEdl | null) => decideCut({ brief: null, clips: used.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null });
   // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
   const calls = usageList();
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, before ?? undefined, { onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), opportunityRequest(opp), acct, calls.add)) : null;
-  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), opportunityRequest(opp), acct, calls.add));
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, before ?? undefined, { onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), suggestionRequest(opp.title, opp.angle), acct, calls.add)) : null;
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), suggestionRequest(opp.title, opp.angle), acct, calls.add));
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   const stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");

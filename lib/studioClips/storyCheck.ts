@@ -5,7 +5,7 @@
 // made once more with those problems named; the remake is kept only when it still has a usable cut.
 
 import { storyVerdict, type ClipInput, type Content, type OnUsage } from "./analysis";
-import { clipLabel, type Edl } from "./types";
+import { clipLabel, type Edl, type EdlBrief } from "./types";
 
 /** Frames shown from inside one shot: its start, middle and end. */
 const FRAMES_PER_SHOT = 3;
@@ -16,6 +16,8 @@ const MAX_FRAMES = 36;
 export const storyCheckOn = (): boolean => process.env.STUDIO_STORY_CHECK !== "0";
 
 export type StoryVerdict = { ok: boolean; problems: string[] };
+/** The check's verdict with the cut as it saw it, for the remake. */
+export type StoryReview = { problems: string[]; cut: string };
 
 const SCHEMA = {
   type: "object", additionalProperties: false,
@@ -23,7 +25,7 @@ const SCHEMA = {
   required: ["ok", "problems"],
 } as const;
 
-const SYSTEM = `You are the director of a short-form video, checking an editor's cut before it is posted. You see the cut as the viewer will: each shot's frames in order, how fast it plays, the words on screen and whether captions are on. Judge it against what the person asked for.
+const SYSTEM = `You are the director of a short-form video, checking an editor's cut before it is posted. You see the cut as the viewer will: each shot's frames in order, how fast it plays, the words on screen and whether captions are on. Judge it against the request. Where the request has the person's own words, they win over anything SOCIA wrote.
 
 Name a problem only when it is real and fixable from the footage, as one instruction to the editor naming the clip and the seconds ("End on Clip 2 at 31.0 to 34.5 s, the closed box with the logo; it's missing"). Check, in this order:
 1. The story: every beat the request names is there, in its order, and the cut ends on the moment it names. Nothing jumps back to an earlier step.
@@ -31,6 +33,26 @@ Name a problem only when it is real and fixable from the footage, as one instruc
 3. Pace: a request for speed ("fast", "against the clock", "quick") has short shots or sped-up shots, never one long take at normal speed.
 4. Words: on-screen lines read as one clean thought; captions are only on when someone speaks to the viewer, never for background chatter or a line in another language.
 If the cut does all of that, ok is true and problems is empty. Never ask for footage that isn't in the clips, never ask for a different idea, never ask for invented numbers or times.`;
+
+/** The longest any one part of the request is shown. */
+const PART_CHARS = 1500;
+const part = (label: string, text: string | null | undefined) => { const t = (text ?? "").trim(); return t ? `${label}:\n${t.slice(0, PART_CHARS)}` : null; };
+
+/**
+ * What a cut from a brief asks of its check: the person's typed words first, the settings they chose, then SOCIA's
+ * fuller version they made it from, each labelled. SOCIA's own guidance is never shown as their request. Pure.
+ */
+export function briefRequest(b: EdlBrief): string {
+  return [
+    part("What the person typed", b.prompt ?? b.asked),
+    part("Settings the person chose", b.chosen),
+    part("SOCIA's fuller version of it, which the person made the video from", b.expanded),
+    b.reference ? part("The video the person gave as a reference", b.referenceName ?? "a reference video") : null,
+  ].filter(Boolean).join("\n\n");
+}
+
+/** What a post SOCIA suggested asks of its check: labelled as SOCIA's suggestion, never as the person's words. Pure. */
+export const suggestionRequest = (title: string, angle: string) => part("The post SOCIA suggested, which the person chose to make", `${title}. ${angle}`) ?? "";
 
 /** The frames that show one shot: the stored frames inside it, spread over it, or the nearest one. Pure. */
 export function shotFrames(frames: { t: number; url: string }[], inSec: number, outSec: number, n = FRAMES_PER_SHOT): { t: number; url: string }[] {
@@ -63,7 +85,7 @@ export function cutText(edl: Edl, clips: Pick<ClipInput, "id" | "position">[]): 
 export async function checkStory(edl: Edl, clips: ClipInput[], request: string, usage: { ownerId?: string; onUsage?: OnUsage }): Promise<StoryVerdict> {
   if (!edl.segments.length || !request.trim()) return { ok: true, problems: [] };
   const byId = new Map(clips.map((c) => [c.id, c]));
-  const content: Content = [{ type: "text", text: `What the person asked for:\n${request.trim().slice(0, 3000)}\n\n${cutText(edl, clips)}\n\nThe frames of each shot follow, in the order the viewer sees them.` }];
+  const content: Content = [{ type: "text", text: `The request:\n${request.trim()}\n\n${cutText(edl, clips)}\n\nThe frames of each shot follow, in the order the viewer sees them.` }];
   let n = 0;
   edl.segments.forEach((s, i) => {
     const c = byId.get(s.clipId);
@@ -75,6 +97,8 @@ export async function checkStory(edl: Edl, clips: ClipInput[], request: string, 
   });
   try {
     const { data } = await storyVerdict<StoryVerdict>(SYSTEM, content, SCHEMA, usage);
+    // The model's own verdict decides: an ok cut is never remade over a remark it listed anyway.
+    if (data?.ok === true) return { ok: true, problems: [] };
     const problems = (Array.isArray(data?.problems) ? data.problems : []).filter((p) => typeof p === "string" && p.trim()).map((p) => p.trim().slice(0, 400)).slice(0, 8);
     return { ok: problems.length === 0, problems };
   } catch (e) {
@@ -84,4 +108,4 @@ export async function checkStory(edl: Edl, clips: ClipInput[], request: string, 
 }
 
 /** What the editor is told when its cut is made again after the check. Pure. */
-export const remakeAsk = (problems: string[]) => `A director watched your first cut against the request and found these problems. Make the cut again with every one fixed, keeping what worked:\n${problems.map((p) => `- ${p}`).join("\n")}`;
+export const remakeAsk = (problems: string[], firstCut: string, minSec: number) => `A director watched your first cut against the request and found problems. This was your first cut:\n${firstCut}\n\nMake it again with every problem fixed, keeping every shot and line that worked, and keep it at least ${Math.ceil(minSec)} seconds long. The problems:\n${problems.map((p) => `- ${p}`).join("\n")}`;

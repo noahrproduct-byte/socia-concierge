@@ -92,8 +92,8 @@ export function stopwatchFromWords(words: string | null | undefined): EdlStopwat
 /** The line the cut's notes carry about the stopwatch. */
 export function stopwatchNote(sw: EdlStopwatch): string {
   return sw.final != null
-    ? `A stopwatch counts up in the top corner, sped up from 0:00, and stops on ${formatStopwatch(sw.final)}, the time you gave, as the last shot starts. The times in between are not measured.`
-    : `A stopwatch counts up in the top corner in the video's own seconds and stops as the last shot starts. It shows how long the video runs, not how long the work took: to show the real time, tell SOCIA, for example "the final time was 4:12".`;
+    ? `A stopwatch counts up in the top corner, sped up from 0:00, and stops on ${formatStopwatch(sw.final)}, the time you gave, near the end. The times in between are not measured.`
+    : `A stopwatch counts up in the top corner in the video's own seconds and stops near the end. It shows how long the video runs, not how long the work took: to show the real time, tell SOCIA, for example "the final time was 4:12".`;
 }
 
 /** A last shot shorter than this is not where the clock stops: it stops just before the cut ends instead. */
@@ -118,12 +118,6 @@ export function stopwatchAt(sec: number, stopSec: number, final?: number): { rea
   const stopped = sec >= stopSec;
   if (final != null) return { reading: stopped ? final : Math.min(Math.floor(final), Math.floor(final * Math.max(0, sec / Math.max(0.5, stopSec)))), stopped };
   return { reading: Math.floor(Math.max(0, stopped ? stopSec : sec)), stopped };
-}
-
-/** The reading at a second of the cut: sped up from 0 in whole seconds, landing on the final time and holding it. Pure. */
-export function stopwatchReading(sec: number, cutSec: number, final: number): number {
-  const run = Math.max(0.5, cutSec - STOPWATCH_HOLD_SEC);
-  return sec >= run ? final : Math.min(Math.floor(final), Math.floor(final * Math.max(0, sec / run)));
 }
 
 /** A reading as a stopwatch shows it: "0:42", "4:12", "4:12.7" (tenths only when the time has them), "1:04:12". */

@@ -9,12 +9,15 @@ import { formatStopwatch, stopwatchAt, type EdlStopwatch } from "@/lib/studioCli
 
 /** How far down the stopwatch steps while a line of text is up at the top, as a share of the frame's height. */
 const DODGE = 0.15;
+/** The stopwatch sounds (public/editor-sfx, made with ffmpeg from sine tones, no recording): a tick, a click, a bell. */
 const SFX_TICK = "/editor-sfx/sw-tick.m4a";
 const SFX_CLICK = "/editor-sfx/sw-click.m4a";
 const SFX_DING = "/editor-sfx/sw-ding.m4a";
 const RED = "#E5383B";
+/** Frames a new reading takes to roll in. */
+const ROLL_FRAMES = 6;
 
-export function StopwatchCorner({ stopwatch, fontFamily, accent, stopSec, sound = true, dodge = [] }: { stopwatch: EdlStopwatch; fontFamily: string; accent: string; /** when it stops, seconds into the cut */ stopSec: number; sound?: boolean; dodge?: [number, number][] }) {
+export function StopwatchCorner({ stopwatch, fontFamily, accent, stopSec, sound = true, quiet = [], dodge = [] }: { stopwatch: EdlStopwatch; fontFamily: string; accent: string; /** when it stops, seconds into the cut */ stopSec: number; sound?: boolean; /** seconds of the cut where someone is heard: no ticks there */ quiet?: [number, number][]; dodge?: [number, number][] }) {
   const f = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
   const zone = useSafeZone(width, height);
@@ -24,7 +27,9 @@ export function StopwatchCorner({ stopwatch, fontFamily, accent, stopSec, sound 
   const { reading, stopped } = stopwatchAt(sec, stopSec, stopwatch.final);
   // The frame the reading last changed on, for the roll.
   const since = (() => { let k = 0; while (k < 30 && f - k > 0 && stopwatchAt((f - k - 1) / fps, stopSec, stopwatch.final).reading === reading) k++; return k; })();
-  const roll = interpolate(since, [0, 6], [0, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+  // Sped up to a final time, the reading changes faster than a roll can finish: the digits then change in place.
+  const rolls = stopwatch.final == null || (fps * stopSec) / Math.max(1, stopwatch.final) >= ROLL_FRAMES + 2;
+  const roll = rolls ? interpolate(since, [0, ROLL_FRAMES], [0, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) }) : 1;
   const before = f - since - 1 >= 0 ? stopwatchAt((f - since - 1) / fps, stopSec, stopwatch.final).reading : reading;
   const pop = stopped ? spring({ frame: f - stopFrame, fps, config: { damping: 9, stiffness: 200 } }) : 0;
   const enter = spring({ frame: f, fps, config: { damping: 15, stiffness: 150 } });
@@ -53,7 +58,7 @@ export function StopwatchCorner({ stopwatch, fontFamily, accent, stopSec, sound 
         </div>
       </div>
       {sound && <Sequence from={0} durationInFrames={Math.round(0.3 * fps)} name="stopwatch start"><Audio src={SFX_CLICK} volume={0.5} /></Sequence>}
-      {Array.from({ length: ticks }, (_, i) => (
+      {Array.from({ length: ticks }, (_, i) => quiet.some(([a, b]) => i + 1 >= a && i + 1 < b) ? null : (
         <Sequence key={i} from={Math.round((i + 1) * fps)} durationInFrames={Math.round(0.2 * fps)} name="stopwatch tick"><Audio src={SFX_TICK} volume={i % 2 ? 0.22 : 0.14} /></Sequence>
       ))}
       {sound && <Sequence from={stopFrame} durationInFrames={Math.round(0.3 * fps)} name="stopwatch stop"><Audio src={SFX_CLICK} volume={0.6} /></Sequence>}

@@ -7,7 +7,7 @@ const clip = (over: Partial<ClipForEdl> & { id: string; position: number }): Cli
 
 const talking = clip({
   id: "c1", position: 0, hasSpeech: true,
-  words: [{ text: "We", startMs: 1000, endMs: 1300, confidence: 1 }, { text: "fed", startMs: 1300, endMs: 1700, confidence: 1 }, { text: "two", startMs: 1800, endMs: 2200, confidence: 1 }, { text: "hundred", startMs: 2200, endMs: 2900, confidence: 1 }, { text: "people", startMs: 2900, endMs: 3300, confidence: 1 }, { text: "from", startMs: 3300, endMs: 3500, confidence: 1 }, { text: "one", startMs: 3500, endMs: 3800, confidence: 1 }, { text: "kitchen", startMs: 3800, endMs: 4400, confidence: 1 }],
+  words: [{ text: "We", startMs: 1000, endMs: 1300, confidence: 1 }, { text: "fed", startMs: 1300, endMs: 1700, confidence: 1 }, { text: "two", startMs: 1800, endMs: 2200, confidence: 1 }, { text: "hundred", startMs: 2200, endMs: 2900, confidence: 1 }],
   silences: [{ start: 5.0, end: 6.2 }],
 });
 const dark = clip({ id: "c2", position: 1, medianLuma: 0.2, brightness: "dark", rmsDb: -28 });
