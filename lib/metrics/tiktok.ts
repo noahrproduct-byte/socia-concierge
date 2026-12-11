@@ -4,7 +4,7 @@
 // per-video performance and states plainly that a daily trend isn't available —
 // it never fabricates a time series. Pure: the page reads the row, this shapes.
 
-import { DAY_MS, fmtNum, relTime } from "../overview";
+import { DAY_MS, fmtNum, relTime, type Series, type SeriesPoint } from "../overview";
 import type { TtVideo } from "../tiktokAuth";
 import { followerPoints as toFollowerPoints, type FollowerPoint } from "../followers";
 
@@ -97,13 +97,17 @@ export type TikTokAnalyticsData = {
   followerStats: { now: number | null; net: number | null; days: number; firstDay: string | null };
   /** Honest note about the missing daily trend (no fake chart is drawn). */
   historyNote: string;
+  /** Views SOCIA measured once a day (lib/tiktokDaily.ts), or null before the first measured day. Not TikTok-reported. */
+  viewsSeries: Series | null;
+  /** Every day of the range was measured, so weekly and monthly sums are complete. */
+  viewsComplete: boolean;
   /** When SOCIA last read these counts from TikTok, and that age in words. */
   syncedAt: string | null;
   syncedLabel: string;
   unavailable: { label: string; why: string }[];
 };
 
-export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rangeLabel: string; now?: Date; snapshots?: { day: string; followers: number | null }[] }): TikTokAnalyticsData {
+export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rangeLabel: string; now?: Date; snapshots?: { day: string; followers: number | null; views?: number | null; source?: string | null }[] }): TikTokAnalyticsData {
   const { row, days, rangeLabel } = input;
   const now = input.now ?? new Date();
   const { videos, withheld } = trustedTtVideos(row, now);
@@ -179,7 +183,35 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     firstDay: followerPoints[0]?.day ?? null,
   };
 
+  // Observed daily views: only points the daily sync measured ("tiktok_observed"); every other day stays empty.
+  const observed = new Map((input.snapshots ?? []).filter((r) => r.source === "tiktok_observed" && r.views != null).map((r) => [r.day, r.views as number]));
+  const endMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const axis = (offset: number): SeriesPoint[] => Array.from({ length: days }, (_, i) => {
+    const day = new Date(endMs - (offset + days - 1 - i) * DAY_MS).toISOString().slice(0, 10);
+    return { day, value: observed.get(day) ?? null, postIds: [] };
+  });
+  const cur = axis(0), prev = axis(days);
+  const curDays = cur.filter((p) => p.value != null).length;
+  const prevDays = prev.filter((p) => p.value != null).length;
+  const sum = (pts: SeriesPoint[]) => pts.reduce((a, p) => a + (p.value ?? 0), 0);
+  const viewsComplete = curDays === days;
+  const viewsSeries: Series | null = curDays
+    ? {
+        metric: "views",
+        label: "Views",
+        provenance: "snapshot",
+        note: `Measured by SOCIA, not reported by TikTok: views your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync, from TikTok's lifetime totals. ${curDays} of ${days} days measured; other days are blank, never zero.`,
+        current: cur,
+        previous: prev,
+        total: sum(cur),
+        // A comparison only when both periods were measured on every day.
+        prevTotal: viewsComplete && prevDays === days ? sum(prev) : null,
+      }
+    : null;
+
   return {
+    viewsSeries,
+    viewsComplete,
     profile: {
       name: row.display_name ?? null,
       username: row.username ?? null,
@@ -200,7 +232,7 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     syncedAt,
     syncedLabel,
     historyNote:
-      "TikTok's developer API doesn't provide a day-by-day performance series for connected accounts, so SOCIA shows per-video totals instead of a daily trend.",
+      "TikTok's developer API gives lifetime totals per video, not views per day. SOCIA measures the daily change itself from its once-a-day sync: the first point appears after two days of syncs.",
     unavailable: [
       { label: "Daily performance trend", why: "TikTok's current API returns per-video totals, not a per-day time series, for this connection type." },
       { label: "Audience demographics", why: "Not available through TikTok's current developer API for connected accounts." },

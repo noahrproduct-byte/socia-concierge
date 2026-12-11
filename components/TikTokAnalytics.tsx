@@ -10,11 +10,13 @@ import { useState } from "react";
 import { Users, Heart, Film, BarChart3, ExternalLink, Play, ArrowRight } from "lucide-react";
 import StatTile from "./ov/StatTile";
 import FollowerChart from "./ov/FollowerChart";
+import OverviewChart from "./ov/OverviewChart";
 import { useAnalyticsSection, PlatformLimit, NOT_REPORTED } from "./analytics/AnalyticsFrame";
 import { Locked, type AnalyticsGate } from "./AnalyticsV3";
 import { CAPABILITIES } from "@/lib/analyticsSections";
 import { fmtNum } from "@/lib/overview";
 import type { FollowerGranularity } from "@/lib/followers";
+import type { Granularity } from "@/lib/overview";
 import type { TikTokAnalyticsData, TtStat, TtTopVideo } from "@/lib/metrics/tiktok";
 import "./planRange.css";
 import "./platformAnalytics.css";
@@ -81,6 +83,25 @@ const BASIS: Record<TikTokAnalyticsData["rankBasis"], string> = {
 export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyticsData; gate?: AnalyticsGate }) {
   const { section: tab, setSection } = useAnalyticsSection();
   const [fgran, setFgran] = useState<FollowerGranularity>("day");
+  const [vgran, setVgran] = useState<Granularity>("day");
+  // Weekly and monthly sums only when every day was measured; otherwise a sum would hide missing days.
+  const vgOptions: [Granularity, string][] = d.viewsComplete ? [["day", "Daily"], ["week", "Weekly"], ["month", "Monthly"]] : [["day", "Daily"]];
+  const viewsChart = (title: string, id: string) =>
+    d.viewsSeries ? (
+      <section className="ov-card" aria-labelledby={id}>
+        <div className="ov-card-head wrap">
+          <div><h2 id={id}>{title}</h2><span className="ov-card-sub">Measured by SOCIA · not reported by TikTok</span></div>
+          {vgOptions.length > 1 && (
+            <div className="ov-seg" role="group" aria-label="Group by">
+              {vgOptions.map(([g, label]) => <button key={g} type="button" className={vgran === g ? "on" : ""} aria-pressed={vgran === g} onClick={() => setVgran(g)}>{label}</button>)}
+            </div>
+          )}
+        </div>
+        <div className="av-perf-summary"><b>{fmtNum(d.viewsSeries.total!)}</b> <em className="muted">views measured in the {d.rangeLabel.toLowerCase()}</em></div>
+        <OverviewChart series={d.viewsSeries} granularity={d.viewsComplete ? vgran : "day"} showPrevious={d.viewsSeries.prevTotal != null} />
+        <p className="pa-note">{d.viewsSeries.note}</p>
+      </section>
+    ) : null;
   const go = (t: "content" | "growth") => { setSection(t); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   return (
@@ -109,7 +130,7 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
               return <StatTile key={s.key} Icon={t.Icon} tone={t.tone} label={s.label} value={s.value} note={s.note} status={s.status} />;
             })}
           </div>
-          <PlatformLimit title="Performance Over Time" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />
+          {viewsChart("Performance Over Time", "tt-perf-h") ?? <PlatformLimit title="Performance Over Time" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />}
           <section className="ov-card" aria-labelledby="tt-top-h">
             <div className="ov-card-head">
               <div><h2 id="tt-top-h">Top videos</h2><span className="ov-card-sub">{BASIS[d.rankBasis]}</span></div>
@@ -182,7 +203,7 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
               <p>Recorded by SOCIA once a day{d.followerStats.firstDay ? ` since ${fmtDay(d.followerStats.firstDay + "T00:00:00Z")}` : ""}. Counts from before TikTok was connected aren&apos;t available from TikTok and are never estimated.</p>
             </div>
           </section>
-          <PlatformLimit title="Views trend" cap={{ support: "none", note: "TikTok gives lifetime totals per video, not views per day, so a views trend can't be drawn." }} platformName="TikTok" />
+          {viewsChart("Views trend", "tt-vt-h") ?? <PlatformLimit title="Views trend" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />}
         </>
       )}
     </div>

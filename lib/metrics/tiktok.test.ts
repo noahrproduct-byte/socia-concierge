@@ -39,7 +39,8 @@ describe("buildTikTokAnalytics", () => {
 
   it("never fabricates a daily trend — states history is unavailable", () => {
     const d = buildTikTokAnalytics({ row, days: 30, rangeLabel: "Last 30 days", now: NOW });
-    expect(d.historyNote).toMatch(/doesn't provide a day-by-day/i);
+    expect(d.historyNote).toMatch(/not views per day/i);
+    expect(d.viewsSeries).toBeNull();
     expect(d.unavailable.map((u) => u.label).join(" ")).toMatch(/Daily performance trend/);
   });
 
