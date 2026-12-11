@@ -401,18 +401,20 @@ export type PlanItemRecord = z.infer<typeof planItem>;
 /**
  * Where each field of a live cut's retrieval request came from (lib/editingKnowledge/cut.ts filledInputs; the source
  * table is docs/editor/CREATIVE_DECISIONS.md section 20). `none`: the field was not sent. Fixed words only.
- *   format       `kind`: the kind of video the person chose, named as a content format (nothing about the footage
- *                establishes a format before the model is asked);
+ *   format       `kind`: the kind of video the person chose, named as a content format; `dna_confirmed`, `dna_dominant`:
+ *                the brand's studied videos; `footage`: the format a strict majority of the cut's clips were read as by
+ *                the clip analysis (cutInputs.ts footageFormat);
  *   platform,    `plan_post`, `opportunity`, `brief`: the destination the cut is made for, set by the person or the plan
  *   objective    (no cut path knows one today);
  *   references   `started_reel`: the brand's reference row for the Reel the person started "make a video like this" from;
+ *                `my_style`: the brand's rows for the videos added on My editing style; both together, `started_reel_and_my_style`;
  *   categories   always `none`: no structural source exists (the technique plan's caps select).
  */
 export const REQUEST_SOURCES = {
-  format: ["kind", "dna_confirmed", "dna_dominant", "none"],
+  format: ["kind", "dna_confirmed", "dna_dominant", "footage", "none"],
   platform: ["plan_post", "opportunity", "brief", "none"],
   objective: ["plan_post", "opportunity", "brief", "none"],
-  references: ["started_reel", "none"],
+  references: ["started_reel", "my_style", "started_reel_and_my_style", "none"],
   categories: ["none"],
 } as const;
 export type RequestSources = { [K in keyof typeof REQUEST_SOURCES]: (typeof REQUEST_SOURCES)[K][number] };

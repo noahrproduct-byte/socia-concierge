@@ -6,7 +6,8 @@ import { getReference, listReferences, type BrandCtx, type StoreResult } from "@
 import { igKey } from "@/lib/videoObservations/keys";
 import { readObservationStates } from "@/lib/videoObservations/store";
 import { listVideos, saveVideo } from "./store";
-import { MAX_REFERENCES, REFERENCE_WORDS, coverOf, parseReferenceLink, referenceRef, referenceRow, type ReferencePlatform, type ReferenceSource } from "./referenceVideos";
+import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
+import { MAX_REFERENCES, REFERENCE_WORDS, coverOf, parseReferenceLink, referenceRef, referenceRow, sourceOfRow, type ReferencePlatform, type ReferenceSource } from "./referenceVideos";
 
 // ---------------------------------------------------------------------------
 
@@ -77,4 +78,29 @@ export async function heldChoices(ctx: BrandCtx, max = 30): Promise<HeldChoice[]
 export async function heldSource(ctx: BrandCtx, heldId: string): Promise<ReferenceSource | null> {
   const r = await getReference(ctx, heldId).catch(() => null);
   return r?.ok ? parseReferenceLink(r.data.contentUrl) : null;
+}
+
+/**
+ * The links of the videos the person added on My editing style for the brand, newest first, for a cut the decision
+ * step makes (lib/editingKnowledge/cutInputs.ts `myStyle`): only where the confirmed profile governs (until then, what
+ * is set in My editing style is not read by a cut), within the time limit. Empty where any gate fails, the read fails
+ * or is slow. Nothing is fetched from a video and no model is called.
+ */
+export async function myStyleLinksFor(svc: () => BrandCtx["client"] | null, brand: { ownerId: string; wsId: string | null | undefined }, personal: { governs: string }, opts: { timeoutMs?: number } = {}): Promise<string[]> {
+  if (personal.governs !== "dna" || !brand.wsId || !brand.ownerId) return [];
+  const read = async (): Promise<string[]> => {
+    try {
+      const client = svc();
+      if (!client) return [];
+      const rows = await listVideos({ client, ownerId: brand.ownerId, workspace: { id: brand.wsId as string } }, { origin: "selected_reference" });
+      if (!rows.ok) return [];
+      // listVideos orders newest first; a reference has no publish date, so its stored time decides.
+      return rows.data.map((v) => sourceOfRow({ platform: v.platform ?? null, sourceRef: v.sourceRef ?? "" })?.link).filter((l): l is string => !!l);
+    } catch {
+      return [];
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string[]>((resolve) => { timer = setTimeout(() => resolve([]), opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS); });
+  try { return await Promise.race([read(), late]); } finally { clearTimeout(timer); }
 }

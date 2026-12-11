@@ -131,3 +131,31 @@ describe("the decision step's record: cost and editor rules", () => {
     expect(rec(tables.studio_builds[0].edl as Row).cost).toEqual({ modelCalls: 0, tokensIn: 0, tokensOut: 0, ms: 0 });
   });
 });
+
+describe("a suggested post with a destination", () => {
+  const oppWith = async (destination?: () => Promise<{ platform: "instagram"; objective: null; from: "opportunity" }>) => {
+    h.create.mockResolvedValue({ model: "claude-sonnet-5-5", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, decision: { style: "none", asks: [] } }) }], usage: { input_tokens: 12_000, output_tokens: 900 } });
+    const b = fakeDb();
+    await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT, ...(destination ? { knowledge: { patternScope: null, destination } } : {}) });
+    return b.tables.studio_builds[0].edl as Row;
+  };
+  const dest = async () => ({ platform: "instagram" as const, objective: null, from: "opportunity" as const });
+
+  it("with the step on, its exact platform fills the request and the zone call runs (the editor's zone: no ad, so nothing stamped)", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    const edl = await oppWith(dest);
+    expect(rec(edl).request?.platform).toEqual({ value: "instagram", from: "opportunity" });
+    expect("safeZone" in edl).toBe(false);
+    expect(rec(await oppWith()).request?.platform ?? { value: null }).toMatchObject({ value: null });
+  });
+
+  it("with the step off, a destination changes nothing", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    const { decision: d1, ...a } = await oppWith(dest);
+    const { decision: d2, ...b } = await oppWith();
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    const strip = (d: unknown) => JSON.stringify(d).replace(/"(createdAt|at|ms)":("[^"]*"|\d+)/g, "");
+    expect(strip(d1)).toBe(strip(d2));
+  });
+});

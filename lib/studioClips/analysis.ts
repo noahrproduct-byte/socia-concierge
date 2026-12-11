@@ -18,6 +18,7 @@ import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from ".
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
 import { HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
+import { FORMATS, type ContentFormat } from "@/lib/editingKnowledge/style";
 import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA, DECISION_ANSWER_SCHEMA_LOOK, DECISION_LOOK_RULES } from "@/lib/creativeDecision/answer";
 
 export type AccountContext = {
@@ -227,14 +228,26 @@ const CARD_SCHEMA = {
   required: ["subject", "setting", "action", "people", "moments", "speech", "quality", "tags", "openerCandidate"],
 } as const;
 
-type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech"> & { speech: { present: boolean; summary: string; hookLine: string } };
+type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech" | "format"> & { speech: { present: boolean; summary: string; hookLine: string }; format?: string };
+
+/**
+ * The one more thing a card is asked for with the decision step on for the account (job.ts runUnderstand, `format`):
+ * which of the editing knowledge's content formats this clip is, as the model reads it, or "unclear". Off, neither
+ * the instructions nor the schema carry it, so the request is main's (clipCardFormat.parity.test.ts).
+ */
+const CARD_FORMAT_RULE = `format: which one of these kinds of video this clip is, read from what the frames and the transcript show: ${FORMATS.join(", ")}. talking_head only when a person speaks to the lens; pov only when the camera is the viewer's eyes. "unclear" when no one of them clearly fits.`;
+const CARD_SCHEMA_FORMAT = {
+  ...CARD_SCHEMA,
+  properties: { ...CARD_SCHEMA.properties, format: { type: "string", enum: [...FORMATS, "unclear"] } },
+  required: [...CARD_SCHEMA.required, "format"],
+} as const;
 
 /**
  * One clip's card. `cache` marks the instructions (the same for every clip) for prompt caching: the job turns it
  * on only when there are enough cards for later ones to read what the first ones wrote (lib/studioClips/job.ts).
  */
-export async function clipCard(clip: ClipInput, acct: AccountContext, opts: { cache?: boolean } = {}): Promise<ClipCard> {
-  const system = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
+export async function clipCard(clip: ClipInput, acct: AccountContext, opts: { cache?: boolean; format?: boolean } = {}): Promise<ClipCard> {
+  const base = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
 Moments: walk through the frames in time order and list what really happens, as an editor logging footage would. Up to 12 moments, each one specific action with exact times read from the frames, usually 1 to 6 seconds, never a whole scene ("the wheel cuts the first line across the pizza, 12.4 to 13.6", not "cutting the pizza, 11 to 22"). Each has a label and a strength: "strong" (would hold attention on its own), "good" (usable), "weak" (unusable). Cover the clip; a clip with nothing usable has one weak moment spanning it.
 Log these whenever they happen: one unbroken move from start to finish, kept as one moment (a pizza coming out of the oven, past the lens and into the box); the same action repeated, one moment per repeat; the clean look at the finished thing, before hands or shadows cross it; a logo, sign or shop name readable straight on. Mark as "weak" any stretch where nothing happens, or an arm or hand covers the subject, or a shadow falls across half of it.
 sound: true when the sound of this action is part of the appeal of watching it (cutting, slicing, sizzling, pouring, chopping, crunching), false otherwise. Never true for talking or background noise.
@@ -242,6 +255,7 @@ Phone footage moves, and that is how short-form video looks: a handheld walk-thr
 speech.present is true only when the transcript contains speech. hookLine is the one spoken line that could open a post, or "" when there is none.
 openerCandidate is true only when the first three seconds would stop a scroll or a hook line is spoken early.
 quality reflects the measurements and what the frames show; notes are short and concrete.`;
+  const system = opts.format ? `${base}\n${CARD_FORMAT_RULE}` : base;
   const content: Content = [
     { type: "text", text: `${clipLabel(clip.position)} ("${clip.name}"), ${Math.round(clip.durationSec)} seconds.${clip.recordedAt ? ` File timestamp: ${clip.recordedAt.slice(0, 16).replace("T", " ")} (a hint about order, not a fact about the content).` : ""}
 Measurements: ${factsText(clip.facts)}
@@ -250,7 +264,7 @@ ${accountText(acct)}
 The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f) => `${f.t.toFixed(1)}s`).join(", ")}, in that order.` },
     ...clip.frames.map((f) => ({ type: "image" as const, source: { type: "url" as const, url: f.url } })),
   ];
-  const { data, model } = await structured<CardOut>("studio_clip", system, content, CARD_SCHEMA, TASKS.studio_clip.maxTokens, { ownerId: acct.ownerId, feature: "clip_card" }, { cache: opts.cache });
+  const { data, model } = await structured<CardOut>("studio_clip", system, content, opts.format ? CARD_SCHEMA_FORMAT : CARD_SCHEMA, TASKS.studio_clip.maxTokens, { ownerId: acct.ownerId, feature: "clip_card" }, { cache: opts.cache });
   const d = Math.max(0.1, clip.durationSec);
   const moments = (data.moments ?? [])
     .map((m) => ({ ...m, start: Math.max(0, Math.min(m.start, d)), end: Math.max(0, Math.min(m.end, d)) }))
@@ -265,6 +279,8 @@ The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f)
     quality: { visual: data.quality?.visual ?? "unknown", audio: data.quality?.audio ?? "unknown", notes: (data.quality?.notes ?? []).slice(0, 4) },
     tags: (data.tags ?? []).slice(0, 8),
     openerCandidate: Boolean(data.openerCandidate),
+    // Only a format of the list, only when it was asked for; "unclear" and anything else is none.
+    ...(opts.format && typeof data.format === "string" && (FORMATS as readonly string[]).includes(data.format) ? { format: data.format as ContentFormat } : {}),
     model,
     createdAt: new Date().toISOString(),
   };

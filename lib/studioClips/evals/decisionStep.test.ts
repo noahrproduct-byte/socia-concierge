@@ -348,15 +348,16 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(Object.keys(srv.keys).sort()).toEqual(Object.keys(SOURCES).sort());
     // The harness names what the cut knows before the answer as a field; the server, as a spread with the step on (below).
     expect(Object.keys(hrn.keys).sort()).toEqual([...Object.keys(SOURCES), "sources"].sort());
-    expect(hrn.keys.sources).toBe("sourcesOf(kind, null, destinationOfPlanPost(c.live?.plan), c.live?.dna ?? null)");
+    expect(hrn.keys.sources).toBe("sourcesOf(kind, null, destinationOfPlanPost(c.live?.plan), c.live?.dna ?? null, { footage })");
     for (const [k, [a, b]] of Object.entries(SOURCES)) {
       expect(srv.keys[k], `server ${k}`).toBe(a);
       expect(hrn.keys[k], `harness ${k}`).toBe(b);
     }
     // The spreads: the kind of video (only where the confirmed profile governs; the case's person's, `live.kind`), the
     // step's inputs and, with the step on, what the cut knows before the answer (cutInputs.ts sourcesOf: the kind of
-    // video, the Reel the person started from, the format of the brand's studied videos; no case has a started Reel).
-    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})", "...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination, dna) } : {})"]);
+    // video, the Reel the person started from, the format of the brand's studied videos, else of the clips' cards, and
+    // My editing style's references; no case has a started Reel or My editing style references).
+    expect(srv.spreads).toEqual(["...(kind ? { kind } : {})", "...(inputs ?? {})", "...(engine ? { sources: sourcesOf(kind, args.knowledge?.startedReel, destination, dna, { footage, myStyle }) } : {})"]);
     expect(hrn.spreads).toEqual(["...(kind ? { kind } : {})", "...inputs"]);
     // The step's inputs, as server.ts decisionInputs makes them.
     const si = literalParts(literalAfter(body(server, "function decisionInputs("), "return {"));

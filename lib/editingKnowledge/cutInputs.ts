@@ -22,15 +22,23 @@
 //                 DNA_MIN_VIDEOS of them, whose key is a content format's name (KIND_FORMAT, exact); "dna_confirmed"
 //                 where that kind also has a preference of the brand's (a kind offered in the chooser), else
 //                 "dna_dominant". One fixed footage rule (dnaFormat): a talking_head kind is not filled for footage
-//                 with no speech in it. The footage alone never fills a format (above), nor does a plan post's or a
-//                 suggested post's own `format` (a plan post's is the media type, "Reel / carousel / static / story";
-//                 a suggested post has none).
+//                 with no speech in it. Where neither gives one, the clips' own cards may ("footage", footageFormat):
+//                 with the decision step on for the account, the clip analysis that watches every clip before a cut
+//                 also reads which content format each clip is (lib/studioClips/analysis.ts clipCard `format`, the
+//                 model's reading, asked in that same call); a format a strict majority of the cut's clips are read
+//                 as fills it, with the same talking_head rule. Nothing else about the footage fills a format, nor
+//                 does a plan post's or a suggested post's own `format` (a plan post's is the media type, "Reel /
+//                 carousel / static / story"; a suggested post has none).
 //   platform,     the destination the cut is made for, set by the plan: a cut started from a plan post (the editor
 //   objective     opened from the Planner, the brief route's `plan`) carries the post's platform and its purpose
 //                 (destinationOfPlanPost). An opportunity carries neither, and the brief has no destination control, so
 //                 every other cut has none. Never inferred from words.
 //   referenceIds  the brand's reference row for the public Reel the person started "make a video like this" from
-//                 (by its link, rebuilt from its code), when the brand holds one; else none. Nothing else.
+//                 (by its link, rebuilt from its code), when the brand holds one; then the brand's reference rows for
+//                 the videos the person added on My editing style (lib/editingDna origin "selected_reference", by the
+//                 link the row keeps), newest first, at most MY_STYLE_REFS of them. Both lend as a chosen reference
+//                 (retrieve.ts lendChosen, chosenIds). A link the brand's reference library holds no row for adds
+//                 nothing: SOCIA reads nothing from a My editing style reference itself. Nothing else.
 //   techniqueCategories  always none. A category in the request both filters the techniques to it and selects every
 //                 one in it (retrieve.ts), so a category the cut did not ask for would be a claim the request never
 //                 made. No structural source asks for one: the plan's own footage rule (plan.ts SPEECH_CATEGORIES)
@@ -53,7 +61,29 @@ export type CutSources = {
   startedReel?: string | null;
   /** The format the brand's own studied videos give (dnaFormat), only where no kind was chosen. */
   dna?: DnaFormat | null;
+  /** The format the cut's clips' cards are read as (footageFormat), only where neither a kind nor the brand's videos give one. */
+  footage?: ContentFormat | null;
+  /** The links of the videos the person added on My editing style (origin "selected_reference"), newest first. */
+  myStyle?: readonly string[] | null;
 };
+
+/** The most of My editing style's references one cut's request names, after a started Reel. */
+export const MY_STYLE_REFS = 3;
+
+/**
+ * The format the cut's clips are read as (each card's `format`, lib/studioClips/analysis.ts clipCard): the one a strict
+ * majority of the clips have, counting a clip with no card or no format as none. Not talking_head where the footage
+ * has no speech (`speech` false), as dnaFormat. Null otherwise. Pure.
+ */
+export function footageFormat(cards: readonly ({ format?: unknown } | null | undefined)[], speech: boolean | null): ContentFormat | null {
+  const n = new Map<ContentFormat, number>();
+  for (const c of cards) {
+    const f = c?.format;
+    if (typeof f === "string" && (FORMATS as readonly string[]).includes(f)) n.set(f as ContentFormat, (n.get(f as ContentFormat) ?? 0) + 1);
+  }
+  const top = [...n].find(([, k]) => k * 2 > cards.length)?.[0] ?? null;
+  return top === "talking_head" && speech === false ? null : top;
+}
 
 /** A content format from the brand's own studied videos, with its source. */
 export type DnaFormat = { format: ContentFormat; from: "dna_confirmed" | "dna_dominant" };
@@ -85,6 +115,8 @@ export type FilledInputs = {
   platform: Platform | null;
   objective: string | null;
   referenceIds: string[] | null;
+  /** The ids among referenceIds that are My editing style's references (never the started Reel's row). */
+  myStyleIds?: string[];
   techniqueCategories: null;
   sources: RequestSources;
 };
@@ -95,8 +127,11 @@ export type FilledInputs = {
  * started from and the destination of the plan post it was started from, where each exists; a suggested post
  * (buildOpportunity) knows none of these. Pure.
  */
-export function sourcesOf(kind: string | null, startedReel: string | null | undefined, destination?: CutSources["destination"], dna?: DnaFormat | null): CutSources {
-  return { ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}), ...(destination ? { destination } : {}), ...(dna && !kind ? { dna } : {}) };
+export function sourcesOf(kind: string | null, startedReel: string | null | undefined, destination?: CutSources["destination"], dna?: DnaFormat | null, more: { footage?: ContentFormat | null; myStyle?: readonly string[] | null } = {}): CutSources {
+  return {
+    ...(kind ? { kind } : {}), ...(startedReel ? { startedReel } : {}), ...(destination ? { destination } : {}), ...(dna && !kind ? { dna } : {}),
+    ...(more.footage && !kind && !dna ? { footage: more.footage } : {}), ...(more.myStyle?.length ? { myStyle: more.myStyle } : {}),
+  };
 }
 
 /** A plan's own platform names (lib/schema.ts weeklyPlan `platform`: "Where it goes: Instagram, Facebook, YouTube or TikTok"), exact after case and spacing. */
@@ -126,21 +161,33 @@ export function filledInputs(s: CutSources, refs: { brandId: string | null; refe
   const chosen = s.kind && Object.hasOwn(KIND_FORMAT, s.kind) ? KIND_FORMAT[s.kind] : null;
   // The brand's studied videos only where no kind was chosen (a chosen kind that is no format fills nothing).
   const dna = !s.kind && s.dna && (FORMATS as readonly string[]).includes(s.dna.format) ? s.dna : null;
-  const format = chosen ?? dna?.format ?? null;
+  // The clips' own cards only where neither the kind nor the brand's studied videos gave one.
+  const seen = !s.kind && !dna && s.footage && (FORMATS as readonly string[]).includes(s.footage) ? s.footage : null;
+  const format = chosen ?? dna?.format ?? seen;
   const dest = s.destination ?? null;
   const platform = dest?.platform ?? null;
   const objective = dest?.objective?.trim() ? dest.objective.trim() : null;
   const link = s.startedReel && CODE.test(s.startedReel) ? reelLink(s.startedReel) : null;
-  const row = link && refs.brandId ? (refs.references ?? []).find((r) => r.contentUrl === link && r.workspaceId === refs.brandId) ?? null : null;
+  const own = (refs.references ?? []).filter((r) => refs.brandId && r.workspaceId === refs.brandId);
+  const row = link ? own.find((r) => r.contentUrl === link) ?? null : null;
+  // My editing style's references, in the order given (newest first), each once, never the started Reel's row again.
+  const mine: string[] = [];
+  for (const l of s.myStyle ?? []) {
+    if (mine.length >= MY_STYLE_REFS) break;
+    const r = own.find((x) => x.contentUrl === l);
+    if (r && r.id !== row?.id && !mine.includes(r.id)) mine.push(r.id);
+  }
+  const ids = [...(row ? [row.id] : []), ...mine];
   return {
     format, platform, objective,
-    referenceIds: row ? [row.id] : null,
+    referenceIds: ids.length ? ids : null,
+    ...(mine.length ? { myStyleIds: mine } : {}),
     techniqueCategories: null,
     sources: {
-      format: chosen ? "kind" : dna ? dna.from : "none",
+      format: chosen ? "kind" : dna ? dna.from : seen ? "footage" : "none",
       platform: platform && dest ? dest.from : "none",
       objective: objective && dest ? dest.from : "none",
-      references: row ? "started_reel" : "none",
+      references: row && mine.length ? "started_reel_and_my_style" : row ? "started_reel" : mine.length ? "my_style" : "none",
       categories: "none",
     },
   };
