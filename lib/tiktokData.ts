@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchMyProfile, fetchMyVideos, refreshAccessToken, type TtProfile, type TtVideo } from "./tiktokAuth";
 import { activeWorkspaceId, workspacesEnabled } from "./workspaces";
 import { ttCountsWithheld } from "./metrics/tiktok";
+import { carryBases, observeDay, type ObservedDay, type TtVideoWithBase } from "./tiktokDaily";
 
 export type TikTokAccess = {
   token: string;
@@ -101,13 +102,18 @@ export async function syncTikTok(
   supabase: SupabaseClient,
   userId: string,
   workspaceId?: string | null,
-): Promise<{ profile: TtProfile | null; videos: TtVideo[] | null }> {
+  /** The stored list before this sync (with each video's day base), for the observed daily change. */
+  previous?: TtVideoWithBase[] | null,
+  now = new Date(),
+): Promise<{ profile: TtProfile | null; videos: TtVideo[] | null; observed: ObservedDay | null }> {
   const auth = await tiktokAccessToken(supabase, userId, workspaceId);
-  if (!auth) return { profile: null, videos: null };
+  if (!auth) return { profile: null, videos: null, observed: null };
   const [profile, videos] = await Promise.all([fetchMyProfile(auth.token), fetchMyVideos(auth.token, 20)]);
   const patch: Record<string, unknown> = { last_synced_at: new Date().toISOString() };
   if (profile) Object.assign(patch, profileColumns(profile));
-  if (videos) patch.videos = videos;
+  // Each video keeps today's first-sync counts as its base (lib/tiktokDaily.ts).
+  const observed = videos && previous !== undefined ? observeDay(previous, videos, profile?.likes, now) : null;
+  if (videos) patch.videos = previous !== undefined ? carryBases(previous, videos, now) : videos;
   // Stored as TikTok sent them; readers treat this pattern as "not reported".
   // Logged (no tokens, no ids) so the cause can be checked in the server logs.
   if (videos && ttCountsWithheld(profile?.likes, videos)) {
@@ -119,5 +125,5 @@ export async function syncTikTok(
     if (auth.openId) uq = uq.eq("open_id", auth.openId);
     await uq.then(() => undefined, () => undefined);
   }
-  return { profile, videos };
+  return { profile, videos, observed };
 }

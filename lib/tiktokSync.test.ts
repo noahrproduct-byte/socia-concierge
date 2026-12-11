@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 type Row = { user_id: string; workspace_id: string | null; open_id: string | null; access_token: string | null; last_synced_at: string | null; plan_suspended_at: string | null };
 const synced: { userId: string; workspaceId: string | null }[] = [];
 const snapshots: { row: Record<string, unknown>; metrics: Record<string, unknown> }[] = [];
-let results: Record<string, { profile: { openId: string; followers: number | null } | null; videos: unknown[] | null }> = {};
+let results: Record<string, { profile: { openId: string; followers: number | null } | null; videos: unknown[] | null; observed?: { views: number | null } | null }> = {};
 
 vi.mock("./tiktokData", () => ({
   syncTikTok: async (_s: unknown, userId: string, workspaceId: string | null) => {
@@ -39,6 +39,13 @@ describe("runTikTokDailySync", () => {
     expect(synced).toEqual([{ userId: "u1", workspaceId: "w1" }]);
     expect(run).toMatchObject({ accounts: 1, synced: 1, errors: 0 });
     expect(snapshots).toEqual([{ row: { user_id: "u1", workspace_id: "w1", platform: "tiktok", account_id: "o1", day: "2026-10-29" }, metrics: { followers: 1200 } }]);
+  });
+
+  it("records the measured daily views with the follower point, labelled as observed", async () => {
+    results = { u1: { profile: { openId: "o1", followers: 1200 }, videos: [], observed: { views: 340 } } };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await runTikTokDailySync(supa([row({})]) as any, NOW);
+    expect(snapshots[0].metrics).toEqual({ followers: 1200, views: 340, source: "tiktok_observed" });
   });
 
   it("skips paused, tokenless and recently synced accounts", async () => {

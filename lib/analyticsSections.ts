@@ -54,10 +54,10 @@ export const CAPABILITIES: Record<AnalyticsPlatform, Record<SectionId, Capabilit
     growth: { support: "full", note: "Daily views, watch time and subscriber trends." },
   },
   tiktok: {
-    overview: { support: "partial", note: "Followers, lifetime likes and per-video totals. TikTok gives no daily series." },
+    overview: { support: "partial", note: "Followers, lifetime likes and per-video totals. TikTok gives no daily series; SOCIA measures daily views itself from its once-a-day sync." },
     content: { support: "partial", note: "Lifetime totals for your 20 most recent videos, as TikTok reports them." },
     audience: { support: "partial", note: "Follower count only. TikTok's developer API gives no demographics." },
     times: { support: "none", note: "TikTok gives lifetime totals per video, not when people watched, so a fair best-time read isn't possible." },
-    growth: { support: "partial", note: "Follower history from SOCIA's daily snapshots. No daily views from TikTok." },
+    growth: { support: "partial", note: "Follower history and measured daily views, both from SOCIA's once-a-day sync. Nothing before TikTok was connected." },
   },
 };

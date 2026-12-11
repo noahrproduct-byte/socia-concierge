@@ -66,7 +66,7 @@ export default async function AnalyticsLab({ searchParams }: { searchParams: Pro
   const ytData = buildYouTubeAnalytics({ yt: ytLive, days, rangeLabel, now: NOW });
   const fbData = buildFacebookAnalytics({ snap: fb, snapshots: [], days, rangeLabel, now: NOW, insights: null });
   const ttRow = { display_name: "Lab Kitchen", username: "labkitchen", avatar_url: null, is_verified: false, follower_count: 3400, likes_count: 152000, video_count: 61, videos: ttVideos(tt === "zeros"), last_synced_at: new Date(NOW.getTime() - 5 * 3600000).toISOString() };
-  const ttData = buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now: NOW, snapshots: Array.from({ length: 12 }, (_, i) => ({ day: day(12 - i), followers: 3300 + i * 9 })) });
+  const ttData = buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now: NOW, snapshots: Array.from({ length: 12 }, (_, i) => ({ day: day(12 - i), followers: 3300 + i * 9, views: i === 4 ? null : 300 + ((i * 397) % 900), source: "tiktok_observed" })) });
   const allData = buildAllPlatforms([instagramSummary(null), facebookSummary(fb, fbData), youtubeSummary(ytLive), tiktokSummary(ttRow, ttData)]);
   return (
     <main style={{ maxWidth: 1180, margin: "0 auto", padding: "24px 20px" }}>
