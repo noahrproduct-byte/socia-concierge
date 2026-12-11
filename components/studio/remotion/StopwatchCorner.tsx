@@ -3,7 +3,9 @@
 // up, each new second rolling in; it stops as the last shot starts (stopwatchStopSec) with a click and a bell, the
 // border lighting in the accent. A start click and a soft tick every second while it runs.
 import React from "react";
-import { Audio, Easing, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Easing, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
+// The browser export (@remotion/web-renderer) plays only @remotion/media sound; remotion's own <Audio> fails the render.
+import { Audio } from "@remotion/media";
 import { useSafeZone } from "./zoneContext";
 import { formatStopwatch, stopwatchAt, type EdlStopwatch } from "@/lib/studioClips/stopwatch";
 
