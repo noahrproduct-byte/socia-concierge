@@ -35,6 +35,7 @@ import { endCardDraw, endCardFace } from "@/lib/studioClips/endCardLook";
 import { renderTextLayer } from "@/lib/textRender";
 import { ZoneCtx, useSafeZone } from "./zoneContext";
 import { StopwatchCorner } from "./StopwatchCorner";
+import { stopwatchStopSec } from "@/lib/studioClips/stopwatch";
 import { zoneIdOf } from "@/lib/safeZones";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
@@ -933,7 +934,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         const gain = dbToGain(s.gainDb - maxGain);
         const sound = finish?.sound ? finish.sounds[s.clipId] : undefined;
         const next = tl.segments[i + 1];
-        const cleaned = edl.cleanSound ? cleanAudio?.[s.clipId] : undefined;
+        // Noise reduction is for voices: a shot with no one talking keeps its real sound, the sizzle and the clatter
+        // the cleaning filter would cut (Noah, 2026-12-11).
+        const cleaned = edl.cleanSound && src.words?.length ? cleanAudio?.[s.clipId] : undefined;
         // An L-cut (s.voiceTail): this shot's voice runs on over the next shot, so its sound doesn't fade
         // out at the cut, and the next shot's own sound sits low under it.
         const tailFrames = s.voiceTail && next ? Math.min(secToFrames(s.voiceTail), next.durationFrames) : 0;
@@ -1037,7 +1040,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {logo?.corner
         ? <Sequence from={0} durationInFrames={tl.durationFrames} name="logo"><LogoCorner src={logo.src} until={logo.ending ? Math.max(8, tl.durationFrames - LOGO_END_FRAMES) : tl.durationFrames + 99} /></Sequence>
         : theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
-      {edl.stopwatch && <Sequence from={0} durationInFrames={tl.durationFrames} name="stopwatch"><StopwatchCorner stopwatch={edl.stopwatch} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} dodge={edl.text.filter((t) => t.text.trim() && (t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot)) === "top").map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
+      {edl.stopwatch && <Sequence from={0} durationInFrames={tl.durationFrames} name="stopwatch"><StopwatchCorner stopwatch={edl.stopwatch} stopSec={stopwatchStopSec(tl.segments.length > 1 ? tl.segments[tl.segments.length - 1].startSec : null, tl.durationSec)} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} dodge={edl.text.filter((t) => t.text.trim() && (t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot)) === "top").map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
       {music && (
         <Sequence from={0} durationInFrames={tl.durationFrames} name="soundtrack">
           <Audio

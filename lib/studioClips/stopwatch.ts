@@ -92,8 +92,32 @@ export function stopwatchFromWords(words: string | null | undefined): EdlStopwat
 /** The line the cut's notes carry about the stopwatch. */
 export function stopwatchNote(sw: EdlStopwatch): string {
   return sw.final != null
-    ? `A stopwatch runs in the top corner, sped up from 0:00, and stops on ${formatStopwatch(sw.final)}, the time you gave. The times in between are not measured.`
-    : `A stopwatch runs in the top corner. It shows no time until you give the real final time: tell SOCIA, for example "the final time was 4:12".`;
+    ? `A stopwatch counts up in the top corner, sped up from 0:00, and stops on ${formatStopwatch(sw.final)}, the time you gave, as the last shot starts. The times in between are not measured.`
+    : `A stopwatch counts up in the top corner in the video's own seconds and stops as the last shot starts. It shows how long the video runs, not how long the work took: to show the real time, tell SOCIA, for example "the final time was 4:12".`;
+}
+
+/** A last shot shorter than this is not where the clock stops: it stops just before the cut ends instead. */
+const STOP_LAST_SHOT_MIN_SEC = 1.5;
+
+/**
+ * When the clock stops, in seconds of the cut (Noah, 2026-12-11: "it stops when the lid closes"): as the last shot
+ * starts, the finish, when that shot is long enough to hold on and the clock has run most of the cut; otherwise
+ * STOPWATCH_HOLD_SEC before the end. Pure.
+ */
+export function stopwatchStopSec(lastShotStartSec: number | null, cutSec: number): number {
+  const end = Math.max(0.5, cutSec - STOPWATCH_HOLD_SEC);
+  if (lastShotStartSec == null || cutSec - lastShotStartSec < STOP_LAST_SHOT_MIN_SEC || lastShotStartSec < cutSec * 0.4) return end;
+  return lastShotStartSec;
+}
+
+/**
+ * The digits at a second of the cut, and whether the clock has stopped. With the person's final time the reading runs
+ * sped up from 0:00 and lands on it at the stop; without one it counts the video's own whole seconds. Pure.
+ */
+export function stopwatchAt(sec: number, stopSec: number, final?: number): { reading: number; stopped: boolean } {
+  const stopped = sec >= stopSec;
+  if (final != null) return { reading: stopped ? final : Math.min(Math.floor(final), Math.floor(final * Math.max(0, sec / Math.max(0.5, stopSec)))), stopped };
+  return { reading: Math.floor(Math.max(0, stopped ? stopSec : sec)), stopped };
 }
 
 /** The reading at a second of the cut: sped up from 0 in whole seconds, landing on the final time and holding it. Pure. */

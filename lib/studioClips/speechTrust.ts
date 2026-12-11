@@ -1,0 +1,49 @@
+// Speech SOCIA can trust (Noah, 2026-12-11, the Dough to box test). Speech-to-text guesses each clip's language and
+// writes words over plain kitchen noise: a 9.3 s pizza clip with nobody talking came back as one Japanese "word",
+// 三五時なんで。, from 0.0 to 9.3 s. SOCIA counted that as speech, cut the video as talking to camera, and put the
+// line on screen as a caption for nine seconds.
+//
+// A word is dropped when no one could have said it: one word held for seconds, a word the provider itself was
+// unsure of, or a clip whose few words are in a language the rest of the project is not in. The stored transcript is
+// untouched; every cut, caption and style choice reads the trusted words through clipRows. Pure.
+
+import type { Transcript, TranscriptWord } from "@/lib/transcribe/types";
+
+/** The longest a single spoken word lasts (a drawn-out "sooo" is about 1.5 s). */
+export const WORD_MAX_MS = 2000;
+/** Below this provider confidence a word is noise read as speech. */
+export const WORD_MIN_CONFIDENCE = 0.4;
+/** A clip in another language than the project's speech keeps its words only when it has at least this many. */
+const ODD_LANGUAGE_MIN_WORDS = 6;
+
+/** Whether one word could really have been said. */
+export function wordTrusted(w: TranscriptWord): boolean {
+  if (!w.text?.trim()) return false;
+  if (w.endMs - w.startMs > WORD_MAX_MS) return false;
+  if (typeof w.confidence === "number" && w.confidence < WORD_MIN_CONFIDENCE) return false;
+  return true;
+}
+
+const lang = (t: Transcript | null | undefined) => (t?.language ?? "").toLowerCase().split(/[-_]/)[0] || null;
+const spokenMs = (words: TranscriptWord[]) => words.reduce((a, w) => a + Math.max(0, w.endMs - w.startMs), 0);
+
+/**
+ * Each transcript with only the words that could have been said. The project's language is the one with the most
+ * trusted speech; a clip detected in another language with only a handful of words has none (real speech in a second
+ * language, six words or more, is kept). A transcript with no words left keeps its object, so it is never sent again.
+ */
+export function trustedTranscripts<T extends { transcript: Transcript | null }>(rows: T[]): T[] {
+  const kept = rows.map((r) => (r.transcript ? r.transcript.words.filter(wordTrusted) : null));
+  const byLang = new Map<string, number>();
+  rows.forEach((r, i) => { const l = lang(r.transcript); if (l && kept[i]?.length) byLang.set(l, (byLang.get(l) ?? 0) + spokenMs(kept[i]!)); });
+  const main = [...byLang.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return rows.map((r, i) => {
+    const t = r.transcript;
+    if (!t) return r;
+    let words = kept[i]!;
+    const l = lang(t);
+    if (main && l && l !== main && words.length < ODD_LANGUAGE_MIN_WORDS) words = [];
+    if (words.length === t.words.length) return r;
+    return { ...r, transcript: { ...t, words, text: words.map((w) => w.text).join(" ") } };
+  });
+}

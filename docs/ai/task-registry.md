@@ -92,7 +92,8 @@ job and from a click.
 | studio_analyze | advanced | Opus | medium | 20,000 | ANTHROPIC_MODEL_STUDIO_ANALYZE | 1 | no | no: one call | max_tokens 12,000 |
 | studio_clip | light | Sonnet | high | 3,000 | ANTHROPIC_MODEL_STUDIO_CLIP | 1 per clip (up to 60, 4 at a time) | yes | yes, from 6 cards in a run | effort medium; batch |
 | studio_batch | advanced | Opus | high | 4,000 | ANTHROPIC_MODEL_STUDIO_BATCH | 1 per run | yes | no: one call | effort medium |
-| studio_edl | advanced | Sonnet | high | 8,000 (16,000 with a brief) | ANTHROPIC_MODEL_STUDIO_EDL | 1 per cut | no | no: see follow-ups | effort medium |
+| studio_edl | advanced | Opus | high | 8,000 (16,000 with a brief) | ANTHROPIC_MODEL_STUDIO_EDL | 1 per cut, a second when the review finds a problem | no | no: see follow-ups | effort medium |
+| studio_review | advanced | Opus | medium | 4,000 | ANTHROPIC_MODEL_STUDIO_REVIEW | 1 per cut from the model | no | no: one call | effort low |
 | reference_breakdown | standard | Sonnet | high | 6,000 | ANTHROPIC_MODEL_STUDIO_EDL | 1 | no | no: one call | effort medium |
 | studio_visuals | standard | Sonnet | medium | 6,000 | ANTHROPIC_MODEL_STUDIO_EDL | 1 | no | no: one call | effort low |
 | studio_instruct | standard | Sonnet | low | 1,500 | ANTHROPIC_MODEL_STUDIO_INSTRUCT | 1 per message | no | yes (system) | none yet |

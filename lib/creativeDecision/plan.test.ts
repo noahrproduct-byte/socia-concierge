@@ -352,10 +352,11 @@ describe("the plan and its guide over real retrieval (the whole seed, staged kno
     // Recorded for the hand-over and docs/editor/CREATIVE_DECISIONS.md section 19; a change here is a change there.
     expect(rows.map((x) => [x.items, x.chars])).toEqual(MEASURED_GUIDE.map((x) => [x.items, x.chars]));
     expect(worst).toBeLessThanOrEqual(PLAN_LIMITS.guideChars + 2);
-    // The bound is the cap, not the measurement: 1,202 characters, 601 input tokens at 2 a token, $0.0012 a send.
-    expect({ capTokensAt2: Math.ceil((PLAN_LIMITS.guideChars + 2) / 2), capUsd: Number(usd(Math.ceil((PLAN_LIMITS.guideChars + 2) / 2)).toFixed(4)) }).toEqual({ capTokensAt2: 601, capUsd: 0.0012 });
-    expect(model).toBe("claude-sonnet-5-5");
-    expect(price.input).toBe(2);
+    // The bound is the cap, not the measurement: 1,202 characters, 601 input tokens at 2 a token, $0.0024 a send on Opus.
+    expect({ capTokensAt2: Math.ceil((PLAN_LIMITS.guideChars + 2) / 2), capUsd: Number(usd(Math.ceil((PLAN_LIMITS.guideChars + 2) / 2)).toFixed(4)) }).toEqual({ capTokensAt2: 601, capUsd: 0.0024 });
+    // The cut plans on the main model since 2026-12-11 (the Dough to box test).
+    expect(model).toBe("claude-opus-5-5");
+    expect(price.input).toBe(4);
     expect({ tokensAt4: Math.ceil(worst / 4), tokensAt2: Math.ceil(worst / 2), usdAt2: Number(usd(Math.ceil(worst / 2)).toFixed(5)) }).toEqual(MEASURED_COST);
   });
 });
@@ -363,4 +364,4 @@ describe("the plan and its guide over real retrieval (the whole seed, staged kno
 /** Measured on this branch (2026-12-07): guide items and characters for REQUESTS, in order. */
 const MEASURED_GUIDE = [{ items: 3, chars: 1093 }, { items: 2, chars: 890 }, { items: 2, chars: 986 }];
 /** The largest of them, in input tokens at 4 and at 2 characters a token, and its price at 2 characters a token on the cut task's model ($2 a million input tokens). */
-const MEASURED_COST = { tokensAt4: 274, tokensAt2: 547, usdAt2: 0.00109 };
+const MEASURED_COST = { tokensAt4: 274, tokensAt2: 547, usdAt2: 0.00219 };

@@ -32,6 +32,24 @@ export const MAX_VOICE_TAIL_SEC = 3;
 
 /** A short spoken line earns captions; a stray "okay, okay" doesn't. */
 const MIN_CAPTION_WORDS = 3;
+/** The share of the cut someone is heard talking in before it gets captions: a spoken hook is well over it, one line of kitchen chatter (1 s of a 23 s cut) far under. */
+export const CAPTION_SPOKEN_SHARE = 0.1;
+
+/** The share of a cut's running time in which words are heard (shots with their sound on). Pure. */
+export function spokenShare(segments: Pick<EdlSegment, "clipId" | "in" | "out" | "volume" | "motion">[], clips: Pick<ClipForEdl, "id" | "words">[]): number {
+  const words = new Map(clips.map((c) => [c.id, c.words ?? []]));
+  let spoken = 0, total = 0;
+  for (const s of segments) {
+    const rate = s.motion?.speed?.rate ?? 1;
+    total += (s.out - s.in) / rate;
+    if (s.volume === 0) continue;
+    for (const w of words.get(s.clipId) ?? []) {
+      const a = Math.max(s.in, w.startMs / 1000), b = Math.min(s.out, w.endMs / 1000);
+      if (b > a) spoken += (b - a) / rate;
+    }
+  }
+  return total > 0 ? spoken / total : 0;
+}
 
 export type ClipForEdl = {
   id: string;
@@ -60,7 +78,7 @@ export type RawEdl = {
   /** One of ASPECTS; anything else falls back to vertical. */
   width?: number;
   height?: number;
-  segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown }[];
+  segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown; /** the cut model's playback rate, 1 to 2 (a speed-up) */ speed?: number }[];
   style?: unknown;
   text?: { at: number; end?: number; text: string; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
   enhance?: { clipId: string; kind: string; amount?: string; why?: string }[];
@@ -273,7 +291,8 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);
     // How it comes in from the cut before: kept when it's one the renderer has; a hard cut otherwise.
     const transition = segments.length && isTransition(s.transition) && s.transition !== "cut" ? s.transition : undefined;
-    const motion = sanitizeMotion(s.motion, inT, outT);
+    // The cut model asks for a speed-up with a plain rate (fast steps of a process: Noah, 2026-12-11); motion set elsewhere wins.
+    const motion = sanitizeMotion(s.motion ?? (typeof s.speed === "number" && s.speed >= 1.1 ? { speed: { rate: Math.min(2, s.speed), rampSec: 0.15 } } : undefined), inT, outT);
     const stab = s.stabilize && typeof s.stabilize === "object" && isStabilizeStrength((s.stabilize as { strength?: unknown }).strength) ? { strength: (s.stabilize as { strength: StabilizeStrength }).strength } : null;
     segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}) });
   });
@@ -326,7 +345,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     segments,
     text,
     // Word-by-word captions only for a cut with real talking; a stray "okay, okay" stays off screen.
-    captions: speechClips.length && cutSpeaks(segments, Object.fromEntries(speechClips.map((c) => [c.id, c.words])), MIN_CAPTION_WORDS) ? { source: "transcript" } : null,
+    // Noah, 2026-12-11: "How do you want it?" said behind the counter of a pizza video is chatter, not the video's
+    // words, so someone has to be talking through a real part of the cut (CAPTION_SPOKEN_SHARE) before it gets captions.
+    captions: speechClips.length && cutSpeaks(segments, Object.fromEntries(speechClips.map((c) => [c.id, c.words])), MIN_CAPTION_WORDS) && spokenShare(segments, speechClips) >= CAPTION_SPOKEN_SHARE ? { source: "transcript" } : null,
     enhance: enh.kept,
     audio: audioBalance(inCut),
     cta: raw.cta?.trim() || null,

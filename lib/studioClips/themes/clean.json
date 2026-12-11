@@ -36,8 +36,8 @@
     "text": "#ffffff",
     "captionBg": "#000000",
     "grade": {
-      "contrast": 1,
-      "saturation": 1,
+      "contrast": 1.06,
+      "saturation": 1.08,
       "warmth": 0,
       "vignette": 0,
       "grain": 0,

@@ -88,6 +88,9 @@ import { POST as briefPOST } from "@/app/api/studio/projects/[id]/brief/route";
 import { POST as oppPOST } from "@/app/api/studio/projects/[id]/opportunities/[idx]/route";
 import { PATCH as workspacePATCH } from "@/app/api/workspaces/[id]/route";
 
+// The switch-off snapshot pins the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts).
+process.env.STUDIO_STORY_CHECK = "0";
+
 // ---------------------------------------------------------------------------
 // The world
 // ---------------------------------------------------------------------------
