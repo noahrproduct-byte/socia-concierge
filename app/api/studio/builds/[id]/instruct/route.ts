@@ -53,23 +53,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     let regenerate = result.regenerate;
     // A remake that can't happen here is never reported as done.
     if (regenerate && body.noRemake) {
-      const i = done.findIndex((d) => d.startsWith("SOCIA makes"));
-      if (i >= 0) done.splice(i, 1);
+      for (let i = done.length - 1; i >= 0; i--) if (done[i].startsWith("SOCIA makes")) done.splice(i, 1);
       skipped.push(body.noRemake === "manual" ? "making the cut again: this is your own edit, which SOCIA doesn't remake. Make that change on the timeline" : "making the cut again: open Tell SOCIA once the cut is made and ask for it there");
       regenerate = null;
     }
     const typed = typeof body.typed === "string" ? body.typed.slice(0, 600) : instruction;
-    let graphicsLeft = false;
+    // The model's reply was written before anything here: it is replaced when part of the request was not done here.
+    let graphicsLeft = Boolean(result.regenerate && body.noRemake);
+    // SOCIA's own text (typed "" from the prompt path) never switches graphics on, even if the model asks for them.
+    const graphicsAsked = body.typed === "" ? [] : result.graphics ?? [];
     // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
     // they go on the cut with the rest, so the request changes the video rather than being answered.
     // The graphics count against the same hourly cap as the editor's own graphics step.
     // Graphics with a remake would be replaced by the new cut: they are asked for again once it is made.
-    if (result.graphics?.length && regenerate) skipped.push(`the graphic you asked for (${result.graphics.join("; ")}): ask for it again once the new cut is made`);
-    const graphicsCapped = result.graphics?.length && !regenerate ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
+    if (graphicsAsked.length && regenerate) skipped.push(`the graphic you asked for (${graphicsAsked.join("; ")}): ask for it again once the new cut is made`);
+    const graphicsCapped = graphicsAsked.length && !regenerate ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
     if (graphicsCapped) graphicsLeft = true;
     if (graphicsCapped) skipped.push("the graphic you asked for: the hourly limit for graphics is reached. Ask again in an hour");
-    if (result.graphics?.length && !graphicsCapped && !regenerate) {
-      const ask = result.graphics.join("; ").slice(0, 800);
+    if (graphicsAsked.length && !graphicsCapped && !regenerate) {
+      const ask = graphicsAsked.join("; ").slice(0, 800);
       const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));
       const positions = Object.fromEntries(data.sources.map((s) => [s.clipId, s.position]));
       const made = await askedGraphics(edl, words, ask, typed, ctx.ownerId, positions).catch((e) => {

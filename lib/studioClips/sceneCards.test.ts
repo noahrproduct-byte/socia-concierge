@@ -187,9 +187,16 @@ describe("graphics asked for: the review's honesty cases", () => {
   it("an effect or picture asked for shows no figure nobody said or typed", () => {
     const silent: never[] = [];
     expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "12 new orders" }] }, silent, cut("add notifications"))).toEqual([]);
-    expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "New order" }] }, silent, cut("add notifications"))).toHaveLength(1);
+    // Words nobody said or typed are not shown either: no invented order, chat message or headline.
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "New order from Sarah" }] }, silent, cut("add notifications"))).toEqual([]);
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "chat", dur: 3, text: "Best coffee in town!" }] }, silent, cut("add chat bubbles"))).toEqual([]);
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "New order" }] }, silent, cut("a notification that says new order"))).toHaveLength(1);
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "dolly", dur: 3, text: "" }] }, silent, cut("push in at the start"))).toHaveLength(1);
     expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "12 new orders" }] }, silent, cut("notifications saying 12 new orders"))).toHaveLength(1);
     expect(picturesFrom({ scenes: [{ sec: 2, dur: 3, headline: "500 pizzas", art: [{ kind: "map", country: "Italy" }] }] }, silent, {}, {}, cut("a map of Italy"))).toEqual([]);
+    // A headline nobody said gives way to the name of what is drawn.
+    const pic = picturesFrom({ scenes: [{ sec: 2, dur: 3, headline: "Authentic Italian taste", art: [{ kind: "map", country: "Italy" }] }] }, silent, {}, {}, cut("a map of Italy"));
+    expect(pic[0].text).toBe("Italy");
   });
   it("a timed card only uses figures said around its second", () => {
     const at = said.find((w) => bareW(w.text) === "200")!;

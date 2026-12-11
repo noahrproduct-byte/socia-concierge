@@ -171,9 +171,19 @@ function nearOf(at: { i: number } | { atSec: number }, said: SaidWord[], ctx: Gr
   return [...around, ...(ctx.typed ?? [])];
 }
 const FIGURE_IN = /[$£€]?\d[\d,.]*(?:%|x|k|m|\+)?/gi;
-/** Every figure in these lines was said nearby or typed by the person (checked only for graphics asked for). Pure. */
-function figuresHonest(lines: (string | undefined)[], near: SaidWord[]): boolean {
-  return lines.every((l) => (l ?? "").match(FIGURE_IN)?.every((f) => figureSaid(f.replace(/[.,]+$/, ""), near)) ?? true);
+/**
+ * Every line on a graphic asked for was said nearby or typed by the person: its figures, and its words too (a chat
+ * message, a notification or a headline nobody said is not shown). An empty line passes. Pure.
+ */
+function linesHonest(lines: (string | undefined)[], near: SaidWord[]): boolean {
+  return lines.every((l) => {
+    const t = (l ?? "").trim();
+    if (!t) return true;
+    const figures = t.match(FIGURE_IN) ?? [];
+    if (!figures.every((f) => figureSaid(f.replace(/[.,]+$/, ""), near))) return false;
+    const rest = t.replace(FIGURE_IN, " ").trim();
+    return !/[\p{L}]/u.test(rest) || phraseSaid(rest, near);
+  });
 }
 
 /** Where a graphic in a model's answer starts: on the word it names, or on the second it names when the cut's length is known. */
@@ -301,11 +311,13 @@ export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<stri
     const label = typeof o.label === "string" ? o.label.replace(/—/g, ",").replace(/\s+/g, " ").trim().slice(0, SCENE_LABEL_MAX) : "";
     const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(4, Math.max(2.5, o.dur)) : 3;
     // A graphic asked for shows no figure that was not said near it or typed by the person.
-    if (ctx.typed && !figuresHonest([headline, label], nearOf(at, said, ctx))) continue;
+    // A headline nobody said or typed gives way to the names of what is drawn; a figure in it or the label drops the picture.
+    if (ctx.typed && (!linesHonest([label], nearOf(at, said, ctx)) || (headline.match(FIGURE_IN) && !linesHonest([headline], nearOf(at, said, ctx))))) continue;
+    const told = !ctx.typed || linesHonest([headline], nearOf(at, said, ctx));
     // A photographed page has the scene to itself.
     const page = art.find((x) => x.kind === "page");
     const shown = page ? [page] : art.slice(0, ART_MAX);
-    out.push({ id: `p${out.length + 1}`, kind: "picture", ...placed(at), dur, text: headline || shown.map((x) => x.name).filter(Boolean).join(" and "), art: shown, ...(label ? { label } : {}) });
+    out.push({ id: `p${out.length + 1}`, kind: "picture", ...placed(at), dur, text: (told && headline) || shown.map((x) => x.name).filter(Boolean).join(" and "), art: shown, ...(label ? { label } : {}) });
   }
   return out;
 }
@@ -324,7 +336,7 @@ export function effectsFrom(data: unknown, said: SaidWord[], ctx: GraphicsCtx = 
     const lines = (Array.isArray(o.lines) ? o.lines : []).map((l) => clean(l, FX_LINE_MAX)).filter(Boolean).slice(0, SCENE_FX[o.fx].lines);
     const label = clean(o.label, SCENE_LABEL_MAX);
     const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(3.5, Math.max(2, o.dur)) : 2.6;
-    if (ctx.typed && !figuresHonest([clean(o.text, FX_TEXT_MAX), label, ...lines], nearOf(at, said, ctx))) continue;
+    if (ctx.typed && !linesHonest([clean(o.text, FX_TEXT_MAX), label, ...lines], nearOf(at, said, ctx))) continue;
     out.push({ id: `e${out.length + 1}`, kind: "effect", fx: o.fx, ...placed(at), dur, text: clean(o.text, FX_TEXT_MAX), ...(label ? { label } : {}), ...(lines.length ? { lines } : {}) });
   }
   return out;
