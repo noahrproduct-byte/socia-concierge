@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchMyProfile, fetchMyVideos, refreshAccessToken, type TtProfile, type TtVideo } from "./tiktokAuth";
 import { activeWorkspaceId, workspacesEnabled } from "./workspaces";
+import { ttCountsWithheld } from "./metrics/tiktok";
 
 export type TikTokAccess = {
   token: string;
@@ -107,6 +108,11 @@ export async function syncTikTok(
   const patch: Record<string, unknown> = { last_synced_at: new Date().toISOString() };
   if (profile) Object.assign(patch, profileColumns(profile));
   if (videos) patch.videos = videos;
+  // Stored as TikTok sent them; readers treat this pattern as "not reported".
+  // Logged (no tokens, no ids) so the cause can be checked in the server logs.
+  if (videos && ttCountsWithheld(profile?.likes, videos)) {
+    console.warn("TikTok video.list: every settled video reports 0 views while lifetime likes > 0", { videos: videos.length, scopes: auth.scopes?.join(",") ?? "unknown" });
+  }
   if (profile || videos) {
     // Only the account we synced (open_id), never every TikTok row of the user.
     let uq = supabase.from("tiktok_connections").update(patch).eq("user_id", userId);

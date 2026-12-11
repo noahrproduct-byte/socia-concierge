@@ -16,6 +16,7 @@ import PlatformTabs, { type PlatformTab } from "./PlatformTabs";
 import AllPlatformsAnalytics from "./AllPlatformsAnalytics";
 import type { OverlayLine } from "./ov/MultiLineChart";
 import type { AllPlatformsData } from "@/lib/metrics/allPlatforms";
+import { AnalyticsControls, AnalyticsSectionProvider, SectionTabs } from "./analytics/AnalyticsFrame";
 
 export default function AnalyticsShell({
   tabs,
@@ -26,6 +27,8 @@ export default function AnalyticsShell({
   today,
   views,
   initialView = "performance",
+  maxDays,
+  rangeDays,
 }: {
   tabs: PlatformTab[];
   initial: string;
@@ -35,6 +38,8 @@ export default function AnalyticsShell({
   today?: string;
   views?: { content: ReactNode; diagnostics: ReactNode };
   initialView?: string;
+  maxDays?: number;
+  rangeDays: number;
 }) {
   const [active, setActive] = useState(initial);
 
@@ -64,8 +69,11 @@ export default function AnalyticsShell({
   }, []);
 
   return (
-    <>
+    <AnalyticsSectionProvider>
+      {/* One controls row and one section navigation for every platform: switching platform changes the data, not the interface. */}
+      <AnalyticsControls maxDays={maxDays} rangeDays={rangeDays} />
       <PlatformTabs tabs={tabs} active={active} onSelect={select} />
+      {active !== "brands" && <SectionTabs />}
       <div className="pa-panel" key={active}>
         {active === "all" && allData ? (
           <AllPlatformsAnalytics data={allData} overlay={overlay} today={today} onOpen={select} />
@@ -85,7 +93,7 @@ export default function AnalyticsShell({
           </section>
         </>
       )}
-    </>
+    </AnalyticsSectionProvider>
   );
 }
 

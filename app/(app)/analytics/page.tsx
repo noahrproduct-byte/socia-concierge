@@ -31,7 +31,6 @@ import { DiagnosticsView, ContentIntelView } from "@/components/analytics/IntelV
 import { buildAccountSample } from "@/lib/intel/accountSample";
 import { whatWorks, worksGap } from "@/lib/intel/overview";
 import { listInsights } from "@/lib/intel/insightStore";
-import type { TtVideo } from "@/lib/tiktokAuth";
 import UpdatedAgo from "@/components/UpdatedAgo";
 import { cachedLive, oldestFetch } from "@/lib/liveCache";
 import type { PlatformTab } from "@/components/PlatformTabs";
@@ -39,7 +38,7 @@ import type { OverlayLine } from "@/components/ov/MultiLineChart";
 import { getYouTubeAnalytics, type YtDaily } from "@/lib/youtubeData";
 import { ytAuthConfigured } from "@/lib/youtubeAuth";
 import { buildFacebookAnalytics } from "@/lib/metrics/facebook";
-import { buildTikTokAnalytics } from "@/lib/metrics/tiktok";
+import { buildTikTokAnalytics, trustedTtVideos } from "@/lib/metrics/tiktok";
 import { buildYouTubeAnalytics } from "@/lib/metrics/youtube";
 import { buildAllPlatforms, type PlatformSummary } from "@/lib/metrics/allPlatforms";
 import type { LibraryPost } from "@/components/ContentLibrary";
@@ -77,7 +76,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const ttP: Promise<Record<string, unknown> | null> = (async () => {
     try {
       const { data } = await scopeToWorkspace(
-        ctx.client.from("tiktok_connections").select("username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos, last_synced_at").eq("user_id", ctx.ownerId),
+        ctx.client.from("tiktok_connections").select("open_id, username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos, last_synced_at").eq("user_id", ctx.ownerId),
         ctx.workspace?.id,
       ).limit(1);
       return ((data ?? [])[0] as Record<string, unknown> | undefined) ?? null;
@@ -133,10 +132,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       ])
     : null;
 
+  // SOCIA's own daily TikTok follower snapshots (written by the daily sync).
+  const ttSnapsP = ttP.then((r) => (r?.open_id ? readPlatformSnapshots(ctx.client, ctx.ownerId, "tiktok", r.open_id as string).catch(() => []) : []));
   const [ytC, fb, ttRow, fbSnapsLoaded, fbInsightsC, igExtra] = await Promise.all([ytP, fbP, ttP, fbSnapsP, fbInsightsP, igExtraP]);
   const yt = ytC?.value ?? null;
   const fbConnected = fb?.status === "connected";
   const ttConnected = Boolean(ttRow);
+  const ttSnaps = await ttSnapsP;
   // How old the reused live reads on this page are (null when none were used).
   const updatedAt = oldestFetch(ytC, fbInsightsC, igExtra?.[1]);
 
@@ -328,7 +330,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     const fbSnaps = fbSnapsLoaded;
     const fbInsights = fbInsightsC?.value ?? null;
     const fbData = buildFacebookAnalytics({ snap: fb, snapshots: fbSnaps, days, rangeLabel, now, insights: fbInsights });
-    fbPanel = <FacebookAnalytics data={gate.comparison ? withoutComparison(fbData, rangeLabel.toLowerCase()) : fbData} gate={gate} maxDays={maxDays} />;
+    fbPanel = <FacebookAnalytics data={gate.comparison ? withoutComparison(fbData, rangeLabel.toLowerCase()) : fbData} gate={gate} />;
     fbSummary = facebookSummary(fb, fbData);
     // The overlay: engagement by publish date (content totals) and, when
     // Insights serve it, a genuine daily Page-views series.
@@ -346,8 +348,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   let ttPanel: ReactNode = null;
   let ttSummary: PlatformSummary = tiktokSummary(null, null);
   if (ttConnected && ttRow) {
-    const ttData = buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now });
-    ttPanel = <TikTokAnalytics data={ttData} />;
+    const ttData = buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now, snapshots: ttSnaps });
+    ttPanel = <TikTokAnalytics data={ttData} gate={gate} />;
     ttSummary = tiktokSummary(ttRow, ttData);
     graphAccounts.push({ id: "tiktok:me", platform: "tiktok", label: ttSummary.label, series: {} });
   }
@@ -368,7 +370,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const panels: Record<string, ReactNode> = {
     instagram: igPanel,
     facebook: fbPanel,
-    youtube: yt ? <YouTubeAnalytics data={(() => { const y = buildYouTubeAnalytics({ yt, days, rangeLabel, now }); return gate.comparison ? withoutComparison(y, rangeLabel.toLowerCase()) : y; })()} gate={gate} maxDays={maxDays} /> : null,
+    youtube: yt ? <YouTubeAnalytics data={(() => { const y = buildYouTubeAnalytics({ yt, days, rangeLabel, now }); return gate.comparison ? withoutComparison(y, rangeLabel.toLowerCase()) : y; })()} gate={gate} /> : null,
     tiktok: ttPanel,
     ...(showBrands ? { brands: <CrossBrandPanel days={days} locked={lockedTo("cross_brand_analytics")} /> } : {}),
   };
@@ -388,7 +390,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     ig: live ? { username: snap!.username, name: snap!.name, biography: snap!.biography, followers: snap!.followers_count, media: snap!.media ?? [] } : null,
     fb: fbConnected && fb ? { name: fb.page_name, followers: fb.followers_count, posts: fb.posts ?? [] } : null,
     yt: yt ? { title: yt.channel.title, handle: yt.channel.handle, subscribers: yt.channel.subscribers, videos: yt.topVideos ?? [] } : null,
-    tt: ttConnected && ttRow ? { username: (ttRow.username as string | null) ?? null, followers: (ttRow.follower_count as number | null) ?? null, videos: Array.isArray(ttRow.videos) ? (ttRow.videos as TtVideo[]) : [] } : null,
+    tt: ttConnected && ttRow ? { username: (ttRow.username as string | null) ?? null, followers: (ttRow.follower_count as number | null) ?? null, videos: trustedTtVideos(ttRow, now).videos } : null,
   });
   const intel = await insightsP;
   const views = {
@@ -400,7 +402,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader title="Analytics" sub="See what happened, understand why, and find what your strategy is missing." status={<UpdatedAgo at={updatedAt} />} />
       <StarterNote readiness={readinessOf(sample.posts, new Date(), readinessThresholds())} />
-      <AnalyticsShell tabs={tabs} initial={initial} panels={panels} allData={allData} overlay={overlay} today={today} views={views} initialView={viewParam} />
+      <AnalyticsShell tabs={tabs} initial={initial} panels={panels} allData={allData} overlay={overlay} today={today} views={views} initialView={viewParam} maxDays={maxDays} rangeDays={days} />
     </>
   );
 }

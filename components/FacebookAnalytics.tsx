@@ -17,7 +17,8 @@ import WhatChanged from "./ov/WhatChanged";
 import PostingHeatmap from "./ov/PostingHeatmap";
 import Mounted from "./ov/Mounted";
 import { InsightList } from "./ov/Insights";
-import DateRangeSelector from "./DateRangeSelector";
+import { useAnalyticsSection, PlatformLimit, NOT_REPORTED } from "./analytics/AnalyticsFrame";
+import { CAPABILITIES } from "@/lib/analyticsSections";
 import { Locked, type AnalyticsGate } from "./AnalyticsV3";
 import { fmtNum, seriesBaseline, type Granularity, type Series } from "@/lib/overview";
 import type { FollowerGranularity } from "@/lib/followers";
@@ -25,8 +26,6 @@ import type { FacebookAnalyticsData, FbPostRow } from "@/lib/metrics/facebook";
 import "./planRange.css";
 import "./platformAnalytics.css";
 
-type Tab = "overview" | "content" | "times" | "growth";
-const TABS: [Tab, string][] = [["overview", "Overview"], ["content", "Content Performance"], ["times", "Posting Times"], ["growth", "Growth"]];
 type Metric = "views" | "engagement" | "followers" | "follows";
 const KPI_ICON = {
   followers: { Icon: Users, tone: "info" },
@@ -100,12 +99,12 @@ function Bars({ items }: { items: { label: string; value: number }[] }) {
   );
 }
 
-export default function FacebookAnalytics({ data: d, gate: gateIn, maxDays }: { data: FacebookAnalyticsData; gate?: AnalyticsGate; maxDays?: number }) {
+export default function FacebookAnalytics({ data: d, gate: gateIn }: { data: FacebookAnalyticsData; gate?: AnalyticsGate; maxDays?: number }) {
   const gate = gateIn ?? OPEN_GATE;
   const ok = (s: Series | null) => Boolean(s && s.provenance !== "unavailable");
   const metrics: [Metric, string, Series | null][] = [["views", "Views", d.views], ["engagement", "Engagement", d.engagement], ["followers", "Followers", d.followers], ["follows", "New follows", d.follows]];
   const firstOk = (metrics.find(([, , s]) => ok(s))?.[0] ?? "engagement") as Metric;
-  const [tab, setTab] = useState<Tab>("overview");
+  const { section: tab, setSection: setTab } = useAnalyticsSection();
   const [metric, setMetric] = useState<Metric>(firstOk);
   const [gran, setGran] = useState<Granularity>(d.rangeDays > 31 ? "week" : "day");
   const [compare, setCompare] = useState(true);
@@ -118,7 +117,7 @@ export default function FacebookAnalytics({ data: d, gate: gateIn, maxDays }: { 
   const postById = useMemo(() => Object.fromEntries(d.evidence.map((p) => [p.id, p])), [d.evidence]);
   const delta = series.total != null && series.prevTotal != null && series.prevTotal > 0 && metric !== "followers" ? ((series.total - series.prevTotal) / series.prevTotal) * 100 : null;
   const granOptions: [Granularity, string][] = d.rangeDays >= 90 ? [["day", "Daily"], ["week", "Weekly"], ["month", "Monthly"]] : [["day", "Daily"], ["week", "Weekly"]];
-  const jumpTab = (t: "content" | "audience" | "times" | "growth") => { setTab(t === "audience" ? "growth" : t); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const jumpTab = (t: "content" | "audience" | "times" | "growth") => { setTab(t); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   const postRows = useMemo(() => {
     if (postTab === "under") return d.posts.filter((p) => p.multiplier != null && p.multiplier < 0.7).sort((a, b) => (a.multiplier ?? 0) - (b.multiplier ?? 0));
@@ -146,18 +145,8 @@ export default function FacebookAnalytics({ data: d, gate: gateIn, maxDays }: { 
           <h2>{d.page.name ?? "Facebook Page"}</h2>
           <small>Facebook{d.page.username ? ` · @${d.page.username}` : ""}{d.followerStats.now != null ? ` · ${d.followerStats.now.toLocaleString("en-US")} followers` : ""}</small>
         </div>
-        <div className="pa-head-actions">
-          <Mounted fallback={<span className="ov-ctl-ph" aria-hidden />}>
-            <DateRangeSelector maxDays={maxDays} />
-          </Mounted>
-        </div>
       </header>
 
-      <nav className="av-tabs" aria-label="Facebook analytics sections">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" className={tab === id ? "on" : ""} aria-current={tab === id ? "true" : undefined} onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </nav>
 
       {/* ================================================== OVERVIEW */}
       {tab === "overview" && (
@@ -331,6 +320,20 @@ export default function FacebookAnalytics({ data: d, gate: gateIn, maxDays }: { 
             </Mounted>
           )}
         </section>
+      )}
+
+      {/* ================================================== AUDIENCE */}
+      {tab === "audience" && (
+        <>
+          <section className="ov-card" aria-labelledby="fb-au-h">
+            <div className="ov-card-head"><h2 id="fb-au-h">Followers</h2><button type="button" className="ov-link" onClick={() => setTab("growth")}>Follower history <ArrowRight size={13} /></button></div>
+            <div className="au-stats">
+              <div><small>Followers now</small><b>{d.followerStats.now != null ? d.followerStats.now.toLocaleString("en-US") : NOT_REPORTED}</b></div>
+              <div><small>History</small><b>{d.followerStats.days} day{d.followerStats.days === 1 ? "" : "s"}</b></div>
+            </div>
+          </section>
+          <PlatformLimit title="Audience demographics" cap={CAPABILITIES.facebook.audience} platformName="Facebook" />
+        </>
       )}
 
       {/* ================================================== GROWTH */}

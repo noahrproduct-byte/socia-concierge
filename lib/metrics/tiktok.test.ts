@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildTikTokAnalytics, ttVideoEngagement } from "./tiktok";
+import { buildTikTokAnalytics, ttVideoEngagement, ttCountsWithheld } from "./tiktok";
+import { SECTIONS, sectionFromHash, CAPABILITIES } from "../analyticsSections";
 import type { TtVideo } from "../tiktokAuth";
 
 const NOW = new Date("2026-09-30T12:00:00Z");
@@ -10,9 +11,10 @@ const video = (over: Partial<TtVideo> = {}): TtVideo => ({
 });
 
 describe("ttVideoEngagement", () => {
-  it("sums only returned counts, null when none", () => {
+  it("sums all three counts, null when any is missing (never a partial sum)", () => {
     expect(ttVideoEngagement(video({ likes: 100, comments: 10, shares: 5 }))).toBe(115);
     expect(ttVideoEngagement(video({ likes: null, comments: null, shares: null }))).toBeNull();
+    expect(ttVideoEngagement(video({ likes: 100, comments: null, shares: 5 }))).toBeNull();
   });
 });
 
@@ -55,5 +57,56 @@ describe("buildTikTokAnalytics", () => {
     const unknown = buildTikTokAnalytics({ row, days: 30, rangeLabel: "Last 30 days", now: NOW });
     expect(unknown.syncedAt).toBeNull();
     expect(unknown.stats.find((s) => s.key === "followers")?.note).not.toMatch(/current/);
+  });
+});
+
+describe("TikTok counts TikTok withheld", () => {
+  const zeros = [
+    video({ id: "a", views: 0, likes: 0, comments: 0, shares: 0, createdAt: "2026-09-01T10:00:00Z" }),
+    video({ id: "b", views: 0, likes: 0, comments: 0, shares: 0, createdAt: "2026-09-10T10:00:00Z" }),
+  ];
+  const row = { follower_count: 5000, likes_count: 120000, video_count: 42, videos: zeros };
+
+  it("treats all-zero settled videos beside lifetime likes as not reported", () => {
+    expect(ttCountsWithheld(120000, zeros, NOW)).toBe(true);
+    const d = buildTikTokAnalytics({ row, days: 30, rangeLabel: "Last 30 days", now: NOW });
+    expect(d.countsNote).toMatch(/not reported instead of zero/);
+    expect(d.videos.every((v) => v.views == null && v.likes == null)).toBe(true);
+    expect(d.rankBasis).toBe("recent");
+    expect(d.topVideos[0].id).toBe("b"); // newest first, not ranked on zeros
+    expect(d.stats.find((s) => s.key === "avg")?.value).toBe("—");
+  });
+
+  it("keeps real zeros: a brand-new video, or an account with no likes at all", () => {
+    expect(ttCountsWithheld(120000, [video({ views: 0, createdAt: "2026-09-30T08:00:00Z" })], NOW)).toBe(false);
+    expect(ttCountsWithheld(0, zeros, NOW)).toBe(false);
+    expect(ttCountsWithheld(120000, [...zeros, video({ id: "c", views: 40, createdAt: "2026-09-05T10:00:00Z" })], NOW)).toBe(false);
+  });
+
+  it("never ranks on missing views", () => {
+    const mixed = { ...row, videos: [video({ id: "x", views: null, createdAt: "2026-09-25T10:00:00Z" }), video({ id: "y", views: 9000, createdAt: "2026-09-01T10:00:00Z" })] };
+    const d = buildTikTokAnalytics({ row: mixed, days: 30, rangeLabel: "Last 30 days", now: NOW });
+    expect(d.rankBasis).toBe("engagement");
+  });
+
+  it("summarises SOCIA's follower snapshots inside the range only", () => {
+    const d = buildTikTokAnalytics({ row: { ...row, videos: [] }, days: 30, rangeLabel: "Last 30 days", now: NOW, snapshots: [
+      { day: "2026-08-01", followers: 4000 }, { day: "2026-09-10", followers: 4800 }, { day: "2026-09-29", followers: 5000 }, { day: "2026-09-20", followers: null },
+    ] });
+    expect(d.followerStats.net).toBe(200);
+    expect(d.followerStats.days).toBe(3);
+    expect(d.followerPoints).toHaveLength(2);
+  });
+});
+
+describe("one section navigation for every platform", () => {
+  it("has the same five sections, and every platform says what it offers in each", () => {
+    expect(SECTIONS.map((s) => s.label)).toEqual(["Overview", "Content Performance", "Audience", "Posting Times", "Growth"]);
+    for (const caps of Object.values(CAPABILITIES)) for (const s of SECTIONS) expect(caps[s.id].note.length).toBeGreaterThan(10);
+  });
+  it("reads old links", () => {
+    expect(sectionFromHash("#posts")).toBe("content");
+    expect(sectionFromHash("#an-times")).toBe("times");
+    expect(sectionFromHash("#nope")).toBeNull();
   });
 });
