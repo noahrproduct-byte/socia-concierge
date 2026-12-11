@@ -23,7 +23,7 @@ export default function StatTile({
   positive?: boolean | null;
 }) {
   return (
-    <div className="ov-kpi" title={note}>
+    <div className="ov-kpi icon-left" title={note}>
       <span className={`ov-kpi-ico ${tone}`}>
         <Icon size={16} />
       </span>

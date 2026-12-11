@@ -71,10 +71,17 @@ describe("TikTok counts TikTok withheld", () => {
     expect(ttCountsWithheld(120000, zeros, NOW)).toBe(true);
     const d = buildTikTokAnalytics({ row, days: 30, rangeLabel: "Last 30 days", now: NOW });
     expect(d.countsNote).toMatch(/not reported instead of zero/);
-    expect(d.videos.every((v) => v.views == null && v.likes == null)).toBe(true);
+    expect(d.videos.every((v) => v.views == null && v.likes == null && v.comments == null)).toBe(true);
     expect(d.rankBasis).toBe("recent");
     expect(d.topVideos[0].id).toBe("b"); // newest first, not ranked on zeros
     expect(d.stats.find((s) => s.key === "avg")?.value).toBe("—");
+  });
+
+  it("keeps a count that is non-zero on any video (production: real comments beside 0 views and 0 likes)", () => {
+    const withComments = { ...row, videos: [zeros[0], { ...zeros[1], comments: 7 }] };
+    const d = buildTikTokAnalytics({ row: withComments, days: 30, rangeLabel: "Last 30 days", now: NOW });
+    expect(d.videos.map((v) => v.comments)).toEqual([7, 0]);
+    expect(d.videos.every((v) => v.views == null && v.likes == null && v.shares == null)).toBe(true);
   });
 
   it("keeps real zeros: a brand-new video, or an account with no likes at all", () => {
