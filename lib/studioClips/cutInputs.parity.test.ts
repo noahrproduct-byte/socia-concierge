@@ -50,6 +50,9 @@ import type { AccountContext } from "./analysis";
 import type { ReferenceBreakdown } from "./reference";
 import type { ClipCard, TranscriptWord } from "./types";
 
+// These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in editQuality.test.ts.
+process.env.STUDIO_STORY_CHECK = "0";
+
 type Row = Record<string, unknown>;
 const OWNER = "u-test", WS = "aaaaaaaa-1111-4000-8000-000000000001", T = "2026-11-29T00:00:00.000Z";
 const ACCT: AccountContext = { niche: "TEST cafe", location: null, goals: null, brand: null, ownerId: OWNER, learned: "TEST lessons: close-ups beat the median", playbook: "TEST playbook: the niche opens on the plate", audio: "TEST sound line" };

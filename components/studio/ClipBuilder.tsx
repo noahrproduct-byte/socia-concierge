@@ -8,6 +8,8 @@
 // captions on/off, undo/redo. The video is rendered HERE
 // in the browser (WebCodecs) and saved as a DRAFT post — nothing is scheduled
 // or published without the person doing it in Create Post.
+import { exportBitrate } from "@/lib/studioClips/exportQuality";
+import { levelLoudness } from "@/lib/studioClips/loudness";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Player, type PlayerRef } from "@remotion/player";
@@ -888,13 +890,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: renderTl.durationFrames, fps: OUTPUT.fps, width: toRender.width, height: toRender.height, defaultProps: props, calculateMetadata: null },
           inputProps: props,
           container: "mp4",
-          videoBitrate: quality,
+          videoBitrate: exportBitrate(quality, edl.width, edl.height, tl.durationSec),
           pageResponsiveness: "medium",
           signal: ctrl.signal,
           licenseKey: remotionLicenseKey(),
           onProgress: ({ progress }) => setExp((e) => (e.phase === "rendering" ? { ...e, progress } : e)),
         });
-        return getBlob();
+        // The sound levelled to Reels loudness (lib/studioClips/loudness.ts).
+        setExp({ phase: "rendering", progress: 1, message: "Levelling the sound", postId: null });
+        return levelLoudness(await getBlob(), ctrl.signal);
       };
       // SOCIA watches the file it made (lib/studioClips/renderCheck.ts); a render fault gets one more try.
       const expect = { sound: Boolean(renderMusicUrl) || anySpeech || voiceOn, music: Boolean(renderMusicUrl) };

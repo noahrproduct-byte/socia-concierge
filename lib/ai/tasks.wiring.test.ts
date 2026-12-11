@@ -119,8 +119,8 @@ describe("no call to the model picks its own model, effort or limit", () => {
     // `(anthropic.messages.create as any)({` is a call too.
     expect(callers).toContain("lib/discoveryRun.ts");
     expect(callRegions(read("lib/discoveryRun.ts"))).toHaveLength(1);
-    // structured(): its 4 callers and its own model call.
-    expect(callRegions(read("lib/studioClips/analysis.ts"))).toHaveLength(5);
+    // structured(): its 5 callers and its own model call.
+    expect(callRegions(read("lib/studioClips/analysis.ts"))).toHaveLength(6);
   });
 
   for (const f of callers.filter((x) => !EXCEPTIONS.includes(x))) {

@@ -9,6 +9,8 @@ import { cleanSounds } from "@/lib/studioClips/cleanSound";
 import { OUTPUT, type BuildPlayerData, type BuildSource } from "@/lib/studioClips/types";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
+import { exportBitrate } from "@/lib/studioClips/exportQuality";
+import { levelLoudness } from "@/lib/studioClips/loudness";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
 import { exportProps } from "@/lib/studioClips/renderProps";
 import { isGraphicsLost } from "@/lib/studioClips/renderErrors";
@@ -56,13 +58,14 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
       composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: props, calculateMetadata: null },
       inputProps: props,
       container: "mp4",
-      videoBitrate: "high",
+      videoBitrate: exportBitrate("high", edl.width, edl.height, tl.durationSec),
       pageResponsiveness: "medium",
       signal: opts.signal,
       licenseKey: remotionLicenseKey(),
       onProgress: ({ progress }) => opts.onProgress?.(progress),
     });
-    return getBlob();
+    // The sound levelled to Reels loudness (lib/studioClips/loudness.ts).
+    return levelLoudness(await getBlob(), opts.signal);
   };
   const speaks = edl.segments.some((s) => sources[s.clipId]?.words?.length);
   const voiced = Boolean(edl.voiceover?.on && edl.voiceover.lines.some((l) => l.path && props.voiceUrls[l.path]));

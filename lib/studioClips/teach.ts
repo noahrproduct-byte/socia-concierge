@@ -42,8 +42,15 @@ export function endLineSize(text: string, base: number, frameWidth: number, perC
   return Math.round(Math.min(base * (frameWidth / 1080), fit));
 }
 
+/**
+ * How many frames the editing model sees for one cut. Noah, 2026-12-11 (Dough to box): with 24 shared by four clips
+ * it saw one frame every 6 seconds of a 35 s clip, wrote "No clip shows the lid closing" about a clip that shows it,
+ * and missed the steady logo it should have ended on.
+ */
+export const EDIT_FRAME_BUDGET = 72;
+
 /** Frames SOCIA shows the editing model: every clip gets at least one, the rest shared evenly, spread across each clip. */
-export function editFrames<T extends { t: number }>(clips: { id: string; frames: T[] }[], budget = 24): { clipId: string; frames: T[] }[] {
+export function editFrames<T extends { t: number }>(clips: { id: string; frames: T[] }[], budget = EDIT_FRAME_BUDGET): { clipId: string; frames: T[] }[] {
   const withFrames = clips.filter((c) => c.frames.length);
   const each = Math.max(1, Math.floor(budget / Math.max(1, withFrames.length)));
   return withFrames.map((c) => {

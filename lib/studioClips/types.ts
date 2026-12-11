@@ -20,9 +20,9 @@ export const KEYFRAME_WIDTH = 480;
 /** Width of the frames sampled for scene-change detection (never uploaded). */
 export const SCAN_WIDTH = 160;
 export const MIN_KEYFRAMES = 3;
-export const MAX_KEYFRAMES = 24;
+export const MAX_KEYFRAMES = 40;
 /** One frame this often, so SOCIA can see what really happens in a clip and when. */
-export const KEYFRAME_STEP_SEC = 1.5;
+export const KEYFRAME_STEP_SEC = 1.0;
 /** Transcription audio: 16 kHz mono 16-bit WAV. */
 export const WAV_SAMPLE_RATE = 16000;
 /** Shortest and longest clip Build from Clips accepts, in seconds. */

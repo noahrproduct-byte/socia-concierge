@@ -933,8 +933,8 @@ brief as `buildFromBrief` asks it, 3 items, 1,093 characters; a suggested post a
 with no speech, 2 items, 890; the targeted music request, 2 items, 986 (the block beside them: 1,965, 1,974, 1,927). The
 largest measured adds about 274 input tokens at 4 characters a token, 547 at the runbook's worst case of 2. The bound is
 the cap: 1,202 characters with the two line breaks that set it apart, at most 601 input tokens a send at 2 characters a
-token, at most $0.0012 a send on `studio_edl`'s model (`claude-sonnet-5-5`, $2 a million input tokens, `lib/aiSpend.ts`),
-and at most $0.0048 a cut where the prompt is sent four times (the answer cut off and asked again, then the floor's
+token, at most $0.0024 a send on `studio_edl`'s model (`claude-opus-5-5` since 2026-12-11, $4 a million input tokens,
+`lib/aiSpend.ts`), and at most $0.0096 a cut where the prompt is sent four times (the answer cut off and asked again, then the floor's
 second call). No call is added and no customer credit is charged.
 
 **The record.** `edl.decision.plan` (`lib/creativeDecision/types.ts`): what the plan was made for (the style id or

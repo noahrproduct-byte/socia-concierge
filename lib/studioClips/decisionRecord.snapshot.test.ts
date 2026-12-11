@@ -2,7 +2,9 @@
 // flag-off snapshot (__snapshots__/cutFunctions.flag-off.json, pinned by cutKnowledge.wiring.test.ts) was regenerated
 // on purpose. This proves the regeneration changed nothing else: the model was sent the same params, the same rows
 // were saved, and each saved row is the row before the record (cutFunctions.flag-off.before-record.json, the file as
-// it was at 2ae687fd) plus one `edl.decision` field, a valid record made by the separate readers.
+// it was at 2ae687fd) plus one `edl.decision` field, a valid record made by the separate readers. Its params were
+// brought up to the cut prompt of 2026-12-11 (story first, speed, the stopwatch line; the Dough to box test): the
+// saved rows are still the ones of 2ae687fd.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

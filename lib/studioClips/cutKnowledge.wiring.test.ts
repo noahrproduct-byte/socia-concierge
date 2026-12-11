@@ -114,6 +114,9 @@ import { saveBuildEdl } from "./server";
 import { readDecision } from "@/lib/creativeDecision/record";
 import { isLengthNote, lengthAimOf, lengthNote } from "@/lib/editingKnowledge/lengthAim";
 
+// These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in editQuality.test.ts.
+process.env.STUDIO_STORY_CHECK = "0";
+
 type Row = Record<string, unknown>;
 const OWNER = "u-test";
 const SCOPE = `${OWNER}:${WS_A}`;
@@ -1113,10 +1116,10 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
     const body = (name: string) => { const at = src.indexOf(`export async function ${name}(`); expect(at, name).toBeGreaterThan(-1); const end = src.indexOf("\n}\n", at); return src.slice(at, end); };
     const brief = body("buildFromBrief"), opp = body("buildOpportunity"), again = body("regenerateBuild");
     expect(brief).not.toMatch(/\baim\b|lengthAimOf|lengthNote|isLengthNote/);
-    expect(brief).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, said, true, asked\);/);
+    expect(brief).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, said, true, asked, null, storyReview\([^\n]*\)\);/);
     expect(brief).toContain("briefFloorSec(footageSec), { maxSec: edl.targetSec.max");
     expect(opp).toContain("const aim = lengthAimOf(knowledge?.pkg);");
-    expect(opp).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, undefined, false, null, aim\);/);
+    expect(opp).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, undefined, false, null, aim, storyReview\([^\n]*\)\);/);
     expect(opp).not.toMatch(/fillCut\(/);
     const NOTE = "if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];";
     const made = opp.indexOf("Object.assign(edl, asNewCut(mine));"), note = opp.indexOf(NOTE);
@@ -1124,10 +1127,10 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
     expect(opp.match(/lengthNote\(/g)).toHaveLength(1);
     // Making a cut again from an existing one reads no knowledge, and no length aim.
     expect(again).not.toMatch(/\baim\b|lengthAim|lengthNote|knowledgeForCut/);
-    // edlWithFloor: both shapings held to the aim; whether to ask again read from the cut shaped with no aim; the
-    // second kept only when longer than the first as kept.
+    // edlWithFloor: all three shapings (the first, the longer one, the remake after the director's check) held to the
+    // aim; whether to ask again read from the cut shaped with no aim; the second kept only when longer than the first as kept.
     const floor = src.slice(src.indexOf("async function edlWithFloor("), src.indexOf("\n}\n", src.indexOf("async function edlWithFloor(")));
-    expect(floor.match(/shaped\([^\n]*, person, aim\)/g)).toHaveLength(2);
+    expect(floor.match(/shaped\([^\n]*, person, aim\)/g)).toHaveLength(3);
     expect(floor).toContain("const len = edlDurationSec(aim ? shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person) : edl);");
     expect(floor).toContain("if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }");
   });

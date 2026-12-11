@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finalTimeIn, formatStopwatch, sanitizeStopwatch, stopwatchAsked, stopwatchFromWords, stopwatchReading, typedTime } from "./stopwatch";
+import { finalTimeIn, formatStopwatch, sanitizeStopwatch, stopwatchAsked, stopwatchAt, stopwatchFromWords, typedTime } from "./stopwatch";
 import { applyOps, keepSaidFinals, parseOps } from "./instruct";
 import type { Edl } from "./types";
 
@@ -49,10 +49,11 @@ describe("stopwatch from the person's words", () => {
 
 describe("stopwatch reading", () => {
   it("runs from zero and lands on the final time before the end", () => {
-    expect(stopwatchReading(0, 20, 252)).toBe(0);
-    expect(stopwatchReading(9.6, 20, 252)).toBe(126);
-    expect(stopwatchReading(19.2, 20, 252.7)).toBe(252.7);
-    expect(stopwatchReading(20, 20, 252)).toBe(252);
+    // A 20 s cut stops STOPWATCH_HOLD_SEC before its end, at 19.2 s (stopwatchStopSec with a short last shot).
+    expect(stopwatchAt(0, 19.2, 252).reading).toBe(0);
+    expect(stopwatchAt(9.6, 19.2, 252).reading).toBe(126);
+    expect(stopwatchAt(19.2, 19.2, 252.7).reading).toBe(252.7);
+    expect(stopwatchAt(20, 19.2, 252).reading).toBe(252);
     expect(formatStopwatch(252)).toBe("4:12");
     expect(formatStopwatch(252.7)).toBe("4:12.7");
     expect(formatStopwatch(125.6)).toBe("2:05.6");

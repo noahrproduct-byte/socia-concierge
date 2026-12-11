@@ -35,6 +35,9 @@ import { buildFromBrief, buildOpportunity, wholeFromBrief, type ProjectRow } fro
 import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 import type { AccountContext } from "./analysis";
 
+// These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in editQuality.test.ts.
+process.env.STUDIO_STORY_CHECK = "0";
+
 type Row = Record<string, unknown>;
 const OWNER = "u-test", WS = "aaaaaaaa-1111-4000-8000-000000000001", T = "2026-11-29T00:00:00.000Z";
 const ACCT: AccountContext = { niche: "TEST cafe", location: null, goals: null, brand: null, ownerId: OWNER };

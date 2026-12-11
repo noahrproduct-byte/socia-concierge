@@ -127,7 +127,7 @@ const accountText = (acct: AccountContext): string => [
   brandContext(acct.brand) || "",
 ].filter(Boolean).join("\n");
 
-type Content = ({ type: "text"; text: string } | { type: "image"; source: { type: "url"; url: string } | { type: "base64"; media_type: "image/jpeg"; data: string } })[];
+export type Content = ({ type: "text"; text: string } | { type: "image"; source: { type: "url"; url: string } | { type: "base64"; media_type: "image/jpeg"; data: string } })[];
 
 // ------------------------------------------------------ reference video ----
 
@@ -348,7 +348,7 @@ const EDL_SCHEMA = {
   type: "object", additionalProperties: false,
   properties: {
     targetSec: { type: "object", additionalProperties: false, properties: { min: { type: "number" }, max: { type: "number" } }, required: ["min", "max"] },
-    segments: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, in: { type: "number" }, out: { type: "number" }, role: { type: "string", enum: ["opener", "body", "ending"] }, note: { type: "string" }, transition: { type: "string", enum: ["cut", "fade", "zoom", "whip", "flash", "leak"] }, sound: { type: "boolean" }, purpose: { type: "string", enum: ["hook", "context", "development", "payoff", "close"] } }, required: ["clipId", "in", "out", "role", "note", "transition", "sound", "purpose"] } },
+    segments: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, in: { type: "number" }, out: { type: "number" }, role: { type: "string", enum: ["opener", "body", "ending"] }, note: { type: "string" }, transition: { type: "string", enum: ["cut", "fade", "zoom", "whip", "flash", "leak"] }, sound: { type: "boolean" }, purpose: { type: "string", enum: ["hook", "context", "development", "payoff", "close"] }, speed: { type: "number" } }, required: ["clipId", "in", "out", "role", "note", "transition", "sound", "purpose", "speed"] } },
     genre: { type: "string", enum: ["one_take_skit", "before_after_match", "sports_montage", "food_reel", "food_reel_text_led", "product_ab", "talking_head_reel", "saas_demo", "two_act_story"] },
     text: { type: "array", items: { type: "object", additionalProperties: false, properties: { at: { type: "number" }, end: { type: "number" }, text: { type: "string" }, role: { type: "string", enum: ["opening", "mid", "cta"] } }, required: ["at", "end", "text", "role"] } },
     enhance: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, kind: { type: "string", enum: ["brighten", "darken", "warm", "cool", "contrast"] }, amount: { type: "string", enum: ["slight", "moderate"] }, why: { type: "string" } }, required: ["clipId", "kind", "amount", "why"] } },
@@ -388,6 +388,11 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
 - Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others. The person's own words (under "The person's own words:") decide each property they mention; for each one they say nothing about, SOCIA's defaults apply.
 - A reference whose text pattern is "chapter" (one small line that stays up through a part of the video) gets chapter lines, not per-shot lines: one per part, on from the part's first frame to its last, in the middle of the frame, short; the part change is a "leak" join when the reference washes to light there.`;
 
+/** The director's check of a cut (lib/studioClips/storyCheck.ts builds what it sees and reads the answer). */
+export async function storyVerdict<T>(system: string, content: Content, schema: unknown, usage: { ownerId?: string; onUsage?: OnUsage }): Promise<{ data: T; model: string }> {
+  return structured<T>("studio_review", system, content, schema, TASKS.studio_review.maxTokens, { ownerId: usage.ownerId, feature: "clip_edl", ...(usage.onUsage ? { onUsage: usage.onUsage } : {}) });
+}
+
 /**
  * `decisionStep` (CREATIVE_DECISION_ENGINE=1, a cut from a brief only; lib/creativeDecision/decide.ts): the answer may
  * also carry the reading of the person's own words the decision step needs (lib/creativeDecision/answer.ts), in the same
@@ -411,6 +416,8 @@ The house style above sets the genre, length, pace and text density; the format 
 - genre: the house-style genre you cut this as (one of the ids above). A one_take_skit is ONE segment of 7 to 12 seconds; a before_after_match is 2 or 3; the pacing rules allow those long holds only when the genre says so.
 - segments: in order; each has a clip id and clip-relative in/out seconds inside that clip, preferring the chosen moments; the first segment is the opener (the strongest attention-holding moment or the spoken hook); the last is the ending. 3 to 10 segments.
 - Plan the story before choosing times, and give every segment its purpose: "hook" (the reason to keep watching, on screen in the first 2 seconds), "context" (what this is, only when the viewer needs it), "development" (something new each time: the next step, more proof, never the same point again), "payoff" (what the opening promised, actually shown) and "close" (the brand, the place or the ask). Every cut has a hook and a payoff. A segment that adds nothing new is left out: a professional editor improves a video by removing things.
+- The story comes first (Noah, 2026-12-11: a cut that "doesn't make sense" lost its ending). Before choosing any times, list the beats the brief names, in its order, and its ending moment ("the lid closes", "the first bite", the logo). Give every beat a segment that shows it; read every clip's frames before saying a beat isn't in the footage. When the brief names how it ends, the cut ends on that moment as it happens. Never go back to an earlier step: once the story moves on, it doesn't return.
+- speed: each segment's playback rate, 1 (as filmed) to 2. A slow step of a process, a long take of repeated work, or anything the brief wants fast ("fast", "quick", "against the clock", "race", "rush", "speed run") is shown WHOLE and sped up 1.4 to 2, not cut into pieces and not left long at 1. A sped-up segment may run 2 to 4 seconds on screen. The hook, the payoff and the ending run at 1, and so does any segment where someone talks.
 - When someone talks: cut between sentences, never inside one; keep a pause that sets up a punchline or a reveal; leave out false starts, a repeated explanation and dead air. Don't cut away before a line is understood.
 - Edit the way the owner taught you, from a cut they approved:
   - Choose shots from what you can see happening in the frames and the moments, with exact in and out points. Each segment starts when its action starts and ends when it's done. Leave out anything where nothing happens, a hand or arm covers the subject, or a shadow falls across half of it.
@@ -432,6 +439,7 @@ The house style above sets the genre, length, pace and text density; the format 
 - enhance: only for clips whose MEASUREMENTS say they are darker, brighter, cooler or warmer than the others, or low in contrast. These are checked against the numbers afterwards; unsupported ones are dropped.
 - cta: a closing ask that fits the goal, or "". caption: a post caption in the brand's voice (with the ask when there is one).
 - music: one sentence recommending a style, tempo range and level ("keep it low under speech"); NEVER a specific song or artist. When a measured note on what sound has worked for this account is given, the recommendation must agree with it.
+- A stopwatch or timer the person asks for is drawn by SOCIA over the whole cut, counting up: never write that one can't be shown or that one has to be filmed.
 - notes: anything the editor must know (e.g. "cut away before the pan shakes at 7s").
 - emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
   const content: Content = [

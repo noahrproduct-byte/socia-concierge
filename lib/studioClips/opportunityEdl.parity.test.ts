@@ -15,6 +15,9 @@ vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
 import { opportunityEdl } from "./analysis";
 import { FIXTURE_ACCT, FIXTURE_BRIEF, FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 
+// These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in editQuality.test.ts.
+process.env.STUDIO_STORY_CHECK = "0";
+
 const answer = () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"segments":[]}' }], usage: {} });
 
 describe("the cut's model call with EDITING_KNOWLEDGE off", () => {
