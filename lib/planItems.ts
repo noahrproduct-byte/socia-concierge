@@ -3,6 +3,7 @@
 // names none). Older saved plans lack the newer fields; readers treat them
 // as optional. Pure.
 
+import { cleanTakes, isClipId } from "./guidedCreation";
 import type { Deliverable, EvidenceSplit, PlanBeat, PlanDecision, PlanMade } from "./schema";
 import type { OwnPostRef } from "./planEvidenceFormat";
 import { sanitizeGuide } from "./studioGuide";
@@ -79,6 +80,7 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   for (const raw of v.slice(0, 12)) {
     if (out.length >= 4) break;
     const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const takes = cleanTakes(b.takes);
     const label = clip(b.label as string, 40);
     const show = clip(b.show as string, 220);
     const say = clip(b.say as string, 240);
@@ -86,7 +88,7 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
     const to = Math.max(0, Math.min(180, Math.round(Number(b.to))));
     if (!label || !show || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
     if (out.length && from < out[out.length - 1].from) continue;
-    out.push({ label, from, to, show, ...(say ? { say } : {}), ...(isFrameJob(b.frameJob) ? { frameJob: b.frameJob } : {}), ...(isFramePath(b.frame) ? { frame: b.frame } : {}), ...(b.filmed === true ? { filmed: true as const } : {}) });
+    out.push({ label, from, to, show, ...(say ? { say } : {}), ...(isFrameJob(b.frameJob) ? { frameJob: b.frameJob } : {}), ...(isFramePath(b.frame) ? { frame: b.frame } : {}), ...(b.filmed === true ? { filmed: true as const } : {}), ...(takes ? { takes } : {}) });
   }
   return out.length >= 2 ? out : undefined;
 }
@@ -164,6 +166,8 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     pickedRef: cleanPlanReference(p.pickedRef) ?? undefined,
     animated: p.animated === true ? true : undefined,
     slot: p.animated === true && (p.slot === 1 || p.slot === 2) ? p.slot : undefined,
+    // Guided Creation: the studio project holding this post's footage (lib/guidedCreation.ts).
+    footage: isClipId(p.footage) ? p.footage : undefined,
   };
 }
 
@@ -183,7 +187,7 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const r = raw as Record<string, unknown>;
     const core = Object.fromEntries(Object.entries(CORE).map(([k, n]) => [k, typeof r[k] === "string" ? (r[k] as string).slice(0, n) : ""])) as Pick<PlanItem, "day" | "concept" | "hook" | "format" | "rationale" | "evidence" | "predictedPerformance">;
     if (!core.day || !core.concept) return [];
-    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"] });
+    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string });
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
     const made = cleanMade(r.made);

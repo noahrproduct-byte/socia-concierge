@@ -1,5 +1,6 @@
 "use client";
 
+import GuidedShots from "@/components/plan/GuidedShots";
 import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
 import { useEffect, useMemo, useState } from "react";
@@ -1050,6 +1051,18 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   )}
                   {post.hook.trim() && (
                     <div className="pf-hook"><b><Zap size={15} aria-hidden /> Hook</b><span>{post.hook}</span></div>
+                  )}
+                  {/* Guided Creation: each shot takes its footage, then the video is built from it (Noah, 2026-12-10). */}
+                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && (
+                    <GuidedShots
+                      key={`gc-${i}-${post.id ?? ""}`}
+                      beats={post.beats}
+                      footage={post.footage}
+                      idea={post.title ?? post.hook}
+                      direction={post.direction}
+                      editing={post.editing}
+                      onSave={(patch) => persist(withItem(i, patch.footage !== undefined ? { footage: patch.footage } : { beats: patch.beats! }), "")}
+                    />
                   )}
                   {post.beats?.length ? (
                     <DrawStoryboard
