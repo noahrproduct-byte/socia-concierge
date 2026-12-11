@@ -47,7 +47,23 @@ export function trustedTtVideos(row: TtConnRow, now = new Date()): { videos: TtV
   const raw: TtVideo[] = Array.isArray(row.videos) ? (row.videos as TtVideo[]) : [];
   const withheld = ttCountsWithheld(row.likes_count, raw, now);
   if (!withheld) return { videos: raw, withheld };
-  return { videos: raw.map((v) => ({ ...v, views: null, likes: null, comments: null, shares: null })), withheld };
+  // Views are withheld by definition. Likes, comments and shares are withheld
+  // only when every settled video reports 0 for that count too: in production
+  // TikTok sent real comment counts (1, 7, 4) beside 0 views and 0 likes, so a
+  // count that is non-zero anywhere is real and kept.
+  const settled = raw.filter((v) => v.createdAt && now.getTime() - new Date(v.createdAt).getTime() >= SETTLE_MS);
+  const allZero = (k: "likes" | "comments" | "shares") => settled.every((v) => v[k] === 0);
+  const drop = { likes: allZero("likes"), comments: allZero("comments"), shares: allZero("shares") };
+  return {
+    videos: raw.map((v) => ({
+      ...v,
+      views: null,
+      likes: drop.likes ? null : v.likes,
+      comments: drop.comments ? null : v.comments,
+      shares: drop.shares ? null : v.shares,
+    })),
+    withheld,
+  };
 }
 
 export type TtStat = { key: string; label: string; value: string; note: string; status: "ok" | "unavailable" | "collecting" };
@@ -179,7 +195,7 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     followerStats,
     rankBasis,
     countsNote: withheld
-      ? "TikTok sent 0 views for every recent video, but your account has lifetime likes, so those counts can't be right. SOCIA shows them as not reported instead of zero, and asks TikTok again on every daily sync."
+      ? "TikTok sent 0 views for every recent video while your account has lifetime likes, so those counts can't be right. SOCIA shows them as not reported instead of zero, keeps the counts that look real, and asks TikTok again on every daily sync."
       : null,
     syncedAt,
     syncedLabel,

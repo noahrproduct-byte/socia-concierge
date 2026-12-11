@@ -39,7 +39,7 @@ function VideoTable({ rows, compact = false }: { rows: TtTopVideo[]; compact?: b
             <th>Video</th>
             <th className="num">Views</th>
             <th className="num">Likes</th>
-            {!compact && <th className="num">Comments</th>}
+            <th className="num">Comments</th>
             {!compact && <th className="num">Shares</th>}
           </tr>
         </thead>
@@ -62,7 +62,7 @@ function VideoTable({ rows, compact = false }: { rows: TtTopVideo[]; compact?: b
               </td>
               <td className="num">{count(v.views)}</td>
               <td className="num">{count(v.likes)}</td>
-              {!compact && <td className="num">{count(v.comments)}</td>}
+              <td className="num">{count(v.comments)}</td>
               {!compact && <td className="num">{count(v.shares)}</td>}
             </tr>
           ))}
@@ -111,9 +111,8 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
           </div>
           <PlatformLimit title="Performance Over Time" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />
           <section className="ov-card" aria-labelledby="tt-top-h">
-            <div className="ov-card-head wrap">
-              <h2 id="tt-top-h">Top videos</h2>
-              <span className="ov-card-sub">{BASIS[d.rankBasis]}</span>
+            <div className="ov-card-head">
+              <div><h2 id="tt-top-h">Top videos</h2><span className="ov-card-sub">{BASIS[d.rankBasis]}</span></div>
               {d.videos.length > d.topVideos.length && <button type="button" className="ov-link" onClick={() => go("content")}>All videos <ArrowRight size={13} /></button>}
             </div>
             {d.topVideos.length ? <VideoTable rows={d.topVideos} compact /> : (
@@ -126,9 +125,8 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
       {/* ================================================== CONTENT */}
       {tab === "content" && (
         <section className="ov-card" id="posts" aria-labelledby="tt-ct-h">
-          <div className="ov-card-head wrap">
-            <h2 id="tt-ct-h">Content Performance</h2>
-            <span className="ov-card-sub">{CAP.content.note}</span>
+          <div className="ov-card-head">
+            <div><h2 id="tt-ct-h">Content Performance</h2><span className="ov-card-sub">{CAP.content.note}</span></div>
           </div>
           {d.videos.length ? <VideoTable rows={d.videos} /> : (
             <div className="ov-empty small"><b>No videos synced yet</b><p>Your recent TikTok videos appear here after the next sync.</p></div>
