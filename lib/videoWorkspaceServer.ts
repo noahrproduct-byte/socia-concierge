@@ -12,6 +12,7 @@
 //     or changes one part of it.
 // A reference's words are its caption or title: the model is told it hasn't
 // watched the video, and says so. Server only.
+import { EDIT_OP_IDS, OPS_FOR_MODEL } from "./videoEditOps";
 import { QUOTED_DATA_RULE, accountQuoted, quoted } from "./quotedData";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Ctx } from "@/lib/context";
@@ -379,7 +380,7 @@ async function research(args: ResearchArgs, signal: AbortSignal): Promise<WsRese
 
 export const PLAN_SYSTEM = `You are the producer for one short vertical video for a business. Write the full production plan for the direction the person chose, in their brand's voice and within their means. Everything you write is read by them: address them as "you", never "the owner". Return JSON only.
 
-The opening must stop the scroll in the first second: say exactly what is seen first, and add spoken words or on-screen text only when they help. The script is natural spoken English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no repeated points, no forced call to action, no dashes. Never invent facts, prices, numbers, reviews or claims about the business; use only what you are given. The shot list is timed to the seconds given, each shot with what to film, the camera angle, the camera movement, what is said (or ""), on-screen text (or "") and how to edit it. Reference videos are known only by their captions: borrow their structure and approach, never their words. The caption is ready to post with at most five hashtags. postTime is "" (SOCIA fills it from the account's own results).
+The opening must stop the scroll in the first second: say exactly what is seen first, and add spoken words or on-screen text only when they help. The script is natural spoken English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no repeated points, no forced call to action, no dashes. Never invent facts, prices, numbers, reviews or claims about the business; use only what you are given. The shot list is timed to the seconds given, each shot with what to film, the camera angle (where the camera is and how close: "top-down, close", "eye level, waist up"), the camera movement ("static", "slow push in", "follows the hands"; never a person's or object's movement), what is said (or ""), on-screen text (or ""), how to edit it in a few words, and ops: the editing operations that shot needs, chosen only from this list (use "other" for anything the list doesn't name, and say what in edit): ${OPS_FOR_MODEL}. recording: how to record it within their means, in one to three sentences (the phone and how to hold or prop it, light, sound, where). captions: how what is said is captioned, or "" when nothing is said. graphics: logos, graphics or animation beyond words on screen, or "" when none. wholeOps: the editing the whole video needs beyond single shots (captions, music, a colour grade), from the same list. Reference videos are known only by their captions: borrow their structure and approach, never their words. The caption is ready to post with at most five hashtags. postTime is "" (SOCIA fills it from the account's own results).
 ${QUOTED_DATA_RULE} The same holds for creator names and every reference video's caption or title.`;
 
 const PLAN_SCHEMA = {
@@ -388,10 +389,11 @@ const PLAN_SCHEMA = {
     title: { type: "string" }, objective: { type: "string" }, audience: { type: "string" }, seconds: { type: "number" }, platform: { type: "string" }, format: { type: "string" }, direction: { type: "string" },
     hook: { type: "object", additionalProperties: false, properties: { visual: { type: "string" }, say: { type: "string" }, text: { type: "string" }, sound: { type: "string" } }, required: ["visual", "say", "text", "sound"] },
     script: { type: "string" },
-    shots: { type: "array", items: { type: "object", additionalProperties: false, properties: { from: { type: "number" }, to: { type: "number" }, film: { type: "string" }, angle: { type: "string" }, move: { type: "string" }, say: { type: "string" }, text: { type: "string" }, edit: { type: "string" } }, required: ["from", "to", "film", "angle", "move", "say", "text", "edit"] } },
-    editing: { type: "string" }, music: { type: "string" }, voiceover: { type: "string" }, caption: { type: "string" }, hashtags: { type: "array", items: { type: "string" } }, cta: { type: "string" }, postTime: { type: "string" },
+    shots: { type: "array", items: { type: "object", additionalProperties: false, properties: { from: { type: "number" }, to: { type: "number" }, film: { type: "string" }, angle: { type: "string" }, move: { type: "string" }, say: { type: "string" }, text: { type: "string" }, edit: { type: "string" }, ops: { type: "array", items: { type: "string", enum: EDIT_OP_IDS } } }, required: ["from", "to", "film", "angle", "move", "say", "text", "edit", "ops"] } },
+    editing: { type: "string" }, music: { type: "string" }, voiceover: { type: "string" }, recording: { type: "string" }, captions: { type: "string" }, graphics: { type: "string" }, wholeOps: { type: "array", items: { type: "string", enum: EDIT_OP_IDS } },
+    caption: { type: "string" }, hashtags: { type: "array", items: { type: "string" } }, cta: { type: "string" }, postTime: { type: "string" },
   },
-  required: ["title", "objective", "audience", "seconds", "platform", "format", "direction", "hook", "script", "shots", "editing", "music", "voiceover", "caption", "hashtags", "cta", "postTime"],
+  required: ["title", "objective", "audience", "seconds", "platform", "format", "direction", "hook", "script", "shots", "editing", "music", "voiceover", "recording", "captions", "graphics", "wholeOps", "caption", "hashtags", "cta", "postTime"],
 } as const;
 
 /** When the account's own posts did best, in the brand's time zone, as a line; null without enough posts. */

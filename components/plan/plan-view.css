@@ -1,0 +1,44 @@
+/* Help me make a video, the production plan (PlanView.tsx). The shots use the storyboard's classes (shot-plan.css);
+   these are the plan's own parts. Tokens only. */
+
+.pv { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.pv-head { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.pv .pv-head h3, .s-shell .s-content .pv .pv-head h3 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: normal; text-transform: none; color: var(--ink); text-wrap: balance; }
+.pv-dir { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
+.pv-hook q, .pv-part-body q, .pv-lines q { color: var(--ink); font-weight: var(--fw-medium); }
+.pv-muted { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+.pv-part-body { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); overflow-wrap: anywhere; }
+.pv-part-body p { margin: 0; }
+
+/* Who does each edit: SOCIA's editor, the editor in part, or by hand. */
+.pv-ops { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.pv-op {
+  display: inline-flex; align-items: center; gap: var(--sp-1); padding: 2px var(--sp-2);
+  border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface);
+  font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink);
+}
+.pv-op-who { color: var(--ink-3); }
+.pv-op.is-editor > svg { color: var(--success-text); }
+.pv-op.is-part > svg { color: var(--warning); }
+.pv-op.is-hand > svg { color: var(--ink-2); }
+
+.pv-script {
+  width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-card);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-body); resize: vertical;
+}
+.pv-script:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.pv-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.pv-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
+
+.pv-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-card); }
+.pv-check li + li { border-top: 1px solid var(--border); }
+.pv-check label { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); cursor: pointer; }
+.pv-check input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.pv-check span { display: flex; flex-direction: column; min-width: 0; }
+.pv-check b { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); color: var(--ink); }
+.pv-check small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); overflow-wrap: anywhere; }
+.pv-check input:checked + span b { color: var(--ink-3); text-decoration: line-through; }
+
+.pv-hand, .pv-pub { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.pv .pv-hand h3, .pv .pv-pub h3, .s-shell .s-content .pv :is(.pv-hand, .pv-pub) h3 { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); letter-spacing: normal; text-transform: none; color: var(--ink); }
+.pv-pub p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }

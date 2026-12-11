@@ -13,10 +13,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Clapperboard, Copy, Loader2, Search } from "lucide-react";
 import { Directions, Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
+import PlanView from "./PlanView";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { briefText, editorHandoffOf, keptChecks, planItemOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -24,9 +25,9 @@ const OLD_PREFIX = "socia.videoWorkspace.v2.";
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CHANGE_LABEL: Record<PlanChange, string> = { hook: "Improve the hook", script: "Rewrite the script", engaging: "More engaging", cinematic: "More cinematic", simpler: "Simplify filming", shorter: "Shorten it" };
 
-type Saved = { idea: string; research: WsResearch | null; picked: string[]; chosen: string | null; plan: WsPlan | null };
+/** `checks`: the plan's checklist ticks (PlanView), kept with it; a new or rewritten plan starts with none. */
+type Saved = { idea: string; research: WsResearch | null; picked: string[]; chosen: string | null; plan: WsPlan | null; checks?: string[] };
 
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /** An example of a video idea in the business's own world, so the box never shows the same line to everyone. */
 export function ideaExample(niche: string | null): string {
@@ -68,6 +69,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   useEffect(() => {
     let v: Saved | null = null;
     try { OLD_STORES.forEach((k) => window.localStorage.removeItem(k)); window.localStorage.removeItem(`${OLD_PREFIX}${brandKey}`); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
+    // A plan kept from before a change to its shape (2026-12-05: ops, recording, captions, graphics) is read through
+    // the sanitizer, like anything from outside, so it opens with the new parts empty.
+    if (v) v = { ...v, plan: v.plan ? sanitizePlan(v.plan) : null, checks: Array.isArray(v.checks) ? v.checks.filter((k): k is string => typeof k === "string") : [] };
     setS(v ?? { idea: "", research: null, picked: [], chosen: null, plan: null });
     setCachedFor(null); setBusy(null); setError(null); setNote(null); setStages([]);
     setLoaded(brandKey);
@@ -132,7 +136,13 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     try {
       const j = await call({ step: "plan", idea: s.idea, direction: chosen, refs: picked, ...(change && s.plan ? { change, current: s.plan } : {}) });
       if (brandNow.current !== forBrand) return;
-      setS((x) => ({ ...x, plan: j.plan as WsPlan }));
+      const next = sanitizePlan(j.plan);
+      if (!next) throw new Error("SOCIA's plan came back incomplete. Try again.");
+      // Ticks stay on the shots a change kept; ticks on shots it rewrote go, and the person is told.
+      const was = s.checks ?? [];
+      const kept = keptChecks(was, next);
+      setS((x) => ({ ...x, plan: next, checks: kept }));
+      if (was.length > kept.length) setNote(`${was.length - kept.length === 1 ? "One checklist tick was" : `${was.length - kept.length} checklist ticks were`} for a part this change rewrote, so ${was.length - kept.length === 1 ? "it was" : "they were"} cleared.`);
     } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
   const edit = (patch: Partial<WsPlan>) => setS((x) => (x.plan ? { ...x, plan: { ...x.plan, ...patch } } : x));
@@ -142,7 +152,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     // The chosen Reel goes to the editor's reference slot when its file can be served; the prompt never carries its link or numbers.
     const ref = picked.find((r) => r.platform === "instagram" && servedVideoOf(r));
     const reference = ref ? { url: servedVideoOf(ref)!, name: `${ref.creator} ${ref.format}.mp4` } : undefined;
-    handFiles("edit", [], { prompt: editorPromptOf(s.plan), ...(reference ? { reference } : {}) });
+    // The person's idea goes as their own words; SOCIA's plan as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
+    const { prompt, guide } = editorHandoffOf(s.plan, s.idea);
+    handFiles("edit", [], { ...(prompt ? { prompt, theirs: true } : {}), guide, ...(reference ? { reference } : {}) });
     router.push("/studio?mode=edit");
   };
   const addToPlan = async () => {
@@ -214,59 +226,14 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       )}
 
       {s.plan && (
-        <div className="vw-plan" aria-label="Production plan">
-          <div className="vw-sec">
-            <h3>{s.plan.title}</h3>
-            <dl className="vw-over">
-              {[["Goal", s.plan.objective], ["For", s.plan.audience], ["Length", `About ${Math.round(s.plan.seconds)} seconds`], ["Where", `${s.plan.platform} ${s.plan.format}`], ["Direction", s.plan.direction]].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
-          </div>
-          <div className="vw-sec">
-            <h3>Opening</h3>
-            <ul className="vw-hook">
-              {s.plan.hook.visual && <li><b>First thing seen:</b> {s.plan.hook.visual}</li>}
-              {s.plan.hook.text && <li><b>On screen:</b> &ldquo;{s.plan.hook.text}&rdquo;</li>}
-              {s.plan.hook.say && <li><b>Said:</b> &ldquo;{s.plan.hook.say}&rdquo;</li>}
-              {s.plan.hook.sound && <li><b>Sound:</b> {s.plan.hook.sound}</li>}
-            </ul>
-          </div>
-          {s.plan.script && (
-            <div className="vw-sec">
-              <h3>Script</h3>
-              <textarea className="vw-script" rows={6} value={s.plan.script} disabled={Boolean(busy)} onChange={(e) => edit({ script: e.target.value })} aria-label="Script, edit freely" />
-              <small className="vw-muted">Edit anything here; it&apos;s free and goes to the editor as written.</small>
-            </div>
-          )}
-          <div className="vw-sec">
-            <h3>Shot list</h3>
-            <ol className="vw-shots">
-              {s.plan.shots.map((x, i) => (
-                <li key={i}>
-                  <span className="vw-time">{clock(x.from)}–{clock(x.to)}</span>
-                  <div>
-                    <b>{x.film}</b>
-                    <small>{[x.angle, x.move].filter(Boolean).join(", ")}</small>
-                    {x.say && <small>Say: &ldquo;{x.say}&rdquo;</small>}
-                    {x.text && <small>On screen: &ldquo;{x.text}&rdquo;</small>}
-                    {x.edit && <small>Edit: {x.edit}</small>}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-          <details className="vw-sec vw-more" open>
-            <summary>Editing, music and voiceover</summary>
-            {s.plan.editing && <p><b>Editing:</b> {s.plan.editing}</p>}
-            {s.plan.music && <p><b>Music:</b> {s.plan.music} Use a track you have the right to use: add it in the editor under Sound.</p>}
-            {s.plan.voiceover && <p><b>Voiceover:</b> {s.plan.voiceover} The editor writes it for your approval before any audio is made.</p>}
-          </details>
-          <div className="vw-sec">
-            <h3>Publishing</h3>
-            <textarea className="vw-script" rows={4} value={s.plan.caption} disabled={Boolean(busy)} onChange={(e) => edit({ caption: e.target.value })} aria-label="Caption, edit freely" />
-            {s.plan.hashtags.length > 0 && <small className="vw-muted">{s.plan.hashtags.join(" ")}</small>}
-            {s.plan.cta && <p className="vw-line"><b>Call to action:</b> {s.plan.cta}</p>}
-            <p className="vw-line"><b>When to post:</b> {s.plan.postTime || "SOCIA needs more of your own posts to say; use your Calendar's best window."}</p>
-          </div>
+        <div className="vw-plan">
+          <PlanView
+            plan={s.plan}
+            busy={Boolean(busy)}
+            onEdit={edit}
+            checks={s.checks ?? []}
+            onCheck={(key, on) => setS((x) => ({ ...x, checks: on ? [...new Set([...(x.checks ?? []), key])] : (x.checks ?? []).filter((k) => k !== key) }))}
+          />
 
           <div className="vw-changes" aria-label="Change one part">
             {(Object.keys(PLAN_CHANGES) as PlanChange[]).map((c) => (

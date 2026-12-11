@@ -4,7 +4,8 @@
 .sp { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .sp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 /* The Planner styles section headings as small capitals; this one reads as a heading. */
-.sp .sp-head h3 { margin: 0; font-size: var(--fs-lead); line-height: var(--lh-lead); font-weight: var(--fw-semibold); letter-spacing: normal; text-transform: none; color: var(--ink); }
+/* The app shell styles small headings with more weight (.s-shell .s-content :is(... .cpl-rsec h3 ...)); this outranks it. */
+.sp .sp-head h3, .s-shell .s-content .sp .sp-head h3 { margin: 0; font-size: var(--fs-lead); line-height: var(--lh-lead); font-weight: var(--fw-semibold); letter-spacing: normal; text-transform: none; color: var(--ink); }
 
 .sp-panel { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .sp-n {
