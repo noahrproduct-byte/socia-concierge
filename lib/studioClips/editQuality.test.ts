@@ -50,7 +50,10 @@ const clip = (over: Partial<ClipForEdl> & { id: string; position: number }): Cli
 describe("captions only when someone talks through the video", () => {
   const chatter = clip({ id: "s", position: 0, hasSpeech: true, durationSec: 4.5, words: tr("en", [["How", 0, 200], ["do", 200, 300], ["you", 300, 300], ["want", 400, 700], ["it?", 1000, 1100]]).words });
   const b = clip({ id: "b", position: 1, durationSec: 35 });
-  // A cut that opens on words gets captions (a spoken hook; the director's check watches whether they belong).
+  it("a line of kitchen chatter opening a 20 s food cut gets no captions", () => {
+    const { edl } = validateEdl({ targetSec: { min: 15, max: 25 }, segments: [{ clipId: "s", in: 0, out: 3 }, { clipId: "b", in: 0, out: 17 }], text: [] }, [chatter, b]);
+    expect(edl.captions).toBeNull();
+  });
   it("a line of kitchen chatter inside a 20 s food cut gets no captions", () => {
     const { edl } = validateEdl({ targetSec: { min: 15, max: 25 }, segments: [{ clipId: "b", in: 0, out: 8 }, { clipId: "s", in: 0, out: 3 }, { clipId: "b", in: 10, out: 19 }], text: [] }, [chatter, b]);
     expect(spokenShare(edl.segments, [chatter, b])).toBeLessThan(CAPTION_SPOKEN_SHARE);
