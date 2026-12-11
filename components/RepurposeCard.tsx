@@ -25,7 +25,13 @@ const both = (ps: Platform[]) => {
   return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 };
 
-export default function RepurposeCard({ candidates }: { candidates: Candidate[] }) {
+/**
+ * `variant="again"`: smart reposting (lib/smartRepost.ts), the same post on the
+ * same platform. The draft keeps the original caption: no caption is written
+ * (no AI), the person edits it in Create post if they want.
+ */
+export default function RepurposeCard({ candidates, variant = "elsewhere" }: { candidates: (Candidate & { ageDays?: number })[]; variant?: "elsewhere" | "again" }) {
+  const again = variant === "again";
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ key: string; text: string } | null>(null);
@@ -45,7 +51,7 @@ export default function RepurposeCard({ candidates }: { candidates: Candidate[] 
         setBusy(null);
         return;
       }
-      markRepurposeCaptions(j.postId);
+      if (!again) markRepurposeCaptions(j.postId);
       router.push(`/create?post=${encodeURIComponent(j.postId)}`);
     } catch {
       setError({ key: c.key, text: "SOCIA couldn't make the draft. Check your connection and try again." });
@@ -55,9 +61,11 @@ export default function RepurposeCard({ candidates }: { candidates: Candidate[] 
 
   return (
     <Card>
-      <CardHeader title="Worth posting again" />
+      <CardHeader title={again ? "Ready to post again" : "Worth posting again"} />
       <p className="s-source" style={{ margin: "0 0 var(--sp-3)" }}>
-        Your best recent posts that are not on your other platforms yet. One click makes a draft with a caption written for each one.
+        {again
+          ? <>Top posts old enough to share again on the same platform, with no copy waiting or sent recently. One click makes a draft with the original caption; nothing goes out until you schedule it. <a href="/settings#reposting">Reposting settings</a></>
+          : "Your best recent posts that are not on your other platforms yet. One click makes a draft with a caption written for each one."}
       </p>
       <ul className="dash-rows">
         {candidates.map((c) => (
@@ -84,10 +92,10 @@ export default function RepurposeCard({ candidates }: { candidates: Candidate[] 
                   </>
                 )}
               </small>
-              <small>
+              {again ? <small>Posted {c.ageDays} days ago. Promotions, events and dated posts are left out.</small> : <small>
                 {c.checked.length ? `Not found on your ${list(c.checked)}.` : null}
                 {c.checked.length < c.targets.length ? `${c.checked.length ? " " : ""}${both(c.targets.filter((p) => !c.checked.includes(p)))}: SOCIA couldn't check.` : null}
-              </small>
+              </small>}
               {error?.key === c.key && (
                 <small className="s-error" role="alert">
                   {error.text}
@@ -96,13 +104,15 @@ export default function RepurposeCard({ candidates }: { candidates: Candidate[] 
             </span>
             <span className="dash-row-acts">
               <Button size="sm" busy={busy === c.key} disabled={busy !== null} onClick={() => void repurpose(c)}>
-                {busy === c.key ? "Copying" : `Post to ${both(c.targets)}`}
+                {busy === c.key ? "Copying" : again ? `Repost draft for ${both(c.targets)}` : `Post to ${both(c.targets)}`}
               </Button>
             </span>
           </li>
         ))}
       </ul>
-      <CardSource>Measured against your own median on each platform over the last 90 days. A post counts as already there when SOCIA sent it there or finds the same caption.</CardSource>
+      <CardSource>{again
+        ? "At least 1.5 times your own median on that platform, measured against 5 or more of your posts. That says how it did, not why."
+        : "Measured against your own median on each platform over the last 90 days. A post counts as already there when SOCIA sent it there or finds the same caption."}</CardSource>
     </Card>
   );
 }

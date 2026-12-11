@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Bot,
   Target,
+  Repeat2,
 } from "lucide-react";
 import { getViewer } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
@@ -26,6 +27,7 @@ import { animatedAllowed } from "@/lib/planMixLoad";
 import StrategistSettings from "@/components/StrategistSettings";
 import AnimatedChoice from "@/components/animated/AnimatedChoice";
 import AutomaticAiSwitch from "@/components/settings/AutomaticAiSwitch";
+import RepostSettings from "@/components/settings/RepostSettings";
 import IntelligenceCard, { type IntelState } from "@/components/IntelligenceCard";
 import SecurityCard from "@/components/SecurityCard";
 import SettingsNav from "@/components/SettingsNav";
@@ -212,6 +214,8 @@ export default async function SettingsPage({
   // read stay unknown (never 0); the over-limit state is computed from the
   // same lists the meters render, so the two never disagree.
   const ent = await getEntitlements(supabase, user.id);
+  // Smart reposting follows the brand owner's plan, as the route does.
+  const repostPlanOk = canUseFeature(connCtx.isOwner ? ent : await getEntitlements(connCtx.client, connCtx.ownerId), "repurposing");
   const billing = await readBillingInfo(supabase, user.id);
   const billingNotice =
     billingParam === "success"
@@ -460,6 +464,15 @@ export default async function SettingsPage({
                 <span className="st2-card-note">Your goals, audience and what you can make</span>
               </div>
               <GrowthProfileCard initial={brandDetail?.growth ?? {}} goals={growthGoals.goals} goalsReady={growthGoals.tableReady} connected={connectedPlatforms} />
+            </section>
+
+            <section className="st2-card" id="reposting">
+              <div className="st2-card-head">
+                <span className="st2-card-ico"><Repeat2 size={15} /></span>
+                <h3>Reposting</h3>
+                <span className="st2-card-note">Your best posts, suggested again when they are old enough</span>
+              </div>
+              <RepostSettings canEdit={can(connCtx, "publish")} planAllows={repostPlanOk} />
             </section>
 
             {/* 1b — Brand Workspaces */}

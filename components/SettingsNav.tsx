@@ -24,6 +24,7 @@ import {
   Scissors,
   SunMoon,
   type LucideIcon,
+  Repeat2,
 } from "lucide-react";
 
 type Item = { id: string; label: string; Icon: LucideIcon };
@@ -40,6 +41,7 @@ const GROUPS: Group[] = [
       { id: "offer", label: "What you offer", Icon: Globe },
       { id: "place", label: "Your place", Icon: MapPin },
       { id: "growth", label: "Growth Profile", Icon: Target },
+      { id: "reposting", label: "Reposting", Icon: Repeat2 },
       { id: "workspaces", label: "Brand Workspaces", Icon: Briefcase },
       { id: "team", label: "Team", Icon: Users },
       { id: "accounts", label: "Connected Accounts", Icon: Share2 },
