@@ -6,8 +6,10 @@
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
-import { Download, Lightbulb, ArrowRight, Target, Sparkles } from "lucide-react";
+import { Lightbulb, ArrowRight, Target } from "lucide-react";
 import { askSocia } from "@/lib/ask";
+import { useAnalyticsSection } from "./analytics/AnalyticsFrame";
+import type { SectionId } from "@/lib/analyticsSections";
 import KpiCard from "./ov/KpiCard";
 import OverviewChart from "./ov/OverviewChart";
 import PointDrawer from "./ov/PointDrawer";
@@ -22,8 +24,6 @@ import ContentLibrary, { type LibraryPost } from "./ContentLibrary";
 import { InsightList } from "./ov/Insights";
 import BestTimes from "./ov/BestTimes";
 import AudienceBars from "./ov/AudienceBars";
-import DateRangeSelector from "./DateRangeSelector";
-import AccountSwitcher from "./AccountSwitcher";
 import Mounted from "./ov/Mounted";
 import MultiLineChart, { type OverlayLine } from "./ov/MultiLineChart";
 import WhatChanged, { type ChangeItem } from "./ov/WhatChanged";
@@ -131,20 +131,14 @@ const OPEN_GATE: AnalyticsGate = { postingTimes: null, growth: null, comparison:
 const OVERLAY_METRIC_ORDER: GraphMetric[] = ["views", "engagement", "reach", "followers", "watch_time", "net_followers"];
 const PLATFORM_TINT: Record<GraphAccount["platform"], string> = { instagram: "#d6357a", youtube: "#e0332a", facebook: "#1877f2", tiktok: "#22d3ee" };
 
-type Tab = "overview" | "content" | "audience" | "times" | "growth";
-const TABS: [Tab, string][] = [["overview", "Overview"], ["content", "Content Performance"], ["audience", "Audience"], ["times", "Posting Times"], ["growth", "Growth"]];
+type Tab = SectionId;
 const METRICS: MetricId[] = ["views", "engagement", "followers", "reach"];
 const FG: { id: FollowerGranularity; label: string }[] = [{ id: "day", label: "Daily" }, { id: "week", label: "Weekly" }, { id: "month", label: "Monthly" }];
 
-const hashTab = (h: string): Tab | null => {
-  const id = h.replace(/^#(an-)?/, "");
-  if (id === "posts") return "content";
-  return (TABS.find(([t]) => t === id)?.[0] as Tab | undefined) ?? null;
-};
 
 export default function AnalyticsV3({ d }: { d: AnalyticsData }) {
   const gate = d.gate ?? OPEN_GATE;
-  const [tab, setTabState] = useState<Tab>("overview");
+  const { section: tab, setSection } = useAnalyticsSection();
   const [metric, setMetric] = useState<MetricId>(d.series.views.provenance === "unavailable" ? "engagement" : "views");
   const [compare, setCompare] = useState(true);
   const [gran, setGran] = useState<Granularity>(d.rangeDays > 31 ? "week" : "day");
@@ -161,17 +155,11 @@ export default function AnalyticsV3({ d }: { d: AnalyticsData }) {
   const [acctSel, setAcctSel] = useState<string[]>(igId ? [igId] : []);
   const [gm, setGm] = useState<GraphMetric>("views");
 
-  useEffect(() => {
-    setMounted(true);
-    const t = hashTab(window.location.hash);
-    if (t) setTabState(t);
-    if (window.location.hash === "#posts") setTimeout(() => document.getElementById("posts")?.scrollIntoView({ behavior: "smooth" }), 50);
-  }, []);
+  useEffect(() => { setMounted(true); }, []);
   const setTab = useCallback((t: Tab) => {
-    setTabState(t);
-    history.replaceState(null, "", `#${t}`);
+    setSection(t);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+  }, [setSection]);
   const jumpTab = useCallback((t: "content" | "audience" | "times" | "growth") => setTab(t), [setTab]);
 
   // Viewer-time-zone items are added after mount only (server is UTC).
@@ -288,23 +276,6 @@ export default function AnalyticsV3({ d }: { d: AnalyticsData }) {
 
   return (
     <div className="av">
-      {/* The page's own header (app/(app)/analytics/page.tsx) carries the title; this row is the controls. */}
-      <header className="dv-head av-controls">
-        <div className="dv-head-actions">
-          <Mounted fallback={<span className="ov-ctl-ph" aria-hidden />}>
-            <AccountSwitcher />
-            <DateRangeSelector maxDays={d.maxDays} />
-          </Mounted>
-          <a href="/api/export" download className="ov-btn ghost"><Download size={14} /> Export</a>
-          <button type="button" className="ov-btn primary" onClick={() => askSocia({ context: { page: "analytics", range: String(d.rangeDays), metric } })}><Sparkles size={14} /> Ask SOCIA</button>
-        </div>
-      </header>
-
-      <nav className="av-tabs" aria-label="Analytics sections">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" className={tab === id ? "on" : ""} aria-current={tab === id ? "true" : undefined} onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </nav>
 
       {/* ================================================== OVERVIEW */}
       {tab === "overview" && (

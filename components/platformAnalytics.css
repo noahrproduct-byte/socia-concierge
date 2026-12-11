@@ -152,3 +152,4 @@
 .av-changed { margin-top: 16px; }
 .av-next { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-muted); font-size: 13px; line-height: 1.5; color: var(--text-primary); }
 .av-next b { color: var(--primary-text); font-weight: 700; margin-right: 4px; }
+.pa-unavail li .ov-link { align-self: flex-start; margin-top: 4px; }
