@@ -138,10 +138,9 @@ Effects. Separately from pictures you may give up to ${MAX_EFFECTS} effect scene
 Answer with JSON only, no prose: {"scenes":[{"word":N,"dur":S,"headline":"...","label":"...","art":[...]}],"effects":[{"word":N,"dur":S,"fx":"...","text":"...","label":"...","lines":["..."]}]}`;
 
 /**
- * Motion cards (counter, timer, progress, chart, icon, sequence, logo) are asked for only with
- * STUDIO_MOTION_CARDS exactly "1" (server-side, set nowhere): with it unset the visuals call's prompt and its
- * result are byte for byte what they were before cards existed, so no live cut changes until the cards are
- * evaluated and switched on.
+ * Motion cards (counter, timer, progress, chart, icon, sequence, logo) are offered by the cut's own graphics step
+ * only with STUDIO_MOTION_CARDS exactly "1" (server-side; switched on in production by Noah, 2026-12-10). Graphics
+ * the person asks for in their own words (picturesFor with `asked`) may always be cards: the person asked.
  */
 export const motionCardsOn = (): boolean => process.env.STUDIO_MOTION_CARDS === "1";
 
@@ -156,11 +155,29 @@ export type GraphicsCtx = { cutSec?: number; typed?: SaidWord[] };
 
 /** The words someone typed, as words a card's figures and lines may be checked against. Pure. */
 export function typedWords(text: string | null | undefined): SaidWord[] {
-  return (text ?? "").split(/\s+/).filter(Boolean).slice(0, 400).map((w) => ({ text: w, key: "", sec: 0 }));
+  // Where a graphic goes ("at 4 seconds", "from 0:03", "for the first 5 s") says when, not what it shows: those numbers never count as a figure.
+  const plain = (text ?? "")
+    .replace(/\b(?:at|from|after|until|till|starting at|around|(?:for|in) the (?:first|last))\s+(?:\d+:\d{2}(?:\.\d)?|\d+(?:\.\d+)?\s*(?:s|sec|secs|seconds?|mins?|minutes?)\b)/gi, " ")
+    .replace(/\b(?:second|sec|minute)\s+\d+(?:\.\d+)?\b/gi, " ")
+    .replace(/\b(?:shot|clip|cut|line)\s+\d+\b/gi, " ");
+  return plain.split(/\s+/).filter(Boolean).slice(0, 400).map((w) => ({ text: w, key: "", sec: 0 }));
+}
+
+/** What a graphic placed by time may show: what is said within this many seconds of it, and what the person typed. */
+const NEAR_SEC = 6;
+/** The words a graphic may take its figures and lines from: near its word, or near its second, and what the person typed. */
+function nearOf(at: { i: number } | { atSec: number }, said: SaidWord[], ctx: GraphicsCtx): SaidWord[] {
+  const around = "i" in at ? said.slice(Math.max(0, at.i - NEAR_WORDS), at.i + NEAR_WORDS + 1) : said.filter((w) => Math.abs(w.sec - at.atSec) <= NEAR_SEC);
+  return [...around, ...(ctx.typed ?? [])];
+}
+const FIGURE_IN = /[$£€]?\d[\d,.]*(?:%|x|k|m|\+)?/gi;
+/** Every figure in these lines was said nearby or typed by the person (checked only for graphics asked for). Pure. */
+function figuresHonest(lines: (string | undefined)[], near: SaidWord[]): boolean {
+  return lines.every((l) => (l ?? "").match(FIGURE_IN)?.every((f) => figureSaid(f.replace(/[.,]+$/, ""), near)) ?? true);
 }
 
 /** Where a graphic in a model's answer starts: on the word it names, or on the second it names when the cut's length is known. */
-function anchorOf(o: Record<string, unknown>, said: SaidWord[], ctx: GraphicsCtx): { key: string; i: number } | { atSec: number } | null {
+function anchorOf(o: Record<string, unknown>, said: SaidWord[], ctx: GraphicsCtx): ({ key: string; i: number } | { atSec: number }) | null {
   const at = typeof o.word === "number" ? said[Math.round(o.word) - 1] : undefined;
   if (at) return { key: at.key, i: Math.round(o.word as number) - 1 };
   if (ctx.cutSec && typeof o.sec === "number" && Number.isFinite(o.sec) && o.sec >= 0 && o.sec < ctx.cutSec - 0.8) return { atSec: Math.round(o.sec * 100) / 100 };
@@ -208,7 +225,7 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
     const at = anchorOf(o, said, ctx);
     if (!at) continue;
     // What a card may show: what is said near its word (or anywhere, for one placed by time) and what the person typed.
-    const near = [...("i" in at ? said.slice(Math.max(0, at.i - NEAR_WORDS), at.i + NEAR_WORDS + 1) : said), ...(ctx.typed ?? [])];
+    const near = nearOf(at, said, ctx);
     const kind = o.kind;
     // A list's items come on their own words: never on a card placed by time.
     if ("atSec" in at && kind === "sequence") continue;
@@ -283,6 +300,8 @@ export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<stri
     const headline = typeof o.headline === "string" ? o.headline.replace(/—/g, ",").replace(/\s+/g, " ").replace(/[.]+$/, "").trim().slice(0, 44) : "";
     const label = typeof o.label === "string" ? o.label.replace(/—/g, ",").replace(/\s+/g, " ").trim().slice(0, SCENE_LABEL_MAX) : "";
     const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(4, Math.max(2.5, o.dur)) : 3;
+    // A graphic asked for shows no figure that was not said near it or typed by the person.
+    if (ctx.typed && !figuresHonest([headline, label], nearOf(at, said, ctx))) continue;
     // A photographed page has the scene to itself.
     const page = art.find((x) => x.kind === "page");
     const shown = page ? [page] : art.slice(0, ART_MAX);
@@ -305,6 +324,7 @@ export function effectsFrom(data: unknown, said: SaidWord[], ctx: GraphicsCtx = 
     const lines = (Array.isArray(o.lines) ? o.lines : []).map((l) => clean(l, FX_LINE_MAX)).filter(Boolean).slice(0, SCENE_FX[o.fx].lines);
     const label = clean(o.label, SCENE_LABEL_MAX);
     const dur = typeof o.dur === "number" && Number.isFinite(o.dur) ? Math.min(3.5, Math.max(2, o.dur)) : 2.6;
+    if (ctx.typed && !figuresHonest([clean(o.text, FX_TEXT_MAX), label, ...lines], nearOf(at, said, ctx))) continue;
     out.push({ id: `e${out.length + 1}`, kind: "effect", fx: o.fx, ...placed(at), dur, text: clean(o.text, FX_TEXT_MAX), ...(label ? { label } : {}), ...(lines.length ? { lines } : {}) });
   }
   return out;
@@ -315,7 +335,7 @@ export function effectsFrom(data: unknown, said: SaidWord[], ctx: GraphicsCtx = 
  * and drawn from what was typed: with it, a cut nobody talks in can have graphics too. Without it the call and its
  * answer are as they were.
  */
-export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false, asked?: { cutSec: number; shots?: string }): Promise<EdlScene[]> {
+export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false, asked?: { cutSec: number; shots?: string; /** the person's own words, the only typed source a figure or line may come from */ typed: string }): Promise<EdlScene[]> {
   if (!said.length && !asked) return [];
   const model = modelFor("studio_visuals");
   const words = said.slice(0, 900).map((w, i) => `${i + 1}|${w.sec.toFixed(1)}|${w.text}`).join("\n");
@@ -341,7 +361,7 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   const urls = [...new Set(((data as { scenes?: { art?: { kind?: string; url?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "page").map((a) => publicPage(a.url)?.url).filter((u): u is string => Boolean(u)))].slice(0, 2);
   const shots = await Promise.all(urls.map((u) => pageCapture(u, ownerId)));
   const pages = Object.fromEntries(urls.flatMap((u, i) => (shots[i] ? [[u, shots[i] as { src: string; host: string }]] : [])));
-  const ctx: GraphicsCtx = asked ? { cutSec: asked.cutSec, typed: typedWords(prompt) } : {};
+  const ctx: GraphicsCtx = asked ? { cutSec: asked.cutSec, typed: typedWords(asked.typed) } : {};
   // Cards the person asks for are made whatever the cards switch says; without an ask, only with it on.
   return [...picturesFrom(data, said, logos, pages, ctx), ...effectsFrom(data, said, ctx), ...(cards ? cardsFrom(data, said, hasLogo, ctx) : [])];
 }

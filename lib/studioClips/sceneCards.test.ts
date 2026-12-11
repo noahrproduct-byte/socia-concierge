@@ -177,3 +177,24 @@ describe("graphics asked for: placed by time, drawn from typed words", () => {
     expect(clean([{ id: "c", kind: "sequence", key: "", atSec: 3, dur: 3, text: "" }])).toEqual([]);
   });
 });
+
+describe("graphics asked for: the review's honesty cases", () => {
+  const cut = (typed: string) => ({ cutSec: 20, typed: typedWords(typed) });
+  it("a placement time is never a figure, but a length to count to is", () => {
+    expect(cardsFrom({ cards: [{ sec: 4, kind: "counter", dur: 3, text: "4" }] }, [], false, cut("add a counter at 4 seconds"))).toEqual([]);
+    expect(cardsFrom({ cards: [{ sec: 4, kind: "timer", dur: 3, text: "90", unit: "sec" }] }, [], false, cut("a timer counting to 90 seconds at 4 seconds"))).toHaveLength(1);
+  });
+  it("an effect or picture asked for shows no figure nobody said or typed", () => {
+    const silent: never[] = [];
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "12 new orders" }] }, silent, cut("add notifications"))).toEqual([]);
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "New order" }] }, silent, cut("add notifications"))).toHaveLength(1);
+    expect(effectsFrom({ effects: [{ sec: 2, fx: "notify", dur: 3, text: "12 new orders" }] }, silent, cut("notifications saying 12 new orders"))).toHaveLength(1);
+    expect(picturesFrom({ scenes: [{ sec: 2, dur: 3, headline: "500 pizzas", art: [{ kind: "map", country: "Italy" }] }] }, silent, {}, {}, cut("a map of Italy"))).toEqual([]);
+  });
+  it("a timed card only uses figures said around its second", () => {
+    const at = said.find((w) => bareW(w.text) === "200")!;
+    const far = at.sec + 15;
+    expect(cardsFrom({ cards: [{ sec: far, kind: "counter", dur: 3, text: "200" }] }, said, false, { cutSec: far + 10, typed: [] })).toEqual([]);
+    expect(cardsFrom({ cards: [{ sec: at.sec, kind: "counter", dur: 3, text: "200" }] }, said, false, { cutSec: far + 10, typed: [] })).toHaveLength(1);
+  });
+});

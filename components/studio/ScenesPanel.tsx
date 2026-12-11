@@ -49,14 +49,14 @@ export default function ScenesPanel({ scenes, spans, disabled, hasWords, place, 
   return (
     <div className="ov-card cbb-caption-copy">
       <b><LayoutPanelTop size={14} aria-hidden /> Animated graphics</b>
-      <small className="sd-fx-note">Cards over the top of the picture, timed to the words they show: a figure, a list counted out loud, a short key line, a counter, a timer, a progress bar, a chart, your logo. They come from what is said and move with their words when you trim.</small>
+      <small className="sd-fx-note">Cards over the top of the picture, timed to the words they show: a figure, a list counted out loud, a short key line, a counter, a timer, a progress bar, a chart, your logo. They come from what is said and move with their words when you trim; one you asked for at a time stays at that second.</small>
       {scenes.map((s) => {
         const span = spans.find((x) => x.scene.id === s.id);
         return (
           <div key={s.id} className="sd-scene">
             <div className="sd-scene-head">
               <span>{s.kind === "effect" && s.fx ? SCENE_FX[s.fx].label : SCENE_KIND_LABEL[s.kind]}</span>
-              {span ? <button type="button" className="sd-check-go" onClick={() => onShow(span)}>Show me</button> : <small>Its words are not in the cut now, so it is not shown.</small>}
+              {span ? <button type="button" className="sd-check-go" onClick={() => onShow(span)}>Show me</button> : <small>{s.atSec != null ? "It starts after the end of the cut now, so it is not shown." : "Its words are not in the cut now, so it is not shown."}</small>}
               <button type="button" className="ov-btn ghost small" disabled={disabled} aria-label={`Remove this ${SCENE_KIND_LABEL[s.kind].toLowerCase()}`} onClick={() => onChange(scenes.filter((x) => x.id !== s.id))}><Trash2 size={12} aria-hidden /> Remove</button>
             </div>
             <div className="cbb-endcard-fields">

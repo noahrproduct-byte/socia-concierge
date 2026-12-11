@@ -27,9 +27,10 @@ export function saidIn(edl: Edl, words: Words): SaidWord[] {
  * an older picture or effect stays unless a new one lands on it. `made` is how many new
  * graphics are on the cut (0 when nothing asked for could be shown).
  */
-export async function askedGraphics(edl: Edl, words: Words, ask: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; made: number }> {
+/** `ask` is what to make (it may be SOCIA's summary of the request); `typed` is the person's own words, the only typed source of a figure or line. */
+export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; made: number }> {
   const cutSec = timeline(edl).durationSec;
-  const fresh = await picturesFor(saidIn(edl, words), ask, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions) });
+  const fresh = await picturesFor(saidIn(edl, words), ask, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
   if (!fresh.length) return { scenes: edl.scenes ?? [], made: 0 };
   // Every new graphic gets an id of its own before it is merged, so the count below is of the ones that stayed.
   const tagged = fresh.map((s, i) => ({ ...s, id: `a${i + 1}` }));

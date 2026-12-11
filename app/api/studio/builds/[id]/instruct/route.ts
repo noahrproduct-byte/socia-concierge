@@ -25,7 +25,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl } | null;
+  // typed: the person's own words when the instruction carries more (the editor's settings); "" when SOCIA wrote the request.
+  // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now).
+  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first" } | null;
   const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
   if (!instruction || !body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "Say what to change, in a sentence or two." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
@@ -48,16 +50,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
     const done = [...result.done];
     let edl = result.edl;
+    let regenerate = result.regenerate;
+    // A remake that can't happen here is never reported as done.
+    if (regenerate && body.noRemake) {
+      const i = done.findIndex((d) => d.startsWith("SOCIA makes"));
+      if (i >= 0) done.splice(i, 1);
+      skipped.push(body.noRemake === "manual" ? "making the cut again: this is your own edit, which SOCIA doesn't remake. Make that change on the timeline" : "making the cut again: open Tell SOCIA once the cut is made and ask for it there");
+      regenerate = null;
+    }
+    const typed = typeof body.typed === "string" ? body.typed.slice(0, 600) : instruction;
+    let graphicsLeft = false;
     // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
     // they go on the cut with the rest, so the request changes the video rather than being answered.
     // The graphics count against the same hourly cap as the editor's own graphics step.
-    const graphicsCapped = result.graphics?.length ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
+    // Graphics with a remake would be replaced by the new cut: they are asked for again once it is made.
+    if (result.graphics?.length && regenerate) skipped.push(`the graphic you asked for (${result.graphics.join("; ")}): ask for it again once the new cut is made`);
+    const graphicsCapped = result.graphics?.length && !regenerate ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
+    if (graphicsCapped) graphicsLeft = true;
     if (graphicsCapped) skipped.push("the graphic you asked for: the hourly limit for graphics is reached. Ask again in an hour");
-    if (result.graphics?.length && !graphicsCapped) {
+    if (result.graphics?.length && !graphicsCapped && !regenerate) {
       const ask = result.graphics.join("; ").slice(0, 800);
       const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));
       const positions = Object.fromEntries(data.sources.map((s) => [s.clipId, s.position]));
-      const made = await askedGraphics(edl, words, ask, ctx.ownerId, positions).catch((e) => {
+      const made = await askedGraphics(edl, words, ask, typed, ctx.ownerId, positions).catch((e) => {
         console.error("[studio] instruct graphics:", e instanceof Error ? e.message : e);
         return null;
       });
@@ -65,10 +80,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         edl = { ...edl, scenes: made.scenes };
         done.push(`${made.made} graphic${made.made === 1 ? "" : "s"} added: ${ask}. Change or remove ${made.made === 1 ? "it" : "them"} under Words`);
       } else {
+        graphicsLeft = true;
         skipped.push(made ? `the graphic you asked for (${ask}): nothing in the video or your words gave SOCIA what to put on it, so nothing was made up. Say the figure or the words it should show` : `the graphic you asked for (${ask}) couldn't be made this time. Ask again`);
       }
     }
-    return NextResponse.json({ edl, reply: reply || (done.length ? "Done." : "Nothing changed."), done, skipped, regenerate: result.regenerate, ...(result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && (Boolean(ops.length)) });
+    // The model's reply was written before the graphics were tried: when they weren't made, the reply says so instead.
+    const said = graphicsLeft ? (done.length ? "Done, except what is listed below." : "Nothing changed: see below.") : reply || (done.length ? "Done." : "Nothing changed.");
+    return NextResponse.json({ edl, reply: said, done, skipped, regenerate, ...(regenerate && result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && Boolean(ops.length) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/instruct", e);

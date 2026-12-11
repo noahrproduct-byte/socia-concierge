@@ -1314,6 +1314,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             canEdit={data.canEdit}
             busy={busy}
             remaking={Boolean(regen)}
+            canRemake={!data.manual}
             remakeError={regenErr}
             fixture={Boolean(fixture)}
             onApply={(next) => { sociaWork(); commit(next); setSel(null); }}
