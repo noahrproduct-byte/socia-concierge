@@ -38,6 +38,8 @@ const untouched = () => { for (const m of writers) expect(m).not.toHaveBeenCalle
 const ways: [string, (h?: Record<string, string>) => Promise<Response>][] = [
   ["confirm a proposal", (h) => learned.POST(req({ confirm: 'caption_position:"top"' }, h))],
   ["dismiss a proposal", (h) => learned.POST(req({ dismiss: 'caption_position:"top"' }, h))],
+  ["confirm a proposal from chosen Reels", (h) => learned.POST(req({ confirm: 'reference:captions.placement:{"slot":"top"}' }, h))],
+  ["dismiss a proposal from chosen Reels", (h) => learned.POST(req({ dismiss: 'reference:captions.placement:{"slot":"top"}' }, h))],
   ["remember an edit", (h) => remember.POST(req({ kind: "caption_position", buildId: CUT, scope: "brand", value: "top" }, h))],
 ];
 

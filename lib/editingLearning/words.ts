@@ -109,3 +109,29 @@ export const REMEMBER_NOTES = {
   /** Said beside the prompt while the cut has unsaved changes to the thing, or is being saved: what is remembered is the cut as saved. */
   saveFirst: "Save your changes first. What is remembered is the cut as saved.",
 } as const;
+
+/**
+ * Proposals from the Reels the person chose as examples (./fromReferences.ts), shown as their own group under
+ * "From your own edits". What they rest on is a model's reading of still frames, so that is said every time.
+ */
+export const REFERENCE_WORDS = {
+  title: "From the Reels you chose",
+  lead: "SOCIA looked at still frames of the Reels you chose as examples. Where at least 3 of them look the same way, it is offered here. This is a model's reading of still frames, not a measurement. Nothing changes until you say yes, and a yes is used only once your editing style is confirmed.",
+  dismissed: "Dismissed. SOCIA will not offer this again.",
+} as const;
+
+type FromReels = { label: string; words: string; references: number; of: number };
+const reelsCounted = (p: FromReels): string => `${p.references} of the ${plural(p.of, "Reel")} you chose that SOCIA could look at`;
+
+/** "Where the captions sit: the top, in 3 of the 4 Reels you chose that SOCIA could look at." */
+export const referenceSays = (p: FromReels): string => `${sentenceCase(p.label)}: ${p.words}, in ${reelsCounted(p)}.`;
+
+/** Where it came from, with the lowest confidence the model gave among those Reels. */
+export const referenceFrom = (confidence: string): string => `As a model saw them in still frames, not measured. The lowest confidence it gave among these Reels: ${confidence}.`;
+
+/** The proposal's name once saved as a preference, at most 120 characters; the value is never cut for the counts. */
+export const referenceName = (p: FromReels): string => {
+  const head = `${sentenceCase(p.label)}: ${p.words}`;
+  const tail = [` (${p.references} of ${p.of} Reels you chose)`, ""].find((t) => head.length + t.length <= 120) ?? "";
+  return `${head.slice(0, 120 - tail.length)}${tail}`;
+};

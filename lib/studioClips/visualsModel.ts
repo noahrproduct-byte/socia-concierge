@@ -8,6 +8,7 @@ import { pageCapture, publicPage } from "./pageCapture";
 import { sanitizeArt, ART_MAX, type SceneArt } from "./sceneArt";
 import { CHART_LABEL_MAX, CHART_POINTS_MAX, MAX_PICTURES, SCENE_LABEL_MAX, SEQUENCE_MAX, figureValue, isCardKind, type EdlScene } from "./scenes";
 import { isSceneIcon, SCENE_ICON_IDS } from "./sceneIcons";
+import { spokenNumbers } from "./spokenNumber";
 import { FX_LINE_MAX, FX_TEXT_MAX, MAX_EFFECTS, SCENE_FX, isSceneFx, type SceneFxId } from "./sceneFx";
 
 // Picture scenes from what is said and what the person asked for: the model
@@ -150,11 +151,18 @@ export type SaidWord = { text: string; key: string; sec: number };
 const NEAR_WORDS = 30;
 const SMALL_WORD = /^(a|an|the|and|or|but|so|to|of|in|on|at|is|it|for|with|as|by|my|our|your)$/i;
 const wordOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}'.%$,-]/gu, "").replace(/^[^\p{L}\p{N}$]+|[^\p{L}\p{N}%]+$/gu, "");
-/** Whether a figure was said among these words: the same number, however it was written ("$1,500" and "1500"). */
+/**
+ * Whether a figure was said among these words: the same number, however it was written ("$1,500" and "1500"), or
+ * said in English words ("two hundred and fifty", "one point five", "a thousand": ./spokenNumber.ts). A figure
+ * written with k or m ("4.5k") also counts when its whole number was said in words ("four thousand five hundred").
+ */
 export function figureSaid(figure: string, near: SaidWord[]): boolean {
-  const v = figureValue(figure.replace(/\s+/g, ""));
+  const f = figure.replace(/\s+/g, "");
+  const v = figureValue(f);
   if (v == null) return false;
-  return near.some((w) => figureValue(wordOf(w.text)) === v);
+  if (near.some((w) => figureValue(wordOf(w.text)) === v)) return true;
+  const whole = /k$/i.test(f) ? v * 1e3 : /m$/i.test(f) ? v * 1e6 : v;
+  return spokenNumbers(near.map((w) => w.text)).some((n) => Math.abs(n - v) < 1e-9 || Math.abs(n - whole) < 1e-6);
 }
 /** Whether every word that carries a phrase was said among these words. */
 export function phraseSaid(phrase: string, near: SaidWord[]): boolean {

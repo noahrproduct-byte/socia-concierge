@@ -10,10 +10,15 @@
 //                    on the page (owner and Admins only, by the route's gate; staged until the profile is confirmed;
 //                    refused where it would contradict or repeat a preference of their own, naming it).
 //   dismissProposal  the customer says no for now: kept by its thing and value, and never offered again for them.
+// The same three carry the proposals from the Reels the brand's person chose as examples (./fromReferences.ts): the
+// brand's reference_videos rows with source user_selected (a Reel they started "make a video like this" from), read
+// for this owner and workspace only. They are their own group in the view (`fromReferences`) and their keys begin
+// "reference:". A dismissal of one is kept under the editor's thing for its place (REFERENCE_DISMISS_KIND, as the
+// table's kind check allows) with the whole key as its value key, so it never meets a dismissal of an edit.
 // Neither ever changes a cut. Nothing here calls a model.
 
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
-import { listPreferences } from "@/lib/editingKnowledge/store";
+import { listPreferences, listReferences } from "@/lib/editingKnowledge/store";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { collidesWith } from "@/lib/editingDna/answers";
@@ -29,7 +34,8 @@ import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { editedCuts, proposalsFromEdits, type EditProposal } from "./fromEdits";
 import { resultsByDecision, type ResultsCounts, type ResultsEvidence } from "./fromResults";
-import { LEARNED_WORDS, proposalFrom, proposalName, proposalSays, resultLine, resultsNotes } from "./words";
+import { proposalsFromReferences, type ReferenceProposal } from "./fromReferences";
+import { LEARNED_WORDS, proposalFrom, proposalName, proposalSays, referenceFrom, referenceName, referenceSays, resultLine, resultsNotes } from "./words";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -54,10 +60,15 @@ export type ProposalView = {
   cuts: number; of: number;
 };
 
+/** A proposal from the Reels the person chose: what it would set, and how many of them hold it, of how many SOCIA could look at. */
+export type ReferenceProposalView = Omit<ProposalView, "cuts" | "of"> & { references: number; of: number };
+
 export type ResultView = { key: string; what: string; counts: string; direction: string; caution: string; posts: number; sampleSize: number };
 
 export type LearnedView = {
   proposals: ProposalView[];
+  /** Proposals from the Reels the person chose as examples; empty where there are none. */
+  fromReferences: ReferenceProposalView[];
   /** Null where no finding meets the rule: then nothing about results is shown. */
   results: { lines: ResultView[]; notes: string[]; counts: ResultsCounts } | null;
 };
@@ -82,7 +93,8 @@ export async function listDismissed(ctx: BrandCtx): Promise<StoreResult<Set<stri
   if (!b) return fail("no_brand", "No brand is active.");
   const { data, error } = await ctx.client.from("editing_learning_dismissed").select("kind, value_key").eq("user_id", b.ownerId).eq("workspace_id", b.wsId);
   if (error) return fail("db", error.message);
-  return { ok: true, data: new Set(((data ?? []) as { kind: string; value_key: string }[]).map((r) => `${r.kind}:${r.value_key}`)) };
+  // A dismissed reference proposal keeps its whole key as its value key (REFERENCE_DISMISS_KIND).
+  return { ok: true, data: new Set(((data ?? []) as { kind: string; value_key: string }[]).map((r) => (r.value_key.startsWith(REFERENCE_KEY) ? r.value_key : `${r.kind}:${r.value_key}`))) };
 }
 
 /** The brand's preferences that stand (none set aside), as a decision is checked against them (lib/editingDna/decisions.ts standingPreferences). */
@@ -119,6 +131,55 @@ export async function currentProposals(ctx: BrandCtx): Promise<StoreResult<{ pro
   return { ok: true, data: out };
 }
 
+const REFERENCE_KEY = "reference:";
+
+/**
+ * The editor's thing a reference proposal's place is kept under when it is dismissed (the table's kind check names
+ * only FEEDBACK_KINDS). Only the places a chosen reference can lend (lib/editingKnowledge/references/chosenLend.ts)
+ * are here; a place with none is not offered, as it could not be dismissed.
+ */
+export const REFERENCE_DISMISS_KIND: Readonly<Record<string, FeedbackKind>> = { "captions.placement": "caption_position", "captions.case": "caption_style", "shots.framing": "shots" };
+
+/**
+ * The proposals the brand's chosen references support now, with what stands in the way of each. The references are
+ * the brand's own (listReferences reads by owner and workspace), and only those the person chose (source
+ * user_selected) count.
+ */
+export async function currentReferenceProposals(ctx: BrandCtx): Promise<StoreResult<{ proposal: ReferenceProposal; own: Preference | null }[]>> {
+  const b = brandOf(ctx);
+  if (!b) return fail("no_brand", "No brand is active.");
+  const [refs, dismissed, stand] = await Promise.all([listReferences(ctx), listDismissed(ctx), standing(ctx)]);
+  if (!refs.ok) return refs;
+  if (!stand.ok) return stand;
+  const chosen = refs.data.filter((r) => r.source === "user_selected" && r.workspaceId === b.wsId && r.userId === b.ownerId);
+  if (!chosen.length) return { ok: true, data: [] };
+  const gone = dismissed.ok ? dismissed.data : new Set<string>();
+  const out: { proposal: ReferenceProposal; own: Preference | null }[] = [];
+  for (const p of proposalsFromReferences(chosen, stand.data, gone)) {
+    if (!REFERENCE_DISMISS_KIND[p.path]) continue;
+    const own = collidesWith({ kind: "explicit", value: p.value }, stand.data.filter((x) => x.category === p.category));
+    if (own && own.kind === "explicit" && sameValue(own.value, p.value)) continue;
+    out.push({ proposal: p, own });
+  }
+  return { ok: true, data: out };
+}
+
+/** The one line a reference proposal sets, in the page's words. */
+const referenceLine = (p: ReferenceProposal) => {
+  const l = styleWords(p.value)[0];
+  return { label: l ? `${l.section}, ${l.label.toLowerCase()}` : leafName(p.path), words: l?.words ?? "", short: l?.label ?? leafName(p.path) };
+};
+
+function referenceView(p: ReferenceProposal, own: Preference | null, confirmed: boolean): ReferenceProposalView {
+  const level = proposalLevel(p, confirmed);
+  const l = referenceLine(p);
+  return {
+    key: p.key, says: referenceSays({ label: l.short, words: l.words, references: p.references, of: p.of }), from: referenceFrom(p.confidence),
+    sets: [{ label: l.label, words: l.words }], level: { label: level.label, says: level.says }, onConfirm: level.onConfirm[confirmed ? "confirmed" : "notConfirmed"],
+    own: own ? { name: own.name } : null, references: p.references, of: p.of,
+  };
+}
+
 /** Every leaf of `b` is in `a` with the same value. */
 function sameValue(a: StyleSpec, b: StyleSpec): boolean {
   const la = leaves(a);
@@ -126,7 +187,7 @@ function sameValue(a: StyleSpec, b: StyleSpec): boolean {
 }
 
 /** The level a value has as a stated preference: the weakest of its paths', with the "if" of a finding (lib/editingDna/supportLevel.ts). */
-function proposalLevel(p: EditProposal, confirmed: boolean) {
+function proposalLevel(p: { value: StyleSpec; path: string }, confirmed: boolean) {
   const paths = Array.from(leaves(p.value).keys());
   const weakestPath = paths.reduce((w, path) => (LEVELS.indexOf(pathLevel(path, "stated", false, p.value).level) > LEVELS.indexOf(pathLevel(w, "stated", false, p.value).level) ? path : w), paths[0] ?? p.path);
   return findingLevel(weakestPath, confirmed, p.value);
@@ -163,8 +224,9 @@ export type LearnedDeps = {
 export async function loadLearned(ctx: BrandCtx, deps: LearnedDeps = {}): Promise<StoreResult<LearnedView | null>> {
   const b = brandOf(ctx);
   if (!b) return fail("no_brand", "No brand is active.");
-  const [found, profile, results] = await Promise.all([
+  const [found, fromRefs, profile, results] = await Promise.all([
     currentProposals(ctx),
+    currentReferenceProposals(ctx),
     getProfile(ctx),
     (deps.posts ?? ((c: BrandCtx) => loadStudioPostsOfCuts(c.client as Supa, b.ownerId, b.wsId)))(ctx).then((posts) => resultsByDecision(posts)).catch((e: unknown) => {
       console.error("[editing-learning] results not read:", e instanceof Error ? e.message : e);
@@ -172,17 +234,27 @@ export async function loadLearned(ctx: BrandCtx, deps: LearnedDeps = {}): Promis
     }),
   ]);
   if (!found.ok) console.error("[editing-learning] proposals not read:", found.error);
+  if (!fromRefs.ok) console.error("[editing-learning] reference proposals not read:", fromRefs.error);
   if (!profile.ok) return profile;
   const confirmed = Boolean(profile.data?.confirmedAt);
   const proposals = found.ok ? found.data.map(({ proposal, own }) => proposalView(proposal, own, confirmed)) : [];
+  const fromReferences = fromRefs.ok ? fromRefs.data.map(({ proposal, own }) => referenceView(proposal, own, confirmed)) : [];
   const lines: ResultView[] = (results?.evidence ?? []).map((e) => ({ key: `${e.path}|${e.kind}|${JSON.stringify(e.value)}`, what: decisionWords(e), ...resultLine(e), posts: e.posts, sampleSize: e.sampleSize }));
   const shownResults = results && lines.length ? { lines, notes: resultsNotes(results.counts), counts: results.counts } : null;
-  if (!proposals.length && !shownResults) return { ok: true, data: null };
-  return { ok: true, data: { proposals, results: shownResults } };
+  if (!proposals.length && !fromReferences.length && !shownResults) return { ok: true, data: null };
+  return { ok: true, data: { proposals, fromReferences, results: shownResults } };
 }
 
 /** The customer says a proposal is their style. */
 export async function confirmProposal(ctx: BrandCtx, key: string, now = new Date()): Promise<StoreResult<Preference>> {
+  if (key.startsWith(REFERENCE_KEY)) {
+    const refs = await currentReferenceProposals(ctx);
+    if (!refs.ok) return refs;
+    const r = refs.data.find((x) => x.proposal.key === key);
+    if (!r) return fail("invalid", LEARNED_WORDS.gone);
+    const l = referenceLine(r.proposal);
+    return addPreference(ctx, { category: r.proposal.category, name: referenceName({ label: l.short, words: l.words, references: r.proposal.references, of: r.proposal.of }), value: r.proposal.value }, now);
+  }
   const found = await currentProposals(ctx);
   if (!found.ok) return found;
   const hit = found.data.find((x) => x.proposal.key === key);
@@ -195,12 +267,23 @@ export async function confirmProposal(ctx: BrandCtx, key: string, now = new Date
 export async function dismissProposal(ctx: BrandCtx, key: string): Promise<StoreResult<{ key: string }>> {
   const b = brandOf(ctx);
   if (!b) return fail("no_brand", "No brand is active.");
-  const found = await currentProposals(ctx);
-  if (!found.ok) return found;
-  const hit = found.data.find((x) => x.proposal.key === key);
-  if (!hit) return fail("invalid", LEARNED_WORDS.gone);
-  const kind: FeedbackKind = hit.proposal.kind;
-  const valueKey = key.slice(kind.length + 1);
+  let kind: FeedbackKind;
+  let valueKey: string;
+  if (key.startsWith(REFERENCE_KEY)) {
+    const refs = await currentReferenceProposals(ctx);
+    if (!refs.ok) return refs;
+    const r = refs.data.find((x) => x.proposal.key === key);
+    if (!r) return fail("invalid", LEARNED_WORDS.gone);
+    kind = REFERENCE_DISMISS_KIND[r.proposal.path];
+    valueKey = key;
+  } else {
+    const found = await currentProposals(ctx);
+    if (!found.ok) return found;
+    const hit = found.data.find((x) => x.proposal.key === key);
+    if (!hit) return fail("invalid", LEARNED_WORDS.gone);
+    kind = hit.proposal.kind;
+    valueKey = key.slice(kind.length + 1);
+  }
   const { error } = await ctx.client.from("editing_learning_dismissed").upsert(
     { workspace_id: b.wsId, user_id: b.ownerId, kind, value_key: valueKey, dismissed_by: ctx.viewerId ?? null },
     { onConflict: "user_id,workspace_id,kind,value_key", ignoreDuplicates: true },
