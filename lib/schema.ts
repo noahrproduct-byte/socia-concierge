@@ -91,6 +91,8 @@ export type Deliverable = {
     made?: PlanMade;
     /** The person's "Already posted" mark (lib/planPosted.ts): never publishes anything. */
     posted?: import("./planPosted").PlanPosted;
+    /** Posts the person said this video is not ("instagram:<id>"), so SOCIA never suggests them again. */
+    postedDismissed?: string[];
     /** Studio's production guide for this post, once written (lib/studioGuide.ts). Not part of the model's schema. */
     guide?: ProductionGuide;
   }[];

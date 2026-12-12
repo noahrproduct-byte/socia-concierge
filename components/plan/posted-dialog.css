@@ -39,3 +39,12 @@
 .pi-compare details p { color: var(--ink-2); }
 .pi-compare summary { cursor: pointer; font-size: var(--fs-body); color: var(--ink-2); }
 .pi-shots { margin: var(--sp-1) 0 0; padding-left: var(--sp-5); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+
+/* "It looks like you've already posted this video" (Planner card). */
+.pf-match { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); }
+.pf-match p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+.pf-match .pf-match-post { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-match-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pf-posted-result { font-weight: var(--fw-semibold); color: var(--ink); }
+.pi-footage { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-control); background: var(--surface-hover); }
+.pi-footage p { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }

@@ -12,6 +12,7 @@ import { deletedResultFromJson } from "./platformDelete/frozen";
 import { getIgSnapshot } from "./instagramSync";
 import { getFbSnapshot } from "./facebookSync";
 import { youtubeRecentUploads, youtubeVideoStats } from "./youtubeData";
+import { storedTikTokVideos } from "./tiktokData";
 import { cachedLive } from "./liveCache";
 import { EMPTY_SOURCES, destinationLine, type MeasureSources, type ResultLine } from "./postResults";
 import { buildPlanOutcome, type DestinationLite, type PlanOutcome } from "./planOutcomes";
@@ -64,7 +65,7 @@ function needsOf(posts: ScheduledPost[], dests: DestinationLite[]): { platforms:
 export async function loadMeasureSources(supabase: Supa, ownerId: string, workspaceId: string | null, posts: ScheduledPost[], dests: DestinationLite[]): Promise<MeasureSources> {
   const { platforms, youtubeIds } = needsOf(posts, dests);
   if (!platforms.size) return EMPTY_SOURCES;
-  const [ig, fb, yt] = await Promise.all([
+  const [ig, fb, yt, tt] = await Promise.all([
     platforms.has("instagram") ? timed("results.instagram", () => getIgSnapshot(supabase, ownerId, workspaceId)).catch(() => null) : Promise.resolve(null),
     platforms.has("facebook") ? timed("results.facebook", () => getFbSnapshot(supabase, ownerId, workspaceId ?? undefined)).catch(() => null) : Promise.resolve(null),
     platforms.has("youtube")
@@ -73,8 +74,10 @@ export async function loadMeasureSources(supabase: Supa, ownerId: string, worksp
           return { videos, recent };
         }, (v) => Object.keys(v.videos).length > 0 || v.recent.length > 0).catch(() => null)
       : Promise.resolve(null),
+    platforms.has("tiktok") ? storedTikTokVideos(supabase, ownerId, workspaceId).catch(() => null) : Promise.resolve(null),
   ]);
   return {
+    tiktok: tt,
     instagram: ig ? ig.media : null,
     facebook: fb?.status === "connected" ? fb.posts : null,
     youtube: yt?.value.videos ?? null,
@@ -126,7 +129,7 @@ export async function loadPlanOutcomes(supabase: Supa, ownerId: string, workspac
   const dests = await loadDestinationsLite(supabase, posts.map((p) => p.id));
   // Posts the person linked from their own account (Already posted) are measured like SOCIA's own.
   const linked: DestinationLite[] = plans.flatMap((pl) => (pl.data.weeklyPlan ?? []).flatMap((it) => (it.posted?.source === "platform" && it.posted.mediaId
-    ? [{ postId: `posted:${pl.id}`, platform: "instagram" as const, status: "published", externalPostId: it.posted.mediaId, publishedAt: it.posted.publishedAt ?? it.posted.at, permalink: it.posted.url ?? null }]
+    ? [{ postId: `posted:${pl.id}`, platform: it.posted.platform ?? ("instagram" as const), status: "published", externalPostId: it.posted.mediaId, publishedAt: it.posted.publishedAt ?? it.posted.at, permalink: it.posted.url ?? null }]
     : [])));
   const sources = await loadMeasureSources(supabase, ownerId, workspaceId, posts, [...dests, ...linked]);
   for (const plan of plans) out.set(plan.id, buildPlanOutcome(plan, posts, dests, sources, now));

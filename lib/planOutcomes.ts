@@ -68,7 +68,7 @@ const isLive = (p: Pick<ScheduledPost, "status">) => p.status !== "cancelled";
  * by weekday, else exact). An animated post ("Monday (animated)") matches only
  * its own day exactly, and never stands in for that day's filmed post.
  */
-function postForItem(item: { day: string }, posts: ScheduledPost[]): ScheduledPost | null {
+export function postForItem(item: { day: string }, posts: ScheduledPost[]): ScheduledPost | null {
   const want = item.day.trim().toLowerCase();
   const wd = weekdayIndex(item.day);
   const animated = isAnimatedDay(item.day);
@@ -121,8 +121,15 @@ export function buildPlanOutcome(
   const byPost = new Map<string, DestinationLite[]>();
   for (const d of destinations) byPost.set(d.postId, [...(byPost.get(d.postId) ?? []), d]);
 
+  // One post is learned from once: a post SOCIA published, or a second plan post linked to the same post, is not
+  // counted again through an "Already posted" link.
+  const seen = new Set<string>(destinations.filter((d) => d.externalPostId && !d.postId.startsWith("posted:")).map((d) => `${d.platform}:${d.externalPostId}`));
+  for (const p of livePosts) if (p.published_media_id) seen.add(`instagram:${p.published_media_id}`);
   const items: ItemOutcome[] = (plan.data.weeklyPlan ?? []).map((it, index) => {
-    const post = postForItem(it, livePosts);
+    // A Calendar entry that never went out (a draft, or one that failed) gives way to the person's own "Already
+    // posted" mark: the video went out elsewhere. A scheduled or published entry is the Calendar's to report.
+    const found = postForItem(it, livePosts);
+    const post = found && it.posted && (found.status === "draft" || found.status === "failed") ? null : found;
     const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "" };
     if (!post) {
       // Posted outside SOCIA and marked by the person (lib/planPosted.ts). Measured only when it was linked to a post
@@ -130,7 +137,11 @@ export function buildPlanOutcome(
       const mark = it.posted;
       if (!mark) return { ...base, state: "unscheduled" as const, postId: null, scheduledAt: null, publishedAt: null, permalink: null, results: [], result: null };
       const at = mark.publishedAt ?? mark.at;
-      const results = mark.source === "platform" && mark.mediaId ? [{ platform: "instagram" as Platform, ...destinationLine({ platform: "instagram", externalPostId: mark.mediaId, publishedAt: at }, sources, now) }] : [];
+      const plat: Platform = mark.platform ?? "instagram";
+      const linkKey = mark.mediaId ? `${plat}:${mark.mediaId}` : null;
+      const fresh = linkKey ? !seen.has(linkKey) : false;
+      if (linkKey) seen.add(linkKey);
+      const results = mark.source === "platform" && mark.mediaId && fresh ? [{ platform: plat, ...destinationLine({ platform: plat, externalPostId: mark.mediaId, publishedAt: at }, sources, now) }] : [];
       return { ...base, state: "published" as const, manual: mark.source, postId: null, scheduledAt: null, publishedAt: at, permalink: mark.url ?? null, results, result: results.find((r) => r.measured) ?? null };
     }
     const dests = byPost.get(post.id) ?? [];

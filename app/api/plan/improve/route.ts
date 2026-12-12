@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     const account = [`The business: ${profile?.brand_name ?? "unnamed"}${profile?.niche ? `, ${profile.niche}` : ""}.`, (brandContext(profile?.brand_detail) || "")].filter(Boolean).join("\n");
     const model = modelFor("improve");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const res = await anthropic.messages.create({ model, max_tokens: TASKS.improve.maxTokens, system: SYSTEM, output_config: { format: { type: "json_schema", schema: IMPROVE_SCHEMA }, ...effortFor(model, TASKS.improve.effort) }, messages: [{ role: "user", content: `${account}\n\n${improveTask(input, how, custom)}` }] } as any);
+    const res = await anthropic.messages.create({ model, max_tokens: Math.max(TASKS.improve.maxTokens, 4000), system: SYSTEM, output_config: { format: { type: "json_schema", schema: IMPROVE_SCHEMA }, ...effortFor(model, TASKS.improve.effort) }, messages: [{ role: "user", content: `${account}\n\n${improveTask(input, how, custom)}` }] } as any);
     recordAiUsage(ctx.ownerId, "plan_improve", res, { task: "improve" });
     const msg = res as { stop_reason?: string; content: { type: string; text?: string }[] };
     const text = msg.stop_reason === "max_tokens" ? "" : msg.content.find((b) => b.type === "text")?.text ?? "";

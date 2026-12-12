@@ -6,14 +6,18 @@ import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { Button, Dialog } from "@/components/system";
 import { actionCredits } from "@/lib/credits/config";
-import { IMPROVE_OPTIONS, type ImproveInput, type ImproveKey, type ImproveProposal } from "@/lib/planImprove";
+import { IMPROVE_OPTIONS, footagePlan, type ImproveInput, type ImproveKey, type ImproveProposal } from "@/lib/planImprove";
 import "./posted-dialog.css";
 
 const COST = actionCredits("content_ideas");
 
-export default function ImproveDialog({ open, item, onClose, onAccept }: {
+const nums = (n: number[]) => (n.length === 1 ? `shot ${n[0]}` : `shots ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`);
+
+export default function ImproveDialog({ open, item, hasProject = false, onClose, onAccept }: {
   open: boolean;
   item: ImproveInput;
+  /** the video already has an editing project: it is kept as it is */
+  hasProject?: boolean;
   onClose: () => void;
   /** saves the accepted proposal; resolves true once saved */
   onAccept: (p: ImproveProposal) => Promise<boolean>;
@@ -80,7 +84,7 @@ export default function ImproveDialog({ open, item, onClose, onAccept }: {
             {how === "custom" && (
               <input className="pd-input" placeholder="For example: make it funnier, or set it in the kitchen" value={custom} maxLength={400} onChange={(e) => setCustom(e.target.value)} aria-label="What should change?" />
             )}
-            {item.keepShots && <small className="pd-muted">Filming has started, so the shots stay the same and keep their footage. Only their words change.</small>}
+            {item.beats?.some((b) => b.hasFootage) && <small className="pd-muted">Shots you already filmed keep their footage wherever they still fit. You see which ones before anything changes.</small>}
           </>
         ) : (
           <div className="pi-compare">
@@ -90,8 +94,20 @@ export default function ImproveDialog({ open, item, onClose, onAccept }: {
               <p><b>{proposal.title}</b></p>
               <p>Hook: {proposal.hook}</p>
               <p>{proposal.concept}</p>
-              {proposal.beats?.length ? <ol className="pi-shots">{proposal.beats.map((b, k) => <li key={k}>{b.label}: {b.show}{b.say ? `, "${b.say}"` : ""}</li>)}</ol> : null}
+              {proposal.beats?.length ? <ol className="pi-shots">{proposal.beats.map((b, k) => <li key={k}>{b.label} ({b.from} to {b.to}s){b.reuse ? "" : ", new"}: {b.show}{b.say ? `, "${b.say}"` : ""}</li>)}</ol> : null}
+              {proposal.direction && <p className="pd-muted"><b>Filming:</b> {proposal.direction}</p>}
+              {proposal.editing && <p className="pd-muted"><b>Editing:</b> {proposal.editing}</p>}
             </section>
+            {(() => {
+              const f = footagePlan(item, proposal);
+              const lines = [
+                f.keeps.length ? `New ${nums(f.keeps)} keep${f.keeps.length === 1 ? "s" : ""} the footage you filmed.` : "",
+                f.added.length && item.beats?.some((b) => b.hasFootage) ? `New ${nums(f.added)} still need${f.added.length === 1 ? "s" : ""} filming.` : "",
+                f.unused.length ? `Your footage for old ${nums(f.unused)} isn't used in this version. It stays in your footage library.` : "",
+                hasProject ? "Your video project is kept as it is." : "",
+              ].filter(Boolean);
+              return lines.length ? <div className="pi-footage" role="note">{lines.map((l) => <p key={l}>{l}</p>)}</div> : null;
+            })()}
             <details>
               <summary>Your original</summary>
               <p><b>{item.title}</b></p>

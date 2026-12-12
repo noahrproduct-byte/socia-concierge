@@ -13,6 +13,7 @@
 import type { IgMediaItem } from "./instagramSync";
 import type { FbPost } from "./facebookSync";
 import type { YtVideo } from "./youtube";
+import type { TtVideo } from "./tiktokAuth";
 import { interactionsTotal } from "./engagement";
 import { fbPostEngagement } from "./metrics/facebook";
 import { median } from "./metrics";
@@ -34,6 +35,8 @@ export type MeasureSources = {
   youtube: Record<string, YtVideo> | null;
   /** The channel's recent uploads, the YouTube baseline. */
   youtubeRecent: YtVideo[] | null;
+  /** The TikTok account's latest videos with their totals, as SOCIA's daily sync stored them (tiktok_connections.videos). */
+  tiktok?: TtVideo[] | null;
 };
 
 export const EMPTY_SOURCES: MeasureSources = { instagram: null, facebook: null, youtube: null, youtubeRecent: null };
@@ -89,8 +92,13 @@ export function measureDestination(platform: Platform, externalPostId: string, s
     if (!hit || hit.views == null) return unmeasured(platform, externalPostId, "views", b.median, b.sampleSize);
     return { platform, externalPostId, found: true, metric: "views", value: hit.views, views: hit.views, median: b.median, multiplier: b.median ? hit.views / b.median : null, sampleSize: b.sampleSize };
   }
-  // TikTok: SOCIA stores per-video totals, but the publisher does not yet learn the video id it created.
-  return unmeasured(platform, externalPostId, "views", null, 0);
+  // TikTok: the stored per-video totals. SOCIA's publisher does not learn the id it created, so this measures only a
+  // video the person linked from their own account (Already posted).
+  const vids = (sources.tiktok ?? []).filter((v) => v.views != null);
+  const b = baseline(vids.filter((v) => v.id !== externalPostId).map((v) => v.views as number));
+  const hit = vids.find((v) => v.id === externalPostId);
+  if (!hit) return unmeasured(platform, externalPostId, "views", b.median, b.sampleSize);
+  return { platform, externalPostId, found: true, metric: "views", value: hit.views as number, views: hit.views, median: b.median, multiplier: b.median ? (hit.views as number) / b.median : null, sampleSize: b.sampleSize };
 }
 
 export const PLATFORM_NAME: Record<Platform, string> = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
