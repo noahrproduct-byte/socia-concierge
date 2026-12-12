@@ -112,20 +112,22 @@ export default function AutopilotPage() {
 
   const openLink = useCallback((o: Opportunity) => {
     setLinkFor(o);
-    if (own) return;
+    // Read fresh at each open, so a post published since shows and a failed read isn't kept.
+    setOwn(null);
     // The brand's own recent posts, as the Planner reads them (no AI, nothing published); YouTube follows when it loads.
     fetch("/api/plan/own-posts").then((r) => (r.ok ? r.json() : null)).then((j) => {
       setOwn(j && Array.isArray(j.posts) ? { posts: j.posts, connected: j.connected ?? [], taken: j.taken ?? [] } : { posts: [], connected: [], taken: [] });
       return fetch("/api/plan/own-posts?youtube=1").then((r) => (r.ok ? r.json() : null)).then((y) => { if (y && Array.isArray(y.posts)) setOwn({ posts: y.posts, connected: y.connected ?? [], taken: y.taken ?? [] }); });
     }).catch(() => setOwn((cur) => cur ?? { posts: [], connected: [], taken: [] }));
-  }, [own]);
+  }, []);
 
-  const savePosted = useCallback(async (id: string, posted: PlanPosted | null): Promise<boolean> => {
+  const savePosted = useCallback(async (id: string, posted: PlanPosted | null): Promise<boolean | string> => {
     setBusy(`posted:${id}`); setNotice(null);
     const res = await fetch(`/api/autopilot/opportunities/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(posted ? { action: "link_post", posted } : { action: "unlink_post" }) }).catch(() => null);
     const j = res ? await res.json().catch(() => null) : null;
     setBusy(null);
-    if (!res || !res.ok) { setNotice(j?.error ?? "That didn't save. Try again."); return false; }
+    // Linking shows its reason in the dialog; unlinking, on the page.
+    if (!res || !res.ok) { const why: string = j?.error ?? "That didn't save. Try again."; if (!posted) setNotice(why); return why; }
     setData((d) => (d ? { ...d, opportunities: (d.opportunities ?? []).map((o) => (o.id === id ? j.opportunity : o)) } : d));
     return true;
   }, []);
@@ -514,13 +516,14 @@ function Prefs({ s, costs, emailOn, onSave, busy }: { s: AutopilotSettings; cost
 
 /** Where a made draft went: published through SOCIA, or the post the person linked (counted, or reported only). */
 function PostedLine({ o, viaSocia, canDraft, busy, onUnlink }: { o: Opportunity; viaSocia: boolean; canDraft: boolean; busy: boolean; onUnlink: () => void }) {
-  if (viaSocia) return <p className="ap-meta">Published through SOCIA. Its results are read from there.</p>;
   const p = o.posted;
+  if (viaSocia && !p) return <p className="ap-meta">Published through SOCIA. Its results are read from there.</p>;
   if (!p) return null;
   const where = p.platform ? PLATFORM_WORD[p.platform] : "outside SOCIA";
   const when = p.publishedAt ? `, ${fmtDate(p.publishedAt)}` : "";
   return (
     <p className="ap-meta">
+      {viaSocia ? "Published through SOCIA, so its results are read from there, not from this link. " : ""}
       {p.source === "platform" ? `Linked to your ${where} post${when}. Its results count once they settle.` : `Marked as posted ${p.platform ? `on ${where}` : "outside SOCIA"}, as reported by you. Reported posts have no results.`}
       {p.url && <> <a href={p.url} target="_blank" rel="noopener noreferrer">Open the post</a></>}
       {canDraft && <> <Button size="sm" variant="ghost" busy={busy} onClick={onUnlink}>Unlink</Button></>}

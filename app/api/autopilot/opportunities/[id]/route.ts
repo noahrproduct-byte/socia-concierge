@@ -73,7 +73,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         const opp = oppFromRow(row);
         if (opp.planRef) return NextResponse.json({ error: "This video is in your plan. Mark it posted in the Planner, so it has one record." }, { status: 409 });
         if (opp.buildId) {
-          const { data: b } = await svc.from("studio_builds").select("post_id").eq("id", opp.buildId).eq("user_id", ctx.ownerId).maybeSingle();
+          const { data: b, error: eb } = await svc.from("studio_builds").select("post_id").eq("id", opp.buildId).eq("user_id", ctx.ownerId).maybeSingle();
+          if (eb) return NextResponse.json({ error: "SOCIA couldn't check this video just now. Nothing was linked. Try again shortly." }, { status: 503 });
           if ((b as { post_id?: string | null } | null)?.post_id) return NextResponse.json({ error: "This video was published through SOCIA, so its results are already read from there." }, { status: 409 });
         }
         posted = cleanPosted({ ...(body?.posted && typeof body.posted === "object" ? body.posted : {}), at: now });
@@ -84,19 +85,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           if (own?.taken.includes(key)) return NextResponse.json({ error: "That post is already linked to another video or was published by SOCIA." }, { status: 409 });
           const others = (await readOpportunities(svc, ctx.ownerId, wsId)).filter((o) => o.id !== id && o.posted?.source === "platform");
           if (others.some((o) => postKey({ platform: o.posted!.platform, mediaId: o.posted!.mediaId }) === key)) return NextResponse.json({ error: "That post is already linked to another Autopilot video." }, { status: 409 });
-          // Measured only when it really is one of this brand's posts; otherwise kept as the person's report.
+          // Measured only when the server finds it among this brand's own posts. Not found, or the posts couldn't be
+          // read: kept as the person's report, with no results (never a measured link on the browser's word).
           const mine = own?.posts.find((p) => postKey(p) === key);
-          if (own?.posts.length && !mine) {
-            const { mediaId: _m, ...rest } = posted;
-            void _m;
+          if (!mine) {
+            const { mediaId: _m, publishedAt: _p, ...rest } = posted;
+            void _m; void _p;
             posted = { ...rest, source: "manual" };
-          } else if (mine) {
+          } else {
             // The platform's own publish time and link, not the browser's.
-            posted = { ...posted, ...(mine.timestamp ? { publishedAt: mine.timestamp } : {}), ...(mine.permalink ? { url: mine.permalink } : {}) };
+            const { publishedAt: _p, ...rest } = posted;
+            void _p;
+            posted = { ...rest, ...(mine.timestamp ? { publishedAt: mine.timestamp } : {}), ...(mine.permalink ? { url: mine.permalink } : {}) };
           }
         }
       }
-      const { data, error: e4 } = await svc.from("autopilot_opportunities").update({ posted, updated_at: now }).eq("id", id).eq("user_id", ctx.ownerId).select("*").single();
+      const { data, error: e4 } = await svc.from("autopilot_opportunities").update({ posted }).eq("id", id).eq("user_id", ctx.ownerId).select("*").single();
       if (e4) {
         if (isMissing(e4)) return NextResponse.json({ error: POSTED_HINT, setup: false }, { status: 503 });
         throw e4;
