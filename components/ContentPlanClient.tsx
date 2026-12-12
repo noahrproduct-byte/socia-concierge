@@ -659,7 +659,7 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
   return (
     <>
       {/* The state itself is the status word beside it (planStatus); only the scheduled time is added here. */}
-      {label && when && <span className={`cpl-tag state ${o.state}`}>{when.replace(/^ · /, "")}</span>}
+      {label && (when || o.state === "failed") && <span className={`cpl-tag state ${o.state}`}>{o.state === "failed" ? label : when.replace(/^ · /, "")}</span>}
       {o.state === "published" && r && (
         o.permalink
           ? <a className={`cpl-tag result ${tone}`} href={o.permalink} target="_blank" rel="noreferrer" title={r.text}>{r.measured ? r.short : "measuring"}</a>
@@ -714,6 +714,15 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     }).catch(() => { if (live) setOwn({ posts: [], connected: [], taken: [] }); });
     return () => { live = false; };
   }, [planId]);
+  // YouTube keeps no stored list of uploads, so it is read only once Already posted is opened (lib/ownPostsServer.ts).
+  const [ytRead, setYtRead] = useState(false);
+  useEffect(() => {
+    if (postingIdx == null || ytRead || !planId) return;
+    setYtRead(true);
+    fetch("/api/plan/own-posts?youtube=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (j && Array.isArray(j.posts)) setOwn({ posts: j.posts, connected: j.connected ?? [], taken: j.taken ?? [] });
+    }).catch(() => undefined);
+  }, [postingIdx, ytRead, planId]);
   /** Posts already tied to something: published by SOCIA, or linked to another post of this plan. */
   const takenFor = (i: number) => new Set([...(own?.taken ?? []), ...data.weeklyPlan.flatMap((d, j) => (j !== i && d.posted?.mediaId ? [postKey({ platform: d.posted.platform, mediaId: d.posted.mediaId })] : []))]);
   /** Posts marked filmed outside SOCIA whose shots the person opened anyway, to add footage. */
@@ -739,6 +748,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
       const j = await res.json().catch(() => ({}));
       setSaveNote(res.ok ? ok : j.error ?? "Changed on screen, but the plan could not be saved.");
+      // Refused on purpose (a video still scheduled to publish can't be marked posted): the screen goes back to the saved plan.
+      if (res.status === 409) onUpdate(data);
+      // A mark the server kept as the person's report (the post isn't one of this brand's own) shows as saved.
+      if (res.ok && weeklyPlan.some((d, k) => d.posted?.source === "platform" && j.plan?.data?.weeklyPlan?.[k]?.posted?.source === "manual")) {
+        onUpdate({ ...data, weeklyPlan: weeklyPlan.map((d, k) => (d.posted?.source === "platform" ? { ...d, posted: j.plan.data.weeklyPlan[k]?.posted ?? d.posted } : d)) });
+      }
       return res.ok;
     } catch { setSaveNote("Changed on screen, but the plan could not be saved."); return false; }
   };
@@ -1237,6 +1252,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         <MenuTrigger render={<Button variant="ghost"><MoreHorizontal size={14} aria-hidden /> More</Button>} />
                         <MenuContent>
                           {!post.made && !post.animated && <MenuItem onClick={() => void markFilmedOnly(i)}>Already filmed</MenuItem>}
+                          {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>Not filmed yet</MenuItem>}
                           {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
                           <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}

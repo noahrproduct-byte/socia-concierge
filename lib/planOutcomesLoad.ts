@@ -132,7 +132,9 @@ export async function loadPlanOutcomes(supabase: Supa, ownerId: string, workspac
     ? [{ postId: `posted:${pl.id}`, platform: it.posted.platform ?? ("instagram" as const), status: "published", externalPostId: it.posted.mediaId, publishedAt: it.posted.publishedAt ?? it.posted.at, permalink: it.posted.url ?? null }]
     : [])));
   const sources = await loadMeasureSources(supabase, ownerId, workspaceId, posts, [...dests, ...linked]);
-  for (const plan of plans) out.set(plan.id, buildPlanOutcome(plan, posts, dests, sources, now));
+  // Oldest first, sharing what was learned: a post linked from two plans counts for the first one only.
+  const learned = new Set<string>();
+  for (const plan of [...plans].sort((a, b) => a.created_at.localeCompare(b.created_at))) out.set(plan.id, buildPlanOutcome(plan, posts, dests, sources, now, learned));
   return out;
 }
 

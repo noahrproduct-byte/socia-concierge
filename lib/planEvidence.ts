@@ -256,6 +256,7 @@ const outcomeWord = (o: ItemOutcome): string => {
     const r = o.result;
     // Posted outside SOCIA with no post of the account linked: there is nothing to measure, and that is said plainly.
     if (o.manual === "manual") return "posted outside SOCIA (the person marked it; no post linked, so no result)";
+    if (o.duplicate) return "posted; the same post is already counted for another planned video";
     if (!r || !r.measured) return o.manual ? "posted outside SOCIA; the platform has not reported it yet" : "posted; the platform has not reported it yet";
     return `posted; ${r.text}`;
   }

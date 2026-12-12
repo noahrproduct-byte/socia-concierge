@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanImproveInput, cleanProposal, footagePlan, improveTask, mergeBeats } from "./planImprove";
 import type { PlanBeat } from "./schema";
+import { cleanBeats } from "./planItems";
 
 const CLIP = "11111111-1111-1111-1111-111111111111";
 const beats: PlanBeat[] = [
@@ -26,13 +27,27 @@ describe("Improve the idea", () => {
     ] }, input)!;
     expect(p.title).toBe("Pie, again");
     expect(p.beats!.map((b) => b.reuse)).toEqual([3, 1, 0, 0]); // a shot is reused once
+    // What is accepted is what the plan keeps: the saved plan's own shot rules keep every proposed shot and its footage.
+    expect(cleanBeats(mergeBeats(beats, p.beats))?.length).toBe(p.beats!.length);
+    expect(cleanBeats(mergeBeats(beats, p.beats))![1].takes?.chosen).toBe(CLIP);
     expect(footagePlan(input, p)).toEqual({ keeps: [2], added: [3, 4], unused: [2] });
     const merged = mergeBeats(beats, p.beats)!;
     expect(merged[1].takes?.chosen).toBe(CLIP);
     expect(merged[1].show).toBe("Both pies");
     expect(merged[2].takes).toBeUndefined();
     expect(p.direction).toBe("Two angles");
+    // A shot the model says reuses one that doesn't exist starts empty.
+    expect(mergeBeats(beats, [{ label: "x", from: 0, to: 2, show: "a", reuse: 9 }])![0].takes).toBeUndefined();
+    expect(mergeBeats(beats, undefined)).toBe(beats);
   });
+  it("never proposes shots the plan would drop on saving: at most four, in order, within three minutes", () => {
+    const many = Array.from({ length: 7 }, (_, k) => ({ label: `S${k}`, from: k * 40, to: k * 40 + 30, show: "x", say: "", reuse: 0 }));
+    const p = cleanProposal({ title: "t", hook: "h", concept: "c", why: "", direction: "", editing: "", beats: [{ label: "Late", from: 5, to: 9, show: "y", say: "", reuse: 2 }, ...many] }, input)!;
+    expect(p.beats!.length).toBeLessThanOrEqual(4);
+    expect(p.beats!.every((b, k, a) => b.to <= 180 && (k === 0 || b.from >= a[k - 1].from))).toBe(true);
+    expect(cleanBeats(mergeBeats(beats, p.beats))?.length).toBe(p.beats!.length);
+  });
+
   it("uses the person's own words for Something else, and needs an idea to improve", () => {
     expect(improveTask(input, "custom", "make it funny")).toContain("Do what the person asked: make it funny");
     expect(cleanImproveInput({ hook: "", concept: "" })).toBeNull();

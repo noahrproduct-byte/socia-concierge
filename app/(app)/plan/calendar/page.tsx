@@ -5,7 +5,7 @@ import { trialOf } from "@/lib/publishing/trial";
 import type { DestinationSettings } from "@/lib/publishing/types";
 import { loadDestinationsLite, loadMeasureSources, resultsForPosts } from "@/lib/planOutcomesLoad";
 import { postForItem } from "@/lib/planOutcomes";
-import { cleanPosted, PLATFORM_WORD } from "@/lib/planPosted";
+import { cleanPosted, plannedDateOf, PLATFORM_WORD } from "@/lib/planPosted";
 import type { Deliverable } from "@/lib/schema";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getIgSnapshot, getActiveConnection } from "@/lib/instagramSync";
@@ -179,7 +179,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         const cal = postForItem(it, live);
         if (cal && (cal.status === "draft" || cal.status === "failed")) { postedDrafts.add(cal.id); continue; }
         if (cal) continue; // scheduled or published by SOCIA: the Calendar entry already says so
-        outside.push({ key: `${pl.id}:${it.id ?? it.day}`, at: mark.publishedAt ?? mark.at, title: it.title ?? it.hook, url: mark.url ?? null, platform: mark.platform ? PLATFORM_WORD[mark.platform] : null, verified: mark.source === "platform" });
+        // The platform's date when there is one; a mark with no date sits on its planned day, not the day it was marked.
+        const planned = plannedDateOf(pl.created_at, it.day);
+        outside.push({ key: `${pl.id}:${it.id ?? it.day}`, at: mark.publishedAt ?? (planned && planned.getTime() <= Date.parse(mark.at) ? planned.toISOString() : mark.at), title: it.title ?? it.hook, url: mark.url ?? null, platform: mark.platform ? PLATFORM_WORD[mark.platform] : null, verified: mark.source === "platform" });
       }
     }
   } catch {

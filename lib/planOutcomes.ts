@@ -42,6 +42,8 @@ export type ItemOutcome = {
   result: (ResultLine & { platform: Platform }) | null;
   /** Posted outside SOCIA and marked by the person: "platform" when linked to the account's own post, else "manual". */
   manual?: "platform" | "manual";
+  /** Linked to a post already counted for another planned video: posted, but learned from there, not here. */
+  duplicate?: true;
 };
 
 export type PlanOutcome = {
@@ -116,6 +118,8 @@ export function buildPlanOutcome(
   destinations: DestinationLite[],
   sources: MeasureSources,
   now: Date = new Date(),
+  /** Posts already learned from by older plans (lib/planOutcomesLoad.ts passes one set across plans, oldest first). */
+  learned: Set<string> = new Set(),
 ): PlanOutcome {
   const livePosts = posts.filter((p) => p.plan_id === plan.id && isLive(p));
   const byPost = new Map<string, DestinationLite[]>();
@@ -123,7 +127,8 @@ export function buildPlanOutcome(
 
   // One post is learned from once: a post SOCIA published, or a second plan post linked to the same post, is not
   // counted again through an "Already posted" link.
-  const seen = new Set<string>(destinations.filter((d) => d.externalPostId && !d.postId.startsWith("posted:")).map((d) => `${d.platform}:${d.externalPostId}`));
+  const seen = learned;
+  for (const d of destinations) if (d.externalPostId && !d.postId.startsWith("posted:")) seen.add(`${d.platform}:${d.externalPostId}`);
   for (const p of livePosts) if (p.published_media_id) seen.add(`instagram:${p.published_media_id}`);
   const items: ItemOutcome[] = (plan.data.weeklyPlan ?? []).map((it, index) => {
     // A Calendar entry that never went out (a draft, or one that failed) gives way to the person's own "Already
@@ -142,7 +147,7 @@ export function buildPlanOutcome(
       const fresh = linkKey ? !seen.has(linkKey) : false;
       if (linkKey) seen.add(linkKey);
       const results = mark.source === "platform" && mark.mediaId && fresh ? [{ platform: plat, ...destinationLine({ platform: plat, externalPostId: mark.mediaId, publishedAt: at }, sources, now) }] : [];
-      return { ...base, state: "published" as const, manual: mark.source, postId: null, scheduledAt: null, publishedAt: at, permalink: mark.url ?? null, results, result: results.find((r) => r.measured) ?? null };
+      return { ...base, state: "published" as const, manual: mark.source, ...(linkKey && !fresh ? { duplicate: true } : {}), postId: null, scheduledAt: null, publishedAt: at, permalink: mark.url ?? null, results, result: results.find((r) => r.measured) ?? null };
     }
     const dests = byPost.get(post.id) ?? [];
     const state = stateOf(post, dests);

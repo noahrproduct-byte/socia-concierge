@@ -1,4 +1,8 @@
 import { loadPlanOutcomes } from "@/lib/planOutcomesLoad";
+import { ownRecentPosts } from "@/lib/ownPostsServer";
+import { postKey } from "@/lib/planPosted";
+import { postForItem } from "@/lib/planOutcomes";
+import type { ScheduledPost } from "@/lib/scheduling";
 import { ownedFootage } from "@/lib/guidedCreationServer";
 import { sanitizePlanItems, withItemIds } from "@/lib/planItems";
 import { keepFrames } from "@/lib/storyboardDraw";
@@ -78,6 +82,30 @@ export async function PATCH(req: Request) {
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
   const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
+  // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
+  // was scheduled): marking it would leave the publication running and the video could go out twice.
+  const newlyPosted = weeklyPlan.filter((it) => it.posted && !stored.find((s) => (it.id ? s.id === it.id : s.day === it.day))?.posted);
+  if (newlyPosted.length) {
+    const { data: live } = await scopeToWorkspace(
+      ctx.client.from("scheduled_posts").select("*").eq("user_id", ctx.ownerId).eq("plan_id", body.id).in("status", ["scheduled", "publishing"]),
+      ctx.workspace?.id,
+    );
+    const blocked = newlyPosted.find((it) => postForItem(it, (live ?? []) as ScheduledPost[]));
+    if (blocked) return NextResponse.json({ error: `${blocked.day} is scheduled to publish from the Calendar. Cancel or move it there first, then mark it posted.` }, { status: 409 });
+  }
+  // "Confirmed by the platform" only when the post really is one of this brand's own: anything else is kept as the
+  // person's report (the link stays, the post id goes).
+  if (newlyPosted.some((it) => it.posted?.source === "platform")) {
+    const own = await ownRecentPosts(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, newlyPosted.some((it) => it.posted?.platform === "youtube")).catch(() => null);
+    const mine = new Set((own?.posts ?? []).map((p) => postKey(p)));
+    for (const it of newlyPosted) {
+      if (it.posted?.source === "platform" && !mine.has(postKey({ platform: it.posted.platform, mediaId: it.posted.mediaId }))) {
+        const { mediaId: _m, ...rest } = it.posted;
+        void _m;
+        it.posted = { ...rest, source: "manual" };
+      }
+    }
+  }
   const data = { ...(cur.data as Record<string, unknown>), weeklyPlan };
   const { data: rows, error } = await scopeToWorkspace(
     ctx.client.from("plans").update({ data }).eq("id", body.id).eq("user_id", ctx.ownerId),

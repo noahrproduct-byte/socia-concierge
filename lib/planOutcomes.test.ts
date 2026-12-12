@@ -138,5 +138,14 @@ describe("animated posts in a plan", () => {
     expect(o.items[1]).toMatchObject({ state: "published", result: null, results: [] });
     expect(o.summary).toMatchObject({ published: 2, measured: 1 });
   });
+
+  it("learns from a post linked in two plans once, for the older plan", () => {
+    const linked = (id: string, created: string) => ({ id, created_at: created, data: { weeklyPlan: [{ ...plan.data.weeklyPlan[0], posted: { source: "platform", mediaId: "mon_media", at: ago(10) } }] } as unknown as Deliverable });
+    const learned = new Set<string>();
+    const older = buildPlanOutcome(linked("old", ago(300)), [], [], sources, NOW, learned);
+    const newer = buildPlanOutcome(linked("new", ago(100)), [], [], sources, NOW, learned);
+    expect(older.items[0].result?.measured).toBe(true);
+    expect(newer.items[0]).toMatchObject({ state: "published", duplicate: true, result: null });
+  });
 });
 

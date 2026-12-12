@@ -38,7 +38,8 @@ export function planStatus(
   if (item.decision?.status === "rejected") return "Skipped";
   if (item.posted || calendarState === "published") return "Posted";
   if (calendarState === "scheduled" || calendarState === "publishing") return "Scheduled";
-  if (item.made?.step === "edited" || calendarState === "draft" || item.decision?.status === "approved") return "Ready to post";
+  // Ready to post means the video is made. Approving an idea (a Calendar draft) says nothing about the filming.
+  if (item.made?.step === "edited") return "Ready to post";
   if (item.footage) return "Editing";
   if (item.made?.step === "filmed") return "Filmed";
   const shots = item.beats ?? [];
@@ -47,6 +48,17 @@ export function planStatus(
   if (shots.some((b) => b.takes?.clips?.length)) return "Filming";
   return "Planned";
 }
+
+/** What the Dashboard says next to a video, from its status: the same words as the Planner. */
+export const statusAsk = (status: PlanStatus, day: string): string =>
+  status === "Planned" ? `Planned for ${day}. Did you film it?`
+  : status === "Filming" ? `Filming for ${day}. Some shots still need footage.`
+  : status === "Filmed" ? "Filmed. Edit it next."
+  : status === "Editing" ? "Editing. Finish the video next."
+  : status === "Ready to post" ? "Ready to post. Build the post and pick a day."
+  : status === "Scheduled" ? "Scheduled on your Calendar."
+  : status === "Posted" ? "Posted."
+  : "Skipped.";
 
 /** The question the Dashboard asks about a video at this stage. */
 export const stageAsk = (stage: PlanStage, day: string): string =>
@@ -63,4 +75,4 @@ export function postBuilderHref(planId: string | null, post: { day: string; conc
 }
 
 /** One planned video on the Dashboard: where it is and what comes next. */
-export type PlanRow = { index: number; title: string; day: string; stage: PlanStage; animated: boolean };
+export type PlanRow = { index: number; title: string; day: string; stage: PlanStage; animated: boolean; status?: PlanStatus };

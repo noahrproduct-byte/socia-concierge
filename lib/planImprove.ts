@@ -49,19 +49,29 @@ export type ImproveProposal = {
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
+/** The shot rules a saved plan keeps (lib/planItems.ts cleanBeats): a proposal follows them exactly, so what the
+ *  person accepts is what is saved, and no shot (or its footage) is dropped on the way. */
+export const SHOTS_MAX = 4;
+const SHOT_END_MAX = 180;
+
 function beatsOf(raw: unknown, max = 12): (BeatWords & { reuse?: number; hasFootage?: boolean })[] {
   if (!Array.isArray(raw)) return [];
-  return raw.slice(0, max).flatMap((b) => {
+  const out: (BeatWords & { reuse?: number; hasFootage?: boolean })[] = [];
+  for (const b of raw.slice(0, 12)) {
+    if (out.length >= max) break;
     const r = (b && typeof b === "object" ? b : null) as Record<string, unknown> | null;
-    const from = Number(r?.from), to = Number(r?.to);
-    if (!r || !Number.isFinite(from) || !Number.isFinite(to) || to <= from || from < 0 || to > 600) return [];
-    const say = str(r.say, 400);
-    return [{
-      label: str(r.label, 60) || "Shot", from, to, show: str(r.show, 400), ...(say ? { say } : {}),
+    const from = Math.max(0, Math.min(SHOT_END_MAX, Math.round(Number(r?.from))));
+    const to = Math.max(0, Math.min(SHOT_END_MAX, Math.round(Number(r?.to))));
+    const label = str(r?.label, 40), show = str(r?.show, 220), say = str(r?.say, 240);
+    if (!r || !label || !show || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
+    if (out.length && from < out[out.length - 1].from) continue;
+    out.push({
+      label, from, to, show, ...(say ? { say } : {}),
       ...(Number.isInteger(r.reuse) ? { reuse: r.reuse as number } : {}),
       ...(r.hasFootage === true ? { hasFootage: true } : {}),
-    }];
-  });
+    });
+  }
+  return out;
 }
 
 /** The idea, cleaned and bounded, from what the browser sent. Null when there is nothing to improve. Pure. */
@@ -71,7 +81,7 @@ export function cleanImproveInput(raw: unknown): ImproveInput | null {
   const hook = str(o.hook, 300);
   const concept = str(o.concept, 1500);
   if (!hook && !concept) return null;
-  const beats = beatsOf(o.beats).map(({ reuse: _r, ...b }) => { void _r; return b; });
+  const beats = beatsOf(o.beats, 12).map(({ reuse: _r, ...b }) => { void _r; return b; });
   return {
     title: str(o.title, 120) || undefined, hook, concept,
     direction: str(o.direction, 1500) || undefined, editing: str(o.editing, 1200) || undefined,
@@ -95,7 +105,7 @@ export function improveTask(input: ImproveInput, how: ImproveKey, custom: string
     input.beats?.length ? `Shots:\n${input.beats.map((b, k) => `${k + 1}. ${b.label} (${b.from}-${b.to}s)${b.hasFootage ? " [already filmed]" : ""}: show ${b.show}${b.say ? `; say "${b.say}"` : ""}`).join("\n")}` : "",
     "",
     input.beats?.length
-      ? `Return 2 to 10 shots, each with a start and end second. For every shot set "reuse" to the number of the existing shot it builds on, or 0 for a new shot.${filmed.length ? ` Shots ${filmed.join(", ")} are already filmed: reuse them wherever they still fit, and add a new shot only when it clearly makes the video better.` : ""}`
+      ? `Return 2 to ${SHOTS_MAX} shots in order, each with a start and end second, ending by ${SHOT_END_MAX} seconds. For every shot set "reuse" to the number of the existing shot it builds on, or 0 for a new shot.${filmed.length ? ` Shots ${filmed.join(", ")} are already filmed: reuse them wherever they still fit, and add a new shot only when it clearly makes the video better.` : ""}`
       : "Return no shots.",
     'Write "direction" as the filming instructions and "editing" as the editing techniques for the improved version, each a few plain sentences; return them empty to keep the current ones.',
     'Write "why" as one plain sentence on what changed. Sentence case, no em dashes, no hashtags, no promises of views or results.',
@@ -122,7 +132,7 @@ export function cleanProposal(raw: unknown, input: ImproveInput): ImproveProposa
   let beats: ProposedBeat[] | undefined;
   if (input.beats?.length) {
     const used = new Set<number>();
-    beats = beatsOf(o.beats, 10).map((b) => {
+    beats = beatsOf(o.beats, SHOTS_MAX).map((b) => {
       const r = b.reuse ?? 0;
       const ok = r >= 1 && r <= input.beats!.length && !used.has(r);
       if (ok) used.add(r);

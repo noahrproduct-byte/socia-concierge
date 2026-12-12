@@ -38,7 +38,8 @@ describe("planStatus", () => {
     expect(planStatus({ made: { step: "filmed", at: "x" }, beats: [take(false), take(false)] })).toBe("Filmed");
     expect(planStatus({ made: { step: "filmed", at: "x" }, footage: "p1" })).toBe("Editing");
     expect(planStatus({ made: { step: "edited", at: "x" } })).toBe("Ready to post");
-    expect(planStatus({}, "draft")).toBe("Ready to post");
+    expect(planStatus({}, "draft")).toBe("Planned");
+    expect(planStatus({ decision: { status: "approved" } }, "draft")).toBe("Planned");
     expect(planStatus({}, "scheduled")).toBe("Scheduled");
     expect(planStatus({}, "published")).toBe("Posted");
     expect(planStatus({ posted: { source: "manual", at: "x" } })).toBe("Posted");

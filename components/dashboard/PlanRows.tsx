@@ -7,7 +7,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ButtonLink, Button } from "@/components/system";
-import { PLAN_STEPS, postBuilderHref, stageAsk, type PlanRow } from "@/lib/planStage";
+import { PLAN_STEPS, postBuilderHref, stageAsk, statusAsk, type PlanRow } from "@/lib/planStage";
 
 type Item = { day: string; concept: string; hook: string } & Record<string, unknown>;
 
@@ -47,7 +47,7 @@ export default function PlanRows({ planId, items, rows }: { planId: string; item
           return (
             <li key={r.index} className="dash-lift">
               <span className="pl-dots dash-plan-dots" role="img" aria-label={`Step ${r.stage} of 4: ${PLAN_STEPS[r.stage - 1]}`}>{PLAN_STEPS.map((_, k) => <i key={k} className={k < r.stage ? "on" : undefined} />)}</span>
-              <span className="dash-plan-body"><b>{r.title}</b><small>{r.animated && r.stage === 1 ? `Animated, planned for ${r.day}. SOCIA makes it.` : stageAsk(r.stage, r.day)}</small></span>
+              <span className="dash-plan-body"><b>{r.title}</b><small>{r.animated && r.stage === 1 ? `Animated, planned for ${r.day}. SOCIA makes it.` : r.status ? statusAsk(r.status, r.day) : stageAsk(r.stage, r.day)}</small></span>
               <span className="dash-plan-acts">
                 {r.animated && r.stage < 4 ? (
                   <ButtonLink href="/plan" variant="primary" size="sm">Make the video</ButtonLink>

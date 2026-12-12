@@ -36,6 +36,10 @@ describe("Already posted", () => {
     // Two shared words but posted weeks away from the plan: not asked.
     expect(strongMatch(plan, [post("y", "Double crust", 40)], { plannedAt: NOW })).toBeNull();
     expect(postKey({ platform: "youtube", id: "v1" })).toBe("youtube:v1");
+    // Two equally good posts: left to the person, never guessed.
+    expect(strongMatch(plan, [post("p", "Double crust pizza wins", 1), post("q", "Double crust pizza wins again", 1)], { plannedAt: NOW })).toBeNull();
+    // A plan for TikTok is not matched to an Instagram post.
+    expect(strongMatch({ ...plan, platform: "TikTok" }, [post("r", "Double crust pizza wins", 1)], { plannedAt: NOW })).toBeNull();
   });
   it("puts a plan day on the week it was made for", () => {
     expect(plannedDateOf("2026-12-08T10:00:00", "Friday")?.getDate()).toBe(11); // made Tuesday: this week
