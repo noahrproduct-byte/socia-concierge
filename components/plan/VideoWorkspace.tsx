@@ -434,7 +434,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             basePlan={basePlanOf(s.plan, picked)}
             planIds={{ planId: planId ?? null, postId: post.id ?? null }}
             resumeKey={post.id}
-            idea={s.idea || s.plan.title}
+            idea={s.idea}
             direction={s.plan.direction}
             editing={s.plan.editing}
             onSave={savePost}

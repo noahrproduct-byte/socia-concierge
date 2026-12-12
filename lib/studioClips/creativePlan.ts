@@ -138,3 +138,10 @@ export function planLines(plan: CreativePlan, nameOf: (clipId: string) => string
   // Bounded so the plan never crowds out what the person asked for (requestCheck.ts MAX_ITEMS).
   return { chosen: chosen.slice(0, 4), plan: lines.slice(0, 4) };
 }
+
+/** SOCIA's guidance text for a stored plan, when the editor opens a project without a handoff. Pure. */
+export function planGuideText(plan: CreativePlan, nameOf: (clipId: string) => string | null): string {
+  const { chosen, plan: rest } = planLines(plan, nameOf);
+  const head = [`The video plan: ${plan.brief.title}.`, plan.brief.objective ? `Goal: ${plan.brief.objective}.` : "", plan.brief.direction ? `Direction: ${plan.brief.direction}.` : ""].filter(Boolean).join(" ");
+  return [head, ...chosen, ...rest].join("\n");
+}

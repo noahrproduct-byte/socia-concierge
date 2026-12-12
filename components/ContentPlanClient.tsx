@@ -1192,7 +1192,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       built={post.built}
                       resumeKey={post.id}
                       planIds={{ planId, postId: post.id ?? null }}
-                      idea={post.title ?? post.hook}
+                      // Only a post the person added, or one made from their own idea, carries their words; SOCIA's titles go as the plan.
+                      idea={post.source === "own" ? (post.title || post.concept || "") : ""}
                       direction={post.direction}
                       editing={post.editing}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
