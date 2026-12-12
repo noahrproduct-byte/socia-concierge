@@ -4,7 +4,7 @@ import { postKey } from "@/lib/planPosted";
 import { postForItem } from "@/lib/planOutcomes";
 import type { ScheduledPost } from "@/lib/scheduling";
 import { ownedFootage } from "@/lib/guidedCreationServer";
-import { sanitizePlanItems, withItemIds } from "@/lib/planItems";
+import { keepAutopilotDraft, sanitizePlanItems, withItemIds } from "@/lib/planItems";
 import { keepFrames } from "@/lib/storyboardDraw";
 import { summaryOf, type PlanOutcomeSummary } from "@/lib/planOutcomes";
 import type { Deliverable } from "@/lib/schema";
@@ -80,7 +80,7 @@ export async function PATCH(req: Request) {
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
-  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored));
+  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
   // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
   // was scheduled): marking it would leave the publication running and the video could go out twice.

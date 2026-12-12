@@ -82,6 +82,36 @@ export function cleanBuilt(v: unknown): { project: string; clips: string[] } | u
   return clips.length ? { project: o.project, clips } : undefined;
 }
 
+/** The draft Autopilot made for this post: a studio project id and when. Pure. */
+export function cleanAutopilotDraft(v: unknown): { project: string; at: string } | undefined {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (!isClipId(o.project)) return undefined;
+  const at = typeof o.at === "string" && !Number.isNaN(Date.parse(o.at)) ? o.at : new Date(0).toISOString();
+  return { project: o.project, at };
+}
+
+/**
+ * The draft link is written by the server only (lib/autopilot/server.ts linkPlanItem): a save from the browser keeps
+ * the stored one and ignores whatever the page sent, so a tab opened before Autopilot finished never drops it. Items
+ * are matched by id, else by position when the stored item predates ids, and only while the title (or concept) is
+ * unchanged. Pure.
+ */
+type Linked = { id?: string; title?: string; concept?: string; autopilot?: { project: string; at: string } };
+const ideaOf = (p: Linked): string => String(p.title || p.concept || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+export function keepAutopilotDraft<T extends Linked>(incoming: T[], stored: Linked[]): T[] {
+  const byId = new Map(stored.filter((s) => s.id).map((s) => [s.id as string, s]));
+  return incoming.map((item, i) => {
+    const match = item.id && byId.has(item.id) ? byId.get(item.id) : !stored[i]?.id ? stored[i] : undefined;
+    // Only while the post is still the same idea: a new idea accepted on this post drops the old idea's draft.
+    const was = match && ideaOf(match) && ideaOf(match) === ideaOf(item) ? match : undefined;
+    const { autopilot: _sent, ...rest } = item;
+    void _sent;
+    const kept = cleanAutopilotDraft(was?.autopilot);
+    return (kept ? { ...rest, autopilot: kept } : rest) as T;
+  });
+}
+
 /** The most shots a post keeps: SOCIA's weekly posts have up to four; a planned video (lib/videoWorkspace.ts) up to 14. */
 export const BEATS_MAX = 14;
 
@@ -180,6 +210,7 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     // Guided Creation: the studio project holding this post's footage (lib/guidedCreation.ts).
     footage: isClipId(p.footage) ? p.footage : undefined,
     built: cleanBuilt(p.built),
+    autopilot: cleanAutopilotDraft(p.autopilot),
   };
 }
 
@@ -199,7 +230,7 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const r = raw as Record<string, unknown>;
     const core = Object.fromEntries(Object.entries(CORE).map(([k, n]) => [k, typeof r[k] === "string" ? (r[k] as string).slice(0, n) : ""])) as Pick<PlanItem, "day" | "concept" | "hook" | "format" | "rationale" | "evidence" | "predictedPerformance">;
     if (!core.day || !core.concept) return [];
-    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"] });
+    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"], autopilot: r.autopilot as PlanItem["autopilot"] });
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
     const made = cleanMade(r.made);

@@ -4,7 +4,7 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { libraryObservations, isVerdict, type LibraryRow, type Observation, type Verdict } from "./observations";
-import { oppFromRow, settingsFromRow, type AutopilotSettings, type Opportunity } from "./types";
+import { oppFromRow, samePlanTitle, settingsFromRow, type AutopilotSettings, type Opportunity } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -133,6 +133,26 @@ export async function latestPlan(client: Supa, ownerId: string, wsId: string | n
     planId: row.id,
     posts: row.data.weeklyPlan.slice(0, 14).map((p, index) => ({ index, title: String(p.title ?? p.concept ?? "").slice(0, 120), hook: String(p.hook ?? "").slice(0, 160), format: String(p.format ?? "").slice(0, 40) })),
   };
+}
+
+/**
+ * Put the draft Autopilot made on the planned post it matches, so the Planner links to it. Only when the post at
+ * that index still carries the planned title and has no Autopilot draft yet; best effort, never throws.
+ */
+export async function linkPlanItem(svc: Supa, ownerId: string, wsId: string | null, ref: { planId: string; index: number; title: string }, projectId: string): Promise<boolean> {
+  try {
+    const { data } = await scopeToWorkspace(svc.from("plans").select("id, data").eq("user_id", ownerId).eq("id", ref.planId), wsId).limit(1);
+    const row = (data ?? [])[0] as { id: string; data?: { weeklyPlan?: Record<string, unknown>[] } } | undefined;
+    const items = row?.data?.weeklyPlan;
+    const item = Array.isArray(items) ? items[ref.index] : null;
+    if (!row || !item || item.autopilot) return false;
+    if (!samePlanTitle(ref.title, item.title ?? item.concept)) return false;
+    const weeklyPlan = items!.map((p, i) => (i === ref.index ? { ...p, autopilot: { project: projectId, at: new Date().toISOString() } } : p));
+    const { error } = await scopeToWorkspace(svc.from("plans").update({ data: { ...row.data, weeklyPlan } }).eq("user_id", ownerId).eq("id", row.id), wsId);
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 /** The customer's word on a clip, on every copy of the same footage in this brand. Returns false when the clip isn't theirs. */

@@ -17,7 +17,7 @@ import { markCutCounted } from "@/lib/studioClips/cutMeter";
 import { accountContext, buildFromBrief, copyClipsInto, createProject, clipRows } from "@/lib/studioClips/server";
 import { monthKey } from "@/lib/aiSpend";
 import { budgetNotice, failedNotice, notifyBrand, readyNotice } from "./notify";
-import { brandKey, creditRefId, spentThisMonth, startedThisWeek, weekStart, noteLibraryChanged } from "./server";
+import { brandKey, creditRefId, linkPlanItem, spentThisMonth, startedThisWeek, weekStart, noteLibraryChanged } from "./server";
 import { oppFromRow, typeLabel, type AutopilotSettings, type Beat, type Opportunity } from "./types";
 import type { Observation } from "./observations";
 
@@ -194,6 +194,7 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     await markCutCounted(svc, ownerId, wsId, build.id);
     const notes = afterNotes(o, c.observations);
     await release(svc, ownerId, o.id, { status: "created", build_id: build.id, credits: cost, recommendation: notes, reason: `Made from ${copies.length} clip${copies.length === 1 ? "" : "s"}.`, last_error: null });
+    if (o.planRef) await linkPlanItem(svc, ownerId, wsId, o.planRef, project.id);
     await notifyBrand(svc, owner, settings.notify, [{ kind: "ready", alert: readyNotice({ ...o, projectId: project.id }, build.durationSec, footageWords(o, c.observations)) }]);
     await noteLibraryChanged(ownerId, wsId);
     return { status: "created", projectId: project.id, buildId: build.id, seconds: build.durationSec };

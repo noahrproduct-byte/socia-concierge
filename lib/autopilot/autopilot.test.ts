@@ -5,9 +5,11 @@ import { parseDiscovery, promptClips, discoveryMessage } from "./discover";
 import { afterNotes, footageWords, friendly, guideFor, HOLD_COPY, withinLimits } from "./create";
 import { dueBrands, DEBOUNCE_MS } from "./run";
 import { budgetNotice, failedNotice, missingNotice, readyNotice, suggestNotice } from "./notify";
-import { cleanMemory, conceptKey, settingsFromRow, settingsPatch, oppFromRow } from "./types";
+import { cleanMemory, conceptKey, samePlanTitle, settingsFromRow, settingsPatch, oppFromRow } from "./types";
 import { creditRefId, weekStart } from "./server";
-import { learnedLines, learningFrom } from "./learning";
+import { learnedLines, learningFrom, resultLines } from "./learning";
+import { cleanAutopilotDraft, keepAutopilotDraft } from "@/lib/planItems";
+import { keepOwnedFootage } from "@/lib/guidedCreationServer";
 import type { ClipCard } from "@/lib/studioClips/types";
 
 const card = (over: Partial<ClipCard> & Pick<ClipCard, "subject" | "action" | "setting">): ClipCard => ({
@@ -138,7 +140,7 @@ describe("discovery parsing", () => {
     expect(out.memory).toEqual([{ kind: "product", text: "Wood-fired pizza", clips: 2 }]);
   });
   it("tells the model what the customer said is wrong and what was already made", () => {
-    const msg = discoveryMessage({ observations: clips, existing: [], made: [{ key: "k1", title: "Made one" }], plan: [], memory: { inferred: [], confirmed: ["We sell pizza"], wrong: ["It's a bakery"] }, preferences: { contentTypes: [], platforms: [], reuse: "never" }, business: { niche: "pizza", goals: null }, learned: [] }, clips);
+    const msg = discoveryMessage({ observations: clips, existing: [], made: [{ key: "k1", title: "Made one" }], plan: [], memory: { inferred: [], confirmed: ["We sell pizza"], wrong: ["It's a bakery"], results: [] }, preferences: { contentTypes: [], platforms: [], reuse: "never" }, business: { niche: "pizza", goals: null }, learned: [] }, clips);
     expect(msg).toContain("WRONG; never assume them: It's a bakery");
     expect(msg).toContain("- k1: Made one");
     expect(msg).toContain("Do not reuse a clip");
@@ -271,5 +273,44 @@ describe("learning", () => {
     expect(learnedLines(learningFrom([{ kind: "talking", status: "dismissed" }]))).toEqual([]);
     const lines = learnedLines(learningFrom([{ kind: "talking", status: "dismissed" }, { kind: "talking", status: "dismissed" }]));
     expect(lines[0]).toContain("talking to camera (2)");
+  });
+  it("learns from settled results only from two of a kind, as a pattern against the account's own posts", () => {
+    const one = learningFrom([], [{ kind: "process", multiplier: 2.1 }]);
+    expect(resultLines(one)).toEqual([]);
+    expect(learnedLines(one)).toEqual([]);
+    const two = learningFrom([], [{ kind: "process", multiplier: 2.1 }, { kind: "process", multiplier: 0.6 }, { kind: "talking", multiplier: 1.4 }]);
+    expect(resultLines(two)).toEqual(["How it's made: 1 of 2 published Autopilot posts did at least as well as your usual post on the same platform."]);
+    expect(learnedLines(two).join(" ")).toMatch(/not proof/);
+    for (const l of [...resultLines(two), ...learnedLines(two)]) expect(l).not.toMatch(/\u2014|will go viral|guarantee/i);
+  });
+});
+
+describe("planner link", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  it("matches a planned title cleaned the same way on both sides", () => {
+    expect(samePlanTitle("Dough , start to finish", "Dough \u2013 start to finish")).toBe(true);
+    expect(samePlanTitle("Dough , start to finish", "Dough  \u2013  start   to finish")).toBe(true);
+    expect(samePlanTitle("Dough , start to finish", "Latte art")).toBe(false);
+    expect(samePlanTitle("", "")).toBe(false);
+  });
+  it("keeps the stored draft link through a save from an older tab, and ignores one the page sends", () => {
+    const stored = [{ id: "a", title: "X", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }, { id: "b" }];
+    expect(keepAutopilotDraft<{ id?: string; title?: string; autopilot?: { project: string; at: string } }>([{ id: "a", title: "A new idea" }], stored)[0].autopilot).toBeUndefined();
+    const out = keepAutopilotDraft<{ id?: string; title?: string; autopilot?: { project: string; at: string } }>([{ id: "a", title: "x" }, { id: "b", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }], stored);
+    expect(out[0].autopilot?.project).toBe(id);
+    expect(out[1].autopilot).toBeUndefined();
+    type Item = { id?: string; title?: string; autopilot?: { project: string; at: string } };
+    expect(keepAutopilotDraft<Item>([{ title: "old" }], [{ title: "Old", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }])[0].autopilot?.project).toBe(id);
+  });
+  it("keeps only a well-formed draft link on a plan item", () => {
+    expect(cleanAutopilotDraft({ project: id, at: "2026-12-12T10:00:00.000Z" })).toEqual({ project: id, at: "2026-12-12T10:00:00.000Z" });
+    expect(cleanAutopilotDraft({ project: "not an id" })).toBeUndefined();
+    expect(cleanAutopilotDraft(null)).toBeUndefined();
+  });
+  it("drops a draft link to a project the account doesn't own", () => {
+    const [kept] = keepOwnedFootage([{ autopilot: { project: id, at: "x" } }], new Set([id]), new Set());
+    expect(kept.autopilot?.project).toBe(id);
+    const [dropped] = keepOwnedFootage([{ autopilot: { project: id, at: "x" } }], new Set(), new Set());
+    expect(dropped.autopilot).toBeUndefined();
   });
 });

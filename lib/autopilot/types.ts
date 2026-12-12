@@ -54,8 +54,9 @@ export type ReusePref = "never" | "new_concepts";
 
 /** One thing SOCIA has read about the brand from its footage. `clips` is how many clips showed it: evidence, not identity. */
 export type MemoryItem = { kind: "product" | "process" | "place" | "format"; text: string; clips: number };
-export type BrandMemory = { inferred: MemoryItem[]; confirmed: string[]; wrong: string[] };
-export const EMPTY_MEMORY: BrandMemory = { inferred: [], confirmed: [], wrong: [] };
+/** `results`: how Autopilot's published videos did, in plain words, written by the discovery pass (lib/autopilot/learning.ts). */
+export type BrandMemory = { inferred: MemoryItem[]; confirmed: string[]; wrong: string[]; results: string[] };
+export const EMPTY_MEMORY: BrandMemory = { inferred: [], confirmed: [], wrong: [], results: [] };
 
 export type AutopilotSettings = {
   mode: AutopilotMode;
@@ -118,6 +119,11 @@ export type Opportunity = {
 // ------------------------------------------------------------ sanitizers ----
 
 const clean = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/—|–/g, ", ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** Whether a plan post's live title is still the one an idea was matched to (both cleaned the same way). Pure. */
+export const samePlanTitle = (stored: string, live: unknown): boolean => {
+  const a = clean(stored, 500).toLowerCase().slice(0, 100), b = clean(live, 500).toLowerCase().slice(0, 100);
+  return Boolean(a) && a === b;
+};
 const bool = (v: unknown, dflt: boolean) => (typeof v === "boolean" ? v : dflt);
 const int = (v: unknown, lo: number, hi: number, dflt: number): number => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
@@ -141,7 +147,8 @@ export function cleanMemory(v: unknown): BrandMemory {
       return [{ kind: m.kind as MemoryItem["kind"], text, clips: int(m.clips, 1, 999, 1) }];
     }).slice(0, 24)
     : [];
-  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong) };
+  const results = Array.isArray(o.results) ? o.results.map((x) => clean(x, 160)).filter(Boolean).slice(0, 6) : [];
+  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong), results };
 }
 
 /** A settings row from the database (snake_case) into AutopilotSettings; anything missing falls back to the defaults. */

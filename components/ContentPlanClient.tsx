@@ -1162,6 +1162,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   {post.hook.trim() && (
                     <div className="pf-hook"><b><Zap size={15} aria-hidden /> Hook</b><span>{post.hook}</span></div>
                   )}
+                  {post.autopilot && !post.posted && (
+                    <p className="pf-filmed-note">
+                      Autopilot made a draft of this video from your footage.
+                      <Link href={`/studio?mode=edit&project=${post.autopilot.project}`}>Open it in the editor</Link>
+                    </p>
+                  )}
                   <Fold folded={Boolean(post.posted)}>
                   {/* Guided Creation: each shot takes its footage, then the video is built from it (Noah, 2026-12-10). */}
                   {/* Filmed or edited outside SOCIA (the person's own mark): the shots aren't asked for; footage is optional. */}
