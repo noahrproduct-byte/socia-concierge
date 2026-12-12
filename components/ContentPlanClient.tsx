@@ -1061,7 +1061,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}
-                      onSave={(patch) => persist(withItem(i, patch.footage !== undefined ? { footage: patch.footage } : { beats: patch.beats! }), "")}
+                      onSave={(patch) => persist(withItem(i, { ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}) }), "")}
                     />
                   )}
                   {post.beats?.length ? (
