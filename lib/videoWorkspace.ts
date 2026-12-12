@@ -463,6 +463,23 @@ export function briefText(p: WsPlan): string {
 }
 
 /** The plan as one post of the weekly plan, on the day chosen (lib/planItems.ts sanitizes it on save). */
+/**
+ * The plan around the shots, for the video Build My Video makes (lib/studioClips/creativePlan.ts): only the person's
+ * own idea is theirs; the rest is SOCIA's plan. References are the Reels they picked, by their public link. Pure.
+ */
+export function creativeBaseOf(p: WsPlan, idea: string, refs: Pick<WsRef, "url" | "creator" | "platform" | "format">[], ids: { planId: string | null; postId: string | null }) {
+  return {
+    source: { kind: "guided" as const, planId: ids.planId, postId: ids.postId },
+    brief: { idea: idea.trim(), ideaIsTheirs: Boolean(idea.trim()), title: p.title, objective: p.objective || undefined, audience: p.audience || undefined, platform: p.platform, seconds: planSeconds(p) },
+    storyline: p.direction,
+    hook: { say: p.hook.say || undefined, text: p.hook.text || undefined, visual: p.hook.visual || undefined },
+    script: p.script,
+    references: refs.slice(0, 5).map((r) => ({ name: `${r.creator} ${r.format}`.trim(), url: r.url || null, creator: r.creator, platform: r.platform })),
+    editing: p.editing, music: p.music || undefined, voiceover: p.voiceover || undefined, caption: p.caption || undefined, cta: p.cta || undefined,
+    shotExtras: p.shots.map((x) => ({ ...(x.text ? { text: x.text } : {}), ...(x.edit ? { edit: x.edit } : {}), ...(x.angle ? { angle: x.angle } : {}), ...(x.move ? { move: x.move } : {}) })),
+  };
+}
+
 /** A shot's short name: its first phrase, cut at a word (never mid-word) to fit 40 characters. Pure. */
 export function shortLabel(film: string): string {
   const first = film.split(/[.,;:]/)[0].trim();

@@ -44,3 +44,12 @@
   .gc-build .ov-btn, .gc-build button { width: 100%; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { .gc-bar i { transition: none; } }
+
+/* A take played back in place, and what SOCIA measured about it for this shot. */
+.gc-takes li { flex-wrap: wrap; }
+.gc-take-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.gc-play { flex-basis: 100%; width: 100%; max-width: 280px; max-height: 420px; border-radius: var(--r-control); background: var(--ink); }
+.gc-takes .gc-feedback { flex-basis: 100%; display: grid; gap: var(--sp-1); margin: 0; padding: 0 0 0 var(--sp-4); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+.gc-takes .gc-feedback li { display: list-item; list-style: disc; padding: 0; border: 0; background: none; font-size: inherit; color: inherit; }
+.gc-takes .gc-feedback li.is-note { color: var(--warning-text); }
+.gc-placed { flex-basis: 100%; margin: 0; font-size: var(--fs-meta); color: var(--ink-2); }

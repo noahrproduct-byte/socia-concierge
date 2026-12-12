@@ -7,7 +7,7 @@
 // charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, SkipForward, Trash2, Upload, Video } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import { Button } from "@/components/system";
 import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
@@ -18,8 +18,14 @@ import "./guided-shots.css";
 import PlanNotice from "@/components/PlanNotice";
 import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
+import { clipFeedback, placeClips, type FootageClip } from "@/lib/guidedFootage";
+import { creativePlanGuide, type CreativePlan } from "@/lib/studioClips/creativePlan";
+import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
-type Clip = { id: string; name: string; status: string; durationSec: number | null; frames?: { t: number; url: string }[] };
+type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
+
+/** The plan around the shots (from the video workspace or the Planner post), kept with the video Build My Video makes. */
+export type CreativeBase = Omit<CreativePlan, "v" | "shots" | "updatedAt"> & { shotExtras?: { text?: string; edit?: string; angle?: string; move?: string }[] };
 
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
 export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
@@ -40,7 +46,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange }: {
+export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, creative, resumeKey }: {
   beats: PlanBeat[];
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
@@ -54,9 +60,24 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   onSave: (patch: { beats?: PlanBeat[]; footage?: string; built?: { project: string; clips: string[] } }) => Promise<boolean>;
   /** told while clips upload, so the screen around it can hold off leaving */
   onBusyChange?: (busy: boolean) => void;
+  /** the plan around the shots, saved with the video so the editor keeps it after a reload */
+  creative?: CreativeBase;
+  /** where to remember the shot the person was on, so Save for later resumes exactly there (this browser) */
+  resumeKey?: string;
 }) {
   const router = useRouter();
-  const [at, setAt] = useState(0);
+  const [at, setAtState] = useState(() => {
+    if (!resumeKey || typeof window === "undefined") return 0;
+    try { return Math.max(0, Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)) || 0); } catch { return 0; }
+  });
+  const setAt = (k: number) => {
+    setAtState(k); setPlaying(null);
+    if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
+  };
+  /** The take being played back here: its short-lived link (GET /api/studio/clips/[id], no credits). */
+  const [playing, setPlaying] = useState<{ id: string; url: string } | null>(null);
+  /** Where Upload all my footage put the clips, said once so the person can check. */
+  const [placedNote, setPlacedNote] = useState<string | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +141,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     if (!project) { setBusy(null); return; }
     let next = beats;
     const problems: string[] = [];
+    const added: FootageClip[] = [];
     for (const f of files) {
       const step = (p: { stageNote?: string | null; progress?: number }) => setUp((u) => ({ shot, name: f.name, note: p.stageNote ?? u?.note ?? "Reading the clip", progress: p.progress ?? u?.progress ?? 0 }));
       try {
@@ -131,11 +153,26 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
         if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
+        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card });
       } catch (e) {
         problems.push(`${f.name}: ${clipErrCopy(e)}`);
       }
     }
     setUp(null);
+    // Upload all: each new clip goes to an open shot it matches (what it shows when SOCIA knows it, else its name),
+    // the rest in the order filmed (lib/guidedFootage.ts placeClips; no AI). The person checks and can move any.
+    setPlacedNote(null);
+    if (shot == null && added.length) {
+      const open = next.map((x) => !x.takes?.chosen && !x.takes?.skipped);
+      const placed = placeClips(next.map((x) => ({ from: x.from, to: x.to, show: x.show, say: x.say, label: x.label })), open, added);
+      for (const pl of placed) next = next.map((x, i) => (i === pl.shot ? { ...x, takes: addTake(x.takes ?? null, pl.clip) } : x));
+      const byMatch = placed.filter((pl) => pl.by !== "order").length;
+      const byOrder = placed.length - byMatch;
+      const unplaced = added.length - placed.length;
+      setPlacedNote(placed.length
+        ? `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${[byMatch ? `${byMatch} by what ${byMatch === 1 ? "it shows or its name" : "they show or their names"}` : "", byOrder ? `${byOrder} in the order you filmed` : ""].filter(Boolean).join(", ")}. Check each shot and change any.${unplaced ? ` ${unplaced} more ${unplaced === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`
+        : "Every shot already has footage. Your new clips are in your footage, for any shot.");
+    }
     const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
     if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
     if (problems.length) setError(problems.join(" "));
@@ -159,10 +196,21 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       id = j.id as string;
       if (!(await onSave({ built: { project: id, clips: ids } }))) { setBusy(null); setError("Your clips are gathered, but this post couldn't remember them. Try again."); return; }
     }
-    // The idea goes as the person's own words; the storyboard, with each shot's clip, as SOCIA's guidance
-    // (docs/editor/CREATIVE_DECISIONS.md).
+    // The plan, with each shot's clip, is kept on the video (lib/studioClips/creativePlan.ts) so the editor still has it
+    // after a reload; before supabase/creative-plan.sql it travels in this tab only, as before. The idea goes as the
+    // person's own words; everything else as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
     const footageOf = (k: number) => { const t = shots[k]?.takes; return t?.chosen ? nameOf(t.chosen) : t?.skipped ? null : ""; };
-    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide: guideOf(beats, direction, editing, footageOf) });
+    let guide = guideOf(beats, direction, editing, footageOf);
+    if (creative) {
+      const { shotExtras, ...base } = creative;
+      const plan: CreativePlan = {
+        ...base, v: 1, updatedAt: new Date().toISOString(),
+        shots: beats.map((x, k) => ({ n: k + 1, from: x.from, to: x.to, film: x.show, ...(x.say ? { say: x.say } : {}), ...(shotExtras?.[k] ?? {}), clipId: x.takes?.chosen ?? null, skipped: Boolean(x.takes?.skipped && !x.takes?.chosen) })),
+      };
+      guide = creativePlanGuide(plan, nameOf);
+      await fetch(`/api/studio/projects/${id}/creative-plan`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ creativePlan: plan }) }).catch(() => null);
+    }
+    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide });
     router.push(`/studio?mode=edit&project=${id}`);
   };
 
@@ -170,6 +218,14 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const ready = canBuild(shots);
   const others = (clips ?? []).filter((c) => !(takes?.clips ?? []).includes(c.id) && c.status !== "failed");
   const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
+  const clipOf = (id: string) => clips?.find((c) => c.id === id) ?? null;
+  const play = async (id: string) => {
+    if (playing?.id === id) { setPlaying(null); return; }
+    const r = await fetch(`/api/studio/clips/${id}`).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    if (!r?.ok || typeof j?.url !== "string") { setError(j?.error ?? "That clip can't be played just now."); return; }
+    setPlaying({ id, url: j.url });
+  };
   const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
   const uploading = (shot: number | null) => up && up.shot === shot && (
     <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span></p>
@@ -186,6 +242,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
         </label>
         {uploading(null)}
+        {placedNote && <p className="gc-placed" role="status">{placedNote}</p>}
       </div>
 
       <ol className="gc-steps" aria-label="Shots">
@@ -225,9 +282,22 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
                     // eslint-disable-next-line @next/next/no-img-element
                     <img className="gc-thumb" src={thumbOf(id)!} alt={`First frame of ${nameOf(id)}`} />
                   ) : <span className="gc-thumb is-empty" aria-hidden />}
-                  <span>{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
+                  <span className="gc-take-name">{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
+                  <Button size="sm" variant="ghost" onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
                   {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
                   <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
+                  {playing?.id === id && (
+                    <video className="gc-play" src={playing.url} controls playsInline autoPlay preload="metadata" />
+                  )}
+                  {(() => {
+                    const c = clipOf(id);
+                    const lines = c ? clipFeedback(c, { from: b.from, to: b.to, show: b.show, say: b.say, label: b.label }) : [];
+                    return lines.length ? (
+                      <ul className="gc-feedback" aria-label={`About ${nameOf(id)} for this shot`}>
+                        {lines.map((l) => <li key={l.text} className={l.tone === "note" ? "is-note" : undefined}>{l.text}</li>)}
+                      </ul>
+                    ) : null;
+                  })()}
                 </li>
               ))}
             </ul>

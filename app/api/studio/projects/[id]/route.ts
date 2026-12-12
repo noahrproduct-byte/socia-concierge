@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { loadProject, getProjectRow, updateProject, deleteProject } from "@/lib/studioClips/server";
+import { readCreativePlan } from "@/lib/studioClips/creativePlanServer";
 import { errorResponse } from "@/lib/dbError";
 
 export const runtime = "nodejs";
 
 // One project: everything the page renders (clips with signed thumbnails,
 // progress while understanding, the Content Yield when ready).
-//   GET            -> StudioProject
+//   GET            -> StudioProject & { creativePlan: CreativePlan | null }
 //   PATCH { title } -> { ok }
 //   DELETE         -> { ok } (footage removed from storage, rows cascade)
 
@@ -18,7 +19,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const project = await loadProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
     if (!project) return projectMissing(r.ctx, id);
-    return NextResponse.json(project);
+    // The plan the video was filmed from (Guided Creation), when it has one; null before supabase/creative-plan.sql.
+    const creativePlan = await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id).catch(() => null);
+    return NextResponse.json({ ...project, creativePlan });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     return errorResponse("studio/projects/[id]", e);
