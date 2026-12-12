@@ -1,9 +1,15 @@
 "use client";
 
+import { PLATFORM_WORD, plannedDateOf, postKey, postedFromPlatform, strongMatch, type OwnPost, type PostPlatform } from "@/lib/planPosted";
+import ImproveDialog from "@/components/plan/ImproveDialog";
+import { mergeBeats } from "@/lib/planImprove";
+import PostedDialog from "@/components/plan/PostedDialog";
+import type { PlanPosted } from "@/lib/planPosted";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/system";
 import GuidedShots from "@/components/plan/GuidedShots";
 import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -28,10 +34,10 @@ import {
   Clapperboard,
   Film,
   Check,
-  X,
   Undo2,
   ChevronLeft,
   ChevronRight,
+  MoreHorizontal,
   MessageCircle,
   Zap,
   Maximize2,
@@ -70,7 +76,7 @@ import { workspacePostId } from "@/lib/videoWorkspace";
 import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
 import { clock as shotClock, noteParts } from "@/lib/shotDetail";
 import { FilmNotes } from "@/components/plan/ShotPlan";
-import { planStage, postBuilderHref } from "@/lib/planStage";
+import { planStage, planStatus, postBuilderHref } from "@/lib/planStage";
 import { animatedHour, weekdayOf } from "@/lib/animated/day";
 
 // Loaded on demand: the video preview and renderer are large and only needed once someone presses Make it with AI.
@@ -668,7 +674,8 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
   const tone = !r ? null : !r.measured ? "wait" : r.multiplier == null ? "flat" : r.multiplier >= 1.2 ? "up" : r.multiplier < 0.8 ? "down" : "flat";
   return (
     <>
-      {label && <span className={`cpl-tag state ${o.state}`}>{label}{when}</span>}
+      {/* The state itself is the status word beside it (planStatus); only the scheduled time is added here. */}
+      {label && (when || o.state === "failed") && <span className={`cpl-tag state ${o.state}`}>{o.state === "failed" ? label : when.replace(/^ · /, "")}</span>}
       {o.state === "published" && r && (
         o.permalink
           ? <a className={`cpl-tag result ${tone}`} href={o.permalink} target="_blank" rel="noreferrer" title={r.text}>{r.measured ? r.short : "measuring"}</a>
@@ -708,6 +715,34 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // Per-post decisions, edits and added ideas: applied on screen, saved to the plan.
   const [itemBusy, setItemBusy] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<number | null>(null);
+  /** The post whose idea is being improved. */
+  const [improving, setImproving] = useState<number | null>(null);
+  /** The post being marked "Already posted". */
+  const [postingIdx, setPostingIdx] = useState<number | null>(null);
+  // The brand's recent posts on its connected platforms (lib/ownPostsServer.ts), read once per plan: the Already
+  // posted list and the "looks like you've already posted this" suggestion. Read from stored data; no AI, no credits.
+  const [own, setOwn] = useState<{ posts: OwnPost[]; connected: PostPlatform[]; taken: string[] } | null>(null);
+  useEffect(() => {
+    if (!planId) return;
+    let live = true;
+    fetch("/api/plan/own-posts").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (live) setOwn(j && Array.isArray(j.posts) ? { posts: j.posts, connected: j.connected ?? [], taken: j.taken ?? [] } : { posts: [], connected: [], taken: [] });
+    }).catch(() => { if (live) setOwn({ posts: [], connected: [], taken: [] }); });
+    return () => { live = false; };
+  }, [planId]);
+  // YouTube keeps no stored list of uploads, so it is read only once Already posted is opened (lib/ownPostsServer.ts).
+  const [ytRead, setYtRead] = useState(false);
+  useEffect(() => {
+    if (postingIdx == null || ytRead || !planId) return;
+    setYtRead(true);
+    fetch("/api/plan/own-posts?youtube=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (j && Array.isArray(j.posts)) setOwn({ posts: j.posts, connected: j.connected ?? [], taken: j.taken ?? [] });
+    }).catch(() => undefined);
+  }, [postingIdx, ytRead, planId]);
+  /** Posts already tied to something: published by SOCIA, or linked to another post of this plan. */
+  const takenFor = (i: number) => new Set([...(own?.taken ?? []), ...data.weeklyPlan.flatMap((d, j) => (j !== i && d.posted?.mediaId ? [postKey({ platform: d.posted.platform, mediaId: d.posted.mediaId })] : []))]);
+  /** Posts marked filmed outside SOCIA whose shots the person opened anyway, to add footage. */
+  const [openShots, setOpenShots] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
@@ -729,6 +764,19 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
       const j = await res.json().catch(() => ({}));
       setSaveNote(res.ok ? ok : j.error ?? "Changed on screen, but the plan could not be saved.");
+      // Refused on purpose (a video still scheduled to publish can't be marked posted): only that mark comes off the
+      // screen, and the plan as it is now (with any other change made meanwhile) is saved again without it.
+      if (res.status === 409 && typeof j.refused === "string") {
+        const without = latestPlan.current.map((d) => (d.posted?.at === j.refused ? (({ posted: _p, ...rest }) => rest)(d) : d)) as Deliverable["weeklyPlan"];
+        onUpdate({ ...data, weeklyPlan: without });
+        await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: without }) }).catch(() => undefined);
+        return false;
+      }
+      // A mark the server kept as the person's report (the post isn't one of this brand's own) shows as saved, matched by the mark itself.
+      const saved = (j.plan?.data?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
+      if (res.ok && weeklyPlan.some((d) => d.posted?.source === "platform" && saved.some((x) => x.posted?.at === d.posted!.at && x.posted.source === "manual"))) {
+        onUpdate({ ...data, weeklyPlan: weeklyPlan.map((d) => { const x = d.posted ? saved.find((y) => y.posted?.at === d.posted!.at) : undefined; return x?.posted ? { ...d, posted: x.posted } : d; }) });
+      }
       return res.ok;
     } catch { setSaveNote("Changed on screen, but the plan could not be saved."); return false; }
   };
@@ -774,6 +822,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     }
   };
   // The person's own word that a video is filmed or edited, saved on the plan; then on to the next place.
+  // Work done outside SOCIA, marked by the person (Noah, 2026-12-12). Saved on the post; no AI, nothing published.
+  const markFilmedOnly = (i: number) => persist(withItem(i, { made: { step: "filmed", at: new Date().toISOString() } }), `${data.weeklyPlan[i].day} marked as filmed.`);
+  // On a plan not saved yet it changes on screen only (the note says so), which is not a failure of this dialog.
+  const markPosted = async (i: number, posted: PlanPosted) => (await persist(withItem(i, { posted }), `${data.weeklyPlan[i].day} marked as posted.`)) || !planId;
+  const unpost = (i: number) => persist(data.weeklyPlan.map((d, j) => (j === i ? (({ posted: _p, ...rest }) => rest)(d) : d)) as typeof data.weeklyPlan, `${data.weeklyPlan[i].day} reopened.`);
   const markMade = async (i: number, step: "filmed" | "edited", go: string) => {
     setItemBusy(i);
     try { await persist(withItem(i, { made: { step, at: new Date().toISOString() } }), `${data.weeklyPlan[i].day} marked ${step}.`); } finally { setItemBusy(null); }
@@ -986,9 +1039,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               Not in this plan: {data.ideasLeft.map((t) => `"${t}"`).join(", ")}. {data.ideasLeft.length === 1 ? "It didn't" : "They didn't"} fit this week&apos;s posts. Add {data.ideasLeft.length === 1 ? "it" : "them"} with Add your own idea, or type {data.ideasLeft.length === 1 ? "it" : "them"} in again for next week&apos;s plan.
             </p>
           ) : null}
+          {(() => {
+            // Posted on the Calendar, or marked posted by the person; never counted twice.
+            const byHand = (data.weeklyPlan ?? []).filter((it, k) => it.posted && itemOutcome(k)?.state !== "published").length;
+            const posted = (outcome?.summary.published ?? 0) + byHand;
+            const total = outcome?.summary.total ?? (data.weeklyPlan ?? []).filter((it) => it.decision?.status !== "rejected").length;
+            return !outcome || outcome.summary.onCalendar === 0 ? (byHand > 0 ? <p className="cpl-sched-msg ok" role="status"><b>{posted} of {total}</b> posted</p> : null) : null;
+          })()}
           {outcome && outcome.summary.onCalendar > 0 && (
             <div className="cpl-outcome" role="status">
-              <span><b>{outcome.summary.published} of {outcome.summary.total}</b> posted</span>
+              <span><b>{outcome.summary.published + (data.weeklyPlan ?? []).filter((it, k) => it.posted && itemOutcome(k)?.state !== "published").length} of {outcome.summary.total}</b> posted</span>
               <span><b>{outcome.summary.onCalendar}</b> on the Calendar</span>
               {outcome.summary.best?.result?.multiplier != null && (
                 <span>Best: <b>{outcome.summary.best.day}</b> at {outcome.summary.best.result.short}</span>
@@ -1020,6 +1080,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                 animated: Boolean(it.animated),
                 state: it.decision?.status === "rejected" ? "rejected" : it.decision?.status === "approved" ? "approved" : onCalendar(k) ? "calendar" : null,
                 stage: planStage(it, itemOutcome(k)?.state),
+                status: planStatus(it, itemOutcome(k)?.state),
               };
             });
             return (
@@ -1029,17 +1090,46 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
+                    {!post.posted && <span className={`pf-pill pf-status is-${planStatus(post, calState).toLowerCase().replace(/\s+/g, "-")}`}>{planStatus(post, calState)}</span>}
                     <DecisionTag item={post} />
                     <OutcomeTags o={itemOutcome(i)} />
                     {basis && (post.ref?.url
                       ? <a className="pf-basis" href={post.ref.url} target="_blank" rel="noopener noreferrer" title="Open the Reel this is built on. Its numbers are another account's result, not a prediction">{basis}</a>
                       : <span className="pf-basis" title="From the numbers SOCIA read for that Reel; another account's result, not a prediction">{basis}</span>)}
                   </div>
-                  {post.decision?.status !== "rejected" && <PlanTrack stage={stage} />}
+                  {(() => {
+                    // "It looks like you've already posted this video": one clear match from the account's own posts, asked
+                    // once; "Not this one" is remembered on the post so it is never suggested again.
+                    if (post.posted || post.decision?.status === "rejected" || (calState && calState !== "draft" && calState !== "unscheduled") || !own) return null;
+                    const at = plannedDateOf(createdAt, post.day);
+                    if (at && at.getTime() > Date.now() + DAY_MS) return null;
+                    const m = strongMatch({ title: post.title, hook: post.hook, concept: post.concept, platform: post.platform }, own.posts, { plannedAt: at, taken: takenFor(i), dismissed: post.postedDismissed });
+                    if (!m) return null;
+                    const k = postKey(m);
+                    return (
+                      <div className="pf-match" role="status">
+                        <p><b>It looks like you&apos;ve already posted this video.</b> Mark it as completed?</p>
+                        <p className="pf-match-post">{PLATFORM_WORD[m.platform]}, {m.timestamp ? new Date(m.timestamp).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "recently"}: {m.permalink ? <a href={m.permalink} target="_blank" rel="noopener noreferrer" className="s-link">{m.caption || "your post"}</a> : m.caption || "your post"}</p>
+                        <span className="pf-match-acts">
+                          <Button size="sm" variant="primary" onClick={() => void markPosted(i, postedFromPlatform(m, new Date()))}><Check size={14} aria-hidden /> Yes, mark it posted</Button>
+                          <Button size="sm" variant="ghost" onClick={() => void persist(withItem(i, { postedDismissed: [...(post.postedDismissed ?? []), k].slice(-20) }), "")}>Not this one</Button>
+                        </span>
+                      </div>
+                    );
+                  })()}
+                  {post.posted ? (
+                    <p className="pf-posted" role="status">
+                      <Check size={16} aria-hidden /> <b>Posted{post.posted.publishedAt ? ` ${new Date(post.posted.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}</b>
+                      {post.posted.url && <a href={post.posted.url} target="_blank" rel="noopener noreferrer" className="s-link">View the post</a>}
+                      {post.posted.source === "platform"
+                        ? <><small>Confirmed on {PLATFORM_WORD[post.posted.platform ?? "instagram"]}.</small> {itemOutcome(i)?.result?.measured ? <span className="pf-posted-result">{itemOutcome(i)!.result!.short}</span> : <small>Results show once {PLATFORM_WORD[post.posted.platform ?? "instagram"]} reports it.</small>} <Link href="/analytics" className="s-link">Analytics</Link></>
+                        : <small>{post.posted.url ? "Reported by you. Choose the post from your account to see its results." : "Reported by you, with no post linked, so there are no results for it."}</small>}
+                    </p>
+                  ) : post.decision?.status !== "rejected" && <PlanTrack stage={stage} status={planStatus(post, calState)} />}
                   {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
                   <div className="pf-head">
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
-                    {post.decision?.status !== "rejected" && <div className="pf-head-acts">
+                    {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
                       {post.animated ? (
                         planId && !onCalendar(i) && (
                           <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
@@ -1072,8 +1162,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   {post.hook.trim() && (
                     <div className="pf-hook"><b><Zap size={15} aria-hidden /> Hook</b><span>{post.hook}</span></div>
                   )}
+                  <Fold folded={Boolean(post.posted)}>
                   {/* Guided Creation: each shot takes its footage, then the video is built from it (Noah, 2026-12-10). */}
-                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && (
+                  {/* Filmed or edited outside SOCIA (the person's own mark): the shots aren't asked for; footage is optional. */}
+                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && post.made && !openShots.has(i) && (
+                    <p className="pf-filmed-note">
+                      You marked this {post.made.step}. Add its footage here only if you want SOCIA to edit it.
+                      <Button size="sm" variant="ghost" onClick={() => setOpenShots((x) => new Set(x).add(i))}>Add footage</Button>
+                    </p>
+                  )}
+                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)) && (
                     <>
                     {post.id && post.id === workspacePost && onOpenWorkspace && (
                       <div className="cpl-ws-return">
@@ -1115,6 +1213,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   ) : post.animated ? (
                     <p className="pf-note">Animated, no filming: SOCIA writes it as a comparison, a counter or words on screen and makes it in this browser. Make it to see every scene before it&apos;s saved.</p>
                   ) : null}
+                  </Fold>
 
                   <details className="pl-more">
                     <summary>Why SOCIA picked this</summary>
@@ -1170,16 +1269,32 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <RejectedNote item={post} />
                   {planId && team.state && post.decision?.status !== "rejected" && <PlanTaskRow planId={planId} item={post} state={team.state} reload={team.reload} />}
                   <div className="pf-actions">
-                    {!post.decision && stage < 4 && (
+                    {/* The actions a planned video can take, whatever happened outside SOCIA (Noah, 2026-12-12). None of them uses AI or publishes. */}
+                    {post.decision?.status === "rejected" ? (
+                      <Button variant="ghost" onClick={() => undo(i)} busy={itemBusy === i}><Undo2 size={14} aria-hidden /> Reopen</Button>
+                    ) : post.posted ? (
+                      <Button variant="ghost" onClick={() => void unpost(i)}><Undo2 size={14} aria-hidden /> Reopen</Button>
+                    ) : (
                       <>
-                        <Button onClick={() => setEditing(i)}><PenSquare size={14} aria-hidden /> Change the idea</Button>
-                        <Button variant="ghost" onClick={() => setRejecting(i)}><X size={14} aria-hidden /> Not doing this one</Button>
+                      {/* Past its planned day and not on the Calendar to publish: Already posted is the likely next step, so it is in view. */}
+                      {(() => { const at = plannedDateOf(createdAt, post.day); return at && at.getTime() < Date.now() - DAY_MS / 2 && calState !== "scheduled" && calState !== "publishing" && calState !== "published"; })() && (
+                        <Button variant="secondary" onClick={() => setPostingIdx(i)}><Check size={14} aria-hidden /> Already posted</Button>
+                      )}
+                      <Menu>
+                        <MenuTrigger render={<Button variant="ghost"><MoreHorizontal size={14} aria-hidden /> More</Button>} />
+                        <MenuContent>
+                          {!post.made && !post.animated && <MenuItem onClick={() => void markFilmedOnly(i)}>Already filmed</MenuItem>}
+                          {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>{post.made.step === "edited" ? "Not made yet" : "Not filmed yet"}</MenuItem>}
+                          {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
+                          <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
+                          {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
+                          {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
+                        </MenuContent>
+                      </Menu>
                       </>
                     )}
-                    {post.decision?.status === "rejected" && <Button variant="ghost" onClick={() => undo(i)} busy={itemBusy === i}><Undo2 size={14} aria-hidden /> Undo</Button>}
                     {post.decision?.status === "approved" && <span className="pi-hint">On the <Link href="/plan/calendar" className="s-link">Calendar</Link> as a draft.</span>}
                     <span className="pf-actions-end">
-                      <button type="button" className="ov-link" title={`Ask SOCIA to rework ${post.day}`} onClick={() => setAsk({ q: `Give me a stronger idea for ${post.day}, keeping it easy to make.`, day: post.day })}><Sparkles size={11} /> Improve</button>
                       <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => pickFocus(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
                       <span className="pf-count">{pos + 1} of {weekIdx.length}</span>
                       <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => pickFocus(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
@@ -1195,6 +1310,29 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {planId && making != null && data.weeklyPlan[making] && (
             <MakeWithAi key={making} open onOpenChange={(o) => { if (!o) setMaking(null); }} source={{ kind: "plan", planId, index: making, day: data.weeklyPlan[making].day }} />
+          )}
+          {improving != null && data.weeklyPlan[improving] && (() => {
+            const it = data.weeklyPlan[improving];
+            return (
+              <ImproveDialog
+                open
+                item={{ title: it.title, hook: it.hook, concept: it.concept, direction: it.direction, editing: it.editing, beats: it.beats?.map((b) => ({ label: b.label, from: b.from, to: b.to, show: b.show, ...(b.say ? { say: b.say } : {}), ...(b.takes?.clips?.length || b.filmed ? { hasFootage: true } : {}) })) }}
+                hasProject={Boolean(it.footage)}
+                onClose={() => setImproving(null)}
+                onAccept={async (p) => (await persist(withItem(improving, { title: p.title || it.title, hook: p.hook, concept: p.concept, ...(p.direction ? { direction: p.direction } : {}), ...(p.editing ? { editing: p.editing } : {}), ...(p.beats ? { beats: mergeBeats(it.beats, p.beats) } : {}) }), `${it.day} has the new version.`)) || !planId}
+              />
+            );
+          })()}
+          {postingIdx != null && data.weeklyPlan[postingIdx] && (
+            <PostedDialog
+              open
+              plan={{ title: data.weeklyPlan[postingIdx].title, hook: data.weeklyPlan[postingIdx].hook, concept: data.weeklyPlan[postingIdx].concept, platform: data.weeklyPlan[postingIdx].platform, day: data.weeklyPlan[postingIdx].day }}
+              own={own ? { posts: own.posts, connected: own.connected, taken: takenFor(postingIdx) } : planId ? null : { posts: [], connected: [], taken: new Set() }}
+              plannedAt={plannedDateOf(createdAt, data.weeklyPlan[postingIdx].day)}
+              scheduledFor={(() => { const o = itemOutcome(postingIdx); return o && (o.state === "scheduled" || o.state === "publishing") ? o.scheduledAt ?? new Date().toISOString() : null; })()}
+              onClose={() => setPostingIdx(null)}
+              onConfirm={(posted) => markPosted(postingIdx, posted)}
+            />
           )}
           <RejectDialog open={rejecting != null} day={rejecting != null ? data.weeklyPlan[rejecting]?.day ?? "" : ""} onClose={() => setRejecting(null)} onConfirm={(r, n, replace) => rejecting != null && reject(rejecting, r, n, replace)} />
           {editing != null && (
@@ -1251,3 +1389,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     </div>
   );
 }
+
+/** On a posted video, the filming and editing sections fold away; open on any other. */
+function Fold({ folded, children }: { folded: boolean; children: ReactNode }) {
+  return folded ? <details className="pf-folded"><summary>Filming and editing notes</summary>{children}</details> : <>{children}</>;
+}
+

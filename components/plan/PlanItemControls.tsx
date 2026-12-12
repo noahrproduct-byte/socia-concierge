@@ -16,8 +16,7 @@ const FORMATS = ["Reel", "Carousel", "Static", "Story"];
 const PLATFORMS = ["Instagram", "Facebook", "YouTube", "TikTok"];
 
 export function DecisionTag({ item }: { item: PlanItem }) {
-  if (item.decision?.status === "approved") return <span className="pi-tag pi-ok">Approved</span>;
-  if (item.decision?.status === "rejected") return <span className="pi-tag pi-no">Turned down</span>;
+  // Approved and turned down are said by the status word beside it (Ready to post, Skipped: lib/planStage.ts).
   if (item.source === "own") return <span className="pi-tag">Your idea</span>;
   return null;
 }
