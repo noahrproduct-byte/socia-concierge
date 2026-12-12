@@ -19,6 +19,7 @@ import { settleCut } from "./cutCheck";
 import type { ClipForEdl } from "./edl";
 import { sceneSpans } from "./scenes";
 import { FPS } from "./timeline";
+import { applyAudioOp, audioOpSchemas, describeAudio, isAudioOp, sfxClips, type PlaylistTrack } from "./audioOps";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -67,6 +68,8 @@ export const opSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("graphic_remove"), index: z.union([z.number().int(), z.literal("all")]) }),
   /** Graphics the person asked for, in their words: made by the motion designer in the instruct route (visualsModel.ts picturesFor). */
   z.object({ op: z.literal("graphics"), ask: z.string().min(2).max(400) }),
+  // Sound effects, more music, fades, the clips' own sound and noise reduction (audioOps.ts): audio-only changes.
+  ...audioOpSchemas,
 ]);
 export type EditOp = z.infer<typeof opSchema>;
 
@@ -141,6 +144,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
+    ...describeAudio(edl),
     `Stopwatch: ${edl.stopwatch ? (edl.stopwatch.final != null ? `on, stops on ${formatStopwatch(edl.stopwatch.final)}` : "on, counting the video's own seconds") : "none"}.`,
     `Ending: ${edl.endCard && (edl.endCard.cta || edl.endCard.location) ? `"${edl.endCard.cta}" / "${edl.endCard.location}" / "${edl.endCard.site}"` : "none"}.`,
     edl.lowerThird ? `Lower third: "${edl.lowerThird.name}" / "${edl.lowerThird.line}".` : "",
@@ -153,7 +157,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
 }
 
 /** Apply the operations in order. The cut comes back checked (settleCut) when any cut changed. */
-export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyResult {
+export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[] } = {}): ApplyResult {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
   const done: string[] = [], skipped: string[] = [];
@@ -165,6 +169,8 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   // Graphics are numbered as describeCut listed them, on the cut as it came in: earlier operations in the same request
   // (a cut removed or moved) must not change which graphic "graphic 3" is.
   const graphicOrder = sceneSpans(edl, words).map((g) => g.scene.id);
+  // Sound effects likewise, numbered as describeCut listed them ("sound 2").
+  const sfxOrder = sfxClips(edl.audioMix).map((c) => c.id);
   const label = (i: number) => `cut ${i + 1}`;
   const segs = (ref: number | "all" | "silent"): number[] => {
     if (ref === "all") return out.segments.map((_, i) => i);
@@ -176,6 +182,14 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   const styleOf = (e: Edl): EdlStyle => e.style ?? LEGACY_STYLE;
 
   for (const op of ops) {
+    if (isAudioOp(op)) {
+      // Audio only: the cut's shots, text and graphics are left exactly as they are.
+      const spans = cutSpans(out);
+      const shown = (out.scenes ?? []).length ? sceneSpans(out, words) : [];
+      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist }, sfxOrder);
+      out = r.edl; done.push(...r.done); skipped.push(...r.skipped);
+      continue;
+    }
     switch (op.op) {
       case "remove_cut": {
         const [i] = segs(op.index);

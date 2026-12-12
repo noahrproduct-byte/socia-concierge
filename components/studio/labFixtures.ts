@@ -5,6 +5,7 @@
 // numbers, never measured. Nothing here reaches production.
 import { CAPCUT_STYLE } from "@/lib/studioClips/style";
 import { guideFromEdl, type ClipForEdl } from "@/lib/studioClips/edl";
+import { reviewCut } from "@/lib/studioClips/finishedReview";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, Edl, StudioBuild, StudioClip, StudioProject, YieldResult } from "@/lib/studioClips/types";
 import type { ProjectSummary } from "@/lib/studioClips/server";
 import type { VideoSummary } from "@/lib/studioClips/videos";
@@ -129,7 +130,10 @@ function manualEdl(durationSec: number): Edl {
 export function playerData(thumbs: Thumb[], durationSec: number, idx = 0): BuildPlayerData {
   const cs = clips(thumbs, durationSec);
   const sources: BuildSource[] = cs.map((c) => ({ clipId: c.id, position: c.position, name: c.name, url: SAMPLE_URL, thumb: c.frames[0]?.url ?? null, durationSec: c.durationSec ?? 0, width: 1080, height: 1920, words: c.transcript?.words ?? null, moments: c.card?.moments ?? [] }));
-  return { build: build(thumbs, durationSec, idx), sources, canEdit: true, manual: idx === -1, presets: { brand: null, templates: [] }, canManageBrand: true, music: {} };
+  const b = build(thumbs, durationSec, idx);
+  // The Creative Review from the fixture's own cards, as buildPlayerData makes it from the stored ones.
+  const review = reviewCut(b.edl, cs.map((c) => ({ id: c.id, position: c.position, durationSec: c.durationSec ?? 0, words: c.transcript?.words ?? null, card: c.card })));
+  return { build: b, sources, canEdit: true, manual: idx === -1, presets: { brand: null, templates: [] }, canManageBrand: true, music: {}, review };
 }
 
 export const videos = (): VideoSummary[] => [

@@ -41,6 +41,18 @@ describe("speech SOCIA can trust", () => {
     // Real speech in a second language, six words or more, stays.
     expect(out[2].transcript?.words).toHaveLength(6);
   });
+  it("a project of only noise: words over a silent clip, or a language guessed at low confidence, are not speech (2026-12-12)", () => {
+    // Every clip came back "Japanese", so Japanese is the project's main language and the rule above can't drop it.
+    const noise = (conf: number | undefined, level = "ok", audible: number | null = 0.4) => ({
+      transcript: { ...tr("ja", [["はい", 0, 300], ["そう", 900, 1200], ["です", 1400, 1700]]), ...(conf != null ? { languageConfidence: conf } : {}) },
+      facts: { audio: { level, audibleRatio: audible } },
+    });
+    const out = trustedTranscripts([noise(0.31), noise(undefined, "silent"), noise(undefined, "quiet", 0.03), noise(0.92)]);
+    expect(out.map((r) => r.transcript?.words.length)).toEqual([0, 0, 0, 3]);
+    // Real Japanese speech, confidently detected, is kept: legitimate multilingual content stays.
+    const real = trustedTranscripts([{ transcript: { ...tr("ja", [["今日", 0, 400], ["は", 400, 500], ["ピザ", 500, 900], ["を", 900, 1000], ["作り", 1000, 1400], ["ます", 1400, 1800]]), languageConfidence: 0.42 } }]);
+    expect(real[0].transcript?.words).toHaveLength(6);
+  });
 });
 
 const clip = (over: Partial<ClipForEdl> & { id: string; position: number }): ClipForEdl => ({

@@ -28,7 +28,7 @@ export const QUICK_CHANGES = [
   "Show more of the product demo",
 ] as const;
 
-export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply, onRegenerate, remaking = false, remakeError = null, canRemake = true }: {
+export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply, onRegenerate, remaking = false, remakeError = null, canRemake = true, seed }: {
   buildId: string;
   edl: Edl;
   canEdit: boolean;
@@ -43,8 +43,10 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
   canRemake?: boolean;
   /** A structural re-cut asked for in words: the editor's own Make it again, with the person's words when they named the change. */
   onRegenerate: (directive: RegenerateDirective, ask?: string) => void;
+  /** Words to start with (the Creative Review's "Ask SOCIA"), for the person to change or send. */
+  seed?: string;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(seed ?? "");
   const [sending, setSending] = useState(false);
   const [last, setLast] = useState<{ reply: string; done: string[]; skipped: string[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);

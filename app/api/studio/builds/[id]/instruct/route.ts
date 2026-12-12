@@ -6,6 +6,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMiss
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import type { InstructClip } from "@/lib/studioClips/instruct";
 import { runInstruct } from "@/lib/studioClips/instructRun";
+import { playlistForEdit } from "@/lib/music/tracks";
 import { noteLesson } from "@/lib/studioClips/lessons";
 import type { Edl } from "@/lib/studioClips/types";
 
@@ -44,7 +45,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
-    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake });
+    // The playlist for Tell SOCIA's "add a second song", read on every request (a song can be asked for by its name alone):
+    // ids, names and stored paths, never signed here and never sent to the model. A failed read is undefined, not empty.
+    const playlist = await playlistForEdit(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null).catch(() => undefined);
+    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
     if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);
     return NextResponse.json(run);

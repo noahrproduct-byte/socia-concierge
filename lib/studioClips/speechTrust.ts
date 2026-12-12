@@ -21,6 +21,15 @@ export const WORD_MIN_CONFIDENCE = 0.4;
  */
 export const SPARSE_MAX_WORDS = 3;
 export const BLIP_MS = 150;
+/**
+ * Below this, the provider was guessing the language: a clip that came back as a language it was this unsure of keeps
+ * its words only when there are enough of them to be real speech (ODD_LANGUAGE_MIN_WORDS). Noah's 2026-12-12 brief:
+ * "unrelated Japanese writing appearing in videos that contain no relevant Japanese speech" happens when every clip is
+ * kitchen noise, so the project's main language is the noise's guess and the rule above can't catch it.
+ */
+export const LANGUAGE_MIN_CONFIDENCE = 0.5;
+/** Measured at upload: a clip with sound in less than this share of its 100 ms windows has no one talking in it. */
+export const AUDIBLE_MIN_RATIO = 0.08;
 /** A clip in another language than the project's speech keeps its words only when it has at least this many. */
 const ODD_LANGUAGE_MIN_WORDS = 6;
 
@@ -43,12 +52,24 @@ export function trustedWords<W extends TranscriptWord>(words: W[] | null | undef
 }
 
 /**
+ * One clip's trusted words, also read against the clip itself: none when the clip measured silent (words over silence
+ * are the provider's guess), and none when the provider was unsure of the language and there are only a few words.
+ */
+export function clipWords<W extends TranscriptWord>(t: { words: W[]; languageConfidence?: number | null }, audio?: { level?: string; audibleRatio?: number | null } | null): W[] {
+  const words = trustedWords(t.words);
+  if (!words.length) return words;
+  if (audio && (audio.level === "silent" || (typeof audio.audibleRatio === "number" && audio.audibleRatio < AUDIBLE_MIN_RATIO))) return [];
+  if (typeof t.languageConfidence === "number" && t.languageConfidence < LANGUAGE_MIN_CONFIDENCE && words.length < ODD_LANGUAGE_MIN_WORDS) return [];
+  return words;
+}
+
+/**
  * Each transcript with only the words that could have been said. The project's language is the one with the most
  * trusted speech; a clip detected in another language with only a handful of words has none (real speech in a second
  * language, six words or more, is kept). A transcript with no words left keeps its object, so it is never sent again.
  */
-export function trustedTranscripts<T extends { transcript: Transcript | null }>(rows: T[]): T[] {
-  const kept = rows.map((r) => (r.transcript ? trustedWords(r.transcript.words) : null));
+export function trustedTranscripts<T extends { transcript: Transcript | null; facts?: { audio?: { level?: string; audibleRatio?: number | null } | null } | null }>(rows: T[]): T[] {
+  const kept = rows.map((r) => (r.transcript ? clipWords(r.transcript, r.facts?.audio) : null));
   const byLang = new Map<string, number>();
   rows.forEach((r, i) => { const l = lang(r.transcript); if (l && kept[i]?.length) byLang.set(l, (byLang.get(l) ?? 0) + spokenMs(kept[i]!)); });
   const main = [...byLang.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;

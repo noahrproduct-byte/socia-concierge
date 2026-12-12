@@ -205,6 +205,13 @@ export async function listTracks(client: Supa, ownerId: string, wsId: string | n
     .map((r) => (formerIds.has(r.id) ? { ...toTrack(r, null), unavailable: true as const } : toTrack(r, urls[r.path] ?? null)));
 }
 
+/** The playlist's own ready tracks with their stored paths, for an edit that puts one on the cut (Tell SOCIA's "add a second song"). Nothing is signed. */
+export async function playlistForEdit(client: Supa, ownerId: string, wsId: string | null): Promise<{ id: string; name: string; path: string }[]> {
+  const all = await readyRecords(client, ownerId, wsId);
+  const { owned } = await sortTracks(client, ownerId, all);
+  return owned.map((r) => ({ id: r.id, name: r.name, path: r.path }));
+}
+
 export async function loadTrack(client: Supa, ownerId: string, wsId: string | null, id: string, opts: { viewerId?: string | null } = {}): Promise<TrackRow | null> {
   // A record whose file isn't its own is not found (trackOwnsPath): confirm, rename, delete and the cut's music all
   // start here. When the team can't be read, a sound outside the owner's folder can't be told either way: that throws

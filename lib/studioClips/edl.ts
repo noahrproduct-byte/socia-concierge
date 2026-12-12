@@ -1,6 +1,7 @@
 // The edit decision list: validated and snapped from the model's proposal,
 // then rendered as a plain-language edit guide. The same EDL feeds the Player
 // in Phase B, so the guide and the preview can never disagree.
+import { sanitizeAudioMix } from "./audioMix";
 import { cleanPunches } from "./punch";
 import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideStep, SegmentFrame, TranscriptWord, ClipStory } from "./types";
 import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, presetForRole } from "@/lib/textPresets";
@@ -482,6 +483,11 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   if (scenes && edited.scenesSplit === true) { r.edl.scenesSplit = true; if (isSplitSkin(edited.scenesSkin) && edited.scenesSkin !== "socia") r.edl.scenesSkin = edited.scenesSkin; if (typeof edited.scenesFocus === "number" && Number.isFinite(edited.scenesFocus)) r.edl.scenesFocus = Math.round(Math.min(0.85, Math.max(0.15, edited.scenesFocus)) * 100) / 100; }
   else if (scenes && edited.scenesBehind === true) r.edl.scenesBehind = true;
   if (scenes && edited.scenesSound === true) r.edl.scenesSound = true;
+  // Audio layers (lib/studioClips/audioMix.ts), bounded to the cut's length. A playlist track is checked again by the save (server.ts saveBuildEdl).
+  const audioMix = sanitizeAudioMix(edited.audioMix, () => true, edlDurationSec(r.edl));
+  if (audioMix) r.edl.audioMix = audioMix;
+  // Creative Review tips the person dismissed (lib/studioClips/finishedReview.ts): ids only, bounded.
+  if (Array.isArray(edited.reviewDismissed)) { const ids = edited.reviewDismissed.filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(x)).slice(0, 40); if (ids.length) r.edl.reviewDismissed = ids; }
   const logo = sanitizeLogo(edited.logo);
   if (logo) r.edl.logo = logo;
   const stopwatch = sanitizeStopwatch(edited.stopwatch);

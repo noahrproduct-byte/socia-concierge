@@ -3,6 +3,8 @@
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
+import { mixForNewCut, mixTrackIds, sanitizeAudioMix } from "./audioMix";
+import { repairCut, reviewCut, type ReviewClip } from "./finishedReview";
 import { trustedTranscripts, trustedWords } from "./speechTrust";
 import { briefRequest, checkStory, cutText, remakeAsk, storyCheckOn, suggestionRequest, type StoryReview } from "./storyCheck";
 import { CAPCUT_STYLE, CLEAN_STYLE, type EdlStyle } from "./style";
@@ -415,7 +417,12 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   const build = rowToBuild(row, await clipRows(client, row.project_id, ownerId));
   // The last video made from this cut is a public file in scheduled-media (the draft post plays it): the editor offers it to download.
   if (row.render_path) build.renderUrl = client.storage.from("scheduled-media").getPublicUrl(row.render_path).data.publicUrl;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}) };
+  // The Creative Review (finishedReview.ts): read from the cut and the clips as they are now, so it is the same for every way a cut was made.
+  const own = isOwnCutIdx(row.opportunity_idx);
+  // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
+  const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
+  const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}) };
 }
 
 /**
@@ -425,7 +432,20 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
  * answered with no link for it). The cut then plays without music this time; its stored soundtrack is left exactly as
  * it is.
  */
-export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string } } | null }, ownerId: string, projectId: string): Promise<{ music: Record<string, string>; unserved: MusicUnserved | null }> {
+export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string }; audioMix?: Edl["audioMix"] } | null }, ownerId: string, projectId: string): Promise<{ music: Record<string, string>; unserved: MusicUnserved | null }> {
+  const main = await madeSoundtrack(client, row, ownerId, projectId);
+  // The playlist tracks on the cut's audio layers (lib/studioClips/audioMix.ts), checked the same way; one that can't
+  // be served is left silent, never swapped.
+  const extra = mixTrackIds(row.edl?.audioMix ?? undefined).filter((t) => !main.music[t.trackId]).slice(0, 8);
+  if (!extra.length) return main;
+  const owned = (await Promise.all(extra.map(async (t) => ((await soundtrackOwned(client, t, ownerId, projectId).catch(() => "unknown" as const)) === "yes" ? t : null)))).filter((t): t is { trackId: string; path: string } => Boolean(t));
+  const signed = owned.length ? await signUrlsChecked(client, owned.map((t) => t.path)).catch(() => ({ urls: {} as Record<string, string>, failed: true })) : { urls: {} as Record<string, string> };
+  const music = { ...main.music };
+  for (const t of owned) if (signed.urls[t.path]) music[t.trackId] = signed.urls[t.path];
+  return { music, unserved: main.unserved };
+}
+
+async function madeSoundtrack(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string } } | null }, ownerId: string, projectId: string): Promise<{ music: Record<string, string>; unserved: MusicUnserved | null }> {
   const st = row.edl?.soundtrack;
   if (!st?.path) return { music: {}, unserved: null };
   const owned = await soundtrackOwned(client, st, ownerId, projectId).catch(() => "unknown" as const);
@@ -558,6 +578,17 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   const fromPlaylist = typeof wanted === "string" && wanted !== row.edl?.soundtrack?.trackId ? await loadTrack(client, ownerId, wsId, wanted).catch((e) => { unchecked = e instanceof TrackCheckUnavailable; return null; }) : null;
   const soundtrack = unchecked ? row.edl?.soundtrack ?? null : sanitizeSoundtrack(edited.soundtrack, row.edl?.soundtrack, () => (fromPlaylist?.ready ? { name: fromPlaylist.name, path: fromPlaylist.path } : null));
   if (soundtrack) edl.soundtrack = soundtrack;
+  // Audio layers: a playlist track on a layer must be the person's own, as the soundtrack's is. The stored path is the
+  // server's: tracks the cut already played keep theirs; a new one (the browser sends only its id) is looked up, at most
+  // a few per save, and takes the path from the playlist; one that can't be found or checked is left out of this save.
+  if (edl.audioMix) {
+    const paths = new Map<string, string>([...mixTrackIds(row.edl?.audioMix), ...(row.edl?.soundtrack ? [{ trackId: row.edl.soundtrack.trackId, path: row.edl.soundtrack.path }] : []), ...(soundtrack ? [{ trackId: soundtrack.trackId, path: soundtrack.path }] : [])].map((t) => [t.trackId, t.path]));
+    const fresh = [...new Set(mixTrackIds(edl.audioMix).map((t) => t.trackId))].filter((id) => !paths.has(id)).slice(0, 4);
+    for (const id of fresh) { const found = await loadTrack(client, ownerId, wsId, id).catch(() => null); if (found?.ready) paths.set(id, found.path); }
+    const withPaths = { ...edl.audioMix, clips: edl.audioMix.clips.map((c) => (c.src.kind === "track" && paths.has(c.src.trackId) ? { ...c, src: { ...c.src, path: paths.get(c.src.trackId)! } } : c)) };
+    const mix = sanitizeAudioMix(withPaths, (trackId, path) => paths.get(trackId) === path, edlDurationSec(edl));
+    if (mix) edl.audioMix = mix; else delete edl.audioMix;
+  }
   // The voiceover's lines and audio are the server's (only voicing changes them); the person's switch and level come through.
   const stored = sanitizeVoiceover(row.edl?.voiceover, ownsVoicePath(ownerId, row.project_id, buildId));
   const voiceover = mergeVoiceover(stored, (edited as { voiceover?: unknown }).voiceover ?? {});
@@ -617,6 +648,9 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (brief) { edl.brief = brief; edl.width = row.edl.width; edl.height = row.edl.height; if (row.edl.style) edl.style = row.edl.style; if (row.edl.captions) edl.captions = row.edl.captions; }
   // The sound chosen from the playlist stays with the cut.
   if (row.edl.soundtrack) edl.soundtrack = row.edl.soundtrack;
+  // Its audio layers stay too, except sound effects timed to the old cut's moments (lib/studioClips/audioMix.ts).
+  const keptMix = mixForNewCut(row.edl.audioMix, edlDurationSec(edl));
+  if (keptMix.mix) edl.audioMix = keptMix.mix;
   if (row.edl.lookAuto) edl.lookAuto = row.edl.lookAuto;
   // Where the cut was made for (its text safe zone) and the brand's look decided for it stay with the cut, as its look does.
   if (row.edl.safeZone) edl.safeZone = row.edl.safeZone;
@@ -997,6 +1031,12 @@ export async function buildFromBrief(client: Supa, args: {
     if (checked.changed) replaceCut(edl, checked.edl);
     if (checked.notes.length) edl.notes = [...edl.notes, ...checked.notes];
   }
+  // The finished-video review (finishedReview.ts): the layers checked together, measured problems fixed once and
+  // checked again; no model call. The make screen runs it in its check route instead (args.check false).
+  if (args.check !== false) {
+    const repaired = finishedRepair(edl, usable);
+    if (repaired) { replaceCut(edl, repaired.edl); edl.notes = [...edl.notes, ...repaired.notes]; }
+  }
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
@@ -1326,6 +1366,20 @@ function remadeRecord(a: { brief: EdlBrief | null; pick: StylePick | null; kept:
 
 /** A model note saying the clock can't be shown or wasn't added (SOCIA draws it); a note that only names a timer, such as an oven timer, stays. */
 const STOPWATCH_DENIAL = /\b(stop ?watch|timer|clock)\b[^.]*\b(not|no|n't|cannot|without|isn't|wasn't)\b|\b(not|no|n't|cannot|without)\b[^.]*\b(stop ?watch|on-screen timer|clock)\b/i;
+
+/** The clips as the finished-video review reads them (finishedReview.ts): trusted words, the card, the measured light. */
+export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words ?? null, card: r.card, brightness: r.facts?.visual?.brightness ?? null }));
+
+/**
+ * The finished-video review's one repair pass (finishedReview.ts repairCut), with what it did and what it could not as
+ * notes; null when it found nothing. Off with STUDIO_FINISHED_REVIEW=0.
+ */
+export function finishedRepair(edl: Edl, rows: ClipRow[]): { edl: Edl; notes: string[] } | null {
+  if (process.env.STUDIO_FINISHED_REVIEW === "0") return null;
+  const r = repairCut(edl, reviewClips(rows));
+  if (!r.fixed.length && !r.left.length) return null;
+  return { edl: r.edl, notes: [...(r.fixed.length ? [`SOCIA checked the finished video and fixed: ${r.fixed.join("; ")}.`] : []), ...(r.left.length ? [`Still worth a look: ${r.left.map((f) => f.text.toLowerCase()).join("; ")}.`] : [])] };
+}
 
 /** The check for one cut, against what was asked (storyCheck.ts briefRequest or suggestionRequest). */
 function storyReview(clips: ClipInput[], request: string, acct: AccountContext, onUsage: OnUsage): Review | undefined {

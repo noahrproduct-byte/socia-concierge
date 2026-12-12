@@ -36,6 +36,11 @@ import { SCENE_FX } from "@/lib/studioClips/sceneFx";
 import { addScene, effectAt, findScenes, sceneSpans } from "@/lib/studioClips/scenes";
 import { useSafeZoneGuide } from "./TextOverlay";
 import { zoneIdOf } from "@/lib/safeZones";
+import AudioLayersPanel from "./AudioLayersPanel";
+import { TrackUrlsCtx } from "./remotion/AudioLayers";
+import CreativeReview from "./CreativeReview";
+import { audioLanes } from "@/lib/studioClips/audioLanes";
+import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
 import Timeline, { editorKey, type TimelineSelection } from "./Timeline";
 import { reorder, tracksFor, trimCut } from "@/lib/studioClips/tracks";
 import { cleanSounds, releaseCleanSounds } from "@/lib/studioClips/cleanSound";
@@ -445,6 +450,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // The soundtrack's playable link: made tracks are signed when the cut loads, and when one is made here.
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.music) setTrackUrls((u) => ({ ...data.music, ...u })); }, [data?.music]);
+  // A song on an audio layer with no link yet (Tell SOCIA added it, or an undo brought it back): the person's own
+  // playlist links, read once per set of missing ids, so it plays in the preview and the export at once.
+  const missingTracks = mixTrackIds(edl?.audioMix).map((t) => t.trackId).filter((id) => !trackUrls[id]).sort().join(",");
+  const askedTracks = useRef(new Set<string>());
+  useEffect(() => {
+    if (!missingTracks || fixture || askedTracks.current.has(missingTracks)) return;
+    askedTracks.current.add(missingTracks);
+    fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).then((j: { tracks?: { id: string; url: string | null }[] } | null) => {
+      const want = new Set(missingTracks.split(","));
+      const got = Object.fromEntries((j?.tracks ?? []).filter((t) => want.has(t.id) && t.url).map((t) => [t.id, t.url as string]));
+      if (Object.keys(got).length) setTrackUrls((u) => ({ ...got, ...u }));
+    }).catch(() => {});
+  }, [missingTracks, fixture]);
   const musicUrl = edl?.soundtrack ? trackUrls[edl.soundtrack.trackId] ?? null : null;
   /**
    * The one rule (lib/studioClips/musicExport.ts musicLinkBlock): a stored soundtrack with no link from the latest
@@ -582,6 +600,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const startHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (s.out - p.clipT < MIN_SEG) return setHereNote(`Too close to the end of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); hand(...SHAPE); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, in: p.clipT } : x)) }); };
   const endHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (p.clipT - s.in < MIN_SEG) return setHereNote(`Too close to the start of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); hand(...SHAPE); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, out: p.clipT } : x)) }); };
   const splitHere = () => {
+    if (edl?.audioMix && sel?.kind === "audio") { const sec = (player.current?.getCurrentFrame() ?? 0) / OUTPUT.fps; const next = splitClip(edl.audioMix, sel.id, sec); if (next === edl.audioMix) return setHereNote("Move the playhead inside the selected sound to split it."); setHereNote(null); return commit({ ...edl, audioMix: next }); }
     const p = at(); if (!edl || !p) return; const s = edl.segments[p.i];
     if (p.clipT - s.in < MIN_SEG || s.out - p.clipT < MIN_SEG) return setHereNote(`Move the playhead at least ${MIN_SEG}s from either end of the cut to split it.`);
     setHereNote(null);
@@ -885,11 +904,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       // The export waits for the cleaned sound, so the video sounds like the preview.
       const cleaned = cleanOn ? { ...cleanAudio, ...(await cleanFor()) } : {};
       const props = exportProps({ edl: toRender, sources, musicUrl: renderMusicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat: renderBeat });
+      const withTracks = { ...props, trackUrls };
       const render = async (message: string | null) => {
         setExp({ phase: "rendering", progress: 0, message, postId: null });
         const { getBlob } = await renderMediaOnWeb({
-          composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: renderTl.durationFrames, fps: OUTPUT.fps, width: toRender.width, height: toRender.height, defaultProps: props, calculateMetadata: null },
-          inputProps: props,
+          composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: renderTl.durationFrames, fps: OUTPUT.fps, width: toRender.width, height: toRender.height, defaultProps: withTracks, calculateMetadata: null },
+          inputProps: withTracks,
           container: "mp4",
           videoBitrate: exportBitrate(quality, edl.width, edl.height, tl.durationSec),
           pageResponsiveness: "medium",
@@ -952,6 +972,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // What's selected on the timeline (Delete removes it). Trims are applied live
   // from the cut as it was when the drag began, as one undo step.
   const [sel, setSel] = useState<TimelineSelection>(null);
+  // Words a Creative Review tip puts in Tell SOCIA; the count remounts the box so the same words can be asked again.
+  const [askSeed, setAskSeed] = useState<{ words: string; n: number } | null>(null);
+  const reviewClips = useMemo(() => Object.values(sources).map((x) => ({ id: x.clipId, position: x.position, durationSec: x.durationSec, words: x.words })), [sources]);
   // The playhead in output seconds (from the timeline, ten times a second): the Cut tab follows it when nothing is selected.
   const [playSec, setPlaySec] = useState(0);
   // Ten reads a second from the timeline, but the state (and so this whole tree) changes only when the
@@ -964,6 +987,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     // A transition: the tree is drawn again between frames instead of blocking one, so entering a cut doesn't hitch the picture.
     if (i !== playCut.current) { playCut.current = i; startTransition(() => setPlaySec(sec)); }
   }, []);
+  // The Audio section of the timeline (lib/studioClips/audioLanes.ts) and its drags: one undo step per drag (beginLive).
+  const audioLaneList = useMemo(() => (edl && tracks ? audioLanes(edl, tracks.video.map((v) => ({ start: v.start, end: v.end })), tracks.duration) : []), [edl, tracks]);
+  const audioLive = (id: string, mode: "move" | "start" | "end", t: number) => {
+    setEdl((cur) => { if (!cur?.audioMix) return cur; const d = tracks?.duration ?? 0; return { ...cur, audioMix: mode === "move" ? moveClip(cur.audioMix, id, t, d) : trimClip(cur.audioMix, id, mode, t, d) }; });
+    setDirty(true);
+  };
   const select = (next: TimelineSelection) => { setSel(next); if (next?.kind === "text" || next?.kind === "caption") setPanel("words"); else if (next?.kind === "cut" || next?.kind === "broll") setPanel("cut"); };
   // ---- captions styled one at a time (lib/studioClips/captionMotion.ts) ----
   const selCaption = useMemo(() => (sel?.kind === "caption" ? tracks?.captions.find((c) => c.key === sel.key) ?? null : null), [sel, tracks]);
@@ -1021,6 +1050,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const cutMove = (from: number, to: number) => { if (!edl) return; hand(...SHAPE); commit({ ...edl, segments: reorder(edl.segments, from, to) }); setSel({ kind: "cut", index: to }); };
   const deleteSelected = () => {
     if (!edl || !sel) return;
+    if (sel.kind === "audio") {
+      if (edl.audioMix) commit({ ...edl, audioMix: tidyMix(removeClip(edl.audioMix, sel.id)) });
+      return setSel(null);
+    }
     if (sel.kind === "cut") {
       if (!edl.segments[sel.index]) return setSel(null);
       if (edl.segments.length <= 1) return setHereNote("A video needs at least one cut.");
@@ -1099,6 +1132,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const watermarkUrl = edl?.theme?.id === "socia-brand" ? "/brand/socia-mark.png" : null;
   // The preview's props come from the same builder as the export's (lib/studioClips/renderProps.ts): the parity test keeps them one.
   // Hooks run before the loading guard below: with no cut yet (a build still loading from the server) there are no props.
+  // The audio layers' playlist links reach the composition through TrackUrlsCtx around the Player, not its props.
   const playerProps = useMemo(() => (edl ? previewProps({ edl, sources: previewSources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat, finishOn: compare === "after", guide }) : null), [edl, previewSources, compare, musicUrl, voiceUrls, cleanAudio, guide, watermarkUrl, beat]);
 
   // -------------------------------------------------------------- render ----
@@ -1146,6 +1180,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   <span>Click the product to place the point</span>
                 </button>
               )}
+              <TrackUrlsCtx.Provider value={trackUrls}>
               <Player
                 ref={player}
                 component={ClipComposition}
@@ -1158,6 +1193,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 acknowledgeRemotionLicense
                 style={{ width: "100%", aspectRatio: `${edl.width} / ${edl.height}` }}
               />
+              </TrackUrlsCtx.Provider>
             </div>
           </div>
           <div className="sd-stage-side">
@@ -1272,6 +1308,18 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           </div>
         </div>
       </div>
+      {data.review && edl && (
+        <CreativeReview
+          review={data.review}
+          edl={edl}
+          clips={reviewClips}
+          canEdit={data.canEdit && !busy}
+          onSeek={(sec) => { const p = player.current; if (p) { p.pause(); p.seekTo(Math.round(sec * OUTPUT.fps)); } }}
+          onSwap={(clipId) => { const i = edl.segments.findIndex((x) => x.clipId === clipId); if (i < 0) return; select({ kind: "cut", index: i }); }}
+          onAsk={(words) => { setAskSeed((a) => ({ words, n: (a?.n ?? 0) + 1 })); setPanel("ask"); }}
+          onDismiss={(id) => commit({ ...edl, reviewDismissed: [...(edl.reviewDismissed ?? []), id] })}
+        />
+      )}
       {tracks && (
         <div className="ov-card cbb-tl-card">
           <Timeline
@@ -1296,6 +1344,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             canUndo={past.length > 0 && data.canEdit && !busy}
             canRedo={future.length > 0 && data.canEdit && !busy}
             note={hereNote}
+            audio={{ lanes: audioLaneList, onStart: beginLive, onLive: audioLive, onPick: (lane) => { if (lane.kind === "original") setPanel("cut"); else setPanel("sound"); } }}
+          />
+          <AudioLayersPanel
+            mix={edl?.audioMix}
+            cutSec={tracks.duration}
+            now={() => (player.current?.getCurrentFrame() ?? 0) / OUTPUT.fps}
+            selectedId={sel?.kind === "audio" ? sel.id : null}
+            canEdit={data.canEdit && !busy}
+            onChange={(next) => { if (!edl) return; const { audioMix: _old, ...rest } = edl; void _old; commit(next ? { ...rest, audioMix: next } : rest); }}
+            onLiveStart={beginLive}
+            onLive={(next) => { setEdl((cur) => { if (!cur) return cur; const { audioMix: _old, ...rest } = cur; void _old; return next ? { ...rest, audioMix: next } : rest; }); setDirty(true); }}
+            onSelect={(id) => setSel(id ? { kind: "audio", index: 0, id } : null)}
+            onTrackUrl={(id, url) => setTrackUrls((u) => ({ ...u, [id]: url }))}
           />
         </div>
       )}
@@ -1314,6 +1375,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         {section === "ask" && (
           <section className="sd-tool-body" aria-labelledby="sd-tool-ask">
           <AskPanel
+            key={askSeed?.n ?? 0}
+            seed={askSeed?.words}
             buildId={buildId}
             edl={edl}
             canEdit={data.canEdit}
