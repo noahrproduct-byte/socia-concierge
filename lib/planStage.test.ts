@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planStage, stageWord } from "./planStage";
+import { planStage, planStatus, stageWord } from "./planStage";
 import { shotMove } from "./shotMove";
 import { sanitizePlanItems } from "./planItems";
 
@@ -28,3 +28,21 @@ describe("shotMove", () => {
     expect(shotMove("Back to you in the same medium shot, static")).toBe("still");
   });
 });
+
+describe("planStatus", () => {
+  const take = (on: boolean) => ({ takes: { clips: on ? ["c"] : [], chosen: on ? "c" : null, skipped: false } });
+  it("names every stage from what is stored, and a person's mark outweighs the shot count", () => {
+    expect(planStatus({})).toBe("Planned");
+    expect(planStatus({ beats: [take(true), take(false)] })).toBe("Filming");
+    expect(planStatus({ beats: [take(true), take(true)] })).toBe("Filmed");
+    expect(planStatus({ made: { step: "filmed", at: "x" }, beats: [take(false), take(false)] })).toBe("Filmed");
+    expect(planStatus({ made: { step: "filmed", at: "x" }, footage: "p1" })).toBe("Editing");
+    expect(planStatus({ made: { step: "edited", at: "x" } })).toBe("Ready to post");
+    expect(planStatus({}, "draft")).toBe("Ready to post");
+    expect(planStatus({}, "scheduled")).toBe("Scheduled");
+    expect(planStatus({}, "published")).toBe("Posted");
+    expect(planStatus({ posted: { source: "manual", at: "x" } })).toBe("Posted");
+    expect(planStatus({ decision: { status: "rejected" }, posted: { source: "manual", at: "x" } })).toBe("Skipped");
+  });
+});
+

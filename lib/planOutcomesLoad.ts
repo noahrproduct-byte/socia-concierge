@@ -124,7 +124,11 @@ export async function loadPlanOutcomes(supabase: Supa, ownerId: string, workspac
     posts = [];
   }
   const dests = await loadDestinationsLite(supabase, posts.map((p) => p.id));
-  const sources = await loadMeasureSources(supabase, ownerId, workspaceId, posts, dests);
+  // Posts the person linked from their own account (Already posted) are measured like SOCIA's own.
+  const linked: DestinationLite[] = plans.flatMap((pl) => (pl.data.weeklyPlan ?? []).flatMap((it) => (it.posted?.source === "platform" && it.posted.mediaId
+    ? [{ postId: `posted:${pl.id}`, platform: "instagram" as const, status: "published", externalPostId: it.posted.mediaId, publishedAt: it.posted.publishedAt ?? it.posted.at, permalink: it.posted.url ?? null }]
+    : [])));
+  const sources = await loadMeasureSources(supabase, ownerId, workspaceId, posts, [...dests, ...linked]);
   for (const plan of plans) out.set(plan.id, buildPlanOutcome(plan, posts, dests, sources, now));
   return out;
 }

@@ -108,4 +108,18 @@ describe("animated posts in a plan", () => {
     expect(o2.items[0].postId).toBe("film");
     expect(o2.items[4].state).toBe("unscheduled");
   });
+
+  it("counts videos posted outside SOCIA, measures only the ones linked to the account's own post, and never invents a result", () => {
+    const marked = { ...plan, data: { weeklyPlan: [
+      { ...plan.data.weeklyPlan[0], posted: { source: "platform", mediaId: "mon_media", at: ago(90), publishedAt: ago(96) } },
+      { ...plan.data.weeklyPlan[1], posted: { source: "manual", url: "https://www.instagram.com/reel/x/", at: ago(10) } },
+      plan.data.weeklyPlan[2], plan.data.weeklyPlan[3],
+    ] } as unknown as Deliverable };
+    const o = buildPlanOutcome(marked, [], [], sources, NOW);
+    expect(o.items.map((i) => i.state)).toEqual(["published", "published", "unscheduled", "unscheduled"]);
+    expect(o.items[0]).toMatchObject({ manual: "platform", result: { measured: true } });
+    expect(o.items[0].result?.multiplier).toBeCloseTo(105 / 35, 5);
+    expect(o.items[1]).toMatchObject({ manual: "manual", result: null, results: [], permalink: "https://www.instagram.com/reel/x/" });
+    expect(o.summary).toMatchObject({ published: 2, measured: 1, onCalendar: 0, skipped: ["Friday", "Saturday"] });
+  });
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import ImproveDialog from "@/components/plan/ImproveDialog";
+import { mergeBeats } from "@/lib/planImprove";
 import PostedDialog from "@/components/plan/PostedDialog";
 import type { PlanPosted } from "@/lib/planPosted";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/system";
@@ -71,7 +73,7 @@ import VideoWorkspace from "@/components/plan/VideoWorkspace";
 import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
 import { clock as shotClock, noteParts } from "@/lib/shotDetail";
 import { FilmNotes } from "@/components/plan/ShotPlan";
-import { planStage, postBuilderHref } from "@/lib/planStage";
+import { planStage, planStatus, postBuilderHref } from "@/lib/planStage";
 import { animatedHour, weekdayOf } from "@/lib/animated/day";
 
 // Loaded on demand: the video preview and renderer are large and only needed once someone presses Make it with AI.
@@ -655,7 +657,8 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
   const tone = !r ? null : !r.measured ? "wait" : r.multiplier == null ? "flat" : r.multiplier >= 1.2 ? "up" : r.multiplier < 0.8 ? "down" : "flat";
   return (
     <>
-      {label && <span className={`cpl-tag state ${o.state}`}>{label}{when}</span>}
+      {/* The state itself is the status word beside it (planStatus); only the scheduled time is added here. */}
+      {label && when && <span className={`cpl-tag state ${o.state}`}>{when.replace(/^ · /, "")}</span>}
       {o.state === "published" && r && (
         o.permalink
           ? <a className={`cpl-tag result ${tone}`} href={o.permalink} target="_blank" rel="noreferrer" title={r.text}>{r.measured ? r.short : "measuring"}</a>
@@ -695,6 +698,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // Per-post decisions, edits and added ideas: applied on screen, saved to the plan.
   const [itemBusy, setItemBusy] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<number | null>(null);
+  /** The post whose idea is being improved. */
+  const [improving, setImproving] = useState<number | null>(null);
   /** The post being marked "Already posted". */
   const [postingIdx, setPostingIdx] = useState<number | null>(null);
   /** Posts marked filmed outside SOCIA whose shots the person opened anyway, to add footage. */
@@ -1019,6 +1024,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                 animated: Boolean(it.animated),
                 state: it.decision?.status === "rejected" ? "rejected" : it.decision?.status === "approved" ? "approved" : onCalendar(k) ? "calendar" : null,
                 stage: planStage(it, itemOutcome(k)?.state),
+                status: planStatus(it, itemOutcome(k)?.state),
               };
             });
             return (
@@ -1028,6 +1034,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
+                    {!post.posted && <span className={`pf-pill pf-status is-${planStatus(post, calState).toLowerCase().replace(/\s+/g, "-")}`}>{planStatus(post, calState)}</span>}
                     <DecisionTag item={post} />
                     <OutcomeTags o={itemOutcome(i)} />
                     {basis && (post.ref?.url
@@ -1040,7 +1047,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       {post.posted.url && <a href={post.posted.url} target="_blank" rel="noopener noreferrer" className="s-link">View the post</a>}
                       {post.posted.source === "platform" ? <Link href="/analytics" className="s-link">See how it did</Link> : <small>{post.posted.url ? "Linked by you. Results show once SOCIA reads this post from your account." : "Marked posted by you, with no post linked, so there are no results for it."}</small>}
                     </p>
-                  ) : post.decision?.status !== "rejected" && <PlanTrack stage={stage} />}
+                  ) : post.decision?.status !== "rejected" && <PlanTrack stage={stage} status={planStatus(post, calState)} />}
                   {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
                   <div className="pf-head">
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
@@ -1186,7 +1193,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         <MenuContent>
                           {!post.made && !post.animated && <MenuItem onClick={() => void markFilmedOnly(i)}>Already filmed</MenuItem>}
                           <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>
-                          <MenuItem onClick={() => setAsk({ q: `Improve the idea for ${post.day}: keep its topic, make it more engaging and easier to film.`, day: post.day })}>Improve the idea</MenuItem>
+                          <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
                         </MenuContent>
@@ -1210,6 +1217,19 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           {planId && making != null && data.weeklyPlan[making] && (
             <MakeWithAi key={making} open onOpenChange={(o) => { if (!o) setMaking(null); }} source={{ kind: "plan", planId, index: making, day: data.weeklyPlan[making].day }} />
           )}
+          {improving != null && data.weeklyPlan[improving] && (() => {
+            const it = data.weeklyPlan[improving];
+            // Filming has started when a shot has footage or the person marked it filmed: the shots then stay as they are.
+            const keepShots = Boolean(it.made || it.footage || it.beats?.some((b) => b.takes?.clips?.length));
+            return (
+              <ImproveDialog
+                open
+                item={{ title: it.title, hook: it.hook, concept: it.concept, direction: it.direction, beats: it.beats?.map((b) => ({ label: b.label, from: b.from, to: b.to, show: b.show, ...(b.say ? { say: b.say } : {}) })), keepShots }}
+                onClose={() => setImproving(null)}
+                onAccept={async (p) => (await persist(withItem(improving, { title: p.title || it.title, hook: p.hook, concept: p.concept, ...(p.beats ? { beats: mergeBeats(it.beats, p.beats) } : {}) }), `${it.day} has the new version.`)) || !planId}
+              />
+            );
+          })()}
           {postingIdx != null && data.weeklyPlan[postingIdx] && (
             <PostedDialog open plan={{ title: data.weeklyPlan[postingIdx].title, hook: data.weeklyPlan[postingIdx].hook, day: data.weeklyPlan[postingIdx].day }} onClose={() => setPostingIdx(null)} onConfirm={(posted) => markPosted(postingIdx, posted)} />
           )}

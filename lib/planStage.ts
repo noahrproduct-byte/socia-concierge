@@ -23,6 +23,31 @@ export function planStage(item: { made?: PlanMade | null; posted?: unknown }, ca
 export const stageWord = (stage: PlanStage, calendarState?: string | null): string =>
   stage === 4 ? (calendarState === "published" ? "Posted" : "Scheduled") : stage === 3 ? "Edited" : stage === 2 ? "Filmed" : "Planned";
 
+/** Where a planned video is, in one word, the same on the Planner, the Calendar chip and the Dashboard (Noah, 2026-12-12). */
+export type PlanStatus = "Planned" | "Filming" | "Filmed" | "Editing" | "Ready to post" | "Scheduled" | "Posted" | "Skipped";
+
+/**
+ * The status, read from what is stored and never guessed: the person's marks (made, posted, decision), the shots'
+ * footage (Guided Creation takes), the video project (footage) and the Calendar's state. A mark the person made
+ * outweighs a footage count, so "Filmed" never sits beside "0 of 4 shots ready". Pure.
+ */
+export function planStatus(
+  item: { made?: PlanMade | null; posted?: unknown; decision?: { status?: string } | null; footage?: string | null; beats?: { takes?: { clips?: string[]; chosen?: string | null; skipped?: boolean } }[] },
+  calendarState?: string | null,
+): PlanStatus {
+  if (item.decision?.status === "rejected") return "Skipped";
+  if (item.posted || calendarState === "published") return "Posted";
+  if (calendarState === "scheduled" || calendarState === "publishing") return "Scheduled";
+  if (item.made?.step === "edited" || calendarState === "draft" || item.decision?.status === "approved") return "Ready to post";
+  if (item.footage) return "Editing";
+  if (item.made?.step === "filmed") return "Filmed";
+  const shots = item.beats ?? [];
+  const ready = shots.filter((b) => b.takes?.chosen || b.takes?.skipped).length;
+  if (shots.length && ready === shots.length) return "Filmed";
+  if (shots.some((b) => b.takes?.clips?.length)) return "Filming";
+  return "Planned";
+}
+
 /** The question the Dashboard asks about a video at this stage. */
 export const stageAsk = (stage: PlanStage, day: string): string =>
   stage === 1 ? `Planned for ${day}. Did you film it?` : stage === 2 ? "Filmed. Edit it next." : stage === 3 ? "Edited. Build the post and pick a day." : "On your Calendar.";

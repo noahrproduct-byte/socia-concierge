@@ -280,7 +280,7 @@ export default async function DashboardPage({
     }
     if (now.getTime() - Date.parse(latestPlan.created_at) < 14 * DAY_MS && Array.isArray(latestPlan.data?.weeklyPlan)) {
       planRows = latestPlan.data.weeklyPlan
-        .map((it, index) => ({ index, title: it.title ?? it.hook ?? it.concept, day: it.day.replace(/\s*\(.*\)$/, ""), stage: planStage(it, states[index]), animated: Boolean(it.animated), off: it.decision?.status === "rejected" || states[index] === "published" }))
+        .map((it, index) => ({ index, title: it.title ?? it.hook ?? it.concept, day: it.day.replace(/\s*\(.*\)$/, ""), stage: planStage(it, states[index]), animated: Boolean(it.animated), off: it.decision?.status === "rejected" || states[index] === "published" || Boolean(it.posted) }))
         .filter((r) => !r.off)
         .map(({ off: _off, ...r }) => r)
         .slice(0, 6);
