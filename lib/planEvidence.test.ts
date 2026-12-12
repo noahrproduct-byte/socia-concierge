@@ -180,8 +180,9 @@ describe("plan evidence: what became of the last plan", () => {
     expect(text).toMatch(/Plan of 2026-09-28: 3 of 4 posted, 1 never done/);
     expect(text).toMatch(/Monday · Reel · "Behind the oven" · predicted: High confidence · actual: posted; 2.1× your typical Instagram post/);
     expect(text).toMatch(/Friday · Reel · "Free slices" · predicted: High confidence · actual: NOT DONE/);
-    expect(text).toMatch(/Beat the account's median: "Behind the oven" \(Reel, 2.1× your median\)/);
-    expect(text).toMatch(/Fell short of the median: "Staff pick" \(Carousel, 0.5× your median\)/);
+    expect(text).toMatch(/Beat the account's median: "Behind the oven" \(Reel, Instagram, 2.1× your median\)/);
+    expect(text).toMatch(/Fell short of the median: "Staff pick" \(Carousel, Instagram, 0.5× your median\)/);
+    expect(text).toMatch(/what happened, not what caused it/);
     expect(text).toMatch(/Planned but never made: Friday: "Free slices"/);
     // an early result is reported but not yet counted as a lesson
     expect(text).not.toMatch(/Game day" \(Reel, 1.5/);

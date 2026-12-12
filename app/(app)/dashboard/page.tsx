@@ -18,7 +18,7 @@ import { median } from "@/lib/metrics";
 import { interactionsTotal } from "@/lib/engagement";
 import Dashboard, { type DashboardData } from "@/components/dashboard/Dashboard";
 import { buildFacebookAnalytics } from "@/lib/metrics/facebook";
-import { buildTikTokAnalytics } from "@/lib/metrics/tiktok";
+import { buildTikTokAnalytics, trustedTtVideos, type TtConnRow } from "@/lib/metrics/tiktok";
 import { instagramSummary, facebookSummary, youtubeSummary, tiktokSummary } from "@/lib/platformSummaries";
 import {
   RANGES, rangeDays, clampRangeId, DAY_MS, postCards, rankPosts, buildKpis, buildSeries, buildInsights, buildFocus, buildGoals, buildUpcoming, formatOf, displayTitle,
@@ -195,7 +195,7 @@ export default async function DashboardPage({
     ? readRepostSettings(ctx.client, ctx.ownerId, wsId).then(({ settings }) => loadRepurposeAndReposts(ctx.client, ctx.ownerId, wsId, {
         igMedia: live ? snap!.media ?? [] : null,
         fbPosts: fbConnected ? fb!.posts : null,
-        ttVideos: ttConnected && Array.isArray(ttRow!.videos) ? (ttRow!.videos as TtVideo[]) : null,
+        ttVideos: ttConnected ? trustedTtVideos(ttRow as TtConnRow).videos : null,
         now: now.getTime(),
         repost: settings,
       })).catch(() => ({ repurpose: [], reposts: [] }))
@@ -223,7 +223,7 @@ export default async function DashboardPage({
           plan: latestPlan, scheduled,
           igMedia: live ? snap!.media ?? [] : null,
           fbPosts: fbConnected ? fb!.posts : null,
-          ttVideos: ttConnected && Array.isArray(ttRow!.videos) ? (ttRow!.videos as TtVideo[]) : null,
+          ttVideos: ttConnected ? trustedTtVideos(ttRow as TtConnRow).videos : null,
           comments: waiting, studio: studioNext, now: now.getTime(), outcomes,
         }),
       }
@@ -318,7 +318,7 @@ export default async function DashboardPage({
     ig: live ? { username: snap!.username, name: snap!.name, biography: snap!.biography, followers: snap!.followers_count, media } : null,
     fb: fbConnected && fb ? { name: fb.page_name, followers: fb.followers_count, posts: fb.posts ?? [] } : null,
     yt: yt ? { title: yt.channel.title, handle: yt.channel.handle, subscribers: yt.channel.subscribers, videos: yt.topVideos ?? [] } : null,
-    tt: ttConnected && ttRow ? { username: (ttRow.username as string | null) ?? null, followers: (ttRow.follower_count as number | null) ?? null, videos: Array.isArray(ttRow.videos) ? (ttRow.videos as TtVideo[]) : [] } : null,
+    tt: ttConnected && ttRow ? { username: (ttRow.username as string | null) ?? null, followers: (ttRow.follower_count as number | null) ?? null, videos: trustedTtVideos(ttRow as TtConnRow).videos } : null,
   });
   const works = whatWorks(sample);
   const niche = await nicheP;

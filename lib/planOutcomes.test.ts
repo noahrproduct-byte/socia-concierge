@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPlanOutcome, type DestinationLite } from "./planOutcomes";
+import { originOf, buildPlanOutcome, type DestinationLite } from "./planOutcomes";
 import { EMPTY_SOURCES, type MeasureSources } from "./postResults";
 import type { ScheduledPost } from "./scheduling";
 import type { Deliverable } from "./schema";
@@ -149,3 +149,18 @@ describe("animated posts in a plan", () => {
   });
 });
 
+
+describe("where a post came from", () => {
+  const item = (over: Record<string, unknown>) => ({ day: "Monday", concept: "Behind the oven", hook: "h", format: "Reel", rationale: "", evidence: "", predictedPerformance: "Medium", ...over }) as unknown as Deliverable["weeklyPlan"][number];
+
+  it("links the idea, its brief and the editor project that already exist, and nothing else", () => {
+    expect(originOf(item({ id: "it-1", direction: "Film the oven door opening", autopilot: { project: "proj-a", at: "2026-12-01T00:00:00Z" } }))).toEqual({ itemId: "it-1", idea: "Behind the oven", briefed: true, project: "proj-a", projectBy: "autopilot" });
+    expect(originOf(item({ id: "it-2", built: { project: "proj-b", clips: [] } }))).toMatchObject({ briefed: false, project: "proj-b", projectBy: "build" });
+    expect(originOf(item({}))).toEqual({ itemId: null, idea: "Behind the oven", briefed: false, project: null, projectBy: null });
+  });
+
+  it("is on every outcome item", () => {
+    const o = buildPlanOutcome(plan, [], [], sources, NOW);
+    expect(o.items.every((i) => i.origin?.idea === i.concept)).toBe(true);
+  });
+});

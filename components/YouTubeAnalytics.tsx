@@ -15,6 +15,7 @@ import PostingHeatmap from "./ov/PostingHeatmap";
 import Mounted from "./ov/Mounted";
 import { InsightList } from "./ov/Insights";
 import { useAnalyticsSection } from "./analytics/AnalyticsFrame";
+import { tileBasis } from "@/lib/analyticsSections";
 
 import { Locked, type AnalyticsGate } from "./AnalyticsV3";
 import { fmtNum, seriesBaseline, type Granularity } from "@/lib/overview";
@@ -146,7 +147,7 @@ export default function YouTubeAnalytics({ data: d, gate: gateIn }: { data: YouT
           <div className="ov-kpis four">
             {d.kpis.map((k) => {
               const t = KPI_ICON[k.key];
-              return <StatTile key={k.key} Icon={t.Icon} tone={t.tone} label={k.label} value={k.value} note={gate.comparison && k.delta ? d.rangeLabel.toLowerCase() : k.note} status={k.status} delta={gate.comparison ? null : k.delta} positive={k.positive} />;
+              return <StatTile key={k.key} Icon={t.Icon} tone={t.tone} label={k.label} value={k.value} note={gate.comparison && k.delta ? d.rangeLabel.toLowerCase() : k.note} status={k.status} delta={gate.comparison ? null : k.delta} positive={k.positive} basis={tileBasis("youtube", k.key, k.status)} />;
             })}
           </div>
 

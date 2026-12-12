@@ -12,8 +12,8 @@ import { buildAccountSample } from "../intel/accountSample";
 import { nicheReadFor } from "../intel/profileLoad";
 import { listTracked } from "../trackedCompetitors";
 import { competitorScopeId } from "../workspaces";
-import type { TtVideo } from "../tiktokAuth";
 import { readinessOf, readinessThresholds, type Readiness } from "./readiness";
+import { trustedTtVideos, type TtConnRow } from "../metrics/tiktok";
 
 /** Posts read per platform for the readiness count: enough to pass the "established" mark on one platform. */
 const PER_PLATFORM = 60;
@@ -27,7 +27,7 @@ export async function loadReadiness(ctx: Ctx, now = new Date()): Promise<Readine
     ig: src.ig ? { username: src.ig.snap.username, name: src.ig.snap.name, biography: src.ig.snap.biography, followers: src.ig.snap.followers_count, media: src.ig.media } : null,
     fb: src.fb ? { name: src.fb.snap.page_name, followers: src.fb.snap.followers_count, posts: src.fb.snap.posts ?? [] } : null,
     yt: src.yt ? { title: src.yt.channel.title, handle: src.yt.channel.handle, subscribers: src.yt.channel.subscribers, videos: src.yt.topVideos ?? [] } : null,
-    tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: Array.isArray(src.tt.videos) ? (src.tt.videos as TtVideo[]) : [] } : null,
+    tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: trustedTtVideos(src.tt as TtConnRow).videos } : null,
   }, PER_PLATFORM);
   return readinessOf(sample.posts, now, readinessThresholds());
 }

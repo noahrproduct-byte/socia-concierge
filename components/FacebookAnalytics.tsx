@@ -18,7 +18,7 @@ import PostingHeatmap from "./ov/PostingHeatmap";
 import Mounted from "./ov/Mounted";
 import { InsightList } from "./ov/Insights";
 import { useAnalyticsSection, PlatformLimit, NOT_REPORTED } from "./analytics/AnalyticsFrame";
-import { CAPABILITIES } from "@/lib/analyticsSections";
+import { CAPABILITIES, tileBasis } from "@/lib/analyticsSections";
 import { Locked, type AnalyticsGate } from "./AnalyticsV3";
 import { fmtNum, seriesBaseline, type Granularity, type Series } from "@/lib/overview";
 import type { FollowerGranularity } from "@/lib/followers";
@@ -154,7 +154,7 @@ export default function FacebookAnalytics({ data: d, gate: gateIn }: { data: Fac
           <div className="ov-kpis four">
             {d.kpis.map((k) => {
               const t = KPI_ICON[k.key];
-              return <StatTile key={k.key} Icon={t.Icon} tone={t.tone} label={k.label} value={k.value} note={k.note} status={k.status} delta={gate.comparison ? null : k.delta} positive={k.positive} />;
+              return <StatTile key={k.key} Icon={t.Icon} tone={t.tone} label={k.label} value={k.value} note={k.note} status={k.status} delta={gate.comparison ? null : k.delta} positive={k.positive} basis={tileBasis("facebook", k.key, k.status)} />;
             })}
           </div>
 
