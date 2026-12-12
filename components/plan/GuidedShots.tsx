@@ -5,7 +5,7 @@
 // uses (lib/studioClips/clipUpload.ts; no AI call), or picked from the video's footage: its takes, one chosen, or the
 // shot skipped. Build My Video copies the chosen clips into a studio project (copyClipsInto: analysis reused, no new
 // charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
@@ -19,7 +19,7 @@ import "./guided-shots.css";
 import PlanNotice from "@/components/PlanNotice";
 import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
-import { clipFeedback, placeClips, planWithTakes, type FootageClip } from "@/lib/guidedFootage";
+import { clipFeedback, placeIntoBeats, placedNoteOf, planWithTakes, type FootageClip } from "@/lib/guidedFootage";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
@@ -72,7 +72,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     try { const k = Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)); if (k > 0) setAtState(k); } catch { /* start at the first shot */ }
   }, [resumeKey]);
   const setAt = (k: number) => {
-    setAtState(k); setPlaying(null);
+    setAtState(k); setPlaying(null); setMoved(null);
     if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
   };
   /** The take being played back here: its short-lived link (GET /api/studio/clips/[id], no credits). */
@@ -80,6 +80,10 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const [loadingPlay, setLoadingPlay] = useState<string | null>(null);
   /** Where Upload all my footage put the clips, said once so the person can check. */
   const [placedNote, setPlacedNote] = useState<string | null>(null);
+  /** The shot chosen in each take's Move select, moved only when Move is pressed (arrow keys never move a take). */
+  const [moveTo, setMoveTo] = useState<Record<string, string>>({});
+  const [moved, setMoved] = useState<string | null>(null);
+  const takesRef = useRef<HTMLDivElement | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,11 +116,26 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   }, [footage, reload]);
 
   const write = async (next: PlanBeat[], label: string) => {
-    setError(null); setBusy(label);
+    setError(null); setBusy(label); if (label !== "move") setMoved(null);
     const ok = await onSave({ beats: next });
     setBusy(null);
     if (!ok) setError("That couldn't be saved. Try again.");
     return ok;
+  };
+  /** Move a take to another shot, in one save: it leaves this shot and becomes that shot's chosen take. */
+  const moveTake = async (id: string, to: number) => {
+    if (!Number.isInteger(to) || to === cur || !beats[to]) return;
+    const name = nameOf(id);
+    const ok = await write(beats.map((x, i) => {
+      if (i === cur) { const t = removeTake(x.takes ?? null, id); return t ? { ...x, takes: t } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat; }
+      return i === to ? { ...x, takes: addTake(x.takes ?? null, id) } : x;
+    }), "move");
+    setMoveTo((m) => { const { [id]: _drop, ...rest } = m; return rest; });
+    if (ok) {
+      setMoved(`Moved ${name} to shot ${to + 1}.`);
+      // The take's row is gone from this shot: focus goes to the takes list, where the status line says where it went.
+      requestAnimationFrame(() => takesRef.current?.focus());
+    }
   };
   const setTakes = (k: number, takesNext: ShotTakes | null, label: string) =>
     write(beats.map((x, i) => (i === k ? (takesNext ? { ...x, takes: takesNext } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat) : x)), label);
@@ -155,25 +174,20 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
         if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
-        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card });
+        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card, transcript: clip.transcript });
       } catch (e) {
         problems.push(`${f.name}: ${clipErrCopy(e)}`);
       }
     }
     setUp(null);
-    // Upload all: each new clip goes to an open shot it matches (what it shows when SOCIA knows it, else its name),
-    // the rest in the order they were chosen (lib/guidedFootage.ts placeClips; no AI). The person checks and can move any.
+    // Upload all: each new clip goes to a shot still waiting for footage, by what SOCIA already knows it shows or says,
+    // else its name, else the order filmed (lib/guidedFootage.ts; no AI). Shots with a chosen take or skipped are never
+    // touched. The person checks and can move any.
     setPlacedNote(null);
     if (shot == null && added.length) {
-      const open = next.map((x) => !x.takes?.chosen && !x.takes?.skipped);
-      const placed = placeClips(next.map((x) => ({ from: x.from, to: x.to, show: x.show, say: x.say, label: x.label })), open, added);
-      for (const pl of placed) next = next.map((x, i) => (i === pl.shot ? { ...x, takes: addTake(x.takes ?? null, pl.clip) } : x));
-      const byMatch = placed.filter((pl) => pl.by !== "order").length;
-      const byOrder = placed.length - byMatch;
-      const unplaced = added.length - placed.length;
-      setPlacedNote(placed.length
-        ? `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${[byMatch ? `${byMatch} by what ${byMatch === 1 ? "it shows or its name" : "they show or their names"}` : "", byOrder ? `${byOrder} in the order you chose them` : ""].filter(Boolean).join(", ")}. Check each shot and change any.${unplaced ? ` ${unplaced} more ${unplaced === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`
-        : "No shot is waiting for footage. Your new clips are in your footage, for any shot.");
+      const r = placeIntoBeats(next, added);
+      next = r.beats;
+      setPlacedNote(placedNoteOf(r.placed, added.length));
     }
     const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
     if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
@@ -241,7 +255,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
         </label>
         {uploading(null)}
-        {placedNote && <p className="gc-placed" role="status">{placedNote}</p>}
+        <p className="gc-placed" role="status">{placedNote ?? ""}</p>
       </div>
 
       <ol className="gc-steps" aria-label="Shots">
@@ -271,7 +285,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
             {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
           </dl>
 
-          <div className="gc-takes" aria-label="Takes for this shot">
+          <div className="gc-takes" role="group" aria-label="Takes for this shot" tabIndex={-1} ref={takesRef}>
+            {/* Always in the page, so the message is announced when it is filled in. */}
+            <p className="gc-placed" role="status">{moved ?? ""}</p>
             {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}
             {takes?.skipped && <p className="gc-muted">Skipped. You can still add footage for it.</p>}
             <ul>
@@ -285,6 +301,18 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
                   <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
                   {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
                   <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
+                  {beats.length > 1 && (
+                    <span className="gc-move">
+                      <label>
+                        <span className="sr-only">Shot to move {nameOf(id)} to</span>
+                        <select value={moveTo[id] ?? ""} disabled={busy != null} onChange={(e) => setMoveTo((m) => ({ ...m, [id]: e.target.value }))}>
+                          <option value="">Move to shot…</option>
+                          {beats.map((x, k) => (k === cur ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
+                        </select>
+                      </label>
+                      <Button size="sm" variant="ghost" disabled={busy != null || !moveTo[id]} onClick={() => void moveTake(id, Number(moveTo[id]))}>Move</Button>
+                    </span>
+                  )}
                   {playing?.id === id && (
                     <video className="gc-play" src={playing.url} controls playsInline autoPlay preload="metadata" />
                   )}
