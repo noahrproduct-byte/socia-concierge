@@ -1191,12 +1191,6 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       footage={post.footage}
                       built={post.built}
                       resumeKey={post.id}
-                      creative={{
-                        source: { kind: "guided", planId, postId: post.id ?? null },
-                        brief: { idea: post.source === "own" ? (post.title ?? "") : "", ideaIsTheirs: post.source === "own", title: post.title ?? post.hook, audience: post.audience, platform: post.platform ?? "Instagram", seconds: post.beats?.[post.beats.length - 1]?.to ?? 0 },
-                        storyline: post.concept, hook: { say: post.hook }, script: "", references: [],
-                        editing: post.editing ?? post.direction ?? "", cta: post.cta,
-                      }}
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}

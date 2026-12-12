@@ -20,7 +20,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const project = await loadProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
     if (!project) return projectMissing(r.ctx, id);
     // The plan the video was filmed from (Guided Creation), when it has one; null before supabase/creative-plan.sql.
-    const creativePlan = await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id).catch(() => null);
+    const stored = await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id).catch(() => null);
+    const creativePlan = stored === "missing" ? null : stored;
     return NextResponse.json({ ...project, creativePlan });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

@@ -462,7 +462,6 @@ export function briefText(p: WsPlan): string {
   ].filter(Boolean).join("\n\n");
 }
 
-/** The plan as one post of the weekly plan, on the day chosen (lib/planItems.ts sanitizes it on save). */
 /**
  * The plan around the shots, for the video Build My Video makes (lib/studioClips/creativePlan.ts): only the person's
  * own idea is theirs; the rest is SOCIA's plan. References are the Reels they picked, by their public link. Pure.
@@ -489,6 +488,7 @@ export function shortLabel(film: string): string {
   return (space > 15 ? cut.slice(0, space) : cut).replace(/\s+(and|or|with|the|a|an|of|on|to|in)$/i, "");
 }
 
+/** The plan as one post of the weekly plan, on the day chosen (lib/planItems.ts sanitizes it on save). */
 export function planItemOf(p: WsPlan, day: string): Record<string, unknown> {
   return {
     day, concept: p.objective ? `${p.title}. ${p.objective}` : p.title, hook: p.hook.say || p.hook.text || p.hook.visual, format: p.format,

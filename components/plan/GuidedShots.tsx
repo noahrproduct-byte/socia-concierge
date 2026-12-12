@@ -66,16 +66,19 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   resumeKey?: string;
 }) {
   const router = useRouter();
-  const [at, setAtState] = useState(() => {
-    if (!resumeKey || typeof window === "undefined") return 0;
-    try { return Math.max(0, Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)) || 0); } catch { return 0; }
-  });
+  const [at, setAtState] = useState(0);
+  // The shot the person was on, read after the first render so the server and the browser render the same thing.
+  useEffect(() => {
+    if (!resumeKey) return;
+    try { const k = Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)); if (k > 0) setAtState(k); } catch { /* start at the first shot */ }
+  }, [resumeKey]);
   const setAt = (k: number) => {
     setAtState(k); setPlaying(null);
     if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
   };
   /** The take being played back here: its short-lived link (GET /api/studio/clips/[id], no credits). */
   const [playing, setPlaying] = useState<{ id: string; url: string } | null>(null);
+  const [loadingPlay, setLoadingPlay] = useState<string | null>(null);
   /** Where Upload all my footage put the clips, said once so the person can check. */
   const [placedNote, setPlacedNote] = useState<string | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
@@ -160,7 +163,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     }
     setUp(null);
     // Upload all: each new clip goes to an open shot it matches (what it shows when SOCIA knows it, else its name),
-    // the rest in the order filmed (lib/guidedFootage.ts placeClips; no AI). The person checks and can move any.
+    // the rest in the order they were chosen (lib/guidedFootage.ts placeClips; no AI). The person checks and can move any.
     setPlacedNote(null);
     if (shot == null && added.length) {
       const open = next.map((x) => !x.takes?.chosen && !x.takes?.skipped);
@@ -170,8 +173,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       const byOrder = placed.length - byMatch;
       const unplaced = added.length - placed.length;
       setPlacedNote(placed.length
-        ? `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${[byMatch ? `${byMatch} by what ${byMatch === 1 ? "it shows or its name" : "they show or their names"}` : "", byOrder ? `${byOrder} in the order you filmed` : ""].filter(Boolean).join(", ")}. Check each shot and change any.${unplaced ? ` ${unplaced} more ${unplaced === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`
-        : "Every shot already has footage. Your new clips are in your footage, for any shot.");
+        ? `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${[byMatch ? `${byMatch} by what ${byMatch === 1 ? "it shows or its name" : "they show or their names"}` : "", byOrder ? `${byOrder} in the order you chose them` : ""].filter(Boolean).join(", ")}. Check each shot and change any.${unplaced ? ` ${unplaced} more ${unplaced === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`
+        : "No shot is waiting for footage. Your new clips are in your footage, for any shot.");
     }
     const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
     if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
@@ -221,7 +224,10 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const clipOf = (id: string) => clips?.find((c) => c.id === id) ?? null;
   const play = async (id: string) => {
     if (playing?.id === id) { setPlaying(null); return; }
+    if (loadingPlay) return;
+    setLoadingPlay(id);
     const r = await fetch(`/api/studio/clips/${id}`).catch(() => null);
+    setLoadingPlay(null);
     const j = r ? await r.json().catch(() => null) : null;
     if (!r?.ok || typeof j?.url !== "string") { setError(j?.error ?? "That clip can't be played just now."); return; }
     setPlaying({ id, url: j.url });
@@ -283,7 +289,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
                     <img className="gc-thumb" src={thumbOf(id)!} alt={`First frame of ${nameOf(id)}`} />
                   ) : <span className="gc-thumb is-empty" aria-hidden />}
                   <span className="gc-take-name">{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
-                  <Button size="sm" variant="ghost" onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
+                  <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
                   {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
                   <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
                   {playing?.id === id && (

@@ -48,8 +48,8 @@ export function clipFeedback(clip: FootageClip, shot: FootageShot): FeedbackLine
   if (clip.card?.subject) {
     const fit = matchScore(shot, clip);
     out.push(fit > 0
-      ? { tone: "good", text: `Shows ${clip.card.subject.toLowerCase()}, which fits this shot.` }
-      : { tone: "note", text: `Shows ${clip.card.subject.toLowerCase()}; check it is what this shot asks for.` });
+      ? { tone: "good", text: `Shows: ${clip.card.subject}. That fits this shot.` }
+      : { tone: "note", text: `Shows: ${clip.card.subject}. Check it is what this shot asks for.` });
   }
   return out;
 }
@@ -69,7 +69,7 @@ export type Placement = { shot: number; clip: string; by: "content" | "name" | "
 /**
  * Where a batch of new clips goes: each to the open shot (no footage, not skipped) it matches best, by what the clip
  * shows when SOCIA knows it, else by its file name; clips that match nothing fill the remaining open shots in the
- * order they were filmed. Deterministic: the same clips and shots always give the same placement. Pure.
+ * order they were given (the order the person chose the files). Deterministic: the same clips and shots always give the same placement. Pure.
  */
 export function placeClips(shots: FootageShot[], open: boolean[], clips: FootageClip[]): Placement[] {
   const free = new Set(shots.map((_, k) => k).filter((k) => open[k]));

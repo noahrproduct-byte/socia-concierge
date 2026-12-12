@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { studioRequest, requireMutate } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, projectMissing } from "@/lib/studioClips/auth";
 import { readCreativePlan, writeCreativePlan } from "@/lib/studioClips/creativePlanServer";
 import { errorResponse } from "@/lib/dbError";
 
@@ -15,7 +15,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const r = await studioRequest();
   if (!r.ok) return r.res;
   try {
-    return NextResponse.json({ creativePlan: await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id) });
+    const plan = await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
+    if (plan === "missing") return projectMissing(r.ctx, id);
+    return NextResponse.json({ creativePlan: plan });
   } catch (e) {
     return errorResponse("studio/projects/[id]/creative-plan", e);
   }
@@ -32,7 +34,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const w = await writeCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id, body?.creativePlan);
     if (w.ok) return NextResponse.json({ ok: true, creativePlan: w.plan });
     if (w.reason === "invalid") return NextResponse.json({ error: "That plan has no shots to keep." }, { status: 400 });
-    if (w.reason === "missing") return NextResponse.json({ error: "That video isn't available." }, { status: 404 });
+    if (w.reason === "missing") return projectMissing(r.ctx, id);
     if (w.reason === "not_set_up") return NextResponse.json({ error: "Saving the plan with the video isn't set up yet.", notSetUp: true }, { status: 503 });
     return NextResponse.json({ error: "SOCIA couldn't save the plan just now." }, { status: 502 });
   } catch (e) {
