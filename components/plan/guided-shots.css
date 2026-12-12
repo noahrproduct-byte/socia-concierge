@@ -54,3 +54,5 @@
 .gc-takes .gc-feedback li.is-note { color: var(--warning-text); }
 .gc-placed { flex-basis: 100%; margin: 0; font-size: var(--fs-meta); color: var(--ink-2); }
 .gc-move select { font: inherit; font-size: var(--fs-meta); }
+.gc-move { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.gc-takes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

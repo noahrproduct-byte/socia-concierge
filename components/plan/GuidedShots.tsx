@@ -5,7 +5,7 @@
 // uses (lib/studioClips/clipUpload.ts; no AI call), or picked from the video's footage: its takes, one chosen, or the
 // shot skipped. Build My Video copies the chosen clips into a studio project (copyClipsInto: analysis reused, no new
 // charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
@@ -72,7 +72,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     try { const k = Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)); if (k > 0) setAtState(k); } catch { /* start at the first shot */ }
   }, [resumeKey]);
   const setAt = (k: number) => {
-    setAtState(k); setPlaying(null);
+    setAtState(k); setPlaying(null); setMoved(null);
     if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
   };
   /** The take being played back here: its short-lived link (GET /api/studio/clips/[id], no credits). */
@@ -80,6 +80,10 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const [loadingPlay, setLoadingPlay] = useState<string | null>(null);
   /** Where Upload all my footage put the clips, said once so the person can check. */
   const [placedNote, setPlacedNote] = useState<string | null>(null);
+  /** The shot chosen in each take's Move select, moved only when Move is pressed (arrow keys never move a take). */
+  const [moveTo, setMoveTo] = useState<Record<string, string>>({});
+  const [moved, setMoved] = useState<string | null>(null);
+  const takesRef = useRef<HTMLDivElement | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,11 +123,20 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     return ok;
   };
   /** Move a take to another shot, in one save: it leaves this shot and becomes that shot's chosen take. */
-  const moveTake = (id: string, to: number) =>
-    write(beats.map((x, i) => {
+  const moveTake = async (id: string, to: number) => {
+    if (!Number.isInteger(to) || to === cur || !beats[to]) return;
+    const name = nameOf(id);
+    const ok = await write(beats.map((x, i) => {
       if (i === cur) { const t = removeTake(x.takes ?? null, id); return t ? { ...x, takes: t } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat; }
       return i === to ? { ...x, takes: addTake(x.takes ?? null, id) } : x;
     }), "move");
+    setMoveTo((m) => { const { [id]: _drop, ...rest } = m; return rest; });
+    if (ok) {
+      setMoved(`Moved ${name} to shot ${to + 1}.`);
+      // The take's row is gone from this shot: focus goes to the takes list, where the status line says where it went.
+      requestAnimationFrame(() => takesRef.current?.focus());
+    }
+  };
   const setTakes = (k: number, takesNext: ShotTakes | null, label: string) =>
     write(beats.map((x, i) => (i === k ? (takesNext ? { ...x, takes: takesNext } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat) : x)), label);
 
@@ -161,7 +174,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
         if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
-        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card, transcript: clip.transcript, recordedAt: clip.recordedAt });
+        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card, transcript: clip.transcript });
       } catch (e) {
         problems.push(`${f.name}: ${clipErrCopy(e)}`);
       }
@@ -272,7 +285,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
             {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
           </dl>
 
-          <div className="gc-takes" aria-label="Takes for this shot">
+          <div className="gc-takes" aria-label="Takes for this shot" tabIndex={-1} ref={takesRef}>
+            {moved && <p className="gc-placed" role="status">{moved}</p>}
             {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}
             {takes?.skipped && <p className="gc-muted">Skipped. You can still add footage for it.</p>}
             <ul>
@@ -287,13 +301,16 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
                   {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
                   <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
                   {beats.length > 1 && (
-                    <label className="gc-move">
-                      <span className="sr-only">Move {nameOf(id)} to another shot</span>
-                      <select value="" disabled={busy != null} onChange={(e) => { const to = Number(e.target.value); if (e.target.value !== "") void moveTake(id, to); }}>
-                        <option value="">Move to…</option>
-                        {beats.map((x, k) => (k === cur ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
-                      </select>
-                    </label>
+                    <span className="gc-move">
+                      <label>
+                        <span className="sr-only">Shot to move {nameOf(id)} to</span>
+                        <select value={moveTo[id] ?? ""} disabled={busy != null} onChange={(e) => setMoveTo((m) => ({ ...m, [id]: e.target.value }))}>
+                          <option value="">Move to shot…</option>
+                          {beats.map((x, k) => (k === cur ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
+                        </select>
+                      </label>
+                      <Button size="sm" variant="ghost" disabled={busy != null || !moveTo[id]} onClick={() => void moveTake(id, Number(moveTo[id]))}>Move</Button>
+                    </span>
                   )}
                   {playing?.id === id && (
                     <video className="gc-play" src={playing.url} controls playsInline autoPlay preload="metadata" />
