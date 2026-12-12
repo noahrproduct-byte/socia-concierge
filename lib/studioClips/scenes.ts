@@ -285,7 +285,11 @@ export function sceneSpans(edl: Edl, words: Record<string, TranscriptWord[] | nu
   }
   // One scene at a time: a later one never starts under an earlier one.
   out.sort((a, b) => a.from - b.from);
-  return out.filter((s, i) => i === 0 || s.from >= out[i - 1].from + out[i - 1].durationInFrames);
+  // Checked against the last scene kept: comparing with the previous one in the list dropped every scene after a
+  // dropped one (six back-to-back counters became one, 2026-12-11).
+  const kept: SceneSpan[] = [];
+  for (const sp of out) { const last = kept[kept.length - 1]; if (!last || sp.from >= last.from + last.durationInFrames) kept.push(sp); }
+  return kept;
 }
 
 export type CutoutSpan = { /** the scene and the cut it is over */ id: string; seg: number; from: number; frames: number; /** frames into the cut where it starts */ offset: number };

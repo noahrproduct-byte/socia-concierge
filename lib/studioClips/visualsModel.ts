@@ -167,9 +167,10 @@ export function typedWords(text: string | null | undefined): SaidWord[] {
   // A run the person typed ("1 to 6", "1-6", "1 through 6") names every whole number in it: numbering six clips is
   // not inventing 2 to 5 (2026-12-11: "a number from 1 to 6 on each clip" got only 1 and 6 past this check).
   const runs: string[] = [];
-  for (const m of plain.matchAll(/\b(\d{1,3})\s*(?:to|through|thru|until|-|–)\s*(\d{1,3})\b/gi)) {
+  // Not a date (2026-12-31) and not a length of time ("10-15 seconds"): those say when or how long, not what to show.
+  for (const m of plain.matchAll(/(?<![\d.\-–/])\b(\d{1,3})\s*(?:to|through|thru|until|-|–)\s*(\d{1,3})\b(?![\d.\-–/])(?!\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|am|pm|%)\b)/gi)) {
     const a = Number(m[1]), b = Number(m[2]);
-    if (b > a && b - a <= TYPED_RANGE_MAX) for (let n = a + 1; n < b; n++) runs.push(String(n));
+    if (b > a && b - a <= TYPED_RANGE_MAX) for (let n = a; n <= b; n++) runs.push(String(n));
   }
   return [...plain.split(/\s+/).filter(Boolean).slice(0, 400), ...runs].map((w) => ({ text: w, key: "", sec: 0 }));
 }
