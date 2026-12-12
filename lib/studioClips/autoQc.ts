@@ -62,14 +62,19 @@ export function isSafeOp(op: EditOp, edl: Edl): boolean {
 }
 
 const sec = (n?: number) => (n == null ? "" : ` at ${Math.round(n * 10) / 10}s`);
-/** A held operation: what it would do in the person's terms, and the full request for Tell SOCIA to make it. */
-export function heldItem(op: EditOp): { label: string; ask: string } {
+/** A held operation: what it would do in the person's terms, and the full request for Tell SOCIA to make it. Null
+ *  when it can't be said in full: then it isn't offered (the review's own note still carries its fix). */
+export function heldItem(op: EditOp): { label: string; ask: string } | null {
   const same = (label: string) => ({ label, ask: label[0].toUpperCase() + label.slice(1) });
   switch (op.op) {
     case "swap_clip": return same(`use clip ${op.clip} for cut ${op.index}`);
     case "remove_cut": return same(`remove cut ${op.index}`);
     case "move_cut": return same(`move cut ${op.index} to position ${op.to}`);
-    case "trim_cut": return same(`trim cut ${op.index}${op.lengthSec ? ` to ${Math.round(op.lengthSec * 10) / 10}s` : ""}`);
+    case "trim_cut": {
+      const r = (n: number) => Math.round(n * 10) / 10;
+      const how = op.lengthSec ? ` to ${r(op.lengthSec)}s` : op.startSec != null || op.endSec != null ? ` to play from ${r(op.startSec ?? 0)}s${op.endSec != null ? ` to ${r(op.endSec)}s` : ""} of its clip` : null;
+      return how ? same(`trim cut ${op.index}${how}`) : null;
+    }
     case "text_edit": return op.text ? { label: `reword text line ${op.index}`, ask: `Change text line ${op.index} to "${op.text}"` } : same(`change text line ${op.index}`);
     case "text_add": return { label: `add the line "${op.text}"`, ask: `Add the text "${op.text}"${sec(op.atSec)}` };
     case "text_remove": return same(op.index === "all" ? "remove every text line" : `remove text line ${op.index}`);
@@ -79,12 +84,18 @@ export function heldItem(op: EditOp): { label: string; ask: string } {
     case "theme": return same("change the look");
     case "regenerate": return op.ask ? { label: "make the video again", ask: op.ask } : same("make the video again");
     case "volume": return same(op.index === "silent" ? "silence the shots' own sound" : op.index === "all" ? `set every shot's sound to ${Math.round(op.level * 100)}%` : `set cut ${op.index}'s sound to ${Math.round(op.level * 100)}%`);
-    case "sfx_edit": return same(op.sound ? `change sound ${op.index} to a ${op.sound}` : op.index === "all" ? "change every sound effect" : `make sound ${op.index} louder`);
+    case "sfx_edit": {
+      const which = op.index === "all" ? "every sound effect" : `sound ${op.index}`;
+      if (op.sound) return same(`change ${which} to a ${op.sound}`);
+      if (op.change) return same(`make ${which} ${op.change}`);
+      if (op.volume != null) return same(`set ${which} to ${Math.round(op.volume * 100)}%`);
+      return null;
+    }
     case "sfx_remove": return same("remove every sound effect");
     case "sfx_add": return { label: `add a ${op.sound} sound`, ask: `Add a ${op.sound} sound${op.at ? "" : sec(op.atSec)}` };
     case "music": return same(op.on === false ? "switch the music off" : "make the music louder");
     case "music_add": return same("change the song");
-    default: return same("make a bigger change to the edit");
+    default: return null;
   }
 }
 
@@ -94,7 +105,7 @@ export function heldItem(op: EditOp): { label: string; ask: string } {
  */
 export function applySafeFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], reviewClips: ReviewClip[], audio: { playlist?: PlaylistTrack[] } = {}): { edl: Edl; applied: string[]; held: { label: string; ask: string }[] } {
   const safe = ops.filter((o) => isSafeOp(o, edl)).slice(0, SAFE_MAX);
-  const held = ops.filter((o) => !safe.includes(o)).map(heldItem);
+  const held = ops.filter((o) => !safe.includes(o)).map(heldItem).filter((h): h is { label: string; ask: string } => h != null);
   if (!safe.length) return { edl, applied: [], held };
   const r = applyOps(edl, safe, clips, audio);
   // The affected parts checked again, deterministically, once.

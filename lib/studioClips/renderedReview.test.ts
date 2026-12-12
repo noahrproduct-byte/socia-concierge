@@ -124,8 +124,15 @@ describe("SOCIA's automatic check: safe corrections only, once", () => {
   it("a held change asks Tell SOCIA for the whole change, in plain words", () => {
     expect(heldItem(op({ op: "text_edit", index: 1, text: "Hotter" }))).toEqual({ label: "reword text line 1", ask: 'Change text line 1 to "Hotter"' });
     expect(heldItem(op({ op: "swap_clip", index: 2, clip: 3 }))).toEqual({ label: "use clip 3 for cut 2", ask: "Use clip 3 for cut 2" });
-    expect(heldItem(op({ op: "captions", on: false })).label).toBe("switch captions off");
-    expect(heldItem(op({ op: "sfx_edit", index: 1, change: "louder" })).label).toBe("make sound 1 louder");
+    expect(heldItem(op({ op: "captions", on: false }))!.label).toBe("switch captions off");
+    expect(heldItem(op({ op: "sfx_edit", index: 1, change: "louder" }))!.label).toBe("make sound 1 louder");
+    expect(heldItem(op({ op: "sfx_edit", index: "all", change: "quieter" }))!.ask).toBe("Make every sound effect quieter");
+    expect(heldItem(op({ op: "trim_cut", index: 2, startSec: 1, endSec: 2.5 }))!.ask).toBe("Trim cut 2 to play from 1s to 2.5s of its clip");
+    // A change that can't be said in full is not offered as a button with nothing to ask.
+    expect(heldItem(op({ op: "trim_cut", index: 2 }))).toBeNull();
+    expect(heldItem(op({ op: "theme", id: "x" }))).not.toBeNull();
+    expect(heldItem({ op: "zoom" } as never)).toBeNull();
+    expect(heldItem({ op: "speed" } as never)).toBeNull();
   });
 
   it("applies at most the safe ones, holds the rest with a plain label, and checks the result once more", () => {

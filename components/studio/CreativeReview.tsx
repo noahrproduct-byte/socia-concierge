@@ -101,7 +101,7 @@ function Watched({ w, canEdit, onSeek, onAsk }: { w: NonNullable<WatchState>; ca
       <p>{qc ? `SOCIA checked ${looked.frames} frame${looked.frames === 1 ? "" : "s"} of the video it made, drawn from the edit itself.` : `SOCIA looked at ${looked.frames} frame${looked.frames === 1 ? "" : "s"} of the video you just made${looked.sound ? " and its measured sound" : ""}.`}</p>
       {qc && qc.safe.length > 0 && (
         <div>
-          <p className="cbb-review-how">{qc.notApplied ? "You had started editing, so SOCIA left these fixes out of your cut:" : "SOCIA fixed these itself; Undo takes them back:"}</p>
+          <p className="cbb-review-how">{qc.notApplied ? "The cut changed while SOCIA looked, so it left these fixes out:" : "SOCIA fixed these itself; Undo takes them back:"}</p>
           <ul className="cbb-review-how">{qc.safe.map((a) => <li key={a}>{a[0].toUpperCase() + a.slice(1)}</li>)}</ul>
         </div>
       )}
