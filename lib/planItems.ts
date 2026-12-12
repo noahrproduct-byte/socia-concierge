@@ -93,12 +93,18 @@ export function cleanAutopilotDraft(v: unknown): { project: string; at: string }
 /**
  * The draft link is written by the server only (lib/autopilot/server.ts linkPlanItem): a save from the browser keeps
  * the stored one and ignores whatever the page sent, so a tab opened before Autopilot finished never drops it. Items
- * are matched by id, else by position when the stored item predates ids. Pure.
+ * are matched by id, else by position when the stored item predates ids, and only while the title (or concept) is
+ * unchanged. Pure.
  */
-export function keepAutopilotDraft<T extends { id?: string; autopilot?: { project: string; at: string } }>(incoming: T[], stored: { id?: string; autopilot?: { project: string; at: string } }[]): T[] {
+type Linked = { id?: string; title?: string; concept?: string; autopilot?: { project: string; at: string } };
+const ideaOf = (p: Linked): string => String(p.title || p.concept || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+export function keepAutopilotDraft<T extends Linked>(incoming: T[], stored: Linked[]): T[] {
   const byId = new Map(stored.filter((s) => s.id).map((s) => [s.id as string, s]));
   return incoming.map((item, i) => {
-    const was = item.id && byId.has(item.id) ? byId.get(item.id) : !stored[i]?.id ? stored[i] : undefined;
+    const match = item.id && byId.has(item.id) ? byId.get(item.id) : !stored[i]?.id ? stored[i] : undefined;
+    // Only while the post is still the same idea: a new idea accepted on this post drops the old idea's draft.
+    const was = match && ideaOf(match) && ideaOf(match) === ideaOf(item) ? match : undefined;
     const { autopilot: _sent, ...rest } = item;
     void _sent;
     const kept = cleanAutopilotDraft(was?.autopilot);

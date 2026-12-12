@@ -294,12 +294,13 @@ describe("planner link", () => {
     expect(samePlanTitle("", "")).toBe(false);
   });
   it("keeps the stored draft link through a save from an older tab, and ignores one the page sends", () => {
-    const stored = [{ id: "a", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }, { id: "b" }];
+    const stored = [{ id: "a", title: "X", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }, { id: "b" }];
+    expect(keepAutopilotDraft<{ id?: string; title?: string; autopilot?: { project: string; at: string } }>([{ id: "a", title: "A new idea" }], stored)[0].autopilot).toBeUndefined();
     const out = keepAutopilotDraft<{ id?: string; title?: string; autopilot?: { project: string; at: string } }>([{ id: "a", title: "x" }, { id: "b", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }], stored);
     expect(out[0].autopilot?.project).toBe(id);
     expect(out[1].autopilot).toBeUndefined();
     type Item = { id?: string; title?: string; autopilot?: { project: string; at: string } };
-    expect(keepAutopilotDraft<Item>([{ title: "old" }], [{ autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }])[0].autopilot?.project).toBe(id);
+    expect(keepAutopilotDraft<Item>([{ title: "old" }], [{ title: "Old", autopilot: { project: id, at: "2026-12-12T10:00:00.000Z" } }])[0].autopilot?.project).toBe(id);
   });
   it("keeps only a well-formed draft link on a plan item", () => {
     expect(cleanAutopilotDraft({ project: id, at: "2026-12-12T10:00:00.000Z" })).toEqual({ project: id, at: "2026-12-12T10:00:00.000Z" });
