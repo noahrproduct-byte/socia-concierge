@@ -14,6 +14,7 @@ import { deepDiff, withOverrides, type Theme } from "./schema";
 import { themeById } from "./index";
 import { cleanPunches } from "../punch";
 import { THEMES } from "./index";
+import { cutSpeaks } from "@/lib/music/taste";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%]/gu, "");
@@ -159,7 +160,13 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   // same theme, and used to switch captions the person had turned on straight back off.
   if (theme.typography.captions === false && edl.theme?.id !== theme.id) { out.captions = null; out.captionsOff = true; }
   else if (edl.captionsOff && edl.theme?.id && THEMES.find((t) => t.id === edl.theme!.id)?.typography.captions === false) delete out.captionsOff;
-  if (out.soundtrack) out.soundtrack = theme.audio.duck < 1 ? { ...out.soundtrack, duck: true } : (({ duck: _d, ...st }) => { void _d; return st; })(out.soundtrack);
+  // Ducking follows the theme only on the way into it, and only where someone is talking (8 heard words, as when the
+  // music is first added). Re-applying the same theme (a font, a colour) keeps the person's own switch, and a food reel
+  // with an "okay, okay" in it no longer gets the music dipping under it (2026-12-11).
+  if (out.soundtrack && edl.theme?.id !== theme.id) {
+    const duck = theme.audio.duck < 1 && cutSpeaks(edl.segments, words);
+    out.soundtrack = duck ? { ...out.soundtrack, duck: true } : (({ duck: _d, ...st }) => { void _d; return st; })(out.soundtrack);
+  }
   return out;
 }
 
