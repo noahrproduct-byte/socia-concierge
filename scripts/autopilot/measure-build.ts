@@ -12,7 +12,10 @@
 // the run stops before one that could pass the ceiling. Requests to any paid provider other than Anthropic are
 // refused, so footage must already be analysed (Autopilot only proposes analysed clips). Afterwards it reads the
 // build's own rows from the cost ledger (lib/autopilot/cost.ts) and prints the cost by provider next to the price.
-// Keys come from the environment and are never printed.
+// --max-usd is one budget shared with every paid evaluation (~/.socia/eval-spend-ledger.jsonl, taken under its lock
+// for the whole run): a run refuses to start when the ledger's total already uses it up, may spend only what is left,
+// and writes its worst case before each request and the cost measured from the ledger at the end. The in-process
+// ceiling stays as the second check. Keys come from the environment and are never printed.
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
@@ -34,10 +37,26 @@ async function main(): Promise<number> {
   const supabaseHost = (() => { try { return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname; } catch { return ""; } })();
   if (!supabaseHost || !process.env.SUPABASE_SERVICE_ROLE_KEY) { console.error("The database settings aren't in the environment (run with --env-file=.env.local). Nothing was run."); return 2; }
 
+  // One budget over every paid run: the shared ledger, read under its lock and held until this run ends.
+  const { sharedBudget, measureLine } = await import("../../lib/autopilot/measure");
+  const { SHARED_LEDGER } = await import("../../lib/ai/evals/run");
+  const { readJsonl, appendDurable, takeLock } = await import("../../lib/studioClips/evals/evalRun");
+  let release: (() => void) | null = null;
+  let maxMicros = 0;
+  const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
+  if (flag("--run")) {
+    release = takeLock(SHARED_LEDGER, { runner: "autopilot-measure", what: "spend ledger" });
+    process.on("exit", () => release?.());
+    const budget = sharedBudget(readJsonl<{ callId: string; usd: number }>(SHARED_LEDGER).entries, "micros" in cap ? cap.micros : 0);
+    console.log(`Shared spend ledger ${SHARED_LEDGER}: $${budget.spentUsd.toFixed(4)} spent by earlier paid runs.`);
+    if (budget.error) { console.error(budget.error); return 2; }
+    maxMicros = budget.leftMicros;
+  }
+
   // The ceiling goes in before anything that could call a model is loaded (lib/anthropic.ts takes fetch when it loads).
   const state = { spentMicros: 0, calls: 0, refused: null as string | null };
-  const maxMicros = "micros" in cap ? cap.micros : 0;
-  globalThis.fetch = capFetch(globalThis.fetch.bind(globalThis), flag("--run") ? maxMicros : 0, [supabaseHost], state);
+  globalThis.fetch = capFetch(globalThis.fetch.bind(globalThis), maxMicros, [supabaseHost], state,
+    (s) => appendDurable(SHARED_LEDGER, measureLine(runId, s.spentMicros / 1e6, "reserved worst case (no answer recorded yet)", s.calls)));
 
   const { createServiceClient } = await import("../../lib/supabase/service");
   const { readSettings, readLibrary } = await import("../../lib/autopilot/server");
@@ -51,7 +70,7 @@ async function main(): Promise<number> {
   const { data: row, error } = await (ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null)).maybeSingle();
   if (error || !row) { console.error("That video idea wasn't found for this owner and workspace. Nothing was run."); return 2; }
   const o = oppFromRow(row);
-  console.log(`Idea: ${o.title} (${o.status}), ${o.clipIds.length} clips. Price: ${videoCredits()} credits. Ceiling: $${(maxMicros / 1e6).toFixed(2)} (at most $${MEASURE_CEILING_USD}).`);
+  console.log(`Idea: ${o.title} (${o.status}), ${o.clipIds.length} clips. Price: ${videoCredits()} credits. Ceiling for this run: $${(maxMicros / 1e6).toFixed(2)} (what --max-usd leaves in the shared ledger, at most $${MEASURE_CEILING_USD}).`);
   if (o.status !== "ready") { console.error("Only an idea that is Ready to create can be measured. Nothing was run."); return 2; }
   if (flag("--plan-only")) { console.log("Plan only: nothing was made or charged."); return 0; }
 
@@ -66,6 +85,8 @@ async function main(): Promise<number> {
   const cost = await costOf(svc, out.costRef);
   if (!cost) { console.error("The cost ledger couldn't be read. The video was made; read its rows later by ref", JSON.stringify(out.costRef)); return 1; }
   const cmp = compareWithPrice(cost, videoCredits());
+  // The measured cost replaces the worst case in the shared ledger only when every call has settled.
+  if (!cost.pending) appendDurable(SHARED_LEDGER, measureLine(runId, cmp.usd, "usage", cost.calls));
   console.log(`Measured: $${cmp.usd.toFixed(4)} over ${cost.calls} calls${cost.pending ? ` (${cost.pending} not settled yet: an upper figure)` : ""}.`);
   for (const p of cost.byProvider) console.log(`  ${p.provider}: $${(p.micros / 1e6).toFixed(4)} (${p.calls} calls)`);
   console.log(`Charged: ${videoCredits()} credits ($${cmp.chargedUsd.toFixed(2)}). The pricing rule would give ${cmp.ruleCredits} credits for this cost: ${cmp.covered ? "covered" : "NOT covered"}.`);

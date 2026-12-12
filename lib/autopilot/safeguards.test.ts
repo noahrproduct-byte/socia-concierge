@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { sumCost, compareWithPrice, passAllowed, MAX_PASSES_PER_DAY, buildCostRef } from "./cost";
-import { capFetch, ceilingMicros, CapRefused, MEASURE_CEILING_USD } from "./measure";
+import { capFetch, ceilingMicros, CapRefused, MEASURE_CEILING_USD, sharedBudget, measureLine } from "./measure";
 import { emailOn, noticeEmail } from "./email";
 import { plannedPostResults } from "./learning";
 import { resultsDue, RESULTS_EVERY_MS } from "./run";
@@ -120,5 +120,36 @@ describe("videos posted outside SOCIA", () => {
     expect(plannedPostResults([opp], new Map([["plan1", item({ source: "platform", platform: "instagram" })]]))).toEqual([]);
     expect(plannedPostResults([opp], new Map([["plan1", [{}, {}, { autopilot: { project: "other" }, posted: { source: "platform", platform: "instagram", mediaId: "m1" } }]]]))).toEqual([]);
     expect(plannedPostResults([{ ...opp, status: "ready" as const }], new Map([["plan1", item({ source: "platform", platform: "instagram", mediaId: "m1" })]]))).toEqual([]);
+  });
+});
+
+describe("one budget shared with every paid run", () => {
+  it("counts every call id once at its latest line and allows only what is left", () => {
+    const ledger = [
+      { callId: "eval:1", usd: 0.4 },
+      { callId: "autopilot-measure:a", usd: 0.9 },
+      { callId: "autopilot-measure:a", usd: 0.3 },
+    ];
+    const b = sharedBudget(ledger, 2_000_000);
+    expect(b.spentUsd).toBeCloseTo(0.7);
+    expect(b.leftMicros).toBe(1_300_000);
+    expect(b.error).toBeNull();
+  });
+  it("refuses to start when the ledger already uses up --max-usd", () => {
+    const b = sharedBudget([{ callId: "eval:1", usd: 2 }], 2_000_000);
+    expect(b.leftMicros).toBe(0);
+    expect(b.error).toMatch(/Nothing was run/);
+  });
+  it("never allows more than the hard maximum for one build", () => {
+    expect(sharedBudget([], 50_000_000).leftMicros).toBe(MEASURE_CEILING_USD * 1_000_000);
+  });
+  it("records the worst case before each request is sent", async () => {
+    const lines: number[] = [];
+    const inner = vi.fn(async () => { expect(lines.length).toBe(inner.mock.calls.length); return new Response("{}"); });
+    const state = { spentMicros: 0, calls: 0, refused: null as string | null };
+    const f = capFetch(inner as unknown as typeof fetch, 1_000_000, [], state, (s) => lines.push(s.spentMicros));
+    await f("https://api.anthropic.com/v1/messages", { method: "POST", body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 100, messages: [] }) });
+    expect(lines).toHaveLength(1);
+    expect(measureLine("r1", 0.12, "usage", 3)).toMatchObject({ callId: "autopilot-measure:r1", usd: 0.12, status: "answered" });
   });
 });

@@ -48,6 +48,8 @@ The 3-credit price is the existing price for an AI-made video, not a measured on
 3. Paid run, with a hard ceiling of at most $5 (the run stops before any request that could pass it):
    `SOCIA_EVAL_APPROVED=1 npx tsx --env-file=.env.local scripts/autopilot/measure-build.ts --owner <your user id> --opportunity <id> --max-usd 2 --run`
 
+`--max-usd` is the same one budget the paid evaluations use (`~/.socia/eval-spend-ledger.jsonl`): the run refuses to start if earlier paid runs already used it up, and may spend only what is left. A higher `--max-usd` is how you raise it.
+
 It makes that one video exactly as "Make this video" does (3 credits from that account, refunded if it fails, nothing posted), then prints the real cost by provider and whether the current price covers it. Any price change stays your decision.
 
 Every Autopilot model call is also in the cost ledger with its own reference, so later builds can be read back the same way:
