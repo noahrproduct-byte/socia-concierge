@@ -1,20 +1,25 @@
 "use client";
 
-// Guided Creation (Planner, Noah 2026-12-10): a filmed post's storyboard as steps. Each shot takes its footage: the
-// clips made for it (takes), one chosen, or the shot skipped. Footage is uploaded and recorded in the Content Studio
-// (its existing upload and analysis); this screen only chooses it. Build My Video copies the chosen clips into a new
-// studio project (existing copyClipsInto: analysis reused, no new charge) and opens the video editor on it with the
-// plan as guidance (the existing handoff). Progress is saved on the plan through the same save as Mark as filmed.
-import { useEffect, useState } from "react";
+// Guided Creation (Planner, Noah 2026-12-10; in the creation workspace 2026-12-12): a filmed post's storyboard as
+// steps. Each shot takes its footage, recorded or uploaded right here through the same clip upload the Content Studio
+// uses (lib/studioClips/clipUpload.ts; no AI call), or picked from the video's footage: its takes, one chosen, or the
+// shot skipped. Build My Video copies the chosen clips into a studio project (copyClipsInto: analysis reused, no new
+// charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, Plus, SkipForward, Trash2, Video } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, SkipForward, Trash2, Upload, Video } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import { Button } from "@/components/system";
 import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
 import { handFiles } from "@/lib/studioClips/handoff";
+import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile } from "@/lib/studioClips/clipUpload";
+import { createClient } from "@/lib/supabase/client";
+import "./guided-shots.css";
+import PlanNotice from "@/components/PlanNotice";
+import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
 
-type Clip = { id: string; name: string; status: string; durationSec: number | null };
+type Clip = { id: string; name: string; status: string; durationSec: number | null; frames?: { t: number; url: string }[] };
 
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
 export function guideOf(beats: PlanBeat[], direction?: string, editing?: string): string {
@@ -27,7 +32,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string)
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, idea, direction, editing, onSave }: {
+export default function GuidedShots({ beats, footage, idea, direction, editing, onSave, onBusyChange }: {
   beats: PlanBeat[];
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
@@ -37,12 +42,24 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   editing?: string;
   /** saves the storyboard and/or the footage project; resolves true once saved */
   onSave: (patch: { beats?: PlanBeat[]; footage?: string }) => Promise<boolean>;
+  /** told while clips upload, so the screen around it can hold off leaving */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const [at, setAt] = useState(0);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The clip being added right now: which shot (null: all footage at once), its name, the step and how far. */
+  const [up, setUp] = useState<{ shot: number | null; name: string; note: string; progress: number } | null>(null);
+  const [reload, setReload] = useState(0);
+  /** A plan limit reached while adding clips: shown with its upgrade, as the Content Studio shows it. */
+  const [planErr, setPlanErr] = useState<PlanError | null>(null);
+  /** Recording straight from the camera is offered where it works: phones and tablets. */
+  const [canRecord, setCanRecord] = useState(false);
+  useEffect(() => { onBusyChange?.(busy === "upload"); }, [busy, onBusyChange]);
+  useEffect(() => { try { setCanRecord(window.matchMedia("(pointer: coarse)").matches); } catch { /* not offered */ } }, []);
+  const supabase = useMemo(() => createClient(), []);
   const shots = beats.map((b) => ({ takes: (b.takes ?? null) as ShotTakes | null }));
   const { done, total } = progressOf(shots);
   const cur = Math.min(at, beats.length - 1);
@@ -59,7 +76,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
       if (live) setClips(r.ok && Array.isArray(j?.clips) ? (j.clips as Clip[]) : []);
     }).catch(() => { if (live) setClips([]); });
     return () => { live = false; };
-  }, [footage]);
+  }, [footage, reload]);
 
   const write = async (next: PlanBeat[], label: string) => {
     setError(null); setBusy(label);
@@ -71,13 +88,49 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const setTakes = (k: number, takesNext: ShotTakes | null, label: string) =>
     write(beats.map((x, i) => (i === k ? (takesNext ? { ...x, takes: takesNext } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat) : x)), label);
 
-  const startFootage = async () => {
-    setBusy("footage"); setError(null);
+  /** The studio project holding this video's footage: made with the first clip, then kept on the post. */
+  const ensureFootage = async (): Promise<string | null> => {
+    if (footage) return footage;
     const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
-    if (!r?.ok || typeof j?.id !== "string") { setBusy(null); setError(j?.error ?? "Couldn't open the footage for this video. Try again."); return; }
-    await onSave({ footage: j.id });
+    if (!r?.ok || typeof j?.id !== "string") { setError(j?.error ?? "Couldn't open the footage for this video. Try again."); return null; }
+    return j.id as string;
+  };
+
+  /**
+   * Record or upload clips here (lib/studioClips/clipUpload.ts, the same way the Content Studio adds them; no AI call).
+   * For a shot, each clip becomes a take and the newest is chosen; with no shot, the clips join the footage to be
+   * chosen per shot. Everything is saved once, at the end, so nothing saved earlier is overwritten.
+   */
+  const addFiles = async (list: FileList | null, shot: number | null) => {
+    const files = Array.from(list ?? []).filter(isVideoFile);
+    if (!files.length || busy) return;
+    setBusy("upload"); setError(null); setPlanErr(null);
+    const project = await ensureFootage();
+    if (!project) { setBusy(null); return; }
+    let next = beats;
+    const problems: string[] = [];
+    for (const f of files) {
+      const step = (p: { stageNote?: string | null; progress?: number }) => setUp((u) => ({ shot, name: f.name, note: p.stageNote ?? u?.note ?? "Reading the clip", progress: p.progress ?? u?.progress ?? 0 }));
+      try {
+        const r = await registerClipFile(f, project, step);
+        if (!r.ok) {
+          if ("duplicate" in r) { problems.push(`${f.name} is already in this video's footage: choose it below.`); continue; }
+          setPlanErr(r.planError);
+          break;
+        }
+        const clip = await uploadClipFile(supabase, r.reg, step);
+        if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
+      } catch (e) {
+        problems.push(`${f.name}: ${clipErrCopy(e)}`);
+      }
+    }
+    setUp(null);
+    const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
+    if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
+    if (problems.length) setError(problems.join(" "));
     setBusy(null);
+    setReload((n) => n + 1);
   };
 
   const build = async () => {
@@ -95,6 +148,10 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const ready = canBuild(shots);
   const others = (clips ?? []).filter((c) => !(takes?.clips ?? []).includes(c.id) && c.status !== "failed");
   const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
+  const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
+  const uploading = (shot: number | null) => up && up.shot === shot && (
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span></p>
+  );
 
   return (
     <section className="gc" aria-labelledby="gc-h">
@@ -102,13 +159,21 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
         <h3 id="gc-h"><Clapperboard size={16} aria-hidden /> Film it, shot by shot</h3>
         <p className="gc-progress" role="status"><b>{done} of {total}</b> shots ready</p>
         <div className="gc-bar" aria-hidden><i style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
+        <label className={`ov-btn ghost small gc-file${busy ? " is-off" : ""}`}>
+          <Upload size={13} aria-hidden /> Upload all my footage
+          <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
+        </label>
+        {uploading(null)}
       </div>
 
       <ol className="gc-steps" aria-label="Shots">
         {beats.map((x, k) => (
           <li key={k}>
             <button type="button" className={`gc-step${k === cur ? " on" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
-              <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>
+              {thumbOf(x.takes?.chosen)
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img className="gc-thumb" src={thumbOf(x.takes?.chosen)!} alt="" />
+                : <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>}
               <span className="gc-step-text"><b>{x.label}</b><small>{clock(x.from)}–{clock(x.to)}</small></span>
               {shotReady(x.takes as ShotTakes | null) && <Check size={14} aria-label="Ready" />}
             </button>
@@ -134,6 +199,10 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
             <ul>
               {(takes?.clips ?? []).map((id) => (
                 <li key={id} className={takes?.chosen === id ? "is-chosen" : undefined}>
+                  {thumbOf(id) ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="gc-thumb" src={thumbOf(id)!} alt={`First frame of ${nameOf(id)}`} />
+                  ) : <span className="gc-thumb is-empty" aria-hidden />}
                   <span>{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
                   {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
                   <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
@@ -142,25 +211,31 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
             </ul>
           </div>
 
-          {!footage ? (
-            <Button size="sm" onClick={() => void startFootage()} busy={busy === "footage"}><Plus size={14} aria-hidden /> Start adding footage</Button>
-          ) : (
-            <div className="gc-add">
-              {others.length > 0 && (
-                <label className="gc-pick">
-                  <span>Use a clip you already have for this shot</span>
-                  <select value="" disabled={busy != null} onChange={(e) => e.target.value && void setTakes(cur, addTake(takes, e.target.value), "add")}>
-                    <option value="">Choose a clip…</option>
-                    {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </label>
-              )}
-              <a className="ov-btn ghost small" href={`/studio?project=${footage}`}><Plus size={13} aria-hidden /> Film or upload a clip for this shot</a>
-              {!takes?.skipped && (
-                <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward size={14} aria-hidden /> Skip this shot</Button>
-              )}
-            </div>
-          )}
+          <div className="gc-add">
+            {canRecord && (
+              <label className={`ov-btn primary small gc-file${busy ? " is-off" : ""}`}>
+                <Camera size={13} aria-hidden /> Record this shot
+                <input className="sr-only" type="file" accept="video/*" capture="environment" disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
+              </label>
+            )}
+            <label className={`ov-btn ${canRecord ? "ghost" : "primary"} small gc-file${busy ? " is-off" : ""}`}>
+              <Upload size={13} aria-hidden /> Upload takes
+              <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
+            </label>
+            {others.length > 0 && (
+              <label className="gc-pick">
+                <span className="sr-only">Use a clip you already have for this shot</span>
+                <select value="" disabled={busy != null} onChange={(e) => e.target.value && void setTakes(cur, addTake(takes, e.target.value), "add")}>
+                  <option value="">Use a clip I already have…</option>
+                  {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+            )}
+            {!takes?.skipped && (
+              <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward size={14} aria-hidden /> Skip this shot</Button>
+            )}
+          </div>
+          {uploading(cur)}
 
           <div className="gc-nav">
             <Button size="sm" variant="ghost" disabled={cur === 0} onClick={() => setAt(cur - 1)}><ArrowLeft size={14} aria-hidden /> Previous</Button>
@@ -170,6 +245,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
         </article>
       )}
 
+      {planErr && <PlanNotice error={planErr} compact />}
       {error && <p className="gc-err" role="alert">{error}</p>}
       <div className="gc-build">
         <Button variant="primary" disabled={!ready || busy != null} busy={busy === "build"} onClick={() => void build()}>

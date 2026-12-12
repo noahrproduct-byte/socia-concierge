@@ -14,9 +14,8 @@ import PlanNotice, { UsageLine } from "../PlanNotice";
 import { isPlanError, type PlanError } from "@/lib/planErrors";
 import type { UsageSnapshot } from "@/lib/entitlements";
 import { createClient } from "@/lib/supabase/client";
-import { uploadMedia } from "@/lib/supabase/uploadMedia";
-import { fingerprintFile, probeClip, ingestClip } from "@/lib/studioClips/ingest";
-import { STUDIO_BUCKET, type BuildPlayerData, type Opportunity, type StudioBuild, type StudioClip, type StudioProject, type EdlText } from "@/lib/studioClips/types";
+import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile, type ClipProgress, type RegisteredClip } from "@/lib/studioClips/clipUpload";
+import type { BuildPlayerData, Opportunity, StudioBuild, StudioProject, EdlText } from "@/lib/studioClips/types";
 import type { ProjectSummary } from "@/lib/studioClips/server";
 import { ClipGrid, UnderstandCard, YieldView, OpportunityView, ProjectList, fmtMinutes, type LocalClip } from "./ClipsViews";
 import BatchPanel from "./BatchPanel";
@@ -33,25 +32,15 @@ import LearnCard, { useStudioLearn } from "./LearnCard";
 import StudioEmpty from "./StudioEmpty";
 import QuickEdit from "./QuickEdit";
 import NicheScanCard from "@/components/NicheScanCard";
-import { SHRINK_ABOVE, UPLOAD_LIMIT_TEXT, needsTranscode, shrinkForUpload } from "@/lib/studioClips/shrink";
 
 type Meta = { limits: { clipsPerProject: number; footageMinutes: number; uploadMb: number }; usage: UsageSnapshot | null; transcription: boolean; autoBuild: boolean };
 
 // The video builder pulls in Remotion; load it only when a post is opened for building.
 const ClipBuilder = dynamic(() => import("./ClipBuilder"), { ssr: false, loading: () => <div className="ov-card st-progress"><ul><li className="on"><i />Opening the video builder</li></ul></div> });
-type Paths = { folder: string; source: string; frames: string; audio: string };
 
-const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 const UPLOAD_CONCURRENCY = 2;
 const POLL_MS = 2500;
 
-const errCopy = (e: unknown): string => {
-  const m = e instanceof Error ? e.message : String(e);
-  if (m === "unsupported") return "Couldn't read this file in the browser. Export it as an H.264 MP4 and add it again.";
-  if (m === "too_long") return "Longer than 10 minutes. Trim it first.";
-  if (m === "too_short") return "Shorter than a second.";
-  return m.replace(/^Upload failed: /, "");
-};
 
 export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fromPlan = null }: {
   viewerId: string; modeTabs?: ReactNode;
@@ -210,79 +199,41 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   useEffect(() => { const t = thumbs.current, g = gone.current; return () => { for (const u of t.values()) URL.revokeObjectURL(u); t.clear(); g.abort(); }; }, []);
   const releaseThumb = (key: string) => { const u = thumbs.current.get(key); if (u) { URL.revokeObjectURL(u); thumbs.current.delete(key); } };
 
-  type Registered = { key: string; file: File; probe: Awaited<ReturnType<typeof probeClip>>; clip: StudioClip; paths: Paths };
+  type Registered = RegisteredClip & { key: string };
+  /** Progress from the shared clip upload (lib/studioClips/clipUpload.ts) onto this screen's list; the first frame becomes the preview. */
+  const onProgress = (key: string) => ({ thumb, ...rest }: ClipProgress) => {
+    if (thumb) { const url = URL.createObjectURL(thumb); thumbs.current.set(key, url); patchLocal(key, { thumb: url }); }
+    if (Object.keys(rest).length) patchLocal(key, rest);
+  };
 
   /** Step 1, one file at a time: identify, measure the basics, reserve the slot (plan limits are checked here). */
   const registerFile = useCallback(async (file: File, p: StudioProject, key: string): Promise<Registered | null> => {
     try {
-      patchLocal(key, { phase: "reading", progress: 0.1 });
-      const [fingerprint, probe] = await Promise.all([fingerprintFile(file), probeClip(file)]);
-      // Over the limit, or an iPhone HEVC clip: it is converted to H.264 on this device before it uploads.
-      const convert = file.size > SHRINK_ABOVE || needsTranscode(probe.codec);
-      patchLocal(key, { phase: "registering", progress: 0.3, durationSec: probe.durationSec });
-      const reg = await fetch("/api/studio/clips", {
-        method: "POST", headers: { "content-type": "application/json" }, signal: gone.current.signal,
-        body: JSON.stringify({ projectId: p.id, fingerprint, name: file.name, mime: convert ? "video/mp4" : file.type || null, bytes: file.size, durationSec: probe.durationSec, width: probe.width, height: probe.height, recordedAt: file.lastModified ? new Date(file.lastModified).toISOString() : null, ext: convert ? "mp4" : file.name.split(".").pop() }),
-      });
-      const rj = await reg.json().catch(() => null);
-      if (reg.status === 409 && rj?.duplicate) { patchLocal(key, { phase: "duplicate", progress: 1 }); return null; }
-      if (!reg.ok && !rj) throw new Error("SOCIA couldn't be reached. Check your connection and add the clip again.");
-      if (!reg.ok) {
-        if (isPlanError(rj)) { setPlanError(rj); setLocals((cur) => cur.filter((l) => l.key !== key)); return null; }
-        throw new Error(rj?.error ?? "Couldn't add this clip.");
-      }
-      const clip = rj.clip as StudioClip;
-      patchLocal(key, { clip, reused: Boolean(rj.reused), phase: "analyzing", progress: 0, stageNote: "Waiting to measure" });
-      return { key, file, probe, clip, paths: rj.paths as Paths };
+      const r = await registerClipFile(file, p.id, onProgress(key), gone.current.signal);
+      if (!r.ok && "duplicate" in r) { patchLocal(key, { phase: "duplicate", progress: 1 }); return null; }
+      if (!r.ok) { setPlanError(r.planError); setLocals((cur) => cur.filter((l) => l.key !== key)); return null; }
+      patchLocal(key, { clip: r.reg.clip, reused: r.reg.reused, phase: "analyzing", progress: 0, stageNote: "Waiting to measure" });
+      return { ...r.reg, key };
     } catch (e) {
-      patchLocal(key, { phase: "error", error: errCopy(e), stageNote: null });
+      patchLocal(key, { phase: "error", error: clipErrCopy(e), stageNote: null });
       return null;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /** Step 2, a couple at a time: frames, sound and facts on this device, then the uploads. */
-  const uploadFile = useCallback(async ({ key, file, probe, clip, paths }: Registered) => {
+  const uploadFile = useCallback(async (r: Registered) => {
     try {
-      patchLocal(key, { phase: "analyzing", progress: 0, stageNote: "Measuring picture and sound" });
-      const ingest = await ingestClip(file, probe, (stage, done, total) => patchLocal(key, { progress: total ? done / total : 0, stageNote: stage === "frames" ? "Finding scene changes" : "Reading the sound" }));
-      const first = ingest.frames[0];
-      if (first) { const thumb = URL.createObjectURL(first.blob); thumbs.current.set(key, thumb); patchLocal(key, { thumb }); }
-
-      // A clip over the upload limit is made smaller on this device first (lib/studioClips/shrink.ts).
-      // An HEVC clip is converted to H.264 whatever its size, so it plays in every browser on the account.
-      let send = file;
-      const hevc = needsTranscode(probe.codec);
-      if (file.size > SHRINK_ABOVE || hevc) {
-        patchLocal(key, { phase: "analyzing", progress: 0, stageNote: hevc && file.size <= SHRINK_ABOVE ? "Converting from HEVC so it plays everywhere" : "Making it small enough to upload" });
-        const small = await shrinkForUpload(file, probe, (p) => patchLocal(key, { progress: p }), hevc);
-        if (!small) throw new Error(file.size > SHRINK_ABOVE ? `This clip is ${Math.round(file.size / 1048576)} MB, over the ${UPLOAD_LIMIT_TEXT} upload limit, and this browser couldn't make it smaller. Export it at 1080p (or a shorter part of it) and add it again.` : "This HEVC clip couldn't be converted in this browser. Export it as an H.264 MP4 (on an iPhone: Settings, Camera, Formats, Most compatible) and add it again.");
-        send = small;
-      }
-      patchLocal(key, { phase: "uploading", progress: 0, stageNote: "Uploading" });
-      await uploadMedia(supabase, STUDIO_BUCKET, paths.source, send, (sent, total) => patchLocal(key, { progress: total ? sent / total : 0 }));
-      const framePaths: { t: number; path: string }[] = [];
-      for (let i = 0; i < ingest.frames.length; i++) {
-        const path = `${paths.frames}${i}.jpg`;
-        await uploadMedia(supabase, STUDIO_BUCKET, path, new File([ingest.frames[i].blob], `${i}.jpg`, { type: "image/jpeg" }));
-        framePaths.push({ t: ingest.frames[i].t, path });
-      }
-      let audioPath: string | null = null;
-      if (ingest.wav) {
-        await uploadMedia(supabase, STUDIO_BUCKET, paths.audio, new File([ingest.wav], "audio.wav", { type: "audio/wav" }));
-        audioPath = paths.audio;
-      }
-      const done = await fetch(`/api/studio/clips/${clip.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ sourcePath: paths.source, frames: framePaths, audioPath, facts: ingest.facts, bytes: send !== file ? send.size : null, mime: send !== file ? send.type : null }) }).catch(() => null);
-      const dj = done ? await done.json().catch(() => null) : null;
-      if (!done) throw new Error("The clip uploaded, but SOCIA couldn't be reached to finish it. Check your connection and add it again.");
-      if (!done.ok) throw new Error(dj?.error ?? "Couldn't finish adding this clip.");
-      patchLocal(key, { phase: "done", progress: 1, stageNote: null, clip: dj as StudioClip });
+      const clip = await uploadClipFile(supabase, r, onProgress(r.key));
+      patchLocal(r.key, { phase: "done", progress: 1, stageNote: null, clip });
     } catch (e) {
-      patchLocal(key, { phase: "error", error: errCopy(e), stageNote: null });
+      patchLocal(r.key, { phase: "error", error: clipErrCopy(e), stageNote: null });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabase]);
 
   const onFiles = useCallback(async (list: FileList | File[]) => {
-    const files = Array.from(list).filter((f) => f.type.startsWith("video/") || VIDEO_RE.test(f.name));
+    const files = Array.from(list).filter(isVideoFile);
     if (!files.length) { setNotice("Drop video clips (MP4 or MOV). Photos come in a later step."); return; }
     setPlanError(null);
     const p = await ensureProject();
