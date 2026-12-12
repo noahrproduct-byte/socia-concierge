@@ -1,4 +1,5 @@
 import { loadPlanOutcomes } from "@/lib/planOutcomesLoad";
+import { ownedFootage } from "@/lib/guidedCreationServer";
 import { sanitizePlanItems, withItemIds } from "@/lib/planItems";
 import { keepFrames } from "@/lib/storyboardDraw";
 import { summaryOf, type PlanOutcomeSummary } from "@/lib/planOutcomes";
@@ -74,7 +75,8 @@ export async function PATCH(req: Request) {
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
-  const weeklyPlan = keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored);
+  // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
+  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
   const data = { ...(cur.data as Record<string, unknown>), weeklyPlan };
   const { data: rows, error } = await scopeToWorkspace(

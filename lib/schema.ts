@@ -77,6 +77,8 @@ export type Deliverable = {
     animated?: boolean;
     /** Which of the day's animated posts this is, when there are two a day. Not part of the model's schema. */
     slot?: 1 | 2;
+    /** Guided Creation: the studio project holding this post's footage (lib/guidedCreation.ts) */
+    footage?: string;
     /** Who makes the video: the person ("you") or their own Claude ("claude", lib/claudeWeek). Older plans lack it: "you". */
     maker?: "you" | "claude";
     /** The post's own id, assigned by SOCIA when the plan is saved (lib/planItems.ts withItemIds). Not part of the model's schema. */
@@ -142,7 +144,7 @@ export type PlanBuild = {
 };
 
 /** One timed shot of a planned video. `filmed` is the person's own mark from the storyboard, never the model's. */
-export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; frameJob?: string; frame?: string; filmed?: true };
+export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; frameJob?: string; frame?: string; filmed?: true; /** Guided Creation: the footage for this shot (lib/guidedCreation.ts) */ takes?: import("./guidedCreation").ShotTakes };
 
 /**
  * A planned post's evidence in three kinds that are never mixed. `observed`
