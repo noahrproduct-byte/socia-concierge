@@ -3,7 +3,7 @@
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
-import { trustedTranscripts } from "./speechTrust";
+import { trustedTranscripts, trustedWords } from "./speechTrust";
 import { briefRequest, checkStory, cutText, remakeAsk, storyCheckOn, suggestionRequest, type StoryReview } from "./storyCheck";
 import { CAPCUT_STYLE, CLEAN_STYLE, type EdlStyle } from "./style";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -45,6 +45,7 @@ import { DEFAULT_THEME_ID, LEGACY_THEME_ID, themeById } from "./themes";
 import { keepBriefWords } from "./briefIntent";
 import { asNewCut, keepPersonLines } from "./newCut";
 import { numberEachShot } from "./numberedPick";
+import { requestChecked } from "./requestCheckRun";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack, soundtrackOwned, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -830,6 +831,8 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
 export async function buildFromBrief(client: Supa, args: {
   ownerId: string; wsId: string | null; project: ProjectRow; acct: AccountContext;
   prompt: string | null;
+  /** false: the caller checks the cut against the request itself, after steps of its own (the make screen). */
+  check?: boolean;
   /** SOCIA's fuller version of what they typed, the settings they chose, and SOCIA's own guidance (lib/studioClips/briefParts.ts). `prompt` is what they typed, and nothing else. */
   expanded?: string | null;
   chosen?: string | null;
@@ -985,6 +988,15 @@ export async function buildFromBrief(client: Supa, args: {
   // "A number on each clip … comment which one" (numberedPick.ts): last, once the clips SOCIA added, the joins and the
   // theme are final, so each number sits on its own shot.
   replaceCut(edl, numberEachShot(edl, prompt));
+  // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
+  // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
+  // more steps of its own, checks at its end instead (args.check false).
+  if (args.check !== false) {
+    const checkClips = usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: trustedWords(r.transcript?.words ?? []), moments: r.card?.moments ?? [], shows: r.card ? [r.card.subject, r.card.action, r.card.setting].filter(Boolean).join("; ") : null }));
+    const checked = await requestChecked({ ownerId, wsId, edl, clips: checkClips, asked: prompt ?? "" });
+    if (checked.changed) replaceCut(edl, checked.edl);
+    if (checked.notes.length) edl.notes = [...edl.notes, ...checked.notes];
+  }
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };

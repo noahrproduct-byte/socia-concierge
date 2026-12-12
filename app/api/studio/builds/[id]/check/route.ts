@@ -1,0 +1,49 @@
+import { NextResponse } from "next/server";
+import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
+import { aiFailure } from "@/lib/anthropic";
+import { perUserLimit } from "@/lib/rateLimit";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
+import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
+import type { InstructClip } from "@/lib/studioClips/instruct";
+import { requestChecked } from "@/lib/studioClips/requestCheckRun";
+import type { Edl } from "@/lib/studioClips/types";
+
+export const runtime = "nodejs";
+export const maxDuration = 120;
+
+// POST { edl, asked } -> { edl, changed, items, notes }
+// The request check (lib/studioClips/requestCheck.ts): the cut SOCIA has just made, checked against what the person
+// asked for (their own words, `asked`) and the corrections they gave on the brand's earlier videos; what is missing is
+// done with Tell SOCIA's engine before the person sees the cut. Nothing is written here: the make flow saves the cut.
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const r = await studioRequest();
+  if (!r.ok) return r.res;
+  const { ctx } = r;
+  const forbidden = requireMutate(ctx);
+  if (forbidden) return forbidden;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; asked?: string } | null;
+  const asked = typeof body?.asked === "string" ? body.asked.trim().slice(0, 1200) : "";
+  if (!body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "No cut to check." }, { status: 400 });
+  if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
+  const limited = await perUserLimit(ctx.ownerId, "studio_instruct", 60, "edit instructions");
+  if (limited) return limited;
+  try {
+    const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
+    if (!data) return buildMissing(ctx, id);
+    const cards = new Map((await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => [])).map((row) => [row.id, row.card]));
+    const clips: InstructClip[] = data.sources.map((s) => {
+      const card = cards.get(s.clipId);
+      return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
+    });
+    const known = new Set(clips.map((c) => c.id));
+    if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
+    return NextResponse.json(await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked }));
+  } catch (e) {
+    if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
+    const kind = aiFailure("studio/builds/check", e);
+    if (kind !== "failed") return NextResponse.json({ error: AI_UNAVAILABLE_COPY[kind], kind }, { status: 503 });
+    console.error("[studio] check:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "SOCIA couldn't check the cut this time." }, { status: 500 });
+  }
+}

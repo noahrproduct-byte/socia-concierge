@@ -53,7 +53,8 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
   // Speaking: the words land in the box as they come; stop is "I'm done", then Do it sends.
   const speech = useSpeech((words) => setText(words));
   const listening = speech.listening;
-  const send = async (words: string) => {
+  // chip: one of SOCIA's suggestion buttons, not the person's own words; it is never kept as a correction for later videos.
+  const send = async (words: string, chip = false) => {
     const instruction = words.trim();
     if (!instruction || sending) return;
     setSending(true); setErr(null); setLast(null);
@@ -63,7 +64,7 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
         setLast({ reply: "In the lab nothing is sent; on SOCIA this applies the change to the cut.", done: [], skipped: [] });
         return;
       }
-      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: edlRef.current, ...(canRemake ? {} : { noRemake: "manual" }) }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: edlRef.current, ...(canRemake ? {} : { noRemake: "manual" }), ...(chip ? { chip: true } : {}) }) }).catch(() => null);
       const j = res ? ((await res.json().catch(() => null)) as (InstructReply & { error?: string }) | null) : null;
       if (!res) { setErr("SOCIA couldn't be reached. Check your connection and try again; the cut is unchanged."); return; }
       if (!res.ok || !j) { setErr(j?.error ?? "Couldn't apply that. Try saying it another way."); return; }
@@ -98,7 +99,7 @@ export default function AskPanel({ buildId, edl, canEdit, busy, fixture, onApply
       </form>
       <div className="sd-ask-quick" aria-label="Quick changes">
         {QUICK_CHANGES.map((q) => (
-          <button key={q} type="button" className="sd-ask-chip" disabled={locked} onClick={() => void send(q)}>{q.split(":")[0]}</button>
+          <button key={q} type="button" className="sd-ask-chip" disabled={locked} onClick={() => void send(q, true)}>{q.split(":")[0]}</button>
         ))}
       </div>
       {remaking && <p className="sd-ask-reply" role="status"><Loader2 size={12} className="spin" aria-hidden /> SOCIA is making the cut again with your change. Undo brings back the cut you had.</p>}
