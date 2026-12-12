@@ -84,21 +84,26 @@ export async function PATCH(req: Request) {
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
   // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
   // was scheduled): marking it would leave the publication running and the video could go out twice.
-  const newlyPosted = weeklyPlan.filter((it) => it.posted && !stored.find((s) => (it.id ? s.id === it.id : s.day === it.day))?.posted);
+  // A mark is new when the stored plan holds no mark like it (when it was made, and what it links): this works for
+  // plans saved before items had ids too, so an unrelated edit never re-checks, or demotes, an existing mark.
+  const markKey = (m: NonNullable<Deliverable["weeklyPlan"][number]["posted"]>) => `${m.at}|${m.mediaId ?? ""}|${m.url ?? ""}`;
+  const storedMarks = new Set(stored.flatMap((s) => (s.posted ? [markKey(s.posted)] : [])));
+  const newlyPosted = weeklyPlan.filter((it) => it.posted && !storedMarks.has(markKey(it.posted)));
   if (newlyPosted.length) {
     const { data: live } = await scopeToWorkspace(
       ctx.client.from("scheduled_posts").select("*").eq("user_id", ctx.ownerId).eq("plan_id", body.id).in("status", ["scheduled", "publishing"]),
       ctx.workspace?.id,
     );
     const blocked = newlyPosted.find((it) => postForItem(it, (live ?? []) as ScheduledPost[]));
-    if (blocked) return NextResponse.json({ error: `${blocked.day} is scheduled to publish from the Calendar. Cancel or move it there first, then mark it posted.` }, { status: 409 });
+    if (blocked) return NextResponse.json({ error: `${blocked.day} is scheduled to publish from the Calendar. Cancel or move it there first, then mark it posted.`, refused: blocked.posted!.at }, { status: 409 });
   }
   // "Confirmed by the platform" only when the post really is one of this brand's own: anything else is kept as the
   // person's report (the link stays, the post id goes).
   if (newlyPosted.some((it) => it.posted?.source === "platform")) {
     const own = await ownRecentPosts(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, newlyPosted.some((it) => it.posted?.platform === "youtube")).catch(() => null);
     const mine = new Set((own?.posts ?? []).map((p) => postKey(p)));
-    for (const it of newlyPosted) {
+    // When the brand's posts can't be read just now, the mark is left as chosen (it was picked from that same list).
+    for (const it of own?.posts.length ? newlyPosted : []) {
       if (it.posted?.source === "platform" && !mine.has(postKey({ platform: it.posted.platform, mediaId: it.posted.mediaId }))) {
         const { mediaId: _m, ...rest } = it.posted;
         void _m;

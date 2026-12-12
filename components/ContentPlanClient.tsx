@@ -748,11 +748,18 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
       const j = await res.json().catch(() => ({}));
       setSaveNote(res.ok ? ok : j.error ?? "Changed on screen, but the plan could not be saved.");
-      // Refused on purpose (a video still scheduled to publish can't be marked posted): the screen goes back to the saved plan.
-      if (res.status === 409) onUpdate(data);
-      // A mark the server kept as the person's report (the post isn't one of this brand's own) shows as saved.
-      if (res.ok && weeklyPlan.some((d, k) => d.posted?.source === "platform" && j.plan?.data?.weeklyPlan?.[k]?.posted?.source === "manual")) {
-        onUpdate({ ...data, weeklyPlan: weeklyPlan.map((d, k) => (d.posted?.source === "platform" ? { ...d, posted: j.plan.data.weeklyPlan[k]?.posted ?? d.posted } : d)) });
+      // Refused on purpose (a video still scheduled to publish can't be marked posted): only that mark comes off the
+      // screen, and the plan as it is now (with any other change made meanwhile) is saved again without it.
+      if (res.status === 409 && typeof j.refused === "string") {
+        const without = latestPlan.current.map((d) => (d.posted?.at === j.refused ? (({ posted: _p, ...rest }) => rest)(d) : d)) as Deliverable["weeklyPlan"];
+        onUpdate({ ...data, weeklyPlan: without });
+        await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: without }) }).catch(() => undefined);
+        return false;
+      }
+      // A mark the server kept as the person's report (the post isn't one of this brand's own) shows as saved, matched by the mark itself.
+      const saved = (j.plan?.data?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
+      if (res.ok && weeklyPlan.some((d) => d.posted?.source === "platform" && saved.some((x) => x.posted?.at === d.posted!.at && x.posted.source === "manual"))) {
+        onUpdate({ ...data, weeklyPlan: weeklyPlan.map((d) => { const x = d.posted ? saved.find((y) => y.posted?.at === d.posted!.at) : undefined; return x?.posted ? { ...d, posted: x.posted } : d; }) });
       }
       return res.ok;
     } catch { setSaveNote("Changed on screen, but the plan could not be saved."); return false; }
@@ -1252,7 +1259,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         <MenuTrigger render={<Button variant="ghost"><MoreHorizontal size={14} aria-hidden /> More</Button>} />
                         <MenuContent>
                           {!post.made && !post.animated && <MenuItem onClick={() => void markFilmedOnly(i)}>Already filmed</MenuItem>}
-                          {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>Not filmed yet</MenuItem>}
+                          {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>{post.made.step === "edited" ? "Not made yet" : "Not filmed yet"}</MenuItem>}
                           {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
                           <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
