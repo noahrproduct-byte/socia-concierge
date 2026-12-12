@@ -23,6 +23,7 @@ import BriefPanel from "./BriefPanel";
 import VideoList from "./VideoList";
 import ClipLibrary from "./ClipLibrary";
 import { HANDOFF_EVENT, takeHandoff, type HandoffReference } from "@/lib/studioClips/handoff";
+import type { CreativePlan } from "@/lib/studioClips/creativePlan";
 import { overlayStyle } from "@/lib/studioClips/overlay";
 import { applyCuts } from "@/lib/studioFixes";
 import type { HandoffFix } from "@/lib/studioClips/handoff";
@@ -92,6 +93,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const [startTheirs, setStartTheirs] = useState(false);
   /** SOCIA's production plan handed with it, sent as SOCIA's guidance. */
   const [startGuide, setStartGuide] = useState<string | null>(null);
+  const [startPlan, setStartPlan] = useState<CreativePlan | null>(null);
   // The creative style chosen in Ask SOCIA, for the brief panel's direction defaults.
   const [startStyle, setStartStyle] = useState<import("@/lib/research/direction").CreativeStyle | null>(null);
   // A Reel from Discover to read as the reference ("Make a video like this").
@@ -277,7 +279,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
       const handed = takeHandoff(audio ? "audio" : "edit");
       if (editing && handed.data.prompt) setStartPrompt(handed.data.prompt);
       // A handoff that brings a prompt brings who wrote it and its plan (or none); one without a prompt leaves them be.
-      if (editing && handed.data.prompt) { setStartTheirs(handed.data.theirs === true); setStartGuide(handed.data.guide ?? null); }
+      if (editing && handed.data.prompt) { setStartTheirs(handed.data.theirs === true); setStartGuide(handed.data.guide ?? null); setStartPlan(handed.data.creativePlan ?? null); }
       if (editing && handed.data.reference) setStartReference(handed.data.reference);
       if (editing && handed.data.style) setStartStyle(handed.data.style);
       // Everything handed over fills the Video editor's one screen; nothing is made until the person presses Make the video
@@ -537,7 +539,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             onReset={backToStart}
             onPlanLeft={() => setStartGuide(null)}
             onRunning={setRunning}
-            handed={{ prompt: startPrompt ?? fromPlan?.prompt ?? null, theirs: startPrompt != null && startTheirs, guide: startGuide, reference: startReference ?? fromPlan?.reference ?? null, style: startStyle, goal: fromPlan ? fromPlan.title : null, plan: fromPlan?.plan ?? null }}
+            handed={{ prompt: startPrompt ?? fromPlan?.prompt ?? null, theirs: startPrompt != null && startTheirs, guide: startGuide, creativePlan: startPlan, reference: startReference ?? fromPlan?.reference ?? null, style: startStyle, goal: fromPlan ? fromPlan.title : null, plan: fromPlan?.plan ?? null }}
           />
           {!running && <VideoList videos={videos} onOpen={(v) => setCustom({ id: v.id, title: v.title })} />}
           {!running && <ClipLibrary onOpenCut={(id, title) => setCustom({ id, title })} onUse={addFromLibrary} useLabel={project ? "Add to this video" : "Add to a new video"} />}

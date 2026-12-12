@@ -12,6 +12,7 @@ import type { PlanBeat } from "@/lib/schema";
 import { Button } from "@/components/system";
 import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
 import { handFiles } from "@/lib/studioClips/handoff";
+import { planFromGuided } from "@/lib/studioClips/creativePlan";
 import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile } from "@/lib/studioClips/clipUpload";
 import { createClient } from "@/lib/supabase/client";
 import "./guided-shots.css";
@@ -212,7 +213,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       };
       await fetch(`/api/studio/projects/${id}/creative-plan`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ creativePlan: plan }) }).catch(() => null);
     }
-    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide });
+    // The storyboard also goes as data (creativePlan.ts): each beat with the take chosen for it, held to by the editor.
+    const creativePlan = planFromGuided(beats, { direction, editing });
+    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide, ...(creativePlan ? { creativePlan } : {}) });
     router.push(`/studio?mode=edit&project=${id}`);
   };
 

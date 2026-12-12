@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { cleanPlan, planFromGuided, planLines } from "./creativePlan";
+import { checkMessage, checkNotes, parseCheck } from "./requestCheck";
+
+const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", X = "99999999-9999-4999-8999-999999999999";
+const beats = [
+  { label: "Dough", from: 0, to: 3, show: "Hands stretch the dough", takes: { clips: [A], chosen: A, skipped: false } },
+  { label: "Oven", from: 3, to: 6, show: "Pizza slides into the oven", takes: { clips: [], chosen: null, skipped: true } },
+  { label: "Cheese pull", from: 6, to: 9, show: "First slice lifted", say: "Worth the wait", takes: { clips: [B], chosen: B, skipped: false } },
+];
+
+describe("the creative plan handed to the editor", () => {
+  it("keeps each beat's chosen take and the skipped beat, from a Guided Creation storyboard", () => {
+    const p = planFromGuided(beats, { direction: "warm, close" })!;
+    expect(p.source).toBe("guided");
+    expect(p.beats.map((b) => [b.label, b.clipId ?? null, b.skipped ?? false])).toEqual([["Dough", A, false], ["Oven", null, true], ["Cheese pull", B, false]]);
+  });
+
+  it("drops a clip id that isn't the project's, so a beat never points at someone else's footage", () => {
+    const p = cleanPlan({ v: 1, beats: [{ label: "x", film: "y", clipId: X }, { label: "z", film: "w", clipId: A }] }, new Set([A]))!;
+    expect(p.beats.map((b) => b.clipId ?? null)).toEqual([null, A]);
+    expect(cleanPlan({ v: 2, beats: [] })).toBeNull();
+    expect(cleanPlan({ v: 1, beats: [{}] })).toBeNull();
+  });
+
+  it("becomes check lines: the person's order and skips apart from SOCIA's planned words", () => {
+    const p = cleanPlan({ v: 1, beats: [{ label: "Dough", film: "f", clipId: A, text: "Day 1" }, { label: "Oven", film: "g", skipped: true }, { label: "Pull", film: "h", clipId: B }], cta: "Comment your favorite" })!;
+    const lines = planLines(p, (id) => (id === A ? "Clip 1" : id === B ? "Clip 2" : null));
+    expect(lines.chosen).toEqual(["The shots in this order, one beat each: Clip 1 (Dough), then Clip 2 (Pull).", "Oven was skipped: nothing stands in for it."]);
+    expect(lines.plan).toEqual(['On screen during Clip 1: "Day 1".', 'Ends by asking: "Comment your favorite".']);
+    const msg = checkMessage("", [], "Length 9s", false, lines);
+    expect(msg).toContain("Chosen by the person:\n- The shots in this order");
+    expect(msg).toContain("SOCIA's plan they accepted:\n- On screen during Clip 1");
+  });
+
+  it("the notes say how much of the plan the cut follows, apart from the request", () => {
+    const items = parseCheck({ items: [{ ask: "order", met: true, from: "plan" }, { ask: "Day 1 on screen", met: false, fix: "add the line 'Day 1' over cut 1", from: "plan" }] });
+    const notes = checkNotes(items, { done: ["added the line \"Day 1\""], skipped: [] });
+    expect(notes).toEqual(['Changed before showing you: added the line "Day 1".', "Checked against your video plan: 2 parts, 1 already in the cut."]);
+  });
+});
+
+describe("the plan reaches the cut and stays with it", () => {
+  it("the brief route passes it, the build cleans it against the project's clips and keeps it on the brief, the checks read it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+    expect(read("../../app/api/studio/projects/[id]/brief/route.ts")).toContain("plan: body?.creativePlan");
+    const server = read("./server.ts");
+    expect(server).toContain("cleanPlan(args.plan, new Set(rows.map((r) => r.id)))");
+    expect(server).toContain("...(plan ? { plan } : {})");
+    expect(server).toContain("plan: edl.brief?.plan ?? null");
+    expect(read("../../app/api/studio/builds/[id]/check/route.ts")).toContain("plan: cleanPlan(data.build.edl?.brief?.plan, known)");
+    // Saves keep the brief whole (withBrief), so the plan survives Tell SOCIA and reopening.
+    expect(read("./reference.ts")).toContain("withBrief = (edl: Edl, brief: EdlBrief | null | undefined): Edl => (brief ? { ...edl, brief } : edl)");
+  });
+});

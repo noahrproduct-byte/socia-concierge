@@ -6,6 +6,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMiss
 import { finishedRepair, buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import type { InstructClip } from "@/lib/studioClips/instruct";
 import { requestChecked } from "@/lib/studioClips/requestCheckRun";
+import { cleanPlan } from "@/lib/studioClips/creativePlan";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
@@ -39,7 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
-    const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true });
+    const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true, plan: cleanPlan(data.build.edl?.brief?.plan, known) });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
     const repaired = rows.length ? finishedRepair(checked.edl, rows) : null;

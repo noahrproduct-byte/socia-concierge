@@ -498,6 +498,11 @@ export type EdlBrief = {
    * record of what this cut read: nothing reads it back, and it is never given to the editing model.
    */
   kind?: string;
+  /**
+   * The creative plan the cut was made from (lib/studioClips/creativePlan.ts): the brief, the beats, the clip the person
+   * filmed for each. Kept through saves (withBrief) so the request check holds every later version to it.
+   */
+  plan?: import("./creativePlan").CreativePlan;
 };
 
 /** A voiceover the person asked for: on, and their notes on what it should say (the business, the offer, the story, the tone). */
