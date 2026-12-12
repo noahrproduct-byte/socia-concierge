@@ -1,10 +1,10 @@
 "use client";
 
-// Guided Creation (Planner, Noah 2026-12-10): a filmed post's storyboard as steps. Each shot takes its footage: the
-// clips made for it (takes), one chosen, or the shot skipped. Footage is uploaded and recorded in the Content Studio
-// (its existing upload and analysis); this screen only chooses it. Build My Video copies the chosen clips into a new
-// studio project (existing copyClipsInto: analysis reused, no new charge) and opens the video editor on it with the
-// plan as guidance (the existing handoff). Progress is saved on the plan through the same save as Mark as filmed.
+// Guided Creation (Planner, Noah 2026-12-10; in the creation workspace 2026-12-12): a filmed post's storyboard as
+// steps. Each shot takes its footage, recorded or uploaded right here through the same clip upload the Content Studio
+// uses (lib/studioClips/clipUpload.ts; no AI call), or picked from the video's footage: its takes, one chosen, or the
+// shot skipped. Build My Video copies the chosen clips into a studio project (copyClipsInto: analysis reused, no new
+// charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, SkipForward, Trash2, Upload, Video } from "lucide-react";
@@ -15,6 +15,8 @@ import { handFiles } from "@/lib/studioClips/handoff";
 import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile } from "@/lib/studioClips/clipUpload";
 import { createClient } from "@/lib/supabase/client";
 import "./guided-shots.css";
+import PlanNotice from "@/components/PlanNotice";
+import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; frames?: { t: number; url: string }[] };
@@ -49,6 +51,11 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   /** The clip being added right now: which shot (null: all footage at once), its name, the step and how far. */
   const [up, setUp] = useState<{ shot: number | null; name: string; note: string; progress: number } | null>(null);
   const [reload, setReload] = useState(0);
+  /** A plan limit reached while adding clips: shown with its upgrade, as the Content Studio shows it. */
+  const [planErr, setPlanErr] = useState<PlanError | null>(null);
+  /** Recording straight from the camera is offered where it works: phones and tablets. */
+  const [canRecord, setCanRecord] = useState(false);
+  useEffect(() => { try { setCanRecord(window.matchMedia("(pointer: coarse)").matches); } catch { /* not offered */ } }, []);
   const supabase = useMemo(() => createClient(), []);
   const shots = beats.map((b) => ({ takes: (b.takes ?? null) as ShotTakes | null }));
   const { done, total } = progressOf(shots);
@@ -95,7 +102,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const addFiles = async (list: FileList | null, shot: number | null) => {
     const files = Array.from(list ?? []).filter(isVideoFile);
     if (!files.length || busy) return;
-    setBusy("upload"); setError(null);
+    setBusy("upload"); setError(null); setPlanErr(null);
     const project = await ensureFootage();
     if (!project) { setBusy(null); return; }
     let next = beats;
@@ -106,7 +113,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
         const r = await registerClipFile(f, project, step);
         if (!r.ok) {
           if ("duplicate" in r) { problems.push(`${f.name} is already in this video's footage: choose it below.`); continue; }
-          problems.push(r.planError.error);
+          setPlanErr(r.planError);
           break;
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
@@ -117,7 +124,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
     }
     setUp(null);
     const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
-    if (Object.keys(patch).length && !(await onSave(patch))) problems.push("Your clips are uploaded, but this shot couldn't be saved. Try again.");
+    if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
     if (problems.length) setError(problems.join(" "));
     setBusy(null);
     setReload((n) => n + 1);
@@ -140,7 +147,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
   const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
   const uploading = (shot: number | null) => up && up.shot === shot && (
-    <p className="gc-up" role="status"><Loader2 size={13} className="spin" aria-hidden /> {up.name}: {up.note} {Math.round(up.progress * 100)}%</p>
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> {up.name}: {up.note} {Math.round(up.progress * 100)}%</p>
   );
 
   return (
@@ -202,11 +209,13 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
           </div>
 
           <div className="gc-add">
-            <label className={`ov-btn primary small gc-file${busy ? " is-off" : ""}`}>
-              <Camera size={13} aria-hidden /> Record this shot
-              <input className="sr-only" type="file" accept="video/*" capture="environment" disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
-            </label>
-            <label className={`ov-btn ghost small gc-file${busy ? " is-off" : ""}`}>
+            {canRecord && (
+              <label className={`ov-btn primary small gc-file${busy ? " is-off" : ""}`}>
+                <Camera size={13} aria-hidden /> Record this shot
+                <input className="sr-only" type="file" accept="video/*" capture="environment" disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
+              </label>
+            )}
+            <label className={`ov-btn ${canRecord ? "ghost" : "primary"} small gc-file${busy ? " is-off" : ""}`}>
               <Upload size={13} aria-hidden /> Upload takes
               <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
             </label>
@@ -233,6 +242,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
         </article>
       )}
 
+      {planErr && <PlanNotice error={planErr} compact />}
       {error && <p className="gc-err" role="alert">{error}</p>}
       <div className="gc-build">
         <Button variant="primary" disabled={!ready || busy != null} busy={busy === "build"} onClick={() => void build()}>

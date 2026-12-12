@@ -65,7 +65,7 @@
 }
 
 /* Full-screen creation workspace (2026-12-11): it covers the Planner and its navigation while the person films. */
-.vw-fullscreen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--background); padding: var(--sp-4) var(--sp-5) var(--sp-8); max-width: none; margin: 0; }
+.vw-fullscreen { position: fixed; inset: 0; z-index: var(--z-dialog); overflow-y: auto; background: var(--background); padding: var(--sp-4) var(--sp-5) var(--sp-8); max-width: none; margin: 0; }
 .vw-ws-intro { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 760px; }
 .vw-ws-intro .vw-ws-title { font-size: var(--fs-title); }
 .vw-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -98,3 +98,11 @@
 }
 /* The shots and the selected shot sit on the page, not inside another card. */
 .vw-next { padding: 0; border: 0; background: none; gap: var(--sp-4); width: 100%; }
+
+/* Start filming: the day to post, then the two ways on. */
+.vw-start { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.vw-start > small { flex-basis: 100%; }
+.vw-day { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink-3); }
+.vw-day select { min-height: 32px; padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-body); }
+.vw-more-plan > summary { cursor: pointer; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink-2); }
+.vw-more-plan[open] > summary { margin-bottom: var(--sp-3); }

@@ -10,6 +10,7 @@
 // brand, so leaving and coming back finds it as it was and switching brands never
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Clapperboard, Copy, Loader2, Search, Video } from "lucide-react";
 import { Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
@@ -91,7 +92,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const picked = useMemo(() => refs.filter((r) => s.picked.includes(r.key)), [refs, s.picked]);
   const chosen = s.research?.directions.find((d) => d.id === s.chosen) ?? null;
   /** Choosing an idea opens its workspace; a different idea starts its plan afresh, the same one keeps it. */
-  const choose = (id: string) => setS((x) => ({ ...x, chosen: id, plan: x.chosen === id ? x.plan : null }));
+  const choose = (id: string) => setS((x) => (x.chosen === id ? { ...x, chosen: id } : { ...x, chosen: id, plan: null, postId: null }));
   const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
 
   const call = async (body: Record<string, unknown>) => {
@@ -139,7 +140,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       setCachedFor(j.cached === true ? s.idea : null);
       const r: WsResearch = { refs: (j.refs ?? []) as WsResearch["refs"], learned: (j.learned ?? []) as WsResearch["learned"], directions: (j.directions ?? []) as WsResearch["directions"], note: (j.note as string | null) ?? null, sources: (j.sources as WsResearch["sources"]) ?? null };
       setEditing(false);
-      setS((x) => ({ ...x, research: r, picked: r.refs.filter((y) => y.kind !== "inspiration").slice(0, 1).map((y) => y.key), chosen: null, plan: null }));
+      setS((x) => ({ ...x, research: r, picked: r.refs.filter((y) => y.kind !== "inspiration").slice(0, 1).map((y) => y.key), chosen: null, plan: null, postId: null }));
     } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) { setBusy(null); setStages([]); } }
   };
   const plan = async (change: PlanChange | null) => {
@@ -154,7 +155,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       // Ticks stay on the shots a change kept; ticks on shots it rewrote go, and the person is told.
       const was = s.checks ?? [];
       const kept = keptChecks(was, next);
-      setS((x) => ({ ...x, plan: next, checks: kept })); setAddedTo(null);
+      setS((x) => ({ ...x, plan: next, checks: kept, ...(change ? {} : { postId: null }) }));
       if (was.length > kept.length) setNote(`${was.length - kept.length === 1 ? "One checklist tick was" : `${was.length - kept.length} checklist ticks were`} for a part this change rewrote, so ${was.length - kept.length === 1 ? "it was" : "they were"} cleared.`);
     } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
@@ -170,23 +171,14 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     handFiles("edit", [], { ...(prompt ? { prompt, theirs: true } : {}), guide, ...(reference ? { reference } : {}) });
     router.push("/studio?mode=edit");
   };
-  /** The day the plan was added to the weekly plan: its footage is collected on that post. */
-  const [addedTo, setAddedTo] = useState<string | null>(null);
-  const addToPlan = async () => {
-    if (!s.plan || !planId || !planItems) return;
-    setNote(null);
-    const next = [...planItems, planItemOf(s.plan, day)];
-    const res = await fetch("/api/plans", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: next }) }).catch(() => null);
-    if (!res?.ok) { setError("SOCIA couldn't add it to your weekly plan just now. Try again."); return; }
-    onPlanSaved?.(next);
-    setAddedTo(day);
-    setNote(`Added to your weekly plan on ${day}. Nothing else in the plan changed.`);
-  };
-  // The weekly plan post this video is filmed on. Found by id; a post made earlier for the same plan is reused, so a
-  // refresh or a second click never makes a second one.
+  // The weekly plan post this video is filmed on, found by its id (kept with the workspace in this browser).
   const items = (planItems ?? []) as PlanItem[];
   const post = findVideoPost(items, s.postId ?? null, null);
-  /** Saves the weekly plan, as the Planner does, and passes the saved list up. */
+  // The latest list, for saves that finish after a long upload: they change only their own post and never put back
+  // an older copy of the rest of the plan.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  /** Saves the weekly plan, as the Planner does, and passes the saved list (with the server's post ids) up. */
   const saveList = async (next: unknown[]): Promise<PlanItem[] | null> => {
     if (!planId) return null;
     const res = await fetch("/api/plans", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: next }) }).catch(() => null);
@@ -196,29 +188,47 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     onPlanSaved?.(saved);
     return saved;
   };
-  /** Start filming: the post is made once for this video (or found, if it was made before), then its footage is collected here. */
-  const startFilming = async () => {
-    if (!s.plan || !planId || busy) return;
-    if (post) return;
-    const existing = findVideoPost(items, null, s.plan.title);
-    if (existing?.id) { setS((x) => ({ ...x, postId: existing.id })); return; }
-    setBusy("film"); setError(null);
-    const saved = await saveList([...items, planItemOf(s.plan, day)]);
-    setBusy(null);
+  /**
+   * The post for this video, made once (Start filming, or Save for later): an existing one is used, by id or, for a
+   * workspace kept from before, by the same own video's title. Never two.
+   */
+  const ensurePost = async (): Promise<PlanItem | null> => {
+    if (!s.plan || !planId) return null;
+    const latest = itemsRef.current;
+    const found = findVideoPost(latest, s.postId ?? null, null) ?? findVideoPost(latest, null, s.plan.title);
+    if (found?.id) { setS((x) => ({ ...x, postId: found.id })); return found; }
+    const saved = await saveList([...latest, planItemOf(s.plan, day)]);
     const created = saved?.[saved.length - 1];
-    if (!created?.id) { setError("SOCIA couldn't start filming just now. Try again."); return; }
+    if (!created?.id) return null;
     setS((x) => ({ ...x, postId: created.id }));
+    return created;
   };
-  /** Footage and the storyboard are saved to this video's post, through the same save the Planner uses. */
+  const startFilming = async () => {
+    if (busy) return;
+    setBusy("film"); setError(null); setNote(null);
+    const p = await ensurePost();
+    setBusy(null);
+    if (!p) setError("SOCIA couldn't start filming just now. Try again.");
+  };
+  const addToPlan = async () => {
+    if (busy) return;
+    setBusy("film"); setError(null); setNote(null);
+    const p = await ensurePost();
+    setBusy(null);
+    if (!p) { setError("SOCIA couldn't add it to your weekly plan just now. Try again."); return; }
+    setNote(`In your weekly plan on ${p.day}. Film it here now, or come back to it from the Planner.`);
+  };
+  /** Footage and takes are saved to this video's post only, onto the latest plan list. */
   const savePost = async (patch: { beats?: PlanBeat[]; footage?: string }): Promise<boolean> => {
-    if (!post) return false;
-    const next = items.map((i) => (i.id === post.id ? { ...i, ...patch } : i));
+    const id = post?.id;
+    if (!id) return false;
+    const next = itemsRef.current.map((i) => (i.id === id ? { ...i, ...patch } : i));
     return (await saveList(next)) != null;
   };
   const copy = async () => { if (!s.plan) return; try { await navigator.clipboard.writeText(briefText(s.plan)); setNote("Filming brief copied."); } catch { setNote("Couldn't copy. Select the plan and copy it."); } };
   // Until this brand's own copy is read, nothing of the previous brand is shown, not even for one frame.
   const showing = loaded === brandKey;
-  const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null }); setError(null); setNote(null); setAddedTo(null); };
+  const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null, postId: null }); setError(null); setNote(null); };
 
   if (!showing) return <section className="vw" aria-busy="true" />;
 
@@ -228,7 +238,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const stage: "ask" | "searching" | "ideas" | "workspace" =
     busy === "research" ? "searching" : inWorkspace ? "workspace" : hasIdeas && !editing ? "ideas" : "ask";
   const steps = ["Choose idea", "Film", "Review video"];
-  // The idea is chosen (done); then the plan; then the footage, which is the next step once the plan is written.
+  // In the workspace the idea is chosen; filming (the plan, then the footage) is where the person is; the video is reviewed in the editor.
   const stepNow = 1;
 
   const ask = (
@@ -308,121 +318,136 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   // The dedicated workspace for the chosen idea: its title, the steps, what happens in the video, the plan once written.
   const segs = chosen?.segments ?? [];
   const g = segs[Math.min(seg, Math.max(0, segs.length - 1))];
-  const span = g ? Math.round(g.to - g.from) : 0;
+  const span = g ? Math.max(1, Math.round(g.to - g.from)) : 0;
+  // Errors and confirmations, shown wherever the person is: inside the workspace while it is open.
+  const feedback = (
+    <>
+      {error && <p className="cbb-err" role="alert">{error}</p>}
+      {note && <p className="vw-note" role="status">{note}</p>}
+    </>
+  );
   const workspace = chosen && (
-    <section className="vw-workspace vw-fullscreen" aria-labelledby="vw-ws-h">
-      <header className="vw-ws-head">
-        <button type="button" className="ov-btn ghost small" onClick={() => { setEditing(false); setS((x) => ({ ...x, chosen: null })); }}><ArrowLeft size={13} aria-hidden /> Other ideas</button>
-        <button type="button" className="ov-btn ghost small" onClick={onBack} title="Your progress is kept in this browser">Save and exit</button>
-      </header>
-      <div className="vw-ws-intro">
-        <h2 id="vw-ws-h" className="vw-ws-title">{chosen.title}</h2>
-        <p className="vw-concept">{chosen.concept}</p>
-        <ul className="vw-chips" aria-label="About this video">
-          <li>About {Math.round(chosen.segments.length ? chosen.segments[chosen.segments.length - 1].to : chosen.seconds)} seconds</li>
-          <li>Vertical video</li>
-          <li>For Instagram</li>
-          <li>{segs.length} {segs.length === 1 ? "shot" : "shots"}</li>
-          <li>{filmingDifficulty(chosen)}</li>
-        </ul>
-      </div>
-      <ol className="vw-steps" aria-label="Progress">
-        {steps.map((name, k) => (
-          <li key={name} className={k < stepNow ? "is-done" : k === stepNow ? "is-now" : undefined} aria-current={k === stepNow ? "step" : undefined}>
-            <i aria-hidden>{k < stepNow ? <Check size={12} /> : k + 1}</i>{name}
-          </li>
-        ))}
-      </ol>
+    <FullScreen titleId="vw-ws-h" onEscape={onBack}>
+      <section className="vw-workspace vw-fullscreen" aria-labelledby="vw-ws-h">
+        <header className="vw-ws-head">
+          <button type="button" className="ov-btn ghost small" onClick={() => { setEditing(false); setS((x) => ({ ...x, chosen: null })); }}><ArrowLeft size={13} aria-hidden /> Other ideas</button>
+          <button type="button" className="ov-btn ghost small" onClick={onBack} title="Your progress is kept">Save and exit</button>
+        </header>
+        <div className="vw-ws-intro">
+          <h2 id="vw-ws-h" className="vw-ws-title" tabIndex={-1}>{chosen.title}</h2>
+          <p className="vw-concept">{chosen.concept}</p>
+          <ul className="vw-chips" aria-label="About this video">
+            <li>About {Math.round(chosen.segments.length ? chosen.segments[chosen.segments.length - 1].to : chosen.seconds)} seconds</li>
+            <li>Vertical video</li>
+            <li>{segs.length} {segs.length === 1 ? "shot" : "shots"}</li>
+            <li>{filmingDifficulty(chosen)}</li>
+          </ul>
+        </div>
+        <ol className="vw-steps" aria-label="Progress">
+          {steps.map((name, k) => (
+            <li key={name} className={k < stepNow ? "is-done" : k === stepNow ? "is-now" : undefined} aria-current={k === stepNow ? "step" : undefined}>
+              <i aria-hidden>{k < stepNow ? <Check size={12} /> : k + 1}</i>{name}
+            </li>
+          ))}
+        </ol>
 
-      {!s.plan && g && (
-        <div className="vw-next">
-          <ol className="vw-board" aria-label="Shots, in order">
-            {segs.map((x, k) => (
-              <li key={`${x.title}-${k}`}>
-                <button type="button" className={`vw-card${k === seg ? " on" : ""}`} aria-pressed={k === seg} onClick={() => setSeg(k)}>
-                  <span className="vw-card-n">{k + 1}</span>
-                  <b>{x.title}</b>
-                  <span className="vw-card-time">{secs(x.from)}–{secs(x.to)}</span>
-                  <span className="vw-card-status">Not filmed yet</span>
-                </button>
-              </li>
-            ))}
-          </ol>
+        {!s.plan && g && (
+          <div className="vw-next">
+            <ol className="vw-board" aria-label="Shots, in order">
+              {segs.map((x, k) => (
+                <li key={`${x.title}-${k}`}>
+                  <button type="button" className={`vw-card${k === seg ? " on" : ""}`} aria-pressed={k === seg} onClick={() => setSeg(k)}>
+                    <span className="vw-card-n">{k + 1}</span>
+                    <b>{x.title}</b>
+                    <span className="vw-card-time">{secs(x.from)}–{secs(x.to)}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
 
-          <section className="vw-shot" aria-label={`Shot ${seg + 1}: ${g.title}`}>
-            <h3>Shot {seg + 1}: {g.title}</h3>
-            <dl className="vw-shot-facts">
-              <div><dt>What to film</dt><dd>{g.footage || g.title}</dd></div>
-              {g.details?.say && <div><dt>What to say</dt><dd>&ldquo;{g.details.say}&rdquo;</dd></div>}
-              {g.edit && <div><dt>How to film it</dt><dd>{g.edit}</dd></div>}
-              <div><dt>Recording length</dt><dd>About {span} seconds, a little longer is fine</dd></div>
-              <div><dt>In the video</dt><dd>About {span} seconds</dd></div>
-              {chosen.why && <div><dt>Why it works</dt><dd>{chosen.why}</dd></div>}
-            </dl>
-            <div className="vw-shot-actions">
-              <a className="ov-btn primary" href="/studio"><Video size={14} aria-hidden /> Film or upload footage</a>
-              <div className="vw-shot-nav">
-                <button type="button" className="ov-btn ghost small" disabled={seg === 0} onClick={() => setSeg(seg - 1)}><ArrowLeft size={13} aria-hidden /> Previous shot</button>
-                <button type="button" className="ov-btn ghost small" disabled={seg >= segs.length - 1} onClick={() => setSeg(seg + 1)}>Next shot <ArrowRight size={13} aria-hidden /></button>
+            <section className="vw-shot" aria-label={`Shot ${seg + 1}: ${g.title}`}>
+              <h3>Shot {seg + 1}: {g.title}</h3>
+              <dl className="vw-shot-facts">
+                <div><dt>What to film</dt><dd>{g.footage || g.title}</dd></div>
+                {g.details?.say && <div><dt>What to say</dt><dd>&ldquo;{g.details.say}&rdquo;</dd></div>}
+                {g.edit && <div><dt>How it&apos;s edited</dt><dd>{g.edit}</dd></div>}
+                <div><dt>Length</dt><dd>About {span} {span === 1 ? "second" : "seconds"} in the video; film a little longer</dd></div>
+                {chosen.why && <div><dt>Why it works</dt><dd>{chosen.why}</dd></div>}
+              </dl>
+              <div className="vw-shot-actions">
+                <small className="vw-muted">Write your plan to film each shot here.</small>
+                <div className="vw-shot-nav">
+                  <button type="button" className="ov-btn ghost small" disabled={seg === 0} onClick={() => setSeg(seg - 1)}><ArrowLeft size={13} aria-hidden /> Previous shot</button>
+                  <button type="button" className="ov-btn ghost small" disabled={seg >= segs.length - 1} onClick={() => setSeg(seg + 1)}>Next shot <ArrowRight size={13} aria-hidden /></button>
+                </div>
               </div>
+            </section>
+
+            <div className="vw-write">
+              <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void plan(null)}>
+                {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing your plan…" : "Write my plan"}
+              </button>
+              <small className="vw-cost">{cost} credits. Your script, the shots in order, the editing and the caption.</small>
             </div>
-          </section>
-
-          <div className="vw-write">
-            <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void plan(null)}>
-              {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing your plan…" : "Write my plan"}
-            </button>
-            <small className="vw-cost">{cost} credits. Your script, the shots in order, the editing and the caption.</small>
           </div>
-        </div>
-      )}
+        )}
 
-      {s.plan && post?.beats?.length ? (
-        <GuidedShots
-          key={post.id}
-          beats={post.beats}
-          footage={post.footage}
-          idea={s.idea || s.plan.title}
-          direction={s.plan.direction}
-          editing={s.plan.editing}
-          onSave={savePost}
-        />
-      ) : null}
-
-      {s.plan && (
-        <div className="vw-plan">
-          <PlanView
-            plan={s.plan}
-            busy={Boolean(busy)}
-            onEdit={edit}
-            checks={s.checks ?? []}
-            onCheck={(key, on) => setS((x) => ({ ...x, checks: on ? [...new Set([...(x.checks ?? []), key])] : (x.checks ?? []).filter((k) => k !== key) }))}
+        {s.plan && post?.beats?.length ? (
+          <GuidedShots
+            key={post.id}
+            beats={post.beats}
+            footage={post.footage}
+            idea={s.idea || s.plan.title}
+            direction={s.plan.direction}
+            editing={s.plan.editing}
+            onSave={savePost}
           />
+        ) : null}
 
-          <div className="vw-changes" aria-label="Change one part">
-            {(Object.keys(PLAN_CHANGES) as PlanChange[]).map((c) => (
-              <button key={c} type="button" className="cbr-dir-chip" disabled={Boolean(busy)} onClick={() => void plan(c)}>{busy === c && <Loader2 size={12} className="spin" />} {CHANGE_LABEL[c]}</button>
-            ))}
-            <small className="vw-muted">Each change rewrites only that part and uses {cost} credits. Your edits to the script and caption are kept until you change those parts.</small>
+        {s.plan && !post && planId && planItems ? (
+          <div className="vw-start">
+            <label className="vw-day">
+              <span>Day to post</span>
+              <select value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d}>{d}</option>)}</select>
+            </label>
+            <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void startFilming()}>{busy === "film" ? <Loader2 size={13} className="spin" aria-hidden /> : <Video size={13} aria-hidden />} Start filming</button>
+            <button type="button" className="ov-btn ghost" disabled={Boolean(busy)} onClick={() => void addToPlan()}>Save for later</button>
+            <small className="vw-muted">Both put this video in your weekly plan on that day, so you can come back to it from here or the Planner.</small>
           </div>
+        ) : null}
 
-          <div className="vw-acts">
-            {!post && <button type="button" className="ov-btn primary" onClick={makeIt}><Clapperboard size={14} aria-hidden /> Make this video</button>}
-            {!post && planId && planItems ? (
-              <span className="vw-add">
-                <select aria-label="Day in your weekly plan" value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d}>{d}</option>)}</select>
-                <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void startFilming()}>{busy === "film" ? <Loader2 size={13} className="spin" aria-hidden /> : <Video size={13} aria-hidden />} Start filming</button>
-                <button type="button" className="ov-btn ghost" disabled={Boolean(busy)} onClick={() => void addToPlan()}>Save for later in my weekly plan</button>
-              </span>
-            ) : null}
-            <a className="ov-btn ghost" href={`/plan/calendar?compose=1&caption=${encodeURIComponent(s.plan.caption.slice(0, 600))}`}>Schedule it</a>
-            <button type="button" className="ov-btn ghost" onClick={() => void copy()}><Copy size={13} aria-hidden /> Copy filming brief</button>
-            <button type="button" className="ov-btn ghost" onClick={reset}>Start another video</button>
-          </div>
-          <small className="vw-muted">Make this video opens the video editor with this plan as its brief{picked.some((r) => r.platform === "instagram" && servedVideoOf(r)) ? " and your chosen Reel as the reference" : ""}. You add your clips; nothing is made or charged until you press Make the video there.</small>
-        </div>
-      )}
-    </section>
+        {feedback}
+
+        {s.plan && (
+          <details className="vw-sec vw-more-plan" open={!post}>
+            <summary>{post ? "Script, shots and caption" : "Your plan"}</summary>
+            <PlanView
+              plan={s.plan}
+              busy={Boolean(busy)}
+              onEdit={edit}
+              checks={s.checks ?? []}
+              onCheck={(key, on) => setS((x) => ({ ...x, checks: on ? [...new Set([...(x.checks ?? []), key])] : (x.checks ?? []).filter((k) => k !== key) }))}
+            />
+            {post ? (
+              <p className="vw-muted">Filming has started, so this plan stays as it is. Start another video to plan a different one.</p>
+            ) : (
+              <div className="vw-changes" aria-label="Change one part">
+                {(Object.keys(PLAN_CHANGES) as PlanChange[]).map((c) => (
+                  <button key={c} type="button" className="cbr-dir-chip" disabled={Boolean(busy)} onClick={() => void plan(c)}>{busy === c && <Loader2 size={12} className="spin" />} {CHANGE_LABEL[c]}</button>
+                ))}
+                <small className="vw-muted">Each change rewrites only that part and uses {cost} credits. Your edits to the script and caption are kept until you change those parts.</small>
+              </div>
+            )}
+            <div className="vw-acts">
+              {!post && <button type="button" className="ov-btn ghost" onClick={makeIt}><Clapperboard size={14} aria-hidden /> Make it in the editor without filming steps</button>}
+              <a className="ov-btn ghost" href={`/plan/calendar?compose=1&caption=${encodeURIComponent(s.plan.caption.slice(0, 600))}`}>Schedule it</a>
+              <button type="button" className="ov-btn ghost" onClick={() => void copy()}><Copy size={13} aria-hidden /> Copy filming brief</button>
+              <button type="button" className="ov-btn ghost" onClick={reset}>Start another video</button>
+            </div>
+          </details>
+        )}
+      </section>
+    </FullScreen>
   );
 
   return (
@@ -433,13 +458,44 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
           <h2 id="vw-h">Help me make a video</h2>
         </div>
       )}
-      {error && <p className="cbb-err" role="alert">{error}</p>}
+      {stage !== "workspace" && feedback}
       {stage === "ask" && ask}
       {stage === "searching" && searching}
       {stage === "ideas" && ideas}
       {stage === "workspace" && workspace}
       {stage === "ideas" && <p className="vw-muted vw-again">Want a different idea? <button type="button" className="ov-btn ghost small" onClick={() => void research(true)} disabled={Boolean(busy)}>Find new ideas: {cost} credits</button></p>}
-      {note && <p className="vw-note" role="status">{note}{addedTo && <> <a className="s-link" href="/plan">Open the Planner to film it: its shots are waiting for footage there.</a></>}</p>}
     </section>
   );
+}
+
+/**
+ * The workspace as its own layer over the page: put on the body, the page behind made inert (no focus, no screen
+ * reader), its scroll locked, focus moved to the title, Escape to save and exit. Everything is undone on close.
+ */
+function FullScreen({ children, titleId, onEscape }: { children: React.ReactNode; titleId: string; onEscape: () => void }) {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  useEffect(() => {
+    const el = document.createElement("div");
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-labelledby", titleId);
+    document.body.appendChild(el);
+    const behind = Array.from(document.body.children).filter((c) => c !== el && !c.hasAttribute("inert")) as HTMLElement[];
+    behind.forEach((c) => c.setAttribute("inert", ""));
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") escape.current(); };
+    document.addEventListener("keydown", onKey);
+    setHost(el);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      behind.forEach((c) => c.removeAttribute("inert"));
+      document.body.style.overflow = overflow;
+      el.remove();
+    };
+  }, [titleId]);
+  useEffect(() => { if (host) document.getElementById(titleId)?.focus(); }, [host, titleId]);
+  return host ? createPortal(children, host) : null;
 }
