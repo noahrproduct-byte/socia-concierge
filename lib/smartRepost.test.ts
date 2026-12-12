@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTimeBound, normalizeRepostSettings, repostPicks, REPOST_DEFAULTS, type HeldPost, type RepostSettings } from "./smartRepost";
+import { isNotForRepost, isTimeBound, normalizeRepostSettings, repostPicks, REPOST_DEFAULTS, type HeldPost, type RepostSettings } from "./smartRepost";
 import type { RepurposePost } from "./repurpose";
 
 const DAY = 86_400_000;
@@ -41,6 +41,19 @@ describe("smart reposting", () => {
       expect(pick([post({ ageDays: 120, caption: c })])).toEqual([]);
     }
     expect(isTimeBound("How we roll our croissants by hand")).toBe(false);
+  });
+
+  it("never suggests closures, hiring, apologies, tributes or posts that tag other people", () => {
+    for (const c of ["We are closed on Mondays now", "Sorry for the wait, we apologize", "We're hiring a barista", "Rest in peace Gus", "Thanks @someone_else for the shot", "Back in stock: the blue one"]) {
+      expect(isNotForRepost(c)).toBe(true);
+      expect(pick([post({ ageDays: 120, caption: c })])).toEqual([]);
+    }
+    expect(isNotForRepost("How we roll our croissants by hand")).toBe(false);
+  });
+
+  it("only ever returns suggestions: no schedule, time or publish fields, so nothing can go out without a person", () => {
+    const [p] = pick([post({ ageDays: 120 })]);
+    expect(Object.keys(p).filter((k) => /schedul|publish|^at$|^when$/i.test(k))).toEqual([]);
   });
 
   it("prevents duplicates: a copy waiting in SOCIA, or one sent within the gap", () => {
