@@ -1,6 +1,7 @@
 // Where one planned video has got to on its way out: planned, filmed, edited,
 // posted. "Filmed" and "edited" are the person's own word (the plan item's
-// `made` mark); "posted" is read from the Calendar (scheduled or published).
+// `made` mark); "posted" is read from the Calendar (scheduled or published), or the
+// person's own "Already posted" mark (`posted`, lib/planPosted.ts).
 import type { PlanMade } from "./schema";
 
 export const PLAN_STEPS = ["Plan", "Film", "Edit", "Post"] as const;
@@ -9,7 +10,9 @@ export type PlanStage = 1 | 2 | 3 | 4;
 
 const POSTED = new Set(["scheduled", "publishing", "published"]);
 
-export function planStage(item: { made?: PlanMade | null }, calendarState?: string | null): PlanStage {
+export function planStage(item: { made?: PlanMade | null; posted?: unknown }, calendarState?: string | null): PlanStage {
+  // Posted outside SOCIA (lib/planPosted.ts) counts as posted, whatever stages were done here.
+  if (item.posted) return 4;
   if (calendarState && POSTED.has(calendarState)) return 4;
   if (item.made?.step === "edited") return 3;
   if (item.made?.step === "filmed") return 2;

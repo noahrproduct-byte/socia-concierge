@@ -1,0 +1,26 @@
+/* "Already posted" (PostedDialog.tsx) and the posted state of a planned video. Tokens only. */
+.pd { display: flex; flex-direction: column; gap: var(--sp-4); }
+.pd h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.pd-muted { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+.pd-posts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 300px; overflow-y: auto; }
+.pd-post { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-control); cursor: pointer; min-width: 0; }
+.pd-post:hover { background: var(--surface-hover); }
+.pd-post.on { border-color: var(--accent); background: var(--accent-subtle); }
+.pd-post input { flex: none; accent-color: var(--accent); }
+.pd-post img, .pd-thumb { flex: none; width: 32px; aspect-ratio: 9 / 16; max-width: 100%; object-fit: cover; border-radius: var(--r-chip); background: var(--surface-hover); }
+.pd-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.pd-text b { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-text small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+.pd-post a { flex: none; color: var(--ink-2); }
+.pd-input { width: 100%; min-height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-body); margin-bottom: var(--sp-1); }
+.pd-input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.pd-err { margin: 0; color: var(--negative-ink); font-size: var(--fs-body); line-height: var(--lh-body); }
+
+/* A posted video on the Planner: a clear green line, its date, its link, and the rest folded away. */
+.pf-posted { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); background: var(--success-subtle); color: var(--success-text); font-size: var(--fs-body); line-height: var(--lh-body); }
+.pf-posted b { font-weight: var(--fw-semibold); }
+.pf-posted small { color: var(--ink-2); }
+.pf-posted a { color: var(--ink); }
+.pf-folded > summary { cursor: pointer; font-size: var(--fs-body); color: var(--ink-2); }
+.pf-folded[open] > summary { margin-bottom: var(--sp-3); }
+.pf-filmed-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }

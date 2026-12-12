@@ -1,9 +1,12 @@
 "use client";
 
+import PostedDialog from "@/components/plan/PostedDialog";
+import type { PlanPosted } from "@/lib/planPosted";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/system";
 import GuidedShots from "@/components/plan/GuidedShots";
 import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -28,10 +31,10 @@ import {
   Clapperboard,
   Film,
   Check,
-  X,
   Undo2,
   ChevronLeft,
   ChevronRight,
+  MoreHorizontal,
   MessageCircle,
   Zap,
 } from "lucide-react";
@@ -692,6 +695,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // Per-post decisions, edits and added ideas: applied on screen, saved to the plan.
   const [itemBusy, setItemBusy] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<number | null>(null);
+  /** The post being marked "Already posted". */
+  const [postingIdx, setPostingIdx] = useState<number | null>(null);
+  /** Posts marked filmed outside SOCIA whose shots the person opened anyway, to add footage. */
+  const [openShots, setOpenShots] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
@@ -754,6 +761,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     }
   };
   // The person's own word that a video is filmed or edited, saved on the plan; then on to the next place.
+  // Work done outside SOCIA, marked by the person (Noah, 2026-12-12). Saved on the post; no AI, nothing published.
+  const markFilmedOnly = (i: number) => persist(withItem(i, { made: { step: "filmed", at: new Date().toISOString() } }), `${data.weeklyPlan[i].day} marked as filmed.`);
+  // On a plan not saved yet it changes on screen only (the note says so), which is not a failure of this dialog.
+  const markPosted = async (i: number, posted: PlanPosted) => (await persist(withItem(i, { posted }), `${data.weeklyPlan[i].day} marked as posted.`)) || !planId;
+  const unpost = (i: number) => persist(data.weeklyPlan.map((d, j) => (j === i ? (({ posted: _p, ...rest }) => rest)(d) : d)) as typeof data.weeklyPlan, `${data.weeklyPlan[i].day} reopened.`);
   const markMade = async (i: number, step: "filmed" | "edited", go: string) => {
     setItemBusy(i);
     try { await persist(withItem(i, { made: { step, at: new Date().toISOString() } }), `${data.weeklyPlan[i].day} marked ${step}.`); } finally { setItemBusy(null); }
@@ -966,9 +978,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               Not in this plan: {data.ideasLeft.map((t) => `"${t}"`).join(", ")}. {data.ideasLeft.length === 1 ? "It didn't" : "They didn't"} fit this week&apos;s posts. Add {data.ideasLeft.length === 1 ? "it" : "them"} with Add your own idea, or type {data.ideasLeft.length === 1 ? "it" : "them"} in again for next week&apos;s plan.
             </p>
           ) : null}
+          {(() => {
+            // Posted on the Calendar, or marked posted by the person; never counted twice.
+            const byHand = (data.weeklyPlan ?? []).filter((it, k) => it.posted && itemOutcome(k)?.state !== "published").length;
+            const posted = (outcome?.summary.published ?? 0) + byHand;
+            const total = outcome?.summary.total ?? (data.weeklyPlan ?? []).filter((it) => it.decision?.status !== "rejected").length;
+            return !outcome || outcome.summary.onCalendar === 0 ? (byHand > 0 ? <p className="cpl-sched-msg ok" role="status"><b>{posted} of {total}</b> posted</p> : null) : null;
+          })()}
           {outcome && outcome.summary.onCalendar > 0 && (
             <div className="cpl-outcome" role="status">
-              <span><b>{outcome.summary.published} of {outcome.summary.total}</b> posted</span>
+              <span><b>{outcome.summary.published + (data.weeklyPlan ?? []).filter((it, k) => it.posted && itemOutcome(k)?.state !== "published").length} of {outcome.summary.total}</b> posted</span>
               <span><b>{outcome.summary.onCalendar}</b> on the Calendar</span>
               {outcome.summary.best?.result?.multiplier != null && (
                 <span>Best: <b>{outcome.summary.best.day}</b> at {outcome.summary.best.result.short}</span>
@@ -1015,11 +1034,17 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       ? <a className="pf-basis" href={post.ref.url} target="_blank" rel="noopener noreferrer" title="Open the Reel this is built on. Its numbers are another account's result, not a prediction">{basis}</a>
                       : <span className="pf-basis" title="From the numbers SOCIA read for that Reel; another account's result, not a prediction">{basis}</span>)}
                   </div>
-                  {post.decision?.status !== "rejected" && <PlanTrack stage={stage} />}
+                  {post.posted ? (
+                    <p className="pf-posted" role="status">
+                      <Check size={16} aria-hidden /> <b>Posted{post.posted.publishedAt ? ` ${new Date(post.posted.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}</b>
+                      {post.posted.url && <a href={post.posted.url} target="_blank" rel="noopener noreferrer" className="s-link">View the post</a>}
+                      {post.posted.source === "platform" ? <Link href="/analytics" className="s-link">See how it did</Link> : <small>{post.posted.url ? "Linked by you. Results show once SOCIA reads this post from your account." : "Marked posted by you, with no post linked, so there are no results for it."}</small>}
+                    </p>
+                  ) : post.decision?.status !== "rejected" && <PlanTrack stage={stage} />}
                   {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
                   <div className="pf-head">
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
-                    {post.decision?.status !== "rejected" && <div className="pf-head-acts">
+                    {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
                       {post.animated ? (
                         planId && !onCalendar(i) && (
                           <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
@@ -1052,8 +1077,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   {post.hook.trim() && (
                     <div className="pf-hook"><b><Zap size={15} aria-hidden /> Hook</b><span>{post.hook}</span></div>
                   )}
+                  <Fold folded={Boolean(post.posted)}>
                   {/* Guided Creation: each shot takes its footage, then the video is built from it (Noah, 2026-12-10). */}
-                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && (
+                  {/* Filmed or edited outside SOCIA (the person's own mark): the shots aren't asked for; footage is optional. */}
+                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && post.made && !openShots.has(i) && (
+                    <p className="pf-filmed-note">
+                      You marked this {post.made.step}. Add its footage here only if you want SOCIA to edit it.
+                      <Button size="sm" variant="ghost" onClick={() => setOpenShots((x) => new Set(x).add(i))}>Add footage</Button>
+                    </p>
+                  )}
+                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)) && (
                     <GuidedShots
                       key={`gc-${i}-${post.id ?? ""}`}
                       beats={post.beats}
@@ -1061,7 +1094,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}
-                      onSave={(patch) => persist(withItem(i, patch.footage !== undefined ? { footage: patch.footage } : { beats: patch.beats! }), "")}
+                      onSave={(patch) => persist(withItem(i, { ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}) }), "")}
                     />
                   )}
                   {post.beats?.length ? (
@@ -1086,6 +1119,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   ) : post.animated ? (
                     <p className="pf-note">Animated, no filming: SOCIA writes it as a comparison, a counter or words on screen and makes it in this browser. Make it to see every scene before it&apos;s saved.</p>
                   ) : null}
+                  </Fold>
 
                   <details className="pl-more">
                     <summary>Why SOCIA picked this</summary>
@@ -1141,16 +1175,25 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <RejectedNote item={post} />
                   {planId && team.state && post.decision?.status !== "rejected" && <PlanTaskRow planId={planId} item={post} state={team.state} reload={team.reload} />}
                   <div className="pf-actions">
-                    {!post.decision && stage < 4 && (
-                      <>
-                        <Button onClick={() => setEditing(i)}><PenSquare size={14} aria-hidden /> Change the idea</Button>
-                        <Button variant="ghost" onClick={() => setRejecting(i)}><X size={14} aria-hidden /> Not doing this one</Button>
-                      </>
+                    {/* The actions a planned video can take, whatever happened outside SOCIA (Noah, 2026-12-12). None of them uses AI or publishes. */}
+                    {post.decision?.status === "rejected" ? (
+                      <Button variant="ghost" onClick={() => undo(i)} busy={itemBusy === i}><Undo2 size={14} aria-hidden /> Reopen</Button>
+                    ) : post.posted ? (
+                      <Button variant="ghost" onClick={() => void unpost(i)}><Undo2 size={14} aria-hidden /> Reopen</Button>
+                    ) : (
+                      <Menu>
+                        <MenuTrigger render={<Button variant="ghost"><MoreHorizontal size={14} aria-hidden /> More</Button>} />
+                        <MenuContent>
+                          {!post.made && !post.animated && <MenuItem onClick={() => void markFilmedOnly(i)}>Already filmed</MenuItem>}
+                          <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>
+                          <MenuItem onClick={() => setAsk({ q: `Improve the idea for ${post.day}: keep its topic, make it more engaging and easier to film.`, day: post.day })}>Improve the idea</MenuItem>
+                          {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
+                          {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
+                        </MenuContent>
+                      </Menu>
                     )}
-                    {post.decision?.status === "rejected" && <Button variant="ghost" onClick={() => undo(i)} busy={itemBusy === i}><Undo2 size={14} aria-hidden /> Undo</Button>}
                     {post.decision?.status === "approved" && <span className="pi-hint">On the <Link href="/plan/calendar" className="s-link">Calendar</Link> as a draft.</span>}
                     <span className="pf-actions-end">
-                      <button type="button" className="ov-link" title={`Ask SOCIA to rework ${post.day}`} onClick={() => setAsk({ q: `Give me a stronger idea for ${post.day}, keeping it easy to make.`, day: post.day })}><Sparkles size={11} /> Improve</button>
                       <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => pickFocus(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
                       <span className="pf-count">{pos + 1} of {weekIdx.length}</span>
                       <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => pickFocus(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
@@ -1166,6 +1209,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {planId && making != null && data.weeklyPlan[making] && (
             <MakeWithAi key={making} open onOpenChange={(o) => { if (!o) setMaking(null); }} source={{ kind: "plan", planId, index: making, day: data.weeklyPlan[making].day }} />
+          )}
+          {postingIdx != null && data.weeklyPlan[postingIdx] && (
+            <PostedDialog open plan={{ title: data.weeklyPlan[postingIdx].title, hook: data.weeklyPlan[postingIdx].hook, day: data.weeklyPlan[postingIdx].day }} onClose={() => setPostingIdx(null)} onConfirm={(posted) => markPosted(postingIdx, posted)} />
           )}
           <RejectDialog open={rejecting != null} day={rejecting != null ? data.weeklyPlan[rejecting]?.day ?? "" : ""} onClose={() => setRejecting(null)} onConfirm={(r, n, replace) => rejecting != null && reject(rejecting, r, n, replace)} />
           {editing != null && (
@@ -1222,3 +1268,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     </div>
   );
 }
+
+/** On a posted video, the filming and editing sections fold away; open on any other. */
+function Fold({ folded, children }: { folded: boolean; children: ReactNode }) {
+  return folded ? <details className="pf-folded"><summary>Filming and editing notes</summary>{children}</details> : <>{children}</>;
+}
+
