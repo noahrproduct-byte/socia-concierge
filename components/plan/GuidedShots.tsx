@@ -116,7 +116,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   }, [footage, reload]);
 
   const write = async (next: PlanBeat[], label: string) => {
-    setError(null); setBusy(label);
+    setError(null); setBusy(label); if (label !== "move") setMoved(null);
     const ok = await onSave({ beats: next });
     setBusy(null);
     if (!ok) setError("That couldn't be saved. Try again.");
@@ -255,7 +255,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
         </label>
         {uploading(null)}
-        {placedNote && <p className="gc-placed" role="status">{placedNote}</p>}
+        <p className="gc-placed" role="status">{placedNote ?? ""}</p>
       </div>
 
       <ol className="gc-steps" aria-label="Shots">
@@ -285,8 +285,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
             {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
           </dl>
 
-          <div className="gc-takes" aria-label="Takes for this shot" tabIndex={-1} ref={takesRef}>
-            {moved && <p className="gc-placed" role="status">{moved}</p>}
+          <div className="gc-takes" role="group" aria-label="Takes for this shot" tabIndex={-1} ref={takesRef}>
+            {/* Always in the page, so the message is announced when it is filled in. */}
+            <p className="gc-placed" role="status">{moved ?? ""}</p>
             {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}
             {takes?.skipped && <p className="gc-muted">Skipped. You can still add footage for it.</p>}
             <ul>
