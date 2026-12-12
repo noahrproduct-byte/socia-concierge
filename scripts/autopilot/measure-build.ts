@@ -33,6 +33,8 @@ async function main(): Promise<number> {
   if (flag("--run")) {
     if (process.env.SOCIA_EVAL_APPROVED !== "1") { console.error("A paid run needs Noah's approval: set SOCIA_EVAL_APPROVED=1 together with --max-usd. Nothing was run."); return 2; }
     if ("error" in cap) { console.error(cap.error); return 2; }
+    // Calls reach the ledger with this build's reference only through the cost guard's reservations: off, nothing to measure.
+    if ((process.env.COST_GUARD_MODE ?? "").trim().toLowerCase() === "off") { console.error("COST_GUARD_MODE is off here, so the build's calls wouldn't be recorded under its reference. Unset it (shadow is the default) and run again. Nothing was run."); return 2; }
   }
   const supabaseHost = (() => { try { return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname; } catch { return ""; } })();
   if (!supabaseHost || !process.env.SUPABASE_SERVICE_ROLE_KEY) { console.error("The database settings aren't in the environment (run with --env-file=.env.local). Nothing was run."); return 2; }
@@ -62,7 +64,7 @@ async function main(): Promise<number> {
   const { readSettings, readLibrary } = await import("../../lib/autopilot/server");
   const { createVideo, videoCredits } = await import("../../lib/autopilot/create");
   const { oppFromRow } = await import("../../lib/autopilot/types");
-  const { costOf, compareWithPrice } = await import("../../lib/autopilot/cost");
+  const { costOf, measureVerdict } = await import("../../lib/autopilot/cost");
   const svc = createServiceClient();
   if (!svc) { console.error("No database client. Nothing was run."); return 2; }
 
@@ -84,11 +86,17 @@ async function main(): Promise<number> {
   await new Promise((r) => setTimeout(r, 8000));
   const cost = await costOf(svc, out.costRef);
   if (!cost) { console.error("The cost ledger couldn't be read. The video was made; read its rows later by ref", JSON.stringify(out.costRef)); return 1; }
-  const cmp = compareWithPrice(cost, videoCredits());
-  // The measured cost replaces the worst case in the shared ledger only when every call has settled.
-  if (!cost.pending) appendDurable(SHARED_LEDGER, measureLine(runId, cmp.usd, "usage", cost.calls));
-  console.log(`Measured: $${cmp.usd.toFixed(4)} over ${cost.calls} calls${cost.pending ? ` (${cost.pending} not settled yet: an upper figure)` : ""}.`);
-  for (const p of cost.byProvider) console.log(`  ${p.provider}: $${(p.micros / 1e6).toFixed(4)} (${p.calls} calls)`);
+  for (const p of cost.byProvider) console.log(`  ledger, ${p.provider}: $${(p.micros / 1e6).toFixed(4)} (${p.calls} calls)`);
+  const verdict = measureVerdict(cost, state.calls, videoCredits());
+  if (!verdict.complete) {
+    // No figure and no verdict from a ledger that's missing calls: the worst case stays in the shared spend ledger.
+    console.error(`Incomplete: ${verdict.why}. No cost and no verdict on the price. Check that the cost ledger SQL is installed, then read the rows by ref ${out.costRef.kind}/${out.costRef.id} again later.`);
+    console.log(`Video: project ${out.projectId}, ${Math.round(out.seconds)} s.`);
+    return 1;
+  }
+  const cmp = verdict.cmp;
+  appendDurable(SHARED_LEDGER, measureLine(runId, cmp.usd, "usage", cost.calls));
+  console.log(`Measured from the cost ledger: $${cmp.usd.toFixed(4)} over ${cost.calls} calls (the run sent ${state.calls} AI requests).`);
   console.log(`Charged: ${videoCredits()} credits ($${cmp.chargedUsd.toFixed(2)}). The pricing rule would give ${cmp.ruleCredits} credits for this cost: ${cmp.covered ? "covered" : "NOT covered"}.`);
   console.log(`Video: project ${out.projectId}, ${Math.round(out.seconds)} s. Ledger ref ${out.costRef.kind}/${out.costRef.id}.`);
   return 0;

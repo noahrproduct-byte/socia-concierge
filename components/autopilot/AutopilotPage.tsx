@@ -462,8 +462,8 @@ function Prefs({ s, costs, emailOn, onSave, busy }: { s: AutopilotSettings; cost
         <div className="ap-switch"><Switch checked={notify.budget} onCheckedChange={(v) => setNotify({ ...notify, budget: v })} label="A limit is reached" /> A limit is reached</div>
         <div className="ap-switch"><Switch checked={notify.failed} onCheckedChange={(v) => setNotify({ ...notify, failed: v })} label="Something fails" /> Something fails</div>
         {emailOn
-          ? <div className="ap-switch"><Switch checked={notify.email} onCheckedChange={(v) => setNotify({ ...notify, email: v })} label="Also by email" /> Also by email, to your account&apos;s address</div>
-          : <p className="ap-meta">Notices appear in the bell in SOCIA. Autopilot doesn&apos;t send email or phone notifications yet.</p>}
+          ? <div className="ap-switch"><Switch checked={notify.email} onCheckedChange={(v) => setNotify({ ...notify, email: v })} label="Also by email, to the account owner" /> Also by email, to the account owner&apos;s address</div>
+          : <p className="ap-meta">Notices appear in the bell in SOCIA. Autopilot doesn&apos;t send email or phone notifications.</p>}
       </fieldset>
       <Button type="submit" variant="primary" busy={busy}>Save</Button>
     </form>

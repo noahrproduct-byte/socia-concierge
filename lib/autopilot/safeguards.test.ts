@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { sumCost, compareWithPrice, passAllowed, MAX_PASSES_PER_DAY, buildCostRef } from "./cost";
+import { sumCost, compareWithPrice, passAllowed, MAX_PASSES_PER_DAY, buildCostRef, discoverCostRef, measureVerdict } from "./cost";
 import { capFetch, ceilingMicros, CapRefused, MEASURE_CEILING_USD, sharedBudget, measureLine } from "./measure";
 import { emailOn, noticeEmail } from "./email";
 import { plannedPostResults } from "./learning";
@@ -151,5 +151,23 @@ describe("one budget shared with every paid run", () => {
     await f("https://api.anthropic.com/v1/messages", { method: "POST", body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 100, messages: [] }) });
     expect(lines).toHaveLength(1);
     expect(measureLine("r1", 0.12, "usage", 3)).toMatchObject({ callId: "autopilot-measure:r1", usd: 0.12, status: "answered" });
+  });
+});
+
+describe("a measurement is judged only from a complete ledger", () => {
+  const c = (micros: number, calls: number, pending = 0) => ({ micros, byProvider: [], pending, calls });
+  it("gives no figure and no verdict when the ledger is missing calls (never $0 covered)", () => {
+    expect(measureVerdict(c(0, 0), 5, 3)).toMatchObject({ complete: false });
+    expect(measureVerdict(c(50_000, 4), 5, 3)).toMatchObject({ complete: false });
+    expect(measureVerdict(c(50_000, 5, 1), 5, 3)).toMatchObject({ complete: false });
+    expect(measureVerdict(c(0, 0), 0, 3)).toMatchObject({ complete: false });
+  });
+  it("judges a complete one", () => {
+    const v = measureVerdict(c(20_000, 5), 5, 3);
+    expect(v.complete).toBe(true);
+  });
+  it("keeps discovery references apart per owner", () => {
+    const at = new Date("2026-12-12T00:00:00Z");
+    expect(discoverCostRef("u1", "default", at).id).not.toBe(discoverCostRef("u2", "default", at).id);
   });
 });

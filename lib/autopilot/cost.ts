@@ -14,7 +14,7 @@ type Supa = SupabaseClient<any, any, any>;
 /** The cost ledger's reference for one build attempt: the same id as its credit spend (creditRefId). */
 export const buildCostRef = (creditRef: string) => ({ kind: "autopilot_build", id: creditRef.slice(0, 120) });
 /** The cost ledger's reference for one discovery pass of a brand. */
-export const discoverCostRef = (brand: string, at: Date) => ({ kind: "autopilot_discover", id: `${brand}:${at.getTime()}`.slice(0, 120) });
+export const discoverCostRef = (ownerId: string, brand: string, at: Date) => ({ kind: "autopilot_discover", id: `${ownerId}:${brand}:${at.getTime()}`.slice(0, 120) });
 
 export type CostRow = { provider: string; status: CostStatus; reserved_micro_usd: number | string; micro_usd: number | string | null; cost_unknown?: boolean | null };
 
@@ -68,4 +68,17 @@ export function passAllowed(m: Pick<BrandMemory, "passes">, now = new Date()): {
   const day = now.toISOString().slice(0, 10);
   const n = m.passes?.day === day ? m.passes.n : 0;
   return { ok: n < MAX_PASSES_PER_DAY, next: { day, n: n + 1 } };
+}
+
+/**
+ * Whether a measured build can be judged: the ledger must hold a row for every AI request the run sent, all
+ * settled. The ledger tags a call with its reference only through a guard reservation (lib/costLedger/guard.ts), so
+ * with the guard off, the ledger functions missing or a slow reservation a call is missing; then there is no figure
+ * and no verdict, never a $0 "covered". Pure.
+ */
+export function measureVerdict(c: MeasuredCost, sentCalls: number, chargedCredits: number): { complete: true; cmp: ReturnType<typeof compareWithPrice> } | { complete: false; why: string } {
+  if (c.calls < sentCalls) return { complete: false, why: `the cost ledger holds ${c.calls} of the ${sentCalls} AI requests this run sent` };
+  if (c.pending) return { complete: false, why: `${c.pending} of the ledger rows haven't settled yet` };
+  if (!sentCalls) return { complete: false, why: "no AI request was sent" };
+  return { complete: true, cmp: compareWithPrice(c, chargedCredits) };
 }

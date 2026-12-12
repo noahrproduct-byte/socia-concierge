@@ -41,8 +41,9 @@ from net._http_response order by created desc limit 5;
 
 The 3-credit price is the existing price for an AI-made video, not a measured one. To measure one build:
 
-1. Pick an idea that shows **Ready to create** on your own test account, and copy its id. To find it:
-   `select id, title from autopilot_opportunities where status = 'ready' order by updated_at desc limit 5;`
+1. Pick an idea that shows **Ready to create** on your own test account, and copy its id and workspace. To find it:
+   `select id, workspace_id, title from autopilot_opportunities where user_id = '<your user id>' and status = 'ready' order by updated_at desc limit 5;`
+   If `workspace_id` isn't empty, add `--workspace <workspace_id>` to both commands below.
 2. Dry check (no model call, nothing charged):
    `npx tsx --env-file=.env.local scripts/autopilot/measure-build.ts --owner <your user id> --opportunity <id> --plan-only`
 3. Paid run, with a hard ceiling of at most $5 (the run stops before any request that could pass it):
@@ -52,10 +53,15 @@ The 3-credit price is the existing price for an AI-made video, not a measured on
 
 It makes that one video exactly as "Make this video" does (3 credits from that account, refunded if it fails, nothing posted), then prints the real cost by provider and whether the current price covers it. Any price change stays your decision.
 
-Every Autopilot model call is also in the cost ledger with its own reference, so later builds can be read back the same way:
+It gives a cost and a verdict only when the cost ledger holds a row for every AI request the run sent, all settled. Otherwise it says "Incomplete" and gives neither, never $0. It refuses to start when `COST_GUARD_MODE` is `off`, because calls are tagged with the build's reference only through the cost guard.
+
+Later Autopilot calls can be read back the same way. They carry their reference whenever the cost guard is on (shadow, the default) and its reservation succeeded; a call whose reservation failed is in the ledger without one, so this is a lower bound:
 
 ```sql
-select ref_kind, count(*), sum(coalesce(micro_usd, reserved_micro_usd)) / 1e6 as usd
+select ref_kind, count(*),
+  sum(case when status in ('reserved', 'uncertain') then reserved_micro_usd
+           when status = 'settled' then case when cost_unknown then reserved_micro_usd else coalesce(micro_usd, 0) end
+           else 0 end) / 1e6 as usd
 from cost_ledger where ref_kind in ('autopilot_build', 'autopilot_discover', 'autopilot_footage')
   and created_at > now() - interval '30 days' group by 1;
 ```
@@ -66,7 +72,7 @@ Autopilot sends email only when all three are set in Vercel, and the page keeps 
 
 1. A sender on the verified sociaos.com domain in Resend (the waitlist's domain works).
 2. Vercel env: `RESEND_API_KEY` (already used by the waitlist), `AUTOPILOT_FROM_EMAIL` (for example `SOCIA <autopilot@sociaos.com>`), `AUTOPILOT_EMAIL=1`. Redeploy.
-3. Check: on your own account, turn on Autopilot, add footage and wait for a "ready" or "one shot missing" notice. The email should arrive once, with the same words as the bell and a link into SOCIA. Customers can turn email off in Limits and preferences.
+3. Set `AUTOPILOT_EMAIL=1` only for this check, on your own account first. Turn on Autopilot, add footage and wait for a "ready" or "one shot missing" notice. The email should arrive once, with the same words as the bell and a link into SOCIA. Customers can turn email off in Limits and preferences. Emails go to the account owner's address, not to admins. The link opens Autopilot in whichever brand is active, so an owner with several brands may need to switch.
 
 There is no push channel; nothing is sent to phones.
 

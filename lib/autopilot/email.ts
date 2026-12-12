@@ -1,6 +1,8 @@
 // Autopilot's notices by email, prepared and switched off. It sends only when all three are set in Vercel:
-// RESEND_API_KEY, AUTOPILOT_FROM_EMAIL (a sender on the verified sociaos.com domain) and AUTOPILOT_EMAIL=1. Until a
-// real email has been received the page keeps saying notices appear in the bell only (emailOn). Only the notices the
+// RESEND_API_KEY, AUTOPILOT_FROM_EMAIL (a sender on the verified sociaos.com domain) and AUTOPILOT_EMAIL=1; until then
+// the page says notices appear in the bell only (emailOn). Set AUTOPILOT_EMAIL=1 only after a test email to your own
+// account has arrived (docs/autopilot/ACTIVATION.md). Emails go to the account owner. The link opens the page in
+// whichever brand is active; with several brands that can be another one. Only the notices the
 // customer kept on are sent, each once: an email goes out only when its in-app notice was new (recordAlerts dedupes
 // by fingerprint) and Resend gets the fingerprint as the idempotency key. Never throws.
 import type { AlertCandidate } from "@/lib/alertDetectors";

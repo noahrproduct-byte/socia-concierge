@@ -143,7 +143,7 @@ export async function POST(req: Request) {
     if (!(await lockBrand(svc, id))) return NextResponse.json({ ok: true, running: true });
     try {
       const { data } = await svc.from("autopilot_settings").select("*").eq("id", id).single();
-      const out = await discoverBrand(svc, await brandFromRow(svc, data));
+      const out = await discoverBrand(svc, await brandFromRow(svc, data), new Date(), "user");
       return NextResponse.json({ ok: true, ...out });
     } finally {
       await unlockBrand(svc, id);

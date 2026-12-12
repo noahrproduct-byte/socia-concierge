@@ -93,7 +93,8 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
   const kindByBuild = new Map<string, string>();
   for (const o of opps) if (o.status === "created" && o.buildId) kindByBuild.set(o.buildId, o.kind ?? "other");
   if (!kindByBuild.size) return [];
-  const { data: builds, error: e1 } = await scopeToWorkspace(svc.from("studio_builds").select("id, post_id").eq("user_id", ownerId).in("id", Array.from(kindByBuild.keys()).slice(0, 100)).not("post_id", "is", null), wsId);
+  const asked = new Set(Array.from(kindByBuild.keys()).slice(0, 100));
+  const { data: builds, error: e1 } = await scopeToWorkspace(svc.from("studio_builds").select("id, post_id").eq("user_id", ownerId).in("id", Array.from(asked)).not("post_id", "is", null), wsId);
   if (e1) throw e1;
   const kindByPost = new Map<string, string>();
   for (const b of (builds ?? []) as { id: string; post_id: string }[]) kindByPost.set(b.post_id, kindByBuild.get(b.id) ?? "other");
@@ -113,7 +114,8 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
   }
   // Videos made for a planned post and not published through SOCIA: the person's own "Already posted" link.
   const builtViaSocia = new Set(((builds ?? []) as { id: string }[]).map((b) => b.id));
-  const outside = opps.filter((o) => o.status === "created" && o.buildId && !builtViaSocia.has(o.buildId) && o.planRef && o.projectId);
+  // Only builds that were looked up and found unpublished through SOCIA: one never looked up is never counted twice.
+  const outside = opps.filter((o) => o.status === "created" && o.buildId && asked.has(o.buildId) && !builtViaSocia.has(o.buildId) && o.planRef && o.projectId);
   const planIds = Array.from(new Set(outside.map((o) => o.planRef!.planId))).slice(0, 20);
   if (planIds.length) {
     const { data: planRows, error: e3 } = await scopeToWorkspace(svc.from("plans").select("id, data").eq("user_id", ownerId).in("id", planIds), wsId);

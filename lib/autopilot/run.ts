@@ -59,7 +59,8 @@ export type DiscoverOutcome = { status: "done" | "skipped"; why?: string; opport
  * One discovery pass for one brand: read the library, ask the model what it can make, decide each opportunity's
  * readiness in code, save, and send at most the notices that are new.
  */
-export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Promise<DiscoverOutcome> {
+/** `source`: "user" for a refresh the person asked for, "background" for the job (the cost guard treats them differently). */
+export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), source: "user" | "background" = "background"): Promise<DiscoverOutcome> {
   const startedAt = now.toISOString();
   const done = (patch: Record<string, unknown> = {}) => svc.from("autopilot_settings").update({ discovered_at: startedAt, updated_at: startedAt, ...patch }).eq("id", b.settingsId);
   const ent = await getEntitlements(svc, b.ownerId);
@@ -72,6 +73,10 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   const lib = await readLibrary(svc, b.ownerId, b.wsId);
   const existing = await readOpportunities(svc, b.ownerId, b.wsId);
   if (!lib.observations.length) { await done(); return { status: "done", opportunities: 0 }; }
+  // Counted before the paid call, so a pass that fails (and is picked up again next run) still uses up the day's limit.
+  const counted = cleanMemory({ ...b.settings.memory, passes: pass.next });
+  const { error: countErr } = await svc.from("autopilot_settings").update({ memory: counted }).eq("id", b.settingsId);
+  if (countErr) return { status: "skipped", why: "unread" };
 
   const ws = b.wsId ? await getWorkspace(svc, b.ownerId, b.wsId).catch(() => null) : null;
   const acct = await accountContext(svc, b.ownerId, ws && !ws.isDefault ? ws : null).catch(() => null);
@@ -80,7 +85,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   const learning = await readLearning(svc, b.ownerId, b.wsId, existing).catch(() => null);
 
   // Every paid call of the pass is recorded under its own reference in the cost ledger (lib/autopilot/cost.ts).
-  const result = await withCostContext({ ownerId: b.ownerId, workspaceId: b.wsId, source: "background", ref: discoverCostRef(brandKey(b.wsId), now) }, () => discover({
+  const result = await withCostContext({ ownerId: b.ownerId, workspaceId: b.wsId, source, ref: discoverCostRef(b.ownerId, brandKey(b.wsId), now) }, () => discover({
     observations: lib.observations,
     existing: existing.filter((o) => o.status !== "created" && o.status !== "creating").slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title, status: o.status })),
     made: made.slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title })),
@@ -129,7 +134,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   }
 
   const wrong = new Set(b.settings.memory.wrong.map((w) => w.toLowerCase()));
-  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning), resultsAt: startedAt } : {}), passes: pass.next });
+  const memory = cleanMemory({ ...counted, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning), resultsAt: startedAt } : {}), passes: pass.next });
   await done({ memory });
 
   // No unnecessary notifications: at most one filming request and two "ready to make" notices per pass.
@@ -162,8 +167,10 @@ export const resultsDue = (memory: { resultsAt?: string | null }, now = Date.now
  * works them out again for a few brands (reads only, no model call) so the page and the next discovery pass see them.
  */
 export async function refreshResults(svc: Supa, limit = 5, now = new Date()): Promise<number> {
-  const { data } = await svc.from("autopilot_settings").select("*").neq("mode", "off").order("updated_at").limit(200);
-  const due = ((data ?? []) as Record<string, unknown>[]).filter((r) => resultsDue(cleanMemory(r.memory), now.getTime())).slice(0, limit);
+  const { data } = await svc.from("autopilot_settings").select("*").neq("mode", "off").limit(2000);
+  // Longest waiting first, so no brand is left behind however many there are.
+  const waited = (r: Record<string, unknown>) => { const at = cleanMemory(r.memory).resultsAt; return at ? Date.parse(at) : 0; };
+  const due = ((data ?? []) as Record<string, unknown>[]).filter((r) => resultsDue(cleanMemory(r.memory), now.getTime())).sort((a, b) => waited(a) - waited(b)).slice(0, limit);
   let n = 0;
   for (const row of due) {
     if (!(await lockBrand(svc, String(row.id)))) continue;
@@ -172,11 +179,11 @@ export async function refreshResults(svc: Supa, limit = 5, now = new Date()): Pr
       const opps = await readOpportunities(svc, b.ownerId, b.wsId);
       const made = opps.some((o) => o.status === "created" && o.buildId);
       const learning = made ? await readLearning(svc, b.ownerId, b.wsId, opps, now).catch(() => null) : null;
-      // Nothing made yet: the date alone moves, so the brand isn't read again for a day.
-      if (made && !learning?.resultsRead) continue;
-      const memory = cleanMemory({ ...b.settings.memory, ...(learning ? { results: resultLines(learning) } : {}), resultsAt: now.toISOString() });
+      // Nothing made yet, or a read that failed: the date alone moves (results kept as they were), tried again tomorrow.
+      const read = Boolean(learning?.resultsRead);
+      const memory = cleanMemory({ ...b.settings.memory, ...(read && learning ? { results: resultLines(learning) } : {}), resultsAt: now.toISOString() });
       await svc.from("autopilot_settings").update({ memory }).eq("id", b.settingsId);
-      n++;
+      if (read || !made) n++;
     } catch (e) {
       console.error("[autopilot] results refresh failed:", (e as Error)?.message ?? e);
     } finally {
