@@ -99,8 +99,11 @@ export function placeClips(shots: FootageShot[], open: boolean[], clips: Footage
  */
 export function planWithTakes(base: CreativePlan | null | undefined, beats: PlanBeat[], opts: { title?: string; direction?: string; editing?: string; ids?: { planId: string | null; postId: string | null } }): CreativePlan | null {
   const take = (k: number) => ({ clipId: beats[k]?.takes?.chosen ?? null, ...(beats[k]?.takes?.skipped && !beats[k]?.takes?.chosen ? { skipped: true as const } : {}) });
-  const plan = base && base.beats.length === beats.length
-    ? { ...base, beats: base.beats.map((b, k) => ({ ...b, label: beats[k].label || b.label, ...take(k) })) }
+  // The workspace plan is used only when its shots are the post's shots: same count and the same times (the post keeps
+  // them rounded to whole seconds). Otherwise the storyboard alone, so a take never lands on another shot.
+  const lined = base && base.beats.length === beats.length && base.beats.every((b, k) => Math.round(b.from) === Math.round(beats[k].from) && Math.round(b.to) === Math.round(beats[k].to));
+  const plan = lined
+    ? { ...base!, beats: base!.beats.map((b, k) => ({ ...b, label: beats[k].label || b.label, ...take(k) })) }
     : planFromGuided(beats, { title: opts.title, direction: opts.direction, editing: opts.editing });
   return plan ? { ...plan, ...(opts.ids ? { ids: opts.ids } : {}) } : null;
 }

@@ -63,6 +63,12 @@ describe("the plan kept on the video", () => {
     expect(p.ids).toEqual({ planId: "p", postId: "q" });
     expect(JSON.stringify(p)).not.toMatch(/"idea"/);
   });
+  it("falls back to the storyboard when the plan has the same number of shots at other times", () => {
+    const moved = { ...base, beats: [{ ...base.beats[0], from: 0, to: 4 }, { ...base.beats[1], from: 4, to: 6 }] };
+    const p = planWithTakes(moved, beats, {})!;
+    expect(p.source).toBe("guided");
+    expect(p.beats.map((b) => [b.from, b.to, b.clipId ?? null])).toEqual([[0, 3, ID(1)], [3, 6, null]]);
+  });
   it("falls back to the storyboard when the shots don't line up", () => {
     const p = planWithTakes({ ...base, beats: base.beats.slice(0, 1) }, beats, { title: "T" })!;
     expect(p.brief.title).toBe("T");

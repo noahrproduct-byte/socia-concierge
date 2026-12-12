@@ -22,11 +22,6 @@ import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { planFromWorkspace, type CreativePlan } from "@/lib/studioClips/creativePlan";
 
-/** The workspace plan in the editor's shape, with the Reels the person picked as its references. */
-function basePlanOf(p: WsPlan, refs: { url: string; creator: string; platform: string; format: string }[]): CreativePlan | null {
-  const plan = planFromWorkspace(p);
-  return plan && refs.length ? { ...plan, references: refs.slice(0, 5).map((r) => ({ name: `${r.creator} ${r.format}`.trim(), url: r.url, creator: r.creator, platform: r.platform })) } : plan;
-}
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
 import { cleanBeats } from "@/lib/planItems";
 import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
@@ -51,6 +46,19 @@ export function ideaExample(niche: string | null): string {
   if (/beauty|skin|hair|salon/.test(n)) return "I want a before and after of one client's transformation.";
   if (/fashion|style|clothing/.test(n)) return "I want to style one piece three different ways.";
   return "Describe the video you want to make, even if it's just a rough idea.";
+}
+
+/** The workspace plan in the editor's shape (planFromWorkspace), with what it doesn't carry: the storyline, voiceover,
+ * caption, each shot's angle and move, and the Reels the person picked as references. */
+function basePlanOf(p: WsPlan, refs: { url: string; creator: string; platform: string; format: string }[]): CreativePlan | null {
+  const plan = planFromWorkspace(p);
+  if (!plan) return null;
+  return {
+    ...plan,
+    ...(p.direction ? { storyline: p.direction } : {}), ...(p.voiceover ? { voiceover: p.voiceover } : {}), ...(p.caption ? { caption: p.caption } : {}),
+    beats: plan.beats.map((b) => { const x = p.shots.find((s) => s.from === b.from && s.to === b.to); return { ...b, ...(x?.angle ? { angle: x.angle } : {}), ...(x?.move ? { move: x.move } : {}) }; }),
+    ...(refs.length ? { references: refs.slice(0, 5).map((r) => ({ name: `${r.creator} ${r.format}`.trim(), url: r.url, creator: r.creator, platform: r.platform })) } : {}),
+  };
 }
 
 export default function VideoWorkspace({ onBack, niche, brandKey, planId, planItems, onPlanSaved }: {

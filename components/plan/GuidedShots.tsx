@@ -24,8 +24,6 @@ import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
 
-/** The plan around the shots (from the video workspace or the Planner post), kept with the video Build My Video makes. */
-
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
 export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
   const t = shotPlanText(beats, { direction, editing });
