@@ -107,7 +107,7 @@ const watchedReel = z.object({
 
 const counts = z.object({
   accounts: count, accountsRead: count, reelsRead: count, proven: count, toWatch: count, watched: count,
-  withFrames: count.optional(), patterns: count,
+  withFrames: count.optional(), reused: count.optional(), patterns: count,
 }).strict();
 
 const stateShape = {

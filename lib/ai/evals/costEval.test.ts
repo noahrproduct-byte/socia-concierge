@@ -211,16 +211,18 @@ describe("budget", () => {
   });
 
   it("the comparison arms carry no cache marker; only the measured cache pair does", () => {
-    for (const name of ["small", "medium", "large"] as PlanName[]) {
+    for (const name of ["first", "small", "medium", "large"] as PlanName[]) {
       const plan = buildPlan(name);
       for (const u of plan.units) for (const j of u.jobs) expect(JSON.stringify(j.params)).not.toContain("cache_control");
+      // The first plan has no plan_step_idea, so no cache pair.
+      if (name === "first") { expect(plan.cacheProbe).toBeNull(); continue; }
       expect(plan.cacheProbe?.jobs.map((j) => j.caseId)).toEqual(CACHE_PROBE_CASES);
       for (const j of plan.cacheProbe!.jobs) expect(JSON.stringify(j.params)).toContain('"ttl":"1h"');
     }
   });
 
   it("an arm that changes two things (d) is only in a plan that also has its one-change arms (b) and (c)", () => {
-    for (const name of ["small", "medium", "large"] as PlanName[]) {
+    for (const name of ["first", "small", "medium", "large"] as PlanName[]) {
       for (const pt of PLANS[name].tasks) {
         if (!pt.arms.includes("cheaper-model-lower-effort")) continue;
         const arms = armsFor(pt.task);
@@ -232,7 +234,7 @@ describe("budget", () => {
     }
   });
 
-  for (const name of ["small", "medium", "large"] as PlanName[]) {
+  for (const name of ["first", "small", "medium", "large"] as PlanName[]) {
     it(`the ${name} plan: its maximum is the sum of every call's ceiling and stays under its target`, () => {
       const plan = buildPlan(name);
       const worst = (j: { params: Params }) => worstCaseUsd(strictSizeOf(j.params as never), priceOf(String(j.params.model)));
