@@ -269,7 +269,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   if (scene.kind === "counter") {
     // Counts over most of the card's time, easing into the figure said, then holds it.
     const runs = Math.max(18, Math.round(span.durationInFrames * 0.6));
-    const counted = interpolate(f, [2, runs], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+    const counted = scene.still ? 1 : interpolate(f, [2, runs], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
     const size = scene.text.length <= 4 ? 236 : scene.text.length <= 7 ? 172 : 124;
     return (
       <div style={{ ...card, textAlign: "center" }}>

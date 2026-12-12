@@ -7,6 +7,7 @@ import { buildPlayerData } from "@/lib/studioClips/server";
 import { effectAt, sceneSpans, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { MAX_EFFECTS, isSceneFx } from "@/lib/studioClips/sceneFx";
 import { picturesFor } from "@/lib/studioClips/visualsModel";
+import { numbersEveryShot } from "@/lib/studioClips/numberedPick";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
@@ -38,7 +39,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
     const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));
     const said = tokens(body.edl, words).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
-    if (!said.length) return NextResponse.json({ scenes: body.edl.scenes ?? [], pictures: 0, effects: 0 });
+    // No talking, or every shot already has the number the person asked for: no pictures over it.
+    if (!said.length || numbersEveryShot(body.edl)) return NextResponse.json({ scenes: body.edl.scenes ?? [], pictures: 0, effects: 0 });
     const wanted = (Array.isArray(body.wanted) ? body.wanted : []).filter(isSceneFx).filter((v, i, a) => a.indexOf(v) === i).slice(0, MAX_EFFECTS);
     const pictures = await picturesFor(said, prompt, ctx.ownerId, wanted, Boolean(body.edl.logo?.src));
     let scenes = pictures.length ? withPictures(body.edl, pictures, words) : body.edl.scenes ?? [];

@@ -75,6 +75,8 @@ export type EdlScene = {
   points?: ScenePoint[];
   /** chart: bars (default) or a line */
   chart?: "bar" | "line";
+  /** counter: shows its number from the start instead of counting up to it (a number on each shot, numberedPick.ts) */
+  still?: true;
 };
 
 export const MAX_SCENES = 6;
@@ -375,6 +377,7 @@ function sanitizeCard(kind: CardKind, o: Record<string, unknown>, scene: EdlScen
     const v = figureValue(scene.text);
     if (v == null || v > 1e9) return null;
     scene.text = scene.text.slice(0, 12);
+    if (o.still === true) scene.still = true;
   } else if (kind === "timer") {
     const v = figureValue(scene.text);
     const unit: TimerUnit = o.unit === "min" || o.unit === "hr" ? o.unit : "sec";
