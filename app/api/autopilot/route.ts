@@ -1,3 +1,4 @@
+import { emailOn } from "@/lib/autopilot/email";
 import { NextResponse } from "next/server";
 import { studioRequest } from "@/lib/studioClips/auth";
 import { can, forbiddenCopy } from "@/lib/context";
@@ -64,7 +65,7 @@ export async function GET(req: Request) {
       ? await Promise.all([spentThisMonth(svc, ctx.ownerId, wsId), startedThisWeek(svc, ctx.ownerId, wsId), creditBalance(ctx.ownerId, ent).catch(() => null)])
       : [0, 0, null];
     return NextResponse.json({
-      available: true, setup, setupHint: setup ? null : SETUP_HINT, plan: ent.plan,
+      available: true, setup, setupHint: setup ? null : SETUP_HINT, plan: ent.plan, emailOn: emailOn(),
       canManage: can(ctx, "manage_workspace"), canDraft: can(ctx, "draft"),
       settings, opportunities, costs,
       usage: { spentThisMonth: spent, startedThisWeek: week, balance },
@@ -142,7 +143,7 @@ export async function POST(req: Request) {
     if (!(await lockBrand(svc, id))) return NextResponse.json({ ok: true, running: true });
     try {
       const { data } = await svc.from("autopilot_settings").select("*").eq("id", id).single();
-      const out = await discoverBrand(svc, await brandFromRow(svc, data));
+      const out = await discoverBrand(svc, await brandFromRow(svc, data), new Date(), "user");
       return NextResponse.json({ ok: true, ...out });
     } finally {
       await unlockBrand(svc, id);

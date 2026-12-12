@@ -26,6 +26,7 @@ type State = {
   settings?: AutopilotSettings | null;
   opportunities?: Opportunity[];
   costs: { video: number; analysis: number };
+  emailOn?: boolean;
   usage?: { spentThisMonth: number | null; startedThisWeek: number | null; balance: number | null };
   library?: { total: number; pending: number; query: string; clips: Clip[] };
 };
@@ -382,7 +383,7 @@ export default function AutopilotPage() {
       />
 
       <Drawer open={prefsOpen} onOpenChange={setPrefsOpen} title="Limits and preferences">
-        <Prefs s={s} costs={data.costs} onSave={async (body) => { if (await patchSettings(body, "prefs")) { setPrefsOpen(false); void load(); } }} busy={busy === "prefs"} />
+        <Prefs s={s} costs={data.costs} emailOn={Boolean(data.emailOn)} onSave={async (body) => { if (await patchSettings(body, "prefs")) { setPrefsOpen(false); void load(); } }} busy={busy === "prefs"} />
       </Drawer>
 
       <Dialog open={Boolean(preview)} onOpenChange={(o) => { if (!o) setPreview(null); }} title={preview?.name ?? "Clip"} width={420}>
@@ -423,7 +424,7 @@ function OppRow({ o, clips, mode, canDraft, busy, costs, onAction }: { o: Opport
   );
 }
 
-function Prefs({ s, costs, onSave, busy }: { s: AutopilotSettings; costs: { video: number }; onSave: (body: Record<string, unknown>) => void; busy: boolean }) {
+function Prefs({ s, costs, emailOn, onSave, busy }: { s: AutopilotSettings; costs: { video: number }; emailOn: boolean; onSave: (body: Record<string, unknown>) => void; busy: boolean }) {
   const [weekly, setWeekly] = useState(String(s.weeklyMax));
   const [budget, setBudget] = useState(String(s.monthlyCredits));
   const [types, setTypes] = useState<string[]>(s.contentTypes);
@@ -460,7 +461,9 @@ function Prefs({ s, costs, onSave, busy }: { s: AutopilotSettings; costs: { vide
         <div className="ap-switch"><Switch checked={notify.missing} onCheckedChange={(v) => setNotify({ ...notify, missing: v })} label="One shot is missing" /> One shot is missing</div>
         <div className="ap-switch"><Switch checked={notify.budget} onCheckedChange={(v) => setNotify({ ...notify, budget: v })} label="A limit is reached" /> A limit is reached</div>
         <div className="ap-switch"><Switch checked={notify.failed} onCheckedChange={(v) => setNotify({ ...notify, failed: v })} label="Something fails" /> Something fails</div>
-        <p className="ap-meta">Notices appear in the bell in SOCIA. Autopilot doesn&apos;t send email or phone notifications.</p>
+        {emailOn
+          ? <div className="ap-switch"><Switch checked={notify.email} onCheckedChange={(v) => setNotify({ ...notify, email: v })} label="Also by email, to the account owner" /> Also by email, to the account owner&apos;s address</div>
+          : <p className="ap-meta">Notices appear in the bell in SOCIA. Autopilot doesn&apos;t send email or phone notifications.</p>}
       </fieldset>
       <Button type="submit" variant="primary" busy={busy}>Save</Button>
     </form>

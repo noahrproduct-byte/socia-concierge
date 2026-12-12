@@ -14,6 +14,8 @@ import { actionCredits } from "@/lib/credits/config";
 import { creditBalance, refundCredits, spendCredits, CreditsError } from "@/lib/credits/ledger";
 import { getWorkspace } from "@/lib/workspaces";
 import { markCutCounted } from "@/lib/studioClips/cutMeter";
+import { withCostContext } from "@/lib/costLedger/guard";
+import { buildCostRef } from "./cost";
 import { accountContext, buildFromBrief, copyClipsInto, createProject, clipRows } from "@/lib/studioClips/server";
 import { monthKey } from "@/lib/aiSpend";
 import { budgetNotice, failedNotice, notifyBrand, readyNotice } from "./notify";
@@ -44,7 +46,7 @@ export const HOLD_COPY: Record<HoldWhy, string> = {
 };
 
 export type CreateOutcome =
-  | { status: "created"; projectId: string; buildId: string; seconds: number }
+  | { status: "created"; projectId: string; buildId: string; seconds: number; costRef: { kind: string; id: string } }
   | { status: "held"; why: HoldWhy }
   | { status: "failed"; error: string };
 
@@ -189,7 +191,10 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     const ws = wsId ? await getWorkspace(svc, ownerId, wsId).catch(() => null) : null;
     const acct = await accountContext(svc, ownerId, ws && !ws.isDefault ? ws : null, wsId);
     const guide = guideFor(o, names, settings.platforms);
-    const build = await buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, reference: null });
+    // The build's paid calls go into the cost ledger under the attempt's own reference (lib/autopilot/cost.ts), so
+    // what one Autopilot video really costs can be read back by provider.
+    const build = await withCostContext({ ownerId, workspaceId: wsId, source: c.manual ? "user" : "background", creditsPaid: true, ref: buildCostRef(ref.id) },
+      () => buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, reference: null }));
     // The video was paid for here: opening it in the editor must not count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(svc, ownerId, wsId, build.id);
     const notes = afterNotes(o, c.observations);
@@ -197,7 +202,7 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     if (o.planRef) await linkPlanItem(svc, ownerId, wsId, o.planRef, project.id);
     await notifyBrand(svc, owner, settings.notify, [{ kind: "ready", alert: readyNotice({ ...o, projectId: project.id }, build.durationSec, footageWords(o, c.observations)) }]);
     await noteLibraryChanged(ownerId, wsId);
-    return { status: "created", projectId: project.id, buildId: build.id, seconds: build.durationSec };
+    return { status: "created", projectId: project.id, buildId: build.id, seconds: build.durationSec, costRef: buildCostRef(ref.id) };
   } catch (e) {
     const msg = (e as Error)?.message ?? "The video didn't come out.";
     console.error("[autopilot] create failed:", msg);
