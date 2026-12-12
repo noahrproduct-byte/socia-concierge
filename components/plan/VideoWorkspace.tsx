@@ -22,7 +22,7 @@ import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
 import { cleanBeats } from "@/lib/planItems";
-import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, creativeBaseOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -356,7 +356,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             <li>About {Math.round(s.plan ? planSeconds(s.plan) : chosen.segments.length ? chosen.segments[chosen.segments.length - 1].to : chosen.seconds)} seconds</li>
             <li>Vertical video</li>
             <li>{s.plan ? s.plan.shots.length : segs.length} {(s.plan ? s.plan.shots.length : segs.length) === 1 ? "shot" : "shots"}</li>
-            <li>{filmingDifficulty(chosen)}</li>
+            <li>{filmingDifficulty(s.plan ? { segments: s.plan.shots.map((x) => ({ title: x.film })) } : chosen)}</li>
           </ul>
         </div>
         <ol className="vw-steps" aria-label="Progress">
@@ -414,6 +414,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             beats={post.beats}
             footage={post.footage}
             built={post.built}
+            creative={creativeBaseOf(s.plan, s.idea, picked, { planId: planId ?? null, postId: post.id ?? null })}
+            resumeKey={post.id}
             idea={s.idea || s.plan.title}
             direction={s.plan.direction}
             editing={s.plan.editing}

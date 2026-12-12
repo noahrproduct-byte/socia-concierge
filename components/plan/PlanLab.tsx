@@ -119,10 +119,21 @@ const labPlan = {
   caption: "Day 1 of 30.", hashtags: ["buildinpublic"], cta: "Follow for day 2", postTime: "",
 };
 
+const LAB_FOOTAGE = "00000000-0000-4000-8000-0000000f0074";
+const labFacts = (brightness: "dark" | "ok", hasAudio: boolean) => ({ method: "mediabunny" as const, visual: { sampled: [], sceneCuts: null, medianLuma: 90, brightness, contrast: "ok" as const, warmth: "neutral" as const, clippedHighlights: false, crushedShadows: false }, audio: { hasAudio, rmsDb: null, peakDb: null, audibleRatio: null, silences: [], level: hasAudio ? "ok" as const : "silent" as const } });
+const labClips = [
+  { id: "00000000-0000-4000-8000-00000000c001", name: "desk-talk.mov", status: "uploaded", durationSec: 11.4, width: 1080, height: 1920, facts: labFacts("ok", true), card: null, frames: [{ t: 0, url: "/landing/reel.jpg" }] },
+  { id: "00000000-0000-4000-8000-00000000c002", name: "screen-recording.mov", status: "uploaded", durationSec: 6.2, width: 1920, height: 1080, facts: labFacts("ok", false), card: null, frames: [{ t: 0, url: "/landing/quiet.jpg" }] },
+  { id: "00000000-0000-4000-8000-00000000c003", name: "dashboard.mov", status: "uploaded", durationSec: 3, width: 1080, height: 1920, facts: labFacts("dark", true), card: null, frames: [{ t: 0, url: "/landing/cafe/espresso.jpg" }] },
+];
+
 export default function PlanLab() {
   const [brandKey, setBrandKey] = useState<string | null>(null);
+  const [planId, setPlanId] = useState<string | null>(null);
   useEffect(() => {
     setBrandKey(`lab.${new URLSearchParams(window.location.search).get("brand") ?? "a"}`);
+    const film = new URLSearchParams(window.location.search).get("film") === "1";
+    setPlanId(film ? "lab-plan" : null);
     const real = window.fetch.bind(window);
     window.fetch = async (url, init) => {
       if (String(url).startsWith("/api/plan/video")) {
@@ -132,6 +143,21 @@ export default function PlanLab() {
         const lines = [{ stage: "Reading your idea" }, { stage: "Searching YouTube Shorts (3 searches) and reading Instagram accounts" }, { stage: "Choosing the closest of 96 videos and laying out three timelines" }, { stage: "Writing what to film, say and edit in each part" }, { done: research }];
         const body = new ReadableStream({ async start(c) { for (const l of lines) { await new Promise((r) => setTimeout(r, 500)); c.enqueue(enc.encode(`${JSON.stringify(l)}\n`)); } c.close(); } });
         return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
+      }
+      // ?film=1: the plan is "saved" (an id, its posts get ids) and the footage, playback and Build My Video answer
+      // from made-up data, so Start filming and the filming steps can be checked here. Uploading is not mocked.
+      if (film) {
+        const u = String(url);
+        const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+        if (u === "/api/plans" && init?.method === "PATCH") {
+          const items = ((JSON.parse(String(init.body)) as { weeklyPlan: Record<string, unknown>[] }).weeklyPlan).map((it, k) => ({ ...it, id: it.id ?? `lab-new-${k}`, ...(it.source === "own" && !it.footage ? { footage: LAB_FOOTAGE } : {}) }));
+          return json({ plan: { data: { weeklyPlan: items } } });
+        }
+        if (u === `/api/studio/projects/${LAB_FOOTAGE}`) return json({ id: LAB_FOOTAGE, clips: labClips });
+        if (u.startsWith("/api/studio/clips/")) return json({ url: "/landing/reel.mp4", name: "clip" });
+        if (u === "/api/studio/projects" && init?.method === "POST") return json({ id: "00000000-0000-4000-8000-00000000b11d" });
+        if (u.endsWith("/creative-plan") && init?.method === "PUT") { sessionStorage.setItem("lab.creativePlan", String(init.body)); return json({ ok: true }); }
+        if (u.startsWith("/api/studio/projects/")) return json({ id: "x", clips: [] });
       }
       return real(url, init);
     };
@@ -143,7 +169,7 @@ export default function PlanLab() {
       {/* Lab only: change the brand in place, as the brand switcher does (the page stays mounted). */}
       <p className="vw-muted" role="note">Development page with made-up data. Nothing here calls SOCIA&apos;s research.</p>
       <button type="button" className="ov-btn ghost small" data-lab-switch onClick={() => setBrandKey((k) => (k === "lab.a" ? "lab.b" : "lab.a"))}>Lab: switch brand ({brandKey})</button>
-      <ContentPlanClient context={{ ...context, brandKey }} initial={{ data, id: null }} />
+      <ContentPlanClient context={{ ...context, brandKey }} initial={{ data, id: planId }} />
       <div className="dash-stack">
         <PlanRows planId="lab" items={data.weeklyPlan} rows={[
           { index: 0, title: "Over 2 million views for one pizza spot", day: "Tuesday", stage: 1, animated: false },
