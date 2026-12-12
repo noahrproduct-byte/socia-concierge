@@ -637,6 +637,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
   // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
   if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
+  Object.assign(edl, numberEachShot(edl, person));
   withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
@@ -981,6 +982,9 @@ export async function buildFromBrief(client: Supa, args: {
   // The model's own lines about a timer ("No stopwatch appears in any clip... Nothing was added") would contradict the
   // one SOCIA draws (Noah, 2026-12-11): the note about the drawn stopwatch is the only one.
   if (stopwatch) { edl.stopwatch = stopwatch; edl.notes = [...edl.notes.filter((n) => !STOPWATCH_DENIAL.test(n)), stopwatchNote(stopwatch)]; }
+  // "A number on each clip … comment which one" (numberedPick.ts): last, once the clips SOCIA added, the joins and the
+  // theme are final, so each number sits on its own shot.
+  replaceCut(edl, numberEachShot(edl, prompt));
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
@@ -1067,8 +1071,7 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
   const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  // "A number on each clip … comment which one": every shot numbered 1 to N in order, and the ask on screen (numberedPick.ts).
-  const edl = numberEachShot(keepPersonLines(shapedEdl, raw.text, person), person);
+  const edl = keepPersonLines(shapedEdl, raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);

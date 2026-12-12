@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksNumberEach, numberEachShot, numbersEveryShot, realignNumbers, COMMENT_LINE } from "./numberedPick";
+import { asksComment, asksNumberEach, numberEachShot, numbersEveryShot, COMMENT_LINE } from "./numberedPick";
 import { sanitizeScenes, sceneSpans } from "./scenes";
 import { validateEdl } from "./edl";
 import type { Edl } from "./types";
@@ -42,12 +42,33 @@ describe("a number on each clip", () => {
     spans.slice(0, -1).forEach((s, i) => expect(s.from + s.durationInFrames).toBeLessThanOrEqual(spans[i + 1].from));
   });
 
-  it("leaves a cut alone when nothing was asked, and moves the numbers with their shots when the joins change", () => {
+  it("leaves a cut alone when nothing was asked, and counts one shot per clip (jump-cut pieces, a clip seen again)", () => {
     const plain = cut(6);
     expect(numberEachShot(plain, "make it fast")).toBe(plain);
-    const numbered = numberEachShot(cut(6), NOAH);
-    const dissolved = realignNumbers({ ...numbered, segments: numbered.segments.map((s, i) => (i ? { ...s, transition: "fade" as const } : s)) });
-    expect(dissolved.scenes?.length).toBe(6);
-    expect(dissolved.scenes?.[1].atSec).toBeLessThan(3);
+    const base = cut(4);
+    const [a, b, c, d] = base.segments;
+    const pieces = { ...base, segments: [a, { ...b, out: 1.4 }, { ...b, in: 1.6, out: 3 }, c, { ...a, in: 3, out: 6 }, d] };
+    expect(numberEachShot(pieces, NOAH).scenes?.map((s) => s.text)).toEqual(["1", "2", "3", "1", "4"]);
+  });
+
+  it("not for other uses of number, and the comment ask only when asked and not said already", () => {
+    for (const x of ["show our phone number on each clip", "use any number of clips, keep each clip under 2 seconds", "put our phone number at the end, one to two minutes long"]) expect(asksNumberEach(x), x).toBe(false);
+    for (const x of ["label each clip 1 to 6", "put 1, 2, 3 on each clip"]) expect(asksNumberEach(x), x).toBe(true);
+    expect(asksComment("don't add a comment ask")).toBe(false);
+    expect(asksComment("then make a comment")).toBe(true);
+    const carded = { ...cut(6), endCard: { cta: "Comment which one you want" } } as Edl;
+    expect(numberEachShot(carded, NOAH).text.some((t) => t.text === COMMENT_LINE)).toBe(false);
+  });
+});
+
+describe("numbered last in the build (review 2026-12-11: numbering inside shaped() went stale once SOCIA added clips)", () => {
+  it("the brief build numbers after fillCut, the second finish and the theme; shaped() does not number", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+    const shaped = src.slice(src.indexOf("export function shaped("), src.indexOf("const UNDER_TARGET_NOTE"));
+    expect(shaped).not.toContain("numberEachShot");
+    const at = src.indexOf("replaceCut(edl, numberEachShot(edl, prompt))");
+    expect(at).toBeGreaterThan(src.indexOf("const filled = fillCut("));
+    expect(at).toBeGreaterThan(src.indexOf("const themed = withDefaultTheme(edl, forEdl, preset?.style"));
   });
 });

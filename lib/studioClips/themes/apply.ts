@@ -6,7 +6,6 @@
 // therefore instant and reversible, and the person's own changes on top of a
 // theme are kept as a diff (edl.theme.overrides) that "Reset to theme"
 // clears. Pure, unit-tested (apply.test.ts).
-import { realignNumbers } from "../numberedPick";
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
 import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
@@ -154,8 +153,7 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
     const { slot: mine, ...rest } = t;
     return { ...rest, text: fit.text, presetId: fit.preset.id, ...(fit.slot ? { slot: fit.slot } : mine ? { slot: mine } : {}) };
   });
-  // Numbers the person asked for on each shot move with their shots when the transitions change (numberedPick.ts).
-  const out: Edl = realignNumbers({ ...edl, segments, text, style: styleFromTheme(theme), theme: { id: theme.id } });
+  const out: Edl = { ...edl, segments, text, style: styleFromTheme(theme), theme: { id: theme.id } };
   // A theme without captions keeps them off (the switch the person has); leaving one for a theme with captions
   // gives the switch back, and the auto-edit puts them on where there is speech.
   // Only on the way INTO such a theme: a change made on top of it (a font, a colour, a caption style) re-applies the

@@ -1,4 +1,3 @@
-import { numbersEveryShot } from "@/lib/studioClips/numberedPick";
 import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
@@ -8,6 +7,7 @@ import { buildPlayerData } from "@/lib/studioClips/server";
 import { effectAt, sceneSpans, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { MAX_EFFECTS, isSceneFx } from "@/lib/studioClips/sceneFx";
 import { picturesFor } from "@/lib/studioClips/visualsModel";
+import { numbersEveryShot } from "@/lib/studioClips/numberedPick";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
