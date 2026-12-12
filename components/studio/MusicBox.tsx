@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, ListMusic, ListPlus, Loader2, Music, Pause, Pencil, Play, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { decodeFile, saveSoundPart } from "@/lib/music/soundFile";
 import { fmtClock, type Edl } from "@/lib/studioClips/types";
-import type { Soundtrack } from "@/lib/music/taste";
+import { startLevels, type Soundtrack } from "@/lib/music/taste";
 import type { Track } from "@/lib/music/tracks";
 import { addList, filterTracks, normalizePlaylists, removeList, toggleInList, type Playlist } from "@/lib/music/playlists";
 import { soundName } from "@/lib/music/soundName";
@@ -61,7 +61,7 @@ function peaksBetween(buf: AudioBuffer, fromSec: number, toSec: number, bars: nu
   return out;
 }
 
-export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0, onSoundtrack, onLevels, onDuck, onTrackUrl, onStart, videoSec = 0, trackUrl = null, notPlaying = false }: {
+export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0, speaks = false, onSoundtrack, onLevels, onDuck, onTrackUrl, onStart, videoSec = 0, trackUrl = null, notPlaying = false }: {
   /** The cut's stored music wasn't served this time (components/studio/CutMusicCard.tsx says why): no levels for it, only taking it out. */
   notPlaying?: boolean;
   buildId: string;
@@ -70,6 +70,11 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
   fixture: boolean;
   /** how much of the cut has speech, 0..100 from the transcript; 0 when nobody speaks */
   speechPct?: number;
+  /**
+   * Whether someone is really talking in the cut (lib/music/taste.ts cutSpeaks: 8 words or more heard). A track is
+   * first added at the talking mix only then; otherwise the music leads and the room sits under it, as QuickEdit does.
+   */
+  speaks?: boolean;
   /** the server set (or, with null, removed) the cut's soundtrack */
   onSoundtrack: (s: Soundtrack | null) => void;
   /** the person moved a level slider (one undo step; saved with the cut) */
@@ -266,7 +271,9 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
 
   const putInCut = async (t: Track) => {
     setError(null); setBusyId(t.id);
-    const levels = st ? { musicVolume: st.musicVolume, originalVolume: st.originalVolume, duck: st.duck } : speechPct > 0 ? { musicVolume: 0.35, originalVolume: 1, duck: true } : { musicVolume: 0.85, originalVolume: 0.2 };
+    // A food reel with one "okay, okay" in it is not a talking video (2026-12-11: the Dough to box cut got music at 35%
+    // and ducking because a clip had two words in it).
+    const levels = st ? { musicVolume: st.musicVolume, originalVolume: st.originalVolume, duck: st.duck } : { ...startLevels(speaks), ...(speaks ? { duck: true } : {}) };
     const res = await fetch(`/api/studio/builds/${buildId}/music/${t.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(levels) }).catch(() => null);
     const j = res ? ((await res.json().catch(() => null)) as { soundtrack?: Soundtrack; url?: string | null; error?: string } | null) : null;
     setBusyId(null);
