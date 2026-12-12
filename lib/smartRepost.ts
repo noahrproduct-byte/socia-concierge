@@ -11,6 +11,7 @@
 //   must not have gone out on that platform again within `gapDays`;
 // - duplicates: no draft, scheduled or publishing SOCIA post with the same
 //   text exists already;
+// - not for repeating: closures, hiring, apologies, tributes, news, anything tagging other people;
 // - time-bound content: captions that read as a promotion, an event or a
 //   date (sale, % off, today only, a month name with a day, a year) are
 //   left out, because SOCIA can't tell whether they still hold;
@@ -74,6 +75,19 @@ export function isTimeBound(caption: string): boolean {
   return TIME_BOUND.some((re) => re.test(caption));
 }
 
+// Posts that were right once and wrong later, or that are not the brand's to repeat: closures and stock, hiring,
+// apologies and recalls, tributes, news, and anything that tags or thanks other people. Conservative: a false match
+// only means a post is not suggested.
+const NOT_FOR_REPOST = [
+  /\b(closed|closing|sold out|out of stock|back in stock|restock|hiring|we'?re hiring|now hiring|job opening|recall|apolog(y|ies|ize|ise)|we'?re sorry|sorry for|rest in peace|r\.?i\.?p\b|in memory|passed away|condolences|breaking|announcement|update:|moving|relocat|new location|price (change|increase)|prices? (are|have) (going|gone)|waitlist|booking(s)? (open|close))\b/i,
+  /@[a-z0-9._]{2,}/i,
+];
+
+/** True for a caption SOCIA never suggests again. */
+export function isNotForRepost(caption: string): boolean {
+  return NOT_FOR_REPOST.some((re) => re.test(caption));
+}
+
 /** A SOCIA post the account holds: its text, status, platforms and when it went out or is set to. */
 export type HeldPost = { caption: string; status: string; platforms: Platform[]; at: string | null };
 
@@ -99,7 +113,7 @@ export function repostPicks(input: { posts: RepurposePost[]; held: HeldPost[]; c
     if (!Number.isFinite(t)) continue;
     const ageDays = Math.floor((now - t) / DAY);
     if (ageDays < settings.minAgeDays || ageDays > REPOST_WINDOW_DAYS) continue;
-    if (!p.caption.trim() || isTimeBound(p.caption)) continue;
+    if (!p.caption.trim() || isTimeBound(p.caption) || isNotForRepost(p.caption)) continue;
     // The same text twice in the list (an earlier repost of it) is offered once at most.
     if (seen.some((s) => sameText(s, p.caption))) continue;
     // Went out again on this platform within the gap (a later post with the same text).
