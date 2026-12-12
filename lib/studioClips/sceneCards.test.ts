@@ -3,6 +3,7 @@ import { findScenes, sanitizeScenes, sceneSpans, tokens, type EdlScene } from ".
 import { revalidateEdl, type ClipForEdl } from "./edl";
 import { cardsFrom, effectsFrom, figureSaid, picturesFrom } from "./visualsModel";
 import type { Edl, TranscriptWord } from "./types";
+import { timeline } from "./timeline";
 
 // The motion cards (scenes.ts CardKind): fields checked and clamped on save, placed by the cut's one visuals
 // call (visualsModel.ts cardsFrom) only from figures and items that were said, and no change to a cut without them.
@@ -203,5 +204,44 @@ describe("graphics asked for: the review's honesty cases", () => {
     const far = at.sec + 15;
     expect(cardsFrom({ cards: [{ sec: far, kind: "counter", dur: 3, text: "200" }] }, said, false, { cutSec: far + 10, typed: [] })).toEqual([]);
     expect(cardsFrom({ cards: [{ sec: at.sec, kind: "counter", dur: 3, text: "200" }] }, said, false, { cutSec: far + 10, typed: [] })).toHaveLength(1);
+  });
+});
+
+describe("cards the person asks for (2026-12-11: \"a number from 1 to 6 on each clip\" got three, missing 1, 4 and 5)", () => {
+  const ask = "add a small clean number from 1 to 6 on each clip, in order";
+  const answer = { cards: [1, 2, 3, 4, 5, 6].map((n) => ({ sec: (n - 1) * 3, dur: 2.5, kind: "counter", text: String(n) })) };
+  it("a typed run counts every number in it, and an ask may have up to six cards", async () => {
+    const { typedWords } = await import("./visualsModel");
+    const got = cardsFrom(answer, [], false, { cutSec: 18, typed: typedWords(ask) });
+    expect(got.map((c) => c.text)).toEqual(["1", "2", "3", "4", "5", "6"]);
+  });
+  it("SOCIA's own cards stay at three, and a number outside the typed run is still not made", async () => {
+    const { typedWords } = await import("./visualsModel");
+    expect(cardsFrom(answer, [{ text: "1", key: "c@0", sec: 0 }, { text: "2", key: "c@1", sec: 1 }]).length).toBeLessThanOrEqual(3);
+    const seven = { cards: [{ sec: 0, dur: 2.5, kind: "counter", text: "7" }] };
+    expect(cardsFrom(seven, [], false, { cutSec: 18, typed: typedWords(ask) })).toEqual([]);
+    expect(typedWords("1 to 100").map((w) => w.text)).not.toContain("50");
+  });
+});
+
+describe("asked cards, review fixes", () => {
+  it("1-6 and 1–6 count their ends; dates and lengths of time are not runs", async () => {
+    const { typedWords } = await import("./visualsModel");
+    const t = (x: string) => typedWords(x).map((w) => w.text);
+    for (const x of ["numbers 1-6 on each clip", "numbers 1–6 on each clip", "1 through 6", "numbers 1 to 6.", "number them 1-6.", "1-6. thanks", "on each clip 1 to 6", "shot 1 to 6"]) {
+      const said = typedWords(x);
+      for (const n of ["1", "2", "5", "6"]) expect(figureSaid(n, said), `${x}: ${n}`).toBe(true);
+    }
+    expect(t("made on 2026-12-31")).not.toContain("20");
+    expect(t("cook it 10-15 seconds")).not.toContain("12");
+    expect(t("12-15 s")).not.toContain("13");
+    expect(t("1.5-3.5")).not.toContain("2");
+    expect(t("put it on clip 3")).not.toContain("3");
+  });
+  it("a scene after a dropped one is still placed (checked against the last one kept)", () => {
+    const scenes: EdlScene[] = [0, 2, 4, 6].map((at, i) => ({ id: `g${i}`, kind: "counter", key: "", atSec: at, dur: 3, text: String(i + 1) }));
+    // 0-3 kept; 2 overlaps it (dropped); 4 starts after 3, so it is kept even though 2 was dropped.
+    expect(sceneSpans({ ...edl, scenes }, {}).map((s) => s.scene.text)).toEqual(["1", "3"]);
+    expect(timeline(edl).durationSec).toBeGreaterThan(7);
   });
 });

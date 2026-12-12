@@ -33,7 +33,16 @@ export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: 
   const fresh = await picturesFor(saidIn(edl, words), ask, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
   if (!fresh.length) return { scenes: edl.scenes ?? [], made: 0 };
   // Every new graphic gets an id of its own before it is merged, so the count below is of the ones that stayed.
-  const tagged = fresh.map((s, i) => ({ ...s, id: `a${i + 1}` }));
+  // Back-to-back graphics (a number on each shot) each end where the next one starts, so one longer than its shot
+  // doesn't push the rest off the cut.
+  // Each one's start on its own (placed together, the overlapping ones would already be gone).
+  const startOf = new Map(fresh.flatMap((s, i) => sceneSpans({ ...edl, scenes: [{ ...s, id: `a${i + 1}` }] }, words).map((sp) => [sp.scene.id, sp.from / FPS] as const)));
+  const order = [...startOf.entries()].sort((a, b) => a[1] - b[1]);
+  const tagged = fresh.map((s, i) => {
+    const id = `a${i + 1}`, at = startOf.get(id);
+    const next = at == null ? undefined : order.find(([, t]) => t > at + 0.01)?.[1];
+    return { ...s, id, ...(at != null && next != null && at + s.dur > next ? { dur: Math.round((next - at) * 100) / 100 } : {}) };
+  });
   const shown = sceneSpans({ ...edl, scenes: tagged }, words).map((sp) => sp.scene);
   if (!shown.length) return { scenes: edl.scenes ?? [], made: 0 };
   // Older pictures and effects stay where no new graphic lands on them.
