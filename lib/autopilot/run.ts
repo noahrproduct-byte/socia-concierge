@@ -15,7 +15,7 @@ import { discover } from "./discover";
 import { decide, footageSig, nextStatus, type Proposal } from "./classify";
 import { missingNotice, notifyBrand, suggestNotice, type NoticeKind } from "./notify";
 import { latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings } from "./server";
-import { learnedLines, readLearning } from "./learning";
+import { learnedLines, readLearning, resultLines } from "./learning";
 import { cleanMemory, OPEN_STATUSES, type AutopilotSettings, type OppStatus } from "./types";
 import type { AlertCandidate } from "@/lib/alertDetectors";
 
@@ -123,7 +123,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   }
 
   const wrong = new Set(b.settings.memory.wrong.map((w) => w.toLowerCase()));
-  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())) });
+  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning ? { results: resultLines(learning) } : {}) });
   await done({ memory });
 
   // No unnecessary notifications: at most one filming request and two "ready to make" notices per pass.

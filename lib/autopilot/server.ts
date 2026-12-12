@@ -135,6 +135,27 @@ export async function latestPlan(client: Supa, ownerId: string, wsId: string | n
   };
 }
 
+/**
+ * Put the draft Autopilot made on the planned post it matches, so the Planner links to it. Only when the post at
+ * that index still carries the planned title and has no Autopilot draft yet; best effort, never throws.
+ */
+export async function linkPlanItem(svc: Supa, ownerId: string, wsId: string | null, ref: { planId: string; index: number; title: string }, projectId: string): Promise<boolean> {
+  try {
+    const { data } = await scopeToWorkspace(svc.from("plans").select("id, data").eq("user_id", ownerId).eq("id", ref.planId), wsId).limit(1);
+    const row = (data ?? [])[0] as { id: string; data?: { weeklyPlan?: Record<string, unknown>[] } } | undefined;
+    const items = row?.data?.weeklyPlan;
+    const item = Array.isArray(items) ? items[ref.index] : null;
+    if (!row || !item || item.autopilot) return false;
+    const title = String(item.title ?? item.concept ?? "").slice(0, 120).trim().toLowerCase();
+    if (!title || title !== ref.title.trim().toLowerCase()) return false;
+    const weeklyPlan = items!.map((p, i) => (i === ref.index ? { ...p, autopilot: { project: projectId, at: new Date().toISOString() } } : p));
+    const { error } = await scopeToWorkspace(svc.from("plans").update({ data: { ...row.data, weeklyPlan } }).eq("user_id", ownerId).eq("id", row.id), wsId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 /** The customer's word on a clip, on every copy of the same footage in this brand. Returns false when the clip isn't theirs. */
 export async function setClipFeedback(svc: Supa, ownerId: string, wsId: string | null, clipId: string, verdict: Verdict | null): Promise<boolean> {
   const { data } = await scopeToWorkspace(svc.from("studio_clips").select("fingerprint").eq("user_id", ownerId).eq("id", clipId), wsId).limit(1);

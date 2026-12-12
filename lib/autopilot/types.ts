@@ -54,8 +54,9 @@ export type ReusePref = "never" | "new_concepts";
 
 /** One thing SOCIA has read about the brand from its footage. `clips` is how many clips showed it: evidence, not identity. */
 export type MemoryItem = { kind: "product" | "process" | "place" | "format"; text: string; clips: number };
-export type BrandMemory = { inferred: MemoryItem[]; confirmed: string[]; wrong: string[] };
-export const EMPTY_MEMORY: BrandMemory = { inferred: [], confirmed: [], wrong: [] };
+/** `results`: how Autopilot's published videos did, in plain words, written by the discovery pass (lib/autopilot/learning.ts). */
+export type BrandMemory = { inferred: MemoryItem[]; confirmed: string[]; wrong: string[]; results: string[] };
+export const EMPTY_MEMORY: BrandMemory = { inferred: [], confirmed: [], wrong: [], results: [] };
 
 export type AutopilotSettings = {
   mode: AutopilotMode;
@@ -141,7 +142,8 @@ export function cleanMemory(v: unknown): BrandMemory {
       return [{ kind: m.kind as MemoryItem["kind"], text, clips: int(m.clips, 1, 999, 1) }];
     }).slice(0, 24)
     : [];
-  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong) };
+  const results = Array.isArray(o.results) ? o.results.map((x) => clean(x, 160)).filter(Boolean).slice(0, 6) : [];
+  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong), results };
 }
 
 /** A settings row from the database (snake_case) into AutopilotSettings; anything missing falls back to the defaults. */

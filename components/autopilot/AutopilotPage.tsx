@@ -350,6 +350,13 @@ export default function AutopilotPage() {
           </ul>
         )}
         {s.memory.wrong.length > 0 && <p className="ap-meta">You said these are wrong: {s.memory.wrong.join("; ")}.</p>}
+        {s.memory.results.length > 0 && (
+          <>
+            <p className="ap-line">How Autopilot&apos;s published videos have done</p>
+            <ul className="ap-mem">{s.memory.results.map((t) => <li key={`r:${t}`}><span>{t}</span></li>)}</ul>
+            <p className="ap-meta">Measured once each post settled, against your own posts. A few posts show a pattern, not a rule. SOCIA leans towards what has worked and still follows your choices.</p>
+          </>
+        )}
       </Card>
 
       <ConfirmDialog
