@@ -24,7 +24,7 @@ export type HandoffStyle = import("@/lib/research/direction").CreativeStyle;
  * the person's words (docs/editor/CREATIVE_DECISIONS.md). `theirs`: the `prompt` is what the person typed themselves
  * (their own idea), so it is sent as their words; without it a handed prompt is SOCIA's.
  */
-export type HandoffData = { layers?: EdlText[]; prompt?: string; theirs?: boolean; guide?: string; fix?: HandoffFix; reference?: HandoffReference; autoMake?: boolean; style?: HandoffStyle };
+export type HandoffData = { layers?: EdlText[]; prompt?: string; theirs?: boolean; guide?: string; /** the plan as data (creativePlan.ts), with `guide` its text */ creativePlan?: import("./creativePlan").CreativePlan; fix?: HandoffFix; reference?: HandoffReference; autoMake?: boolean; style?: HandoffStyle };
 let pending: { files: File[]; to: string; data: HandoffData; at: number } | null = null;
 
 /** A handoff is for the click that made it: one not taken within this long is dropped. */

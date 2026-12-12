@@ -49,6 +49,7 @@ import { keepBriefWords } from "./briefIntent";
 import { asNewCut, keepPersonLines } from "./newCut";
 import { numberEachShot } from "./numberedPick";
 import { requestChecked } from "./requestCheckRun";
+import { cleanPlan, planClipIds, remapPlanClips } from "./creativePlan";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack, soundtrackOwned, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -863,11 +864,24 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   return rowToBuild(data as BuildRow, rows);
 }
 
+/** Plan clip ids that are not in this project, mapped to this project's copy of the same footage (same fingerprint). Never throws. */
+async function planCopies(client: Supa, ownerId: string, raw: unknown, rows: ClipRow[]): Promise<Map<string, string>> {
+  const here = new Set(rows.map((r) => r.id));
+  const away = planClipIds(raw).filter((id) => !here.has(id));
+  if (!away.length) return new Map();
+  const { data, error } = await client.from("studio_clips").select("id, fingerprint").eq("user_id", ownerId).in("id", away);
+  if (error || !data) return new Map();
+  const copyOf = new Map(rows.filter((r) => !r.purged_at).map((r) => [r.fingerprint, r.id]));
+  return new Map((data as { id: string; fingerprint: string }[]).flatMap((r) => (copyOf.has(r.fingerprint) ? [[r.id, copyOf.get(r.fingerprint)!] as [string, string]] : [])));
+}
+
 export async function buildFromBrief(client: Supa, args: {
   ownerId: string; wsId: string | null; project: ProjectRow; acct: AccountContext;
   prompt: string | null;
   /** false: the caller checks the cut against the request itself, after steps of its own (the make screen). */
   check?: boolean;
+  /** The creative plan handed over with the brief (creativePlan.ts), as sent: cleaned here against this project's clips. */
+  plan?: unknown;
   /** SOCIA's fuller version of what they typed, the settings they chose, and SOCIA's own guidance (lib/studioClips/briefParts.ts). `prompt` is what they typed, and nothing else. */
   expanded?: string | null;
   chosen?: string | null;
@@ -899,7 +913,11 @@ export async function buildFromBrief(client: Supa, args: {
   const title = titleFor(prompt ?? args.expanded ?? null, reference?.breakdown ?? null);
   const opp = opportunityFromBrief(title, prompt ?? args.expanded ?? reference?.breakdown.summary ?? title, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), idx);
   if (!opp.clipIds.length) throw new Error("None of the clips has a usable moment to cut from.");
-  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
+  // The creative plan, only with clips this project holds: a beat never points at footage that isn't the person's.
+  // Build My Video copies the chosen takes into a new project, under new ids: each plan id is matched to its copy here
+  // by the footage's fingerprint, among this owner's own clips.
+  const plan = args.plan ? cleanPlan(remapPlanClips(args.plan, await planCopies(client, ownerId, args.plan, rows)), new Set(rows.map((r) => r.id))) : null;
+  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}), ...(plan ? { plan } : {}) };
   const urls = await frameUrls(client, usable);
   const audio = acct.audio ?? (await audioLine(client, ownerId, wsId));
   const forEdl = rows.map(toClipForEdl);
@@ -1028,7 +1046,7 @@ export async function buildFromBrief(client: Supa, args: {
   // more steps of its own, checks at its end instead (args.check false).
   if (args.check !== false) {
     const checkClips = usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: trustedWords(r.transcript?.words ?? []), moments: r.card?.moments ?? [], shows: r.card ? [r.card.subject, r.card.action, r.card.setting].filter(Boolean).join("; ") : null }));
-    const checked = await requestChecked({ ownerId, wsId, edl, clips: checkClips, asked: prompt ?? "", reference: Boolean(reference) });
+    const checked = await requestChecked({ ownerId, wsId, edl, clips: checkClips, asked: prompt ?? "", reference: Boolean(reference), plan: edl.brief?.plan ?? null });
     if (checked.changed) replaceCut(edl, checked.edl);
     if (checked.notes.length) edl.notes = [...edl.notes, ...checked.notes];
   }

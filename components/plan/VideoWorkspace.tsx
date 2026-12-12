@@ -20,6 +20,7 @@ import type { PlanItem } from "@/lib/planItems";
 import "./video-workspace.css";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
+import { planFromWorkspace } from "@/lib/studioClips/creativePlan";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
 import { cleanBeats } from "@/lib/planItems";
 import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, creativeBaseOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
@@ -170,7 +171,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     const reference = ref ? { url: servedVideoOf(ref)!, name: `${ref.creator} ${ref.format}.mp4` } : undefined;
     // The person's idea goes as their own words; SOCIA's plan as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
     const { prompt, guide } = editorHandoffOf(s.plan, s.idea);
-    handFiles("edit", [], { ...(prompt ? { prompt, theirs: true } : {}), guide, ...(reference ? { reference } : {}) });
+    // The plan also goes as data (creativePlan.ts), so the editor holds the cut to each shot, not only to a note.
+    const creativePlan = planFromWorkspace(s.plan);
+    handFiles("edit", [], { ...(prompt ? { prompt, theirs: true } : {}), guide, ...(creativePlan ? { creativePlan } : {}), ...(reference ? { reference } : {}) });
     router.push("/studio?mode=edit");
   };
   // The weekly plan post this video is filmed on, found by its id (kept with the workspace in this browser).

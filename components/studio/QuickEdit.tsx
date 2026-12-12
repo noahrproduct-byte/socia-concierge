@@ -66,6 +66,7 @@ import { actionCredits } from "@/lib/credits/config";
 import { setThemeOverride } from "@/lib/studioClips/themes/apply";
 import type { CreativeStyle } from "@/lib/research/direction";
 import type { HandoffReference } from "@/lib/studioClips/handoff";
+import type { CreativePlan } from "@/lib/studioClips/creativePlan";
 import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
@@ -169,7 +170,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   onRunning?: (on: boolean) => void;
   /** What another part of SOCIA sent here (Planner, Discover, Ask SOCIA, a Dashboard idea): the prompt, a Reel to make it like, a creative style, the goal. */
   /** `theirs`: the prompt is the person's own words; `guide`: SOCIA's production plan, sent as SOCIA's guidance */
-  handed?: { prompt?: string | null; theirs?: boolean; guide?: string | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null; plan?: { id: string; index: number } | null };
+  handed?: { prompt?: string | null; theirs?: boolean; guide?: string | null; creativePlan?: CreativePlan | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null; plan?: { id: string; index: number } | null };
   /** the person left the handed plan out: the screen that holds it forgets it, so it doesn't come back */
   onPlanLeft?: () => void;
 }) {
@@ -423,6 +424,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,
         // This screen checks the cut against the request itself, once its own steps are done.
         check: false,
+        // The plan as data, while the person keeps it (Leave the plan out drops both): the server holds the cut to it.
+        ...(choice.plan && handed?.creativePlan ? { creativePlan: handed.creativePlan } : {}),
         ...(choice.voice ? { voiceover: { on: true, notes: choice.voice.notes, ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), approved: true } } : {}),
         // The plan post this editor was opened from, while the prompt is still the one it handed over: the server reads
         // where the video is going from it (its platform and purpose). A rewritten prompt sends none (planHandoff.ts).

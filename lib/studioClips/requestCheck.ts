@@ -22,8 +22,8 @@ export type CheckItem = {
   fix: string;
   /** why it can't be done with this footage and editor, when not met and no fix */
   why: string;
-  /** "lesson" when it comes from an earlier correction, not this request */
-  from: "request" | "lesson";
+  /** "lesson" when it comes from an earlier correction, "plan" from the video plan the cut was made from (creativePlan.ts), not this request */
+  from: "request" | "lesson" | "plan";
 };
 
 const SYSTEM = `You check a short video cut against what the person asked for, before they see it. You get what they wrote, sometimes corrections they gave on earlier videos, and the finished cut as the editor describes it: numbered shots with their clips and times, text lines with their times, graphics with their times, captions, music, the ending card.
@@ -34,19 +34,29 @@ For each thing not done, write "fix": one short instruction to the editor that w
 
 Earlier corrections apply to this video too unless what they wrote now says otherwise; check them the same way. Never invent an ask they did not make.
 
-Answer with JSON only: {"items":[{"ask":"...","met":true|false,"fix":"...","why":"...","from":"request"|"lesson"}]}.`;
+Sometimes the video was made from a plan: the clip the person filmed for each beat and the order, which they chose, and the words SOCIA planned for the beats, which they accepted. Check each plan line as one item ("from":"plan") unless what they wrote says otherwise. For a beat in the wrong place or with the wrong clip, the fix moves or swaps that shot ("move cut 4 to be cut 2", "use clip 3 for cut 2"). A skipped beat needs nothing in its place.
+
+Answer with JSON only: {"items":[{"ask":"...","met":true|false,"fix":"...","why":"...","from":"request"|"lesson"|"plan"}]}.`;
 
 /** On unless STUDIO_REQUEST_CHECK is "0" (an outage of the check's model, or a test that pins the calls made before it). */
 export const requestCheckOn = (): boolean => process.env.STUDIO_REQUEST_CHECK !== "0";
 
 /** The most asks checked: more is a brief, not a list of asks. */
-export const MAX_ITEMS = 10;
+export const MAX_ITEMS = 16;
+/** Order kept when items are capped: what the person asked first, then their earlier corrections, then the plan. */
+const RANK = { request: 0, lesson: 1, plan: 2 } as const;
+
+/** The video plan's lines the cut is held to (creativePlan.ts planLines): the person's choices, then SOCIA's plan they accepted. */
+export type PlanCheck = { chosen: string[]; plan: string[] };
 
 /** The message for the model: the person's words, the brand's earlier corrections, the cut. */
-export function checkMessage(asked: string, lessons: string[], description: string, reference = false): string {
+export function checkMessage(asked: string, lessons: string[], description: string, reference = false, plan: PlanCheck | null = null): string {
   const copied = reference ? "\n\nThis cut copies a reference video's order of shots and timing: keep those; fixes may change text, graphics, the ending, captions and music only." : "";
   const earlier = lessons.length ? `\n\nCorrections they gave SOCIA on earlier videos of this brand, newest first:\n${lessons.map((l) => `- "${l}"`).join("\n")}` : "";
-  return `What they wrote for this video: """${asked.trim().slice(0, 1200)}"""${earlier}${copied}\n\nThe cut now:\n${description}`;
+  const planned = plan && (plan.chosen.length || plan.plan.length)
+    ? `\n\nThe plan this video was made from:${plan.chosen.length ? `\nChosen by the person:\n${plan.chosen.map((l) => `- ${l}`).join("\n")}` : ""}${plan.plan.length ? `\nSOCIA's plan they accepted:\n${plan.plan.map((l) => `- ${l}`).join("\n")}` : ""}`
+    : "";
+  return `What they wrote for this video: """${asked.trim().slice(0, 1200)}"""${earlier}${planned}${copied}\n\nThe cut now:\n${description}`;
 }
 
 /** The model's answer as items, every field bounded; anything malformed is dropped. */
@@ -59,8 +69,8 @@ export function parseCheck(raw: unknown): CheckItem[] {
     const ask = str(o?.ask, 160);
     if (!o || !ask || typeof o.met !== "boolean") return [];
     const met = o.met;
-    return [{ ask, met, fix: met ? "" : str(o.fix, 240), why: met ? "" : str(o.why, 200), from: o.from === "lesson" ? "lesson" as const : "request" as const }];
-  }).slice(0, MAX_ITEMS);
+    return [{ ask, met, fix: met ? "" : str(o.fix, 240), why: met ? "" : str(o.why, 200), from: o.from === "lesson" ? "lesson" as const : o.from === "plan" ? "plan" as const : "request" as const }];
+  }).sort((a, b) => RANK[a.from] - RANK[b.from]).slice(0, MAX_ITEMS);
 }
 
 /** The instruction for Tell SOCIA's engine: every fix, in order. "" when nothing needs changing. */
@@ -78,6 +88,7 @@ export function checkNotes(items: CheckItem[], run: { done: string[]; skipped: s
   if (!items.length) return [];
   const asked = items.filter((i) => i.from === "request");
   const lessons = items.filter((i) => i.from === "lesson");
+  const planned = items.filter((i) => i.from === "plan");
   const missing = asked.filter((i) => !i.met);
   const notes: string[] = [];
   // With only earlier corrections (nothing typed this time), nothing is said about "your request".
@@ -93,6 +104,10 @@ export function checkNotes(items: CheckItem[], run: { done: string[]; skipped: s
     ...(run?.skipped ?? []),
   ];
   if (cannot.length) notes.push(`Not done: ${cannot.slice(0, 4).join("; ")}.`);
+  if (planned.length) {
+    const kept = planned.filter((i) => i.met).length;
+    notes.push(`Checked against your video plan: ${planned.length} part${planned.length === 1 ? "" : "s"}, ${kept === planned.length ? "all" : kept === 0 ? "none" : kept} already in the cut.`);
+  }
   if (lessons.length) {
     const already = lessons.filter((l) => l.met);
     notes.push(`Also checked against what you told SOCIA on earlier videos: ${lessons.map((l) => `“${l.ask}”`).slice(0, 3).join(", ")}${already.length ? ` (${already.length === lessons.length ? "all" : already.length} already in the cut)` : ""}.`);
@@ -101,9 +116,9 @@ export function checkNotes(items: CheckItem[], run: { done: string[]; skipped: s
 }
 
 /** The check itself: one model call. */
-export async function checkCut(asked: string, lessons: string[], description: string, ownerId: string, reference = false): Promise<CheckItem[]> {
+export async function checkCut(asked: string, lessons: string[], description: string, ownerId: string, reference = false, plan: PlanCheck | null = null): Promise<CheckItem[]> {
   const model = modelFor("studio_instruct");
-  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM), messages: [{ role: "user", content: checkMessage(asked, lessons, description, reference) }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM), messages: [{ role: "user", content: checkMessage(asked, lessons, description, reference, plan) }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in instructModel.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
