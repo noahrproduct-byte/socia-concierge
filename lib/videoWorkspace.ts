@@ -463,3 +463,10 @@ export function planItemOf(p: WsPlan, day: string): Record<string, unknown> {
     source: "own",
   };
 }
+
+/** How hard a video is to film, from the parts it has. Stated as what it is based on, never as a score. Pure. */
+export function filmingDifficulty(d: { segments: { title: string }[] }): string {
+  const n = d.segments.length;
+  if (n === 0) return "Easy to film";
+  return n <= 3 ? "Easy to film" : n <= 5 ? "A bit more work: about " + n + " parts" : "More work: about " + n + " parts";
+}
