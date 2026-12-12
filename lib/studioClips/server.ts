@@ -16,7 +16,7 @@ import { checkClipFits, projectTotals, ownerStorageBytes, type FitResult } from 
 import { copyPaths, dedupeByFootage, MAX_COPY, nextPosition, type LibraryClip } from "./library";
 import { opportunityEdl, type AccountContext, type ClipInput, type OnUsage } from "./analysis";
 import { decisionCostFrom, type UsageCall } from "./evals/cutCost";
-import { validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, type ClipForEdl, type RawEdl } from "./edl";
+import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, type ClipForEdl, type RawEdl } from "./edl";
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
@@ -1060,7 +1060,7 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // is that range, in place of the model's own, so a longer cut is trimmed to its top here, before the pacing and the
   // joins; and the usual length for the kind of video does not trim it again (paced). With no such length the cut is
   // made exactly as before.
-  const valid = validateEdl(raw, forEdl, { fresh: true, ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) }).edl;
+  const valid = validateEdl(raw, forEdl, { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) }).edl;
   // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));

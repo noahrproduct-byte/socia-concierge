@@ -131,7 +131,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
-    `Stopwatch: ${edl.stopwatch ? (edl.stopwatch.final != null ? `on, stops on ${formatStopwatch(edl.stopwatch.final)}` : "on, no time shown") : "none"}.`,
+    `Stopwatch: ${edl.stopwatch ? (edl.stopwatch.final != null ? `on, stops on ${formatStopwatch(edl.stopwatch.final)}` : "on, counting the video's own seconds") : "none"}.`,
     `Ending: ${edl.endCard && (edl.endCard.cta || edl.endCard.location) ? `"${edl.endCard.cta}" / "${edl.endCard.location}" / "${edl.endCard.site}"` : "none"}.`,
     edl.lowerThird ? `Lower third: "${edl.lowerThird.name}" / "${edl.lowerThird.line}".` : "",
     `Clips in the project: ${clips.slice().sort((a, b) => a.position - b.position).map((c) => `${clipLabel(c.position)} (${c.durationSec.toFixed(1)}s${c.words?.length ? `, says "${c.words.slice(0, 8).map((w) => w.text).join(" ")}${c.words.length > 8 ? "…" : ""}"` : ""})`).join("; ")}.`,
@@ -352,7 +352,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         if (!op.on) { const { stopwatch: _s, ...rest } = out; void _s; out = rest; done.push("no stopwatch"); break; }
         const sec = op.final ? typedTime(op.final) : null;
         out = { ...out, stopwatch: sec != null ? { final: sec } : (out.stopwatch ?? {}) };
-        done.push(out.stopwatch?.final != null ? `stopwatch stopping on ${formatStopwatch(out.stopwatch.final)}` : "stopwatch, with no time shown until you give the real final time");
+        done.push(out.stopwatch?.final != null ? `stopwatch stopping on ${formatStopwatch(out.stopwatch.final)}` : "stopwatch counting the video's own seconds (tell SOCIA the real final time to show that instead)");
         break;
       }
       case "accent": {

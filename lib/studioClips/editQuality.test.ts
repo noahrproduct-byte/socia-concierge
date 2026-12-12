@@ -227,3 +227,47 @@ describe("the remake after the check", () => {
     expect(remake).not.toHaveBeenCalled();
   });
 });
+
+describe("quiet clips never get captions from noise (2026-12-11, the stray \"you ?\")", () => {
+  const w = (text: string, startMs: number, endMs: number, confidence = 0.99) => ({ text, startMs, endMs, confidence });
+  it("drops a couple of blips, even confident ones", async () => {
+    const { trustedWords } = await import("./speechTrust");
+    expect(trustedWords([w("you", 279, 349), w("it?", 1013, 1082, 0.69)])).toEqual([]);
+  });
+  it("keeps short real speech and anything with three words or more", async () => {
+    const { trustedWords } = await import("./speechTrust");
+    expect(trustedWords([w("Okay,", 32422, 33091, 0.71), w("okay.", 33483, 34120, 0.88)])).toHaveLength(2);
+    expect(trustedWords([w("so", 0, 90), w("we", 100, 180), w("go", 200, 290)])).toHaveLength(3);
+    expect(trustedWords([w("Wow!", 400, 700)])).toHaveLength(1);
+  });
+  it("captions made from the trusted words skip them (the editor's words come through clipRows)", async () => {
+    const { captionsForEdl } = await import("./timeline");
+    const { trustedWords } = await import("./speechTrust");
+    const clips: ClipForEdl[] = [{ id: "c", durationSec: 10, position: 0 } as ClipForEdl];
+    const edl = { ...validateEdl({ segments: [{ clipId: "c", in: 0, out: 3 }] } as never, clips).edl, captions: { source: "transcript" } } as Edl;
+    expect(captionsForEdl(edl, { c: trustedWords([w("you", 279, 349), w("it?", 1013, 1082)]) })).toEqual([]);
+    expect(captionsForEdl(edl, { c: trustedWords([w("Okay,", 200, 900), w("okay.", 1000, 1600)]) }).map((c) => c.text.trim())).toEqual(["Okay,", "okay."]);
+  });
+  it("the cut ignores them too", () => {
+    const t: Transcript = { text: "you it?", language: "en", words: [w("you", 279, 349), w("it?", 1013, 1082)] } as Transcript;
+    expect(trustedTranscripts([{ transcript: t }])[0].transcript!.words).toEqual([]);
+  });
+});
+
+describe("lines SOCIA writes use words, not arrows", () => {
+  it("A → B reads A to B; edge arrows go; the person's own lines are kept", async () => {
+    const { plainArrows } = await import("./edl");
+    expect(plainArrows("Dough ball → box. Go.")).toBe("Dough ball to box. Go.");
+    expect(plainArrows("Watch this →")).toBe("Watch this");
+    expect(plainArrows("Watch → →")).toBe("Watch");
+    expect(plainArrows("→")).toBe("");
+    const clips: ClipForEdl[] = [{ id: "c", durationSec: 10, position: 0 } as ClipForEdl];
+    const raw = { segments: [{ clipId: "c", in: 0, out: 5 }], text: [{ at: 0, end: 2, text: "Dough ball → box. Go." }] };
+    expect(validateEdl(raw as never, clips, { fresh: true }).edl.text[0].text).toBe("Dough ball to box. Go.");
+    expect(validateEdl(raw as never, clips).edl.text[0].text).toBe("Dough ball → box. Go.");
+    // A brief with an arrow in it: a line quoted from it stays letter for letter.
+    expect(validateEdl(raw as never, clips, { fresh: true, arrowsAsked: true }).edl.text[0].text).toBe("Dough ball → box. Go.");
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(new URL("./server.ts", import.meta.url), "utf8")).toContain("arrowsAsked: hasArrow(asked) || hasArrow(person)");
+  });
+});
