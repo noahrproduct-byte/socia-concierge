@@ -80,7 +80,7 @@ export function cleanPlan(raw: unknown, clips?: Set<string>): CreativePlan | nul
 /** Every clip id a plan (as sent, not yet cleaned) names. Pure. */
 export function planClipIds(raw: unknown): string[] {
   const beats = raw && typeof raw === "object" && Array.isArray((raw as { beats?: unknown }).beats) ? (raw as { beats: unknown[] }).beats : [];
-  return [...new Set(beats.flatMap((b) => { const id = (b as { clipId?: unknown } | null)?.clipId; return typeof id === "string" && ID.test(id) ? [id] : []; }))];
+  return [...new Set(beats.slice(0, PLAN_BEATS_MAX).flatMap((b) => { const id = (b as { clipId?: unknown } | null)?.clipId; return typeof id === "string" && ID.test(id) ? [id] : []; }))];
 }
 
 /**
