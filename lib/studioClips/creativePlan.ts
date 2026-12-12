@@ -10,14 +10,19 @@
 import type { PlanBeat } from "@/lib/schema";
 import type { WsPlan } from "@/lib/videoWorkspace";
 
-export type CreativePlanBeat = { label: string; from: number; to: number; film: string; say?: string; text?: string; edit?: string; clipId?: string | null; skipped?: true };
+export type CreativePlanBeat = { label: string; from: number; to: number; film: string; say?: string; text?: string; edit?: string; angle?: string; move?: string; clipId?: string | null; skipped?: true };
 export type CreativePlan = {
   v: 1; source: "workspace" | "guided";
+  /** the weekly plan and post it was made for, when known (the Planner keeps it on the project) */
+  ids?: { planId: string | null; postId: string | null };
+  /** the concept in SOCIA's words */
+  storyline?: string;
   brief: { title: string; objective: string; audience: string; platform: string; format: string; seconds: number; direction: string };
   hook?: { visual: string; text: string; say: string };
   beats: CreativePlanBeat[];
-  script?: string; editing?: string; captions?: string; music?: string; graphics?: string; cta?: string;
-  references?: { name: string; url?: string }[];
+  script?: string; editing?: string; captions?: string; music?: string; graphics?: string; cta?: string; voiceover?: string; caption?: string;
+  references?: { name: string; url?: string; creator?: string; platform?: string }[];
+  updatedAt?: string;
 };
 
 /** The most beats kept: a storyboard longer than this is not a short video. */
@@ -45,7 +50,7 @@ export function cleanPlan(raw: unknown, clips?: Set<string>): CreativePlan | nul
     const from = num(r.from, 0, 600), to = Math.max(from, num(r.to, 0, 600));
     const clipId = typeof r.clipId === "string" && ID.test(r.clipId) && (!clips || clips.has(r.clipId)) ? r.clipId : null;
     const skipped = r.skipped === true && !clipId;
-    return [{ label, from, to, film, ...opt("say", str(r.say, 300)), ...opt("text", str(r.text, 120)), ...opt("edit", str(r.edit, 200)), ...(clipId ? { clipId } : {}), ...(skipped ? { skipped: true as const } : {}) }];
+    return [{ label, from, to, film, ...opt("say", str(r.say, 300)), ...opt("text", str(r.text, 120)), ...opt("edit", str(r.edit, 200)), ...opt("angle", str(r.angle, 60)), ...opt("move", str(r.move, 60)), ...(clipId ? { clipId } : {}), ...(skipped ? { skipped: true as const } : {}) }];
   });
   if (!beats.length) return null;
   const h = o.hook && typeof o.hook === "object" ? (o.hook as Record<string, unknown>) : null;
@@ -54,15 +59,21 @@ export function cleanPlan(raw: unknown, clips?: Set<string>): CreativePlan | nul
     const r = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
     const name = str(r?.name, 80);
     const url = typeof r?.url === "string" && /^https:\/\//.test(r.url) ? r.url.slice(0, 400) : "";
-    return name ? [{ name, ...(url ? { url } : {}) }] : [];
+    return name ? [{ name, ...(url ? { url } : {}), ...opt("creator", str(r?.creator, 80)), ...opt("platform", str(r?.platform, 30)) }] : [];
   }) : [];
+  const ids = o.ids && typeof o.ids === "object" ? (o.ids as Record<string, unknown>) : null;
+  const idOf = (v: unknown) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);
+  const at = typeof o.updatedAt === "string" && !Number.isNaN(Date.parse(o.updatedAt)) ? new Date(o.updatedAt).toISOString() : "";
   return {
     v: 1, source: o.source === "guided" ? "guided" : "workspace",
+    ...(ids && (idOf(ids.planId) || idOf(ids.postId)) ? { ids: { planId: idOf(ids.planId), postId: idOf(ids.postId) } } : {}),
+    ...opt("storyline", str(o.storyline, 400)),
     brief: { title: str(b.title, 120), objective: str(b.objective, 200), audience: str(b.audience, 160), platform: str(b.platform, 40), format: str(b.format, 60), seconds: num(b.seconds, 0, 600), direction: str(b.direction, 300) },
     ...(hook && (hook.visual || hook.text || hook.say) ? { hook } : {}),
     beats,
-    ...opt("script", str(o.script, 1500)), ...opt("editing", str(o.editing, 400)), ...opt("captions", str(o.captions, 200)), ...opt("music", str(o.music, 200)), ...opt("graphics", str(o.graphics, 200)), ...opt("cta", str(o.cta, 120)),
+    ...opt("script", str(o.script, 1500)), ...opt("editing", str(o.editing, 400)), ...opt("captions", str(o.captions, 200)), ...opt("music", str(o.music, 200)), ...opt("graphics", str(o.graphics, 200)), ...opt("cta", str(o.cta, 120)), ...opt("voiceover", str(o.voiceover, 400)), ...opt("caption", str(o.caption, 600)),
     ...(refs.length ? { references: refs } : {}),
+    ...(at ? { updatedAt: at } : {}),
   };
 }
 

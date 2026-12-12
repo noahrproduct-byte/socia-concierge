@@ -20,6 +20,10 @@ describe("the creative plan handed to the editor", () => {
     const p = cleanPlan({ v: 1, beats: [{ label: "x", film: "y", clipId: X }, { label: "z", film: "w", clipId: A }] }, new Set([A]))!;
     expect(p.beats.map((b) => b.clipId ?? null)).toEqual([null, A]);
     expect(cleanPlan({ v: 2, beats: [] })).toBeNull();
+    // The Planner's stored fields come through, bounded.
+    const stored = cleanPlan({ v: 1, source: "guided", ids: { planId: "p1", postId: "bad id!" }, storyline: "Dough to box", updatedAt: "2026-12-12T10:00:00Z", beats: [{ label: "a", film: "b", angle: "close", move: "push in" }], references: [{ name: "Reel", url: "https://x.test/r", creator: "@c", platform: "instagram" }] })!;
+    expect(stored.ids).toEqual({ planId: "p1", postId: null });
+    expect([stored.storyline, stored.updatedAt, stored.beats[0].angle, stored.beats[0].move, stored.references?.[0].creator]).toEqual(["Dough to box", "2026-12-12T10:00:00.000Z", "close", "push in", "@c"]);
     expect(cleanPlan({ v: 1, beats: [{}] })).toBeNull();
   });
 
