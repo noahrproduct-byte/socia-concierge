@@ -34,7 +34,7 @@ export type PlanStatus = "Planned" | "Filming" | "Filmed" | "Editing" | "Ready t
  * outweighs a footage count, so "Filmed" never sits beside "0 of 4 shots ready". Pure.
  */
 export function planStatus(
-  item: { made?: PlanMade | null; posted?: unknown; decision?: { status?: string } | null; footage?: string | null; autopilot?: { project: string } | null; beats?: { takes?: { clips?: string[]; chosen?: string | null; skipped?: boolean } }[] },
+  item: { made?: PlanMade | null; posted?: unknown; decision?: { status?: string } | null; footage?: string | null; autopilot?: { project: string } | null; built?: { project: string } | null; beats?: { takes?: { clips?: string[]; chosen?: string | null; skipped?: boolean } }[] },
   calendarState?: string | null,
 ): PlanStatus {
   if (item.decision?.status === "rejected") return "Skipped";
@@ -42,8 +42,9 @@ export function planStatus(
   if (calendarState === "scheduled" || calendarState === "publishing") return "Scheduled";
   // Ready to post means the video is made. Approving an idea (a Calendar draft) says nothing about the filming.
   if (item.made?.step === "edited") return "Ready to post";
-  // A video project exists: the person's own (Guided Creation) or the draft Autopilot made from their footage.
-  if (item.footage || item.autopilot?.project) return "Editing";
+  // A video project exists: the person's footage, the cut Build My Video made, or Autopilot's draft. It reads Ready to
+  // post only once the person marks it made: a built cut is a first version, not their finished video.
+  if (item.footage || item.built?.project || item.autopilot?.project) return "Editing";
   if (item.made?.step === "filmed") return "Filmed";
   const shots = item.beats ?? [];
   const ready = shots.filter((b) => b.takes?.chosen || b.takes?.skipped).length;

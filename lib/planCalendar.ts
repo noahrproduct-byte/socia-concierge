@@ -103,7 +103,7 @@ export type PlanLink = {
   /** The brief the video was made from: the plan item's hook, concept and direction. */
   brief: { hook: string; concept: string; direction: string | null };
   status: PlanStatus;
-  /** The video project: made with Guided Creation, or the draft Autopilot made. */
+  /** The video project: the cut Build My Video made, else the Guided Creation footage project, else Autopilot's draft. */
   project: { id: string; by: "person" | "autopilot" } | null;
   calendarPostId: string | null;
   post: { platform: PostPlatform | null; mediaId: string | null; url: string | null; publishedAt: string | null; via: "socia" | "linked" | "reported"; verified: boolean } | null;
@@ -113,7 +113,7 @@ export function planLinks(plans: { id: string; data: { weeklyPlan?: Item[] } | n
   return plans.flatMap((pl) => (pl.data?.weeklyPlan ?? []).map((it): PlanLink => {
     const cal = calendarEntry(pl.id, it, rows);
     const mark = cleanPosted(it.posted);
-    const project = it.footage ? { id: it.footage, by: "person" as const } : it.autopilot?.project ? { id: it.autopilot.project, by: "autopilot" as const } : null;
+    const project = it.built?.project ? { id: it.built.project, by: "person" as const } : it.footage ? { id: it.footage, by: "person" as const } : it.autopilot?.project ? { id: it.autopilot.project, by: "autopilot" as const } : null;
     const published = cal?.status === "published";
     const post: PlanLink["post"] = published
       ? { platform: cal.published_media_id ? "instagram" : null, mediaId: cal.published_media_id ?? null, url: cal.permalink ?? null, publishedAt: null, via: "socia", verified: true }
