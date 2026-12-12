@@ -115,7 +115,9 @@ function expected(value: StyleSpec, won: { path: string; value: unknown }[], sav
 }
 const lowerFirst = (s: string) => (s.startsWith("SOCIA") ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
-describe("the screen against the cut, over made-up brands", () => {
+// 300 made-up brands run in about 5 s alone; the full suite runs files in parallel, which slows them past the 5 s default.
+// The assertions are unchanged; only the time they may take.
+describe("the screen against the cut, over made-up brands", { timeout: 60_000 }, () => {
   const BRANDS = 300;
 
   it(`answers: for ${BRANDS} brands, every active captions answer's row says what the cut takes from it, no more and no less`, async () => {
