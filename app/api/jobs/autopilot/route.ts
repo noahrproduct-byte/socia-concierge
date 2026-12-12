@@ -53,6 +53,7 @@ async function run(req: Request) {
             summary.made = out.status === "created" ? "created" : out.status === "held" ? `held:${out.why}` : "failed";
           } catch (e) {
             summary.errors = Number(summary.errors) + 1;
+            summary.made = "failed";
             console.error("[autopilot] create step failed:", (e as Error)?.message ?? e);
           } finally {
             await unlockBrand(svc, String(srow.id));
