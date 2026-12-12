@@ -110,15 +110,19 @@ export default function AutopilotPage() {
     setData((d) => (d ? { ...d, opportunities: (d.opportunities ?? []).map((o) => (o.id === id ? j.opportunity : o)) } : d));
   }, []);
 
+  const ownRead = useRef(0);
   const openLink = useCallback((o: Opportunity) => {
     setLinkFor(o);
-    // Read fresh at each open, so a post published since shows and a failed read isn't kept.
+    // Read fresh at each open, so a post published since shows and a failed read isn't kept; only the latest read lands.
     setOwn(null);
+    const n = ++ownRead.current;
+    const latest = () => n === ownRead.current;
     // The brand's own recent posts, as the Planner reads them (no AI, nothing published); YouTube follows when it loads.
     fetch("/api/plan/own-posts").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!latest()) return;
       setOwn(j && Array.isArray(j.posts) ? { posts: j.posts, connected: j.connected ?? [], taken: j.taken ?? [] } : { posts: [], connected: [], taken: [] });
-      return fetch("/api/plan/own-posts?youtube=1").then((r) => (r.ok ? r.json() : null)).then((y) => { if (y && Array.isArray(y.posts)) setOwn({ posts: y.posts, connected: y.connected ?? [], taken: y.taken ?? [] }); });
-    }).catch(() => setOwn((cur) => cur ?? { posts: [], connected: [], taken: [] }));
+      return fetch("/api/plan/own-posts?youtube=1").then((r) => (r.ok ? r.json() : null)).then((y) => { if (latest() && y && Array.isArray(y.posts)) setOwn({ posts: y.posts, connected: y.connected ?? [], taken: y.taken ?? [] }); });
+    }).catch(() => { if (latest()) setOwn((cur) => cur ?? { posts: [], connected: [], taken: [] }); });
   }, []);
 
   const savePosted = useCallback(async (id: string, posted: PlanPosted | null): Promise<boolean | string> => {
