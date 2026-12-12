@@ -112,7 +112,7 @@ export type PlanLink = {
   project: { id: string; by: "person" | "autopilot" } | null;
   calendarPostId: string | null;
   /** The posts it became: one per platform SOCIA published it on, or the person's own mark. Empty when not posted. */
-  posts: { platform: PostPlatform | null; mediaId: string | null; url: string | null; publishedAt: string | null; via: "socia" | "linked" | "reported"; verified: boolean }[];
+  posts: { platform: PostPlatform | null; mediaId: string | null; url: string | null; publishedAt: string | null; via: "socia" | "linked" | "reported"; verified: boolean; /** Deleted from the platform through SOCIA: its last result is frozen. */ deletedAt?: string | null }[];
 };
 
 export function planLinks(plans: { id: string; data: { weeklyPlan?: Item[] } | null }[], rows: Row[], dests: DestinationLite[] = []): PlanLink[] {
@@ -124,7 +124,7 @@ export function planLinks(plans: { id: string; data: { weeklyPlan?: Item[] } | n
     // SOCIA's own publications, per platform (a legacy Instagram-only row counts as one).
     const out = cal && state === "published" ? publishedDestinations(cal as ScheduledPost, dests.filter((d) => d.postId === cal.id)) : [];
     const posts: PlanLink["posts"] = out.length
-      ? out.map((d) => ({ platform: d.platform as PostPlatform, mediaId: d.externalPostId, url: d.permalink, publishedAt: d.publishedAt, via: "socia" as const, verified: true }))
+      ? out.map((d) => ({ platform: d.platform as PostPlatform, mediaId: d.externalPostId, url: d.permalink, publishedAt: d.publishedAt, via: "socia" as const, verified: true, deletedAt: d.deletedAt ?? null }))
       : mark
         ? [{ platform: mark.platform ?? null, mediaId: mark.mediaId ?? null, url: mark.url ?? null, publishedAt: mark.publishedAt ?? null, via: mark.source === "platform" ? "linked" as const : "reported" as const, verified: mark.source === "platform" }]
         : [];
