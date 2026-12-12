@@ -228,13 +228,15 @@ describe("asked cards, review fixes", () => {
   it("1-6 and 1–6 count their ends; dates and lengths of time are not runs", async () => {
     const { typedWords } = await import("./visualsModel");
     const t = (x: string) => typedWords(x).map((w) => w.text);
-    for (const x of ["numbers 1-6 on each clip", "numbers 1–6 on each clip", "1 through 6"]) {
+    for (const x of ["numbers 1-6 on each clip", "numbers 1–6 on each clip", "1 through 6", "numbers 1 to 6.", "number them 1-6.", "1-6. thanks", "on each clip 1 to 6", "shot 1 to 6"]) {
       const said = typedWords(x);
       for (const n of ["1", "2", "5", "6"]) expect(figureSaid(n, said), `${x}: ${n}`).toBe(true);
     }
     expect(t("made on 2026-12-31")).not.toContain("20");
     expect(t("cook it 10-15 seconds")).not.toContain("12");
     expect(t("12-15 s")).not.toContain("13");
+    expect(t("1.5-3.5")).not.toContain("2");
+    expect(t("put it on clip 3")).not.toContain("3");
   });
   it("a scene after a dropped one is still placed (checked against the last one kept)", () => {
     const scenes: EdlScene[] = [0, 2, 4, 6].map((at, i) => ({ id: `g${i}`, kind: "counter", key: "", atSec: at, dur: 3, text: String(i + 1) }));

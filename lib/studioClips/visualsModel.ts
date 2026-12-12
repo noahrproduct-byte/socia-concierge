@@ -163,12 +163,12 @@ export function typedWords(text: string | null | undefined): SaidWord[] {
   const plain = (text ?? "")
     .replace(/\b(?:at|from|after|until|till|starting at|around|(?:for|in) the (?:first|last))\s+(?:\d+:\d{2}(?:\.\d)?|\d+(?:\.\d+)?\s*(?:s|sec|secs|seconds?|mins?|minutes?)\b)/gi, " ")
     .replace(/\b(?:second|sec|minute)\s+\d+(?:\.\d+)?\b/gi, " ")
-    .replace(/\b(?:shot|clip|cut|line)\s+\d+\b/gi, " ");
+    .replace(/\b(?:shot|clip|cut|line)\s+\d+\b(?!\s*(?:to|through|thru|-|–)\s*\d)/gi, " ");
   // A run the person typed ("1 to 6", "1-6", "1 through 6") names every whole number in it: numbering six clips is
   // not inventing 2 to 5 (2026-12-11: "a number from 1 to 6 on each clip" got only 1 and 6 past this check).
   const runs: string[] = [];
   // Not a date (2026-12-31) and not a length of time ("10-15 seconds"): those say when or how long, not what to show.
-  for (const m of plain.matchAll(/(?<![\d.\-–/])\b(\d{1,3})\s*(?:to|through|thru|until|-|–)\s*(\d{1,3})\b(?![\d.\-–/])(?!\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|am|pm|%)\b)/gi)) {
+  for (const m of plain.matchAll(/(?<![\d\-–/]|\d\.)\b(\d{1,3})\s*(?:to|through|thru|until|-|–)\s*(\d{1,3})\b(?![\d\-–/]|\.\d)(?!\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|am|pm|%)\b)/gi)) {
     const a = Number(m[1]), b = Number(m[2]);
     if (b > a && b - a <= TYPED_RANGE_MAX) for (let n = a; n <= b; n++) runs.push(String(n));
   }
