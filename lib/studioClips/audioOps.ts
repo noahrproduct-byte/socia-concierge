@@ -129,7 +129,8 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       break;
     }
     case "music_add": {
-      const list = ctx.playlist ?? [];
+      if (!ctx.playlist) { skipped.push("SOCIA couldn't read your playlist just now; try again in a moment"); break; }
+      const list = ctx.playlist;
       const want = (op.track ?? "").trim().toLowerCase();
       const used = new Set([edl.soundtrack?.trackId, ...(mix?.clips ?? []).map((c) => (c.src.kind === "track" ? c.src.trackId : null))].filter(Boolean));
       const t = want ? list.find((x) => x.name.toLowerCase() === want) ?? list.find((x) => x.name.toLowerCase().includes(want)) : list.find((x) => !used.has(x.id));

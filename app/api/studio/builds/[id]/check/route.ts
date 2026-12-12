@@ -31,7 +31,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
     if (!data) return buildMissing(ctx, id);
-    const cards = new Map((await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => [])).map((row) => [row.id, row.card]));
+    const rows = await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => []);
+    const cards = new Map(rows.map((row) => [row.id, row.card]));
     const clips: InstructClip[] = data.sources.map((s) => {
       const card = cards.get(s.clipId);
       return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
@@ -40,8 +41,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
     const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
-    const repaired = finishedRepair(checked.edl, await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => []));
-    return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: true, notes: [...checked.notes, ...repaired.notes] } : checked);
+    // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
+    const repaired = rows.length ? finishedRepair(checked.edl, rows) : null;
+    return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] } : checked);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/check", e);

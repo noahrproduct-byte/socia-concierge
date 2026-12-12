@@ -40,7 +40,7 @@ import AudioLayersPanel from "./AudioLayersPanel";
 import { TrackUrlsCtx } from "./remotion/AudioLayers";
 import CreativeReview from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
-import { moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
+import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
 import Timeline, { editorKey, type TimelineSelection } from "./Timeline";
 import { reorder, tracksFor, trimCut } from "@/lib/studioClips/tracks";
 import { cleanSounds, releaseCleanSounds } from "@/lib/studioClips/cleanSound";
@@ -450,6 +450,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // The soundtrack's playable link: made tracks are signed when the cut loads, and when one is made here.
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.music) setTrackUrls((u) => ({ ...data.music, ...u })); }, [data?.music]);
+  // A song on an audio layer with no link yet (Tell SOCIA added it, or an undo brought it back): the person's own
+  // playlist links, read once per set of missing ids, so it plays in the preview and the export at once.
+  const missingTracks = mixTrackIds(edl?.audioMix).map((t) => t.trackId).filter((id) => !trackUrls[id]).sort().join(",");
+  const askedTracks = useRef(new Set<string>());
+  useEffect(() => {
+    if (!missingTracks || fixture || askedTracks.current.has(missingTracks)) return;
+    askedTracks.current.add(missingTracks);
+    fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).then((j: { tracks?: { id: string; url: string | null }[] } | null) => {
+      const want = new Set(missingTracks.split(","));
+      const got = Object.fromEntries((j?.tracks ?? []).filter((t) => want.has(t.id) && t.url).map((t) => [t.id, t.url as string]));
+      if (Object.keys(got).length) setTrackUrls((u) => ({ ...got, ...u }));
+    }).catch(() => {});
+  }, [missingTracks, fixture]);
   const musicUrl = edl?.soundtrack ? trackUrls[edl.soundtrack.trackId] ?? null : null;
   /**
    * The one rule (lib/studioClips/musicExport.ts musicLinkBlock): a stored soundtrack with no link from the latest
@@ -1340,6 +1353,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             selectedId={sel?.kind === "audio" ? sel.id : null}
             canEdit={data.canEdit && !busy}
             onChange={(next) => { if (!edl) return; const { audioMix: _old, ...rest } = edl; void _old; commit(next ? { ...rest, audioMix: next } : rest); }}
+            onLiveStart={beginLive}
+            onLive={(next) => { setEdl((cur) => { if (!cur) return cur; const { audioMix: _old, ...rest } = cur; void _old; return next ? { ...rest, audioMix: next } : rest; }); setDirty(true); }}
             onSelect={(id) => setSel(id ? { kind: "audio", index: 0, id } : null)}
             onTrackUrl={(id, url) => setTrackUrls((u) => ({ ...u, [id]: url }))}
           />

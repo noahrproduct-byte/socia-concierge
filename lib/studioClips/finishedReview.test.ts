@@ -21,17 +21,26 @@ describe("finished review: the checks", () => {
 
   it("captions with no one talking are turned off; captions over real speech stay", () => {
     const silent = edl([seg("s1", "a", 0, 5)], { captions: { source: "transcript" } });
-    const r = repairCut(silent, [clip("a", 1)]);
+    // Words never read (null) are unknown: nothing is said or changed.
+    expect(technicalFindings(silent, [clip("a", 1)])).toEqual([]);
+    const r = repairCut(silent, [clip("a", 1, { words: [] })]);
     expect(r.edl.captions).toBeNull();
     expect(r.fixed).toEqual(["captions off: no one talks in this video"]);
     expect(r.left).toEqual([]);
     expect(technicalFindings(silent, [clip("a", 1, { words: talking(5) })])).toEqual([]);
   });
 
+  it("a line that starts after the end is brought back inside the video", () => {
+    const e = edl([seg("s1", "a", 0, 4)], { text: [line("t1", 5, 7)] });
+    const r = repairCut(e, [clip("a", 1)]);
+    expect(r.edl.text[0]).toMatchObject({ at: 3.4, end: 4 });
+    expect(r.left).toEqual([]);
+  });
+
   it("a line past the end, a line too brief to read and two lines on top of each other are each fixed in place", () => {
     const e = edl([seg("s1", "a", 0, 6)], { text: [line("t1", 5, 9), line("t2", 1, 1.3), line("t3", 1, 4, { role: "opening" }), line("t4", 2, 4, { role: "opening" })] });
     const found = technicalFindings(e, [clip("a", 1)]).map((f) => f.id);
-    expect(found).toEqual(expect.arrayContaining(["text-late-t1", "text-short-t2", "text-overlap-t4"]));
+    expect(found).toEqual(expect.arrayContaining(["text-late-t1", "text-short-t2", "text-overlap-t3-t4"]));
     const r = repairCut(e, [clip("a", 1)]);
     const byId = Object.fromEntries(r.edl.text.map((t) => [t.id, t]));
     expect(byId.t1.end).toBe(6);
@@ -56,12 +65,15 @@ describe("finished review: the checks", () => {
     const { mix: m0, layer } = ensureLayer(undefined, "sfx");
     let mix = addClip(m0, { layer: layer!.id, src: { kind: "sfx", id: "pop" }, at: 1, volume: 0.6 }, 10).mix;
     mix = addClip(mix, { layer: layer!.id, src: { kind: "sfx", id: "pop" }, at: 1.1, volume: 0.6 }, 10).mix;
-    mix = addClip(mix, { layer: layer!.id, src: { kind: "sfx", id: "boom" }, at: 4, volume: 1 }, 10).mix;
+    mix = addClip(mix, { layer: layer!.id, src: { kind: "sfx", id: "boom" }, at: 4, volume: 1, by: "socia" }, 10).mix;
+    mix = addClip(mix, { layer: layer!.id, src: { kind: "sfx", id: "hit" }, at: 6, volume: 1 }, 10).mix;
     const e = edl([seg("s1", "a", 0, 8)], { audioMix: mix });
     const r = repairCut(e, [clip("a", 1, { words: talking(8) })]);
     expect(r.edl.audioMix!.clips.filter((c) => c.src.kind === "sfx" && c.src.id === "pop")).toHaveLength(1);
     expect(r.edl.audioMix!.clips.find((c) => c.src.kind === "sfx" && c.src.id === "boom")!.volume).toBe(0.45);
-    expect(r.left).toEqual([]);
+    // The person's own loud effect keeps its level; the check still says it.
+    expect(r.edl.audioMix!.clips.find((c) => c.src.kind === "sfx" && c.src.id === "hit")!.volume).toBe(1);
+    expect(r.left.map((f) => f.id)).toEqual([expect.stringMatching(/^sfx-over-speech-/)]);
     // The segments and text are left exactly as they were.
     expect(r.edl.segments).toBe(e.segments);
   });
@@ -70,7 +82,9 @@ describe("finished review: the checks", () => {
     // Three lines at once fill every slot; a fourth overlapping line has nowhere to go.
     const e = edl([seg("s1", "a", 0, 6)], { text: [line("t1", 1, 4, { slot: "top" }), line("t2", 1, 4, { slot: "middle" }), line("t3", 1, 4, { slot: "bottom" }), line("t4", 1, 4, { slot: "bottom" })] });
     const r = repairCut(e, [clip("a", 1)]);
-    expect(r.left.map((f) => f.id)).toContain("text-overlap-t4");
+    expect(r.left.map((f) => f.id)).toContain("text-overlap-t3-t4");
+    // Nothing fixed: the cut comes back as it was.
+    expect(r.edl).toBe(e);
   });
 });
 
@@ -83,7 +97,9 @@ describe("finished review: the creative tips", () => {
     expect(tip.filming).toMatch(/window/);
     // No Tell SOCIA ask: the editor has no way to brighten a clip by request.
     expect(tip.ask).toBeUndefined();
-    const graded = edl([seg("s1", "a", 0, 5)], { finish: { look: "auto", grades: { a: { reasons: ["dark"] } }, sounds: {} } as unknown as Edl["finish"] });
+    const graded = edl([seg("s1", "a", 0, 5)], { finish: { look: "auto", grades: { a: { reasons: ["dark"], before: { luma: 0.2 }, after: { luma: 0.35 } } }, sounds: {} } as unknown as Edl["finish"] });
+    const castOnly = edl([seg("s1", "a", 0, 5)], { finish: { look: "auto", grades: { a: { reasons: ["cool (blue) cast reduced"], before: { luma: 0.2 }, after: { luma: 0.2 } } }, sounds: {} } as unknown as Edl["finish"] });
+    expect(creativeTips(castOnly, [clip("a", 1, { card: card({ quality: { visual: "dark", audio: "ok", notes: [] } }) })])[0].text).not.toMatch(/brightened/);
     expect(creativeTips(graded, [clip("a", 1, { card: card({ quality: { visual: "dark", audio: "ok", notes: [] } }) })])[0].text).toMatch(/SOCIA brightened it where it could/);
   });
 

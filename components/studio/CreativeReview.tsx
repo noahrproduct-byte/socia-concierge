@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronUp, Eye, MessageSquare, Repeat, X } from "lucide-react";
-import { technicalFindings, type CreativeReview as Review, type ReviewClip } from "@/lib/studioClips/finishedReview";
+import { improvementsMade, technicalFindings, type CreativeReview as Review, type ReviewClip } from "@/lib/studioClips/finishedReview";
 import type { Edl } from "@/lib/studioClips/types";
 
 const sentence = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
@@ -32,7 +32,9 @@ export default function CreativeReview({ review, edl, clips, canEdit, onSeek, on
   const dismissed = useMemo(() => new Set(edl.reviewDismissed ?? []), [edl.reviewDismissed]);
   const tips = review.tips.filter((t) => !dismissed.has(t.id));
   const checks = useMemo(() => technicalFindings(edl, clips), [edl, clips]);
-  if (!review.made.length && !tips.length && !checks.length) return null;
+  // What SOCIA did, as made with the cut, only while the cut still holds it: an edit that undoes one drops its line.
+  const made = useMemo(() => { const now = new Set(improvementsMade(edl, clips)); return review.made.filter((m) => now.has(m)); }, [review.made, edl, clips]);
+  if (!made.length && !tips.length && !checks.length) return null;
 
   return (
     <section className="ov-card cbb-review" aria-labelledby="cbb-review-title">
@@ -44,7 +46,7 @@ export default function CreativeReview({ review, edl, clips, canEdit, onSeek, on
       </div>
       {open && (
         <>
-          {review.made.length > 0 && <p className="cbb-review-made"><Check size={14} aria-hidden /> Your video is ready. SOCIA {sentence(review.made)}.</p>}
+          {made.length > 0 && <p className="cbb-review-made"><Check size={14} aria-hidden /> Your video is ready. SOCIA {sentence(made)}.</p>}
           {checks.length > 0 && (
             <div className="cbb-review-checks">
               <p>SOCIA&apos;s check still sees:</p>

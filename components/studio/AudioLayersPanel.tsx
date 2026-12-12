@@ -6,7 +6,7 @@
 // one undo step in the editor and plays at once; nothing here rebuilds the video. The same structure is what Tell SOCIA
 // changes, so hand edits and asked-for edits never disagree.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, Headphones, Plus, Scissors, Trash2, Volume2, VolumeX } from "lucide-react";
 import {
   addClip, addLayer, clipName, duplicateClip, ensureLayer, removeClip, removeLayer, setClip, setLayer, setOriginal, splitClip, tidyMix, clipGainAt,
@@ -19,7 +19,7 @@ type Track = { id: string; name: string; url: string | null; durationSec: number
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit, onChange, onSelect, onTrackUrl }: {
+export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit, onChange, onLiveStart, onLive, onSelect, onTrackUrl }: {
   mix: AudioMix | undefined;
   cutSec: number;
   /** the playhead, output seconds */
@@ -28,6 +28,10 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
   canEdit: boolean;
   /** a new mix, one undo step */
   onChange: (next: AudioMix | undefined) => void;
+  /** a slider or number field starts changing: one undo step for the whole gesture */
+  onLiveStart: () => void;
+  /** a slider or number field's value as it moves, without a new undo step */
+  onLive: (next: AudioMix | undefined) => void;
   onSelect: (id: string | null) => void;
   /** a playlist track's playable link, so a song added here plays at once */
   onTrackUrl: (id: string, url: string) => void;
@@ -48,6 +52,10 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
   }, []);
 
   const commit = (next: AudioMix | undefined) => onChange(tidyMix(next));
+  // Sliders and number fields: the first change of a gesture opens one undo step, the rest only move the value.
+  const liveOpen = useRef(false);
+  const live = (next: AudioMix | undefined) => { if (!liveOpen.current) { onLiveStart(); liveOpen.current = true; } onLive(tidyMix(next)); };
+  const gesture = { onPointerDown: () => { liveOpen.current = false; }, onFocus: () => { liveOpen.current = false; }, onBlur: () => { liveOpen.current = false; } };
   const sel = selectedId ? mix?.clips.find((c) => c.id === selectedId) ?? null : null;
   const original = mix?.original?.volume ?? 1;
 
@@ -67,12 +75,13 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
     const free = mix?.layers.filter((l) => l.kind === "music").find((l) => !mix.clips.some((c) => c.layer === l.id && c.at <= at && c.at + c.dur > at));
     const made = free ? { mix: mix!, layer: free } : addLayer(mix, "music");
     if (!made.layer) return setNote("This video has as many audio layers as it can hold.");
-    const r = addClip(made.mix, { layer: made.layer.id, src: { kind: "track", trackId: t.id, name: t.name, path: "" }, at, dur: Math.min(t.durationSec, cutSec - at), volume: 0.6, fadeIn: 0.5, fadeOut: 0.8 }, cutSec);
+    const r = addClip(made.mix, { layer: made.layer.id, src: { kind: "track", trackId: t.id, name: t.name, path: "" }, at, dur: t.durationSec > 0 ? Math.min(t.durationSec, cutSec - at) : cutSec - at, volume: 0.6, fadeIn: 0.5, fadeOut: 0.8 }, cutSec);
     if (!r.clip) return setNote("This video has as many sounds as it can hold.");
     onTrackUrl(t.id, t.url);
     setNote(null); commit(r.mix); onSelect(r.clip.id);
   };
   const patch = (p: Parameters<typeof setClip>[2]) => { if (mix && sel) commit(setClip(mix, sel.id, p, cutSec)); };
+  const patchLive = (p: Parameters<typeof setClip>[2]) => { if (mix && sel) live(setClip(mix, sel.id, p, cutSec)); };
   const level = (c: AudioClip) => (mix ? clipGainAt(mix, c, Math.max(0, Math.min(c.dur, now() - c.at))) : c.volume);
 
   return (
@@ -101,7 +110,7 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
         <span className="cbb-tl-sep" aria-hidden />
         <label className="cbb-aud-field">
           <span>Clip sound {pct(original)}</span>
-          <input type="range" min={0} max={2} step={0.05} value={original} disabled={!canEdit} aria-label="The clips' own sound over the whole video" onChange={(e) => commit(setOriginal(mix, Number(e.target.value)))} />
+          <input type="range" min={0} max={2} step={0.05} value={original} disabled={!canEdit} aria-label="The clips' own sound over the whole video" {...gesture} onChange={(e) => live(setOriginal(mix, Number(e.target.value)))} />
         </label>
       </div>
 
@@ -118,7 +127,7 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
               </button>
               <label className="cbb-aud-field">
                 <span>Level {pct(l.volume ?? 1)}</span>
-                <input type="range" min={0} max={2} step={0.05} value={l.volume ?? 1} disabled={!canEdit} aria-label={`${l.name} level`} onChange={(e) => commit(setLayer(mix, l.id, { volume: Number(e.target.value) }))} />
+                <input type="range" min={0} max={2} step={0.05} value={l.volume ?? 1} disabled={!canEdit} aria-label={`${l.name} level`} {...gesture} onChange={(e) => live(setLayer(mix, l.id, { volume: Number(e.target.value) }))} />
               </label>
               {l.kind === "music" && (
                 <label className="cbb-aud-check"><input type="checkbox" checked={Boolean(l.duck)} disabled={!canEdit} onChange={(e) => commit(setLayer(mix, l.id, { duck: e.target.checked }))} /> Lower while someone talks</label>
@@ -138,11 +147,11 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
           <div className="cbb-aud-row">
             <label className="cbb-aud-field">
               <span>Volume {pct(sel.volume)}</span>
-              <input type="range" min={0} max={2} step={0.05} value={sel.volume} disabled={!canEdit} onChange={(e) => patch({ volume: Number(e.target.value) })} />
+              <input type="range" min={0} max={2} step={0.05} value={sel.volume} disabled={!canEdit} {...gesture} onChange={(e) => patchLive({ volume: Number(e.target.value) })} />
             </label>
             <button type="button" className="cbb-tl-btn" aria-pressed={Boolean(sel.muted)} onClick={() => patch({ muted: !sel.muted })} disabled={!canEdit}>{sel.muted ? <VolumeX size={14} aria-hidden /> : <Volume2 size={14} aria-hidden />} <span>{sel.muted ? "Unmute" : "Mute"}</span></button>
-            <label className="cbb-aud-field cbb-aud-num"><span>Fade in (s)</span><input type="number" min={0} max={10} step={0.1} value={sel.fadeIn ?? 0} disabled={!canEdit} onChange={(e) => patch({ fadeIn: Number(e.target.value) || 0 })} /></label>
-            <label className="cbb-aud-field cbb-aud-num"><span>Fade out (s)</span><input type="number" min={0} max={10} step={0.1} value={sel.fadeOut ?? 0} disabled={!canEdit} onChange={(e) => patch({ fadeOut: Number(e.target.value) || 0 })} /></label>
+            <label className="cbb-aud-field cbb-aud-num"><span>Fade in (s)</span><input type="number" min={0} max={10} step={0.1} value={sel.fadeIn ?? 0} disabled={!canEdit} {...gesture} onChange={(e) => patchLive({ fadeIn: Number(e.target.value) || 0 })} /></label>
+            <label className="cbb-aud-field cbb-aud-num"><span>Fade out (s)</span><input type="number" min={0} max={10} step={0.1} value={sel.fadeOut ?? 0} disabled={!canEdit} {...gesture} onChange={(e) => patchLive({ fadeOut: Number(e.target.value) || 0 })} /></label>
             <label className="cbb-aud-check"><input type="checkbox" checked={Boolean(sel.loop)} disabled={!canEdit} onChange={(e) => patch({ loop: e.target.checked })} /> Loop</label>
             <label className="cbb-aud-field">
               <span>Speed</span>
@@ -166,14 +175,14 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
                 </select>
               </label>
             )}
-            <button type="button" className="cbb-tl-btn" disabled={!canEdit || now() < sel.at || now() > sel.at + sel.dur} title="A volume point at the playhead, at the level the sound has there; drag the volume after it to shape the sound" onClick={() => { const t = Math.max(0, now() - sel.at); patch({ keys: [...(sel.keys ?? []).filter((k) => Math.abs(k.t - t) > 0.05), { t, v: Math.round((level(sel) / Math.max(0.01, sel.volume)) * 100) / 100 }] }); }}>
+            <button type="button" className="cbb-tl-btn" disabled={!canEdit} title="A volume point at the playhead, at the level the sound has there; drag the volume after it to shape the sound" onClick={() => { const n = now(); if (n < sel.at || n > sel.at + sel.dur) { setNote("Move the playhead inside the selected sound to add a volume point there."); return; } setNote(null); const t = Math.max(0, n - sel.at); patch({ keys: [...(sel.keys ?? []).filter((k) => Math.abs(k.t - t) > 0.05), { t, v: Math.round((level(sel) / Math.max(0.01, sel.volume)) * 100) / 100 }] }); }}>
               <Plus size={14} aria-hidden /> <span>Volume point here</span>
             </button>
             {sel.keys?.length ? (
               <>
                 <label className="cbb-aud-field">
                   <span>Point at {sel.keys.at(-1)!.t.toFixed(1)}s: {pct(sel.keys.at(-1)!.v)}</span>
-                  <input type="range" min={0} max={2} step={0.05} value={sel.keys.at(-1)!.v} disabled={!canEdit} onChange={(e) => patch({ keys: sel.keys!.map((k, i, a) => (i === a.length - 1 ? { ...k, v: Number(e.target.value) } : k)) })} />
+                  <input type="range" min={0} max={2} step={0.05} value={sel.keys.at(-1)!.v} disabled={!canEdit} {...gesture} onChange={(e) => patchLive({ keys: sel.keys!.map((k, i, a) => (i === a.length - 1 ? { ...k, v: Number(e.target.value) } : k)) })} />
                 </label>
                 <button type="button" className="cbb-tl-btn" disabled={!canEdit} onClick={() => patch({ keys: [] })}>Clear volume points</button>
               </>

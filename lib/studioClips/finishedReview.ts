@@ -27,7 +27,7 @@ export type ReviewClip = {
   brightness?: "dark" | "ok" | "bright" | null;
 };
 
-export type Finding = { id: string; area: "captions" | "text" | "audio"; text: string; at?: number };
+export type Finding = { id: string; area: "captions" | "text" | "audio"; text: string; at?: number; /** the line or sound the fix changes */ target?: string };
 export type TipKind = "light" | "sound" | "opening" | "ending" | "shot" | "speech";
 /** One piece of creative advice. `optional`: the video is fine without it; `recommended`: a clear gain. */
 export type Tip = { id: string; kind: TipKind; level: "optional" | "recommended"; text: string; filming?: string; clipId?: string; at?: number; /** what to ask Tell SOCIA, when the editor can do something about it */ ask?: string };
@@ -58,14 +58,16 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   const out: Finding[] = [];
   const spoken = spokenSec(edl, byId);
   // Captions come from speech; with none trusted under the cut, they would be noise read as words.
-  if (edl.captions && !edl.captionsOff && spoken < 0.5) out.push({ id: "captions-no-speech", area: "captions", text: "Captions were on with no one talking in the cut" });
+  // A clip whose words were never read (null) is unknown, not silent: nothing is said until every shot has been read.
+  const allRead = edl.segments.length > 0 && edl.segments.every((s) => Array.isArray(byId.get(s.clipId)?.words));
+  if (edl.captions && !edl.captionsOff && allRead && spoken < 0.5) out.push({ id: "captions-no-speech", area: "captions", text: "Captions were on with no one talking in the cut" });
   edl.text.forEach((t, i) => {
-    if (t.end > total + 0.05) out.push({ id: `text-late-${t.id}`, area: "text", text: `Line ${i + 1} ran past the end of the video`, at: t.at });
-    if (t.end - t.at < 0.6 && t.text.trim()) out.push({ id: `text-short-${t.id}`, area: "text", text: `Line ${i + 1} was on screen too briefly to read`, at: t.at });
+    if (t.end > total + 0.05) out.push({ id: `text-late-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} ran past the end of the video`, at: t.at });
+    if (t.end - t.at < 0.6 && t.text.trim()) out.push({ id: `text-short-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} was on screen too briefly to read`, at: t.at });
   });
   for (let i = 0; i < edl.text.length; i++) for (let j = i + 1; j < edl.text.length; j++) {
     const a = edl.text[i], b = edl.text[j];
-    if (a.text.trim() && b.text.trim() && lineSlot(a) === lineSlot(b) && overlap(a, b) > 0.2) out.push({ id: `text-overlap-${b.id}`, area: "text", text: `Lines ${i + 1} and ${j + 1} sat on top of each other`, at: b.at });
+    if (a.text.trim() && b.text.trim() && lineSlot(a) === lineSlot(b) && overlap(a, b) > 0.2) out.push({ id: `text-overlap-${a.id}-${b.id}`, target: b.id, area: "text", text: `Lines ${i + 1} and ${j + 1} sat on top of each other`, at: b.at });
   }
   // The voice should lead: music loud over a cut that is mostly talking, and not lowered under it.
   const share = total > 0 ? spoken / total : 0;
@@ -74,7 +76,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   const sfx = sfxClips(edl.audioMix);
   for (let i = 1; i < sfx.length; i++) {
     const a = sfx[i - 1], b = sfx[i];
-    if (a.src.kind === "sfx" && b.src.kind === "sfx" && a.src.id === b.src.id && b.at - a.at < 0.25) out.push({ id: `sfx-double-${b.id}`, area: "audio", text: `The same sound played twice at ${r1(b.at)}s`, at: b.at });
+    if (a.src.kind === "sfx" && b.src.kind === "sfx" && a.src.id === b.src.id && b.at - a.at < 0.25) out.push({ id: `sfx-double-${b.id}`, target: b.id, area: "audio", text: `The same sound played twice at ${r1(b.at)}s`, at: b.at });
   }
   for (let i = 3; i < sfx.length; i++) if (sfx[i].at - sfx[i - 3].at < 2) { out.push({ id: `sfx-crowd-${sfx[i].id}`, area: "audio", text: `Four sound effects within two seconds around ${r1(sfx[i].at)}s`, at: sfx[i].at }); break; }
   // An effect loud over someone talking covers the words.
@@ -83,7 +85,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     const p = placed(edl).find((x) => c.at >= x.start && c.at < x.end);
     if (!p) continue;
     const t = p.s.in + (c.at - p.start) * (p.s.motion?.speed?.rate ?? 1);
-    if (trustedWords(byId.get(p.s.clipId)?.words ?? []).some((w) => w.startMs / 1000 <= t + 0.3 && w.endMs / 1000 >= t - 0.1)) out.push({ id: `sfx-over-speech-${c.id}`, area: "audio", text: `A sound effect at ${r1(c.at)}s was loud over the talking`, at: c.at });
+    if (trustedWords(byId.get(p.s.clipId)?.words ?? []).some((w) => w.startMs / 1000 <= t + 0.3 && w.endMs / 1000 >= t - 0.1)) out.push({ id: `sfx-over-speech-${c.id}`, target: c.id, area: "audio", text: `A sound effect at ${r1(c.at)}s was loud over the talking`, at: c.at });
   }
   return out;
 }
@@ -97,10 +99,10 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
   const fixed: string[] = [];
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }
-    if (f.id.startsWith("text-late-")) { const id = f.id.slice(10); out.text = out.text.map((t) => (t.id === id ? { ...t, end: Math.max(t.at + 0.6, r1(total)), at: Math.min(t.at, Math.max(0, r1(total - 0.6))) } : t)); fixed.push(`${f.text.toLowerCase().replace(/ ran past.*/, "")} now ends with the video`); continue; }
-    if (f.id.startsWith("text-short-")) { const id = f.id.slice(11); out.text = out.text.map((t) => (t.id === id ? { ...t, end: Math.min(r1(total), Math.max(t.end, r1(t.at + 1.2))) } : t)); fixed.push(`${f.text.toLowerCase().replace(/ was on screen.*/, "")} stays up long enough to read`); continue; }
+    if (f.id.startsWith("text-late-")) { const id = f.target; out.text = out.text.map((t) => { if (t.id !== id) return t; const at = Math.min(t.at, Math.max(0, r1(total - 0.6))); return { ...t, at, end: r1(total) }; }); fixed.push(`${f.text.toLowerCase().replace(/ ran past.*/, "")} now ends with the video`); continue; }
+    if (f.id.startsWith("text-short-")) { const id = f.target; out.text = out.text.map((t) => (t.id === id ? { ...t, end: Math.min(r1(total), Math.max(t.end, r1(t.at + 1.2))) } : t)); fixed.push(`${f.text.toLowerCase().replace(/ was on screen.*/, "")} stays up long enough to read`); continue; }
     if (f.id.startsWith("text-overlap-")) {
-      const id = f.id.slice(13);
+      const id = f.target;
       const t = out.text.find((x) => x.id === id);
       if (!t) continue;
       const slots = ["top", "middle", "bottom"] as const;
@@ -110,13 +112,17 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
       continue;
     }
     if (f.id === "music-over-speech" && out.soundtrack) { out = { ...out, soundtrack: { ...out.soundtrack, duck: true } }; fixed.push("music lowered while someone talks"); continue; }
-    if (f.id.startsWith("sfx-double-") && out.audioMix) { out = { ...out, audioMix: removeClip(out.audioMix, f.id.slice(11)) }; fixed.push(f.text.toLowerCase().replace("played twice", "now plays once")); continue; }
-    if (f.id.startsWith("sfx-over-speech-") && out.audioMix) { out = { ...out, audioMix: setClip(out.audioMix, f.id.slice(16), { volume: 0.45 }, total) }; fixed.push(`sound effect at ${r1(f.at ?? 0)}s turned down under the talking`); continue; }
+    if (f.id.startsWith("sfx-double-") && out.audioMix && f.target) { out = { ...out, audioMix: removeClip(out.audioMix, f.target) }; fixed.push(f.text.toLowerCase().replace("played twice", "now plays once")); continue; }
+    // Only SOCIA's own effects are turned down; a level the person set stays theirs (the finding still says it).
+    if (f.id.startsWith("sfx-over-speech-") && out.audioMix && f.target && out.audioMix.clips.find((c) => c.id === f.target)?.by === "socia") { out = { ...out, audioMix: setClip(out.audioMix, f.target, { volume: 0.45 }, total) }; fixed.push(`sound effect at ${r1(f.at ?? 0)}s turned down under the talking`); continue; }
   }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);
-  return { edl: out, fixed, left: after };
+  return { edl: fixed.length ? out : edl, fixed, left: after };
 }
+
+/** A grade that really lifted the picture, not one that only corrected a colour cast. */
+const brightened = (g: { before: { luma: number }; after: { luma: number } } | undefined) => Boolean(g && g.after.luma > g.before.luma + 0.01);
 
 const lightWord = (c: ClipCard | null | undefined, b: ReviewClip["brightness"]) => (c?.quality.visual === "dark" || b === "dark" ? "dark" : c?.quality.visual === "bright" || b === "bright" ? "bright" : c?.quality.visual === "low_contrast" ? "flat" : null);
 
@@ -133,10 +139,10 @@ export function creativeTips(edl: Edl, clips: ReviewClip[]): Tip[] {
     seen.add(c.id);
     const subject = (c.card?.subject ?? "").trim();
     const light = lightWord(c.card, c.brightness);
-    if (light === "dark") tips.push({ id: `light-${c.id}`, kind: "light", level: "recommended", clipId: c.id, at: p.start, text: `${clipLabel(c.position)} is darker than the rest${subject ? `, so ${subject} is harder to see` : ""}.${edl.finish?.look !== "off" && edl.finish?.grades[c.id]?.reasons.length ? " SOCIA brightened it where it could." : ""}`, filming: "Next time, film facing a window or a bright light, with the light behind the camera, not behind the subject." });
+    if (light === "dark") tips.push({ id: `light-${c.id}`, kind: "light", level: "recommended", clipId: c.id, at: p.start, text: `${clipLabel(c.position)} is darker than the rest${subject ? `, so ${subject} is harder to see` : ""}.${edl.finish && edl.finish.look !== "off" && brightened(edl.finish.grades[c.id]) ? " SOCIA brightened it where it could." : ""}`, filming: "Next time, film facing a window or a bright light, with the light behind the camera, not behind the subject." });
     else if (light === "bright") tips.push({ id: `light-${c.id}`, kind: "light", level: "optional", clipId: c.id, at: p.start, text: `${clipLabel(c.position)} is very bright and some detail is lost.`, filming: "Next time, step out of direct sun or tap the screen on the subject to set the exposure." });
     const talks = trustedWords(c.words ?? []).length > 0;
-    if (talks && (c.card?.quality.audio === "noisy" || c.card?.quality.audio === "quiet")) tips.push({ id: `sound-${c.id}`, kind: "sound", level: "recommended", clipId: c.id, at: p.start, text: c.card.quality.audio === "noisy" ? `There is background noise while you talk in ${clipLabel(c.position)}.${edl.cleanSound ? " SOCIA reduced it where it could." : ""}` : `Your voice is quiet in ${clipLabel(c.position)}.${edl.finish?.sound && edl.finish.sounds[c.id] ? " SOCIA raised it, which also raises the room sound." : ""}`, filming: "Next time, hold the phone closer while you talk, or record where it's quieter.", ...(c.card.quality.audio === "noisy" ? { ask: "Reduce the background noise under the talking." } : {}) });
+    if (talks && (c.card?.quality.audio === "noisy" || c.card?.quality.audio === "quiet")) tips.push({ id: `sound-${c.id}`, kind: "sound", level: "recommended", clipId: c.id, at: p.start, text: c.card.quality.audio === "noisy" ? `There is background noise while you talk in ${clipLabel(c.position)}.${edl.cleanSound ? " SOCIA reduced it where it could." : ""}` : `Your voice is quiet in ${clipLabel(c.position)}.${edl.finish?.sound && (edl.finish.sounds[c.id]?.gainDb ?? 0) > 0 ? " SOCIA raised it, which also raises the room sound." : ""}`, filming: "Next time, hold the phone closer while you talk, or record where it's quieter.", ...(c.card.quality.audio === "noisy" ? { ask: "Reduce the background noise under the talking." } : {}) });
   }
   // A stronger opening moment that the cut doesn't use.
   const first = shots[0];

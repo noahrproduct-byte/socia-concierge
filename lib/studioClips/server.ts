@@ -418,7 +418,10 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   // The last video made from this cut is a public file in scheduled-media (the draft post plays it): the editor offers it to download.
   if (row.render_path) build.renderUrl = client.storage.from("scheduled-media").getPublicUrl(row.render_path).data.publicUrl;
   // The Creative Review (finishedReview.ts): read from the cut and the clips as they are now, so it is the same for every way a cut was made.
-  const review = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
+  const own = isOwnCutIdx(row.opportunity_idx);
+  // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
+  const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
+  const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
   return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}) };
 }
 
