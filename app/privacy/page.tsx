@@ -446,9 +446,9 @@ export default function PrivacyPage() {
           analyze or caption is deleted as soon as the transcript is back.
         </li>
         <li>
-          What you ask Tell SOCIA to change on a video SOCIA made, in your own
-          words, for each brand, for 120 days or until you delete the brand or
-          your account. SOCIA checks the brand&apos;s next videos against it so
+          What you ask Tell SOCIA to change on a video, in your own words, for
+          each brand, for 120 days (older ones are deleted nightly), or until
+          you delete the brand or your account. SOCIA checks the brand&apos;s next videos against it so
           you don&apos;t have to ask again, and says so in the video&apos;s notes.
           The suggestion buttons are not kept.
         </li>

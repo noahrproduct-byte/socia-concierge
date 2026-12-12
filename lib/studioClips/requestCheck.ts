@@ -43,15 +43,17 @@ export const requestCheckOn = (): boolean => process.env.STUDIO_REQUEST_CHECK !=
 export const MAX_ITEMS = 10;
 
 /** The message for the model: the person's words, the brand's earlier corrections, the cut. */
-export function checkMessage(asked: string, lessons: string[], description: string): string {
+export function checkMessage(asked: string, lessons: string[], description: string, reference = false): string {
+  const copied = reference ? "\n\nThis cut copies a reference video's order of shots and timing: keep those; fixes may change text, graphics, the ending, captions and music only." : "";
   const earlier = lessons.length ? `\n\nCorrections they gave SOCIA on earlier videos of this brand, newest first:\n${lessons.map((l) => `- "${l}"`).join("\n")}` : "";
-  return `What they wrote for this video: """${asked.trim().slice(0, 1200)}"""${earlier}\n\nThe cut now:\n${description}`;
+  return `What they wrote for this video: """${asked.trim().slice(0, 1200)}"""${earlier}${copied}\n\nThe cut now:\n${description}`;
 }
 
 /** The model's answer as items, every field bounded; anything malformed is dropped. */
 export function parseCheck(raw: unknown): CheckItem[] {
   const items = raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items) ? (raw as { items: unknown[] }).items : [];
-  const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+  // Model text is shown in the notes: no em or en dashes there (the copy rule), one line, bounded.
+  const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");
   return items.flatMap((it) => {
     const o = it as Record<string, unknown> | null;
     const ask = str(o?.ask, 160);
@@ -66,7 +68,12 @@ export function fixInstruction(items: CheckItem[]): string {
   return items.filter((i) => !i.met && i.fix).map((i) => i.fix.replace(/[.;]+$/, "")).join("; ").slice(0, 600);
 }
 
-/** What the person reads in the cut's notes: what was checked, what SOCIA changed, what it could not do and why. */
+/**
+ * What the person reads in the cut's notes: what was checked, what SOCIA changed, what it could not do and why. Only
+ * what is known is claimed: the changes are the engine's own list (which ask each one served is not known, so they are
+ * not matched to asks); asks with a fix are "not done" when nothing changed; earlier corrections are named as checked,
+ * and as already in the cut only when the check found them met.
+ */
 export function checkNotes(items: CheckItem[], run: { done: string[]; skipped: string[] } | null): string[] {
   if (!items.length) return [];
   const asked = items.filter((i) => i.from === "request");
@@ -77,19 +84,26 @@ export function checkNotes(items: CheckItem[], run: { done: string[]; skipped: s
   if (asked.length) notes.push(missing.length
     ? `SOCIA checked the cut against your request (${asked.length} thing${asked.length === 1 ? "" : "s"} you asked for) and found ${missing.length} not done yet.`
     : `SOCIA checked the cut against your request: all ${asked.length} thing${asked.length === 1 ? "" : "s"} you asked for ${asked.length === 1 ? "is" : "are"} in it.`);
-  if (run?.done.length) notes.push(`Fixed before showing you: ${run.done.slice(0, 6).join("; ")}.`);
-  const cannot = [...items.filter((i) => !i.met && !i.fix && i.why).map((i) => `${i.ask} (${i.why.replace(/\.$/, "")})`), ...(run?.skipped ?? [])];
+  const changed = Boolean(run?.done.length);
+  if (changed) notes.push(`Changed before showing you: ${run!.done.slice(0, 6).join("; ")}.`);
+  const cannot = [
+    ...items.filter((i) => !i.met && !i.fix && i.why).map((i) => `${i.ask} (${i.why.replace(/\.$/, "")})`),
+    // A fix that changed nothing: said, never passed over.
+    ...(changed ? [] : items.filter((i) => !i.met && i.fix).map((i) => `${i.ask} (SOCIA couldn't make that change here; ask Tell SOCIA once the cut is open)`)),
+    ...(run?.skipped ?? []),
+  ];
   if (cannot.length) notes.push(`Not done: ${cannot.slice(0, 4).join("; ")}.`);
-  // Only the corrections the cut follows: already done, or done now.
-  const used = lessons.filter((l) => l.met || l.fix);
-  if (used.length) notes.push(`Used what you told SOCIA on earlier videos: ${used.map((l) => `“${l.ask}”`).slice(0, 3).join(", ")}.`);
+  if (lessons.length) {
+    const already = lessons.filter((l) => l.met);
+    notes.push(`Also checked against what you told SOCIA on earlier videos: ${lessons.map((l) => `“${l.ask}”`).slice(0, 3).join(", ")}${already.length ? ` (${already.length === lessons.length ? "all" : already.length} already in the cut)` : ""}.`);
+  }
   return notes;
 }
 
 /** The check itself: one model call. */
-export async function checkCut(asked: string, lessons: string[], description: string, ownerId: string): Promise<CheckItem[]> {
+export async function checkCut(asked: string, lessons: string[], description: string, ownerId: string, reference = false): Promise<CheckItem[]> {
   const model = modelFor("studio_instruct");
-  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM), messages: [{ role: "user", content: checkMessage(asked, lessons, description) }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM), messages: [{ role: "user", content: checkMessage(asked, lessons, description, reference) }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in instructModel.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);

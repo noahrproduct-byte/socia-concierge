@@ -1,7 +1,7 @@
 -- What a person told Tell SOCIA to change on a cut, kept so the next cut of the brand does it without being told
 -- (lib/studioClips/lessons.ts, docs/plans/request-checklist.md). One row per request that changed the cut, in the
 -- person's own words. Written and read by SOCIA's server only; the owner can read their own rows.
--- Re-run safe.
+-- Rows older than 120 days are deleted nightly (pg_cron, already used by studio-purge-cron.sql). Re-run safe.
 
 create table if not exists public.studio_lessons (
   id uuid primary key default gen_random_uuid(),
@@ -30,3 +30,13 @@ revoke insert, update, delete, truncate on public.studio_lessons from authentica
 drop trigger if exists socia_guard_workspace_fk on public.studio_lessons;
 create trigger socia_guard_workspace_fk before insert or update on public.studio_lessons
   for each row execute function public.socia_guard_workspace_fk();
+
+-- 04:10 UTC: corrections older than 120 days are deleted (the privacy page says so; lessons.ts reads only newer ones).
+select cron.unschedule('socia-studio-lessons-purge')
+  where exists (select 1 from cron.job where jobname = 'socia-studio-lessons-purge');
+
+select cron.schedule(
+  'socia-studio-lessons-purge',
+  '10 4 * * *',
+  $$ delete from public.studio_lessons where created_at < now() - interval '120 days' $$
+);

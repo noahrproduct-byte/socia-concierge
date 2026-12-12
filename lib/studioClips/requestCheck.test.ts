@@ -36,9 +36,11 @@ describe("the request check", () => {
     expect(got.changed).toBe(true);
     expect(got.edl.scenes?.map((g) => g.text)).toEqual(["1", "2", "3", "4", "5", "6"]);
     expect(got.notes[0]).toMatch(/3 things you asked for\) and found 2 not done/);
-    expect(got.notes.join(" ")).toMatch(/Fixed before showing you: numbered every clip/);
+    expect(got.notes.join(" ")).toMatch(/Changed before showing you: numbered every clip/);
     expect(got.notes.join(" ")).toMatch(/Not done: show the menu board \(no clip shows a menu board\)/);
-    expect(got.notes.join(" ")).toMatch(/earlier videos: “just the number, no card”/);
+    // Named as checked, never as followed: nothing shows which change served it.
+    expect(got.notes.join(" ")).toMatch(/Also checked against what you told SOCIA on earlier videos: “just the number, no card”\.$/m);
+    expect(got.notes.join(" ")).not.toMatch(/Used what you told/);
   });
 
   it("off with the switch, and claims nothing", async () => {
@@ -46,6 +48,15 @@ describe("the request check", () => {
     const { requestChecked } = await import("./requestCheckRun");
     expect(await requestChecked({ ownerId: "u", wsId: null, edl: cut, clips: clips as never, asked: "x" })).toEqual({ edl: cut, changed: false, items: [], notes: [] });
     delete process.env.STUDIO_REQUEST_CHECK;
+  });
+
+  it("a fix that changed nothing is named as not done", () => {
+    const notes = checkNotes([{ ask: "end on the logo", met: false, fix: "add the logo at the end", why: "", from: "request" }], { done: [], skipped: [] });
+    expect(notes.join(" ")).toMatch(/Not done: end on the logo \(SOCIA couldn't make that change here/);
+  });
+
+  it("model text in the notes carries no em dashes", () => {
+    expect(parseCheck({ items: [{ ask: "hook \u2014 bold", met: true }] })[0].ask).toBe("hook, bold");
   });
 
   it("notes when everything was already done", () => {

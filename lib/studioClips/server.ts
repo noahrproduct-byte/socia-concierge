@@ -993,7 +993,7 @@ export async function buildFromBrief(client: Supa, args: {
   // more steps of its own, checks at its end instead (args.check false).
   if (args.check !== false) {
     const checkClips = usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: trustedWords(r.transcript?.words ?? []), moments: r.card?.moments ?? [], shows: r.card ? [r.card.subject, r.card.action, r.card.setting].filter(Boolean).join("; ") : null }));
-    const checked = await requestChecked({ ownerId, wsId, edl, clips: checkClips, asked: prompt ?? "" });
+    const checked = await requestChecked({ ownerId, wsId, edl, clips: checkClips, asked: prompt ?? "", reference: Boolean(reference) });
     if (checked.changed) replaceCut(edl, checked.edl);
     if (checked.notes.length) edl.notes = [...edl.notes, ...checked.notes];
   }
