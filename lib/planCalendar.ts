@@ -7,13 +7,12 @@
 // "never publish, never duplicate, never cancel" tests.
 
 import type { Deliverable } from "./schema";
-
-type PlanItem = Deliverable["weeklyPlan"][number];
 import type { ScheduledPost } from "./scheduling";
-import { postForItem } from "./planOutcomes";
+import { postForItem, publishedDestinations, stateOf, type DestinationLite } from "./planOutcomes";
 import { cleanPosted, plannedDateOf, PLATFORM_WORD, postKey, type PlanPosted, type PostPlatform } from "./planPosted";
 import { planStatus, type PlanStatus } from "./planStage";
 
+type PlanItem = Deliverable["weeklyPlan"][number];
 type Item = Pick<PlanItem, "day" | "title" | "hook" | "concept"> & Partial<PlanItem>;
 type Row = Pick<ScheduledPost, "id" | "plan_id" | "plan_day" | "status" | "created_at"> & Partial<ScheduledPost>;
 
@@ -25,12 +24,17 @@ export function calendarEntry<R extends Row>(planId: string, item: { day: string
   return postForItem(item, liveRows(rows).filter((r) => r.plan_id === planId) as unknown as ScheduledPost[]) as unknown as R | null;
 }
 
-/** The Calendar's state, in the words planStatus reads. */
-export const entryState = (r: Pick<Row, "status"> | null): string | null => (r ? r.status : null);
+/**
+ * The state of a Calendar entry, read the way the Planner and Dashboard read it (lib/planOutcomes.ts stateOf): from
+ * its destinations when it has them, so a post that went out on one platform and failed on another counts as out.
+ */
+export function entryState(r: Row | null, dests: DestinationLite[] = []): string | null {
+  return r ? stateOf(r as ScheduledPost, dests.filter((d) => d.postId === r.id)) : null;
+}
 
-/** The status of a planned video from its plan and the Calendar: the one source the Planner, Calendar and Dashboard use. */
-export function itemStatus(planId: string, item: Item, rows: Row[]): PlanStatus {
-  return planStatus(item, entryState(calendarEntry(planId, item, rows)));
+/** The status of a planned video from its plan and the Calendar: the same planStatus + stateOf the Planner and Dashboard use. */
+export function itemStatus(planId: string, item: Item, rows: Row[], dests: DestinationLite[] = []): PlanStatus {
+  return planStatus(item, entryState(calendarEntry(planId, item, rows), dests));
 }
 
 const markKey = (m: PlanPosted) => `${m.at}|${m.mediaId ?? ""}|${m.url ?? ""}`;
@@ -57,7 +61,7 @@ export type OutsideEntry = { key: string; at: string; title: string; url: string
  * labelled (`labelled`, its id); one SOCIA scheduled or published already shows as itself; only a video with no
  * Calendar entry gets a read-only card. Nothing here creates, changes or removes a Calendar entry.
  */
-export function outsideEntries(plans: { id: string; created_at: string; data: { weeklyPlan?: Item[] } | null }[], rows: Row[]): { outside: OutsideEntry[]; labelled: Set<string> } {
+export function outsideEntries(plans: { id: string; created_at: string; data: { weeklyPlan?: Item[] } | null }[], rows: Row[], dests: DestinationLite[] = []): { outside: OutsideEntry[]; labelled: Set<string> } {
   const outside: OutsideEntry[] = [];
   const labelled = new Set<string>();
   const seen = new Set<string>();
@@ -66,7 +70,8 @@ export function outsideEntries(plans: { id: string; created_at: string; data: { 
       const mark = cleanPosted(it.posted);
       if (!mark) continue;
       const cal = calendarEntry(pl.id, it, rows);
-      if (cal && (cal.status === "draft" || cal.status === "failed")) { labelled.add(cal.id); continue; }
+      const state = entryState(cal, dests);
+      if (cal && (state === "draft" || state === "failed")) { labelled.add(cal.id); continue; }
       if (cal) continue;
       // One linked post shows once, however many planned videos point at it.
       if (mark.mediaId) {
@@ -106,30 +111,33 @@ export type PlanLink = {
   /** The video project: the cut Build My Video made, else the Guided Creation footage project, else Autopilot's draft. */
   project: { id: string; by: "person" | "autopilot" } | null;
   calendarPostId: string | null;
-  post: { platform: PostPlatform | null; mediaId: string | null; url: string | null; publishedAt: string | null; via: "socia" | "linked" | "reported"; verified: boolean } | null;
+  /** The posts it became: one per platform SOCIA published it on, or the person's own mark. Empty when not posted. */
+  posts: { platform: PostPlatform | null; mediaId: string | null; url: string | null; publishedAt: string | null; via: "socia" | "linked" | "reported"; verified: boolean }[];
 };
 
-export function planLinks(plans: { id: string; data: { weeklyPlan?: Item[] } | null }[], rows: Row[]): PlanLink[] {
+export function planLinks(plans: { id: string; data: { weeklyPlan?: Item[] } | null }[], rows: Row[], dests: DestinationLite[] = []): PlanLink[] {
   return plans.flatMap((pl) => (pl.data?.weeklyPlan ?? []).map((it): PlanLink => {
     const cal = calendarEntry(pl.id, it, rows);
+    const state = entryState(cal, dests);
     const mark = cleanPosted(it.posted);
     const project = it.built?.project ? { id: it.built.project, by: "person" as const } : it.footage ? { id: it.footage, by: "person" as const } : it.autopilot?.project ? { id: it.autopilot.project, by: "autopilot" as const } : null;
-    const published = cal?.status === "published";
-    const post: PlanLink["post"] = published
-      ? { platform: cal.published_media_id ? "instagram" : null, mediaId: cal.published_media_id ?? null, url: cal.permalink ?? null, publishedAt: null, via: "socia", verified: true }
+    // SOCIA's own publications, per platform (a legacy Instagram-only row counts as one).
+    const out = cal && state === "published" ? publishedDestinations(cal as ScheduledPost, dests.filter((d) => d.postId === cal.id)) : [];
+    const posts: PlanLink["posts"] = out.length
+      ? out.map((d) => ({ platform: d.platform as PostPlatform, mediaId: d.externalPostId, url: d.permalink, publishedAt: d.publishedAt, via: "socia" as const, verified: true }))
       : mark
-        ? { platform: mark.platform ?? null, mediaId: mark.mediaId ?? null, url: mark.url ?? null, publishedAt: mark.publishedAt ?? null, via: mark.source === "platform" ? "linked" : "reported", verified: mark.source === "platform" }
-        : null;
+        ? [{ platform: mark.platform ?? null, mediaId: mark.mediaId ?? null, url: mark.url ?? null, publishedAt: mark.publishedAt ?? null, via: mark.source === "platform" ? "linked" as const : "reported" as const, verified: mark.source === "platform" }]
+        : [];
     return {
       planId: pl.id,
       itemId: it.id ?? null,
       day: it.day,
       title: it.title ?? it.hook ?? it.concept,
       brief: { hook: it.hook, concept: it.concept, direction: it.direction ?? null },
-      status: planStatus(it, entryState(cal)),
+      status: planStatus(it, state),
       project,
       calendarPostId: cal?.id ?? null,
-      post,
+      posts,
     };
   }));
 }

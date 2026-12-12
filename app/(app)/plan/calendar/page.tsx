@@ -5,6 +5,7 @@ import { trialOf } from "@/lib/publishing/trial";
 import type { DestinationSettings } from "@/lib/publishing/types";
 import { loadDestinationsLite, loadMeasureSources, resultsForPosts } from "@/lib/planOutcomesLoad";
 import { outsideEntries, planLinks } from "@/lib/planCalendar";
+import type { DestinationLite } from "@/lib/planOutcomes";
 import type { PlanStatus } from "@/lib/planStage";
 import type { Deliverable } from "@/lib/schema";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -146,8 +147,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // (lib/postResults): measured from stored platform data, "measuring" until
   // the platform reports the post.
   let results = new Map<string, CalResult>();
+  let lite: DestinationLite[] = [];
   try {
-    const lite = await loadDestinationsLite(ctx.client, scheduledRows.map((r) => r.id));
+    lite = await loadDestinationsLite(ctx.client, scheduledRows.map((r) => r.id));
     const sources = await loadMeasureSources(ctx.client, ctx.ownerId, wsId, scheduledRows, lite);
     results = resultsForPosts(scheduledRows, lite, sources);
   } catch {
@@ -174,8 +176,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     if (wsId) q = q.eq("workspace_id", wsId);
     const { data: plans } = await q.gte("created_at", since).order("created_at", { ascending: false }).limit(12);
     const list = (plans ?? []) as { id: string; data: Deliverable; created_at: string }[];
-    ({ outside, labelled: postedDrafts } = outsideEntries(list, scheduledRows));
-    for (const link of planLinks(list, scheduledRows)) if (link.calendarPostId) planStatusOf.set(link.calendarPostId, link.status);
+    ({ outside, labelled: postedDrafts } = outsideEntries(list, scheduledRows, lite));
+    for (const link of planLinks(list, scheduledRows, lite)) if (link.calendarPostId) planStatusOf.set(link.calendarPostId, link.status);
   } catch {
     // the Calendar still shows its own posts
   }

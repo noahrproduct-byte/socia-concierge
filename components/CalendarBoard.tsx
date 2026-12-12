@@ -1034,7 +1034,7 @@ function PostCard({ p, at, ghost, onOpen }: { p: CalItem; at: Date; ghost: Platf
         {err && <span className="cal2-err">{err}</span>}
         <TeamLine t={p.team} />
         {p.postedOutside && <span className="cal2-chip st-published"><CheckCircle2 size={10} /> Posted outside SOCIA</span>}
-      {p.status === "draft" && !p.postedOutside && p.planStatus && <span className="cal2-team"><span className="tw-by">Planned video: {p.planStatus.toLowerCase()}</span></span>}
+        {p.status === "draft" && !p.postedOutside && p.planStatus && p.planStatus !== "Planned" && <span className="cal2-planstatus">Video: {p.planStatus.toLowerCase()}</span>}
         <ResultLine r={p.result} />
       </button>
     );
@@ -1052,7 +1052,7 @@ function PostCard({ p, at, ghost, onOpen }: { p: CalItem; at: Date; ghost: Platf
       {p.status === "failed" && p.error && <span className="cal2-err">{p.error}</span>}
       <TeamLine t={p.team} />
       {p.postedOutside && <span className="cal2-chip st-published"><CheckCircle2 size={10} /> Posted outside SOCIA</span>}
-      {p.status === "draft" && !p.postedOutside && p.planStatus && <span className="cal2-team"><span className="tw-by">Planned video: {p.planStatus.toLowerCase()}</span></span>}
+      {p.status === "draft" && !p.postedOutside && p.planStatus && p.planStatus !== "Planned" && <span className="cal2-planstatus">Video: {p.planStatus.toLowerCase()}</span>}
       <ResultLine r={p.result} />
     </button>
   );

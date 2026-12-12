@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { itemStatus, newMarks, outsideEntries, planLinks, postedConflict } from "./planCalendar";
 
 const item = (day: string, extra: Record<string, unknown> = {}) => ({ id: `it-${day}`, day, title: `${day} video`, hook: "h", concept: "c", ...extra });
-const row = (id: string, day: string, status: string, plan = "p1", created = "2026-12-01T10:00:00Z") => ({ id, plan_id: plan, plan_day: day, status, created_at: created, published_media_id: status === "published" ? "ig1" : null, permalink: null });
+const row = (id: string, day: string, status: string, plan = "p1", created = "2026-12-01T10:00:00Z") => ({ id, plan_id: plan, plan_day: day, status, created_at: created, updated_at: created, published_media_id: status === "published" ? "ig1" : null, permalink: null });
+const dest = (postId: string, platform: string, status: string, externalPostId: string | null = null) => ({ postId, platform, status, externalPostId, publishedAt: status === "published" ? "2026-12-02T10:00:00Z" : null, permalink: null });
 const mark = (extra: Record<string, unknown> = {}) => ({ at: "2026-12-05T10:00:00Z", source: "manual", ...extra });
 const plan = (id: string, items: ReturnType<typeof item>[], created = "2026-11-30T09:00:00Z") => ({ id, created_at: created, data: { weeklyPlan: items } });
 
@@ -51,7 +52,7 @@ describe("never duplicate", () => {
 
   it("a post SOCIA published is linked as SOCIA's, not also as a reported one", () => {
     const [link] = planLinks([plan("p1", [item("Monday", { posted: mark() })])], [row("r", "Monday", "published")] as never);
-    expect(link.post).toMatchObject({ via: "socia", verified: true, mediaId: "ig1" });
+    expect(link.posts).toEqual([expect.objectContaining({ via: "socia", verified: true, mediaId: "ig1", platform: "instagram" })]);
     expect(link.calendarPostId).toBe("r");
   });
 });
@@ -91,7 +92,28 @@ describe("one status", () => {
   it("the link record names the project and who made it", () => {
     const links = planLinks([plan("p1", [item("Monday", { footage: "own" }), item("Tuesday", { autopilot: { project: "ap", at: "x" } }), item("Wednesday", { posted: mark({ url: "https://www.instagram.com/reel/x/" }) })])], []);
     expect(links.map((l) => l.project)).toEqual([{ id: "own", by: "person" }, { id: "ap", by: "autopilot" }, null]);
-    expect(links[2].post).toMatchObject({ via: "reported", verified: false });
+    expect(links[2].posts).toEqual([expect.objectContaining({ via: "reported", verified: false })]);
     expect(links[0].brief).toEqual({ hook: "h", concept: "c", direction: null });
   });
 });
+
+describe("every platform, same as the Planner", () => {
+  it("a post sent to YouTube only links the YouTube post", () => {
+    const [link] = planLinks([plan("p1", [item("Monday")])], [{ ...row("r", "Monday", "published"), published_media_id: null }] as never, [dest("r", "youtube", "published", "yt1")] as never);
+    expect(link.posts).toEqual([expect.objectContaining({ platform: "youtube", mediaId: "yt1", via: "socia", verified: true })]);
+    expect(link.status).toBe("Posted");
+  });
+
+  it("out on Instagram, failed on YouTube: posted, like the Planner says, and the outside card isn't added", () => {
+    const rows = [{ ...row("r", "Monday", "failed"), published_media_id: "ig1" }];
+    const dests = [dest("r", "instagram", "published", "ig1"), dest("r", "youtube", "failed")];
+    const [link] = planLinks([plan("p1", [item("Monday")])], rows as never, dests as never);
+    expect(link.status).toBe("Posted");
+    expect(link.posts.map((p) => p.platform)).toEqual(["instagram"]);
+    expect(itemStatus("p1", item("Monday"), rows as never, dests as never)).toBe("Posted");
+    const { outside, labelled } = outsideEntries([plan("p1", [item("Monday", { posted: mark() })])], rows as never, dests as never);
+    expect(outside).toHaveLength(0);
+    expect(labelled.size).toBe(0);
+  });
+});
+
