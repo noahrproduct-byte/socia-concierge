@@ -36,6 +36,9 @@ describe("marketing features registry", () => {
 
   it("keeps unverified features out of 'available' (Noah, 2026-12-12)", () => {
     expect(featureBySlug("socia-autopilot")?.status).toBe("beta");
+    expect(featureBySlug("live-stream-clips")?.status).toBe("beta");
+    expect(featureBySlug("contacts")?.status).toBe("beta");
+    expect(planSentence(featureBySlug("socia-autopilot")!)).toMatch(/^In beta/);
     expect(featureBySlug("editing-dna")?.status).toBe("coming_soon");
     expect(featureBySlug("developer-api")?.status).toBe("coming_soon");
     expect(statusLabel(featureBySlug("editing-dna")!)).toBe("Coming soon");

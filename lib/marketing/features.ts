@@ -353,7 +353,7 @@ export const FEATURES: MarketingFeature[] = [
         { who: "Busy owners", text: "Film everything in one short session with the list in hand." },
       ],
       faqs: [
-        { q: "Is guided creation finished?", a: "It is in beta. It works today, and we are still improving it based on how people use it." },
+        { q: "Is guided creation finished?", a: "It is in beta. It has been tested on a real account, and we are still improving it based on how people use it." },
         { q: "Do I need special equipment?", a: "No. The directions are written for a phone." },
         { q: "Can I skip steps?", a: "Yes. You can mark a shot as done outside SOCIA, or go straight to the editor." },
       ],
@@ -402,7 +402,7 @@ export const FEATURES: MarketingFeature[] = [
     points: [
       "Get several hooks for each planned post and pick the one that sounds like you.",
       "Captions are written from what is in your video, and claims are checked before you see them.",
-      "Hashtags are kept within each platform's limits.",
+      "Hashtags stay within Instagram's limit.",
     ],
   },
   {
@@ -431,7 +431,7 @@ export const FEATURES: MarketingFeature[] = [
     points: [
       "Add footage whenever you film something, without planning a video first.",
       "SOCIA sorts it and suggests videos it could make from what you uploaded.",
-      "Drafts wait for your approval. Nothing is posted without you. This feature is in beta.",
+      "Drafts wait for your approval and nothing is posted without you. In beta: not yet run on real customer footage.",
     ],
   },
   {
@@ -457,13 +457,13 @@ export const FEATURES: MarketingFeature[] = [
     icon: "radio",
     categories: ["video", "automation"],
     summary: "SOCIA watches your Twitch chat and clips the moments your audience reacts to most.",
-    status: "available",
+    status: "beta",
     gate: "stream_clipper",
     related: ["ai-clipper", "ai-video-editor", "social-media-scheduling"],
     points: [
       "Connect your Twitch channel.",
       "When chat spikes during a stream, SOCIA marks the moment as a clip.",
-      "Saving clips as videos in SOCIA starts on Growth, for channels you own or edit.",
+      "Saving clips as videos starts on Growth. In beta: not yet tested on a real live stream.",
     ],
   },
 
@@ -685,7 +685,7 @@ export const FEATURES: MarketingFeature[] = [
     related: ["approval-workflows", "multi-brand-workspaces", "content-calendar"],
     points: [
       "Invite people by link and give them an admin or member role.",
-      "Hand a planned post to a teammate and see who made what.",
+      "Members draft and submit posts; owners and admins publish and connect accounts.",
       "Seats grow with the plan, from 2 on Starter.",
     ],
   },
@@ -724,7 +724,7 @@ export const FEATURES: MarketingFeature[] = [
     icon: "contact",
     categories: ["business"],
     summary: "Turn the people who comment on your posts into a contact list, with a sign-up page for emails.",
-    status: "available",
+    status: "beta",
     gate: "contacts",
     related: ["social-media-inbox", "team-members", "analytics-reporting"],
     points: [
@@ -802,7 +802,7 @@ export function planSentence(f: MarketingFeature): string {
   }
   const p = minPlanOf(f);
   const base = !f.gate ? "" : p ? `Included from the ${PLANS[p].name} plan.` : "Included on every plan, including Free.";
-  const beta = f.status === "beta" ? "In beta: it works today and is still being improved." : "";
+  const beta = f.status === "beta" ? "In beta: new, and still being tested and improved." : "";
   return [beta, base, f.planNote ?? ""].filter(Boolean).join(" ");
 }
 

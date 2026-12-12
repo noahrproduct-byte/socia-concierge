@@ -15,6 +15,14 @@ import "@/components/marketing/mk.css";
 const DESCRIPTION =
   "From figuring out what to post to creating professional videos and growing your audience, SOCIA brings your entire social media workflow together.";
 
+// Why SOCIA, in the customer's terms. Each line names what does the work, so none of it is a bare promise.
+const WHY = [
+  { title: "Save time", text: "Your week of posts is planned, and the first cut of each video is edited for you." },
+  { title: "Spend less", text: "Start free and pay for more only when you need it, instead of an agency retainer." },
+  { title: "Easy to use", text: "Plain-language answers and one place for every account, no marketing jargon." },
+  { title: "Look professional", text: "Edited, captioned short videos made from the clips on your phone." },
+];
+
 export const metadata: Metadata = {
   title: "Features: Social Media Planning, Video, Scheduling and Analytics | SOCIA",
   description:
@@ -34,6 +42,14 @@ export default async function FeaturesPage({ searchParams }: { searchParams: Pro
             Everything your social media team does. <em>In one platform.</em>
           </h1>
           <p className="hm-lead">{DESCRIPTION}</p>
+          <dl className="mk-why">
+            {WHY.map((w) => (
+              <div key={w.title}>
+                <dt>{w.title}</dt>
+                <dd>{w.text}</dd>
+              </div>
+            ))}
+          </dl>
         </header>
 
         <div className="hm-wrap">
