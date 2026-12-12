@@ -50,6 +50,13 @@ export async function GET(req: Request) {
       setup = false;
     }
     const lib = await readLibrary(ctx.client, ctx.ownerId, wsId);
+    // Made drafts already published through SOCIA: their results come from there, so they aren't offered "Link the post".
+    const builds = opportunities.filter((o) => o.status === "created" && o.buildId).map((o) => o.buildId!).slice(0, 100);
+    const viaSocia = new Set<string>();
+    if (builds.length) {
+      const { data: rows } = await svc.from("studio_builds").select("id, post_id").eq("user_id", ctx.ownerId).in("id", builds).not("post_id", "is", null);
+      for (const b of (rows ?? []) as { id: string }[]) viaSocia.add(b.id);
+    }
     const q = new URL(req.url).searchParams.get("q")?.slice(0, 80) ?? "";
     const shown = q ? searchObservations(lib.observations, q) : lib.observations;
     // A small picture for each clip: its first keyframe, signed for a short while, only from the clip's own folder.
@@ -68,6 +75,7 @@ export async function GET(req: Request) {
       available: true, setup, setupHint: setup ? null : SETUP_HINT, plan: ent.plan, emailOn: emailOn(),
       canManage: can(ctx, "manage_workspace"), canDraft: can(ctx, "draft"),
       settings, opportunities, costs,
+      publishedViaSocia: opportunities.filter((o) => o.buildId && viaSocia.has(o.buildId)).map((o) => o.id),
       usage: { spentThisMonth: spent, startedThisWeek: week, balance },
       library: {
         total: lib.observations.length, pending: lib.pending, query: q,

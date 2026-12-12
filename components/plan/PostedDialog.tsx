@@ -23,8 +23,8 @@ export default function PostedDialog({ open, plan, own, plannedAt, scheduledFor,
   /** set when SOCIA is scheduled to publish this video: marking it posted here is refused */
   scheduledFor: string | null;
   onClose: () => void;
-  /** saves the mark; resolves true once saved */
-  onConfirm: (posted: PlanPosted) => Promise<boolean>;
+  /** saves the mark; resolves true once saved, or the reason it wasn't (shown in the dialog) */
+  onConfirm: (posted: PlanPosted) => Promise<boolean | string>;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [link, setLink] = useState("");
@@ -42,7 +42,7 @@ export default function PostedDialog({ open, plan, own, plannedAt, scheduledFor,
     setBusy(true); setError(null);
     const ok = await onConfirm(mark);
     setBusy(false);
-    if (ok) onClose(); else setError("That couldn't be saved. Try again.");
+    if (ok === true) onClose(); else setError(typeof ok === "string" && ok ? ok : "That couldn't be saved. Try again.");
   };
   const confirm = () => {
     const chosen = list.find((p) => key(p) === picked);
