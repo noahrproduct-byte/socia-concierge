@@ -305,16 +305,19 @@ export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>,
  * no look gets the plain look for a new line (presetForLine). Otherwise (a save) a line with no look keeps the one it
  * renders with today (presetForRole, the renderer's own rule), so a stored line never changes look on save.
  */
-/** "A → B" reads "A to B"; an arrow at either end of a line is dropped. */
+const ARROWS = "→⟶➜➔⇒";
+/** Whether text holds an arrow. */
+export const hasArrow = (text: string | null | undefined): boolean => new RegExp(`[${ARROWS}]`, "u").test(text ?? "");
+/** "A → B" reads "A to B"; arrows at either end of a line are dropped. */
 export function plainArrows(text: string): string {
   return text
-    .replace(/\s*[→⟶➜➔⇒]\s*$/u, "")
-    .replace(/^\s*[→⟶➜➔⇒]\s*/u, "")
-    .replace(/\s*[→⟶➜➔⇒]\s*/gu, " to ")
+    .replace(new RegExp(`[\\s${ARROWS}]+$`, "u"), "")
+    .replace(new RegExp(`^[\\s${ARROWS}]+`, "u"), "")
+    .replace(new RegExp(`\\s*[${ARROWS}][\\s${ARROWS}]*`, "gu"), " to ")
     .trim();
 }
 
-export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean } = {}): { edl: Edl; warnings: string[] } {
+export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean; /** the person typed an arrow themselves: SOCIA's lines keep theirs */ arrowsAsked?: boolean } = {}): { edl: Edl; warnings: string[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const warnings: string[] = [];
   const target = opts.targetSec ?? (raw.targetSec && raw.targetSec.min > 0 && raw.targetSec.max >= raw.targetSec.min ? { min: Math.round(raw.targetSec.min), max: Math.round(raw.targetSec.max) } : EDL_DEFAULTS.targetSec);
@@ -367,8 +370,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       const end = r2(clamp(t.end ?? at + 2.5, at + 0.5, total || at + 2.5));
       const role = (ROLES.has(t.role ?? "") ? t.role : at < 1 ? "opening" : "mid") as EdlText["role"];
       // A line SOCIA wrote says "to" where it reached for an arrow ("Dough ball → box"): plain words read on any font.
-      // The person's own lines are kept as typed.
-      const said = opts.fresh ? plainArrows(t.text) : t.text;
+      // The person's own lines are kept as typed: a save, or a build whose brief has an arrow in it (a line quoted
+      // from the brief must stay letter for letter, or keepPersonLines puts the original back as a second line).
+      const said = opts.fresh && !opts.arrowsAsked ? plainArrows(t.text) || t.text : t.text;
       const fit = fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
       const preset = fit.preset;
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;

@@ -240,11 +240,7 @@ describe("quiet clips never get captions from noise (2026-12-11, the stray \"you
     expect(trustedWords([w("so", 0, 90), w("we", 100, 180), w("go", 200, 290)])).toHaveLength(3);
     expect(trustedWords([w("Wow!", 400, 700)])).toHaveLength(1);
   });
-  it("the editor is sent the trusted words, so its captions skip them", async () => {
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
-    expect(src).toContain("const heard = new Map(trustedTranscripts(rows)");
-    expect(src).toContain("words: r.transcript ? (heard.get(r.id)?.words ?? []) : null");
+  it("captions made from the trusted words skip them (the editor's words come through clipRows)", async () => {
     const { captionsForEdl } = await import("./timeline");
     const { trustedWords } = await import("./speechTrust");
     const clips: ClipForEdl[] = [{ id: "c", durationSec: 10, position: 0 } as ClipForEdl];
@@ -263,9 +259,15 @@ describe("lines SOCIA writes use words, not arrows", () => {
     const { plainArrows } = await import("./edl");
     expect(plainArrows("Dough ball → box. Go.")).toBe("Dough ball to box. Go.");
     expect(plainArrows("Watch this →")).toBe("Watch this");
+    expect(plainArrows("Watch → →")).toBe("Watch");
+    expect(plainArrows("→")).toBe("");
     const clips: ClipForEdl[] = [{ id: "c", durationSec: 10, position: 0 } as ClipForEdl];
     const raw = { segments: [{ clipId: "c", in: 0, out: 5 }], text: [{ at: 0, end: 2, text: "Dough ball → box. Go." }] };
     expect(validateEdl(raw as never, clips, { fresh: true }).edl.text[0].text).toBe("Dough ball to box. Go.");
     expect(validateEdl(raw as never, clips).edl.text[0].text).toBe("Dough ball → box. Go.");
+    // A brief with an arrow in it: a line quoted from it stays letter for letter.
+    expect(validateEdl(raw as never, clips, { fresh: true, arrowsAsked: true }).edl.text[0].text).toBe("Dough ball → box. Go.");
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(new URL("./server.ts", import.meta.url), "utf8")).toContain("arrowsAsked: hasArrow(asked) || hasArrow(person)");
   });
 });

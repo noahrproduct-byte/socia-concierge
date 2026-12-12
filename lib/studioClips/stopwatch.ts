@@ -2,8 +2,8 @@
 // a stopwatch and got none, because motion cards come only from a number said out loud).
 //
 // It never invents the time. It stops on a final time only when the person gave one as the finish in their own words
-// (what they typed for the cut, or told SOCIA afterwards, or typed in the editor). Without one the hand sweeps and no
-// reading is shown. With one, the reading runs sped up from 0:00 in whole seconds and lands on that time as the cut
+// (what they typed for the cut, or told SOCIA afterwards, or typed in the editor). Without one it counts the video's
+// own seconds. With one, the reading runs sped up from 0:00 in whole seconds and lands on that time as the cut
 // ends. Pure.
 
 export type EdlStopwatch = {

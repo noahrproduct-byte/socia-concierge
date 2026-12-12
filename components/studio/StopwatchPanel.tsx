@@ -1,7 +1,7 @@
 "use client";
 
 // The stopwatch on a cut, in the Words tool (lib/studioClips/stopwatch.ts): on or off, and the real final time it
-// stops on. With no time typed, the hand sweeps and no reading is shown: SOCIA never makes one up.
+// stops on. With no time typed, it counts the video's own seconds: SOCIA never makes up a final time.
 import { useEffect, useState } from "react";
 import { Timer } from "lucide-react";
 import { formatStopwatch, typedTime, type EdlStopwatch } from "@/lib/studioClips/stopwatch";
@@ -29,7 +29,7 @@ export default function StopwatchPanel({ stopwatch, disabled, onChange }: {
   return (
     <div className="ov-card cbb-caption-copy">
       <b><Timer size={14} aria-hidden /> Stopwatch</b>
-      <small className="sd-fx-note">A stopwatch in the top corner for the whole video. It stops on the real final time you type here; with no time, the hand runs and no time is shown.</small>
+      <small className="sd-fx-note">A stopwatch in the top corner for the whole video. It stops on the real final time you type here. With no time, it counts the video&rsquo;s own seconds.</small>
       <label className="cbb-check"><input type="checkbox" checked={Boolean(stopwatch)} disabled={disabled} onChange={(e) => onChange(e.target.checked ? {} : undefined)} /> Show a stopwatch</label>
       {stopwatch && (
         <div className="cbb-endcard-fields">
