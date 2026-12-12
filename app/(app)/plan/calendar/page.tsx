@@ -4,8 +4,8 @@ import CalendarBoard, { type CalPost, type CalItem, type OutsidePost, type CalDe
 import { trialOf } from "@/lib/publishing/trial";
 import type { DestinationSettings } from "@/lib/publishing/types";
 import { loadDestinationsLite, loadMeasureSources, resultsForPosts } from "@/lib/planOutcomesLoad";
-import { postForItem } from "@/lib/planOutcomes";
-import { cleanPosted, plannedDateOf, PLATFORM_WORD } from "@/lib/planPosted";
+import { outsideEntries, planLinks } from "@/lib/planCalendar";
+import type { PlanStatus } from "@/lib/planStage";
 import type { Deliverable } from "@/lib/schema";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getIgSnapshot, getActiveConnection } from "@/lib/instagramSync";
@@ -165,32 +165,24 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   };
   // Planned videos the person marked as posted outside SOCIA (the Planner's Already posted, lib/planPosted.ts): a
   // Calendar draft for one is labelled, never changed; one with no Calendar entry shows on its day, read only.
-  const outside: OutsidePost[] = [];
-  const postedDrafts = new Set<string>();
+  let outside: OutsidePost[] = [];
+  let postedDrafts = new Set<string>();
+  // A Calendar entry made from a planned video shows that video's status, in the Planner's words (lib/planCalendar.ts).
+  const planStatusOf = new Map<string, PlanStatus>();
   try {
     let q = ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId);
     if (wsId) q = q.eq("workspace_id", wsId);
     const { data: plans } = await q.gte("created_at", since).order("created_at", { ascending: false }).limit(12);
-    for (const pl of (plans ?? []) as { id: string; data: Deliverable; created_at: string }[]) {
-      const live = scheduledRows.filter((r) => r.plan_id === pl.id);
-      for (const it of pl.data?.weeklyPlan ?? []) {
-        const mark = cleanPosted(it.posted);
-        if (!mark) continue;
-        const cal = postForItem(it, live);
-        if (cal && (cal.status === "draft" || cal.status === "failed")) { postedDrafts.add(cal.id); continue; }
-        if (cal) continue; // scheduled or published by SOCIA: the Calendar entry already says so
-        // The platform's date when there is one; a mark with no date sits on its planned day, not the day it was marked.
-        const planned = plannedDateOf(pl.created_at, it.day);
-        outside.push({ key: `${pl.id}:${it.id ?? it.day}`, at: mark.publishedAt ?? (planned && planned.getTime() <= Date.parse(mark.at) ? planned.toISOString() : mark.at), title: it.title ?? it.hook, url: mark.url ?? null, platform: mark.platform ? PLATFORM_WORD[mark.platform] : null, verified: mark.source === "platform" });
-      }
-    }
+    const list = (plans ?? []) as { id: string; data: Deliverable; created_at: string }[];
+    ({ outside, labelled: postedDrafts } = outsideEntries(list, scheduledRows));
+    for (const link of planLinks(list, scheduledRows)) if (link.calendarPostId) planStatusOf.set(link.calendarPostId, link.status);
   } catch {
     // the Calendar still shows its own posts
   }
   const scheduled: CalItem[] = scheduledRows.map((r) => {
     const ds = destinations.get(r.id);
     const result = results.get(r.id) ?? null;
-    return { ...r, ...(ds ? { destinations: ds } : {}), result, label: postLabel(r.caption, labelSources.get(r.id)), team: teamOf(r), ...(postedDrafts.has(r.id) ? { postedOutside: true } : {}) };
+    return { ...r, ...(ds ? { destinations: ds } : {}), result, label: postLabel(r.caption, labelSources.get(r.id)), team: teamOf(r), ...(postedDrafts.has(r.id) ? { postedOutside: true } : {}), ...(planStatusOf.has(r.id) ? { planStatus: planStatusOf.get(r.id) } : {}) };
   });
 
   // Videos the person's Claude made for the weekly plan, waiting for review (lib/claudeWeek).

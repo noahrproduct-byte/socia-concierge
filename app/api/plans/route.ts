@@ -1,7 +1,7 @@
 import { loadPlanOutcomes } from "@/lib/planOutcomesLoad";
 import { ownRecentPosts } from "@/lib/ownPostsServer";
 import { postKey } from "@/lib/planPosted";
-import { postForItem } from "@/lib/planOutcomes";
+import { newMarks, postedConflict } from "@/lib/planCalendar";
 import type { ScheduledPost } from "@/lib/scheduling";
 import { ownedFootage } from "@/lib/guidedCreationServer";
 import { keepAutopilotDraft, sanitizePlanItems, withItemIds } from "@/lib/planItems";
@@ -86,15 +86,13 @@ export async function PATCH(req: Request) {
   // was scheduled): marking it would leave the publication running and the video could go out twice.
   // A mark is new when the stored plan holds no mark like it (when it was made, and what it links): this works for
   // plans saved before items had ids too, so an unrelated edit never re-checks, or demotes, an existing mark.
-  const markKey = (m: NonNullable<Deliverable["weeklyPlan"][number]["posted"]>) => `${m.at}|${m.mediaId ?? ""}|${m.url ?? ""}`;
-  const storedMarks = new Set(stored.flatMap((s) => (s.posted ? [markKey(s.posted)] : [])));
-  const newlyPosted = weeklyPlan.filter((it) => it.posted && !storedMarks.has(markKey(it.posted)));
+  const newlyPosted = newMarks(weeklyPlan, stored);
   if (newlyPosted.length) {
     const { data: live } = await scopeToWorkspace(
-      ctx.client.from("scheduled_posts").select("*").eq("user_id", ctx.ownerId).eq("plan_id", body.id).in("status", ["scheduled", "publishing"]),
+      ctx.client.from("scheduled_posts").select("id, plan_id, plan_day, status, created_at").eq("user_id", ctx.ownerId).eq("plan_id", body.id).in("status", ["scheduled", "publishing"]),
       ctx.workspace?.id,
     );
-    const blocked = newlyPosted.find((it) => postForItem(it, (live ?? []) as ScheduledPost[]));
+    const blocked = postedConflict(body.id, newlyPosted, (live ?? []) as ScheduledPost[]);
     if (blocked) return NextResponse.json({ error: `${blocked.day} is scheduled to publish from the Calendar. Cancel or move it there first, then mark it posted.`, refused: blocked.posted!.at }, { status: 409 });
   }
   // "Confirmed by the platform" only when the post really is one of this brand's own: anything else is kept as the
