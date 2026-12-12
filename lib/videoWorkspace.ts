@@ -472,13 +472,15 @@ export function shortLabel(film: string): string {
 }
 
 /** The plan as one post of the weekly plan, on the day chosen (lib/planItems.ts sanitizes it on save). */
-export function planItemOf(p: WsPlan, day: string): Record<string, unknown> {
+export function planItemOf(p: WsPlan, day: string, words?: string): Record<string, unknown> {
   return {
     day, concept: p.objective ? `${p.title}. ${p.objective}` : p.title, hook: p.hook.say || p.hook.text || p.hook.visual, format: p.format,
     rationale: p.direction ? `Your own idea, made as: ${p.direction}.` : "Your own idea.", evidence: "Researched in Help me make a video.", predictedPerformance: "Your idea",
     title: p.title, audience: p.audience, platform: p.platform, direction: p.editing, cta: p.cta, editing: p.editing,
     beats: p.shots.map((s) => ({ label: shortLabel(s.film), from: s.from, to: s.to, show: s.film, ...(s.say || s.text ? { say: s.say || s.text } : {}) })),
     source: "own",
+    // The plan's title is SOCIA's; what the person typed is kept apart as their words.
+    ...(words?.trim() ? { words: words.trim() } : {}),
   };
 }
 

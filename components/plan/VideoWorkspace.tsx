@@ -216,7 +216,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     const latest = itemsRef.current;
     const found = findVideoPost(latest, s.postId ?? null, null) ?? findVideoPost(latest, null, s.plan.title);
     if (found?.id) { setS((x) => ({ ...x, postId: found.id })); return found; }
-    const saved = await saveList([...latest, planItemOf(s.plan, day)]);
+    const saved = await saveList([...latest, planItemOf(s.plan, day, s.idea)]);
     const created = saved?.[saved.length - 1];
     if (!created?.id) return null;
     setS((x) => ({ ...x, postId: created.id }));

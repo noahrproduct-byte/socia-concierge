@@ -138,6 +138,18 @@ function Count({ value }: { value: number }) {
 }
 const usable = (l: LocalClip) => l.phase === "done" && !!l.clip && (l.clip.status === "uploaded" || l.clip.status === "ready");
 
+const PLAN_LEFT_KEY = "socia.editor.planLeft";
+/** Projects whose stored plan the person left out, so it doesn't come back on reload. */
+function planLeftFor(projectId: string): boolean {
+  try { return (JSON.parse(localStorage.getItem(PLAN_LEFT_KEY) ?? "[]") as unknown[]).includes(projectId); } catch { return false; }
+}
+function markPlanLeft(projectId: string) {
+  try {
+    const list = (JSON.parse(localStorage.getItem(PLAN_LEFT_KEY) ?? "[]") as unknown[]).filter((x): x is string => typeof x === "string" && x !== projectId);
+    localStorage.setItem(PLAN_LEFT_KEY, JSON.stringify([projectId, ...list].slice(0, 50)));
+  } catch { /* storage off: it stays out for this visit */ }
+}
+
 export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
   viewerId: string;
   /** the clips as ClipsStudio tracks them (their measuring and upload); empty before anything is added */
@@ -241,24 +253,25 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   }, [handed?.prompt, handed?.theirs, setPrompt, setWrote]);
   // SOCIA's production plan handed with the brief (Help me make a video): sent as SOCIA's guidance, never in the box,
   // and the person can leave it out.
-  const [planGuide, setPlanGuide] = useState<string | null>(null);
-  useEffect(() => { setPlanGuide(handed?.guide?.trim() || null); }, [handed?.guide]);
+  const [handedGuide, setHandedGuide] = useState<string | null>(null);
+  useEffect(() => { setHandedGuide(handed?.guide?.trim() || null); }, [handed?.guide]);
   // A project made from a video plan keeps it (studio_projects.creative_plan). Opened without a handoff, the plan
-  // shows the same way, as SOCIA's guidance the person can leave out; never as their own words.
-  const [storedPlan, setStoredPlan] = useState<CreativePlan | null>(null);
+  // shows the same way, as SOCIA's guidance the person can leave out; never as their own words. It belongs to its
+  // project only, and once left out it stays out for that project (remembered in this browser).
+  const [stored, setStored] = useState<{ projectId: string; plan: CreativePlan } | null>(null);
+  const handedAny = Boolean(handed?.creativePlan || handed?.guide);
   useEffect(() => {
-    setStoredPlan(null);
-    if (!projectId || handed?.creativePlan || handed?.guide) return;
+    if (!projectId || handedAny || planLeftFor(projectId)) return;
     let live = true;
     void fetch(`/api/studio/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
       const plan = live ? cleanPlan(j?.creativePlan) : null;
-      if (!plan) return;
-      setStoredPlan(plan);
-      setPlanGuide(planGuideText(plan, () => null));
+      if (plan) setStored({ projectId, plan });
     });
     return () => { live = false; };
-  }, [projectId, handed?.creativePlan, handed?.guide]);
-  const planData = handed?.creativePlan ?? storedPlan;
+  }, [projectId, handedAny]);
+  const storedPlan = !handedAny && stored && stored.projectId === projectId ? stored.plan : null;
+  const planGuide = handedAny ? handedGuide : storedPlan ? planGuideText(storedPlan, () => null) : null;
+  const planData = handedAny ? (handedGuide ? handed?.creativePlan ?? null : null) : storedPlan;
   const spokenFrom = useRef("");
   const speech = useSpeech((words) => setPrompt((spokenFrom.current ? `${spokenFrom.current} ${words}` : words).slice(0, PROMPT_MAX)));
   const toggleMic = () => { if (!speech.listening) spokenFrom.current = prompt.trim(); speech.toggle(); };
@@ -991,7 +1004,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
                 <small>{canPicture === false
                   ? "SOCIA's production plan guides a video SOCIA cuts from your clips, which is included from Starter."
                   : "SOCIA's production plan goes with your words as guidance when SOCIA cuts from your clips: with several clips, a reference or a voiceover. One talking clip is cut free on its own, without the plan. Your words come first."}</small>
-                <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setPlanGuide(null); setStoredPlan(null); onPlanLeft?.(); }}>Leave the plan out</button>
+                <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setHandedGuide(null); setStored(null); if (projectId) markPlanLeft(projectId); onPlanLeft?.(); }}>Leave the plan out</button>
               </div>
             )}
           </div>

@@ -89,6 +89,8 @@ export type Deliverable = {
     id?: string;
     /** "own" when the person added the idea themselves; SOCIA's otherwise. Not part of the model's schema. */
     source?: "socia" | "own";
+    /** What the person typed for this post, word for word: only this reaches the editor as their own words. Not part of the model's schema. */
+    words?: string;
     /** The person's call on the idea, and why when they turned it down. Not part of the model's schema. */
     decision?: PlanDecision;
     /** How far the person says they have got with making it (lib/planStage.ts). Not part of the model's schema. */

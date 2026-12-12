@@ -49,7 +49,7 @@ export function ideasBlock(ideas: string[], filmed: number | null | undefined): 
   ].join("\n");
 }
 
-type WithIdea = { fromIdea?: unknown; source?: "socia" | "own" };
+type WithIdea = { fromIdea?: unknown; source?: "socia" | "own"; words?: string };
 
 /**
  * The posts with the ideas they were made from marked as the person's own (source "own"), and the ideas
@@ -62,7 +62,8 @@ export function markIdeaPosts<T extends WithIdea>(items: T[], ideas: string[]): 
     const n = typeof fromIdea === "number" && Number.isInteger(fromIdea) ? fromIdea : 0;
     if (n >= 1 && n <= ideas.length && !used.has(n)) {
       used.add(n);
-      return { ...rest, source: "own" as const };
+      // The person's idea as they typed it: the title is the model's rewording of it.
+      return { ...rest, source: "own" as const, words: ideas[n - 1] };
     }
     return rest;
   });
