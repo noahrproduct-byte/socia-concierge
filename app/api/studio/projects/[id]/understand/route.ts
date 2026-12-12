@@ -7,6 +7,7 @@ import { getProjectRow, clipRows, updateProject, accountContext, loadProject } f
 import { runUnderstand } from "@/lib/studioClips/job";
 import { errorResponse } from "@/lib/dbError";
 import { decisionStepFor } from "@/lib/editingKnowledge/cut";
+import { noteLibraryChanged } from "@/lib/autopilot/server";
 
 export const runtime = "nodejs";
 // Transcription + one model call per clip + the batch call: minutes, not
@@ -49,6 +50,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const format = await decisionStepFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null });
       const result = await runUnderstand(ctx.client, { projectId: id, ownerId: ctx.ownerId, acct, deadlineAt, ...(format ? { format } : {}) });
       if (!result.ok) await usage.release();
+      // Autopilot (lib/autopilot): new understood footage is an event; the brand's library is looked at again. A no-op while Autopilot is off.
+      else await noteLibraryChanged(ctx.ownerId, ctx.workspace?.id ?? null);
       console.log("[studio] understand", JSON.stringify({ project: id, ok: result.ok, posts: result.ok ? result.yield.opportunities.length : undefined, error: result.ok ? undefined : result.error }));
     };
     if (new URL(req.url).searchParams.get("sync") === "1") {

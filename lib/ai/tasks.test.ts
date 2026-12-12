@@ -70,6 +70,8 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   reference_breakdown: [SONNET, "high", 6000, "ANTHROPIC_MODEL_STUDIO_EDL"],
   studio_visuals: [SONNET, "medium", 6000, "ANTHROPIC_MODEL_STUDIO_EDL"],
   studio_instruct: [SONNET, "low", 1500, "ANTHROPIC_MODEL_STUDIO_INSTRUCT"],
+  // New with Autopilot (2026-12-12), not a change: the producer pass over a brand's footage library.
+  autopilot_discover: [SONNET, "low", 5000, "ANTHROPIC_MODEL_AUTOPILOT_DISCOVER"],
   clipper_pick: [OPUS, "high", 6000, "ANTHROPIC_MODEL_CLIPPER_PICK"],
   clipper_frame: [SONNET, "medium", 3000, "ANTHROPIC_MODEL_CLIPPER_FRAME"],
 };
