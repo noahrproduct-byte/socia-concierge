@@ -63,3 +63,38 @@
 @media (prefers-reduced-motion: reduce) {
   .vw-simple * { transition: none !important; animation: none !important; }
 }
+
+/* Full-screen creation workspace (2026-12-11): it covers the Planner and its navigation while the person films. */
+.vw-fullscreen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--background); padding: var(--sp-4) var(--sp-5) var(--sp-8); max-width: none; margin: 0; }
+.vw-ws-intro { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 760px; }
+.vw-ws-intro .vw-ws-title { font-size: var(--fs-title); }
+.vw-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.vw-chips li { padding: 2px var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+/* The shots, horizontally, in order; the chosen one is outlined in the accent. */
+.vw-board { list-style: none; margin: 0; padding: 0 0 var(--sp-2); display: flex; gap: var(--sp-2); overflow-x: auto; scroll-snap-type: x proximity; }
+.vw-board > li { flex: 0 0 168px; scroll-snap-align: start; }
+.vw-card { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; height: 100%; padding: var(--sp-3); text-align: left; font: inherit; color: var(--ink); cursor: pointer; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); transition: border-color var(--t-menu) var(--ease-standard); }
+.vw-card:hover { background: var(--surface-hover); }
+.vw-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.vw-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.vw-card-n { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.vw-card b { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); }
+.vw-card-time, .vw-card-status { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.vw-shot { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); }
+.vw-shot h3 { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); color: var(--ink); }
+.vw-shot-facts { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; }
+.vw-shot-facts > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); }
+.vw-shot-facts dt { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); padding-top: 2px; }
+.vw-shot-facts dd { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+.vw-shot-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.vw-shot-nav { display: flex; gap: var(--sp-2); }
+.vw-write { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
+@media (max-width: 600px) {
+  .vw-fullscreen { padding: var(--sp-3) var(--sp-4) var(--sp-8); }
+  .vw-shot-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .vw-board > li { flex-basis: 150px; }
+  .vw-shot-actions, .vw-shot-nav { width: 100%; }
+  .vw-shot-nav .ov-btn { flex: 1; justify-content: center; }
+}
+/* The shots and the selected shot sit on the page, not inside another card. */
+.vw-next { padding: 0; border: 0; background: none; gap: var(--sp-4); width: 100%; }

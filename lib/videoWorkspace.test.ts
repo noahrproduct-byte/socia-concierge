@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filmingDifficulty, editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKeys, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { findVideoPost, filmingDifficulty, editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKeys, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -236,3 +236,14 @@ describe("Help me make a video: the idea cards", () => {
     expect(filmingDifficulty(parts(7))).toBe("More work: about 7 parts");
   });
 });
+
+describe("Help me make a video: its weekly plan post is found, never made twice", () => {
+  it("finds the post by its id, or the same own video's post by title, and nothing else", () => {
+    const items = [{ id: "a", source: "own", title: "Dough" }, { id: "b", source: "plan", title: "Dough" }];
+    expect(findVideoPost(items, "b", null)?.id).toBe("b");
+    expect(findVideoPost(items, null, "Dough")?.id).toBe("a");
+    expect(findVideoPost(items, "zzz", null)).toBeUndefined();
+    expect(findVideoPost(items, null, "Other")).toBeUndefined();
+  });
+});
+
