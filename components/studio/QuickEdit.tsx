@@ -66,7 +66,7 @@ import { actionCredits } from "@/lib/credits/config";
 import { setThemeOverride } from "@/lib/studioClips/themes/apply";
 import type { CreativeStyle } from "@/lib/research/direction";
 import type { HandoffReference } from "@/lib/studioClips/handoff";
-import type { CreativePlan } from "@/lib/studioClips/creativePlan";
+import { cleanPlan, planGuideText, type CreativePlan } from "@/lib/studioClips/creativePlan";
 import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
@@ -137,6 +137,18 @@ function Count({ value }: { value: number }) {
   return <>{shown}</>;
 }
 const usable = (l: LocalClip) => l.phase === "done" && !!l.clip && (l.clip.status === "uploaded" || l.clip.status === "ready");
+
+const PLAN_LEFT_KEY = "socia.editor.planLeft";
+/** Projects whose stored plan the person left out, so it doesn't come back on reload. */
+function planLeftFor(projectId: string): boolean {
+  try { return (JSON.parse(localStorage.getItem(PLAN_LEFT_KEY) ?? "[]") as unknown[]).includes(projectId); } catch { return false; }
+}
+function markPlanLeft(projectId: string) {
+  try {
+    const list = (JSON.parse(localStorage.getItem(PLAN_LEFT_KEY) ?? "[]") as unknown[]).filter((x): x is string => typeof x === "string" && x !== projectId);
+    localStorage.setItem(PLAN_LEFT_KEY, JSON.stringify([projectId, ...list].slice(0, 50)));
+  } catch { /* storage off: it stays out for this visit */ }
+}
 
 export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
   viewerId: string;
@@ -241,8 +253,25 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   }, [handed?.prompt, handed?.theirs, setPrompt, setWrote]);
   // SOCIA's production plan handed with the brief (Help me make a video): sent as SOCIA's guidance, never in the box,
   // and the person can leave it out.
-  const [planGuide, setPlanGuide] = useState<string | null>(null);
-  useEffect(() => { setPlanGuide(handed?.guide?.trim() || null); }, [handed?.guide]);
+  const [handedGuide, setHandedGuide] = useState<string | null>(null);
+  useEffect(() => { setHandedGuide(handed?.guide?.trim() || null); }, [handed?.guide]);
+  // A project made from a video plan keeps it (studio_projects.creative_plan). Opened without a handoff, the plan
+  // shows the same way, as SOCIA's guidance the person can leave out; never as their own words. It belongs to its
+  // project only, and once left out it stays out for that project (remembered in this browser).
+  const [stored, setStored] = useState<{ projectId: string; plan: CreativePlan } | null>(null);
+  const handedAny = Boolean(handed?.creativePlan || handed?.guide);
+  useEffect(() => {
+    if (!projectId || handedAny || planLeftFor(projectId)) return;
+    let live = true;
+    void fetch(`/api/studio/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+      const plan = live ? cleanPlan(j?.creativePlan) : null;
+      if (plan) setStored({ projectId, plan });
+    });
+    return () => { live = false; };
+  }, [projectId, handedAny]);
+  const storedPlan = !handedAny && stored && stored.projectId === projectId ? stored.plan : null;
+  const planGuide = handedAny ? handedGuide : storedPlan ? planGuideText(storedPlan, () => null) : null;
+  const planData = handedAny ? (handedGuide ? handed?.creativePlan ?? null : null) : storedPlan;
   const spokenFrom = useRef("");
   const speech = useSpeech((words) => setPrompt((spokenFrom.current ? `${spokenFrom.current} ${words}` : words).slice(0, PROMPT_MAX)));
   const toggleMic = () => { if (!speech.listening) spokenFrom.current = prompt.trim(); speech.toggle(); };
@@ -425,7 +454,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // This screen checks the cut against the request itself, once its own steps are done.
         check: false,
         // The plan as data, while the person keeps it (Leave the plan out drops both): the server holds the cut to it.
-        ...(choice.plan && handed?.creativePlan ? { creativePlan: handed.creativePlan } : {}),
+        ...(choice.plan && planData ? { creativePlan: planData } : {}),
         ...(choice.voice ? { voiceover: { on: true, notes: choice.voice.notes, ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), approved: true } } : {}),
         // The plan post this editor was opened from, while the prompt is still the one it handed over: the server reads
         // where the video is going from it (its platform and purpose). A rewritten prompt sends none (planHandoff.ts).
@@ -713,7 +742,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setFailedAt(cur);
       setStage("error");
     }
-  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning, handed]);
+  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning, handed, planData]);
 
   // Different clips are a different video: the next "Make the video" starts a new cut.
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
@@ -975,7 +1004,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
                 <small>{canPicture === false
                   ? "SOCIA's production plan guides a video SOCIA cuts from your clips, which is included from Starter."
                   : "SOCIA's production plan goes with your words as guidance when SOCIA cuts from your clips: with several clips, a reference or a voiceover. One talking clip is cut free on its own, without the plan. Your words come first."}</small>
-                <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setPlanGuide(null); onPlanLeft?.(); }}>Leave the plan out</button>
+                <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setHandedGuide(null); setStored(null); if (projectId) markPlanLeft(projectId); onPlanLeft?.(); }}>Leave the plan out</button>
               </div>
             )}
           </div>

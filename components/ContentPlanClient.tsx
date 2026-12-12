@@ -812,13 +812,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     const target = editing;
     setEditing(null);
     if (target === "new") {
-      const added = { ...d, rationale: "", evidence: "", predictedPerformance: "", source: "own" as const };
+      const added = { ...d, rationale: "", evidence: "", predictedPerformance: "", source: "own" as const, words: d.concept };
       await persist([...data.weeklyPlan, added], `Your idea for ${d.day} is in the plan.`);
     } else if (typeof target === "number") {
       const cur = data.weeklyPlan[target];
       // A rewritten idea: the production notes written for the old one no longer apply.
       const changed = d.concept.trim() !== cur.concept.trim();
-      await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined } : {}) }), `${d.day} saved.`);
+      // Only a post whose whole concept was already the person's (added by them) keeps the edit as their words; an
+      // edit to SOCIA's text stays SOCIA's, so it never reaches the editor as theirs.
+      const mine = Boolean(cur.words) && cur.words!.trim() === cur.concept.trim();
+      await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined } : {}), ...(changed && mine ? { words: d.concept } : {}) }), `${d.day} saved.`);
     }
   };
   // The person's own word that a video is filmed or edited, saved on the plan; then on to the next place.
@@ -1192,7 +1195,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       built={post.built}
                       resumeKey={post.id}
                       planIds={{ planId, postId: post.id ?? null }}
-                      idea={post.title ?? post.hook}
+                      // Only what the person typed for this post goes as their words (PlanItem.words); SOCIA's titles go as the plan.
+                      idea={post.words ?? ""}
                       direction={post.direction}
                       editing={post.editing}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}

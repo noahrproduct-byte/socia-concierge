@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cleanPlan, planClipIds, planFromGuided, planLines, remapPlanClips } from "./creativePlan";
+import { readFileSync } from "node:fs";
+import { markIdeaPosts } from "@/lib/planIdeas";
+import { sanitizePlanItems } from "@/lib/planItems";
+import { planItemOf, type WsPlan } from "@/lib/videoWorkspace";
+import { cleanPlan, planClipIds, planFromGuided, planGuideText, planLines, remapPlanClips } from "./creativePlan";
 import { checkMessage, checkNotes, parseCheck } from "./requestCheck";
 
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", X = "99999999-9999-4999-8999-999999999999";
@@ -76,5 +80,54 @@ describe("the plan reaches the cut and stays with it", () => {
     expect(read("../../app/api/studio/builds/[id]/check/route.ts")).toContain("plan: cleanPlan(data.build.edl?.brief?.plan, known)");
     // Saves keep the brief whole (withBrief), so the plan survives Tell SOCIA and reopening.
     expect(read("./reference.ts")).toContain("withBrief = (edl: Edl, brief: EdlBrief | null | undefined): Edl => (brief ? { ...edl, brief } : edl)");
+  });
+});
+
+describe("only the person's own words go to the editor as theirs", () => {
+  const read = (f: string) => readFileSync(f, "utf8");
+  it("a plan post passes its title only when the person added it or it came from their idea", () => {
+    expect(read("components/ContentPlanClient.tsx")).toContain('idea={post.words ?? ""}');
+    // An edit to SOCIA's post never turns its text into the person's words.
+    expect(read("components/ContentPlanClient.tsx")).toContain("...(changed && mine ? { words: d.concept } : {})");
+    expect(read("components/ContentPlanClient.tsx")).toContain("const mine = Boolean(cur.words) && cur.words!.trim() === cur.concept.trim();");
+    expect(read("components/plan/VideoWorkspace.tsx")).toContain("idea={s.idea}");
+    expect(read("components/plan/VideoWorkspace.tsx")).not.toContain("idea={s.idea || s.plan.title}");
+  });
+  it("a stored plan becomes SOCIA's guidance the person can leave out", () => {
+    const q = read("components/studio/QuickEdit.tsx");
+    expect(q).toContain("stored.projectId === projectId ? stored.plan : null");
+    expect(q).toContain("if (projectId) markPlanLeft(projectId)");
+    expect(q).toContain("planLeftFor(projectId)");
+    expect(q).toContain("...(choice.plan && planData ? { creativePlan: planData } : {})");
+  });
+  it("the guide text names the plan, its goal and direction, never as a request", () => {
+    const p = cleanPlan({ v: 1, source: "workspace", brief: { title: "Dough to slice", objective: "Show the bake", audience: "a", platform: "Instagram", format: "Reel", seconds: 6, direction: "Close and warm" }, beats: [{ label: "Open", from: 0, to: 3, film: "Dough lands" }] })!;
+    const t = planGuideText(p, () => null);
+    expect(t).toContain("The video plan: Dough to slice.");
+    expect(t).toContain("Goal: Show the bake.");
+    expect(t).toContain("Direction: Close and warm.");
+  });
+});
+
+describe("each own post keeps what the person typed apart from SOCIA's title", () => {
+  it("a post made from their idea keeps the idea word for word, not the model's title", () => {
+    const { items } = markIdeaPosts([{ title: "Five bakes, one oven", fromIdea: 1 }, { title: "SOCIA's", fromIdea: 0 }], ["show my oven doing five bakes"]);
+    expect(items[0]).toMatchObject({ source: "own", words: "show my oven doing five bakes" });
+    expect(items[1]).not.toHaveProperty("words");
+  });
+  it("Help me make a video saves the typed idea, never the plan title, as their words", () => {
+    const plan = { title: "SOCIA title", objective: "", hook: { say: "h", text: "", visual: "" }, format: "Reel", direction: "", audience: "", platform: "Instagram", editing: "", cta: "", shots: [] } as unknown as WsPlan;
+    expect(planItemOf(plan, "Monday", "my own idea").words).toBe("my own idea");
+    expect(planItemOf(plan, "Monday", "").words).toBeUndefined();
+  });
+  it("words survive a save, bounded", () => {
+    const [it1] = sanitizePlanItems([{ day: "Monday", concept: "c", words: "  mine  " }]);
+    expect(it1.words).toBe("mine");
+    const [it2] = sanitizePlanItems([{ day: "Monday", concept: "c", words: "x".repeat(900) }]);
+    expect(it2.words).toHaveLength(800);
+  });
+  it("a plan with no title never reads 'The video plan: .'", () => {
+    const p = cleanPlan({ v: 1, source: "guided", brief: { title: "", objective: "", audience: "", platform: "", format: "", seconds: 0, direction: "" }, beats: [{ label: "Open", from: 0, to: 3, film: "x" }] })!;
+    expect(planGuideText(p, () => null).startsWith("The video plan.")).toBe(true);
   });
 });

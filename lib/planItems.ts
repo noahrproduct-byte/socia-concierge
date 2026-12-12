@@ -236,6 +236,6 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const made = cleanMade(r.made);
     const posted = cleanPosted(r.posted);
     const postedDismissed = cleanDismissed(r.postedDismissed);
-    return [{ ...item, ...(posted ? { posted } : {}), ...(postedDismissed ? { postedDismissed } : {}), ...(isItemId(r.id) ? { id: r.id } : {}), ...(r.source === "own" ? { source: "own" as const } : {}), ...(decision ? { decision } : {}), ...(guide ? { guide } : {}), ...(made ? { made } : {}) }];
+    return [{ ...item, ...(posted ? { posted } : {}), ...(postedDismissed ? { postedDismissed } : {}), ...(isItemId(r.id) ? { id: r.id } : {}), ...(r.source === "own" ? { source: "own" as const } : {}), ...(typeof r.words === "string" && r.words.trim() ? { words: r.words.trim().slice(0, 800) } : {}), ...(decision ? { decision } : {}), ...(guide ? { guide } : {}), ...(made ? { made } : {}) }];
   });
 }

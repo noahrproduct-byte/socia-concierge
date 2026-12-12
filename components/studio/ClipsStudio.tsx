@@ -466,7 +466,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   const backToStart = () => {
     setProject(null); setLocals([]); setOpenOpp(null); setBuilding(false); setAdding(false); setCustom(null); setManual(null);
-    setRunning(false); setSession((n) => n + 1); setStartPrompt(null); setStartReference(null); setStartStyle(null); setStartTheirs(false); setStartGuide(null);
+    setRunning(false); setSession((n) => n + 1); setStartPrompt(null); setStartReference(null); setStartStyle(null); setStartTheirs(false); setStartGuide(null); setStartPlan(null);
     router.replace(`/studio?mode=${modeParam}`, { scroll: false });
     void loadMeta();
     if (editing) void loadVideos();
