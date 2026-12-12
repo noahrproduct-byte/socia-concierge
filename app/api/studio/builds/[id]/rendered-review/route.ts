@@ -4,7 +4,8 @@ import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
-import { cutSpans, describeCut, type InstructClip } from "@/lib/studioClips/instruct";
+import { describeCut, type InstructClip } from "@/lib/studioClips/instruct";
+import { timeline } from "@/lib/studioClips/timeline";
 import { cutEvents } from "@/lib/studioClips/audioOps";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import { RENDER, type SoundRead } from "@/lib/studioClips/renderCheck";
@@ -17,6 +18,9 @@ export const maxDuration = 120;
 
 /** A frame is a JPEG FRAME_WIDTH wide: well under this many base64 characters. */
 const MAX_FRAME_CHARS = 200_000;
+const MAX_SEGMENTS = 80, MAX_LINES = 40, MAX_EDL_CHARS = 200_000;
+/** Each review is a paid call with images. */
+const REVIEWS_PER_HOUR = 10;
 /** The sound: one window per RENDER.windowSec, for at most five minutes. */
 const MAX_WINDOWS = Math.ceil(300 / RENDER.windowSec);
 
@@ -34,11 +38,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!renderedReviewOn()) return NextResponse.json({ off: true });
   const body = (await req.json().catch(() => null)) as { edl?: Edl; frames?: unknown; sound?: unknown } | null;
   if (!body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "No cut to review." }, { status: 400 });
+  // The cut goes into a paid prompt: one a real editor sends is far inside these.
+  if (!body.edl.segments.length || body.edl.segments.length > MAX_SEGMENTS || body.edl.text.length > MAX_LINES || JSON.stringify(body.edl).length > MAX_EDL_CHARS) return NextResponse.json({ error: "That cut is too large to review." }, { status: 400 });
   const frames: ReviewFrame[] = (Array.isArray(body.frames) ? body.frames : []).slice(0, MAX_FRAMES).flatMap((f) => {
     const o = f as { t?: unknown; why?: unknown; data?: unknown } | null;
     if (!o || typeof o.t !== "number" || !Number.isFinite(o.t) || typeof o.data !== "string") return [];
     const data = o.data.replace(/^data:image\/jpeg;base64,/, "");
-    if (!data || data.length > MAX_FRAME_CHARS || !/^[A-Za-z0-9+/=]+$/.test(data)) return [];
+    // A JPEG's base64 starts "/9j/": anything else would be sent under the wrong type and refused after a paid try.
+    if (!data.startsWith("/9j/") || data.length > MAX_FRAME_CHARS || !/^[A-Za-z0-9+/=]+$/.test(data)) return [];
     return [{ t: Math.max(0, o.t), why: typeof o.why === "string" ? o.why.slice(0, 80) : "a frame", data }];
   });
   if (!frames.length) return NextResponse.json({ error: "No frames of the video were sent." }, { status: 400 });
@@ -48,7 +55,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return { rmsDb: n(o?.rmsDb), peakDb: n(o?.peakDb) };
   }) : null;
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
-  const limited = await perUserLimit(ctx.ownerId, "studio_instruct", 60, "edit instructions");
+  // Its own bucket, so reviews never use up Tell SOCIA's allowance; the editor asks for at most two a session.
+  const limited = await perUserLimit(ctx.ownerId, "studio_rendered_review", REVIEWS_PER_HOUR, "reviews of your videos");
   if (limited) return limited;
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
@@ -62,12 +70,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
-    const spans = cutSpans(body.edl);
-    const totalSec = spans.at(-1)?.end ?? 0;
-    const spoken = (cutEvents(body.edl, clips, spans).spoken ?? []).map((w) => ({ start: w.t, end: w.end }));
-    const evidence = soundEvidence(sound, body.edl, spoken, RENDER.windowSec);
-    const asked = body.edl.brief ? storedAskedOf(body.edl.brief) ?? "" : "";
-    const notes = await reviewRendered({ ownerId: ctx.ownerId, asked, description: describeCut(body.edl, clips), sound: evidence, frames, totalSec });
+    // A cut the editor couldn't have sent is refused before any paid call.
+    let totalSec: number, evidence: string[], asked: string, description: string;
+    try {
+      totalSec = timeline(body.edl).durationSec;
+      const spoken = (cutEvents(body.edl, clips).spoken ?? []).map((w) => ({ start: w.t, end: w.end }));
+      evidence = soundEvidence(sound, body.edl, spoken, RENDER.windowSec);
+      asked = body.edl.brief ? storedAskedOf(body.edl.brief) ?? "" : "";
+      description = describeCut(body.edl, clips);
+    } catch { return NextResponse.json({ error: "That cut couldn't be read. Reload the editor." }, { status: 400 }); }
+    const notes = await reviewRendered({ ownerId: ctx.ownerId, asked, description, sound: evidence, frames, totalSec });
     // Only what was really given is claimed: the frames sent, and the sound when it was measured.
     const out: RenderedReview = { looked: { frames: frames.length, sound: evidence.length > 0 }, notes };
     return NextResponse.json(notes.length ? out : { ...out, looked: { frames: 0, sound: false } });

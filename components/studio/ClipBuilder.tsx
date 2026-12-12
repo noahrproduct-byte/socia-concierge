@@ -909,7 +909,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (unlinked.length && !fixture) {
         layerUrls = { ...(await trackLinks(unlinked.map((t) => t.trackId))), ...layerUrls };
         const still = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
-        if (still.length) { setExp({ phase: "error", progress: 0, message: `${still.length === 1 ? "A song" : `${still.length} songs`} on the audio layers couldn't be loaded, so the video wasn't made without ${still.length === 1 ? "it" : "them"}. Try again in the Audio section, or remove ${still.length === 1 ? "it" : "them"}.`, postId: null }); return; }
+        if (still.length) { setExp({ phase: "error", progress: 0, message: `${still.length === 1 ? "A song" : `${still.length} songs`} on the audio layers couldn't be loaded, so the video wasn't made without ${still.length === 1 ? "it" : "them"}. Make the video again in a moment, or remove ${still.length === 1 ? "it" : "them"} in the Audio section.`, postId: null }); return; }
         setTrackUrls((u) => ({ ...layerUrls, ...u }));
       }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
@@ -989,11 +989,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // the sound the render check measured, judged once per export and at most twice an editor session. Only on when the
   // server says so (STUDIO_RENDERED_REVIEW=1); it changes nothing, and each fix goes to Tell SOCIA when the person sends it.
   const reviewExport = async (blob: Blob, cut: Edl, report: RenderReport | null) => {
+    // Notes about an earlier export never stay up as if they were about this one.
+    setWatched(null);
     if (!data?.renderedReview || reviewsRun.current >= MAX_REVIEWS_PER_SESSION) return;
-    reviewsRun.current++;
     setWatched({ state: "working" });
     const frames = await sampleRender(blob, framePlan(cut));
     if (!frames.length) { setWatched(null); return; }
+    // Counted once frames were really taken: a video the browser couldn't read uses up no review.
+    reviewsRun.current++;
     const res = await fetch(`/api/studio/builds/${buildId}/rendered-review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: cut, frames, sound: report?.sound ?? null }) }).catch(() => null);
     const j = res ? await res.json().catch(() => null) : null;
     if (!res?.ok) { setWatched({ state: "error", message: j?.error ?? "SOCIA couldn't review the video this time." }); return; }

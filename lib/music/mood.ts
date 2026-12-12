@@ -22,7 +22,12 @@ const WORDS: Record<Mood, string[]> = {
 export const MOODS = Object.keys(WORDS) as Mood[];
 
 const norm = (s: string) => s.toLowerCase().replace(/[_]+/g, " ");
-const has = (text: string, w: string) => new RegExp(`(^|[^a-z])${w.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}([^a-z]|$)`).test(text);
+const esc = (w: string) => w.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+/** The word, or its comparative, superlative or adverb ("calmer", "happiest", "softly", "funnier"): people ask for more of a mood. */
+const has = (text: string, w: string) => {
+  const stem = /[a-z]y$/.test(w) ? `(?:${esc(w)}|${esc(w.slice(0, -1))}i(?:er|est|ly))` : `${esc(w)}(?:${/e$/.test(w) ? "r|st|ly" : "er|est|ly"})?`;
+  return new RegExp(`(^|[^a-z])${stem}([^a-z]|$)`).test(text);
+};
 
 /** The moods named in what the person said, in the order the vocabulary lists them. */
 export function moodsIn(words: string): Mood[] {

@@ -7,8 +7,8 @@
 // be unclear, never guessed. This file is pure and shared by the browser and the server; the model call is
 // renderedReview.ts.
 
-import { cutSpans } from "./instruct";
 import { timeline } from "./timeline";
+import { outputSpans } from "./outputTime";
 import { sfxClips } from "./audioOps";
 import type { SoundRead } from "./renderCheck";
 import type { Edl } from "./types";
@@ -36,12 +36,18 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** The frames to look at, by priority, each at least a quarter second from the others (the motion sequence excepted). */
 export function framePlan(edl: Edl): FramePick[] {
-  const spans = cutSpans(edl);
-  // The video's real length (joins can overlap), so no frame is asked for past its end.
-  const total = Math.min(spans.at(-1)?.end ?? 0, edl.segments.length ? timeline(edl).durationSec : 0);
+  // Where each shot really plays: soft joins overlap the shot before.
+  const spans = edl.segments.length ? outputSpans(edl) : [];
+  const total = spans.length ? timeline(edl).durationSec : 0;
   if (total <= 0) return [];
   const at = (t: number) => r1(Math.min(Math.max(0, t), Math.max(0, total - 0.1)));
-  const motion: FramePick[] = spans[1] ? [-0.2, 0, 0.2].map((d) => ({ t: at(spans[1].start + d), why: `motion across the join into shot 2 (${d < 0 ? "before" : d > 0 ? "after" : "on"} the join)` })) : [];
+  // Before the join, in its middle (a soft join runs over its overlap), and after it.
+  const j = spans[1];
+  const motion: FramePick[] = j ? [
+    { t: at(j.start - 0.2), why: "motion across the join into shot 2 (before the join)" },
+    { t: at(j.start + j.overlapIn / 2), why: `motion across the join into shot 2 (${j.overlapIn > 0 ? "in the middle of the transition" : "on the join"})` },
+    { t: at(j.start + j.overlapIn + 0.2), why: "motion across the join into shot 2 (after the join)" },
+  ] : [];
   const first: FramePick[] = [{ t: at(0.3), why: "the first frame the viewer sees" }];
   const ending: FramePick[] = [{ t: at(total - 0.5), why: "the ending" }];
   const hook: FramePick[] = [{ t: at(1.5), why: "the hook" }];
@@ -108,7 +114,7 @@ export type RenderedReview = {
 /** The model's answer as notes, every field bounded; areas judged from sound are dropped when no sound was given. */
 export function parseRendered(raw: unknown, soundGiven: boolean, totalSec: number): RenderedNote[] {
   const list = raw && typeof raw === "object" && Array.isArray((raw as { areas?: unknown }).areas) ? (raw as { areas: unknown[] }).areas : [];
-  const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s*[—–]\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");
+  const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s*[\u2014\u2013]\s*|\s+-\s+/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");
   const seen = new Set<string>();
   return list.flatMap((it) => {
     const o = it as Record<string, unknown> | null;

@@ -3,6 +3,8 @@ import { moodsIn, pickByMood, trackMoods } from "@/lib/music/mood";
 import { applyOps, opSchema } from "./instruct";
 import { revalidateEdl } from "./edl";
 import { addClip, ensureLayer, headroomAt, MIX_CEILING } from "./audioMix";
+import { cutEvents } from "./audioOps";
+import { captionsForEdl } from "./timeline";
 import type { Edl } from "./types";
 
 const words = (list: [string, number][]) => list.map(([text, s]) => ({ text, startMs: s * 1000, endMs: s * 1000 + 400, confidence: 0.95 }));
@@ -11,7 +13,7 @@ function cut(): Edl {
     version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 5, max: 30 },
     segments: [
       { id: "s1", clipId: "c1", in: 2, out: 6, role: "opener", note: "" },
-      { id: "s2", clipId: "c2", in: 0, out: 4, role: "body", note: "", motion: { speed: { rate: 2 } } } as Edl["segments"][number],
+      { id: "s2", clipId: "c2", in: 0, out: 4, role: "body", note: "", motion: { speed: { rate: 2, rampSec: 0 } } } as Edl["segments"][number],
     ],
     text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
     soundtrack: { trackId: "m1", name: "Main", path: "o/music/m1.m4a", musicVolume: 0.6, originalVolume: 1 },
@@ -27,6 +29,10 @@ const PLAYLIST = [{ id: "m1", name: "Main", path: "o/music/m1.m4a" }, { id: "a1"
 describe("music by mood", () => {
   it("reads the mood from the person's words and a song's name, never guesses one", () => {
     expect(moodsIn("something calmer and more chill")).toEqual(["calm"]);
+    // People ask for more of a mood: comparatives and adverbs count, words that only contain one don't.
+    expect(["calmer", "happier", "darker", "gentler", "funnier", "softly"].map((w) => moodsIn(w)[0])).toEqual(["calm", "upbeat", "dark", "calm", "playful", "calm"]);
+    expect(moodsIn("breakfast")).toEqual([]);
+    expect(pickByMood([{ id: "a", name: "Chill evening" }], "calmer")?.track.id).toBe("a");
     expect(trackMoods({ name: "AI music: upbeat and energetic" })).toEqual(["upbeat"]);
     expect(trackMoods({ name: "Track 03" })).toEqual([]);
     expect(trackMoods({ name: "Track 03", bpm: 124 })).toEqual(["upbeat"]);
@@ -72,10 +78,28 @@ describe("sounds on what is said and what happens", () => {
 
   it("an audio request never remakes the video, even if a remake comes with it", () => {
     const before = cut();
-    const r = applyOps(before, ops([{ op: "sfx_add", sound: "whoosh", atSec: 1 }, { op: "regenerate", directive: "asked", ask: "make it punchier" }]), CLIPS);
-    expect(r.regenerate ?? null).toBeNull();
-    expect(r.edl.segments).toEqual(before.segments);
-    expect(r.skipped.join(" ")).toMatch(/left as it is/);
+    for (const ask of ["add a whoosh", "make the music louder"]) {
+      const r = applyOps(before, ops([{ op: "sfx_add", sound: "whoosh", atSec: 1 }, { op: "regenerate", directive: "asked", ask }]), CLIPS);
+      expect(r.regenerate ?? null).toBeNull();
+      expect(r.edl.segments).toEqual(before.segments);
+      expect(r.skipped.join(" ")).toMatch(/left as it is/);
+    }
+  });
+
+  it("a request for a picture change and a sound keeps both", () => {
+    const r = applyOps(cut(), ops([{ op: "sfx_add", sound: "whoosh", atSec: 1 }, { op: "regenerate", directive: "asked", ask: "make it punchier" }]), CLIPS);
+    expect(r.regenerate).toBe("asked");
+    expect(r.regenerateAsk).toBe("make it punchier");
+  });
+
+  it("anchors follow where a cut really plays: soft joins overlap, so later words come earlier than the sum of lengths", () => {
+    // Five 3 s shots joined by fades, a word 1 s into each: the same times the captions use.
+    const clips = [{ id: "c1", position: 1, durationSec: 4, words: [{ text: "fresh", startMs: 1000, endMs: 1300, confidence: 0.99 }], moments: [] }];
+    const e = { ...cut(), segments: Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, clipId: "c1", in: 0, out: 3, role: "body" as const, note: "", ...(i ? { transition: "fade" as const } : {}) })) } as Edl;
+    const ev = cutEvents(e, clips);
+    const caps = captionsForEdl(e, { c1: clips[0].words }).map((c) => Math.round(c.startMs / 100) / 10);
+    expect(ev.spoken!.map((w) => w.t)).toEqual(caps);
+    expect(ev.spoken!.at(-1)!.t).toBeLessThan(12.5);
   });
 });
 

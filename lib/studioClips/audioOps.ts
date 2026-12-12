@@ -11,6 +11,8 @@ import { matchSfx, sfxList, sfxOf } from "./sfxLibrary";
 import { END_CARD_SEC } from "./teach";
 import { pickByMood } from "@/lib/music/mood";
 import { trustedWords } from "./speechTrust";
+import { timeline } from "./timeline";
+import { outputSecAt } from "./outputTime";
 import type { Edl, TranscriptWord } from "./types";
 
 /** "word": when a spoken word or phrase is first said (`text`); "moment": when an action SOCIA saw in the footage happens (`text`, its label). */
@@ -67,14 +69,15 @@ export const sfxClips = (mix: AudioMix | undefined) => (mix?.clips ?? []).filter
  * saw, mapped through the shot's trim and speed. Only what plays is listed, so a sound is never put on a moment that
  * was cut out.
  */
-export function cutEvents(edl: Edl, clips: { id: string; words?: TranscriptWord[] | null; moments?: { start: number; end: number; label?: string }[] }[], spans: { start: number; end: number }[]): Pick<AudioCtx, "spoken" | "moments"> {
+export function cutEvents(edl: Edl, clips: { id: string; words?: TranscriptWord[] | null; moments?: { start: number; end: number; label?: string }[] }[]): Pick<AudioCtx, "spoken" | "moments"> {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const spoken: NonNullable<AudioCtx["spoken"]> = [], moments: NonNullable<AudioCtx["moments"]> = [];
+  // The same mapping the captions and the composition use: soft joins overlap, speed pieces stretch.
+  const tl = timeline(edl);
   edl.segments.forEach((s, i) => {
-    const sp = spans[i]; const c = byId.get(s.clipId);
-    if (!sp || !c) return;
-    const rate = s.motion?.speed?.rate ?? 1;
-    const at = (src: number) => sp.start + (src - s.in) / rate;
+    const c = byId.get(s.clipId);
+    if (!c) return;
+    const at = (src: number) => outputSecAt(edl, i, src, tl);
     for (const w of trustedWords(c.words ?? [])) { const a = w.startMs / 1000; if (a >= s.in && a < s.out) spoken.push({ t: r1(at(a)), end: r1(at(Math.min(s.out, w.endMs / 1000))), text: w.text }); }
     for (const m of c.moments ?? []) { if (!m.label || m.end <= s.in || m.start >= s.out) continue; moments.push({ t: r1(at(Math.max(m.start, s.in))), end: r1(at(Math.min(m.end, s.out))), label: m.label }); }
   });
@@ -101,7 +104,7 @@ export function anchorTime(edl: Edl, a: z.infer<typeof anchorSchema>, ctx: Audio
     }
     case "moment": {
       const want = (a.text ?? "").toLowerCase().trim();
-      const m = (ctx.moments ?? []).find((x) => want && (x.label.toLowerCase().includes(want) || want.includes(x.label.toLowerCase())));
+      const m = (ctx.moments ?? []).find((x) => want && (x.label.toLowerCase().includes(want) || (x.label.trim().length >= 4 && want.includes(x.label.toLowerCase()))));
       return m ? { t: m.t, end: m.end, what: `at ${m.label}` } : null;
     }
   }
@@ -181,7 +184,7 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       const used = new Set([edl.soundtrack?.trackId, ...(mix?.clips ?? []).map((c) => (c.src.kind === "track" ? c.src.trackId : null))].filter(Boolean));
       // A named song first; else a mood, read only from what is known of each song (lib/music/mood.ts); else the next unused one.
       const mood = !want && op.mood ? pickByMood(list, op.mood, used as Set<string>) : null;
-      if (!want && op.mood && !mood && list.length) { skipped.push(`no song in your playlist is known to be ${op.mood.trim()} (SOCIA reads a song's mood from its name, or its tempo once measured); name a song, or make one with that mood in Sound`); break; }
+      if (!want && op.mood && !mood && list.length) { skipped.push(`no song in your playlist is known to be ${op.mood.trim()} (SOCIA reads a song's mood from its name); name a song, or make one with that mood in Sound`); break; }
       const t = want ? list.find((x) => x.name.toLowerCase() === want) ?? list.find((x) => x.name.toLowerCase().includes(want)) : mood ? mood.track : list.find((x) => !used.has(x.id));
       if (!t) { skipped.push(list.length ? (want ? `there is no "${op.track}" in your playlist` : "every sound in your playlist is already on this cut; add another in Sound") : "your playlist has no sounds yet; add one in Sound, then ask again"); break; }
       const at = clamp(op.atSec, 0, Math.max(0, ctx.cutSec - 1));

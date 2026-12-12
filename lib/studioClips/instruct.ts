@@ -19,6 +19,7 @@ import { settleCut } from "./cutCheck";
 import type { ClipForEdl } from "./edl";
 import { sceneSpans } from "./scenes";
 import { FPS } from "./timeline";
+import { outputSpans } from "./outputTime";
 import { applyAudioOp, audioOpSchemas, cutEvents, describeAudio, isAudioOp, sfxClips, type PlaylistTrack } from "./audioOps";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
@@ -105,6 +106,9 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 /** Every cut's output start and end (seconds), for text lines placed over a cut. */
+/** A remake's ask that is about the sound and nothing else (music, sound effects, voice, volume). */
+const SOUND_ONLY = /^(?:[^a-z]*\b(?:the|a|an|some|more|less|of|and|with|to|it|music|song|songs|sound|sounds|audio|sfx|effects?|whoosh|ding|boom|pop|volume|louder|quieter|voice|voiceover|beat|track|mix|add|make|change|turn|up|down|on|off|in|at|for|when)\b)+[^a-z]*$/i;
+
 export function cutSpans(edl: Edl): { start: number; end: number }[] {
   let t = 0;
   return edl.segments.map((s) => { const start = t; t += Math.max(0, s.out - s.in) / (s.motion?.speed?.rate ?? 1); return { start, end: t }; });
@@ -184,9 +188,10 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
   for (const op of ops) {
     if (isAudioOp(op)) {
       // Audio only: the cut's shots, text and graphics are left exactly as they are.
-      const spans = cutSpans(out);
+      // Where each cut really plays (soft joins overlap), so a sound lands on the join, the word or the action it names.
+      const spans = outputSpans(out);
       const shown = (out.scenes ?? []).length ? sceneSpans(out, words) : [];
-      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist, ...cutEvents(out, clips, spans) }, sfxOrder);
+      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist, ...cutEvents(out, clips) }, sfxOrder);
       out = r.edl; done.push(...r.done); skipped.push(...r.skipped);
       continue;
     }
@@ -389,8 +394,9 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
       }
       case "regenerate": {
         // A sound request is answered on the sound alone: a remake with it would replace shots, text and graphics the
-        // person didn't ask about. With any audio operation in the same answer, the remake is dropped and said.
-        if (ops.some(isAudioOp)) { skipped.push("the rest of the video was left as it is: this was a change to the sound"); break; }
+        // person didn't ask about. Beside audio operations a remake stays only when it names a change to the picture
+        // ("make it punchier and add a whoosh at the logo"); one with no such change, or about the sound, is dropped and said.
+        if (ops.some(isAudioOp) && !(op.directive === "asked" && op.ask?.trim() && !SOUND_ONLY.test(op.ask))) { skipped.push("the rest of the video was left as it is: the change asked for was to the sound"); break; }
         if (op.directive === "asked" && !op.ask?.trim()) { skipped.push("a new cut was needed but what to change was missing; say it again"); break; }
         regenerate = op.directive as RegenerateDirective;
         if (op.directive === "asked") regenerateAsk = op.ask!.trim();
