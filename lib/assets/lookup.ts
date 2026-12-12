@@ -13,6 +13,9 @@ import { bareDomain } from "../studioClips/brandLogo";
 import { flagFor } from "./flags";
 import type { Asset, AssetKind, AssetProvenance, AssetQuery, AssetSource } from "./types";
 
+// One import path for callers: the types live in types.ts, re-exported here.
+export type { Asset, AssetKind, AssetProvenance, AssetQuery, AssetRights, AssetSource } from "./types";
+
 export const MIN_MATCH = 0.5;
 
 const SOCIA_MADE: Omit<AssetProvenance, "source" | "origin"> = {
