@@ -13,7 +13,8 @@ export class CapRefused extends Error {
   constructor(public reason: "ceiling" | "host", detail: string) { super(`Measurement stopped before sending: ${detail}`); }
 }
 
-export type CapState = { spentMicros: number; calls: number; refused: string | null };
+/** `maxMicros`: the ceiling, read at each request, so the cap can go in (at 0) before the budget is known. */
+export type CapState = { spentMicros: number; calls: number; refused: string | null; maxMicros?: number };
 
 /** Fetch for the measuring process: Anthropic within `maxMicros` at worst, the allowed hosts, nothing else. */
 export function capFetch(inner: typeof fetch, maxMicros: number, allowHosts: string[], state: CapState, onReserve?: (s: CapState) => void): typeof fetch {
@@ -27,9 +28,10 @@ export function capFetch(inner: typeof fetch, maxMicros: number, allowHosts: str
       // A request whose size can't be read can't be priced: refused, never guessed.
       if (!body) { state.refused = "unpriced request"; throw new CapRefused("ceiling", "an AI request that couldn't be priced"); }
       const est = claudeEstimate(body as never, { allowRetry: false }).micros;
-      if (state.spentMicros + est > maxMicros) {
+      const ceiling = Math.min(maxMicros, state.maxMicros ?? maxMicros);
+      if (state.spentMicros + est > ceiling) {
         state.refused = "ceiling";
-        throw new CapRefused("ceiling", `the next AI request could cost up to $${(est / 1e6).toFixed(4)}, which would pass the $${(maxMicros / 1e6).toFixed(2)} ceiling`);
+        throw new CapRefused("ceiling", `the next AI request could cost up to $${(est / 1e6).toFixed(4)}, which would pass the $${(ceiling / 1e6).toFixed(2)} ceiling`);
       }
       state.spentMicros += est;
       state.calls++;

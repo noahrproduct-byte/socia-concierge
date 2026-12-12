@@ -28,7 +28,18 @@ async function main(): Promise<number> {
     console.error("Usage: measure-build.ts --owner <uuid> --opportunity <uuid> [--workspace <uuid>] (--plan-only | --max-usd <n> --run). Nothing was run.");
     return 2;
   }
-  const { ceilingMicros, capFetch, MEASURE_CEILING_USD } = await import("../../lib/autopilot/measure");
+  // FIRST, before any other module loads: the cap, at a ceiling of 0. lib/anthropic.ts takes fetch when it loads,
+  // and almost any app module can load it, so nothing else is imported until this is in place (safeguards.test.ts
+  // checks the order). The ceiling is raised only once the shared budget has been read.
+  const { ceilingMicros, capFetch, measureLine, sharedBudget, MEASURE_CEILING_USD } = await import("../../lib/autopilot/measure");
+  const supabaseHost = (() => { try { return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname; } catch { return ""; } })();
+  const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
+  const state = { spentMicros: 0, calls: 0, refused: null as string | null, maxMicros: 0 };
+  let ledgerPath: string | null = null;
+  let record: ((path: string, value: unknown) => void) | null = null;
+  globalThis.fetch = capFetch(globalThis.fetch.bind(globalThis), MEASURE_CEILING_USD * 1_000_000, supabaseHost ? [supabaseHost] : [], state,
+    (st) => { if (ledgerPath && record) record(ledgerPath, measureLine(runId, st.spentMicros / 1e6, "reserved worst case (no answer recorded yet)", st.calls)); });
+
   const cap = ceilingMicros(value("--max-usd"));
   if (flag("--run")) {
     if (process.env.SOCIA_EVAL_APPROVED !== "1") { console.error("A paid run needs Noah's approval: set SOCIA_EVAL_APPROVED=1 together with --max-usd. Nothing was run."); return 2; }
@@ -36,16 +47,15 @@ async function main(): Promise<number> {
     // Calls reach the ledger with this build's reference only through the cost guard's reservations: off, nothing to measure.
     if ((process.env.COST_GUARD_MODE ?? "").trim().toLowerCase() === "off") { console.error("COST_GUARD_MODE is off here, so the build's calls wouldn't be recorded under its reference. Unset it (shadow is the default) and run again. Nothing was run."); return 2; }
   }
-  const supabaseHost = (() => { try { return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname; } catch { return ""; } })();
   if (!supabaseHost || !process.env.SUPABASE_SERVICE_ROLE_KEY) { console.error("The database settings aren't in the environment (run with --env-file=.env.local). Nothing was run."); return 2; }
 
   // One budget over every paid run: the shared ledger, read under its lock and held until this run ends.
-  const { sharedBudget, measureLine } = await import("../../lib/autopilot/measure");
   const { SHARED_LEDGER } = await import("../../lib/ai/evals/run");
   const { readJsonl, appendDurable, takeLock } = await import("../../lib/studioClips/evals/evalRun");
   let release: (() => void) | null = null;
   let maxMicros = 0;
-  const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
+  ledgerPath = SHARED_LEDGER;
+  record = appendDurable;
   if (flag("--run")) {
     release = takeLock(SHARED_LEDGER, { runner: "autopilot-measure", what: "spend ledger" });
     process.on("exit", () => release?.());
@@ -55,10 +65,8 @@ async function main(): Promise<number> {
     maxMicros = budget.leftMicros;
   }
 
-  // The ceiling goes in before anything that could call a model is loaded (lib/anthropic.ts takes fetch when it loads).
-  const state = { spentMicros: 0, calls: 0, refused: null as string | null };
-  globalThis.fetch = capFetch(globalThis.fetch.bind(globalThis), maxMicros, [supabaseHost], state,
-    (s) => appendDurable(SHARED_LEDGER, measureLine(runId, s.spentMicros / 1e6, "reserved worst case (no answer recorded yet)", s.calls)));
+  // Only now does the cap allow anything: what --max-usd leaves in the shared ledger (0 for --plan-only).
+  state.maxMicros = maxMicros;
 
   const { createServiceClient } = await import("../../lib/supabase/service");
   const { readSettings, readLibrary } = await import("../../lib/autopilot/server");

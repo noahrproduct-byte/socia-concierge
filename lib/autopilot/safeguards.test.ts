@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { sumCost, compareWithPrice, passAllowed, MAX_PASSES_PER_DAY, buildCostRef, discoverCostRef, measureVerdict } from "./cost";
 import { capFetch, ceilingMicros, CapRefused, MEASURE_CEILING_USD, sharedBudget, measureLine } from "./measure";
 import { emailOn, noticeEmail } from "./email";
@@ -169,5 +171,27 @@ describe("a measurement is judged only from a complete ledger", () => {
   it("keeps discovery references apart per owner", () => {
     const at = new Date("2026-12-12T00:00:00Z");
     expect(discoverCostRef("u1", "default", at).id).not.toBe(discoverCostRef("u2", "default", at).id);
+  });
+});
+
+describe("the measurement script's load order", () => {
+  it("installs the cap before it imports anything else (lib/anthropic takes fetch when it loads)", () => {
+    const src = readFileSync(join(__dirname, "../../scripts/autopilot/measure-build.ts"), "utf8");
+    const imports = [...src.matchAll(/await import\("([^"]+)"\)/g)].map((m) => ({ path: m[1], at: m.index ?? 0 }));
+    const install = src.indexOf("globalThis.fetch = capFetch(");
+    expect(install).toBeGreaterThan(0);
+    expect(imports[0].path).toBe("../../lib/autopilot/measure");
+    for (const i of imports.slice(1)) expect(i.at).toBeGreaterThan(install);
+    expect(src).not.toMatch(/^import /m);
+  });
+  it("starts at a ceiling of 0 until the budget is read", async () => {
+    const inner = vi.fn(async () => new Response("{}"));
+    const state = { spentMicros: 0, calls: 0, refused: null as string | null, maxMicros: 0 };
+    const f = capFetch(inner as unknown as typeof fetch, 5_000_000, [], state);
+    const body = JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 10, messages: [] });
+    await expect(f("https://api.anthropic.com/v1/messages", { method: "POST", body })).rejects.toBeInstanceOf(CapRefused);
+    state.maxMicros = 1_000_000;
+    await f("https://api.anthropic.com/v1/messages", { method: "POST", body });
+    expect(inner).toHaveBeenCalledTimes(1);
   });
 });
