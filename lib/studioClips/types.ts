@@ -695,6 +695,8 @@ export type BuildPlayerData = {
   voice?: Record<string, string>;
   /** The Creative Review of the cut as loaded (lib/studioClips/finishedReview.ts reviewCut): what SOCIA did, open checks, tips. */
   review?: import("./finishedReview").CreativeReview;
+  /** The review of exported videos is on (STUDIO_RENDERED_REVIEW=1): the editor sends frames of each export to it. */
+  renderedReview?: true;
 };
 
 export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };

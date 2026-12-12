@@ -144,6 +144,18 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/clip-build`) return json(fx.build(thumbs, durationSec, -1));
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/brief/enhance`) return json({ prompt: (init?.body ? (JSON.parse(String(init.body)) as { prompt?: string }).prompt : "") ?? "", added: [] });
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/brief` && method === "POST") return json({ build: fx.build(thumbs, durationSec, 0), breakdown: null });
+    // The review of an exported video (?rendered=1): what the editor sent is kept on window.__labRenderedReview, so the
+    // frames and the sound measured from the real export can be checked; the answer is the lab's own stand-in, never a model's.
+    if (p.startsWith("/api/studio/builds/") && p.endsWith("/rendered-review") && method === "POST") {
+      const body = (init?.body ? JSON.parse(String(init.body)) : {}) as { frames?: { t: number; why: string; data: string }[]; sound?: { rmsDb: number; peakDb: number }[] | null };
+      (window as unknown as { __labRenderedReview?: unknown }).__labRenderedReview = body;
+      return json({ looked: { frames: body.frames?.length ?? 0, sound: Boolean(body.sound?.length) }, notes: [
+        { area: "hook", verdict: "issue", note: "Lab stand-in: the first frame shows the counter before anything happens.", at: 0.3, fix: "Open the video on the cheese pull" },
+        { area: "sfx", verdict: "issue", note: "Lab stand-in: the whoosh at 1s is louder than the talking around it.", at: 1, fix: "Make sound 1 quieter" },
+        { area: "pacing", verdict: "good", note: "Lab stand-in.", at: null, fix: "" },
+        { area: "brand", verdict: "unclear", note: "Lab stand-in.", at: null, fix: "" },
+      ] });
+    }
     if (p.startsWith("/api/studio/builds/") && method === "GET") {
       const data = fx.playerData(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
       // ?music=cannot_verify | not_available (editor-loaded): the cut's stored music, not served, and why. A
@@ -282,6 +294,7 @@ function Lab() {
       case "editor": case "editor-text": case "editor-finish": {
         // ?theme=<id> opens the fixture with that theme applied (lib/studioClips/themes), for checking every theme on the sample.
         const data = fx.playerData(thumbs, duration, 0);
+        if (new URLSearchParams(window.location.search).get("rendered")) data.renderedReview = true;
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
         if (theme) data.build.edl = applyTheme({ ...data.build.edl, lowerThird: { name: "Noah Reyes", line: "Burger shop, Downtown" } }, theme, { words: Object.fromEntries(data.sources.map((x) => [x.clipId, x.words])) });
         return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" fixture={data} initialPanel={screen === "editor-text" ? "text" : screen === "editor-finish" ? "finish" : "cut"} onBack={noop} />;

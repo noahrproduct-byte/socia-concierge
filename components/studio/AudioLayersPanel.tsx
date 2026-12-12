@@ -13,13 +13,14 @@ import {
   type AudioClip, type AudioMix,
 } from "@/lib/studioClips/audioMix";
 import { SFX, isSfxId, sfxOf, type SfxId } from "@/lib/studioClips/sfxLibrary";
+import { MOODS, pickByMood, type Mood } from "@/lib/music/mood";
 
 type Track = { id: string; name: string; url: string | null; durationSec: number; unavailable?: true };
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit, onChange, onLiveStart, onLive, onSelect, onTrackUrl }: {
+export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit, onChange, onLiveStart, onLive, onSelect, onTrackUrl, unloaded = [], onRetryLoad }: {
   mix: AudioMix | undefined;
   cutSec: number;
   /** the playhead, output seconds */
@@ -35,6 +36,9 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
   onSelect: (id: string | null) => void;
   /** a playlist track's playable link, so a song added here plays at once */
   onTrackUrl: (id: string, url: string) => void;
+  /** songs on the layers whose links couldn't be loaded after retrying: they are silent until loaded */
+  unloaded?: { trackId: string }[];
+  onRetryLoad?: () => void;
 }) {
   const [sfx, setSfx] = useState<SfxId>("whoosh");
   const [tracks, setTracks] = useState<Track[] | null>(null);
@@ -102,6 +106,19 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
               <span>Song</span>
               <select value={trackId} onChange={(e) => setTrackId(e.target.value)} disabled={!canEdit}>
                 {tracks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </label>
+            <label className="cbb-aud-field">
+              <span>By mood</span>
+              <select value="" disabled={!canEdit} onChange={(e) => {
+                const mood = e.target.value as Mood;
+                if (!mood) return;
+                const pick = pickByMood(tracks, mood);
+                if (pick) { setTrackId(pick.track.id); setNote(`"${pick.track.name}" is ${mood} by its name.`); }
+                else setNote(`No song in your playlist is known to be ${mood}. SOCIA reads a song's mood from its name; make one with that mood in Sound.`);
+              }}>
+                <option value="">Choose</option>
+                {MOODS.map((m) => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}
               </select>
             </label>
             <button type="button" className="cbb-tl-btn" onClick={addSong} disabled={!canEdit}><Plus size={14} aria-hidden /> <span>Add at playhead</span></button>
@@ -192,6 +209,12 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
             <button type="button" className="cbb-tl-btn" disabled={!canEdit} onClick={() => { commit(removeClip(mix, sel.id)); onSelect(null); }}><Trash2 size={14} aria-hidden /> <span>Remove</span></button>
           </div>
         </div>
+      )}
+      {unloaded.length > 0 && (
+        <p className="cbb-aud-hint" role="alert">
+          {(() => { const names = unloaded.map((u) => mix?.clips.find((c) => c.src.kind === "track" && c.src.trackId === u.trackId)).filter(Boolean).map((c) => `"${clipName(c!)}"`); return `${names.length ? names.join(", ") : "A song"} couldn't be loaded, so ${unloaded.length === 1 ? "it is" : "they are"} silent here and the video can't be made with ${unloaded.length === 1 ? "it" : "them"} yet. `; })()}
+          {onRetryLoad && <button type="button" className="cbb-review-link" onClick={onRetryLoad}>Try again</button>}
+        </p>
       )}
       {note && <p className="cbb-aud-hint" role="status">{note}</p>}
     </section>

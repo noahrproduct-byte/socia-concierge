@@ -21,7 +21,7 @@ export function AudioLayers({ mix, fps, cutFrames, speech, base }: {
   cutFrames: number;
   /** spans where someone speaks (output seconds), for music layers that duck */
   speech: { start: number; end: number }[];
-  /** the level the soundtrack and voice already take at a moment, so headroom counts them */
+  /** the level the soundtrack and the voiceover take at that moment (ducked, and only while a line plays), so headroom counts them */
   base?: (t: number) => number;
 }) {
   const trackUrls = useContext(TrackUrlsCtx);

@@ -19,7 +19,8 @@ import { settleCut } from "./cutCheck";
 import type { ClipForEdl } from "./edl";
 import { sceneSpans } from "./scenes";
 import { FPS } from "./timeline";
-import { applyAudioOp, audioOpSchemas, describeAudio, isAudioOp, sfxClips, type PlaylistTrack } from "./audioOps";
+import { outputSpans } from "./outputTime";
+import { applyAudioOp, audioOpSchemas, cutEvents, describeAudio, isAudioOp, sfxClips, type PlaylistTrack } from "./audioOps";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -184,9 +185,10 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
   for (const op of ops) {
     if (isAudioOp(op)) {
       // Audio only: the cut's shots, text and graphics are left exactly as they are.
-      const spans = cutSpans(out);
+      // Where each cut really plays (soft joins overlap), so a sound lands on the join, the word or the action it names.
+      const spans = outputSpans(out);
       const shown = (out.scenes ?? []).length ? sceneSpans(out, words) : [];
-      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist }, sfxOrder);
+      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist, ...cutEvents(out, clips) }, sfxOrder);
       out = r.edl; done.push(...r.done); skipped.push(...r.skipped);
       continue;
     }
@@ -388,6 +390,15 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         break;
       }
       case "regenerate": {
+        // A sound change and a remake never run in one step: a remake replaces shots, text and graphics, so one
+        // that came with a sound request ("a whoosh at the logo" read as a remake) would undo what wasn't asked.
+        // The sound is changed; the remake is named so the person can ask for it on its own.
+        if (ops.some(isAudioOp)) {
+          // A named remake ("shorter") is said by name; a remake in the person's words may only repeat the sound request.
+          const what = op.directive === "asked" ? null : REGENERATE_OPTIONS.find((o) => o.id === op.directive)?.label.toLowerCase();
+          skipped.push(`the video wasn't made again in the same step as a sound change; ${what ? `ask for "${what}" on its own if you want it` : "if you also wanted the shots or text changed, ask for that on its own"}`);
+          break;
+        }
         if (op.directive === "asked" && !op.ask?.trim()) { skipped.push("a new cut was needed but what to change was missing; say it again"); break; }
         regenerate = op.directive as RegenerateDirective;
         if (op.directive === "asked") regenerateAsk = op.ask!.trim();

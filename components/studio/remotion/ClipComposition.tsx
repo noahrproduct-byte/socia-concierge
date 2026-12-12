@@ -1069,7 +1069,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           </Sequence>
         );
       })}
-      <AudioLayers mix={edl.audioMix} fps={fps} cutFrames={tl.durationFrames} speech={spoken} base={() => (music ? music.musicVolume : 0) + (voiced.length ? voice!.volume : 0)} />
+      <AudioLayers mix={edl.audioMix} fps={fps} cutFrames={tl.durationFrames} speech={spoken} base={(t) => (music ? music.musicVolume * Math.min(music.duck && spoken.length ? duckLevel(t, spoken) : 1, underVoiceover(t)) : 0) + (voice && voiceSp.some((v) => t >= v.start && t < v.end) ? voice.volume : 0)} />
       {edl.text.filter((t) => t.text.trim()).map((t) => (
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
