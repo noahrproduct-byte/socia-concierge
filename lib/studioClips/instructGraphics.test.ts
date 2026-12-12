@@ -32,3 +32,18 @@ describe("Tell SOCIA and the graphics on the cut", () => {
     expect(parseOps([{ op: "graphic_edit", index: "all", look: "plain" }, { op: "graphic_remove", index: 1 }]).ops.length).toBe(2);
   });
 });
+
+describe("review fixes (PR #562) and the watched pasta cut", () => {
+  it("graphic numbers stay the ones describeCut listed when an earlier op in the same request changes the cut", () => {
+    const got = applyOps(edl, [{ op: "remove_cut", index: 2 }, { op: "graphic_remove", index: 6 }], clips as never);
+    expect(got.skipped).toEqual([]);
+    expect(got.edl.scenes?.some((g) => g.text === "6")).toBe(false);
+  });
+  it("numbers move to the lower half when an opening line is at the top, and the caption's ask names the right numbers", () => {
+    const base = validateEdl({ segments: clips.map((c) => ({ clipId: c.id, in: 0, out: 3 })), text: [{ at: 0, end: 2.5, text: "Which one is your favorite?", role: "opening" }] } as never, clips as never).edl;
+    const got = numberEachShot({ ...base, cta: "Comment 1, 2 or 3 for your favorite" }, "a number on each clip so they comment");
+    expect(got.scenes?.every((g) => g.place === "lower")).toBe(true);
+    expect(got.cta).toBe("Comment your favorite, 1 to 6");
+    expect(numberEachShot(edl, "a number on each clip").scenes?.every((g) => !g.place)).toBe(true);
+  });
+});

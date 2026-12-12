@@ -130,7 +130,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
   // The graphics on the cut, in play order, so "the numbers", "the counter" and "graphic 2" can be found and changed.
   const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
   const shown = (edl.scenes ?? []).length ? sceneSpans(edl, words) : [];
-  const graphics = shown.map((g, i) => `graphic ${i + 1}: ${g.scene.kind}${g.scene.text ? ` "${g.scene.text.replace(/\n/g, " / ")}"` : ""} ${(g.from / FPS).toFixed(1)}-${((g.from + g.durationInFrames) / FPS).toFixed(1)}s${g.scene.kind === "counter" ? (g.scene.plain ? " (the number on its own)" : " (in a card)") : ""}`);
+  const graphics = shown.map((g, i) => `graphic ${i + 1}: ${g.scene.kind}${g.scene.text ? ` "${g.scene.text.replace(/\n/g, " / ")}"` : ""} ${(g.from / FPS).toFixed(1)}-${((g.from + g.durationInFrames) / FPS).toFixed(1)}s${g.scene.kind === "counter" ? (g.scene.plain && !edl.scenesSplit ? " (the number on its own)" : " (in a card)") : ""}`);
   const text = edl.text.map((t, i) => `line ${i + 1}: "${t.text.replace(/\n/g, " / ")}" ${t.at.toFixed(1)}-${t.end.toFixed(1)}s (${t.role}${t.slot ? `, ${t.slot}` : ""})`);
   const st = edl.style;
   const lines = [
@@ -162,6 +162,9 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   let regenerateAsk: string | undefined;
   const graphics: string[] = [];
   let cutsChanged = false;
+  // Graphics are numbered as describeCut listed them, on the cut as it came in: earlier operations in the same request
+  // (a cut removed or moved) must not change which graphic "graphic 3" is.
+  const graphicOrder = sceneSpans(edl, words).map((g) => g.scene.id);
   const label = (i: number) => `cut ${i + 1}`;
   const segs = (ref: number | "all" | "silent"): number[] => {
     if (ref === "all") return out.segments.map((_, i) => i);
@@ -384,8 +387,8 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
       case "graphic_edit":
       case "graphic_remove": {
         // Numbered as describeCut lists them: in play order.
-        const order = sceneSpans(out, words).map((g) => g.scene.id);
-        const ids = op.index === "all" ? order : order[op.index - 1] ? [order[op.index - 1]] : [];
+        const order = graphicOrder;
+        const ids = op.index === "all" ? (out.scenes ?? []).map((g) => g.id) : order[op.index - 1] ? [order[op.index - 1]] : [];
         if (!ids.length) { skipped.push(op.index === "all" ? "there are no graphics on the cut" : `there is no graphic ${op.index} (the cut has ${order.length})`); break; }
         const hit = new Set(ids);
         if (op.op === "graphic_remove") {
@@ -400,7 +403,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
           if (op.look === "plain") return { ...g, plain: true as const, still: true as const };
           const { plain: _p, ...rest } = g; void _p; return rest;
         }) };
-        if (!changed) { skipped.push("only numbers can be shown on their own or in a card"); break; }
+        if (!changed) { skipped.push("only a counter (a number graphic) can be shown on its own or in a card"); break; }
         done.push(op.look === "plain" ? `${changed === 1 ? "the number" : "the numbers"} on ${changed === 1 ? "its" : "their"} own, no card` : `${changed === 1 ? "the number" : "the numbers"} back in a card`);
         break;
       }
