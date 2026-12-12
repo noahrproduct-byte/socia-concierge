@@ -1191,6 +1191,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       footage={post.footage}
                       built={post.built}
                       resumeKey={post.id}
+                      planIds={{ planId, postId: post.id ?? null }}
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}

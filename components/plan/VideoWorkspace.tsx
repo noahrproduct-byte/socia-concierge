@@ -20,10 +20,11 @@ import type { PlanItem } from "@/lib/planItems";
 import "./video-workspace.css";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
-import { planFromWorkspace } from "@/lib/studioClips/creativePlan";
+import { planFromWorkspace, type CreativePlan } from "@/lib/studioClips/creativePlan";
+
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
 import { cleanBeats } from "@/lib/planItems";
-import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, creativeBaseOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -45,6 +46,19 @@ export function ideaExample(niche: string | null): string {
   if (/beauty|skin|hair|salon/.test(n)) return "I want a before and after of one client's transformation.";
   if (/fashion|style|clothing/.test(n)) return "I want to style one piece three different ways.";
   return "Describe the video you want to make, even if it's just a rough idea.";
+}
+
+/** The workspace plan in the editor's shape (planFromWorkspace), with what it doesn't carry: the storyline, voiceover,
+ * caption, each shot's angle and move, and the Reels the person picked as references. */
+function basePlanOf(p: WsPlan, refs: { url: string; creator: string; platform: string; format: string }[]): CreativePlan | null {
+  const plan = planFromWorkspace(p);
+  if (!plan) return null;
+  return {
+    ...plan,
+    ...(p.direction ? { storyline: p.direction } : {}), ...(p.voiceover ? { voiceover: p.voiceover } : {}), ...(p.caption ? { caption: p.caption } : {}),
+    beats: plan.beats.map((b) => { const x = p.shots.find((s) => s.from === b.from && s.to === b.to); return { ...b, ...(x?.angle ? { angle: x.angle } : {}), ...(x?.move ? { move: x.move } : {}) }; }),
+    ...(refs.length ? { references: refs.slice(0, 5).map((r) => ({ name: `${r.creator} ${r.format}`.trim(), url: r.url, creator: r.creator, platform: r.platform })) } : {}),
+  };
 }
 
 export default function VideoWorkspace({ onBack, niche, brandKey, planId, planItems, onPlanSaved }: {
@@ -417,7 +431,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             beats={post.beats}
             footage={post.footage}
             built={post.built}
-            creative={creativeBaseOf(s.plan, s.idea, picked, { planId: planId ?? null, postId: post.id ?? null })}
+            basePlan={basePlanOf(s.plan, picked)}
+            planIds={{ planId: planId ?? null, postId: post.id ?? null }}
             resumeKey={post.id}
             idea={s.idea || s.plan.title}
             direction={s.plan.direction}

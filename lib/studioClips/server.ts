@@ -865,7 +865,7 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
 }
 
 /** Plan clip ids that are not in this project, mapped to this project's copy of the same footage (same fingerprint). Never throws. */
-async function planCopies(client: Supa, ownerId: string, raw: unknown, rows: ClipRow[]): Promise<Map<string, string>> {
+export async function planCopies(client: Supa, ownerId: string, raw: unknown, rows: Pick<ClipRow, "id" | "fingerprint" | "purged_at">[]): Promise<Map<string, string>> {
   const here = new Set(rows.map((r) => r.id));
   const away = planClipIds(raw).filter((id) => !here.has(id));
   if (!away.length) return new Map();
