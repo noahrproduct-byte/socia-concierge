@@ -40,6 +40,7 @@ import AudioLayersPanel from "./AudioLayersPanel";
 import { TrackUrlsCtx } from "./remotion/AudioLayers";
 import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
 import { sampleRender } from "@/lib/studioClips/sampleRender";
+import { sampleComposition } from "./sampleComposition";
 import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
 import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
@@ -1183,6 +1184,31 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // Hooks run before the loading guard below: with no cut yet (a build still loading from the server) there are no props.
   // The audio layers' playlist links reach the composition through TrackUrlsCtx around the Player, not its props.
   const playerProps = useMemo(() => (edl ? previewProps({ edl, sources: previewSources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat, finishOn: compare === "after", guide }) : null), [edl, previewSources, compare, musicUrl, voiceUrls, cleanAudio, guide, watermarkUrl, beat]);
+
+  // SOCIA's automatic check of a video it made (lib/studioClips/autoQc.ts), once, as the editor first opens it and
+  // before anything is changed: frames drawn from the composition itself (no export), one review on the server, safe
+  // corrections made there and saved as SOCIA's step, the rest held for the person. If the person starts editing while
+  // it runs, nothing it found is applied here: their cut stays theirs.
+  const qcRan = useRef(false);
+  useEffect(() => {
+    if (!data?.autoQc || qcRan.current || !edl || !playerProps || past.length || dirty) return;
+    qcRan.current = true;
+    const sent = edl;
+    void (async () => {
+      setWatched({ state: "working", auto: true });
+      const frames = await sampleComposition(sent, { ...playerProps, trackUrls }, framePlan(sent)).catch(() => []);
+      if (!frames.length) { setWatched(null); return; }
+      const res = await fetch(`/api/studio/builds/${buildId}/rendered-review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: sent, frames, mode: "auto" }) }).catch(() => null);
+      const j = res ? await res.json().catch(() => null) : null;
+      if (!res?.ok || !j || j.off) { setWatched(j?.error ? { state: "error", message: j.error } : null); return; }
+      const untouched = edlRef.current === sent;
+      // The corrected cut is already saved on the server; here it becomes one step the person can undo.
+      if (j.edl && untouched) { commit(j.edl as Edl); setDirty(false); }
+      if (!j.looked?.frames && !j.qc?.applied?.length) { setWatched(null); return; }
+      setWatched({ state: "done", review: { looked: j.looked, notes: j.notes ?? [] }, qc: { ...(j.qc ?? {}), ...(j.edl && !untouched ? { notApplied: true } : {}) } });
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.autoQc, edl, playerProps, past.length, dirty]);
 
   // -------------------------------------------------------------- render ----
   if (planError) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back to the guide</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><PlanNotice error={planError} compact /></div></div></div>;

@@ -147,8 +147,13 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     // The review of an exported video (?rendered=1): what the editor sent is kept on window.__labRenderedReview, so the
     // frames and the sound measured from the real export can be checked; the answer is the lab's own stand-in, never a model's.
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/rendered-review") && method === "POST") {
-      const body = (init?.body ? JSON.parse(String(init.body)) : {}) as { frames?: { t: number; why: string; data: string }[]; sound?: { rmsDb: number; peakDb: number }[] | null };
+      const body = (init?.body ? JSON.parse(String(init.body)) : {}) as { frames?: { t: number; why: string; data: string }[]; sound?: { rmsDb: number; peakDb: number }[] | null; mode?: string; edl?: { text: { slot?: string }[] } };
       (window as unknown as { __labRenderedReview?: unknown }).__labRenderedReview = body;
+      // The automatic check's stand-in: one safe fix made (line 1 to the top), one held for the person.
+      if (body.mode === "auto") {
+        const qc = { v: 1, at: new Date().toISOString(), looked: { frames: body.frames?.length ?? 0, sound: false }, applied: ["moved line 1 to the top"], held: [{ label: "use another shot for cut 1", ask: "Use another shot for cut 1" }] };
+        return json({ looked: qc.looked, notes: [{ area: "typography", verdict: "issue", note: "Lab stand-in: line 1 sits over the subject.", at: 0.5, fix: "Move text line 1 to the top" }, { area: "hook", verdict: "issue", note: "Lab stand-in: a stronger moment is in clip 3.", at: 0.3, fix: "Use another shot for cut 1" }], qc, ...(body.edl ? { edl: { ...body.edl, text: body.edl.text.map((t, i) => (i === 0 ? { ...t, slot: "top" } : t)), qc } } : {}) });
+      }
       return json({ looked: { frames: body.frames?.length ?? 0, sound: Boolean(body.sound?.length) }, notes: [
         { area: "hook", verdict: "issue", note: "Lab stand-in: the first frame shows the counter before anything happens.", at: 0.3, fix: "Open the video on the cheese pull" },
         { area: "sfx", verdict: "issue", note: "Lab stand-in: the whoosh at 1s is louder than the talking around it.", at: 1, fix: "Make sound 1 quieter" },
@@ -294,7 +299,9 @@ function Lab() {
       case "editor": case "editor-text": case "editor-finish": {
         // ?theme=<id> opens the fixture with that theme applied (lib/studioClips/themes), for checking every theme on the sample.
         const data = fx.playerData(thumbs, duration, 0);
-        if (new URLSearchParams(window.location.search).get("rendered")) data.renderedReview = true;
+        const rendered = new URLSearchParams(window.location.search).get("rendered");
+        if (rendered) data.renderedReview = true;
+        if (rendered === "auto") data.autoQc = true;
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
         if (theme) data.build.edl = applyTheme({ ...data.build.edl, lowerThird: { name: "Noah Reyes", line: "Burger shop, Downtown" } }, theme, { words: Object.fromEntries(data.sources.map((x) => [x.clipId, x.words])) });
         return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" fixture={data} initialPanel={screen === "editor-text" ? "text" : screen === "editor-finish" ? "finish" : "cut"} onBack={noop} />;

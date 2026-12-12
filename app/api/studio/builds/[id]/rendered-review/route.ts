@@ -3,13 +3,16 @@ import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
-import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
+import { buildPlayerData, clipRows, markQc, saveBuildEdl, reviewClips } from "@/lib/studioClips/server";
+import { trackProfiles, playlistForEdit } from "@/lib/music/tracks";
+import { opsFor } from "@/lib/studioClips/instructModel";
+import { applySafeFixes, fixesInstruction, QC_VERSION, type QcRecord } from "@/lib/studioClips/autoQc";
 import { describeCut, type InstructClip } from "@/lib/studioClips/instruct";
 import { timeline } from "@/lib/studioClips/timeline";
 import { cutEvents } from "@/lib/studioClips/audioOps";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import { RENDER, type SoundRead } from "@/lib/studioClips/renderCheck";
-import { MAX_FRAMES, soundEvidence, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
+import { evidenceOf, MAX_FRAMES, soundEvidence, timelineEvents, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
 import { renderedReviewOn, reviewRendered, type ReviewFrame } from "@/lib/studioClips/renderedReview";
 import type { Edl } from "@/lib/studioClips/types";
 
@@ -24,10 +27,13 @@ const REVIEWS_PER_HOUR = 10;
 /** The sound: one window per RENDER.windowSec, for at most five minutes. */
 const MAX_WINDOWS = Math.ceil(300 / RENDER.windowSec);
 
-// POST { edl, frames: [{ t, why, data }], sound: [{ rmsDb, peakDb }] } -> RenderedReview | { off: true }
-// The review of the video the browser just exported (lib/studioClips/renderedReview.ts): the frames it took from the
-// file and the sound it measured, judged with the cut and the footage SOCIA watched. Nothing is written or changed
-// here: the editor shows the notes, and a fix runs only when the person sends it to Tell SOCIA.
+// POST { edl, frames: [{ t, why, data, role?, seq? }], sound?: [{ rmsDb, peakDb }], mode?: "export" | "auto" }
+//   -> RenderedReview (+ qc in auto mode) | { off: true }
+// export: the review of the video the browser just exported, from frames of the file and its measured sound. Nothing
+//   is changed here: the editor shows the notes, and a fix runs only when the person sends it to Tell SOCIA.
+// auto:   SOCIA's own check of a video it made, from frames the editor drew from the composition (no export): once per
+//   video (the record on the cut, lib/studioClips/autoQc.ts), only on a cut SOCIA made, and corrections only while the
+//   cut is still exactly as SOCIA saved it; safe ones are made and saved as SOCIA's step, the rest held for the person.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const r = await studioRequest();
@@ -35,18 +41,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  if (!renderedReviewOn()) return NextResponse.json({ off: true });
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; frames?: unknown; sound?: unknown } | null;
+  if (!renderedReviewOn(ctx.ownerId)) return NextResponse.json({ off: true });
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; frames?: unknown; sound?: unknown; mode?: unknown } | null;
+  const auto = body?.mode === "auto";
   if (!body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "No cut to review." }, { status: 400 });
   // The cut goes into a paid prompt: one a real editor sends is far inside these.
   if (!body.edl.segments.length || body.edl.segments.length > MAX_SEGMENTS || body.edl.text.length > MAX_LINES || JSON.stringify(body.edl).length > MAX_EDL_CHARS) return NextResponse.json({ error: "That cut is too large to review." }, { status: 400 });
   const frames: ReviewFrame[] = (Array.isArray(body.frames) ? body.frames : []).slice(0, MAX_FRAMES).flatMap((f) => {
-    const o = f as { t?: unknown; why?: unknown; data?: unknown } | null;
+    const o = f as { t?: unknown; why?: unknown; data?: unknown; role?: unknown; seq?: unknown } | null;
     if (!o || typeof o.t !== "number" || !Number.isFinite(o.t) || typeof o.data !== "string") return [];
     const data = o.data.replace(/^data:image\/jpeg;base64,/, "");
     // A JPEG's base64 starts "/9j/": anything else would be sent under the wrong type and refused after a paid try.
     if (!data.startsWith("/9j/") || data.length > MAX_FRAME_CHARS || !/^[A-Za-z0-9+/=]+$/.test(data)) return [];
-    return [{ t: Math.max(0, o.t), why: typeof o.why === "string" ? o.why.slice(0, 80) : "a frame", data }];
+    return [{ t: Math.max(0, o.t), why: typeof o.why === "string" ? o.why.slice(0, 80) : "a frame", data, ...(o.role === "sequence" && typeof o.seq === "string" ? { role: "sequence" as const, seq: o.seq.slice(0, 60) } : { role: "still" as const }) }];
   });
   if (!frames.length) return NextResponse.json({ error: "No frames of the video were sent." }, { status: 400 });
   const sound: SoundRead | null = Array.isArray(body.sound) ? (body.sound as unknown[]).slice(0, MAX_WINDOWS).map((w) => {
@@ -59,8 +66,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const limited = await perUserLimit(ctx.ownerId, "studio_rendered_review", REVIEWS_PER_HOUR, "reviews of your videos");
   if (limited) return limited;
   try {
-    const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
+    const wsId = ctx.workspace?.id ?? null;
+    const data = await buildPlayerData(ctx.client, ctx.ownerId, wsId, id, true);
     if (!data) return buildMissing(ctx, id);
+    // The automatic check runs once, on a cut SOCIA made (autoQc is set only then): asked again, it answers what it found.
+    if (auto && !data.autoQc) return NextResponse.json({ done: true, qc: data.build.edl?.qc ?? null });
     // What SOCIA saw in each clip when it watched the footage, reused: the review watches nothing again.
     const rows = await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => []);
     const cards = new Map(rows.map((row) => [row.id, row.card]));
@@ -71,18 +81,39 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
     // A cut the editor couldn't have sent is refused before any paid call.
-    let totalSec: number, evidence: string[], asked: string, description: string;
+    let totalSec: number, evidence: string[], asked: string, description: string, events: string[];
+    const song = body.edl.soundtrack ? (await trackProfiles(ctx.client, ctx.ownerId, wsId).catch(() => new Map())).get(body.edl.soundtrack.trackId) ?? null : null;
     try {
       totalSec = timeline(body.edl).durationSec;
       const spoken = (cutEvents(body.edl, clips).spoken ?? []).map((w) => ({ start: w.t, end: w.end }));
       evidence = soundEvidence(sound, body.edl, spoken, RENDER.windowSec);
       asked = body.edl.brief ? storedAskedOf(body.edl.brief) ?? "" : "";
       description = describeCut(body.edl, clips);
+      events = timelineEvents(body.edl, song);
     } catch { return NextResponse.json({ error: "That cut couldn't be read. Reload the editor." }, { status: 400 }); }
-    const notes = await reviewRendered({ ownerId: ctx.ownerId, asked, description, sound: evidence, frames, totalSec });
+    const ev = evidenceOf(frames, evidence.length > 0, Boolean(song));
+    const notes = await reviewRendered({ ownerId: ctx.ownerId, asked, description, sound: evidence, events, frames, totalSec, evidence: ev, source: auto ? "composition" : "export" });
     // Only what was really given is claimed: the frames sent, and the sound when it was measured.
-    const out: RenderedReview = { looked: { frames: frames.length, sound: evidence.length > 0 }, notes };
-    return NextResponse.json(notes.length ? out : { ...out, looked: { frames: 0, sound: false } });
+    const looked = notes.length ? { frames: frames.length, sound: evidence.length > 0 } : { frames: 0, sound: false };
+    const out: RenderedReview = { looked, notes };
+    if (!auto) return NextResponse.json(out);
+
+    // The automatic check: corrections only on the cut exactly as SOCIA saved it (the person hasn't changed it).
+    const stored = data.build.edl!;
+    const same = JSON.stringify(sameParts(stored)) === JSON.stringify(sameParts(body.edl));
+    const instruction = fixesInstruction(notes);
+    let qc: QcRecord = { v: QC_VERSION, at: new Date().toISOString(), looked, applied: [], held: [], ...(same ? {} : { skippedForEdits: true as const }) };
+    let edl: Edl | null = null;
+    if (same && instruction) {
+      // One call to turn the fixes into Tell SOCIA's operations; never repeated for this video.
+      const { ops } = await opsFor(instruction, description, ctx.ownerId);
+      const playlist = await playlistForEdit(ctx.client, ctx.ownerId, wsId).catch(() => undefined);
+      const fixed = applySafeFixes(stored, ops, clips, reviewClips(rows), { playlist });
+      qc = { ...qc, applied: fixed.applied.slice(0, 12), held: fixed.held.slice(0, 8).map((h) => ({ label: h.label, ask: h.label[0].toUpperCase() + h.label.slice(1) })) };
+      if (fixed.applied.length) edl = (await saveBuildEdl(ctx.client, ctx.ownerId, wsId, id, fixed.edl)).edl ?? null;
+    }
+    await markQc(ctx.client, ctx.ownerId, wsId, id, qc);
+    return NextResponse.json({ ...out, qc, ...(edl ? { edl: { ...edl, qc } } : {}) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/rendered-review", e);
@@ -91,3 +122,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "SOCIA couldn't review the video this time." }, { status: 500 });
   }
 }
+
+/** The parts of a cut the check compares to tell whether the person has changed it since SOCIA saved it. */
+const sameParts = (e: Edl) => ({ segments: e.segments, text: e.text, captions: e.captions ?? null, soundtrack: e.soundtrack ?? null, audioMix: e.audioMix ?? null, endCard: e.endCard ?? null });

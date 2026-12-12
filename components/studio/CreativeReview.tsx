@@ -11,9 +11,10 @@ import { Check, ChevronDown, ChevronUp, Eye, MessageSquare, Repeat, X } from "lu
 import { improvementsMade, technicalFindings, type CreativeReview as Review, type ReviewClip } from "@/lib/studioClips/finishedReview";
 import type { Edl } from "@/lib/studioClips/types";
 import { AREA_LABEL, fixAll, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
+import type { QcRecord } from "@/lib/studioClips/autoQc";
 
 /** The review of the exported video, as the editor has it: running, done (with what was really looked at), or failed. */
-export type WatchState = { state: "working" } | { state: "done"; review: RenderedReview } | { state: "error"; message: string } | null;
+export type WatchState = { state: "working"; auto?: true } | { state: "done"; review: RenderedReview; qc?: QcRecord & { notApplied?: true } } | { state: "error"; message: string } | null;
 
 const sentence = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -87,16 +88,34 @@ export default function CreativeReview({ review, watched = null, edl, clips, can
 
 /** What SOCIA saw in the exported video: only the frames and sound it was really given are claimed. */
 function Watched({ w, canEdit, onSeek, onAsk }: { w: NonNullable<WatchState>; canEdit: boolean; onSeek: (sec: number) => void; onAsk: (words: string) => void }) {
-  if (w.state === "working") return <p className="cbb-review-sub" role="status">SOCIA is looking at frames of the video you just made.</p>;
+  if (w.state === "working") return <p className="cbb-review-sub" role="status">{w.auto ? "SOCIA is checking the video it made before you work on it." : "SOCIA is looking at frames of the video you just made."}</p>;
   if (w.state === "error") return <p className="cbb-review-sub" role="status">{w.message}</p>;
   const { looked, notes } = w.review;
+  const qc = w.qc;
   const issues = notes.filter((n) => n.verdict === "issue");
   const good = notes.filter((n) => n.verdict === "good");
   const unclear = notes.filter((n) => n.verdict === "unclear");
   const all = fixAll(issues);
   return (
     <div className="cbb-review-checks cbb-review-watched">
-      <p>SOCIA looked at {looked.frames} frame{looked.frames === 1 ? "" : "s"} of the video you just made{looked.sound ? " and its measured sound" : ""}.</p>
+      <p>{qc ? `SOCIA checked ${looked.frames} frame${looked.frames === 1 ? "" : "s"} of the video it made, drawn from the edit itself.` : `SOCIA looked at ${looked.frames} frame${looked.frames === 1 ? "" : "s"} of the video you just made${looked.sound ? " and its measured sound" : ""}.`}</p>
+      {qc && qc.applied.length > 0 && !qc.notApplied && (
+        <div>
+          <p className="cbb-review-how">SOCIA fixed these itself; Undo takes them back:</p>
+          <ul>{qc.applied.map((a) => <li key={a}>{a[0].toUpperCase() + a.slice(1)}</li>)}</ul>
+        </div>
+      )}
+      {qc && (qc.notApplied || qc.skippedForEdits) && <p className="cbb-review-how">You had started editing, so SOCIA left its fixes out of your cut. Each one is below for you to send if you want it.</p>}
+      {qc && qc.held.length > 0 && canEdit && (
+        <ul className="cbb-review-tips">
+          {qc.held.map((h) => (
+            <li key={h.label} className="cbb-review-tip">
+              <p><b>Needs your OK.</b> SOCIA would {h.label}.</p>
+              <div className="cbb-review-acts"><button type="button" className="cbb-tl-btn" onClick={() => onAsk(h.ask)}><MessageSquare size={14} aria-hidden /> <span>Ask SOCIA to do it</span></button></div>
+            </li>
+          ))}
+        </ul>
+      )}
       {issues.length > 0 && (
         <ul className="cbb-review-tips">
           {issues.map((n) => (
@@ -113,7 +132,7 @@ function Watched({ w, canEdit, onSeek, onAsk }: { w: NonNullable<WatchState>; ca
       {canEdit && issues.filter((n) => n.fix).length > 1 && <div className="cbb-review-acts"><button type="button" className="cbb-tl-btn" onClick={() => onAsk(all)}><MessageSquare size={14} aria-hidden /> <span>Fix all with Tell SOCIA</span></button></div>}
       {good.length > 0 && <p className="cbb-review-how">Looks right: {good.map((n) => AREA_LABEL[n.area].toLowerCase()).join(", ")}.</p>}
       {unclear.length > 0 && <p className="cbb-review-how">Not judged from what it looked at: {unclear.map((n) => AREA_LABEL[n.area].toLowerCase()).join(", ")}.</p>}
-      {issues.length > 0 && <p className="cbb-review-how">A fix opens in Tell SOCIA for you to send; make the video again to see it.</p>}
+      {issues.length > 0 && <p className="cbb-review-how">{qc ? "What SOCIA found. A fix opens in Tell SOCIA for you to send." : "A fix opens in Tell SOCIA for you to send; make the video again to see it."}</p>}
     </div>
   );
 }

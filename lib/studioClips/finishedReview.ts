@@ -15,8 +15,9 @@
 
 import { trustedWords } from "./speechTrust";
 import { sfxClips } from "./audioOps";
-import { cutSpans } from "./instruct";
-import { setClip, removeClip } from "./audioMix";
+import { outputSpans } from "./outputTime";
+import { timeline } from "./timeline";
+import { setClip, removeClip, moveClip } from "./audioMix";
 import { clipLabel, type ClipCard, type Edl, type TranscriptWord } from "./types";
 
 export type ReviewClip = {
@@ -38,7 +39,7 @@ const overlap = (a: { at: number; end: number }, b: { at: number; end: number })
 
 /** Where each cut plays (output seconds) and which clip it is. */
 function placed(edl: Edl) {
-  const spans = cutSpans(edl);
+  const spans = outputSpans(edl);
   return edl.segments.map((s, i) => ({ s, i, start: spans[i].start, end: spans[i].end }));
 }
 
@@ -51,10 +52,18 @@ function spokenSec(edl: Edl, byId: Map<string, ReviewClip>): number {
 
 const lineSlot = (t: Edl["text"][number]) => t.slot ?? (t.role === "opening" ? "top" : t.role === "cta" ? "bottom" : "middle");
 
+/** A sound effect this close to an event is on it; this far, it is moved onto it. */
+const SFX_ON = 0.08, SFX_SNAP = 0.45;
+/** Where something happens on screen: every join and every text line coming in (output seconds). */
+function eventTimes(edl: Edl): number[] {
+  return [...outputSpans(edl).slice(1).map((j) => j.start), ...edl.text.filter((t) => t.text.trim()).map((t) => t.at)];
+}
+
 /** The technical findings: each one measured, each with a fix repairCut can make. */
 export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   const byId = new Map(clips.map((c) => [c.id, c]));
-  const total = cutSpans(edl).at(-1)?.end ?? 0;
+  // The real length: soft joins overlap, so the sum of the shots is longer than the video.
+  const total = edl.segments.length ? timeline(edl).durationSec : 0;
   const out: Finding[] = [];
   const spoken = spokenSec(edl, byId);
   // Captions come from speech; with none trusted under the cut, they would be noise read as words.
@@ -87,6 +96,21 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     const t = p.s.in + (c.at - p.start) * (p.s.motion?.speed?.rate ?? 1);
     if (trustedWords(byId.get(p.s.clipId)?.words ?? []).some((w) => w.startMs / 1000 <= t + 0.3 && w.endMs / 1000 >= t - 0.1)) out.push({ id: `sfx-over-speech-${c.id}`, target: c.id, area: "audio", text: `A sound effect at ${r1(c.at)}s was loud over the talking`, at: c.at });
   }
+  // SOCIA's own sound effects land on something: one just off a join or a line coming in (a beat late or early) is
+  // heard as a mistake. Within SFX_SNAP of an event and not on it: moved onto it.
+  const events = eventTimes(edl);
+  for (const c of sfx) {
+    if (c.by !== "socia") continue;
+    const near = events.reduce((b, e) => (Math.abs(e - c.at) < Math.abs(b - c.at) ? e : b), Infinity);
+    const off = Math.abs(near - c.at);
+    if (off > SFX_ON && off <= SFX_SNAP) out.push({ id: `sfx-off-event-${c.id}`, target: c.id, area: "audio", text: `A sound effect at ${r1(c.at)}s landed ${Math.round(off * 1000)} ms off the moment it marks`, at: near });
+  }
+  // A line that comes in while a soft transition is still moving is hard to read: it waits for the join to settle.
+  const joins = outputSpans(edl).slice(1).filter((j) => j.overlapIn > 0);
+  edl.text.forEach((t, i) => {
+    const j = joins.find((x) => t.at > x.start + 0.02 && t.at < x.start + x.overlapIn - 0.02);
+    if (j && t.text.trim()) out.push({ id: `text-in-join-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} came in during a transition`, at: r1(j.start + j.overlapIn) });
+  });
   return out;
 }
 
@@ -95,7 +119,7 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
   const findings = technicalFindings(edl, clips);
   if (!findings.length) return { edl, fixed: [], left: [] };
   let out: Edl = { ...edl, text: [...edl.text] };
-  const total = cutSpans(edl).at(-1)?.end ?? 0;
+  const total = edl.segments.length ? timeline(edl).durationSec : 0;
   const fixed: string[] = [];
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }
@@ -114,6 +138,8 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
     if (f.id === "music-over-speech" && out.soundtrack) { out = { ...out, soundtrack: { ...out.soundtrack, duck: true } }; fixed.push("music lowered while someone talks"); continue; }
     if (f.id.startsWith("sfx-double-") && out.audioMix && f.target) { out = { ...out, audioMix: removeClip(out.audioMix, f.target) }; fixed.push(f.text.toLowerCase().replace("played twice", "now plays once")); continue; }
     // Only SOCIA's own effects are turned down; a level the person set stays theirs (the finding still says it).
+    if (f.id.startsWith("sfx-off-event-") && out.audioMix && f.target && f.at != null) { out = { ...out, audioMix: moveClip(out.audioMix, f.target, f.at, total) }; fixed.push(`sound effect moved onto the moment at ${r1(f.at)}s`); continue; }
+    if (f.id.startsWith("text-in-join-") && f.target && f.at != null) { const id = f.target, at = f.at; out.text = out.text.map((t) => (t.id === id ? { ...t, at, end: Math.max(t.end, r1(at + 1.2)) } : t)); fixed.push(`${f.text.toLowerCase().replace(/ came in during.*/, "")} now comes in once the transition has settled`); continue; }
     if (f.id.startsWith("sfx-over-speech-") && out.audioMix && f.target && out.audioMix.clips.find((c) => c.id === f.target)?.by === "socia") { out = { ...out, audioMix: setClip(out.audioMix, f.target, { volume: 0.45 }, total) }; fixed.push(`sound effect at ${r1(f.at ?? 0)}s turned down under the talking`); continue; }
   }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
