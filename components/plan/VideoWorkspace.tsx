@@ -11,7 +11,7 @@
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, Clapperboard, Copy, Loader2, Search, Video } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clapperboard, Copy, Loader2, Plus, Search, Video } from "lucide-react";
 import { Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
 import PlanView from "./PlanView";
 import "./video-workspace.css";
@@ -150,7 +150,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       // Ticks stay on the shots a change kept; ticks on shots it rewrote go, and the person is told.
       const was = s.checks ?? [];
       const kept = keptChecks(was, next);
-      setS((x) => ({ ...x, plan: next, checks: kept }));
+      setS((x) => ({ ...x, plan: next, checks: kept })); setAddedTo(null);
       if (was.length > kept.length) setNote(`${was.length - kept.length === 1 ? "One checklist tick was" : `${was.length - kept.length} checklist ticks were`} for a part this change rewrote, so ${was.length - kept.length === 1 ? "it was" : "they were"} cleared.`);
     } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
@@ -166,6 +166,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     handFiles("edit", [], { ...(prompt ? { prompt, theirs: true } : {}), guide, ...(reference ? { reference } : {}) });
     router.push("/studio?mode=edit");
   };
+  /** The day the plan was added to the weekly plan: its footage is collected on that post. */
+  const [addedTo, setAddedTo] = useState<string | null>(null);
   const addToPlan = async () => {
     if (!s.plan || !planId || !planItems) return;
     setNote(null);
@@ -173,12 +175,13 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     const res = await fetch("/api/plans", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: next }) }).catch(() => null);
     if (!res?.ok) { setError("SOCIA couldn't add it to your weekly plan just now. Try again."); return; }
     onPlanSaved?.(next);
+    setAddedTo(day);
     setNote(`Added to your weekly plan on ${day}. Nothing else in the plan changed.`);
   };
   const copy = async () => { if (!s.plan) return; try { await navigator.clipboard.writeText(briefText(s.plan)); setNote("Filming brief copied."); } catch { setNote("Couldn't copy. Select the plan and copy it."); } };
   // Until this brand's own copy is read, nothing of the previous brand is shown, not even for one frame.
   const showing = loaded === brandKey;
-  const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null }); setError(null); setNote(null); };
+  const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null }); setError(null); setNote(null); setAddedTo(null); };
 
   if (!showing) return <section className="vw" aria-busy="true" />;
 
@@ -359,7 +362,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             {planId && planItems ? (
               <span className="vw-add">
                 <select aria-label="Day in your weekly plan" value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d}>{d}</option>)}</select>
-                <button type="button" className="ov-btn ghost" onClick={() => void addToPlan()}>Add to my weekly plan</button>
+                <button type="button" className={`ov-btn ${addedTo ? "ghost" : "primary"}`} onClick={() => void addToPlan()}><Plus size={13} aria-hidden /> {addedTo ? "Added to my weekly plan" : "Add to my weekly plan to start filming"}</button>
               </span>
             ) : null}
             <a className="ov-btn ghost" href={`/plan/calendar?compose=1&caption=${encodeURIComponent(s.plan.caption.slice(0, 600))}`}>Schedule it</a>
@@ -386,7 +389,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       {stage === "ideas" && ideas}
       {stage === "workspace" && workspace}
       {stage === "ideas" && <p className="vw-muted vw-again">Want a different idea? <button type="button" className="ov-btn ghost small" onClick={() => void research(true)} disabled={Boolean(busy)}>Find new ideas: {cost} credits</button></p>}
-      {note && <p className="vw-note" role="status">{note}</p>}
+      {note && <p className="vw-note" role="status">{note}{addedTo && <> <a className="s-link" href="/plan">Open the Planner to film it: its shots are waiting for footage there.</a></>}</p>}
     </section>
   );
 }
