@@ -4,6 +4,8 @@
 // it shows). Nothing here analyses footage or calls a model. Never blocks: feedback is advice, the person decides. Pure.
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 import { contentWords } from "@/lib/shotDetail";
+import { planFromGuided, type CreativePlan } from "@/lib/studioClips/creativePlan";
+import type { PlanBeat } from "@/lib/schema";
 
 export type FootageClip = {
   id: string;
@@ -88,4 +90,17 @@ export function placeClips(shots: FootageShot[], open: boolean[], clips: Footage
   const order = [...free].sort((a, b) => a - b);
   left.forEach((c, i) => { if (order[i] != null) out.push({ shot: order[i], clip: c.id, by: "order" }); });
   return out.sort((a, b) => a.shot - b.shot);
+}
+
+/**
+ * The plan kept on the video Build My Video makes (lib/studioClips/creativePlan.ts, the editor's shape): the full
+ * workspace plan when there is one and its shots line up with the post's, else the storyboard alone; each beat with
+ * the take chosen for it, or skipped. The person's own idea is never in it (it travels as their words). Pure.
+ */
+export function planWithTakes(base: CreativePlan | null | undefined, beats: PlanBeat[], opts: { title?: string; direction?: string; editing?: string; ids?: { planId: string | null; postId: string | null } }): CreativePlan | null {
+  const take = (k: number) => ({ clipId: beats[k]?.takes?.chosen ?? null, ...(beats[k]?.takes?.skipped && !beats[k]?.takes?.chosen ? { skipped: true as const } : {}) });
+  const plan = base && base.beats.length === beats.length
+    ? { ...base, source: "guided" as const, beats: base.beats.map((b, k) => ({ ...b, label: beats[k].label || b.label, ...take(k) })) }
+    : planFromGuided(beats, { title: opts.title, direction: opts.direction, editing: opts.editing });
+  return plan ? { ...plan, ...(opts.ids ? { ids: opts.ids } : {}) } : null;
 }

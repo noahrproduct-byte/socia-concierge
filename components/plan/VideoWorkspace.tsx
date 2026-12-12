@@ -20,10 +20,16 @@ import type { PlanItem } from "@/lib/planItems";
 import "./video-workspace.css";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
-import { planFromWorkspace } from "@/lib/studioClips/creativePlan";
+import { planFromWorkspace, type CreativePlan } from "@/lib/studioClips/creativePlan";
+
+/** The workspace plan in the editor's shape, with the Reels the person picked as its references. */
+function basePlanOf(p: WsPlan, refs: { url: string; creator: string; platform: string; format: string }[]): CreativePlan | null {
+  const plan = planFromWorkspace(p);
+  return plan && refs.length ? { ...plan, references: refs.slice(0, 5).map((r) => ({ name: `${r.creator} ${r.format}`.trim(), url: r.url, creator: r.creator, platform: r.platform })) } : plan;
+}
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
 import { cleanBeats } from "@/lib/planItems";
-import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, creativeBaseOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -417,7 +423,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             beats={post.beats}
             footage={post.footage}
             built={post.built}
-            creative={creativeBaseOf(s.plan, s.idea, picked, { planId: planId ?? null, postId: post.id ?? null })}
+            basePlan={basePlanOf(s.plan, picked)}
+            planIds={{ planId: planId ?? null, postId: post.id ?? null }}
             resumeKey={post.id}
             idea={s.idea || s.plan.title}
             direction={s.plan.direction}

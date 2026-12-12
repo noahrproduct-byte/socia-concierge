@@ -12,21 +12,19 @@ import type { PlanBeat } from "@/lib/schema";
 import { Button } from "@/components/system";
 import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
 import { handFiles } from "@/lib/studioClips/handoff";
-import { planFromGuided } from "@/lib/studioClips/creativePlan";
+import { planFromGuided, type CreativePlan } from "@/lib/studioClips/creativePlan";
 import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile } from "@/lib/studioClips/clipUpload";
 import { createClient } from "@/lib/supabase/client";
 import "./guided-shots.css";
 import PlanNotice from "@/components/PlanNotice";
 import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
-import { clipFeedback, placeClips, type FootageClip } from "@/lib/guidedFootage";
-import type { CreativePlan } from "@/lib/studioClips/guidedPlan";
+import { clipFeedback, placeClips, planWithTakes, type FootageClip } from "@/lib/guidedFootage";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
 
 /** The plan around the shots (from the video workspace or the Planner post), kept with the video Build My Video makes. */
-export type CreativeBase = Omit<CreativePlan, "v" | "shots" | "updatedAt"> & { shotExtras?: { text?: string; edit?: string; angle?: string; move?: string }[] };
 
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
 export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
@@ -47,7 +45,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, creative, resumeKey }: {
+export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey }: {
   beats: PlanBeat[];
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
@@ -62,7 +60,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   /** told while clips upload, so the screen around it can hold off leaving */
   onBusyChange?: (busy: boolean) => void;
   /** the plan around the shots, saved with the video so the editor keeps it after a reload */
-  creative?: CreativeBase;
+  basePlan?: CreativePlan | null;
+  /** the weekly plan and post this video is for */
+  planIds?: { planId: string | null; postId: string | null };
   /** where to remember the shot the person was on, so Save for later resumes exactly there (this browser) */
   resumeKey?: string;
 }) {
@@ -200,19 +200,12 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       id = j.id as string;
       if (!(await onSave({ built: { project: id, clips: ids } }))) { setBusy(null); setError("Your clips are gathered, but this post couldn't remember them. Try again."); return; }
     }
-    // The plan, with each shot's clip, is kept on the video (lib/studioClips/creativePlan.ts) so the editor still has it
-    // after a reload; before supabase/creative-plan.sql it travels in this tab only, as before. The idea goes as the
-    // person's own words; everything else as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
+    // The plan, with each shot's clip, is kept on the video (studio_projects.creative_plan) so the editor still has it
+    // after a reload. The idea goes only as the person's own words; the plan is SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
     const footageOf = (k: number) => { const t = shots[k]?.takes; return t?.chosen ? nameOf(t.chosen) : t?.skipped ? null : ""; };
     const guide = guideOf(beats, direction, editing, footageOf);
-    if (creative) {
-      const { shotExtras, ...base } = creative;
-      const plan: CreativePlan = {
-        ...base, v: 1, updatedAt: new Date().toISOString(),
-        shots: beats.map((x, k) => ({ n: k + 1, from: x.from, to: x.to, film: x.show, ...(x.say ? { say: x.say } : {}), ...(shotExtras?.[k] ?? {}), clipId: x.takes?.chosen ?? null, skipped: Boolean(x.takes?.skipped && !x.takes?.chosen) })),
-      };
-      await fetch(`/api/studio/projects/${id}/creative-plan`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ creativePlan: plan }) }).catch(() => null);
-    }
+    const stored = planWithTakes(basePlan, beats, { direction, editing, ids: planIds });
+    if (stored) await fetch(`/api/studio/projects/${id}/creative-plan`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ creativePlan: stored }) }).catch(() => null);
     // The storyboard also goes as data (creativePlan.ts): each beat with the take chosen for it, held to by the editor.
     const creativePlan = planFromGuided(beats, { direction, editing });
     handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide, ...(creativePlan ? { creativePlan } : {}) });

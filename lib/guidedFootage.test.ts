@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clipFeedback, matchScore, placeClips, type FootageClip } from "./guidedFootage";
-import { sanitizeCreativePlan } from "./studioClips/guidedPlan";
+import { clipFeedback, matchScore, placeClips, planWithTakes, type FootageClip } from "./guidedFootage";
+import type { CreativePlan } from "./studioClips/creativePlan";
+import type { PlanBeat } from "./schema";
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const shot = (show: string, from = 0, to = 3, say?: string) => ({ from, to, show, say });
@@ -47,17 +48,24 @@ describe("Upload all places clips on shots", () => {
   });
 });
 
-describe("the creative plan kept on the video", () => {
-  const raw = {
-    source: { kind: "guided", planId: "p", postId: "q" },
-    brief: { idea: "Show our pizza", ideaIsTheirs: true, title: "Dough to slice", platform: "Instagram", seconds: 9 },
-    storyline: "Close-ups, numbered", hook: { say: "How we make it" }, script: "s", references: [{ name: "r", url: "javascript:x" }],
-    editing: "Hard cuts", shots: [{ from: 0, to: 3, film: "Slice", clipId: ID(1), skipped: false }, { from: 3, to: 6, film: "Dough", clipId: null, skipped: true }, { from: 6, to: 5, film: "bad" }],
-  };
-  it("is sanitised: bad shots and unsafe links dropped, numbering kept", () => {
-    const p = sanitizeCreativePlan(raw)!;
-    expect(p.shots.map((s) => [s.n, s.clipId, s.skipped])).toEqual([[1, ID(1), false], [2, null, true]]);
-    expect(p.references[0].url).toBeNull();
-    expect(sanitizeCreativePlan({ ...raw, shots: [] })).toBeNull();
+describe("the plan kept on the video", () => {
+  const beats: PlanBeat[] = [
+    { label: "Slice", from: 0, to: 3, show: "A slice lifted", takes: { clips: [ID(1)], chosen: ID(1) } },
+    { label: "Dough", from: 3, to: 6, show: "Dough pressed", takes: { clips: [], chosen: null, skipped: true } },
+  ] as PlanBeat[];
+  const base = { v: 1, source: "workspace", brief: { title: "Dough to slice", objective: "o", audience: "a", platform: "Instagram", format: "Reel", seconds: 6, direction: "d" }, beats: [
+    { label: "Shot 1", from: 0, to: 3, film: "A slice lifted", text: "Step 1" }, { label: "Shot 2", from: 3, to: 6, film: "Dough pressed" },
+  ] } as CreativePlan;
+  it("keeps the workspace plan and adds each shot's chosen take or skip, with no idea field", () => {
+    const p = planWithTakes(base, beats, { ids: { planId: "p", postId: "q" } })!;
+    expect(p.source).toBe("guided");
+    expect(p.beats.map((b) => [b.label, b.clipId, b.skipped ?? false, b.text ?? ""])).toEqual([["Slice", ID(1), false, "Step 1"], ["Dough", null, true, ""]]);
+    expect(p.ids).toEqual({ planId: "p", postId: "q" });
+    expect(JSON.stringify(p)).not.toMatch(/"idea"/);
+  });
+  it("falls back to the storyboard when the shots don't line up", () => {
+    const p = planWithTakes({ ...base, beats: base.beats.slice(0, 1) }, beats, { title: "T" })!;
+    expect(p.brief.title).toBe("T");
+    expect(p.beats.map((b) => b.clipId ?? null)).toEqual([ID(1), null]);
   });
 });
