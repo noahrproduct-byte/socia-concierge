@@ -19,7 +19,7 @@ import PlanNotice from "@/components/PlanNotice";
 import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
 import { clipFeedback, placeClips, type FootageClip } from "@/lib/guidedFootage";
-import { creativePlanGuide, type CreativePlan } from "@/lib/studioClips/creativePlan";
+import { creativePlanGuide, type CreativePlan } from "@/lib/studioClips/guidedPlan";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };

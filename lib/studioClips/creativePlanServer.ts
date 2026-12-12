@@ -2,7 +2,7 @@
 // Before supabase/creative-plan.sql has run the column is missing: reads give null and writes say so, nothing breaks.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scopeToWorkspace, isMissingColumnError } from "@/lib/workspaces";
-import { sanitizeCreativePlan, type CreativePlan } from "./creativePlan";
+import { sanitizeCreativePlan, type CreativePlan } from "./guidedPlan";
 
 /** The project's plan; null when it has none or the column isn't there yet; "missing" when the project isn't the caller's. Other errors throw. */
 export async function readCreativePlan(client: SupabaseClient, ownerId: string, wsId: string | null, projectId: string): Promise<CreativePlan | null | "missing"> {

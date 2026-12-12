@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clipFeedback, matchScore, placeClips, type FootageClip } from "./guidedFootage";
-import { creativePlanGuide, sanitizeCreativePlan } from "./studioClips/creativePlan";
+import { creativePlanGuide, sanitizeCreativePlan } from "./studioClips/guidedPlan";
 import { PROMPT_MAX } from "./studioClips/reference";
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

@@ -1,3 +1,4 @@
+// Temporary until PR #575 (lib/studioClips/creativePlan.ts, the editor's type) merges; then storage moves to that type and this file goes.
 // The creative plan a video was filmed from (Guided Creation, Noah's final sprint 2026-12-12): the brief, storyline,
 // script, each shot with the clip filmed for it, the references and the editing guidance, kept on the editor's studio
 // project (studio_projects.creative_plan, supabase/creative-plan.sql) so it survives a reload and reopening. Only the
