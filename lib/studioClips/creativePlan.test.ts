@@ -87,6 +87,9 @@ describe("only the person's own words go to the editor as theirs", () => {
   const read = (f: string) => readFileSync(f, "utf8");
   it("a plan post passes its title only when the person added it or it came from their idea", () => {
     expect(read("components/ContentPlanClient.tsx")).toContain('idea={post.words ?? ""}');
+    // An edit to SOCIA's post never turns its text into the person's words.
+    expect(read("components/ContentPlanClient.tsx")).toContain("...(changed && mine ? { words: d.concept } : {})");
+    expect(read("components/ContentPlanClient.tsx")).toContain("const mine = Boolean(cur.words) && cur.words!.trim() === cur.concept.trim();");
     expect(read("components/plan/VideoWorkspace.tsx")).toContain("idea={s.idea}");
     expect(read("components/plan/VideoWorkspace.tsx")).not.toContain("idea={s.idea || s.plan.title}");
   });

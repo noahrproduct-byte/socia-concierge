@@ -818,7 +818,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const cur = data.weeklyPlan[target];
       // A rewritten idea: the production notes written for the old one no longer apply.
       const changed = d.concept.trim() !== cur.concept.trim();
-      await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined, words: d.concept } : {}) }), `${d.day} saved.`);
+      // Only a post whose whole concept was already the person's (added by them) keeps the edit as their words; an
+      // edit to SOCIA's text stays SOCIA's, so it never reaches the editor as theirs.
+      const mine = Boolean(cur.words) && cur.words!.trim() === cur.concept.trim();
+      await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined } : {}), ...(changed && mine ? { words: d.concept } : {}) }), `${d.day} saved.`);
     }
   };
   // The person's own word that a video is filmed or edited, saved on the plan; then on to the next place.
