@@ -17,6 +17,7 @@ import { FIXTURE_ACCT, FIXTURE_BRIEF, FIXTURE_CLIPS, FIXTURE_OPP } from "./oppor
 
 // These tests pin the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts); its own tests are in editQuality.test.ts.
 process.env.STUDIO_STORY_CHECK = "0";
+process.env.STUDIO_REQUEST_CHECK = "0";
 
 const answer = () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"segments":[]}' }], usage: {} });
 

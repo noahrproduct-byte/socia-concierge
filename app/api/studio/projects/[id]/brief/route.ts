@@ -63,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; kind?: unknown; plan?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; kind?: unknown; plan?: unknown; check?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
   // Four parts, kept apart by who said them (lib/studioClips/briefParts.ts): `prompt` is what the person typed and
@@ -159,7 +159,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const planRef = sentPlan && typeof sentPlan.id === "string" && /^[0-9a-f-]{36}$/i.test(sentPlan.id) && Number.isInteger(sentPlan.index) && (sentPlan.index as number) >= 0 && (sentPlan.index as number) < 100 ? { id: sentPlan.id, index: sentPlan.index as number } : null;
     const destination = planRef ? async () => destinationOfPlanPost(await planPost(ctx, planRef.id, planRef.index)) : null;
     const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal, ...(kind ? { kind } : {}), ...(reference?.code ? { startedReel: reference.code } : {}), ...(destination ? { destination } : {}) };
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
+    // check false: the make screen checks the cut against the request at the end of its own steps.
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge, check: body?.check !== false });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);

@@ -65,7 +65,8 @@ export default function StoryboardReview({ buildId, title, onDone, onClose, init
     setError(null);
     try {
       setBusy("Changing the cut");
-      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: data.build.edl }) });
+      // chip: SOCIA wraps the notes ("Shot N: ..."), so they are never kept as corrections for later videos (lessons.ts).
+      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: data.build.edl, chip: true }) });
       const j = (await res.json().catch(() => null)) as { edl?: Edl; error?: string } | null;
       if (!res.ok || !j?.edl?.segments?.length) { setError(j?.error ?? "SOCIA couldn't make those changes. Open the editor and change it there."); return; }
       setBusy("Saving");

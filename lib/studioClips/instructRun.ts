@@ -1,0 +1,78 @@
+// Tell SOCIA's engine (the editor's "Tell SOCIA what to change", and SOCIA's own passes over a cut it has just made):
+// the person's words, or SOCIA's, turned into edit operations on the cut, the graphics asked for made, and what could
+// not be done said. Moved here from the instruct route (2026-12-11) so the request check (requestCheck.ts) uses the
+// same engine: whatever Tell SOCIA can do, SOCIA's own check can do. Server only. Nothing is saved here.
+
+import { perUserLimit } from "@/lib/rateLimit";
+import { asksNumberEach, numberEachShot } from "./numberedPick";
+import { applyOps, describeCut, keepSaidFinals, type InstructClip } from "./instruct";
+import { opsFor } from "./instructModel";
+import { askedGraphics } from "./askedGraphics";
+import type { Edl, RegenerateDirective } from "./types";
+
+export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; regenerateAsk?: string; changed: boolean };
+
+/**
+ * One request carried out on a cut. `typed` is the person's own words when the instruction carries more, "" when SOCIA
+ * wrote the request (then no graphics are made); `noRemake` when this cut can't be made again from here. */
+export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first" }): Promise<InstructRun> {
+    const clips = args.clips;
+    const description = describeCut(args.edl, clips);
+    const instruction = args.instruction;
+    const { ops, reply, rejected } = await opsFor(instruction, description, args.ownerId);
+    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips);
+    const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
+    const done = [...result.done];
+    let edl = result.edl;
+    let regenerate = result.regenerate;
+    // A remake that can't happen here is never reported as done.
+    if (regenerate && args.noRemake) {
+      for (let i = done.length - 1; i >= 0; i--) if (done[i].startsWith("SOCIA makes")) done.splice(i, 1);
+      skipped.push(args.noRemake === "manual" ? "making the cut again: this is your own edit, which SOCIA doesn't remake. Make that change on the timeline" : "making the cut again: open Tell SOCIA once the cut is made and ask for it there");
+      regenerate = null;
+    }
+    const typed = typeof args.typed === "string" ? args.typed.slice(0, 600) : instruction;
+    // The model's reply was written before anything here: it is replaced when part of the request was not done here.
+    let graphicsLeft = Boolean(result.regenerate && args.noRemake);
+    // SOCIA's own text (typed "" from the prompt path) never switches graphics on, even if the model asks for them.
+    const graphicsAsked = args.typed === "" ? [] : result.graphics ?? [];
+    // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
+    // they go on the cut with the rest, so the request changes the video rather than being answered.
+    // The graphics count against the same hourly cap as the editor's own graphics step.
+    // Graphics with a remake would be replaced by the new cut: they are asked for again once it is made.
+    if (graphicsAsked.length && regenerate) skipped.push(`the graphic you asked for (${graphicsAsked.join("; ")}): ask for it again once the new cut is made`);
+    // "A number on each clip": every shot numbered 1 to N exactly (numberedPick.ts), no motion designer and no cap needed.
+    // Only the asks that are about numbering: any other graphic in the same request still goes to the motion designer.
+    const numberAsks = graphicsAsked.filter((a) => asksNumberEach(a) || asksNumberEach(typed) && /\bnumber/i.test(a));
+    const before = edl.scenes ?? [];
+    const numbered = numberAsks.length && !regenerate ? numberEachShot(edl, `${numberAsks.join(". ")}. ${typed}`) : edl;
+    const otherAsks = numbered === edl ? graphicsAsked : graphicsAsked.filter((a) => !numberAsks.includes(a));
+    const graphicsCapped = otherAsks.length && !regenerate ? await perUserLimit(args.ownerId, "studio_visuals", 30, "picture graphics") : null;
+    if (graphicsCapped) graphicsLeft = true;
+    if (graphicsCapped) skipped.push("the graphic you asked for: the hourly limit for graphics is reached. Ask again in an hour");
+    if (numbered !== edl) {
+      edl = numbered;
+      const replaced = before.filter((g) => !(g.kind === "counter" && /^\d{1,2}$/.test(g.text))).length;
+      done.push(`numbered every clip, 1 to ${new Set((numbered.scenes ?? []).map((g) => g.text)).size}, each on its own shot${replaced ? `, in place of the ${replaced === 1 ? "graphic" : `${replaced} graphics`} that ${replaced === 1 ? "was" : "were"} on the cut` : ""}`);
+      // The numbers take every shot: another graphic would sit on top of one, so it is answered, not made.
+      if (otherAsks.length) skipped.push(`the other graphic you asked for (${otherAsks.join("; ")}): the numbers are on every shot, so there is no room for it. Remove a number, or ask for it without the numbers`);
+    } else if (otherAsks.length && !graphicsCapped && !regenerate) {
+      const ask = otherAsks.join("; ").slice(0, 800);
+      const words = Object.fromEntries(args.clips.map((s) => [s.id, s.words]));
+      const positions = Object.fromEntries(args.clips.map((s) => [s.id, s.position]));
+      const made = await askedGraphics(edl, words, ask, typed, args.ownerId, positions).catch((e) => {
+        console.error("[studio] instruct graphics:", e instanceof Error ? e.message : e);
+        return null;
+      });
+      if (made && made.made > 0) {
+        edl = { ...edl, scenes: made.scenes };
+        done.push(`${made.made} graphic${made.made === 1 ? "" : "s"} added: ${ask}. Change or remove ${made.made === 1 ? "it" : "them"} under Words`);
+      } else {
+        graphicsLeft = true;
+        skipped.push(made ? `the graphic you asked for (${ask}): nothing in the video or your words gave SOCIA what to put on it, so nothing was made up. Say the figure or the words it should show` : `the graphic you asked for (${ask}) couldn't be made this time. Ask again`);
+      }
+    }
+    // The model's reply was written before the graphics were tried: when they weren't made, the reply says so instead.
+    const said = graphicsLeft ? (done.length ? "Done, except what is listed below." : "Nothing changed: see below.") : reply || (done.length ? "Done." : "Nothing changed.");
+    return { edl, reply: said, done, skipped, regenerate, ...(regenerate && result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && Boolean(ops.length) };
+}

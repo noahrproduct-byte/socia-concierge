@@ -421,6 +421,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         reference: choice.ref ? refFacts : null,
         // The ready-made style picked in the editor, if any; this screen sends its own direction asks.
         styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,
+        // This screen checks the cut against the request itself, once its own steps are done.
+        check: false,
         ...(choice.voice ? { voiceover: { on: true, notes: choice.voice.notes, ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), approved: true } } : {}),
         // The plan post this editor was opened from, while the prompt is still the one it handed over: the server reads
         // where the video is going from it (its platform and purpose). A rewritten prompt sends none (planHandoff.ts).
@@ -626,6 +628,22 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // What was asked for and not done is said, whether or not anything else changed.
         const notDone = res?.ok && Array.isArray(j?.skipped) ? (j.skipped as unknown[]).filter((d): d is string => typeof d === "string") : [];
         if (notDone.length) aiNotes.push(`Not done: ${notDone.slice(0, 4).join("; ")}.`);
+      }
+      // SOCIA checks the finished cut against what the person asked for, and the corrections they gave on the brand's
+      // earlier videos, and does what is missing before they see it (lib/studioClips/requestCheck.ts).
+      {
+        setStep("Checking it against your request");
+        const res = await call(`/api/studio/builds/${id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, asked: choice.helper ? "" : ask, reference: Boolean(choice.ref) }) });
+        const j = await json(res);
+        if (res?.ok && j) {
+          if (j.changed && j.edl) {
+            const next = j.edl as Edl;
+            made = { ...next, ...(made.scenesSplit ? { scenesSplit: true as const } : {}), ...(made.scenesBehind ? { scenesBehind: true as const } : {}) };
+          }
+          const notes = Array.isArray(j.notes) ? (j.notes as unknown[]).filter((n): n is string => typeof n === "string") : [];
+          aiNotes.push(...notes);
+        }
+        // Not checked (no connection, a limit): the cut is kept as made; nothing is claimed about it.
       }
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");

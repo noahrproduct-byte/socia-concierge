@@ -72,3 +72,13 @@ describe("numbered last in the build (review 2026-12-11: numbering inside shaped
     expect(at).toBeGreaterThan(src.indexOf("const themed = withDefaultTheme(edl, forEdl, preset?.style"));
   });
 });
+
+describe("the request check runs last in a brief build", () => {
+  it("after the numbering, and the make screen can switch it off", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+    const at = src.indexOf("const checked = await requestChecked(");
+    expect(at).toBeGreaterThan(src.indexOf("replaceCut(edl, numberEachShot(edl, prompt))"));
+    expect(src.slice(at - 600, at)).toContain("if (args.check !== false)");
+  });
+});
