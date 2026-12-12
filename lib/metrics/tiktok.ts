@@ -99,6 +99,11 @@ export type TikTokAnalyticsData = {
   historyNote: string;
   /** Views SOCIA measured once a day (lib/tiktokDaily.ts), or null before the first measured day. Not TikTok-reported. */
   viewsSeries: Series | null;
+  /** Likes + comments + shares the listed videos gained per day, measured by SOCIA; a day counts only when all three were measured. Null when no day was. */
+  engagementSeries: Series | null;
+  engagementComplete: boolean;
+  /** Totals of the measured days, each over the days that measured it. */
+  engagementTotals: { likes: number | null; comments: number | null; shares: number | null; days: number };
   /** Every day of the range was measured, so weekly and monthly sums are complete. */
   viewsComplete: boolean;
   /** When SOCIA last read these counts from TikTok, and that age in words. */
@@ -107,7 +112,7 @@ export type TikTokAnalyticsData = {
   unavailable: { label: string; why: string }[];
 };
 
-export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rangeLabel: string; now?: Date; snapshots?: { day: string; followers: number | null; views?: number | null; source?: string | null }[] }): TikTokAnalyticsData {
+export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rangeLabel: string; now?: Date; snapshots?: { day: string; followers: number | null; views?: number | null; likes?: number | null; comments?: number | null; shares?: number | null; source?: string | null }[] }): TikTokAnalyticsData {
   const { row, days, rangeLabel } = input;
   const now = input.now ?? new Date();
   const { videos, withheld } = trustedTtVideos(row, now);
@@ -183,35 +188,46 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     firstDay: followerPoints[0]?.day ?? null,
   };
 
-  // Observed daily views: only points the daily sync measured ("tiktok_observed"); every other day stays empty.
-  const observed = new Map((input.snapshots ?? []).filter((r) => r.source === "tiktok_observed" && r.views != null).map((r) => [r.day, r.views as number]));
+  // Observed daily counts: only points the daily sync measured ("tiktok_observed"); every other day stays empty.
+  const obsRows = (input.snapshots ?? []).filter((r) => r.source === "tiktok_observed");
   const endMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const axis = (offset: number): SeriesPoint[] => Array.from({ length: days }, (_, i) => {
-    const day = new Date(endMs - (offset + days - 1 - i) * DAY_MS).toISOString().slice(0, 10);
-    return { day, value: observed.get(day) ?? null, postIds: [] };
-  });
-  const cur = axis(0), prev = axis(days);
-  const curDays = cur.filter((p) => p.value != null).length;
-  const prevDays = prev.filter((p) => p.value != null).length;
-  const sum = (pts: SeriesPoint[]) => pts.reduce((a, p) => a + (p.value ?? 0), 0);
-  const viewsComplete = curDays === days;
-  const viewsSeries: Series | null = curDays
-    ? {
-        metric: "views",
-        label: "Views",
-        provenance: "snapshot",
-        note: `Measured by SOCIA, not reported by TikTok: views your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync, from TikTok's lifetime totals. ${curDays} of ${days} days measured; other days are blank, never zero.`,
-        current: cur,
-        previous: prev,
-        total: sum(cur),
-        // A comparison only when both periods were measured on every day.
-        prevTotal: viewsComplete && prevDays === days ? sum(prev) : null,
-      }
-    : null;
+  const buildSeries = (pick: (r: (typeof obsRows)[number]) => number | null, metric: "views" | "engagement", label: string, note: (curDays: number) => string) => {
+    const observed = new Map(obsRows.map((r) => [r.day, pick(r)] as const).filter((e): e is [string, number] => e[1] != null));
+    const axis = (offset: number): SeriesPoint[] => Array.from({ length: days }, (_, i) => {
+      const day = new Date(endMs - (offset + days - 1 - i) * DAY_MS).toISOString().slice(0, 10);
+      return { day, value: observed.get(day) ?? null, postIds: [] };
+    });
+    const cur = axis(0), prev = axis(days);
+    const curDays = cur.filter((p) => p.value != null).length;
+    const prevDays = prev.filter((p) => p.value != null).length;
+    const sum = (pts: SeriesPoint[]) => pts.reduce((a, p) => a + (p.value ?? 0), 0);
+    const complete = curDays === days;
+    const series: Series | null = curDays
+      ? { metric, label, provenance: "snapshot", note: note(curDays), current: cur, previous: prev, total: sum(cur),
+          // A comparison only when both periods were measured on every day.
+          prevTotal: complete && prevDays === days ? sum(prev) : null }
+      : null;
+    return { series, complete };
+  };
+  const coverage = (curDays: number) => `${curDays} of ${days} days measured; other days are blank, never zero.`;
+  const { series: viewsSeries, complete: viewsComplete } = buildSeries(
+    (r) => r.views ?? null, "views", "Views",
+    (n) => `Measured by SOCIA, not reported by TikTok: views your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync, from TikTok's lifetime totals. ${coverage(n)}`,
+  );
+  const { series: engagementSeries, complete: engagementComplete } = buildSeries(
+    (r) => (r.likes != null && r.comments != null && r.shares != null ? r.likes + r.comments + r.shares : null), "engagement", "Likes, comments and shares",
+    (n) => `Measured by SOCIA, not reported by TikTok: likes, comments and shares your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync. A day counts only when all three were measured. A count that dropped (TikTok recounted) is left out, not subtracted. ${coverage(n)}`,
+  );
+  const inWindow = obsRows.filter((r) => r.day >= new Date(endMs - (days - 1) * DAY_MS).toISOString().slice(0, 10));
+  const tot = (k: "likes" | "comments" | "shares") => { const v = inWindow.map((r) => r[k]).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+  const engagementTotals = { likes: tot("likes"), comments: tot("comments"), shares: tot("shares"), days: engagementSeries ? engagementSeries.current.filter((p) => p.value != null).length : 0 };
 
   return {
     viewsSeries,
     viewsComplete,
+    engagementSeries,
+    engagementComplete,
+    engagementTotals,
     profile: {
       name: row.display_name ?? null,
       username: row.username ?? null,

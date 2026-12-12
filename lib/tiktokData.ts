@@ -113,7 +113,7 @@ export async function syncTikTok(
   if (profile) Object.assign(patch, profileColumns(profile));
   // Each video keeps today's first-sync counts as its base (lib/tiktokDaily.ts).
   const observed = videos && previous !== undefined ? observeDay(previous, videos, profile?.likes, now) : null;
-  if (videos) patch.videos = previous !== undefined ? carryBases(previous, videos, now) : videos;
+  if (videos) patch.videos = previous !== undefined ? carryBases(previous, videos, now, profile?.likes) : videos;
   // Stored as TikTok sent them; readers treat this pattern as "not reported".
   // Logged (no tokens, no ids) so the cause can be checked in the server logs.
   if (videos && ttCountsWithheld(profile?.likes, videos)) {

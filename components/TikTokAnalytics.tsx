@@ -102,6 +102,22 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
         <p className="pa-note">{d.viewsSeries.note}</p>
       </section>
     ) : null;
+  const engagementChart = (id: string) =>
+    d.engagementSeries ? (
+      <section className="ov-card" aria-labelledby={id}>
+        <div className="ov-card-head wrap">
+          <div><h2 id={id}>Likes, comments and shares</h2><span className="ov-card-sub">Measured by SOCIA · not reported by TikTok</span></div>
+        </div>
+        <div className="av-perf-summary">
+          <b>{fmtNum(d.engagementSeries.total!)}</b> <em className="muted">gained in the {d.rangeLabel.toLowerCase()}</em>
+          {d.engagementTotals.likes != null && d.engagementTotals.comments != null && d.engagementTotals.shares != null && (
+            <em className="muted"> · {fmtNum(d.engagementTotals.likes)} likes, {fmtNum(d.engagementTotals.comments)} comments, {fmtNum(d.engagementTotals.shares)} shares</em>
+          )}
+        </div>
+        <OverviewChart series={d.engagementSeries} granularity={d.engagementComplete ? vgran : "day"} showPrevious={d.engagementSeries.prevTotal != null} />
+        <p className="pa-note">{d.engagementSeries.note}</p>
+      </section>
+    ) : null;
   const go = (t: "content" | "growth") => { setSection(t); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   return (
@@ -204,6 +220,7 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
             </div>
           </section>
           {viewsChart("Views trend", "tt-vt-h") ?? <PlatformLimit title="Views trend" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />}
+          {engagementChart("tt-eng-h")}
         </>
       )}
     </div>
