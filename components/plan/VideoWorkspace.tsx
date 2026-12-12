@@ -11,7 +11,7 @@
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Clapperboard, Copy, Loader2, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clapperboard, Copy, Loader2, Search, Video } from "lucide-react";
 import { Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
 import PlanView from "./PlanView";
 import "./video-workspace.css";
@@ -64,6 +64,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const [loaded, setLoaded] = useState<string | null>(null);
   /** Asking a different question after ideas came back. */
   const [editing, setEditing] = useState(false);
+  /** The shot the workspace shows. */
+  const [seg, setSeg] = useState(0);
   /** The idea whose research came back free (kept from earlier); the note shows only while the box still says it. */
   const [cachedFor, setCachedFor] = useState<string | null>(null);
   // The brand the screen is showing now: an answer for a brand the person has since switched away from is dropped.
@@ -185,9 +187,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const inWorkspace = Boolean(chosen && s.research && !editing);
   const stage: "ask" | "searching" | "ideas" | "workspace" =
     busy === "research" ? "searching" : inWorkspace ? "workspace" : hasIdeas && !editing ? "ideas" : "ask";
-  const steps = ["Your idea", "Your plan", "Your footage", "Your video"];
+  const steps = ["Choose idea", "Film", "Review video"];
   // The idea is chosen (done); then the plan; then the footage, which is the next step once the plan is written.
-  const stepNow = s.plan ? 2 : 1;
+  const stepNow = 1;
 
   const ask = (
     <form className="vw-ask vw-ask-simple" onSubmit={(e) => { e.preventDefault(); void research(); }}>
@@ -264,13 +266,26 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   ) : null;
 
   // The dedicated workspace for the chosen idea: its title, the steps, what happens in the video, the plan once written.
+  const segs = chosen?.segments ?? [];
+  const g = segs[Math.min(seg, Math.max(0, segs.length - 1))];
+  const span = g ? Math.round(g.to - g.from) : 0;
   const workspace = chosen && (
-    <section className="vw-workspace" aria-labelledby="vw-ws-h">
+    <section className="vw-workspace vw-fullscreen" aria-labelledby="vw-ws-h">
       <header className="vw-ws-head">
         <button type="button" className="ov-btn ghost small" onClick={() => { setEditing(false); setS((x) => ({ ...x, chosen: null })); }}><ArrowLeft size={13} aria-hidden /> Other ideas</button>
         <button type="button" className="ov-btn ghost small" onClick={onBack} title="Your progress is kept in this browser">Save and exit</button>
       </header>
-      <h2 id="vw-ws-h" className="vw-ws-title">{chosen.title}</h2>
+      <div className="vw-ws-intro">
+        <h2 id="vw-ws-h" className="vw-ws-title">{chosen.title}</h2>
+        <p className="vw-concept">{chosen.concept}</p>
+        <ul className="vw-chips" aria-label="About this video">
+          <li>About {Math.round(chosen.segments.length ? chosen.segments[chosen.segments.length - 1].to : chosen.seconds)} seconds</li>
+          <li>Vertical video</li>
+          <li>For Instagram</li>
+          <li>{segs.length} {segs.length === 1 ? "shot" : "shots"}</li>
+          <li>{filmingDifficulty(chosen)}</li>
+        </ul>
+      </div>
       <ol className="vw-steps" aria-label="Progress">
         {steps.map((name, k) => (
           <li key={name} className={k < stepNow ? "is-done" : k === stepNow ? "is-now" : undefined} aria-current={k === stepNow ? "step" : undefined}>
@@ -279,20 +294,46 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
         ))}
       </ol>
 
-      {!s.plan && (
+      {!s.plan && g && (
         <div className="vw-next">
-          <p className="vw-concept">{chosen.concept}</p>
-          {chosen.segments.length > 0 && (
-            <ol className="vw-parts" aria-label="The video, in order">
-              {chosen.segments.map((g, k) => (
-                <li key={`${g.title}-${k}`}><span>{secs(g.from)}–{secs(g.to)}</span><b>{g.title}</b>{g.footage && <small>{g.footage}</small>}</li>
-              ))}
-            </ol>
-          )}
-          <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void plan(null)}>
-            {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing your plan…" : "Write my plan"}
-          </button>
-          <small className="vw-cost">{cost} credits. Your script, the shots in order, the editing and the caption.</small>
+          <ol className="vw-board" aria-label="Shots, in order">
+            {segs.map((x, k) => (
+              <li key={`${x.title}-${k}`}>
+                <button type="button" className={`vw-card${k === seg ? " on" : ""}`} aria-pressed={k === seg} onClick={() => setSeg(k)}>
+                  <span className="vw-card-n">{k + 1}</span>
+                  <b>{x.title}</b>
+                  <span className="vw-card-time">{secs(x.from)}–{secs(x.to)}</span>
+                  <span className="vw-card-status">Not filmed yet</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          <section className="vw-shot" aria-label={`Shot ${seg + 1}: ${g.title}`}>
+            <h3>Shot {seg + 1}: {g.title}</h3>
+            <dl className="vw-shot-facts">
+              <div><dt>What to film</dt><dd>{g.footage || g.title}</dd></div>
+              {g.details?.say && <div><dt>What to say</dt><dd>&ldquo;{g.details.say}&rdquo;</dd></div>}
+              {g.edit && <div><dt>How to film it</dt><dd>{g.edit}</dd></div>}
+              <div><dt>Recording length</dt><dd>About {span} seconds, a little longer is fine</dd></div>
+              <div><dt>In the video</dt><dd>About {span} seconds</dd></div>
+              {chosen.why && <div><dt>Why it works</dt><dd>{chosen.why}</dd></div>}
+            </dl>
+            <div className="vw-shot-actions">
+              <a className="ov-btn primary" href="/studio"><Video size={14} aria-hidden /> Film or upload footage</a>
+              <div className="vw-shot-nav">
+                <button type="button" className="ov-btn ghost small" disabled={seg === 0} onClick={() => setSeg(seg - 1)}><ArrowLeft size={13} aria-hidden /> Previous shot</button>
+                <button type="button" className="ov-btn ghost small" disabled={seg >= segs.length - 1} onClick={() => setSeg(seg + 1)}>Next shot <ArrowRight size={13} aria-hidden /></button>
+              </div>
+            </div>
+          </section>
+
+          <div className="vw-write">
+            <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void plan(null)}>
+              {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing your plan…" : "Write my plan"}
+            </button>
+            <small className="vw-cost">{cost} credits. Your script, the shots in order, the editing and the caption.</small>
+          </div>
         </div>
       )}
 
