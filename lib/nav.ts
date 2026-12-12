@@ -25,6 +25,8 @@ export const NAV: NavEntry[] = [
   // Plan: the weekly Content Plan, with the Calendar under it.
   { href: "/plan", label: "Planner", key: "plan", group: "plan" },
   { href: "/plan/calendar", label: "Calendar", key: "calendar", group: "plan" },
+  // Autopilot (Growth+): footage uploaded over time turned into video ideas and drafts. In Plan so the More panel shows it.
+  { href: "/autopilot", label: "Autopilot", key: "autopilot", group: "plan" },
   // The multi-platform composer.
   { href: "/create", label: "Create post", key: "create", group: "create" },
   { href: "/studio", label: "Content Studio", key: "studio", group: "create" },

@@ -1,0 +1,181 @@
+// The Autopilot job (app/api/jobs/autopilot, every 10 minutes by pg_cron). It works only where something happened:
+//   1. footage added from the Autopilot page whose analysis never started (the browser closed between the upload
+//      and the analysis): analysed once, charged like any analysis;
+//   2. brands whose footage library changed since SOCIA last looked (the event flag set by uploads, finished
+//      analysis, deletions, preferences and results): one discovery pass each, at most once per DEBOUNCE_MS;
+//   3. (lib/autopilot/create.ts) at most one automatic video per run, for brands on Auto create.
+// Every brand is locked while it is worked on, so two runs never process it together.
+import { getEntitlements, canUseFeature } from "@/lib/entitlements";
+import { aiBudgetDenied } from "@/lib/aiSpend";
+import { getWorkspace } from "@/lib/workspaces";
+import { accountContext, clipRows } from "@/lib/studioClips/server";
+import { runUnderstand } from "@/lib/studioClips/job";
+import { requireUsage } from "@/lib/planGuard";
+import { discover } from "./discover";
+import { decide, footageSig, nextStatus, type Proposal } from "./classify";
+import { missingNotice, notifyBrand, suggestNotice, type NoticeKind } from "./notify";
+import { latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings } from "./server";
+import { learnedLines, readLearning } from "./learning";
+import { cleanMemory, OPEN_STATUSES, type AutopilotSettings, type OppStatus } from "./types";
+import type { AlertCandidate } from "@/lib/alertDetectors";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Supa = any;
+
+/** The shortest time between two discovery passes of one brand: a burst of uploads is read once, and the model is called at most 72 times a day per brand. */
+export const DEBOUNCE_MS = 20 * 60_000;
+export const LOCK_MS = 6 * 60_000;
+/** Footage added from Autopilot whose analysis hasn't started after this long is analysed by the job. */
+export const ORPHAN_AFTER_MS = 10 * 60_000;
+
+export type Brand = { settingsId: string; ownerId: string; wsId: string | null; settings: AutopilotSettings };
+
+/** Take the brand's lock; false when another run holds it. */
+export async function lockBrand(svc: Supa, settingsId: string, now = Date.now()): Promise<boolean> {
+  const nowIso = new Date(now).toISOString();
+  const { data, error } = await svc.from("autopilot_settings").update({ lock_until: new Date(now + LOCK_MS).toISOString() })
+    .eq("id", settingsId).or(`lock_until.is.null,lock_until.lt.${nowIso}`).select("id");
+  return !error && (data ?? []).length === 1;
+}
+
+export async function unlockBrand(svc: Supa, settingsId: string): Promise<void> {
+  await svc.from("autopilot_settings").update({ lock_until: null }).eq("id", settingsId).then(() => null, () => null);
+}
+
+/** Brands whose library changed after the last discovery, oldest change first. Two columns can't be compared in one filter, so the last step is here. */
+export function dueBrands(rows: Record<string, unknown>[], now = Date.now()): Record<string, unknown>[] {
+  return rows.filter((r) => {
+    const changed = typeof r.library_changed_at === "string" ? Date.parse(r.library_changed_at) : NaN;
+    const looked = typeof r.discovered_at === "string" ? Date.parse(r.discovered_at) : 0;
+    return Number.isFinite(changed) && changed > looked && now - looked >= DEBOUNCE_MS;
+  });
+}
+
+export type DiscoverOutcome = { status: "done" | "skipped"; why?: string; opportunities?: number; notices?: number };
+
+/**
+ * One discovery pass for one brand: read the library, ask the model what it can make, decide each opportunity's
+ * readiness in code, save, and send at most the notices that are new.
+ */
+export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Promise<DiscoverOutcome> {
+  const startedAt = now.toISOString();
+  const done = (patch: Record<string, unknown> = {}) => svc.from("autopilot_settings").update({ discovered_at: startedAt, updated_at: startedAt, ...patch }).eq("id", b.settingsId);
+  const ent = await getEntitlements(svc, b.ownerId);
+  if (!canUseFeature(ent, "autopilot")) { await done(); return { status: "skipped", why: "plan" }; }
+  if (await aiBudgetDenied(b.ownerId, ent)) return { status: "skipped", why: "ai_ceiling" };
+
+  const lib = await readLibrary(svc, b.ownerId, b.wsId);
+  const existing = await readOpportunities(svc, b.ownerId, b.wsId);
+  if (!lib.observations.length) { await done(); return { status: "done", opportunities: 0 }; }
+
+  const ws = b.wsId ? await getWorkspace(svc, b.ownerId, b.wsId).catch(() => null) : null;
+  const acct = await accountContext(svc, b.ownerId, ws && !ws.isDefault ? ws : null).catch(() => null);
+  const plan = await latestPlan(svc, b.ownerId, b.wsId).catch(() => null);
+  const made = existing.filter((o) => o.status === "created" || o.status === "creating");
+  const learning = await readLearning(svc, b.ownerId, b.wsId, existing).catch(() => null);
+
+  const result = await discover({
+    observations: lib.observations,
+    existing: existing.filter((o) => o.status !== "created" && o.status !== "creating").slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title, status: o.status })),
+    made: made.slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title })),
+    plan: plan?.posts ?? [],
+    memory: b.settings.memory,
+    preferences: { contentTypes: b.settings.contentTypes, platforms: b.settings.platforms, reuse: b.settings.reuse },
+    business: { niche: acct?.niche ?? null, goals: acct?.goals ?? null },
+    learned: learning ? learnedLines(learning) : [],
+  }, b.ownerId);
+
+  const obs = new Map(lib.observations.map((o) => [o.clipId, o] as const));
+  const clipUse = new Map(lib.observations.map((o) => [o.clipId, o.usedIn] as const));
+  const byKey = new Map(existing.map((o) => [o.conceptKey, o] as const));
+  const madeKeys = new Set(made.map((o) => o.conceptKey));
+  const notices: { kind: NoticeKind; alert: AlertCandidate }[] = [];
+  let saved = 0;
+
+  for (const p of result.proposals) {
+    const d = decide(p, obs, { keys: madeKeys, clipUse }, b.settings.reuse);
+    const prev = byKey.get(p.key) ?? null;
+    if (prev && !OPEN_STATUSES.has(prev.status) && prev.status !== "failed") continue; // dismissed, creating, created: the customer's or creation's
+    const status: OppStatus = nextStatus(prev?.status ?? null, d.status) ?? prev?.status ?? d.status;
+    const beats = p.beats.filter((x) => obs.has(x.clipId));
+    const sig = footageSig(beats, p.missing);
+    const fields = oppFields(p, beats, status, d.reason, d.recommendation, sig, plan);
+    let id = prev?.id ?? null;
+    if (prev) {
+      await svc.from("autopilot_opportunities").update({ ...fields, updated_at: startedAt }).eq("id", prev.id).eq("user_id", b.ownerId);
+    } else {
+      const { data } = await svc.from("autopilot_opportunities").insert({ user_id: b.ownerId, workspace_id: b.wsId, concept_key: p.key, ...fields, created_at: startedAt, updated_at: startedAt }).select("id").single();
+      id = data?.id ?? null;
+    }
+    if (!id) continue;
+    saved++;
+    const sigChanged = !prev || prev.footageSig !== sig;
+    if (status === "almost" && (prev?.status !== "almost" || sigChanged)) notices.push({ kind: "missing", alert: missingNotice({ id, title: p.title, recommendation: d.recommendation }, sig) });
+    if (status === "ready" && prev?.status !== "ready" && b.settings.mode === "suggest") notices.push({ kind: "ready", alert: suggestNotice({ id, title: p.title, summary: p.story }) });
+  }
+
+  // Open opportunities the pass no longer proposes: no longer relevant (their footage changed or a better concept took over).
+  const proposed = new Set(result.proposals.map((p) => p.key));
+  for (const o of existing) {
+    if (proposed.has(o.conceptKey) || !OPEN_STATUSES.has(o.status)) continue;
+    const next = nextStatus(o.status, null);
+    if (next) await svc.from("autopilot_opportunities").update({ status: next, reason: "SOCIA no longer sees this video in your footage.", updated_at: startedAt }).eq("id", o.id).eq("user_id", b.ownerId);
+  }
+
+  const wrong = new Set(b.settings.memory.wrong.map((w) => w.toLowerCase()));
+  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())) });
+  await done({ memory });
+
+  // No unnecessary notifications: at most one filming request and two "ready to make" notices per pass.
+  const picked = [...notices.filter((n) => n.kind === "missing").slice(0, 1), ...notices.filter((n) => n.kind === "ready").slice(0, 2)];
+  const sent = await notifyBrand(svc, { userId: b.ownerId, workspaceId: b.wsId }, b.settings.notify, picked);
+  return { status: "done", opportunities: saved, notices: sent };
+}
+
+function oppFields(p: Proposal, beats: Proposal["beats"], status: OppStatus, reason: string, recommendation: string | null, sig: string, plan: { planId: string; posts: { index: number; title: string }[] } | null) {
+  const post = plan && p.planIndex != null ? plan.posts.find((x) => x.index === p.planIndex) : null;
+  return {
+    title: p.title, summary: p.story, kind: p.kind, hook: p.hook, status, reason, recommendation,
+    clip_ids: Array.from(new Set(beats.map((x) => x.clipId))), beats, missing: p.missing, footage_sig: sig,
+    plan_ref: post && plan ? { planId: plan.planId, index: post.index, title: post.title } : null,
+    ...(status === "ready" ? { attempts: 0, last_error: null } : {}),
+  };
+}
+
+/**
+ * Footage added from the Autopilot page whose analysis never started: the job starts it, charged exactly like the
+ * Studio's own "understand" (one footage analysis), given back if nothing came of it.
+ */
+export async function finishOrphanFootage(svc: Supa, deadlineAt: number, now = Date.now()): Promise<number> {
+  const before = new Date(now - ORPHAN_AFTER_MS).toISOString();
+  const { data, error } = await svc.from("studio_projects").select("id, user_id, workspace_id, status, updated_at").eq("autopilot", "footage").eq("status", "collecting").lt("updated_at", before).order("updated_at").limit(3);
+  if (error) return 0;
+  let started = 0;
+  for (const p of (data ?? []) as { id: string; user_id: string; workspace_id: string | null }[]) {
+    if (Date.now() > deadlineAt - 200_000) break;
+    const clips = (await clipRows(svc, p.id, p.user_id)).filter((c) => c.status === "uploaded" || c.status === "ready");
+    if (!clips.length || clips.every((c) => c.card)) continue;
+    const ent = await getEntitlements(svc, p.user_id);
+    if (!canUseFeature(ent, "autopilot")) continue;
+    const usage = await requireUsage(svc, p.user_id, "content_build", { feature: "build_from_clips", ent });
+    if (usage.denied) {
+      // No credits or allowance: leave it for the customer, and don't try again every run.
+      await svc.from("studio_projects").update({ status: "failed", error: "SOCIA couldn't analyse these clips: not enough credits or analyses left this month." }).eq("id", p.id);
+      continue;
+    }
+    const ws = p.workspace_id ? await getWorkspace(svc, p.user_id, p.workspace_id).catch(() => null) : null;
+    const acct = await accountContext(svc, p.user_id, ws && !ws.isDefault ? ws : null, p.workspace_id);
+    const r = await runUnderstand(svc, { projectId: p.id, ownerId: p.user_id, acct, deadlineAt });
+    if (!r.ok) await usage.release();
+    else await noteLibraryChanged(p.user_id, p.workspace_id);
+    started++;
+  }
+  return started;
+}
+
+/** Brand rows into Brand, with the settings parsed. */
+export async function brandFromRow(svc: Supa, r: Record<string, unknown>): Promise<Brand> {
+  const ownerId = String(r.user_id), wsId = typeof r.workspace_id === "string" ? r.workspace_id : null;
+  const { settings } = await readSettings(svc, ownerId, wsId);
+  return { settingsId: String(r.id), ownerId, wsId, settings };
+}

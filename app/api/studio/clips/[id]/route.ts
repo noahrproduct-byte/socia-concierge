@@ -7,6 +7,7 @@ import { errorResponse } from "@/lib/dbError";
 import { MAX_KEYFRAMES } from "@/lib/studioClips/types";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { clipOwnsPath, signUrls } from "@/lib/studioClips/storage";
+import { forgetClip } from "@/lib/autopilot/server";
 
 export const runtime = "nodejs";
 
@@ -79,6 +80,8 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   try {
     const ok = await deleteClip(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
     if (!ok) return NextResponse.json({ error: "That clip does not exist." }, { status: 404 });
+    // Autopilot (lib/autopilot): the clip leaves every video idea that planned to use it. Does nothing while Autopilot is off or not set up.
+    await forgetClip(r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse("studio/clips/[id]", e);
