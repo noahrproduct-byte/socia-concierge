@@ -271,3 +271,20 @@ describe("lines SOCIA writes use words, not arrows", () => {
     expect(readFileSync(new URL("./server.ts", import.meta.url), "utf8")).toContain("arrowsAsked: hasArrow(asked) || hasArrow(person)");
   });
 });
+
+describe("music is first added at the talking mix only when someone is really talking", () => {
+  it("the full editor's music panel uses the shared 8-word test, as QuickEdit does", async () => {
+    const { readFileSync } = await import("node:fs");
+    const box = readFileSync(new URL("../../components/studio/MusicBox.tsx", import.meta.url), "utf8");
+    const builder = readFileSync(new URL("../../components/studio/ClipBuilder.tsx", import.meta.url), "utf8");
+    expect(box).toContain("{ ...startLevels(speaks), ...(speaks ? { duck: true } : {}) }");
+    expect(box).not.toMatch(/speechPct > 0 \? \{ musicVolume/);
+    expect(builder).toContain("speaks={Boolean(edl && cutSpeaks(edl.segments, spokenWords))}");
+  });
+  it("two words in a food reel is not talking", async () => {
+    const { cutSpeaks, startLevels } = await import("@/lib/music/taste");
+    const words = { c: [{ startMs: 32422 }, { startMs: 33483 }] };
+    expect(cutSpeaks([{ clipId: "c", in: 30, out: 36 }], words)).toBe(false);
+    expect(startLevels(false)).toEqual({ musicVolume: 0.85, originalVolume: 0.2 });
+  });
+});

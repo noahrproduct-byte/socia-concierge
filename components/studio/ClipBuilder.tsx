@@ -42,6 +42,7 @@ import { cleanSounds, releaseCleanSounds } from "@/lib/studioClips/cleanSound";
 import EndCardPanel from "./EndCardPanel";
 import { timeline } from "@/lib/studioClips/timeline";
 import { speechShare, speechSpans } from "@/lib/studioClips/musicDuck";
+import { cutSpeaks } from "@/lib/music/taste";
 import { autoLook, wantsAutoLook } from "@/lib/studioClips/autoLook";
 import { KIND, type FeedbackKind } from "@/lib/editingDna/feedback";
 import RememberPrompt, { RememberLive, useRemember } from "./RememberPrompt";
@@ -1693,6 +1694,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 videoSec={tl?.durationSec ?? 0}
                 trackUrl={musicUrl}
                 speechPct={speechPct}
+                speaks={Boolean(edl && cutSpeaks(edl.segments, spokenWords))}
               />
               <AudioPanel canEdit={data.canEdit && !busy} current={edl.music} onUse={(line) => commit({ ...edl, music: line })} />
             </div>
