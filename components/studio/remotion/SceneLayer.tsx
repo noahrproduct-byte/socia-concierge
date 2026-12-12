@@ -271,6 +271,16 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
     const runs = Math.max(18, Math.round(span.durationInFrames * 0.6));
     const counted = scene.still ? 1 : interpolate(f, [2, runs], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
     const size = scene.text.length <= 4 ? 236 : scene.text.length <= 7 ? 172 : 124;
+    if (scene.plain && !split) {
+      // The number alone over the picture, no card: big, in the accent, with a soft shadow so it reads on any shot.
+      const { backgroundColor: _b, border: _e, padding: _p, borderRadius: _r, ...bare } = card; void _b; void _e; void _p; void _r;
+      return (
+        <div style={{ ...bare, textAlign: "center" }}>
+          <div style={{ fontSize: size * 1.25 * s, lineHeight: 1, fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, fontVariantNumeric: "tabular-nums", textShadow: `0 ${6 * s}px ${28 * s}px rgba(0,0,0,0.55)` }}>{countTo(scene.text, counted)}</div>
+          {scene.label && <div style={{ ...caps(50, 8), textShadow: `0 ${3 * s}px ${14 * s}px rgba(0,0,0,0.55)` }}>{scene.label}</div>}
+        </div>
+      );
+    }
     return (
       <div style={{ ...card, textAlign: "center" }}>
         {bar}

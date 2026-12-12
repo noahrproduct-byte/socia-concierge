@@ -84,7 +84,7 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
     const next = i + 1 < shots.length ? shots[i + 1].startSec - NUMBER_LEAD_OUT : t.durationSec;
     const dur = r2(Math.min(next, cardAt, at + NUMBER_MAX_SEC) - at);
     if (dur < NUMBER_MIN_SEC) return edl;
-    numbers.push({ id: `g${i + 1}`, kind: "counter", key: "", atSec: at, dur, text: String(n), still: true });
+    numbers.push({ id: `g${i + 1}`, kind: "counter", key: "", atSec: at, dur, text: String(n), still: true, plain: true });
   }
   // The model's own number lines and number key go: the graphics say it, one per shot. Other graphics would sit on
   // top of the numbers, so the numbers are the cut's graphics.
