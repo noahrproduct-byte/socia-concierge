@@ -95,7 +95,7 @@ function Watched({ w, canEdit, onSeek, onAsk }: { w: NonNullable<WatchState>; ca
   const unclear = notes.filter((n) => n.verdict === "unclear");
   const all = fixAll(issues);
   return (
-    <div className="cbb-review-checks">
+    <div className="cbb-review-checks cbb-review-watched">
       <p>SOCIA looked at {looked.frames} frame{looked.frames === 1 ? "" : "s"} of the video you just made{looked.sound ? " and its measured sound" : ""}.</p>
       {issues.length > 0 && (
         <ul className="cbb-review-tips">
