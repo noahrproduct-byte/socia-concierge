@@ -12,6 +12,7 @@ import { signUrls, storageClient } from "@/lib/studioClips/storage";
 import { createServiceClient } from "@/lib/supabase/service";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { soundName } from "./soundName";
+import { readProfile, type TrackProfile } from "./profile";
 import { MAX_TRACK_SEC } from "./limits";
 
 type Supa = SupabaseClient;
@@ -22,6 +23,8 @@ export type Track = {
   id: string; name: string; sourceName: string | null; durationSec: number; createdAt: string; lastUsedAt: string | null; url: string | null;
   /** Shown to the owner only: uploaded from a folder of someone no longer on the team. Never played or used; it can be removed. */
   unavailable?: true;
+  /** What the song sounds like, measured once from its file (lib/music/profile.ts); absent until measured. */
+  profile?: TrackProfile;
 };
 
 export const TRACK_EXTS = ["m4a", "mp3", "wav", "aac", "ogg"] as const;
@@ -159,7 +162,7 @@ async function viaTable<T>(table: () => Promise<T>, row: () => Promise<T>): Prom
 }
 
 type Stored = { id: string; name: string; sourceName: string | null; path: string; durationSec: number; bytes: number; ready: boolean; createdAt: string; lastUsedAt: string | null };
-export type Detail = Record<string, unknown> & { music?: { tracks?: unknown; playlists?: unknown } };
+export type Detail = Record<string, unknown> & { music?: { tracks?: unknown; playlists?: unknown; profiles?: unknown } };
 
 export async function readDetail(client: Supa, ownerId: string, wsId: string | null): Promise<Detail> {
   if (wsId) {
@@ -176,7 +179,7 @@ async function writeList(client: Supa, ownerId: string, wsId: string | null, lis
   await writeMusic(client, ownerId, wsId, { tracks: list.slice(0, MAX_TRACKS) });
 }
 /** One part of the brand row's music record (the tracks, or the playlists), the rest kept as it is. */
-export async function writeMusic(client: Supa, ownerId: string, wsId: string | null, patch: { tracks?: unknown; playlists?: unknown }): Promise<void> {
+export async function writeMusic(client: Supa, ownerId: string, wsId: string | null, patch: { tracks?: unknown; playlists?: unknown; profiles?: unknown }): Promise<void> {
   const detail = await readDetail(client, ownerId, wsId);
   const next = { ...detail, music: { ...(detail.music ?? {}), ...patch } };
   if (wsId) {
@@ -200,16 +203,51 @@ export async function listTracks(client: Supa, ownerId: string, wsId: string | n
   const { owned, former } = await sortTracks(client, ownerId, all);
   const urls = await signUrls(client, owned.map((r) => r.path)).catch(() => ({}) as Record<string, string>);
   const formerIds = new Set(opts.isOwner ? former.map((r) => r.id) : []);
+  const profiles = await trackProfiles(client, ownerId, wsId, all).catch(() => new Map<string, TrackProfile>());
   return all
     .filter((r) => owned.includes(r) || formerIds.has(r.id))
-    .map((r) => (formerIds.has(r.id) ? { ...toTrack(r, null), unavailable: true as const } : toTrack(r, urls[r.path] ?? null)));
+    .map((r) => (formerIds.has(r.id) ? { ...toTrack(r, null), unavailable: true as const } : { ...toTrack(r, urls[r.path] ?? null), ...(profiles.get(r.id) ? { profile: profiles.get(r.id) } : {}) }));
+}
+
+// ------------------------------------------------------------ what each song sounds like
+
+type StoredProfile = { bytes: number; profile: unknown };
+const storedProfiles = (d: Detail): Record<string, StoredProfile> => (d.music?.profiles && typeof d.music.profiles === "object" ? (d.music.profiles as Record<string, StoredProfile>) : {});
+
+/**
+ * The measured profile of each track whose file is unchanged since it was measured (same size), read from the brand's
+ * row. A file that changed, or a profile of an older reading, counts as not measured: the browser measures it again.
+ */
+export async function trackProfiles(client: Supa, ownerId: string, wsId: string | null, rows?: TrackRow[]): Promise<Map<string, TrackProfile>> {
+  const list = rows ?? await readyRecords(client, ownerId, wsId);
+  const stored = storedProfiles(await readDetail(client, ownerId, wsId));
+  const out = new Map<string, TrackProfile>();
+  for (const r of list) {
+    const s = stored[r.id];
+    const p = s && s.bytes === r.bytes ? readProfile(s.profile) : null;
+    if (p) out.set(r.id, p);
+  }
+  return out;
+}
+
+/** Keep a track's measured profile (checked and bounded); profiles of tracks no longer in the playlist are dropped. */
+export async function saveTrackProfile(client: Supa, ownerId: string, wsId: string | null, id: string, raw: unknown, opts: { viewerId?: string | null } = {}): Promise<boolean> {
+  const profile = readProfile(raw);
+  if (!profile) return false;
+  const row = await loadTrack(client, ownerId, wsId, id, opts);
+  if (!row) return false;
+  const ids = new Set((await readyRecords(client, ownerId, wsId)).map((r) => r.id));
+  const kept = Object.fromEntries(Object.entries(storedProfiles(await readDetail(client, ownerId, wsId))).filter(([k]) => ids.has(k) && k !== id));
+  await writeMusic(client, ownerId, wsId, { profiles: { ...kept, [id]: { bytes: row.bytes, profile } } });
+  return true;
 }
 
 /** The playlist's own ready tracks with their stored paths, for an edit that puts one on the cut (Tell SOCIA's "add a second song"). Nothing is signed. */
-export async function playlistForEdit(client: Supa, ownerId: string, wsId: string | null): Promise<{ id: string; name: string; path: string }[]> {
+export async function playlistForEdit(client: Supa, ownerId: string, wsId: string | null): Promise<{ id: string; name: string; path: string; profile?: TrackProfile }[]> {
   const all = await readyRecords(client, ownerId, wsId);
   const { owned } = await sortTracks(client, ownerId, all);
-  return owned.map((r) => ({ id: r.id, name: r.name, path: r.path }));
+  const profiles = await trackProfiles(client, ownerId, wsId, all).catch(() => new Map<string, TrackProfile>());
+  return owned.map((r) => ({ id: r.id, name: r.name, path: r.path, ...(profiles.get(r.id) ? { profile: profiles.get(r.id) } : {}) }));
 }
 
 export async function loadTrack(client: Supa, ownerId: string, wsId: string | null, id: string, opts: { viewerId?: string | null } = {}): Promise<TrackRow | null> {

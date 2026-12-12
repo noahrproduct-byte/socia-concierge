@@ -35,7 +35,8 @@ describe("music by mood", () => {
     expect(pickByMood([{ id: "a", name: "Chill evening" }], "calmer")?.track.id).toBe("a");
     expect(trackMoods({ name: "AI music: upbeat and energetic" })).toEqual(["upbeat"]);
     expect(trackMoods({ name: "Track 03" })).toEqual([]);
-    expect(trackMoods({ name: "Track 03", bpm: 124 })).toEqual(["upbeat"]);
+    expect(trackMoods({ name: "Track 03", profile: { mood: "upbeat" } })).toEqual(["upbeat"]);
+    expect(trackMoods({ name: "Track 03" })).toEqual([]);
     expect(pickByMood(PLAYLIST, "calm")?.track.id).toBe("a1");
     expect(pickByMood(PLAYLIST, "upbeat")?.track.id).toBe("a2");
     expect(pickByMood(PLAYLIST, "dramatic")).toBeNull();
