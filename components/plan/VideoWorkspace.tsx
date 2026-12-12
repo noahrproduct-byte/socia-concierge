@@ -21,6 +21,7 @@ import "./video-workspace.css";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
+import { cleanBeats } from "@/lib/planItems";
 import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
@@ -231,7 +232,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const healed = useRef<string | null>(null);
   useEffect(() => {
     if (!post?.id || !s.plan || healed.current === post.id) return;
-    const want = (planItemOf(s.plan, post.day).beats ?? []) as PlanBeat[];
+    // The plan's shots as the post saves them (whole seconds, any it can't keep left out), so the two compare.
+    const want = cleanBeats(planItemOf(s.plan, post.day).beats) ?? [];
     const have = post.beats ?? [];
     if (have.length < 2 || have.length >= want.length) return;
     if (!have.every((b, k) => b.from === want[k].from && b.to === want[k].to)) return;

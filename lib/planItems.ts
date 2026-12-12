@@ -73,7 +73,6 @@ export function withItemIds<T extends object>(items: T[], newId: () => string = 
   });
 }
 
-/** A post's timed beats, made safe: at most BEATS_MAX (a Help me make a video plan has up to 14 shots), each with a label and what to show, times in order within three minutes. Pure. */
 /** The video Build My Video made for this post (Guided Creation): its studio project and the chosen clips it was made from, so building again opens it instead of making another. */
 export function cleanBuilt(v: unknown): { project: string; clips: string[] } | undefined {
   const o = (v ?? {}) as Record<string, unknown>;
@@ -85,6 +84,7 @@ export function cleanBuilt(v: unknown): { project: string; clips: string[] } | u
 /** The most shots a post keeps: SOCIA's weekly posts have up to four; a planned video (lib/videoWorkspace.ts) up to 14. */
 export const BEATS_MAX = 14;
 
+/** A post's timed beats, made safe: at most BEATS_MAX (a Help me make a video plan has up to 14 shots), each with a label and what to show, times in order within three minutes. Pure. */
 export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out: PlanBeat[] = [];

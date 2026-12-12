@@ -17,7 +17,8 @@
 .sp-done { flex: none; margin-left: auto; color: var(--success-text); }
 
 /* Shot cards, in order, with a chevron between each. */
-.sp-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-1); }
+/* A planned video can have up to 14 shots: each card keeps a readable width and the row scrolls. */
+.sp-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(132px, 1fr); gap: var(--sp-1); overflow-x: auto; }
 .sp-cards > li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .sp-next { flex: none; color: var(--ink-3); }
 /* The last card keeps the chevron's room, so every card is as wide as the others. */

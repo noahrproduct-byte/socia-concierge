@@ -24,15 +24,18 @@ type Clip = { id: string; name: string; status: string; durationSec: number | nu
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
 export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
   const t = shotPlanText(beats, { direction, editing });
+  // The editor fits the guide by cutting from its end, so the whole-video notes come first and each shot is kept
+  // short, its clip (or skip) leading: with many shots, what is cut is detail, never which clip goes where.
+  const short = (v: string, n: number) => (v.length > n ? `${v.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : v);
   return [
+    t.editing.length ? `How to edit it: ${t.editing.map((n) => n.text).join(" ")}` : "",
     `SOCIA's production plan for this video, shot by shot (${beats.length} shots):`,
     ...beats.map((b, k) => {
       // Which clip the person filmed for the shot, by its file name, or that they skipped it.
       const f = footageOf?.(k);
-      const clip = f === null ? " No footage: the person skipped this shot, leave it out." : f ? ` Footage: ${f}.` : "";
-      return `- ${clock(b.from)} to ${clock(b.to)}: ${t.shots[k].film}${b.say ? ` Said: "${b.say}".` : ""}${t.shots[k].editing.length ? ` Edit: ${t.shots[k].editing.join(" ")}` : ""}${clip}`;
+      const clip = f === null ? " Skipped: no footage, leave it out." : f ? ` Footage: ${f}.` : "";
+      return `- ${clock(b.from)} to ${clock(b.to)}:${clip} ${short(t.shots[k].film, 140)}${b.say ? ` Said: "${short(b.say, 120)}".` : ""}${t.shots[k].editing.length ? ` Edit: ${short(t.shots[k].editing.join(" "), 120)}` : ""}`;
     }),
-    t.editing.length ? `How to edit it: ${t.editing.map((n) => n.text).join(" ")}` : "",
     t.filming.length ? `Filming: ${t.filming.map((n) => n.text).join(" ")}` : "",
   ].filter(Boolean).join("\n");
 }
@@ -154,7 +157,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       const j = r ? await r.json().catch(() => null) : null;
       if (!r?.ok || typeof j?.id !== "string") { setBusy(null); setError(j?.error ?? "Couldn't gather the footage for the video. Try again."); return; }
       id = j.id as string;
-      if (!(await onSave({ built: { project: id, clips: ids } }))) { setBusy(null); setError("Your video is ready, but it couldn't be saved with this post. Try again."); return; }
+      if (!(await onSave({ built: { project: id, clips: ids } }))) { setBusy(null); setError("Your clips are gathered, but this post couldn't remember them. Try again."); return; }
     }
     // The idea goes as the person's own words; the storyboard, with each shot's clip, as SOCIA's guidance
     // (docs/editor/CREATIVE_DECISIONS.md).
