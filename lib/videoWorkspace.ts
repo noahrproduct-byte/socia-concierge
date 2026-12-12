@@ -470,3 +470,14 @@ export function filmingDifficulty(d: { segments: { title: string }[] }): string 
   if (n === 0) return "Easy to film";
   return n <= 3 ? "Easy to film" : n <= 5 ? "A bit more work: about " + n + " parts" : "More work: about " + n + " parts";
 }
+
+/**
+ * The weekly plan post a video is filmed on: the post with the id it was given, else the post the same video made
+ * earlier (own, same title), so a refresh or a second click finds it and never makes a second. Pure.
+ */
+export function findVideoPost<T extends { id?: string; source?: string; title?: string }>(items: T[], postId: string | null, title: string | null): T | undefined {
+  if (postId) return items.find((i) => i.id === postId);
+  if (!title) return undefined;
+  return items.find((i) => i.source === "own" && i.title === title);
+}
+

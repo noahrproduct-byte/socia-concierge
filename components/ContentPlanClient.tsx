@@ -3,7 +3,7 @@
 import GuidedShots from "@/components/plan/GuidedShots";
 import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -717,6 +717,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     } catch { setSaveNote("Changed on screen, but the plan could not be saved."); return false; }
   };
   const withItem = (i: number, patch: Partial<Deliverable["weeklyPlan"][number]>) => data.weeklyPlan.map((d, j) => (j === i ? { ...d, ...patch } : d));
+  // The plan as it is now, for a save that finishes long after it started (Guided Creation uploads): it changes only its
+  // own post and never puts back an older copy of the others.
+  const latestPlan = useRef(data.weeklyPlan);
+  latestPlan.current = data.weeklyPlan;
   // The week a plan is put on: this one until Wednesday, the next one from Thursday (the same rule as "Schedule this week").
   // The week a plan was made for (made Thursday to Sunday, it is the next week's), said by date once that week is over.
   const oldWeek = (() => {
@@ -1061,7 +1065,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}
-                      onSave={(patch) => persist(withItem(i, patch.footage !== undefined ? { footage: patch.footage } : { beats: patch.beats! }), "")}
+                      onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}) } : d)), "")}
                     />
                   )}
                   {post.beats?.length ? (
