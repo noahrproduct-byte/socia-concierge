@@ -387,6 +387,9 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   };
   const paths = rows.flatMap((r) => [r.source_path!, ...(r.frames?.[0] && clipOwnsPath(r, r.frames[0].path) ? [r.frames[0].path] : []), ...stableOf(r).map(([, p]) => p)]);
   const urls = await signUrls(client, paths);
+  // The editor captions, ducks music under and places graphics around the same words the cut was made from
+  // (lib/studioClips/speechTrust.ts): a quiet clip read as "you" came up as a caption (2026-12-11).
+  const heard = new Map(trustedTranscripts(rows).map((r) => [r.id, r.transcript]));
   const sources: BuildSource[] = rows
     .filter((r) => urls[r.source_path!])
     .map((r) => {
@@ -398,7 +401,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
         // A transcript with no words (camera sound, no speech) is [] so the editor knows the words are in; null means
         // none was made. Before 2026-11-15 both were null and the editor polled the build every 5 s for 5 minutes,
         // re-signing every link each time, so the player reloaded every clip over and over (the "lag after export").
-        words: r.transcript ? (r.transcript.words ?? []) : null,
+        words: r.transcript ? (heard.get(r.id)?.words ?? []) : null,
         moments: r.card?.moments ?? [],
         ...(Object.keys(stable).length ? { stable } : {}),
         recordedAt: r.recorded_at,

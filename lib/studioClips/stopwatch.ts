@@ -7,7 +7,7 @@
 // ends. Pure.
 
 export type EdlStopwatch = {
-  /** The real final time, in seconds, as the person gave it. Absent = no reading: the hand sweeps, no digits. */
+  /** The real final time, in seconds, as the person gave it. Absent = the clock counts the video's own seconds. */
   final?: number;
 };
 

@@ -13,6 +13,14 @@ import type { Transcript, TranscriptWord } from "@/lib/transcribe/types";
 export const WORD_MAX_MS = 2000;
 /** Below this provider confidence a word is noise read as speech. */
 export const WORD_MIN_CONFIDENCE = 0.4;
+/**
+ * A clip whose only speech is fewer words than this, each shorter than BLIP_MS, has none. Speech-to-text writes "you"
+ * over a quiet clip (the Dough to box stretch shot came back as "you" and "it?", 70 ms each, "you" at 0.99 confidence,
+ * with nobody talking), so a confident word is not enough on its own. A real lone word ("Wow!", about 300 ms) and
+ * "Okay, okay." are kept.
+ */
+export const SPARSE_MAX_WORDS = 3;
+export const BLIP_MS = 150;
 /** A clip in another language than the project's speech keeps its words only when it has at least this many. */
 const ODD_LANGUAGE_MIN_WORDS = 6;
 
@@ -27,13 +35,20 @@ export function wordTrusted(w: TranscriptWord): boolean {
 const lang = (t: Transcript | null | undefined) => (t?.language ?? "").toLowerCase().split(/[-_]/)[0] || null;
 const spokenMs = (words: TranscriptWord[]) => words.reduce((a, w) => a + Math.max(0, w.endMs - w.startMs), 0);
 
+/** One clip's words that could have been said: each word trusted, and not just a blip or two over a quiet clip. */
+export function trustedWords<W extends TranscriptWord>(words: W[] | null | undefined): W[] {
+  const kept = (words ?? []).filter(wordTrusted);
+  if (kept.length && kept.length < SPARSE_MAX_WORDS && kept.every((w) => w.endMs - w.startMs < BLIP_MS)) return [];
+  return kept;
+}
+
 /**
  * Each transcript with only the words that could have been said. The project's language is the one with the most
  * trusted speech; a clip detected in another language with only a handful of words has none (real speech in a second
  * language, six words or more, is kept). A transcript with no words left keeps its object, so it is never sent again.
  */
 export function trustedTranscripts<T extends { transcript: Transcript | null }>(rows: T[]): T[] {
-  const kept = rows.map((r) => (r.transcript ? r.transcript.words.filter(wordTrusted) : null));
+  const kept = rows.map((r) => (r.transcript ? trustedWords(r.transcript.words) : null));
   const byLang = new Map<string, number>();
   rows.forEach((r, i) => { const l = lang(r.transcript); if (l && kept[i]?.length) byLang.set(l, (byLang.get(l) ?? 0) + spokenMs(kept[i]!)); });
   const main = [...byLang.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;

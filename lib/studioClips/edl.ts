@@ -305,6 +305,15 @@ export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>,
  * no look gets the plain look for a new line (presetForLine). Otherwise (a save) a line with no look keeps the one it
  * renders with today (presetForRole, the renderer's own rule), so a stored line never changes look on save.
  */
+/** "A → B" reads "A to B"; an arrow at either end of a line is dropped. */
+export function plainArrows(text: string): string {
+  return text
+    .replace(/\s*[→⟶➜➔⇒]\s*$/u, "")
+    .replace(/^\s*[→⟶➜➔⇒]\s*/u, "")
+    .replace(/\s*[→⟶➜➔⇒]\s*/gu, " to ")
+    .trim();
+}
+
 export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean } = {}): { edl: Edl; warnings: string[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const warnings: string[] = [];
@@ -357,7 +366,10 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       const at = r2(clamp(t.at ?? 0, 0, Math.max(0, total - 0.5)));
       const end = r2(clamp(t.end ?? at + 2.5, at + 0.5, total || at + 2.5));
       const role = (ROLES.has(t.role ?? "") ? t.role : at < 1 ? "opening" : "mid") as EdlText["role"];
-      const fit = fitLine(t.text, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, t.text) : presetForRole(role));
+      // A line SOCIA wrote says "to" where it reached for an arrow ("Dough ball → box"): plain words read on any font.
+      // The person's own lines are kept as typed.
+      const said = opts.fresh ? plainArrows(t.text) : t.text;
+      const fit = fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
       const preset = fit.preset;
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;
       const slot = asked && asked !== preset.slot ? asked : undefined;
