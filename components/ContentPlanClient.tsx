@@ -168,6 +168,9 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
   const [videoWs, setVideoWs] = useState(false);
   // Where to put focus back when the video workspace closes: the post it was opened from, else Help me make a video.
   const wsReturn = useRef<string | null>(null);
+  // The post the video workspace in this browser is filmed on, read after the page is shown (it is kept in this browser).
+  const [wsPost, setWsPost] = useState<string | null>(null);
+  useEffect(() => { setWsPost(context.brandKey ? workspacePostId(context.brandKey) : null); }, [context.brandKey, videoWs]);
   const openVideoWs = (postId: string | null) => { wsReturn.current = postId; setVideoWs(true); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const closeVideoWs = () => {
     setVideoWs(false);
@@ -526,7 +529,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
               setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
             }} />
           ) : result ? (
-            <Report data={result.data} planId={result.id} createdAt={history.find((h) => h.id === result.id)?.created_at ?? null} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={context.brandKey ? workspacePostId(context.brandKey) : null} onOpenWorkspace={(id) => openVideoWs(id)} />
+            <Report data={result.data} planId={result.id} createdAt={history.find((h) => h.id === result.id)?.created_at ?? null} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={wsPost} onOpenWorkspace={(id) => openVideoWs(id)} />
           ) : (
             <div className="cpl-empty">
               <div className="cpl-empty-ico">
