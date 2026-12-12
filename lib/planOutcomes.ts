@@ -86,7 +86,7 @@ export function postForItem(item: { day: string }, posts: ScheduledPost[]): Sche
   return matches.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0] ?? null;
 }
 
-function stateOf(post: ScheduledPost, dests: DestinationLite[]): ItemState {
+export function stateOf(post: ScheduledPost, dests: DestinationLite[]): ItemState {
   const live = dests.filter((d) => d.status !== "cancelled");
   if (live.length) {
     if (live.some((d) => d.status === "uploading" || d.status === "processing")) return "publishing";
@@ -104,7 +104,7 @@ function stateOf(post: ScheduledPost, dests: DestinationLite[]): ItemState {
 }
 
 /** Published destinations of a post; a legacy Instagram row (no destination rows) counts as one. */
-function publishedDestinations(post: ScheduledPost, dests: DestinationLite[]): DestinationLite[] {
+export function publishedDestinations(post: ScheduledPost, dests: DestinationLite[]): DestinationLite[] {
   const out = dests.filter((d) => d.status === "published" && d.externalPostId);
   if (!out.length && post.status === "published" && post.published_media_id) {
     out.push({ postId: post.id, platform: "instagram", status: "published", externalPostId: post.published_media_id, publishedAt: post.updated_at, permalink: post.permalink, deletedAt: post.deleted_at ?? null, deletedResult: deletedResultFromJson(post.deleted_result) });

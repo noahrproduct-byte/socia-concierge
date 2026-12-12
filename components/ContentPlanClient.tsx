@@ -662,7 +662,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
 }
 
 const STATE_LABEL: Record<ItemOutcome["state"], string | null> = {
-  unscheduled: null, draft: "Draft on Calendar", scheduled: "Scheduled", publishing: "Publishing", published: "Published", failed: "Failed",
+  unscheduled: null, draft: "Draft on Calendar", scheduled: "Scheduled", publishing: "Publishing", published: "Posted", failed: "Failed",
 };
 
 /** Where a planned post got to, and how it did once published. */

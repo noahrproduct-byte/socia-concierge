@@ -5,6 +5,7 @@
 // existing shot it reuses, a reused shot keeps its footage, and the person sees which shots keep footage, which are
 // new, and which are no longer used (their clips stay in the footage library) before choosing. The model call is
 // app/api/plan/improve/route.ts; this module is pure and browser-safe.
+import { BEATS_MAX } from "./planItems";
 import type { PlanBeat } from "./schema";
 
 export const IMPROVE_OPTIONS = [
@@ -49,9 +50,9 @@ export type ImproveProposal = {
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-/** The shot rules a saved plan keeps (lib/planItems.ts cleanBeats): a proposal follows them exactly, so what the
+/** The shot rules a saved plan keeps (lib/planItems.ts cleanBeats, BEATS_MAX shots): a proposal follows them exactly, so what the
  *  person accepts is what is saved, and no shot (or its footage) is dropped on the way. */
-export const SHOTS_MAX = 4;
+export const SHOTS_MAX = BEATS_MAX;
 const SHOT_END_MAX = 180;
 
 function beatsOf(raw: unknown, max = 12): (BeatWords & { reuse?: number; hasFootage?: boolean })[] {

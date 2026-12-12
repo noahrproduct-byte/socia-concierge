@@ -92,6 +92,8 @@ export type CalItem = ScheduledPost & {
   destinations?: CalDestination[]; result?: CalResult | null; label?: string | null;
   /** The Planner says this video went out outside SOCIA (lib/planPosted.ts); the draft itself is left as it is. */
   postedOutside?: boolean;
+  /** Made from a planned video: that video's status, in the Planner's words (lib/planCalendar.ts). */
+  planStatus?: string;
   /** Who made it and whether a Member marked it ready for review; only once more than one person works here. */
   team?: { by: string | null; byFull: string | null; ready: boolean };
 };
@@ -229,7 +231,7 @@ const STATUS_LABEL: Record<PostStatus, string> = {
   draft: "Draft",
   scheduled: "Scheduled",
   publishing: "Publishing",
-  published: "Published",
+  published: "Posted",
   failed: "Failed",
   cancelled: "Cancelled",
 };
@@ -1032,6 +1034,7 @@ function PostCard({ p, at, ghost, onOpen }: { p: CalItem; at: Date; ghost: Platf
         {err && <span className="cal2-err">{err}</span>}
         <TeamLine t={p.team} />
         {p.postedOutside && <span className="cal2-chip st-published"><CheckCircle2 size={10} /> Posted outside SOCIA</span>}
+        {p.status === "draft" && !p.postedOutside && p.planStatus && p.planStatus !== "Planned" && <span className="cal2-planstatus">Video: {p.planStatus.toLowerCase()}</span>}
         <ResultLine r={p.result} />
       </button>
     );
@@ -1049,6 +1052,7 @@ function PostCard({ p, at, ghost, onOpen }: { p: CalItem; at: Date; ghost: Platf
       {p.status === "failed" && p.error && <span className="cal2-err">{p.error}</span>}
       <TeamLine t={p.team} />
       {p.postedOutside && <span className="cal2-chip st-published"><CheckCircle2 size={10} /> Posted outside SOCIA</span>}
+      {p.status === "draft" && !p.postedOutside && p.planStatus && p.planStatus !== "Planned" && <span className="cal2-planstatus">Video: {p.planStatus.toLowerCase()}</span>}
       <ResultLine r={p.result} />
     </button>
   );
