@@ -11,6 +11,7 @@ import { pickVoice } from "@/lib/animated/voicePick";
 import { loadVoiceUses } from "@/lib/animated/voicePickLoad";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readHeard } from "@/lib/voiceRead";
+import { callTimeout } from "@/lib/ai/callTimeout";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -75,7 +76,7 @@ export async function POST(req: Request) {
     const voices = await listVoices();
     if (!voices.length) throw new VoiceError("not_configured", "No voices are available in SOCIA right now. Nothing was counted.");
     const voice = voices.find((v) => v.id === b?.voiceId) ?? voices[0];
-    const { audio, alignment } = await speakLine({ text: script.text, voiceId: voice.id, signal: AbortSignal.timeout(90_000) });
+    const { audio, alignment } = await speakLine({ text: script.text, voiceId: voice.id, signal: callTimeout(90_000), ownerId: ctx.ownerId });
     // The characters were sent, so they are counted even if the timing below can't be read.
     recordVoice(ctx.ownerId, script.text.length);
     const timed = wordStarts(script.text, script.captions, alignment);

@@ -1,6 +1,7 @@
 // Build from Clips: the shapes shared by the browser (ingest, UI) and the
 // server (analysis, routes). No SDK imports here — this file is bundled into
 // client components.
+import type { SplitSkinId } from "./splitSkins";
 import type { Transcript, TranscriptWord } from "@/lib/transcribe/types";
 
 import type { EdlStyle, VideoPresets } from "./style";
@@ -19,9 +20,9 @@ export const KEYFRAME_WIDTH = 480;
 /** Width of the frames sampled for scene-change detection (never uploaded). */
 export const SCAN_WIDTH = 160;
 export const MIN_KEYFRAMES = 3;
-export const MAX_KEYFRAMES = 24;
+export const MAX_KEYFRAMES = 40;
 /** One frame this often, so SOCIA can see what really happens in a clip and when. */
-export const KEYFRAME_STEP_SEC = 1.5;
+export const KEYFRAME_STEP_SEC = 1.0;
 /** Transcription audio: 16 kHz mono 16-bit WAV. */
 export const WAV_SAMPLE_RATE = 16000;
 /** Shortest and longest clip Build from Clips accepts, in seconds. */
@@ -106,7 +107,7 @@ export type ClipCard = {
   model: string;
   createdAt: string;
   /** How closely it was looked at (lib/studioClips/teach.ts CARD_DETAIL); absent = the first, coarse cards. */
-  detail?: number;
+  detail?: number; /** The content format the model read this clip as (editingKnowledge/style.ts FORMATS), asked only with the decision step on (analysis.ts clipCard `format`); on one line: lines below are pinned by number. */ format?: import("@/lib/editingKnowledge/style").ContentFormat;
 };
 
 export type StudioClip = {
@@ -360,6 +361,8 @@ export type Edl = {
   cleanSound?: boolean;
   /** Editor V2: font, brand accent, text background and caption style (lib/studioClips/style.ts). Absent = the original look. */
   style?: EdlStyle;
+  /** Several clips on screen at once over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts). */
+  grid?: import("./grid").EdlGrid;
   /** A cut made from a written brief and/or a reference video (lib/studioClips/reference.ts): what it follows, so Regenerate follows it too. */
   brief?: EdlBrief;
   /** The ending in big type in the middle of the frame: the place, the ask, the website. */
@@ -367,7 +370,11 @@ export type Edl = {
   /** No one is talking and the action's own sound is the point: the clips' sound is lifted for it, not just cleaned. */
   actionSound?: boolean;
   /** The sound mixed in, from the person's own playlist (lib/music/tracks.ts), and the two levels they chose. */
-  soundtrack?: Soundtrack;
+  soundtrack?: Soundtrack; /** Audio layers (lib/studioClips/audioMix.ts); absent = the cut's sound as before layers. Then the Creative Review tips the person dismissed (finishedReview.ts), by id. */ audioMix?: import("./audioMix").AudioMix; reviewDismissed?: string[];
+  /** The text safe zone of the destination the cut was made for (lib/safeZones.ts). Absent = the editor's zone, which every cut made before platform zones keeps. */
+  safeZone?: import("../safeZones").SafeZoneId;
+  /** The brand's confirmed look was applied to this cut, once (lib/studioClips/brandLook.ts): the preference and when. Absent = not applied. */
+  brandLook?: { id: string; at: string };
   /** When SOCIA coloured the cut on its own (lib/studioClips/autoLook.ts), once per cut whatever happened. */
   lookAuto?: string;
   /** The editing style the cut was made in (lib/studioClips/profiles.ts): its pacing, joins and speech trimming. Absent = food and process. */
@@ -392,9 +399,24 @@ export type Edl = {
   scenesBehind?: true;
   /** The graphic scenes take the top of the frame as a panel of their own and the picture moves down under them while one is up. Absent = a card over the picture. */
   scenesSplit?: true;
+  /** The look a split screen wears (lib/studioClips/splitSkins.ts). Absent = SOCIA's own. */
+  scenesSkin?: SplitSkinId;
+  /** A short sound as each graphic or effect lands (lib/studioClips/sceneFx.ts sceneSound). */
+  scenesSound?: true;
+  /** Split screen: where the person's face is in the picture, top (0) to bottom (1), so it stays in view under the field. Set when the cut is looked at (lib/studioClips/placement.ts). */
+  scenesFocus?: number;
   /** The brand's logo on this cut (a small image kept with the cut): in the corner throughout, and/or on the ending. */
   logo?: EdlLogo;
-};
+  /** A stopwatch in the top corner over the whole cut (lib/studioClips/stopwatch.ts); its final time only as the person gave it. Absent = none. */
+  stopwatch?: import("./stopwatch").EdlStopwatch;
+  /**
+   * "clean": the cut was built since 2026-11-29 with the clean default (lib/studioClips/newCut.ts asNewCut): a line of
+   * live type (a theme's "letters" entrance) follows the Text background and wraps at whole words, and a change to the
+   * lines' font or background leaves the captions' own. Absent = a stored cut, drawn exactly as before: live-type
+   * lines in a dark pill under the accent rule, captions following the video's font.
+   */
+  textLook?: "clean";
+  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision };
 
 /** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
 export type EdlLogo = { src: string; name?: string; corner?: true; ending?: true };
@@ -442,16 +464,55 @@ export type Voiceover = {
   why?: string;
 };
 
-export type EndCard = { location: string; cta: string; site: string };
+/**
+ * The ending's words, and how they look. `look` "style": the cut's own face, case and edge (its style and theme) and
+ * the brand colour on the ask, the default for cuts built since 2026-11-29 (Noah: endings follow the brand and the
+ * video's style, never one forced look). "bold": big Anton capitals with a black outline, the look every ending had
+ * before, kept for whoever picks it. Absent = "bold", so a stored ending draws as it did.
+ */
+export type EndCard = { location: string; cta: string; site: string; look?: EndCardLook };
+export type EndCardLook = "style" | "bold";
 
 export type EdlBrief = {
+  /**
+   * What the person typed, and nothing else (lib/studioClips/briefParts.ts). On cuts made before 2026-11-29 this
+   * may also carry SOCIA's guide and the account's style lines, which were joined on then.
+   */
   prompt: string | null; reference: string | null; referenceName: string | null;
+  /**
+   * The person's own words, on cuts made on 2026-11-29, before the four parts, whose `prompt` also carried SOCIA's guide and the style's
+   * lines. Never written now; "Make it again" reads it on those cuts (briefParts.ts storedAskedOf).
+   */
+  asked?: string;
+  /** SOCIA's fuller version of what they typed (the prompt improver), when the cut was made from it. Written by SOCIA. */
+  expanded?: string;
+  /** The settings the person chose for this video, as text: a length, a pace, a direction, the ready-made style they picked, the style sheet they approved. */
+  chosen?: string;
+  /** SOCIA's own guidance that went to the model with it: its general guide, the settings it suggested, the style read from the account's videos. Never a request. */
+  guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */
   voiceover?: VoiceoverAsk;
+  /**
+   * The kind of video the person said this cut is ("Kind of video" in Make a video your way), as its key
+   * (lib/editingKnowledge/kindScope.ts kindKey), on a cut whose request named one (lib/editingDna/cutKinds.ts). A
+   * record of what this cut read: nothing reads it back, and it is never given to the editing model.
+   */
+  kind?: string;
+  /**
+   * The creative plan the cut was made from (lib/studioClips/creativePlan.ts): the brief, the beats, the clip the person
+   * filmed for each. Kept through saves (withBrief) so the request check holds every later version to it.
+   */
+  plan?: import("./creativePlan").CreativePlan;
 };
 
 /** A voiceover the person asked for: on, and their notes on what it should say (the business, the offer, the story, the tone). */
-export type VoiceoverAsk = { on: true; notes: string | null };
+export type VoiceoverAsk = {
+  on: true; notes: string | null;
+  /** the voice the person picked from the list (lib/voiceover/elevenlabs.ts listVoices); absent = the one that suits the cut */
+  voiceId?: string;
+  /** the notes are a script the person read and approved (Auto improve): the voiceover reads these words, not a new script */
+  approved?: true;
+};
 
 /** The most a person's voiceover notes may run. */
 export const VOICE_NOTES_MAX = 800;
@@ -461,7 +522,10 @@ export function sanitizeVoiceAsk(v: unknown): VoiceoverAsk | undefined {
   if (!v || typeof v !== "object" || (v as { on?: unknown }).on !== true) return undefined;
   const n = (v as { notes?: unknown }).notes;
   const notes = typeof n === "string" ? n.replace(/\u2014/g, ",").replace(/[ \t]+/g, " ").trim().slice(0, VOICE_NOTES_MAX) : "";
-  return { on: true, notes: notes || null };
+  const vid = (v as { voiceId?: unknown }).voiceId;
+  const voiceId = typeof vid === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(vid) ? vid : undefined;
+  const approved = (v as { approved?: unknown }).approved === true && Boolean(notes);
+  return { on: true, notes: notes || null, ...(voiceId ? { voiceId } : {}), ...(approved ? { approved: true as const } : {}) };
 }
 
 /**
@@ -567,7 +631,8 @@ export type StudioBuild = {
 // -------------------------------------------------------- Make This Video ----
 
 /** "restyle" makes the cut again in another editing style (lib/studioClips/profiles.ts), named with the request. */
-export type RegenerateDirective = "faster" | "energetic" | "professional" | "shorter" | "different_hook" | "different_clips" | "restyle";
+/** "asked": the change the person asked for in their own words (Tell SOCIA), carried with it as `ask`. */
+export type RegenerateDirective = "faster" | "energetic" | "professional" | "shorter" | "different_hook" | "different_clips" | "restyle" | "asked";
 
 export const REGENERATE_OPTIONS: { id: RegenerateDirective; label: string; hint: string }[] = [
   { id: "faster", label: "Faster paced", hint: "More, shorter cuts" },
@@ -621,11 +686,25 @@ export type BuildPlayerData = {
   presets?: VideoPresets;
   /** The viewer may change the brand's preset (owners and admins). */
   canManageBrand?: boolean;
+  /** Whether the editor offers "Remember this" (lib/editingLearning/rememberGate.ts); absent is off. */
+  remember?: import("@/lib/editingLearning/rememberPrompt").RememberGateView;
   /** The cut's soundtrack, playable: signed URL by track id (one entry, when the cut has music). */
   music?: Record<string, string>;
+  /**
+   * The cut's stored soundtrack, when it was not served this time, and why: `cannot_verify` (a read failed; loading
+   * again may work) or `not_available` (not this account's file, or a former teammate's). The stored cut is unchanged
+   * either way.
+   */
+  musicUnserved?: MusicUnserved;
   /** The voiceover's voiced lines: signed URL by storage path. */
   voice?: Record<string, string>;
+  /** The Creative Review of the cut as loaded (lib/studioClips/finishedReview.ts reviewCut): what SOCIA did, open checks, tips. */
+  review?: import("./finishedReview").CreativeReview;
+  /** The review of exported videos is on (STUDIO_RENDERED_REVIEW=1): the editor sends frames of each export to it. */
+  renderedReview?: true;
 };
+
+export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };
 
 /** Output canvas for every build (vertical, Reels/TikTok/Shorts). */
 export const OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;

@@ -77,7 +77,7 @@ export type FileRead = { durationSec: number | null; width: number | null; heigh
 
 export type RenderFindingId = "length" | "size" | "black" | "frozen" | "silent" | "dropout" | "clipping" | "level";
 export type RenderFinding = { id: RenderFindingId; detail: string; atSec: number | null; fault: boolean };
-export type RenderReport = { findings: RenderFinding[]; line: string; levelDb: number | null };
+export type RenderReport = { findings: RenderFinding[]; line: string; levelDb: number | null; /** the measured sound, kept for the review of the exported video */ sound?: SoundRead };
 
 const mean = (g: Float32Array) => { let s = 0; for (let i = 0; i < g.length; i++) s += g[i]; return g.length ? s / g.length : 0; };
 /** Mean absolute difference of two frames, 0..1. */

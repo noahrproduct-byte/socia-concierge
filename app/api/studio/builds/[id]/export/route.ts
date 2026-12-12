@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { soundtrackOwned } from "@/lib/music/tracks";
+import { storedMusicBlock } from "@/lib/studioClips/musicExport";
 import { getEntitlements, releaseUsage } from "@/lib/entitlements";
 import { requireFeature, requireUsage } from "@/lib/planGuard";
 import { rateHit } from "@/lib/oauth/runtime";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { loadBuildRow, isOwnCutIdx } from "@/lib/studioClips/server";
 import { signedExportPath, verifyExportPath } from "@/lib/studioClips/exportToken";
 import { cutCounted, handOverCut } from "@/lib/studioClips/cutMeter";
@@ -32,7 +34,11 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (forbidden) return forbidden;
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!row) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (!row) return buildMissing(ctx, id);
+    // The stored music is checked here, not taken from the browser: a cut whose music can't be served now isn't
+    // exported (nothing counted, nothing signed).
+    const musicBlock = row.edl?.soundtrack ? storedMusicBlock(await soundtrackOwned(ctx.client, row.edl.soundtrack, ctx.ownerId, row.project_id).catch(() => "unknown" as const)) : null;
+    if (musicBlock) return NextResponse.json({ error: musicBlock }, { status: 409 });
     const path = signedExportPath(viewerId, id);
     if (!path) return NextResponse.json({ error: "Exporting isn't set up on this server." }, { status: 503 });
     if (isOwnCutIdx(row.opportunity_idx)) {
@@ -67,7 +73,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (!verifyExportPath(path, viewerId, id)) return NextResponse.json({ error: "Nothing to give back for that export." }, { status: 400 });
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!row) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (!row) return buildMissing(ctx, id);
     // The person's own edit counted nothing, so there is nothing to give back.
     if (isOwnCutIdx(row.opportunity_idx)) return NextResponse.json({ ok: true, refunded: false });
     // A render that was kept is not refunded.

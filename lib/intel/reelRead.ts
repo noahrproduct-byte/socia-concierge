@@ -7,7 +7,8 @@
 // video it posts, what each kind looks like, and how each kind does. The
 // numbers per kind are counted here, never by the model. The person confirms
 // or changes all of it (components/brand/BrandRead.tsx) before plans use it.
-import { anthropic, MODEL, effortFor } from "../anthropic";
+import { anthropic, modelFor, effortFor } from "../anthropic";
+import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import type { IgMediaItem } from "../instagramSync";
 
@@ -148,13 +149,14 @@ export async function readOwnReels(opts: { ownerId: string; handle: string | nul
     content.push({ type: "text", text: `Reel ${s.m.id}: ${str(s.m.caption ?? "", 400) || "(no caption)"}` });
     for (const img of s.imgs) content.push({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } });
   }
+  const model = modelFor("brand_reel_read");
   const res = await anthropic.messages.create({
-    model: MODEL, max_tokens: 3000, system: REEL_READ_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(MODEL, "medium") },
+    model, max_tokens: TASKS.brand_reel_read.maxTokens, system: REEL_READ_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.brand_reel_read.effort) },
     messages: [{ role: "user", content }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(opts.ownerId, "account_audit", res);
+  recordAiUsage(opts.ownerId, "account_audit", res, { task: "brand_reel_read" });
   const block = res.content.find((b: { type: string }) => b.type === "text");
   const text = block && "text" in block ? (block as { text: string }).text : "";
   let raw: unknown = null;

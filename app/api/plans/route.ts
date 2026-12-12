@@ -1,5 +1,11 @@
 import { loadPlanOutcomes } from "@/lib/planOutcomesLoad";
-import { sanitizePlanItems, withItemIds } from "@/lib/planItems";
+import { ownRecentPosts } from "@/lib/ownPostsServer";
+import { postKey } from "@/lib/planPosted";
+import { newMarks, postedConflict } from "@/lib/planCalendar";
+import type { ScheduledPost } from "@/lib/scheduling";
+import { ownedFootage } from "@/lib/guidedCreationServer";
+import { keepAutopilotDraft, sanitizePlanItems, withItemIds } from "@/lib/planItems";
+import { keepFrames } from "@/lib/storyboardDraw";
 import { summaryOf, type PlanOutcomeSummary } from "@/lib/planOutcomes";
 import type { Deliverable } from "@/lib/schema";
 import { NextResponse } from "next/server";
@@ -71,8 +77,38 @@ export async function PATCH(req: Request) {
     ctx.workspace?.id,
   ).maybeSingle();
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
-  const weeklyPlan = withItemIds(sanitizePlanItems(body.weeklyPlan));
+  // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
+  const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
+  // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
+  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
+  // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
+  // was scheduled): marking it would leave the publication running and the video could go out twice.
+  // A mark is new when the stored plan holds no mark like it (when it was made, and what it links): this works for
+  // plans saved before items had ids too, so an unrelated edit never re-checks, or demotes, an existing mark.
+  const newlyPosted = newMarks(weeklyPlan, stored);
+  if (newlyPosted.length) {
+    const { data: live } = await scopeToWorkspace(
+      ctx.client.from("scheduled_posts").select("id, plan_id, plan_day, status, created_at").eq("user_id", ctx.ownerId).eq("plan_id", body.id).in("status", ["scheduled", "publishing"]),
+      ctx.workspace?.id,
+    );
+    const blocked = postedConflict(body.id, newlyPosted, (live ?? []) as ScheduledPost[]);
+    if (blocked) return NextResponse.json({ error: `${blocked.day} is scheduled to publish from the Calendar. Cancel or move it there first, then mark it posted.`, refused: blocked.posted!.at }, { status: 409 });
+  }
+  // "Confirmed by the platform" only when the post really is one of this brand's own: anything else is kept as the
+  // person's report (the link stays, the post id goes).
+  if (newlyPosted.some((it) => it.posted?.source === "platform")) {
+    const own = await ownRecentPosts(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, newlyPosted.some((it) => it.posted?.platform === "youtube")).catch(() => null);
+    const mine = new Set((own?.posts ?? []).map((p) => postKey(p)));
+    // When the brand's posts can't be read just now, the mark is left as chosen (it was picked from that same list).
+    for (const it of own?.posts.length ? newlyPosted : []) {
+      if (it.posted?.source === "platform" && !mine.has(postKey({ platform: it.posted.platform, mediaId: it.posted.mediaId }))) {
+        const { mediaId: _m, ...rest } = it.posted;
+        void _m;
+        it.posted = { ...rest, source: "manual" };
+      }
+    }
+  }
   const data = { ...(cur.data as Record<string, unknown>), weeklyPlan };
   const { data: rows, error } = await scopeToWorkspace(
     ctx.client.from("plans").update({ data }).eq("id", body.id).eq("user_id", ctx.ownerId),

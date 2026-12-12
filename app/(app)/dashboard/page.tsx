@@ -1,5 +1,6 @@
 import { loadPlanOutcome } from "@/lib/planOutcomesLoad";
 import { redirect } from "next/navigation";
+import { planStage, planStatus, type PlanRow } from "@/lib/planStage";
 import { getViewer } from "@/lib/supabase/server";
 import { resolveContext, brandWorkspace } from "@/lib/context";
 import { myTasks } from "@/lib/teamWorkServer";
@@ -17,26 +18,28 @@ import { median } from "@/lib/metrics";
 import { interactionsTotal } from "@/lib/engagement";
 import Dashboard, { type DashboardData } from "@/components/dashboard/Dashboard";
 import { buildFacebookAnalytics } from "@/lib/metrics/facebook";
-import { buildTikTokAnalytics } from "@/lib/metrics/tiktok";
+import { buildTikTokAnalytics, trustedTtVideos, type TtConnRow } from "@/lib/metrics/tiktok";
 import { instagramSummary, facebookSummary, youtubeSummary, tiktokSummary } from "@/lib/platformSummaries";
 import {
   RANGES, rangeDays, clampRangeId, DAY_MS, postCards, rankPosts, buildKpis, buildSeries, buildInsights, buildFocus, buildGoals, buildUpcoming, formatOf, displayTitle,
 } from "@/lib/overview";
 import { getEntitlements, maxHistoryDays, canUseFeature } from "@/lib/entitlements";
 import { minPlanWithFeature, pricingHref, PLANS } from "@/lib/plans";
-import { loadWaitingComments, loadStudioNext, todayFacts } from "@/lib/dailyRecsLoad";
-import { loadRepurpose } from "@/lib/repurposeLoad";
+import { destinationOutcomes, loadWaitingComments, loadStudioNext, todayFacts } from "@/lib/dailyRecsLoad";
+import { loadRepurposeAndReposts } from "@/lib/repurposeLoad";
+import { readRepostSettings } from "@/lib/smartRepostServer";
+import type { RepostPick } from "@/lib/smartRepost";
 import type { Candidate } from "@/lib/repurpose";
 import type { TodayCardProps } from "@/components/TodayCard";
 import type { TtVideo } from "@/lib/tiktokAuth";
 import type { Deliverable } from "@/lib/schema";
 import type { ScheduledPost } from "@/lib/scheduling";
 import { captionlessLabels } from "@/lib/publishing/postLabelLoad";
-import { computeContentScore } from "@/lib/contentScore";
 import { coverOf, type CalendarItem, type Competitors, type PlanDayItem } from "@/lib/overviewVisual";
 import { listTracked } from "@/lib/trackedCompetitors";
 import { competitorScopeId } from "@/lib/workspaces";
-import { loadCachedNicheRead } from "@/lib/trendSignalsLoad";
+import { intelFor } from "@/lib/intel/profileLoad";
+import { opportunitiesFrom } from "@/lib/intel/opportunitiesLoad";
 import { anglesGap, nicheToTry, worksByAngle } from "@/lib/intel/angles";
 import { locationTokens } from "@/lib/competitorPatterns";
 import { isOwnAccount, ownAccounts } from "@/lib/ownAccounts";
@@ -125,8 +128,10 @@ export default async function DashboardPage({
   const igConnected = profile?.account_connected ?? false;
   // The niche's hooks and topics for "What's working", from reads SOCIA already stored (no platform call).
   const brandLocation = profile?.brand_detail?.location ?? null;
+  // The brand's saved intelligence profile (lib/intel/profileLoad.ts): the niche read and the ranked competitors.
+  const profileP = competitorScopeId(ctx.client, wsId ?? undefined).then((cwid) => intelFor({ client: ctx.client, ownerId: ctx.ownerId, scopeId: cwid }, { need: "saved", location: brandLocation })).catch(() => null);
   const nicheP = canUseFeature(ent, "niche_intelligence")
-    ? competitorScopeId(ctx.client, wsId ?? undefined).then((cwid) => loadCachedNicheRead(ctx.client, ctx.ownerId, cwid, { location: brandLocation })).catch(() => null)
+    ? profileP.then((p) => p?.niche ?? null)
     : Promise.resolve(null);
   // Daily recommendations (Growth+): the two reads only the Today card needs
   // start now, alongside the platform reads.
@@ -184,15 +189,17 @@ export default async function DashboardPage({
   const ytSummary = youtubeSummary(yt);
   const ttSummary = tiktokSummary(ttConnected ? ttRow : null, ttConnected && ttRow ? buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now }) : null);
 
-  // Repurposing (Growth+): the best recent posts not yet on the other platforms.
-  const repurposeP: Promise<Candidate[]> = canUseFeature(ent, "repurposing")
-    ? loadRepurpose(ctx.client, ctx.ownerId, wsId, {
+  // Repurposing (Growth+): the best recent posts not yet on the other platforms,
+  // and, when the brand turned smart reposting on, its evergreen picks (lib/smartRepost.ts).
+  const repurposeP: Promise<{ repurpose: Candidate[]; reposts: RepostPick[] }> = canUseFeature(ent, "repurposing")
+    ? readRepostSettings(ctx.client, ctx.ownerId, wsId).then(({ settings }) => loadRepurposeAndReposts(ctx.client, ctx.ownerId, wsId, {
         igMedia: live ? snap!.media ?? [] : null,
         fbPosts: fbConnected ? fb!.posts : null,
-        ttVideos: ttConnected && Array.isArray(ttRow!.videos) ? (ttRow!.videos as TtVideo[]) : null,
+        ttVideos: ttConnected ? trustedTtVideos(ttRow as TtConnRow).videos : null,
         now: now.getTime(),
-      }).catch(() => [])
-    : Promise.resolve([]);
+        repost: settings,
+      })).catch(() => ({ repurpose: [], reposts: [] }))
+    : Promise.resolve({ repurpose: [], reposts: [] });
 
   const [schedRes, plansRes] = await schedPlansP;
   const scheduled = (schedRes.data ?? []) as ScheduledPost[];
@@ -207,7 +214,8 @@ export default async function DashboardPage({
   const latestPlan = planRow ? { id: planRow.id, data: planRow.data, created_at: planRow.created_at } : null;
 
   // The Today card: the facts for Growth and up, an upgrade line below that.
-  const [[waiting, studioNext], repurpose, mine] = await Promise.all([todayExtrasP, repurposeP, tasksP]);
+  const failedIds = scheduled.filter((p) => p.status === "failed").map((p) => p.id);
+  const [[waiting, studioNext], { repurpose, reposts }, mine, outcomes] = await Promise.all([todayExtrasP, repurposeP, tasksP, recsOn ? destinationOutcomes(ctx.client, ctx.ownerId, failedIds) : Promise.resolve(undefined)]);
   const lockedPlan = minPlanWithFeature("daily_recommendations");
   const today: TodayCardProps = recsOn
     ? {
@@ -215,8 +223,8 @@ export default async function DashboardPage({
           plan: latestPlan, scheduled,
           igMedia: live ? snap!.media ?? [] : null,
           fbPosts: fbConnected ? fb!.posts : null,
-          ttVideos: ttConnected && Array.isArray(ttRow!.videos) ? (ttRow!.videos as TtVideo[]) : null,
-          comments: waiting, studio: studioNext, now: now.getTime(),
+          ttVideos: ttConnected ? trustedTtVideos(ttRow as TtConnRow).videos : null,
+          comments: waiting, studio: studioNext, now: now.getTime(), outcomes,
         }),
       }
     : { locked: { planName: PLANS[lockedPlan].name, href: pricingHref(lockedPlan) } };
@@ -240,11 +248,13 @@ export default async function DashboardPage({
     top = rankPosts(posts, "views", 8);
     medianViews = median(posts.map((p) => p.views).filter((v): v is number => v != null));
     const kpisAll = buildKpis({ media, daily: dailyRows, followers: snap!.followers_count ?? null, days });
-    kpis = (["views", "engagement_rate", "followers", "posts"] as const).map((id) => kpisAll.find((k) => k.id === id)!);
+    kpis = (["views", "reach", "engagement_rate", "followers", "posts"] as const).map((id) => kpisAll.find((k) => k.id === id)!);
+    // Posts count on the day they went out where the brand is: its own time zone, else the owner's.
+    const tz = profile?.brand_detail?.timezone ?? (ctx.workspace ? (await getProfile(ctx.client, ctx.ownerId, null).catch(() => null))?.brand_detail?.timezone : null) ?? null;
     series = {
-      views: buildSeries("views", media, dailyRows, days),
-      engagement: buildSeries("engagement", media, dailyRows, days),
-      followers: buildSeries("followers", media, dailyRows, days),
+      views: buildSeries("views", media, dailyRows, days, new Date(), tz),
+      engagement: buildSeries("engagement", media, dailyRows, days, new Date(), tz),
+      followers: buildSeries("followers", media, dailyRows, days, new Date(), tz),
     };
     const brand = profile?.brand_detail ?? null;
     insights = buildInsights({ media, baseline, location: brand?.location ?? null, handle: snap!.username ?? null });
@@ -257,12 +267,23 @@ export default async function DashboardPage({
   const brand = profile?.brand_detail ?? null;
   const focus = buildFocus(latestPlan);
   // What became of the latest plan: posted, measured against the median, skipped.
-  if (focus && latestPlan) {
+  // Its videos still on the way (not turned down, not yet posted) are the Dashboard's "Your plan" rows.
+  let planRows: PlanRow[] = [];
+  if (latestPlan) {
+    let states: (string | null)[] = [];
     try {
       const outcome = await loadPlanOutcome(ctx.client, ctx.ownerId, wsId, latestPlan, now);
-      focus.outcomeLine = outcome.summary.line;
+      if (focus) focus.outcomeLine = outcome.summary.line;
+      states = outcome.items.map((it) => it?.state ?? null);
     } catch {
-      focus.outcomeLine = null;
+      if (focus) focus.outcomeLine = null;
+    }
+    if (now.getTime() - Date.parse(latestPlan.created_at) < 14 * DAY_MS && Array.isArray(latestPlan.data?.weeklyPlan)) {
+      planRows = latestPlan.data.weeklyPlan
+        .map((it, index) => ({ index, title: it.title ?? it.hook ?? it.concept, day: it.day.replace(/\s*\(.*\)$/, ""), stage: planStage(it, states[index]), status: planStatus(it, states[index]), animated: Boolean(it.animated), off: it.decision?.status === "rejected" || states[index] === "published" || Boolean(it.posted) }))
+        .filter((r) => !r.off)
+        .map(({ off: _off, ...r }) => r)
+        .slice(0, 6);
     }
   }
 
@@ -278,10 +299,6 @@ export default async function DashboardPage({
   const recent12 = [...media].filter((m) => m.timestamp).sort((a, b) => Date.parse(b.timestamp!) - Date.parse(a.timestamp!)).slice(0, 12);
   const yourLC = recent12.length >= 3 ? median(recent12.map((m) => (m.like_count ?? 0) + (m.comments_count ?? 0))) : null;
   const comp = await compP;
-  // The content score (lib/contentScore.ts): calculated from the account's own
-  // posts, followers and daily reach; null until five dated posts exist.
-  const dailyReach = dailyRows.filter((r) => r.source === "instagram_api" && r.reach != null).map((r) => r.reach as number);
-  const score = live ? computeContentScore(media, snap!.followers_count ?? null, dailyReach, days) : null;
   // The latest plan's week, for the strip, only while that plan is this week's.
   const planIsThisWeek = Boolean(latestPlan && now.getTime() - Date.parse(latestPlan.created_at) < 7 * DAY_MS);
   const planWeek: PlanDayItem[] | null = planIsThisWeek && Array.isArray(latestPlan?.data?.weeklyPlan)
@@ -301,7 +318,7 @@ export default async function DashboardPage({
     ig: live ? { username: snap!.username, name: snap!.name, biography: snap!.biography, followers: snap!.followers_count, media } : null,
     fb: fbConnected && fb ? { name: fb.page_name, followers: fb.followers_count, posts: fb.posts ?? [] } : null,
     yt: yt ? { title: yt.channel.title, handle: yt.channel.handle, subscribers: yt.channel.subscribers, videos: yt.topVideos ?? [] } : null,
-    tt: ttConnected && ttRow ? { username: (ttRow.username as string | null) ?? null, followers: (ttRow.follower_count as number | null) ?? null, videos: Array.isArray(ttRow.videos) ? (ttRow.videos as TtVideo[]) : [] } : null,
+    tt: ttConnected && ttRow ? { username: (ttRow.username as string | null) ?? null, followers: (ttRow.follower_count as number | null) ?? null, videos: trustedTtVideos(ttRow as TtConnRow).videos } : null,
   });
   const works = whatWorks(sample);
   const niche = await nicheP;
@@ -370,13 +387,16 @@ export default async function DashboardPage({
     timed: media.filter((m) => m.timestamp).map((m) => ({ id: m.id ?? m.timestamp!, t: m.timestamp!, e: interactionsTotal(m), format: formatOf(m), cover: coverOf(m.thumbnail_url ?? m.media_url, m.media_type === "VIDEO" && !m.thumbnail_url) })),
     today,
     repurpose,
+    reposts,
     firstName,
     lastPost: lastIg ? { platform: "Instagram", at: lastIg } : null,
     competitors: comp ? { ...comp, you: { engagement: yourLC, followers: live ? snap!.followers_count ?? null : null } } : null,
-    score: score ? { score: score.score, verdict: score.verdict, dims: score.dims.map((x) => ({ label: x.label, value: x.value, method: x.method })), sampleSize: score.sampleSize } : null,
     calendar,
     planWeek,
     tasks: mine.tasks,
+    plan: latestPlan && planRows.length ? { id: latestPlan.id, items: latestPlan.data.weeklyPlan, rows: planRows } : null,
+    // Growth opportunities: the saved profile against the account's own posts, in code (no platform call, no model).
+    opportunities: opportunitiesFrom(await profileP, media, profile?.brand_detail ?? null),
     intel: {
       briefing,
       works,

@@ -5,6 +5,8 @@
 // sees them. Images reach the model as short-lived signed URLs, never as
 // bytes through this function.
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS, taskMaxTokens, type TaskId } from "@/lib/ai/tasks";
+import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage, type AiFeature } from "@/lib/aiUsage";
 import { brandContext } from "@/lib/prompt";
 import type { BrandDetail } from "@/lib/profile";
@@ -16,6 +18,8 @@ import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from ".
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
 import { HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
+import { FORMATS, type ContentFormat } from "@/lib/editingKnowledge/style";
+import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA, DECISION_ANSWER_SCHEMA_LOOK, DECISION_LOOK_RULES } from "@/lib/creativeDecision/answer";
 
 export type AccountContext = {
   niche: string | null; location: string | null; goals: string | null; brand: BrandDetail | null;
@@ -27,10 +31,31 @@ export type AccountContext = {
   ownerId?: string;
   /** What goes viral in this niche, from the niche scan's studied Reels (lib/nicheScan/playbook.ts playbookPrompt). */
   playbook?: string | null;
+  /**
+   * The brand's editing knowledge for this cut (lib/editingKnowledge/contextBlock.ts), only with
+   * EDITING_KNOWLEDGE=1 (lib/editingKnowledge/cut.ts). Its own labelled section; never joined to the brief.
+   */
+  knowledge?: string | null;
+  /**
+   * SOCIA's professional guidance for this cut, made from its technique plan (lib/creativeDecision/plan.ts), only with
+   * the decision step on and staged knowledge released (both switches). Its own labelled section after the knowledge
+   * block; never joined to the brief. Absent, nothing is added.
+   */
+  techniqueGuide?: string | null;
 };
 
 /** The niche playbook block for the cut and the plan, when the niche scan has written one. */
 export const playbookText = (acct: AccountContext): string => (acct.playbook ? `\n\n# ${acct.playbook}` : "");
+
+/**
+ * The editing knowledge block for the cut, as its own section after the account's
+ * and before the editing style and the brief. "" without one, so a cut made with
+ * the switch off sends exactly what it sent before.
+ */
+export const knowledgeText = (acct: AccountContext): string => (acct.knowledge?.trim() ? `\n\n${acct.knowledge.trim()}` : "");
+
+/** The technique plan's guide, as its own section after the knowledge block; "" without one, so nothing else changes. */
+export const techniqueGuideText = (acct: AccountContext): string => (acct.techniqueGuide?.trim() ? `\n\n${acct.techniqueGuide.trim()}` : "");
 
 /** The Learn block for passes 2 and 3, with how to use it. */
 const learnedText = (acct: AccountContext): string => (acct.learned
@@ -102,19 +127,12 @@ const accountText = (acct: AccountContext): string => [
   brandContext(acct.brand) || "",
 ].filter(Boolean).join("\n");
 
-type Content = ({ type: "text"; text: string } | { type: "image"; source: { type: "url"; url: string } | { type: "base64"; media_type: "image/jpeg"; data: string } })[];
+export type Content = ({ type: "text"; text: string } | { type: "image"; source: { type: "url"; url: string } | { type: "base64"; media_type: "image/jpeg"; data: string } })[];
 
 // ------------------------------------------------------ reference video ----
 
-/**
- * A reference video broken down from what the browser measured: its frames,
- * its cut times and its speech with times. Structure and style only; the
- * breakdown describes what is seen and heard, it never guesses results.
- */
-export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
-  const stats = shotStats(ref);
-  const speech = timedSpeech(ref.words);
-  const system = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
+/** The breakdown's instructions. Kept whole here: a change to them is a new version of a kept breakdown (lib/studioClips/referenceStore.ts). */
+export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
 - summary: one sentence on what the video is and how it's built.
 - hook: what happens in the first 2 seconds and why it holds attention.
 - pace: how often it cuts and how that changes (use the measured cut times).
@@ -123,35 +141,64 @@ export async function breakDownReference(ref: ReferenceInput, acct: AccountConte
 - text: the on-screen text style as seen in the frames: where it sits, its background (dark box, light box, a coloured box = accent, or none), capitals or not, size relative to the frame, the closest font from the list (bebas = tall condensed bold, anton = heavy condensed, montserrat = wide geometric bold, poppins = rounded, tiktok = plain sans), and accent as #rrggbb only when a coloured box or text colour is clearly visible, else "".
 - captions: true when word-by-word subtitles of the speech are on screen.
 - transitions: how the shots join, from the frames around the measured cuts: hard cuts, dissolves, a white flash, a warm light-leak wash, slides ("hard cuts; one warm light leak at 12 s").
-- textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.`;
+- textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.
+- layout: "grid" when the frame is split into several tiles that each show their own moving clip at the same time (a 2x2, 3x3 or similar wall of clips), with cols and rows counted from the frames and sec the seconds of the video the grid is on screen; otherwise "single" with cols 1, rows 1 and sec 0. A picture-in-picture or a single split screen of the same person is "single".`;
+
+/**
+ * A reference video broken down from what the browser measured: its frames,
+ * its cut times and its speech with times. Structure and style only; the
+ * breakdown describes what is seen and heard, it never guesses results.
+ */
+export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
+  const system = REFERENCE_SYSTEM;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}
+    { type: "text", text: referenceText(ref, acct) },
+    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
+  ];
+  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
+  return { raw: data, model };
+}
+
+/** The breakdown's message before its frames: everything the model is told about the reference and the account. */
+export function referenceText(ref: ReferenceInput, acct: AccountContext): string {
+  const stats = shotStats(ref);
+  const speech = timedSpeech(ref.words);
+  return `${accountText(acct)}
 
 The reference: ${ref.durationSec}s, ${ref.width ?? "?"}×${ref.height ?? "?"}.
 Cuts measured at: ${ref.cuts ? (ref.cuts.length ? ref.cuts.map((c) => `${c}s`).join(", ") : "none found") : "not measured"}${stats.shots ? ` (${stats.shots} shots, median ${stats.medianShotSec}s)` : ""}.
 Sound: ${ref.audio ? `${ref.audio.hasAudio ? `level ${ref.audio.level}` : "no sound"}` : "not measured"}.
 ${speech ? `Speech with times:\n${speech}` : "No speech was transcribed."}
 
-The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.` },
-    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
-  ];
-  const { data, model } = await structured<unknown>("studio_edl", system, content, BREAKDOWN_SCHEMA, 6000, { ownerId: acct.ownerId, feature: "clip_edl" });
-  return { raw: data, model };
+The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.`;
 }
 
-export async function structured<T>(task: Parameters<typeof modelFor>[0], system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature }): Promise<{ data: T; model: string }> {
+/**
+ * One model call's usage as recordAiUsage is given it (lib/studioClips/evals/cutCost.ts UsageCall), handed back to a
+ * caller that keeps a cut's calls for its decision record's cost. Measurement only: nothing is recorded a second time.
+ */
+export type OnUsage = (call: { feature: AiFeature; res: unknown; meta: { task: TaskId } }) => void;
+
+/**
+ * One structured call for a registry task (lib/ai/tasks.ts). With `cache`, the system prompt carries a 5-minute
+ * cache breakpoint (lib/ai/cache.ts): only for instructions that are the same on every call of a fan-out.
+ */
+export async function structured<T>(task: TaskId, system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature; onUsage?: OnUsage }, opts: { cache?: boolean } = {}): Promise<{ data: T; model: string }> {
   const model = modelFor(task);
+  const effort = TASKS[task].effort;
   const params = {
     model,
     max_tokens: maxTokens,
-    system,
-    output_config: { format: { type: "json_schema", schema }, ...effortFor(model) },
+    system: opts.cache ? cachedSystem(system) : system,
+    output_config: { format: { type: "json_schema", schema }, ...(effort ? effortFor(model, effort) : {}) },
     messages: [{ role: "user", content }],
   };
   // An answer cut off at the budget is asked for again with more room by the client (lib/anthropic.ts).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(usage.ownerId, usage.feature, res);
+  recordAiUsage(usage.ownerId, usage.feature, res, { task });
+  // A callback that throws must not cost the caller its answer: the cost is measurement, never the cut.
+  try { usage.onUsage?.({ feature: usage.feature, res, meta: { task } }); } catch { /* measurement only */ }
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
@@ -181,10 +228,26 @@ const CARD_SCHEMA = {
   required: ["subject", "setting", "action", "people", "moments", "speech", "quality", "tags", "openerCandidate"],
 } as const;
 
-type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech"> & { speech: { present: boolean; summary: string; hookLine: string } };
+type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech" | "format"> & { speech: { present: boolean; summary: string; hookLine: string }; format?: string };
 
-export async function clipCard(clip: ClipInput, acct: AccountContext): Promise<ClipCard> {
-  const system = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
+/**
+ * The one more thing a card is asked for with the decision step on for the account (job.ts runUnderstand, `format`):
+ * which of the editing knowledge's content formats this clip is, as the model reads it, or "unclear". Off, neither
+ * the instructions nor the schema carry it, so the request is main's (clipCardFormat.parity.test.ts).
+ */
+const CARD_FORMAT_RULE = `format: which one of these kinds of video this clip is, read from what the frames and the transcript show: ${FORMATS.join(", ")}. talking_head only when a person speaks to the lens; pov only when the camera is the viewer's eyes. "unclear" when no one of them clearly fits.`;
+const CARD_SCHEMA_FORMAT = {
+  ...CARD_SCHEMA,
+  properties: { ...CARD_SCHEMA.properties, format: { type: "string", enum: [...FORMATS, "unclear"] } },
+  required: [...CARD_SCHEMA.required, "format"],
+} as const;
+
+/**
+ * One clip's card. `cache` marks the instructions (the same for every clip) for prompt caching: the job turns it
+ * on only when there are enough cards for later ones to read what the first ones wrote (lib/studioClips/job.ts).
+ */
+export async function clipCard(clip: ClipInput, acct: AccountContext, opts: { cache?: boolean; format?: boolean } = {}): Promise<ClipCard> {
+  const base = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
 Moments: walk through the frames in time order and list what really happens, as an editor logging footage would. Up to 12 moments, each one specific action with exact times read from the frames, usually 1 to 6 seconds, never a whole scene ("the wheel cuts the first line across the pizza, 12.4 to 13.6", not "cutting the pizza, 11 to 22"). Each has a label and a strength: "strong" (would hold attention on its own), "good" (usable), "weak" (unusable). Cover the clip; a clip with nothing usable has one weak moment spanning it.
 Log these whenever they happen: one unbroken move from start to finish, kept as one moment (a pizza coming out of the oven, past the lens and into the box); the same action repeated, one moment per repeat; the clean look at the finished thing, before hands or shadows cross it; a logo, sign or shop name readable straight on. Mark as "weak" any stretch where nothing happens, or an arm or hand covers the subject, or a shadow falls across half of it.
 sound: true when the sound of this action is part of the appeal of watching it (cutting, slicing, sizzling, pouring, chopping, crunching), false otherwise. Never true for talking or background noise.
@@ -192,6 +255,7 @@ Phone footage moves, and that is how short-form video looks: a handheld walk-thr
 speech.present is true only when the transcript contains speech. hookLine is the one spoken line that could open a post, or "" when there is none.
 openerCandidate is true only when the first three seconds would stop a scroll or a hook line is spoken early.
 quality reflects the measurements and what the frames show; notes are short and concrete.`;
+  const system = opts.format ? `${base}\n${CARD_FORMAT_RULE}` : base;
   const content: Content = [
     { type: "text", text: `${clipLabel(clip.position)} ("${clip.name}"), ${Math.round(clip.durationSec)} seconds.${clip.recordedAt ? ` File timestamp: ${clip.recordedAt.slice(0, 16).replace("T", " ")} (a hint about order, not a fact about the content).` : ""}
 Measurements: ${factsText(clip.facts)}
@@ -200,7 +264,7 @@ ${accountText(acct)}
 The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f) => `${f.t.toFixed(1)}s`).join(", ")}, in that order.` },
     ...clip.frames.map((f) => ({ type: "image" as const, source: { type: "url" as const, url: f.url } })),
   ];
-  const { data, model } = await structured<CardOut>("studio_clip", system, content, CARD_SCHEMA, 3000, { ownerId: acct.ownerId, feature: "clip_card" });
+  const { data, model } = await structured<CardOut>("studio_clip", system, content, opts.format ? CARD_SCHEMA_FORMAT : CARD_SCHEMA, TASKS.studio_clip.maxTokens, { ownerId: acct.ownerId, feature: "clip_card" }, { cache: opts.cache });
   const d = Math.max(0.1, clip.durationSec);
   const moments = (data.moments ?? [])
     .map((m) => ({ ...m, start: Math.max(0, Math.min(m.start, d)), end: Math.max(0, Math.min(m.end, d)) }))
@@ -215,6 +279,8 @@ The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f)
     quality: { visual: data.quality?.visual ?? "unknown", audio: data.quality?.audio ?? "unknown", notes: (data.quality?.notes ?? []).slice(0, 4) },
     tags: (data.tags ?? []).slice(0, 8),
     openerCandidate: Boolean(data.openerCandidate),
+    // Only a format of the list, only when it was asked for; "unclear" and anything else is none.
+    ...(opts.format && typeof data.format === "string" && (FORMATS as readonly string[]).includes(data.format) ? { format: data.format as ContentFormat } : {}),
     model,
     createdAt: new Date().toISOString(),
   };
@@ -267,7 +333,7 @@ ${withCards.map(cardText).join("\n\n")}
 The images that follow are one frame from each clip, in the same order (${withCards.map((c) => clipLabel(c.position)).join(", ")}).` },
     ...withCards.filter((c) => c.frames.length).map((c) => ({ type: "image" as const, source: { type: "url" as const, url: (c.frames[Math.min(1, c.frames.length - 1)] ?? c.frames[0]).url } })),
   ];
-  const { data, model } = await structured<GroupsOut>("studio_batch", system, content, GROUPS_SCHEMA, 4000, { ownerId: acct.ownerId, feature: "clip_batch" });
+  const { data, model } = await structured<GroupsOut>("studio_batch", system, content, GROUPS_SCHEMA, TASKS.studio_batch.maxTokens, { ownerId: acct.ownerId, feature: "clip_batch" });
   const groups: ProposedGroup[] = (data.groups ?? []).map((g) => ({
     title: g.title, angle: g.angle, clipIds: g.clipIds ?? [], moments: g.moments ?? [],
     opener: g.opener?.clipId ? g.opener : null,
@@ -282,7 +348,7 @@ const EDL_SCHEMA = {
   type: "object", additionalProperties: false,
   properties: {
     targetSec: { type: "object", additionalProperties: false, properties: { min: { type: "number" }, max: { type: "number" } }, required: ["min", "max"] },
-    segments: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, in: { type: "number" }, out: { type: "number" }, role: { type: "string", enum: ["opener", "body", "ending"] }, note: { type: "string" }, transition: { type: "string", enum: ["cut", "fade", "zoom", "whip", "flash", "leak"] }, sound: { type: "boolean" }, purpose: { type: "string", enum: ["hook", "context", "development", "payoff", "close"] } }, required: ["clipId", "in", "out", "role", "note", "transition", "sound", "purpose"] } },
+    segments: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, in: { type: "number" }, out: { type: "number" }, role: { type: "string", enum: ["opener", "body", "ending"] }, note: { type: "string" }, transition: { type: "string", enum: ["cut", "fade", "zoom", "whip", "flash", "leak"] }, sound: { type: "boolean" }, purpose: { type: "string", enum: ["hook", "context", "development", "payoff", "close"] }, speed: { type: "number" } }, required: ["clipId", "in", "out", "role", "note", "transition", "sound", "purpose", "speed"] } },
     genre: { type: "string", enum: ["one_take_skit", "before_after_match", "sports_montage", "food_reel", "food_reel_text_led", "product_ab", "talking_head_reel", "saas_demo", "two_act_story"] },
     text: { type: "array", items: { type: "object", additionalProperties: false, properties: { at: { type: "number" }, end: { type: "number" }, text: { type: "string" }, role: { type: "string", enum: ["opening", "mid", "cta"] } }, required: ["at", "end", "text", "role"] } },
     enhance: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, kind: { type: "string", enum: ["brighten", "darken", "warm", "cool", "contrast"] }, amount: { type: "string", enum: ["slight", "moderate"] }, why: { type: "string" } }, required: ["clipId", "kind", "amount", "why"] } },
@@ -302,9 +368,10 @@ const DIRECTIVE_TEXT: Record<RegenerateDirective, string> = {
   different_hook: "A different hook: open on a different moment than the previous cut and write a different opening line.",
   different_clips: "Use different footage: prefer clips and moments the previous cut did not use, where the material allows; keep the story coherent.",
   restyle: "Edit it again in the editing style named below: same footage and story, cut the way that style is cut.",
+  asked: "Make the change the person asked for, quoted below, and keep everything else about the cut that it does not touch.",
 };
 
-export type EdlVariant = { directive: RegenerateDirective; previous: Edl };
+export type EdlVariant = { directive: RegenerateDirective; previous: Edl; /** the person's own words for an "asked" change */ ask?: string };
 
 /**
  * How a cut from the person's own brief is made, on top of the general rules.
@@ -317,13 +384,29 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
 - Length: 10 to 20 seconds unless the brief gives a length (set targetSec to match). Never shorter than the footage allows.
 - Pace: for a POV, busy, rush, behind-the-scenes or day-in-the-life brief, cut every 1 to 2.5 seconds so it feels fast, and let the last shot run 2 to 3 seconds. Otherwise 1.5 to 4 seconds a cut. 4 to 10 segments.
 - Order tells the story: start where the brief starts (walking in, the first moment), build through the busiest moments, then the payoff (the finished thing, the fullest shot), and end on the brand when a logo or sign is in the footage.
-- Text: the person's own lines when the brief gives them (keep "POV: …" when they wrote it), on screen from 0 for the first; otherwise the text rule below. No numbers or claims the clips don't show.
+- Text: the person's own lines when their own words give them, word for word with their case and punctuation, on screen from 0 for the first, and no other lines. When their own words ask for no text on screen, return no text lines and no note about adding one. Otherwise the text rule below. No numbers or claims the clips don't show.
+- Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others. The person's own words (under "The person's own words:") decide each property they mention; for each one they say nothing about, SOCIA's defaults apply.
 - A reference whose text pattern is "chapter" (one small line that stays up through a part of the video) gets chapter lines, not per-shot lines: one per part, on from the part's first frame to its last, in the middle of the frame, short; the part change is a "leak" join when the reference washes to light there.`;
 
-export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId): Promise<{ raw: RawEdl; model: string }> {
+/** The director's check of a cut (lib/studioClips/storyCheck.ts builds what it sees and reads the answer). */
+export async function storyVerdict<T>(system: string, content: Content, schema: unknown, usage: { ownerId?: string; onUsage?: OnUsage }): Promise<{ data: T; model: string }> {
+  return structured<T>("studio_review", system, content, schema, TASKS.studio_review.maxTokens, { ownerId: usage.ownerId, feature: "clip_edl", ...(usage.onUsage ? { onUsage: usage.onUsage } : {}) });
+}
+
+/**
+ * `decisionStep` (CREATIVE_DECISION_ENGINE=1, a cut from a brief only; lib/creativeDecision/decide.ts): the answer may
+ * also carry the reading of the person's own words the decision step needs (lib/creativeDecision/answer.ts), in the same
+ * call. Absent or false, the schema and the text are byte for byte what they were. `onUsage`: the call's usage, handed
+ * back for the cut's decision record (its `cost`); it changes nothing that is sent. `lookAsks` (with `decisionStep`, both
+ * switches on: the decision step and staged release): each ask may also carry the look values the person's words name
+ * (answer.ts `set`, DECISION_LOOK_RULES); absent, the field is the step's as it was.
+ */
+export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean; lookAsks?: boolean; onUsage?: OnUsage } = {}): Promise<{ raw: RawEdl; model: string }> {
+  const decide = Boolean(opts.decisionStep && brief);
+  const look = decide && Boolean(opts.lookAsks);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
-    ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}`
+    ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}${variant.ask ? `\nThe person asked, in their own words: """${variant.ask.slice(0, 400)}"""` : ""}`
     : "";
   const system = `You are cutting ONE short-form vertical post (1080×1920) from the clips given, as an edit decision list another editor could follow exactly. ${HONESTY}
 
@@ -333,6 +416,8 @@ The house style above sets the genre, length, pace and text density; the format 
 - genre: the house-style genre you cut this as (one of the ids above). A one_take_skit is ONE segment of 7 to 12 seconds; a before_after_match is 2 or 3; the pacing rules allow those long holds only when the genre says so.
 - segments: in order; each has a clip id and clip-relative in/out seconds inside that clip, preferring the chosen moments; the first segment is the opener (the strongest attention-holding moment or the spoken hook); the last is the ending. 3 to 10 segments.
 - Plan the story before choosing times, and give every segment its purpose: "hook" (the reason to keep watching, on screen in the first 2 seconds), "context" (what this is, only when the viewer needs it), "development" (something new each time: the next step, more proof, never the same point again), "payoff" (what the opening promised, actually shown) and "close" (the brand, the place or the ask). Every cut has a hook and a payoff. A segment that adds nothing new is left out: a professional editor improves a video by removing things.
+- The story comes first (Noah, 2026-12-11: a cut that "doesn't make sense" lost its ending). Before choosing any times, list the beats the brief names, in its order, and its ending moment ("the lid closes", "the first bite", the logo). Give every beat a segment that shows it; read every clip's frames before saying a beat isn't in the footage. When the brief names how it ends, the cut ends on that moment as it happens. Never go back to an earlier step: once the story moves on, it doesn't return.
+- speed: each segment's playback rate, 1 (as filmed) to 2. A slow step of a process, a long take of repeated work, or anything the brief wants fast ("fast", "quick", "against the clock", "race", "rush", "speed run") is shown WHOLE and sped up 1.4 to 2, not cut into pieces and not left long at 1. A sped-up segment may run 2 to 4 seconds on screen. The hook, the payoff and the ending run at 1, and so does any segment where someone talks.
 - When someone talks: cut between sentences, never inside one; keep a pause that sets up a punchline or a reveal; leave out false starts, a repeated explanation and dead air. Don't cut away before a line is understood.
 - Edit the way the owner taught you, from a cut they approved:
   - Choose shots from what you can see happening in the frames and the moments, with exact in and out points. Each segment starts when its action starts and ends when it's done. Leave out anything where nothing happens, a hand or arm covers the subject, or a shadow falls across half of it.
@@ -346,20 +431,21 @@ The house style above sets the genre, length, pace and text density; the format 
   - Start each segment when its action starts and end it before the camera drifts onto nothing (skip the second of plain wall or closed door before the reveal).
   - Pace to the brief: for a POV, a rush, "how busy", a day in the life or anything energetic, 6 to 10 segments of 0.8 to 2.5 seconds each; calmer posts, fewer and longer.
   - End on the strongest, most satisfying image and let it run 2.5 to 4 seconds. The last frame is clean and steady: end the shot before a hand, a tool or anything else moves in front of the subject, and before the camera swings, swoops or blurs. Never end mid-motion.
-  - Handheld movement is fine; it's how short-form looks.
+  - Handheld movement is fine; it's how short-form looks. But inside every shot, not only the last one, leave out the moment a spoon, a tool or a hand swings into the lens and fills the frame, or the camera jolts so the food can't be seen: end the shot before it or start it after (the owner's review, 2026-11-25: a stirring shot where the spoon filled the frame, blurred, for a third of a second).
 - transition: how each segment comes in from the one before (the first segment's is ignored). "cut" is the default everywhere; "flash" (a hard cut with two white frames) only in sports_montage on the biggest hits, at most one in four cuts; "zoom" (zoom blur) for a change of place or scene and "whip" (whip blur) between moving shots only when the brief asks for a cinematic or showreel look; "fade" for calm or slow moments; "leak" (a warm light-leak wash across the join) only at the act change of a two_act_story. The top-liked reels in every business niche use plain cuts.
 - targetSec: a sensible length for this footage, typically 10–30 seconds; never longer than the footage supports, and never much shorter than it allows when the clips are good.
-- text: 1 or 2 on-screen lines with output-relative at/end seconds, written the way the best edited Reels set their words: few, specific, designed. The first is the hook, role "opening", up from 0 and gone by the first cut: two lines joined by a newline, a small lead-in of 2 to 4 words, then the 1 or 2 words that matter (the shape is "<lead-in>\\n<key words>", the key words in lowercase as they would be said, for a barbershop say "the cleanest\\nfade"; SOCIA sets the lead-in in bold and the key words big in an italic serif; write your own words for this footage, never reuse the example). The hook names the thing or the moment this footage really shows. Never a sentence that trails off, and never a meme frame like "when it comes out looking like this". The second line is optional, role "mid": 2 to 5 words over the middle naming what is happening at that moment (what the hands are doing, what is being added), not a reaction. Never an offer, a slogan, a price or an ask, and never "POV" unless the shot really is that person's point of view. When the brief gives its own lines, use those. No line of text on the last shot. When someone talks to camera, the captions carry their words: add no reaction lines, only a short opening line when the brief asks for one.
-- endCard: the big ending in the middle of the frame. location: the place, spelled out as people say it ("Nashville, Tennessee"), from the brand's location; with more than one location or a neighborhood, the city or metro area people know; "" when the brand notes give no location. cta: the ask in 2 or 3 words in capitals that fit the goal ("ORDER NOW", "BOOK TODAY", "COME TRY IT"); "" when the brief says no ask. Leave both "" when the footage isn't the brand's own business (someone else's speech, event or shop), and when someone talks to camera unless the brief asks for an ending. SOCIA adds the website itself.
+- text: on-screen lines with output-relative at/end seconds. SOCIA sets them the way professionally edited Reels, TikToks and Shorts do: white, bold, modern sans-serif, with no box behind them, no italic, no script face, no underline and no border, only a soft shadow so they read; write plain words for that look, on one line. When the brief gives its own on-screen words, use exactly those words, letter for letter, with their case and punctuation, as the only lines: add no others. When the brief asks for no text, return none. Otherwise 0, 1 or 2 lines, few and specific, and whether to open on a line is your decision as the editor: add a hook line only when it improves the video, because the footage alone doesn't say why to watch in the first second; leave it out when the picture is already the hook (the moment itself, in motion, from the first frame), when the first spoken words are (the captions carry them), or when the sound is. Either way, add one note that says what you decided and why, in plain words ("No opening line: the cheese pull at 0 s is the hook." or "Opening line: the first shot doesn't show what this is."). A hook line is role "opening", up from 0 and gone by the first cut: one short line of 3 to 7 words, the way a person would type it (for a barbershop say "the cleanest fade in town"; write your own words for this footage, never reuse the example). The hook names the thing or the moment this footage really shows. Never a sentence that trails off, and never a meme frame like "when it comes out looking like this". The second line is optional, role "mid": 2 to 5 words over the middle naming what is happening at that moment (what the hands are doing, what is being added), not a reaction. A line starts with the shot it is about and ends with it: never a line that comes in just before a cut and carries over onto the next shot. Never an offer, a slogan, a price or an ask, and never "POV" unless the shot really is that person's point of view. When the brief gives its own lines, use those. No line of text on the last shot. When someone talks to camera, the captions carry their words: add no reaction lines, only a short opening line when the brief asks for one.
+- endCard: the big ending in the middle of the frame. location: the place, spelled out as people say it ("Nashville, Tennessee"), from the brand's location; with more than one location or a neighborhood, the city or metro area people know; "" when the brand notes give no location. cta: the ask in 2 or 3 words that fit the goal, in sentence case ("Order now", "Book today", "Come try it"; SOCIA sets the ending in the video's own type and case); "" when the brief says no ask. Leave both "" when the footage isn't the brand's own business (someone else's speech, event or shop), and when someone talks to camera unless the brief asks for an ending. SOCIA adds the website itself.
 - enhance: only for clips whose MEASUREMENTS say they are darker, brighter, cooler or warmer than the others, or low in contrast. These are checked against the numbers afterwards; unsupported ones are dropped.
 - cta: a closing ask that fits the goal, or "". caption: a post caption in the brand's voice (with the ask when there is one).
 - music: one sentence recommending a style, tempo range and level ("keep it low under speech"); NEVER a specific song or artist. When a measured note on what sound has worked for this account is given, the recommendation must agree with it.
+- A stopwatch or timer the person asks for is drawn by SOCIA over the whole cut, counting up: never write that one can't be shown or that one has to be filmed.
 - notes: anything the editor must know (e.g. "cut away before the pan shakes at 7s").
 - emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}
+    { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
-${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
+${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.
 ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.opener!.clipId)?.position ?? 0)} ${opp.opener.start.toFixed(1)}–${opp.opener.end.toFixed(1)}s (${opp.opener.why}).` : "No opener was identified; choose the strongest available moment."}${previous}
 
@@ -376,6 +462,7 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const { data, model } = await structured<RawEdl>("studio_edl", system, content, EDL_SCHEMA, brief ? 16000 : 8000, { ownerId: acct.ownerId, feature: "clip_edl" });
+  const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
+  const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) });
   return { raw: data, model };
 }

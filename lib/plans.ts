@@ -173,7 +173,9 @@ export type FeatureKey =
   // Live streams in the AI Clipper: SOCIA watches Twitch chat and clips the spikes (lib/streams/*)
   | "stream_clipper"
   // Live streams: the clip's video saved into SOCIA, on channels the person owns or edits (Growth and up)
-  | "stream_clip_video";
+  | "stream_clip_video"
+  // SOCIA Autopilot (lib/autopilot): footage uploaded over time turned into video opportunities and, with Auto create on, drafts
+  | "autopilot";
 
 /**
  * "available": built and working in production today.
@@ -226,6 +228,7 @@ export const FEATURE_STATUS: Record<FeatureKey, FeatureStatus> = {
   ai_studio: "available",
   stream_clipper: "available",
   stream_clip_video: "available",
+  autopilot: "available",
 };
 
 /** Human labels for feature keys, shared by pricing, Settings and limit notices. */
@@ -266,9 +269,10 @@ export const FEATURE_LABEL: Record<FeatureKey, string> = {
   ai_assistant_publishing: "AI assistants can create, schedule and publish posts",
   developer_api: "Developer API",
   ai_clipper: "AI Clipper: long videos cut into short clips with captions",
-  ai_studio: "AI Studio: ideas turned into AI-made videos and images",
+  ai_studio: "Your earlier AI-made videos and images",
   stream_clipper: "Live stream clips: SOCIA watches Twitch chat and clips the moments it spikes",
   stream_clip_video: "Live stream clips saved as videos in SOCIA, on your own or edited Twitch channels",
+  autopilot: "Autopilot",
 };
 
 export const LIMIT_LABEL: Record<LimitKey, string> = {
@@ -415,6 +419,8 @@ export const FEATURE_MIN_PLAN: Record<FeatureKey, PlanId> = {
   ai_studio: "pro",
   stream_clipper: "starter",
   stream_clip_video: "growth",
+  // Noah's brief, 2026-12-12: Growth, Pro and Scale.
+  autopilot: "growth",
 };
 
 /** True when `plan` is at or above the feature's minimum plan. */

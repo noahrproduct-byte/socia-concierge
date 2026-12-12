@@ -4,6 +4,7 @@
 // (the WAV goes to private storage, is transcribed, then deleted). Cached per
 // media set, so regenerating or refining never repeats the work. Client only.
 import { createClient } from "@/lib/supabase/client";
+import { fingerprintFile } from "@/lib/studioClips/ingest";
 import { uploadMedia } from "@/lib/supabase/uploadMedia";
 import { extractFrames, imageFrames } from "@/lib/studio";
 import { decodeToMono16k } from "@/lib/audio/decode";
@@ -102,7 +103,9 @@ export async function seeMedia(
       try {
         const path = `${opts.userId}/quick/${crypto.randomUUID()}/audio.wav`;
         await uploadMedia(createClient(), "studio-sources", path, new File([dec.wav], "audio.wav", { type: "audio/wav" }));
-        const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, purpose: "caption" }) });
+        // The file's fingerprint: a video already in the owner's footage has its words already, and isn't paid for again.
+        const fingerprint = typeof src === "string" ? null : await fingerprintFile(src).catch(() => null);
+        const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, purpose: "caption", fingerprint }) });
         const j = (await res.json().catch(() => null)) as { transcript?: { text: string; words: unknown[] } | null; reason?: string } | null;
         if (j?.transcript?.text?.trim()) seen.transcript = j.transcript.text.trim().slice(0, 4000);
         else seen.notes.push(j?.transcript ? "No speech was found in the video." : `${transcriptSkippedNote(j?.reason, "Transcription didn't finish")}, so SOCIA didn't hear what's said.`);

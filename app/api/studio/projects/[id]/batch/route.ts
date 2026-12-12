@@ -7,7 +7,7 @@ import { scopeToWorkspace } from "@/lib/workspaces";
 import { can } from "@/lib/context";
 import type { TimedPost } from "@/lib/postingTimes";
 import { loadPickerAccountsDetailed } from "@/lib/publishing/db";
-import { studioRequest, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow } from "@/lib/studioClips/server";
 import type { CalendarPost } from "@/lib/studioClips/batch";
 import { BATCH_HORIZON_DAYS } from "@/lib/studioClips/batch";
@@ -29,7 +29,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const wsId = ctx.workspace?.id ?? null;
   try {
     const project = await getProjectRow(ctx.client, ctx.ownerId, wsId, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     const now = new Date();
     const until = new Date(now.getTime() + (BATCH_HORIZON_DAYS + 2) * 86400_000);
     const [ent, snap, cal, picker, builds] = await Promise.all([

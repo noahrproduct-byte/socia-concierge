@@ -1,0 +1,358 @@
+"use client";
+
+// Guided Creation (Planner, Noah 2026-12-10; in the creation workspace 2026-12-12): a filmed post's storyboard as
+// steps. Each shot takes its footage, recorded or uploaded right here through the same clip upload the Content Studio
+// uses (lib/studioClips/clipUpload.ts; no AI call), or picked from the video's footage: its takes, one chosen, or the
+// shot skipped. Build My Video copies the chosen clips into a studio project (copyClipsInto: analysis reused, no new
+// charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
+import type { PlanBeat } from "@/lib/schema";
+import { Button } from "@/components/system";
+import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
+import { handFiles } from "@/lib/studioClips/handoff";
+import { planFromGuided } from "@/lib/studioClips/creativePlan";
+import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile } from "@/lib/studioClips/clipUpload";
+import { createClient } from "@/lib/supabase/client";
+import "./guided-shots.css";
+import PlanNotice from "@/components/PlanNotice";
+import type { PlanError } from "@/lib/planErrors";
+import { clock, shotPlanText } from "@/lib/shotDetail";
+import { clipFeedback, placeClips, type FootageClip } from "@/lib/guidedFootage";
+import type { CreativePlan } from "@/lib/studioClips/guidedPlan";
+import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
+
+type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
+
+/** The plan around the shots (from the video workspace or the Planner post), kept with the video Build My Video makes. */
+export type CreativeBase = Omit<CreativePlan, "v" | "shots" | "updatedAt"> & { shotExtras?: { text?: string; edit?: string; angle?: string; move?: string }[] };
+
+/** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
+export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
+  const t = shotPlanText(beats, { direction, editing });
+  // The editor fits the guide by cutting from its end, so the whole-video notes come first and each shot is kept
+  // short, its clip (or skip) leading: with many shots, what is cut is detail, never which clip goes where.
+  const short = (v: string, n: number) => (v.length > n ? `${v.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : v);
+  return [
+    t.editing.length ? `How to edit it: ${t.editing.map((n) => n.text).join(" ")}` : "",
+    `SOCIA's production plan for this video, shot by shot (${beats.length} shots):`,
+    ...beats.map((b, k) => {
+      // Which clip the person filmed for the shot, by its file name, or that they skipped it.
+      const f = footageOf?.(k);
+      const clip = f === null ? " Skipped: no footage, leave it out." : f ? ` Footage: ${f}.` : "";
+      return `- ${clock(b.from)} to ${clock(b.to)}:${clip} ${short(t.shots[k].film, 140)}${b.say ? ` Said: "${short(b.say, 120)}".` : ""}${t.shots[k].editing.length ? ` Edit: ${short(t.shots[k].editing.join(" "), 120)}` : ""}`;
+    }),
+    t.filming.length ? `Filming: ${t.filming.map((n) => n.text).join(" ")}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, creative, resumeKey }: {
+  beats: PlanBeat[];
+  /** the studio project holding this post's footage, when it has one */
+  footage?: string;
+  /** the video Build My Video made before, and the chosen clips it was made from */
+  built?: { project: string; clips: string[] };
+  /** the person's idea for the video (their own words) */
+  idea: string;
+  direction?: string;
+  editing?: string;
+  /** saves the storyboard and/or the footage project; resolves true once saved */
+  onSave: (patch: { beats?: PlanBeat[]; footage?: string; built?: { project: string; clips: string[] } }) => Promise<boolean>;
+  /** told while clips upload, so the screen around it can hold off leaving */
+  onBusyChange?: (busy: boolean) => void;
+  /** the plan around the shots, saved with the video so the editor keeps it after a reload */
+  creative?: CreativeBase;
+  /** where to remember the shot the person was on, so Save for later resumes exactly there (this browser) */
+  resumeKey?: string;
+}) {
+  const router = useRouter();
+  const [at, setAtState] = useState(0);
+  // The shot the person was on, read after the first render so the server and the browser render the same thing.
+  useEffect(() => {
+    if (!resumeKey) return;
+    try { const k = Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)); if (k > 0) setAtState(k); } catch { /* start at the first shot */ }
+  }, [resumeKey]);
+  const setAt = (k: number) => {
+    setAtState(k); setPlaying(null);
+    if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
+  };
+  /** The take being played back here: its short-lived link (GET /api/studio/clips/[id], no credits). */
+  const [playing, setPlaying] = useState<{ id: string; url: string } | null>(null);
+  const [loadingPlay, setLoadingPlay] = useState<string | null>(null);
+  /** Where Upload all my footage put the clips, said once so the person can check. */
+  const [placedNote, setPlacedNote] = useState<string | null>(null);
+  const [clips, setClips] = useState<Clip[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  /** The clip being added right now: which shot (null: all footage at once), its name, the step and how far. */
+  const [up, setUp] = useState<{ shot: number | null; name: string; note: string; progress: number } | null>(null);
+  const [reload, setReload] = useState(0);
+  /** A plan limit reached while adding clips: shown with its upgrade, as the Content Studio shows it. */
+  const [planErr, setPlanErr] = useState<PlanError | null>(null);
+  /** Recording straight from the camera is offered where it works: phones and tablets. */
+  const [canRecord, setCanRecord] = useState(false);
+  useEffect(() => { onBusyChange?.(busy === "upload"); }, [busy, onBusyChange]);
+  useEffect(() => { try { setCanRecord(window.matchMedia("(pointer: coarse)").matches); } catch { /* not offered */ } }, []);
+  const supabase = useMemo(() => createClient(), []);
+  const shots = beats.map((b) => ({ takes: (b.takes ?? null) as ShotTakes | null }));
+  const { done, total } = progressOf(shots);
+  const cur = Math.min(at, beats.length - 1);
+  const b = beats[cur];
+  const t = shotPlanText(beats, { direction, editing });
+  const takes = b?.takes ?? null;
+
+  // The footage's clips, read from the studio (the owner's own project).
+  useEffect(() => {
+    if (!footage) { setClips([]); return; }
+    let live = true;
+    fetch(`/api/studio/projects/${footage}`).then(async (r) => {
+      const j = await r.json().catch(() => null);
+      if (live) setClips(r.ok && Array.isArray(j?.clips) ? (j.clips as Clip[]) : []);
+    }).catch(() => { if (live) setClips([]); });
+    return () => { live = false; };
+  }, [footage, reload]);
+
+  const write = async (next: PlanBeat[], label: string) => {
+    setError(null); setBusy(label);
+    const ok = await onSave({ beats: next });
+    setBusy(null);
+    if (!ok) setError("That couldn't be saved. Try again.");
+    return ok;
+  };
+  const setTakes = (k: number, takesNext: ShotTakes | null, label: string) =>
+    write(beats.map((x, i) => (i === k ? (takesNext ? { ...x, takes: takesNext } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat) : x)), label);
+
+  /** The studio project holding this video's footage: made with the first clip, then kept on the post. */
+  const ensureFootage = async (): Promise<string | null> => {
+    if (footage) return footage;
+    const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    if (!r?.ok || typeof j?.id !== "string") { setError(j?.error ?? "Couldn't open the footage for this video. Try again."); return null; }
+    return j.id as string;
+  };
+
+  /**
+   * Record or upload clips here (lib/studioClips/clipUpload.ts, the same way the Content Studio adds them; no AI call).
+   * For a shot, each clip becomes a take and the newest is chosen; with no shot, the clips join the footage to be
+   * chosen per shot. Everything is saved once, at the end, so nothing saved earlier is overwritten.
+   */
+  const addFiles = async (list: FileList | null, shot: number | null) => {
+    const files = Array.from(list ?? []).filter(isVideoFile);
+    if (!files.length || busy) return;
+    setBusy("upload"); setError(null); setPlanErr(null);
+    const project = await ensureFootage();
+    if (!project) { setBusy(null); return; }
+    let next = beats;
+    const problems: string[] = [];
+    const added: FootageClip[] = [];
+    for (const f of files) {
+      const step = (p: { stageNote?: string | null; progress?: number }) => setUp((u) => ({ shot, name: f.name, note: p.stageNote ?? u?.note ?? "Reading the clip", progress: p.progress ?? u?.progress ?? 0 }));
+      try {
+        const r = await registerClipFile(f, project, step);
+        if (!r.ok) {
+          if ("duplicate" in r) { problems.push(`${f.name} is already in this video's footage: choose it below.`); continue; }
+          setPlanErr(r.planError);
+          break;
+        }
+        const clip = await uploadClipFile(supabase, r.reg, step);
+        if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
+        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card });
+      } catch (e) {
+        problems.push(`${f.name}: ${clipErrCopy(e)}`);
+      }
+    }
+    setUp(null);
+    // Upload all: each new clip goes to an open shot it matches (what it shows when SOCIA knows it, else its name),
+    // the rest in the order they were chosen (lib/guidedFootage.ts placeClips; no AI). The person checks and can move any.
+    setPlacedNote(null);
+    if (shot == null && added.length) {
+      const open = next.map((x) => !x.takes?.chosen && !x.takes?.skipped);
+      const placed = placeClips(next.map((x) => ({ from: x.from, to: x.to, show: x.show, say: x.say, label: x.label })), open, added);
+      for (const pl of placed) next = next.map((x, i) => (i === pl.shot ? { ...x, takes: addTake(x.takes ?? null, pl.clip) } : x));
+      const byMatch = placed.filter((pl) => pl.by !== "order").length;
+      const byOrder = placed.length - byMatch;
+      const unplaced = added.length - placed.length;
+      setPlacedNote(placed.length
+        ? `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${[byMatch ? `${byMatch} by what ${byMatch === 1 ? "it shows or its name" : "they show or their names"}` : "", byOrder ? `${byOrder} in the order you chose them` : ""].filter(Boolean).join(", ")}. Check each shot and change any.${unplaced ? ` ${unplaced} more ${unplaced === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`
+        : "No shot is waiting for footage. Your new clips are in your footage, for any shot.");
+    }
+    const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
+    if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
+    if (problems.length) setError(problems.join(" "));
+    setBusy(null);
+    setReload((n) => n + 1);
+  };
+
+  const build = async () => {
+    const ids = chosenClips(shots);
+    setBusy("build"); setError(null);
+    // Building again with the same chosen clips opens the video made before (if it is still there), never a second copy.
+    let id: string | null = null;
+    if (built && built.clips.join() === ids.join()) {
+      const had = await fetch(`/api/studio/projects/${built.project}`).catch(() => null);
+      if (had?.ok) id = built.project;
+    }
+    if (!id) {
+      const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fromClips: ids }) }).catch(() => null);
+      const j = r ? await r.json().catch(() => null) : null;
+      if (!r?.ok || typeof j?.id !== "string") { setBusy(null); setError(j?.error ?? "Couldn't gather the footage for the video. Try again."); return; }
+      id = j.id as string;
+      if (!(await onSave({ built: { project: id, clips: ids } }))) { setBusy(null); setError("Your clips are gathered, but this post couldn't remember them. Try again."); return; }
+    }
+    // The plan, with each shot's clip, is kept on the video (lib/studioClips/creativePlan.ts) so the editor still has it
+    // after a reload; before supabase/creative-plan.sql it travels in this tab only, as before. The idea goes as the
+    // person's own words; everything else as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
+    const footageOf = (k: number) => { const t = shots[k]?.takes; return t?.chosen ? nameOf(t.chosen) : t?.skipped ? null : ""; };
+    const guide = guideOf(beats, direction, editing, footageOf);
+    if (creative) {
+      const { shotExtras, ...base } = creative;
+      const plan: CreativePlan = {
+        ...base, v: 1, updatedAt: new Date().toISOString(),
+        shots: beats.map((x, k) => ({ n: k + 1, from: x.from, to: x.to, film: x.show, ...(x.say ? { say: x.say } : {}), ...(shotExtras?.[k] ?? {}), clipId: x.takes?.chosen ?? null, skipped: Boolean(x.takes?.skipped && !x.takes?.chosen) })),
+      };
+      await fetch(`/api/studio/projects/${id}/creative-plan`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ creativePlan: plan }) }).catch(() => null);
+    }
+    // The storyboard also goes as data (creativePlan.ts): each beat with the take chosen for it, held to by the editor.
+    const creativePlan = planFromGuided(beats, { direction, editing });
+    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide, ...(creativePlan ? { creativePlan } : {}) });
+    router.push(`/studio?mode=edit&project=${id}`);
+  };
+
+  if (!beats.length) return null;
+  const ready = canBuild(shots);
+  const others = (clips ?? []).filter((c) => !(takes?.clips ?? []).includes(c.id) && c.status !== "failed");
+  const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
+  const clipOf = (id: string) => clips?.find((c) => c.id === id) ?? null;
+  const play = async (id: string) => {
+    if (playing?.id === id) { setPlaying(null); return; }
+    if (loadingPlay) return;
+    setLoadingPlay(id);
+    const r = await fetch(`/api/studio/clips/${id}`).catch(() => null);
+    setLoadingPlay(null);
+    const j = r ? await r.json().catch(() => null) : null;
+    if (!r?.ok || typeof j?.url !== "string") { setError(j?.error ?? "That clip can't be played just now."); return; }
+    setPlaying({ id, url: j.url });
+  };
+  const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
+  const uploading = (shot: number | null) => up && up.shot === shot && (
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span></p>
+  );
+
+  return (
+    <section className="gc" aria-labelledby="gc-h">
+      <div className="gc-head">
+        <h3 id="gc-h"><Clapperboard size={16} aria-hidden /> Film it, shot by shot</h3>
+        <p className="gc-progress" role="status"><b>{done} of {total}</b> shots ready</p>
+        <div className="gc-bar" aria-hidden><i style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
+        <label className={`ov-btn ghost small gc-file${busy ? " is-off" : ""}`}>
+          <Upload size={13} aria-hidden /> Upload all my footage
+          <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
+        </label>
+        {uploading(null)}
+        {placedNote && <p className="gc-placed" role="status">{placedNote}</p>}
+      </div>
+
+      <ol className="gc-steps" aria-label="Shots">
+        {beats.map((x, k) => (
+          <li key={k}>
+            <button type="button" className={`gc-step${k === cur ? " on" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
+              {thumbOf(x.takes?.chosen)
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img className="gc-thumb" src={thumbOf(x.takes?.chosen)!} alt="" />
+                : <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>}
+              <span className="gc-step-text"><b>{x.label}</b><small>{clock(x.from)}–{clock(x.to)}</small></span>
+              {shotReady(x.takes as ShotTakes | null) && <Check size={14} aria-label="Ready" />}
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      {b && (
+        <article className="gc-card" aria-label={`Shot ${cur + 1}: ${b.label}`}>
+          <h4>Shot {cur + 1}: {b.label} <span className="sp-badge">{clock(b.from)}–{clock(b.to)}</span></h4>
+          <dl className="gc-facts">
+            <div><dt><Video size={14} aria-hidden /> What to film</dt><dd>{t.shots[cur].film}</dd></div>
+            {(t.shots[cur].move || t.shots[cur].framing || t.shots[cur].camera.length > 0) && (
+              <div><dt><Camera size={14} aria-hidden /> Camera</dt><dd>{[t.shots[cur].move, t.shots[cur].framing].filter(Boolean).join(", ")}{t.shots[cur].camera.length ? ` ${t.shots[cur].camera.join(" ")}` : ""}</dd></div>
+            )}
+            {b.say && <div><dt>Say</dt><dd>&ldquo;{b.say}&rdquo;</dd></div>}
+            {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
+          </dl>
+
+          <div className="gc-takes" aria-label="Takes for this shot">
+            {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}
+            {takes?.skipped && <p className="gc-muted">Skipped. You can still add footage for it.</p>}
+            <ul>
+              {(takes?.clips ?? []).map((id) => (
+                <li key={id} className={takes?.chosen === id ? "is-chosen" : undefined}>
+                  {thumbOf(id) ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="gc-thumb" src={thumbOf(id)!} alt={`First frame of ${nameOf(id)}`} />
+                  ) : <span className="gc-thumb is-empty" aria-hidden />}
+                  <span className="gc-take-name">{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
+                  <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
+                  {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
+                  <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
+                  {playing?.id === id && (
+                    <video className="gc-play" src={playing.url} controls playsInline autoPlay preload="metadata" />
+                  )}
+                  {(() => {
+                    const c = clipOf(id);
+                    const lines = c ? clipFeedback(c, { from: b.from, to: b.to, show: b.show, say: b.say, label: b.label }) : [];
+                    return lines.length ? (
+                      <ul className="gc-feedback" aria-label={`About ${nameOf(id)} for this shot`}>
+                        {lines.map((l) => <li key={l.text} className={l.tone === "note" ? "is-note" : undefined}>{l.text}</li>)}
+                      </ul>
+                    ) : null;
+                  })()}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="gc-add">
+            {canRecord && (
+              <label className={`ov-btn primary small gc-file${busy ? " is-off" : ""}`}>
+                <Camera size={13} aria-hidden /> Record this shot
+                <input className="sr-only" type="file" accept="video/*" capture="environment" disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
+              </label>
+            )}
+            <label className={`ov-btn ${canRecord ? "ghost" : "primary"} small gc-file${busy ? " is-off" : ""}`}>
+              <Upload size={13} aria-hidden /> Upload takes
+              <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
+            </label>
+            {others.length > 0 && (
+              <label className="gc-pick">
+                <span className="sr-only">Use a clip you already have for this shot</span>
+                <select value="" disabled={busy != null} onChange={(e) => e.target.value && void setTakes(cur, addTake(takes, e.target.value), "add")}>
+                  <option value="">Use a clip I already have…</option>
+                  {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+            )}
+            {!takes?.skipped && (
+              <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward size={14} aria-hidden /> Skip this shot</Button>
+            )}
+          </div>
+          {uploading(cur)}
+
+          <div className="gc-nav">
+            <Button size="sm" variant="ghost" disabled={cur === 0} onClick={() => setAt(cur - 1)}><ArrowLeft size={14} aria-hidden /> Previous</Button>
+            <Button size="sm" variant="ghost" disabled={cur >= beats.length - 1} onClick={() => setAt(cur + 1)}>Next shot <ArrowRight size={14} aria-hidden /></Button>
+            <Button size="sm" onClick={() => setAt(nextToFinish(shots, cur))}>Next clip</Button>
+          </div>
+        </article>
+      )}
+
+      {planErr && <PlanNotice error={planErr} compact />}
+      {error && <p className="gc-err" role="alert">{error}</p>}
+      <div className="gc-build">
+        <Button variant="primary" disabled={!ready || busy != null} busy={busy === "build"} onClick={() => void build()}>
+          {busy === "build" ? <Loader2 size={14} className="spin" aria-hidden /> : <Clapperboard size={14} aria-hidden />} Build my video
+        </Button>
+        <small className="gc-muted">{ready ? "Every shot has its footage or is skipped. The editor starts with your clips and this storyboard." : "Give each shot its footage, or skip it, to build the video."}</small>
+      </div>
+    </section>
+  );
+}

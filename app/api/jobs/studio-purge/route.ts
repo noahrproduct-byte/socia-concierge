@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isCronRequest } from "@/lib/cronAuth";
 import { dbErrorResponse } from "@/lib/dbError";
+import { pruneAnalysisCache } from "@/lib/analysisCache";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -11,7 +12,9 @@ export const maxDuration = 60;
 // or their account), within the plan's storage, so it can be posted again or
 // used in a new video. This nightly job (supabase/studio-purge-cron.sql) now
 // only clears the expiry dates clips were given before that, so nothing
-// uploaded earlier is deleted. Service role; CRON_SECRET.
+// uploaded earlier is deleted. It also deletes the analyses kept to avoid
+// paying twice (lib/analysisCache.ts) once they are 30 days old, so they are
+// gone on time whatever the traffic. Service role; CRON_SECRET.
 async function run(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   const svc = createServiceClient();
@@ -22,8 +25,10 @@ async function run(req: Request) {
     .not("expires_at", "is", null)
     .is("purged_at", null)
     .select("id");
+  // Before the clips' answer, so an error there does not keep old analyses.
+  const notPruned = await pruneAnalysisCache(svc);
   if (error) return dbErrorResponse("studio-purge", error);
-  const result = { kept: (data ?? []).length };
+  const result = { kept: (data ?? []).length, analysesPruned: notPruned.length === 0 };
   console.log("[studio-purge]", JSON.stringify(result));
   return NextResponse.json(result);
 }

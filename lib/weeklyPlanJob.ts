@@ -13,9 +13,12 @@
 // plan made since the Thursday before. Everything else is skipped and
 // counted, never guessed. The plan after onboarding (lib/initialPlan.ts) uses
 // the same inputs.
+import { jobBudgetSpent } from "./jobBudget";
+import { raiseAdminAlarm } from "./providerAlarm";
+import { rateHit } from "./oauth/runtime";
 import { allRows } from "./supabase/allRows";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getActiveWorkspace, competitorScopeId, type Workspace } from "./workspaces";
+import { getActiveWorkspace, listWorkspaces, competitorScopeId, type Workspace } from "./workspaces";
 import { brandWorkspace } from "./context";
 import { getEntitlements, canUseFeature } from "./entitlements";
 import { requireUsage } from "./planGuard";
@@ -27,9 +30,12 @@ import { recentPlanOutcomes } from "./planOutcomesLoad";
 import { generatePlan } from "./planGenerate";
 import { placePlanOnEmptyWeek } from "./planAutoPlace";
 import { alertsEnabled, recordAlerts } from "./alerts";
-import { planReadyAlert } from "./alertDetectors";
+import { planReadyAlert, planReminderAlert } from "./alertDetectors";
 import type { GenerateInput } from "./schema";
 import { startingMix } from "./planMixLoad";
+import { primaryPlatform } from "./planPlatform";
+import { openGate, type Gate } from "./backgroundAi/load";
+import type { RunCounts } from "./backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -39,14 +45,20 @@ export const MIN_POSTS = 5;
 /** Local hour on Sunday the plan is due; a missed run catches up until Monday at MONDAY_CUTOFF. */
 export const SUNDAY_HOUR = 18;
 export const MONDAY_CUTOFF = 12;
+/** Automatic plan tries per account per day (UTC). A plan that builds is never tried again that week. */
+export const PLAN_TRIES_PER_DAY = 2;
 const DAY_MS = 86400000;
 
 export type WeeklyPlanRun = {
   owners: number;
   due: number;
   generated: number;
-  skipped: Record<"not_due" | "not_entitled" | "already_this_week" | "no_account" | "too_few_posts" | "no_credit" | "over_budget" | "out_of_time", number>;
+  /** Owners sent the Sunday reminder to plan their week (plans are built by hand now). */
+  reminded: number;
+  skipped: Record<"not_due" | "not_entitled" | "already_this_week" | "no_account" | "too_few_posts" | "no_credit" | "over_budget" | "out_of_time" | "gave_up" | "job_budget" | "not_in_use", number>;
   errors: number;
+  /** A forced run's pass through the active-brand rule (lib/backgroundAi); why each "not_in_use" was skipped. */
+  gated?: RunCounts;
 };
 
 // ---------------------------------------------------------------------------
@@ -108,7 +120,8 @@ export async function planInputsFor(svc: Supa, ownerId: string, ws: Workspace | 
   const input: GenerateInput = {
     clientHandle: (brandWs?.brand_name || profile?.brand_name || snap?.name || (snap?.username ? `@${snap.username}` : "")) ?? "",
     niche: (brandWs?.niche || profile?.niche) ?? "",
-    platform: "Instagram",
+    // The platform the person chose (lib/planPlatform.ts), not always Instagram.
+    platform: primaryPlatform(profile?.platforms, { instagramConnected: Boolean(snap) }),
     brandVoice: "",
     recentPosts: "",
     competitors: "",
@@ -116,7 +129,7 @@ export async function planInputsFor(svc: Supa, ownerId: string, ws: Workspace | 
   };
   if (!input.clientHandle && !input.niche) return null;
   const outcomes = await recentPlanOutcomes(svc, ownerId, wsId).catch(() => []);
-  const evidence = await loadEvidence(svc, ownerId, snap, await competitorScopeId(svc, wsId), { outcomes, strategy: profile?.brand_detail?.strategy ?? null, location: profile?.brand_detail?.location ?? null, brandWorkspaceId: wsId, timeZone: profile?.brand_detail?.timezone ?? null });
+  const evidence = await loadEvidence(svc, ownerId, snap, await competitorScopeId(svc, wsId), { outcomes, strategy: profile?.brand_detail?.strategy ?? null, location: profile?.brand_detail?.location ?? null, brandWorkspaceId: wsId, targetPerWeek: profile?.brand_detail?.growth?.routine?.post_days ?? null, timeZone: profile?.brand_detail?.timezone ?? null, discover: (profile?.brand_detail as { discover?: unknown } | null | undefined)?.discover });
   // The week follows the brand's own way of posting: its last plan's mix of filmed and animated posts (lib/planMix.ts).
   const start = await startingMix(svc, ownerId, wsId, profile?.brand_detail ?? null).catch(() => null);
   if (start) Object.assign(input, { onCamera: start.mix.onCamera, animated: start.mix.animated });
@@ -162,13 +175,46 @@ async function owners(svc: Supa): Promise<string[]> {
   }
 }
 
+/**
+ * Whether the job may try one more automatic plan for this account today: at most PLAN_TRIES_PER_DAY a day
+ * (UTC), counted as each try starts. Past that, or when the count can't be kept, it stops and the admins
+ * hear which account gave up (once a day).
+ */
+export async function planTryAllowed(ownerId: string, now: Date): Promise<boolean> {
+  const tried = await rateHit(`weekly-plan-try:${ownerId}`, 86_400, PLAN_TRIES_PER_DAY);
+  if (tried === "ok") return true;
+  raiseAdminAlarm({
+    fingerprint: `weekly-plan-gave-up:${ownerId}:${now.toISOString().slice(0, 10)}`,
+    platform: "jobs",
+    title: "A weekly plan kept failing",
+    body: `SOCIA tried to build an automatic weekly plan for one account ${PLAN_TRIES_PER_DAY} times today and it failed each time, so it stopped trying until tomorrow. The account can still make a plan by hand. The reason is in the server log under [weekly-plan] with the account id ${ownerId}.`,
+    detail: tried === "limited" ? `weekly plan for ${ownerId} gave up after ${PLAN_TRIES_PER_DAY} tries` : `weekly plan tries for ${ownerId} couldn't be counted`,
+    now,
+  });
+  return false;
+}
+
 /** Build and store one owner's plan if it is due (or `force`). Returns a skip reason, "generated", or throws. */
-export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Date, force = false): Promise<keyof WeeklyPlanRun["skipped"] | "generated"> {
+/**
+ * The owner's own brand to plan for: their active workspace when they own it. A person whose active workspace
+ * is one they were invited into (someone else's brand) gets their own default instead: a plan is built from,
+ * charged to and stored for the owner, never into another account's brand. Unpaused only.
+ */
+export async function ownActiveWorkspace(svc: Supa, ownerId: string): Promise<Workspace | null> {
   const ws = await getActiveWorkspace(svc, ownerId);
+  if (!ws || ws.ownerId === ownerId) return ws;
+  const own = (await listWorkspaces(svc, ownerId)).filter((w) => !w.suspended);
+  return own.find((w) => w.isDefault) ?? own[0] ?? null;
+}
+
+export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Date, force = false, gate?: Gate): Promise<keyof WeeklyPlanRun["skipped"] | "generated"> {
+  const ws = await ownActiveWorkspace(svc, ownerId);
   const wsId = ws?.id ?? null;
   const [tz, last] = await Promise.all([ownerTimeZone(svc, ownerId), lastPlanAt(svc, ownerId, wsId)]);
   if (last === "unreadable") return "already_this_week";
   if (!force && !sundayPlanDue(now, tz, last)) return "not_due";
+  // Nobody asked for this plan: only for a brand someone used lately, with "Automatic niche research" on (lib/backgroundAi).
+  if (gate && !(await gate.check({ ownerId, workspaceId: wsId })).run) return "not_in_use";
 
   const ent = await getEntitlements(svc, ownerId);
   // Free has one plan a month to use by hand; the automatic plan is for paid plans.
@@ -182,6 +228,11 @@ export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Dat
 
   const inputs = await planInputsFor(svc, ownerId, ws, snap);
   if (!inputs) return "no_account";
+
+  // Every automatic job together stays under today's AI ceiling (lib/jobBudget.ts).
+  if (await jobBudgetSpent("weekly plans", now)) return "job_budget";
+  // A plan that fails is never left to be tried every 15 minutes all night (2026-11-23).
+  if (!force && !(await planTryAllowed(ownerId, now))) return "gave_up";
 
   // Paid exactly as a plan made by hand is (requireUsage): the plan's credit
   // price from the owner's balance, or the plan allowance before the credit
@@ -206,9 +257,31 @@ export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Dat
   }
 }
 
+/**
+ * Sunday's reminder instead of an automatic plan (Noah, 2026-11-23: plans are built one day at a time by the
+ * person, so SOCIA never writes a plan nobody asked for). An owner whose plan would have been due gets one
+ * bell alert a week, which costs no AI. Returns "reminded" or the skip reason.
+ */
+export async function remindWeeklyPlanFor(svc: Supa, ownerId: string, now: Date): Promise<"reminded" | "not_due" | "already_this_week" | "not_entitled"> {
+  const ws = await getActiveWorkspace(svc, ownerId);
+  const wsId = ws?.id ?? null;
+  const [tz, last] = await Promise.all([ownerTimeZone(svc, ownerId), lastPlanAt(svc, ownerId, wsId)]);
+  if (last === "unreadable") return "already_this_week";
+  if (!sundayPlanDue(now, tz, last)) return "not_due";
+  const ent = await getEntitlements(svc, ownerId);
+  if (!canUseFeature(ent, "content_plan")) return "not_entitled";
+  if (await alertsEnabled(svc)) {
+    const weekLabel = comingWeekLabel(now, tz);
+    await recordAlerts(svc, { userId: ownerId, workspaceId: wsId }, [planReminderAlert({ weekLabel, weekKey: `${now.getUTCFullYear()}-${weekLabel}` })]);
+  }
+  return "reminded";
+}
+
 /** One cron call: every owner whose Sunday plan is due now. `force` builds for everyone eligible, on any day (manual trigger). */
 export async function runWeeklyPlans(svc: Supa, now: Date = new Date(), budgetMs = 280_000, force = false): Promise<WeeklyPlanRun> {
-  const run: WeeklyPlanRun = { owners: 0, due: 0, generated: 0, skipped: { not_due: 0, not_entitled: 0, already_this_week: 0, no_account: 0, too_few_posts: 0, no_credit: 0, over_budget: 0, out_of_time: 0 }, errors: 0 };
+  const run: WeeklyPlanRun = { owners: 0, due: 0, generated: 0, skipped: { not_due: 0, not_entitled: 0, already_this_week: 0, no_account: 0, too_few_posts: 0, no_credit: 0, over_budget: 0, out_of_time: 0, gave_up: 0, job_budget: 0, not_in_use: 0 }, reminded: 0, errors: 0 };
+  // Reminders cost no AI; only a forced run builds plans, and only for brands in use.
+  const gate = force ? openGate(svc, "weekly_plan", now) : null;
   const deadline = Date.now() + budgetMs;
   const ids = await owners(svc);
   run.owners = ids.length;
@@ -217,7 +290,15 @@ export async function runWeeklyPlans(svc: Supa, now: Date = new Date(), budgetMs
     // (the next call, 15 minutes on, picks up where this one stopped).
     if (Date.now() > deadline - 180_000) { run.skipped.out_of_time++; continue; }
     try {
-      const r = await generateWeeklyPlanFor(svc, ownerId, now, force);
+      // Plans aren't built automatically any more (only by hand, or ?force=1 for an admin): the due owners get a reminder.
+      if (!force) {
+        const r = await remindWeeklyPlanFor(svc, ownerId, now);
+        if (r !== "not_due") run.due++;
+        if (r === "reminded") run.reminded++;
+        else run.skipped[r]++;
+        continue;
+      }
+      const r = await generateWeeklyPlanFor(svc, ownerId, now, force, gate ?? undefined);
       if (r !== "not_due") run.due++;
       if (r === "generated") run.generated++;
       else run.skipped[r]++;
@@ -226,5 +307,6 @@ export async function runWeeklyPlans(svc: Supa, now: Date = new Date(), budgetMs
       console.error(`[weekly-plan] ${ownerId}:`, e instanceof Error ? e.message : e);
     }
   }
+  if (gate) run.gated = await gate.finish({ generated: run.generated });
   return run;
 }

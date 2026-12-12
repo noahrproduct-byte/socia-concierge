@@ -14,8 +14,9 @@ export type ProjectTotals = { clips: number; footageSec: number; bytes: number }
 
 export const maxFileBytes = (): number => (Number(process.env.STUDIO_MAX_FILE_MB) || 500) * 1024 * 1024;
 
-export async function projectTotals(client: Supa, projectId: string): Promise<ProjectTotals> {
-  const { data, error } = await client.from("studio_clips").select("duration_s, bytes").eq("project_id", projectId).is("purged_at", null);
+/** The project's totals, counting only the owner's own clips (a clip row's project_id can be edited by its owner's session). */
+export async function projectTotals(client: Supa, projectId: string, ownerId: string): Promise<ProjectTotals> {
+  const { data, error } = await client.from("studio_clips").select("duration_s, bytes").eq("project_id", projectId).eq("user_id", ownerId).is("purged_at", null);
   if (error) throw error;
   const rows = (data ?? []) as { duration_s: number | null; bytes: number | null }[];
   return {

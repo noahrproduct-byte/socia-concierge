@@ -62,7 +62,7 @@ export default function CreditsPanel({ checkout }: { checkout: boolean }) {
       <details className="ai-prices">
         <summary>What each feature uses</summary>
         <ul>{PRICES.map((p) => <li key={p.name}><span>{p.name}</span><b>{formatCredits(p.credits)}</b></li>)}</ul>
-        <p className="ai-note">The Clipper and AI Studio show their price before each job.</p>
+        <p className="ai-note">The Clipper shows its price before each job.</p>
       </details>
       {data.ledger.length > 0 && (
         <ul className="ai-ledger">

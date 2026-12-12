@@ -69,7 +69,7 @@ export function describeGoogleError(status: number, body: unknown): PlatformAnsw
     return { ok: false, code: reasons[0] ?? "401", message: "YouTube's access has expired. Reconnect YouTube to delete from SOCIA, or delete it on YouTube.", kind: "expired" };
   }
   if (status === 403 && (reasons.includes("insufficientPermissions") || reasons.includes("insufficientScope"))) {
-    return { ok: false, code: reasons[0] ?? "403", message: "Reconnect YouTube with the broader permission (Settings, Enable uploads) to delete videos from SOCIA. Until then, delete it on YouTube.", kind: "permission" };
+    return { ok: false, code: reasons[0] ?? "403", message: "Reconnect YouTube in Settings to delete videos from SOCIA. Until then, delete it on YouTube.", kind: "permission" };
   }
   if (status === 403 && reasons.includes("forbidden")) {
     return { ok: false, code: "forbidden", message: "YouTube says this channel may not delete that video.", kind: "final" };

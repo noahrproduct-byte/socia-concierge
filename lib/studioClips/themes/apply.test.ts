@@ -52,6 +52,17 @@ describe("applyTheme", () => {
     const nod = applyTheme(edl, { ...themeById("cinematic")!, audio: { ...themeById("cinematic")!.audio, duck: 1 } }, ctx);
     expect(nod.soundtrack?.duck).toBeUndefined();
   });
+  it("ducking: on the way into a theme only where someone talks; re-applying the theme keeps the person's switch", () => {
+    // Nobody talking (two words): no ducking.
+    const quiet = applyTheme(edl, themeById("clean")!, { words: { c1: words.slice(0, 2), c2: null } });
+    expect(quiet.soundtrack?.duck).toBeUndefined();
+    // The person turned ducking off on a talking cut: a font change (same theme) leaves it off.
+    const talking = applyTheme(edl, themeById("clean")!, ctx);
+    expect(talking.soundtrack?.duck).toBe(true);
+    const off = { ...talking, soundtrack: { ...talking.soundtrack!, duck: undefined } };
+    delete off.soundtrack.duck;
+    expect(applyTheme(off, themeById("clean")!, ctx).soundtrack?.duck).toBeUndefined();
+  });
   it("every shipped theme applies without throwing and resolves back", () => {
     for (const t of THEMES) {
       const out = applyTheme(edl, t, ctx);

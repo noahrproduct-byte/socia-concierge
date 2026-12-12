@@ -19,6 +19,7 @@ import SioCorner from "@/components/sio/SioCorner";
 import Sio from "@/components/sio/Sio";
 import { usePathname, useRouter } from "next/navigation";
 import { editorPrompt, isFilmedScript } from "@/lib/assistant/editorBrief";
+import { referenceOf, sourceOfLink, type ReelSource } from "@/lib/studioClips/referenceSource";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { Sparkles, Send, ArrowRight, Check, Copy, RotateCcw, Paperclip } from "lucide-react";
 import Drawer from "./ov/Drawer";
@@ -28,6 +29,7 @@ import type { UsageSnapshot } from "@/lib/entitlements";
 import PlanNotice, { UsageLine } from "./PlanNotice";
 import ScheduleProposal from "./ask/ScheduleProposal";
 import ResearchCard from "./ask/ResearchCard";
+import { directionFromText, type CreativeDirection, type DirectionRef } from "@/lib/research/direction";
 import { ratedVideos, scopeRated } from "@/lib/assistant/rated";
 import FootageTray, { MAX_FOOTAGE, type FootageResult } from "./ask/FootageTray";
 import { acceptFor } from "./composer/MediaSection";
@@ -96,8 +98,25 @@ async function askApi(context: AskContext, messages: AskMessage[], onText?: (tex
   return { ok: true, answer: final.answer as AskAnswer, usage: (final.usage as UsageSnapshot | undefined) ?? null };
 }
 
-function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned, onAddClips }: {
+/** Follow-ups that fit the draft just written (lib/assistant/brief.ts reads them as format or revision turns). */
+function nextSteps(a: AskAnswer): string[] {
+  if (!a.draft || a.draft.kind !== "script") return [];
+  const d = a.deliverable ?? "full_script";
+  if (d === "spoken_lines") return ["Show the full script with shots", "Make it more storytelling"];
+  if (d === "filming_guide") return ["Show the full script", "Only the spoken lines"];
+  return ["Only the spoken lines", "Show the filming guide", "Make it more storytelling"];
+}
+
+function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned, onAddClips, onAsk, onChoose, chosen, editorRef }: {
   a: AskAnswer; onProposal?: ProposalHandler; applied: Record<string, string>; setApplied: (k: string, v: string) => void;
+  /** On the latest answer only: send a follow-up. */
+  onAsk?: (text: string, opts?: { moreRefs?: string[] }) => void;
+  /** On the latest answer only: choose a creative direction from its reference gallery. */
+  onChoose?: (d: CreativeDirection, label: string) => void;
+  /** gallery letters chosen after this answer */
+  chosen?: string[];
+  /** On the latest script: the Reel it's built on, for the Video editor's reference video (never its prompt). */
+  editorRef?: ReelSource | null;
   /** On the latest filmed script only: pick the clips, which then go to the AI editor with this script. */
   onAddClips?: () => void;
   /** On the latest script only: photos of the place were just scanned, so rewrite it with real spots. */
@@ -112,7 +131,18 @@ function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned, onAddC
         <button type="button" className="ov-btn ghost small" onClick={() => void copy(a.draft!.body)}>{copied === a.draft.body ? "Copied" : "Copy"}</button>
       </div>
       <pre>{a.draft.body}</pre>
-      {a.draft.kind === "script" && onPlaceScanned && <PlaceScan variant="inline" onScanned={onPlaceScanned} />}
+      {a.draft.seconds != null && a.draft.kind === "script" && <p className="ask-draft-meta">About {a.draft.seconds} seconds spoken, at a natural pace.</p>}
+      {a.notice && <p className="ask-draft-notice" role="status">{a.notice}</p>}
+      {/* Only for a business people visit: an app's or a creator's script never asks for photos of a place. */}
+      {a.draft.kind === "script" && a.placeScan && onPlaceScanned && <PlaceScan variant="inline" onScanned={onPlaceScanned} />}
+      {onAsk && nextSteps(a).length > 0 && (
+        <div className="ask-next">
+          {nextSteps(a).map((t) => <button key={t} type="button" className="ov-btn ghost small" onClick={() => onAsk(t)}>{t}</button>)}
+          <a className="ov-btn ghost small" href={`/plan?note=${encodeURIComponent(`${a.draft.title}: ${a.draft.body.slice(0, 300)}`)}`}>Add to Content Plan</a>
+          {/* The script as written here goes to the editor as its brief, without being written again (or charged again). */}
+          {isFilmedScript(a.draft) && <a className="ov-btn ghost small" href={`/studio?mode=edit&about=${encodeURIComponent(a.draft.title.slice(0, 80))}&brief=${encodeURIComponent(a.draft.body.slice(0, 1500))}${editorRef ? `&refUrl=${encodeURIComponent(editorRef.link)}${editorRef.account ? `&refBy=${encodeURIComponent(editorRef.account)}` : ""}` : ""}`}>Open in the editor</a>}
+        </div>
+      )}
       {onAddClips && isFilmedScript(a.draft) && (
         <div className="ask-to-editor">
           <p>Once you&apos;ve filmed it, add your clips here. SOCIA sends them to the AI editor with this script and its editing directions.</p>
@@ -131,7 +161,7 @@ function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned, onAddC
     return (
       <div className="ask-answer">
         {a.text && <p className="ask-text">{a.text}</p>}
-        <ResearchCard r={a.research} version={draftBox} details={lines.length ? <>{lines}</> : undefined} />
+        <ResearchCard r={a.research} version={draftBox} details={lines.length ? <>{lines}</> : undefined} chosen={chosen} onChoose={onChoose} onAsk={onAsk} />
         {a.recommendation && <div className="ov-why-block rec"><small>Recommendation</small><p>{a.recommendation}</p></div>}
       </div>
     );
@@ -251,16 +281,29 @@ export function AskDrawer({ open, onClose, context, contextLabel, suggestions, i
   }, [messages]);
   const latestScript = scriptAt >= 0 ? messages[scriptAt].answer! : null;
   const toEditor = useMemo(() => (latestScript?.draft ? { title: latestScript.draft.title, prompt: editorPrompt(latestScript.draft, { approach: latestScript.research?.approach }) } : null), [latestScript]);
+  // The creative style chosen in this chat, so the editor starts from matching direction defaults.
+  const chosenStyle = [...messages].reverse().find((m) => m.role === "user" && m.direction?.refs.length)?.direction?.refs[0]?.style ?? null;
+  // The Reel the script is built on: the one chosen from the reference gallery, else the first Instagram example the
+  // research found. It goes to the Video editor as the reference video, never into the prompt.
+  const scriptRef = useMemo((): ReelSource | null => {
+    const picked = [...messages].reverse().find((m) => m.role === "user" && m.direction?.refs.length)?.direction?.refs[0] ?? null;
+    const examples = [...messages].reverse().map((m) => m.answer?.research?.examples).find((e) => e?.length) ?? [];
+    const ex = picked ? examples.find((e) => e.url === picked.url) : examples.find((e) => e.platform === "instagram");
+    const url = picked?.url ?? ex?.url;
+    const src = url ? sourceOfLink(url, picked?.creator ?? ex?.creator ?? null, picked?.title ?? ex?.title ?? null) : null;
+    return src ? { ...src, thumb: ex?.thumb ?? null, views: ex?.views ?? null } : null;
+  }, [messages]);
   const sendToEditor = useCallback((sent: File[]) => {
     if (!toEditor) return;
-    handFiles("edit", sent, { prompt: toEditor.prompt });
+    const reference = referenceOf(scriptRef);
+    handFiles("edit", sent, { prompt: toEditor.prompt, ...(chosenStyle ? { style: chosenStyle } : {}), ...(reference ? { reference } : {}) });
     const n = sent.length;
-    const text = `Sent ${n} ${n === 1 ? "clip" : "clips"} and the script “${toEditor.title}” to the Video editor. Check the brief there, then make the video.`;
+    const text = `Sent ${n} ${n === 1 ? "clip" : "clips"} and the script “${toEditor.title}” to the Video editor, with the script as the prompt. Check the settings and what it counts there, then press Make the video.`;
     setMessages((m) => [...m, { role: "user", content: `Added ${n} ${n === 1 ? "clip" : "clips"} for “${toEditor.title}”` }, { role: "assistant", content: text, answer: { text, observed: [], derived: [], interpretation: "", recommendation: "", proposals: [], post: null, actions: [{ label: "Open the Video editor", href: "/studio?mode=edit" }] } }]);
     setFiles([]); setFileNote(null);
     router.push("/studio?mode=edit");
     onClose();
-  }, [toEditor, router, onClose]);
+  }, [toEditor, router, onClose, chosenStyle, scriptRef]);
   const footageDone = useCallback((r: FootageResult) => {
     const names = r.names.length > 3 ? `${r.names.slice(0, 3).join(", ")} and ${r.names.length - 3} more` : r.names.join(", ");
     const saved = r.drafts.length;
@@ -280,13 +323,22 @@ export function AskDrawer({ open, onClose, context, contextLabel, suggestions, i
   const chips = useMemo(() => contextChips(context, contextLabel), [context, contextLabel]);
   const sugg = suggestions ?? ASK_SUGGESTIONS[context.page];
 
-  const send = useCallback(async (text: string, base?: AskMessage[]) => {
+  const send = useCallback(async (text: string, base?: AskMessage[], extra: { direction?: CreativeDirection; moreRefs?: string[] } = {}) => {
     const q = text.trim();
     if (!q || busy) return;
-    const next: AskMessage[] = [...(base ?? messages), { role: "user", content: q }];
+    const prior = base ?? messages;
+    // "I like option B" typed in the box picks from the last gallery too (lib/research/direction.ts).
+    const lastGallery: DirectionRef[] = ([...prior].reverse().find((m) => m.role === "assistant" && m.answer?.research?.examples?.some((x) => x.letter))?.answer?.research?.examples ?? [])
+      .filter((x) => x.letter && x.style).map((x) => ({ letter: x.letter, style: x.style, title: x.title, creator: x.creator, url: x.url, techniques: x.techniques }));
+    const picked = extra.direction ?? (lastGallery.length ? directionFromText(q, lastGallery) : null) ?? undefined;
+    const next: AskMessage[] = [...prior, { role: "user", content: q, ...(picked ? { direction: picked } : {}) }];
     setMessages(next); setInput(""); setBusy(true); setError(null); setPlanError(null);
     try {
-      const r = await askApi(context, next, (t) => setLive(t.replace(/\s*\u2014\s*/g, ", ").replace(/\s*\u2013\s*/g, " to ")));
+      // The brief SOCIA returned last keeps the requirements across the chat (lib/assistant/brief.ts).
+      const brief = [...next].reverse().find((m) => m.role === "assistant" && m.answer?.brief)?.answer?.brief ?? null;
+      // The direction chosen in this chat stays with every later message.
+      const direction = [...next].reverse().find((m) => m.role === "user" && m.direction)?.direction ?? null;
+      const r = await askApi({ ...context, brief, direction, ...(picked ? { choseNow: true } : {}), ...(extra.moreRefs?.length ? { moreRefs: extra.moreRefs } : {}) }, next, (t) => setLive(t.replace(/\s*\u2014\s*/g, ", ").replace(/\s*\u2013\s*/g, " to ")));
       if (!r.ok) { setPlanError(r.planError); return; }
       const a = r.answer;
       if (r.usage) setUsage(r.usage);
@@ -350,7 +402,7 @@ export function AskDrawer({ open, onClose, context, contextLabel, suggestions, i
           )}
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ask-msg user"><p>{m.content}</p></div>
-            : <div key={i} className="ask-msg assistant"><span className="ask-avatar is-sio"><Sio size={28} shadow={false} /></span>{m.answer ? <AnswerView a={m.answer} onProposal={onProposal} applied={applied} setApplied={setApplied} onPlaceScanned={i === messages.length - 1 && !busy ? () => void send("Rewrite this script using the photos of my place, with every shot at a real spot.") : undefined} onAddClips={footage && i === scriptAt && !saving ? () => pickRef.current?.click() : undefined} /> : <p>{m.content}</p>}</div>)}
+            : <div key={i} className="ask-msg assistant"><span className="ask-avatar is-sio"><Sio size={28} shadow={false} /></span>{m.answer ? <AnswerView a={m.answer} onProposal={onProposal} applied={applied} setApplied={setApplied} onPlaceScanned={i === messages.length - 1 && !busy ? () => void send("Rewrite this script using the photos of my place, with every shot at a real spot.") : undefined} onAddClips={footage && i === scriptAt && !saving ? () => pickRef.current?.click() : undefined} onAsk={i === messages.length - 1 && !busy ? (t, o) => void send(t, undefined, { moreRefs: o?.moreRefs }) : undefined} onChoose={i === messages.length - 1 && !busy ? (d, label) => void send(label, undefined, { direction: d }) : undefined} chosen={messages.slice(i + 1).find((x) => x.role === "user" && x.direction)?.direction?.refs.map((r) => r.letter) ?? []} editorRef={i === scriptAt ? scriptRef : null} /> : <p>{m.content}</p>}</div>)}
           {busy && (
             <div className="ask-msg assistant" aria-live="polite">
               <span className="ask-avatar is-sio"><Sio size={28} shadow={false} expression="thinking" /></span>

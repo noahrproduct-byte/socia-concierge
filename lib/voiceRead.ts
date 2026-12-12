@@ -64,6 +64,23 @@ const medianOf = (xs: number[]) => { const s = [...xs].sort((p, q) => p - q); co
 export type VoiceFeatures = { seconds: number; voicedShare: number; glideShare: number; pitchHz: number | null; runs: number };
 
 export function voiceFeatures(samples: Float32Array, rate: number = VOICE_READ_RATE): VoiceFeatures {
+  return voiceFeaturesUntil(samples, rate, () => false)!;
+}
+
+/**
+ * How many frames the pitch is found for between two asks of `stop`. Measured at 16 kHz on noise (the slowest case:
+ * every frame is searched): about a tenth of a second between asks on a quiet machine, and more on a busy one (one
+ * review saw up to three quarters of a second with the machine heavily loaded). A caller's limit can be passed by
+ * that gap.
+ */
+const STOP_EVERY = 1000;
+
+/**
+ * The same measurements as voiceFeatures, worked out the same way, for a caller with a time limit: `stop` is asked
+ * every STOP_EVERY frames while the pitch is found (the slow part), and once it says yes nothing is kept and the
+ * answer is null. Never a measurement of part of the clip.
+ */
+export function voiceFeaturesUntil(samples: Float32Array, rate: number, stop: () => boolean): VoiceFeatures | null {
   const frames = Math.max(0, Math.floor((samples.length - FRAME) / HOP));
   const seconds = samples.length / rate;
   if (frames < 50) return { seconds, voicedShare: 0, glideShare: 0, pitchHz: null, runs: 0 };
@@ -74,6 +91,7 @@ export function voiceFeatures(samples: Float32Array, rate: number = VOICE_READ_R
   const scratch = new Float32Array(Math.ceil(rate / MIN_HZ) + 2);
   const f0 = new Float32Array(frames);
   for (let k = 0; k < frames; k++) {
+    if (k % STOP_EVERY === 0 && stop()) return null;
     const at = k * HOP;
     let e = 0;
     for (let j = 0; j < FRAME; j += 4) e += samples[at + j] * samples[at + j];
@@ -118,7 +136,16 @@ export const SPEECH_SHARE = 0.08;
 
 /** What kind of voice a clip has. `samples` is one channel at VOICE_READ_RATE. */
 export function readVoice(samples: Float32Array, rate: number = VOICE_READ_RATE): VoiceRead {
-  const f = voiceFeatures(samples, rate);
+  return voiceReadFrom(voiceFeatures(samples, rate));
+}
+
+/** readVoice for a caller with a time limit (voiceFeaturesUntil): the same answer, or null when `stop` said yes first. */
+export function readVoiceUntil(samples: Float32Array, rate: number, stop: () => boolean): VoiceRead | null {
+  const f = voiceFeaturesUntil(samples, rate, stop);
+  return f ? voiceReadFrom(f) : null;
+}
+
+function voiceReadFrom(f: VoiceFeatures): VoiceRead {
   const speech = f.glideShare >= SPEECH_SHARE && f.pitchHz != null;
   return { seconds: Math.round(f.seconds * 10) / 10, speechShare: Math.round(f.glideShare * 100) / 100, speech, pitchHz: speech ? f.pitchHz : null };
 }

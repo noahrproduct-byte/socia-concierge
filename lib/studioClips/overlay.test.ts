@@ -52,8 +52,10 @@ describe("the look", () => {
     const preset = { ...DEFAULT_STYLE, font: "bebas" as const };
     expect(overlayStyle({ preset, brightness: "bright" })).toBe(preset);
   });
-  it("is plain white on dark, or dark on white over dark footage", () => {
-    expect(overlayStyle({ preset: null, brightness: "ok" })).toMatchObject({ font: "inter", textBox: "dark", accent: "#111111" });
-    expect(overlayStyle({ preset: null, brightness: "dark" }).textBox).toBe("light");
+  it("is the clean default on any footage: white sans with a soft shadow, no box (2026-11-29)", () => {
+    for (const brightness of ["ok", "dark", "bright", null] as const) {
+      expect(overlayStyle({ preset: null, brightness })).toEqual(DEFAULT_STYLE);
+      expect(overlayStyle({ preset: null, brightness })).toMatchObject({ font: "montserrat", textBox: "none", captions: { box: false } });
+    }
   });
 });

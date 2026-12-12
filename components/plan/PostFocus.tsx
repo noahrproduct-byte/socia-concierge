@@ -2,12 +2,14 @@
 
 // The week's posts one at a time (Noah, 2026-11-14, after a reference that
 // shows one post as a storyboard): a strip of the week's days to move
-// between posts, then the chosen post's timed beats. Pure presentation; the
+// between posts; the chosen post's shots are ShotPlan.tsx. Pure presentation; the
 // Content Plan report (components/ContentPlanClient.tsx) owns the data and
 // the actions.
 import { Check, Film, Video, X } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import type { ReelRef } from "@/lib/trendSignals";
+import { PLAN_STEPS, type PlanStage, type PlanStatus } from "@/lib/planStage";
+import "./plan-flow.css";
 
 export type StripItem = {
   index: number;
@@ -17,6 +19,10 @@ export type StripItem = {
   title: string;
   animated: boolean;
   state: "approved" | "rejected" | "calendar" | null;
+  /** How many of plan, film, edit, post are done. */
+  stage?: PlanStage;
+  /** Where it is, in one word (lib/planStage.ts planStatus). */
+  status?: PlanStatus;
 };
 
 export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; selected: number; onSelect: (index: number) => void }) {
@@ -42,6 +48,10 @@ export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; s
               {it.animated ? <Film size={11} aria-hidden /> : <Video size={11} aria-hidden />} {it.animated ? "Animated" : "On camera"}
             </span>
             <span className="pf-chip-title">{it.title}</span>
+            {it.status && <small className={`pf-chip-status${it.status === "Posted" ? " is-posted" : ""}`}>{it.status}</small>}
+            {it.stage && it.state !== "rejected" && (
+              <span className="pl-dots" role="img" aria-label={`Step ${it.stage} of 4: ${PLAN_STEPS[it.stage - 1]}`}>{PLAN_STEPS.map((_, k) => <i key={k} className={k < it.stage! ? "on" : undefined} />)}</span>
+            )}
           </button>
         );
       })}
@@ -49,23 +59,22 @@ export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; s
   );
 }
 
-const sec = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+/** A shot's picture when "Draw the storyboard" has run (components/plan/DrawStoryboard.tsx): a link to the drawing, or still drawing. */
+export type ShotFrame = { url: string | null; drawing: boolean };
 
-/** The post's timed beats as a row of cards. Text only: SOCIA never shows a made-up picture of a shot. */
-export function Storyboard({ beats }: { beats: PlanBeat[] }) {
+/** Plan, film, edit, post as one track: the steps done, the one in hand, the ones to come. */
+export function PlanTrack({ stage, status }: { stage: PlanStage; status?: PlanStatus }) {
   return (
-    <ol className="pf-board" aria-label="The video, beat by beat">
-      {beats.map((b, k) => (
-        <li key={k} className="pf-beat">
-          <span className="pf-beat-head">
-            <span className="pf-beat-n">{String(k + 1).padStart(2, "0")}</span>
-            <span className="pf-beat-time">{sec(b.from)} to {sec(b.to)}</span>
-          </span>
-          <b>{b.label}</b>
-          <p>{b.show}</p>
-          {b.say && <p className="pf-beat-say"><span className="sr-only">Said: </span>&ldquo;{b.say}&rdquo;</p>}
-        </li>
-      ))}
+    <ol className="pl-track" aria-label={status ? `${status}, step ${Math.min(4, stage + 1)} of 4` : `Step ${Math.min(4, stage + 1)} of 4`}>
+      {PLAN_STEPS.map((name, k) => {
+        const state = k < stage ? "done" : k === stage ? "now" : "todo";
+        return (
+          <li key={name} className={`is-${state}`} aria-current={state === "now" ? "step" : undefined}>
+            <i aria-hidden>{state === "done" ? <Check size={14} /> : k + 1}</i>
+            <span>{name}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

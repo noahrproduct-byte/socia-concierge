@@ -23,14 +23,14 @@ export const NAV: NavEntry[] = [
   // Discover: competitors, trending accounts and Reels in the niche.
   { href: "/discover", label: "Discover", key: "discover", group: "intelligence" },
   // Plan: the weekly Content Plan, with the Calendar under it.
-  { href: "/plan", label: "Content Plan", key: "plan", group: "plan" },
+  { href: "/plan", label: "Planner", key: "plan", group: "plan" },
   { href: "/plan/calendar", label: "Calendar", key: "calendar", group: "plan" },
+  // Autopilot (Growth+): footage uploaded over time turned into video ideas and drafts. In Plan so the More panel shows it.
+  { href: "/autopilot", label: "Autopilot", key: "autopilot", group: "plan" },
   // The multi-platform composer.
   { href: "/create", label: "Create post", key: "create", group: "create" },
   { href: "/studio", label: "Content Studio", key: "studio", group: "create" },
   { href: "/clipper", label: "AI Clipper", key: "clipper", group: "create" },
-  // AI Studio (Pro and Scale); the page shows the upgrade on lower plans.
-  { href: "/ai-studio", label: "AI Studio", key: "ai-studio", group: "create" },
   // AI comment replies (Growth+): drafts a reply to every new comment for approval.
   { href: "/comments", label: "Comments", key: "comments", group: "manage" },
   // Contacts (Starter+): commenters and sign-ups, with tags, notes and a sign-up page.
@@ -39,21 +39,25 @@ export const NAV: NavEntry[] = [
 ];
 
 /**
- * The dock: the five daily destinations, linked directly from the floating
+ * The dock: the four daily destinations, linked directly from the floating
  * headbar on desktop and from the bottom tab bar on phones (redesign brief,
  * 2026-11-03; order by Noah, 2026-11-05: how it went before what's next):
- * Home, Analytics, Plan, Create and Inbox. Discover, Studio,
+ * Dashboard (Analytics folded into it, 2026-11-20), Planner, Content Studio and Inbox. Discover, Studio,
  * Reports, the weekly roundup and Settings sit one click deeper, in the More
  * panel and the command menu. `also` lists sections that light up the same
  * dock item.
  */
 export const DOCK: { key: string; label: string; also?: string[] }[] = [
-  { key: "dashboard", label: "Home" },
-  { key: "analytics", label: "Analytics" },
-  { key: "plan", label: "Plan", also: ["calendar"] },
-  { key: "create", label: "Create" },
+  { key: "dashboard", label: "Dashboard", also: ["analytics"] },
+  // Planner: the plan, the Calendar and the post builder are one flow (Umar, 2026-11-21).
+  { key: "plan", label: "Planner", also: ["calendar", "create"] },
+  // Content Studio holds the AI Clipper too (its tile), so it lights it.
+  { key: "studio", label: "Content Studio", also: ["clipper"] },
   { key: "comments", label: "Inbox" },
 ];
+
+/** Groups the More panel leaves out: every section in them is one press from the dock (Planner, Content Studio). */
+export const MORE_HIDDEN: NavGroup[] = ["create"];
 
 /** The dock item a section lights up ("calendar" → "plan"), or null when it isn't on the dock. */
 export function dockKeyFor(key: string | null): string | null {

@@ -7,7 +7,9 @@
 // platforms that actually have a real daily series.
 
 import { useState } from "react";
-import { Users, FileText, Heart, ArrowRight, Sparkles } from "lucide-react";
+import { Users, FileText, Heart, ArrowRight, Lightbulb } from "lucide-react";
+import { useAnalyticsSection } from "./analytics/AnalyticsFrame";
+import { CAPABILITIES, SECTIONS, type AnalyticsPlatform, type Support } from "@/lib/analyticsSections";
 import MultiLineChart, { type OverlayLine } from "./ov/MultiLineChart";
 import StatTile from "./ov/StatTile";
 import { platformMark, PLATFORM_TINT as TINT } from "./platformMarks";
@@ -59,6 +61,36 @@ function PlatformCard({ s, onOpen }: { s: PlatformSummary; onOpen: (p: string) =
   );
 }
 
+const SUPPORT: Record<Support, string> = { full: "Available", partial: "Partly available", none: "Not available" };
+
+/** Outside Overview, each section is per platform (metrics don't combine): what each connected platform offers there. */
+function SectionByPlatform({ section, platforms, onOpen }: { section: (typeof SECTIONS)[number]["id"]; platforms: PlatformSummary[]; onOpen: (p: string) => void }) {
+  const label = SECTIONS.find((s) => s.id === section)?.label ?? "";
+  const connected = platforms.filter((p) => p.connected && p.platform in CAPABILITIES);
+  return (
+    <section className="ov-card" aria-labelledby="ap-sec-h">
+      <div className="ov-card-head wrap">
+        <h2 id="ap-sec-h">{label} by platform</h2>
+        <span className="ov-card-sub">Each platform measures this differently, so SOCIA doesn&apos;t add them together. Open one to see it.</span>
+      </div>
+      <div className="pa-unavail"><ul>
+        {connected.map((p) => {
+          const cap = CAPABILITIES[p.platform as AnalyticsPlatform][section];
+          return (
+            <li key={p.platform}>
+              <b>{PLATFORM_NAME[p.platform] ?? p.label} · {SUPPORT[cap.support]}</b>
+              <span>{cap.note}</span>
+              <button type="button" className="ov-link" onClick={() => onOpen(p.platform)}>Open {PLATFORM_NAME[p.platform] ?? p.platform} <ArrowRight size={13} /></button>
+            </li>
+          );
+        })}
+      </ul></div>
+    </section>
+  );
+}
+
+const PLATFORM_NAME: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+
 export default function AllPlatformsAnalytics({
   data,
   overlay,
@@ -70,7 +102,9 @@ export default function AllPlatformsAnalytics({
   today?: string;
   onOpen: (p: string) => void;
 }) {
+  const { section } = useAnalyticsSection();
   const [gran, setGran] = useState<Granularity>("day");
+  if (section !== "overview") return <SectionByPlatform section={section} platforms={data.platforms} onOpen={onOpen} />;
   const hasOverlay = overlay.lines.some((l) => l.points.some((p) => p.value != null));
 
   return (
@@ -112,7 +146,7 @@ export default function AllPlatformsAnalytics({
       </section>
 
       <section className="ov-card">
-        <div className="ov-card-head"><h2><Sparkles size={15} /> SOCIA insights</h2></div>
+        <div className="ov-card-head"><h2><span className="ov-h-ico primary"><Lightbulb size={14} /></span> Key Insights</h2></div>
         <ul className="pa-unavail">
           {data.insights.map((i) => (
             <li key={i.id}><b>{i.title}</b><span>{i.body}</span></li>

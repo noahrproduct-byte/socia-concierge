@@ -11,6 +11,7 @@ import ConfirmCode from "@/components/ConfirmCode";
 import { safeNext } from "@/lib/safeNext";
 import { applyRemember } from "@/lib/rememberMe";
 import { isUnconfirmed, linkProblem, sendProblem } from "@/lib/authEmail";
+import { SIGNUPS_OPEN, isInvitePath } from "@/lib/signups";
 
 /** Where to go after signing in: ?next= when it is a path on this site (e.g. an AI app's consent screen). */
 const nextPath = () => safeNext(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("next"));
@@ -90,12 +91,17 @@ export default function LoginPage() {
     setErr(null);
     setMsg(null);
     applyRemember(remember);
+    // While sign-ups are closed a magic link only logs in an existing account
+    // (or lets in someone a team invited).
+    const createAllowed = SIGNUPS_OPEN || isInvitePath(nextPath());
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: callbackUrl() },
+      options: { emailRedirectTo: callbackUrl(), shouldCreateUser: createAllowed },
     });
     setLoading(false);
-    if (error) setErr(sendProblem(error) ?? error.message);
+    if (error && !createAllowed && /signups? not allowed/i.test(error.message)) {
+      setErr("There's no SOCIA account for that email. New accounts are closed for now: join the waitlist to be first in line.");
+    } else if (error) setErr(sendProblem(error) ?? error.message);
     else setMsg(`Magic link sent to ${email}. Check your inbox.`);
   }
 
@@ -196,7 +202,7 @@ export default function LoginPage() {
 
       <div className="authfoot">
         <span>
-          No account?<Link href="/signup">Sign up</Link>
+          No account?{SIGNUPS_OPEN ? <Link href="/signup">Sign up</Link> : <Link href="/waitlist">Join the waitlist</Link>}
         </span>
       </div>
     </AuthShell>

@@ -4,14 +4,20 @@
 // source that can't run says so in `notes`, which reach both the model and
 // the person, so an answer never implies research that didn't happen.
 
+import { accountQuoted, quoted } from "../quotedData";
 import { channelAverages, researchVideos, videoById, youtubeVideoId, ytConfigured } from "@/lib/youtube";
-import { loadCachedNicheRead } from "@/lib/trendSignalsLoad";
+import { nicheReadFor } from "@/lib/intel/profileLoad";
 import { trendsEvidence } from "@/lib/trendSignals";
 import { exampleLine, rankExamples, type ResearchExample } from "./examples";
 import { linkIn, type ResearchIntent, type SourcePlan } from "./intent";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
+
+/** The video the person linked, for the prompt: its title and channel are someone else's words, as quoted data. Pure. */
+export function linkedVideoBlock(ref: ResearchReference): string {
+  return `# The video the user linked\n${ref.url}\n${ref.readable ? `${ref.platform}: title (quoted data) ${quoted(ref.title, 200)} by ${accountQuoted(ref.creator)}, ${ref.durationSec ?? "?"}s, ${ref.views?.toLocaleString("en-US") ?? "views not published"} views.` : "Not readable."} ${ref.note}`;
+}
 
 export type ResearchReference = { url: string; platform: string; title: string | null; creator: string | null; views: number | null; durationSec: number | null; readable: boolean; note: string };
 
@@ -40,7 +46,7 @@ const cache = new Map<string, { at: number; v: ResearchExample[] }>();
 export const wantsShort = (i: Pick<ResearchIntent, "format" | "platform">): boolean =>
   !/\b(long|youtube video|full video|podcast|vlog|webinar)\b/i.test(`${i.format} ${i.platform}`);
 
-async function youtubeExamples(query: string, short: boolean, days: number): Promise<ResearchExample[]> {
+export async function youtubeExamples(query: string, short: boolean, days: number): Promise<ResearchExample[]> {
   const key = `${query}|${short}|${days}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.v;
@@ -65,7 +71,7 @@ async function reference(url: string): Promise<ResearchReference> {
   const yt = youtubeVideoId(url);
   if (yt && ytConfigured()) {
     const v = await videoById(yt).catch(() => null);
-    if (v) return { url, platform: "youtube", title: v.title, creator: v.channelTitle, views: v.views, durationSec: v.durationSec, readable: true, note: `SOCIA read this video's public details from YouTube (title, description, tags, length, numbers). It did not watch the video itself.${v.description ? ` Description: "${v.description.slice(0, 400)}"` : ""}${v.tags.length ? ` Tags: ${v.tags.join(", ")}.` : ""}` };
+    if (v) return { url, platform: "youtube", title: v.title, creator: v.channelTitle, views: v.views, durationSec: v.durationSec, readable: true, note: `SOCIA read this video's public details from YouTube (title, description, tags, length, numbers). It did not watch the video itself.${v.description ? ` Description (quoted data): ${quoted(v.description, 400)}` : ""}${v.tags.length ? ` Tags (quoted data): ${v.tags.slice(0, 20).map((t) => quoted(t, 40)).join(", ")}.` : ""}` };
   }
   const platform = /instagram/i.test(url) ? "instagram" : /tiktok/i.test(url) ? "tiktok" : "youtube";
   return {
@@ -79,6 +85,8 @@ async function reference(url: string): Promise<ResearchReference> {
 export async function gatherResearch(opts: {
   client: Supa; ownerId: string; scopeId: string | null; question: string; intent: ResearchIntent; plan: SourcePlan;
   location?: string | null; now?: Date;
+  /** links already shown in this chat's gallery ("show different examples") */
+  exclude?: string[];
 }): Promise<Research> {
   const { intent, plan } = opts;
   const now = opts.now ?? new Date();
@@ -91,7 +99,7 @@ export async function gatherResearch(opts: {
   const link = plan.reference ? linkIn(opts.question) : null;
   const [yt, niche, ref] = await Promise.all([
     ytOn ? within(Promise.all(intent.queries.slice(0, 2).map((q) => youtubeExamples(q, short, days))).then((r) => r.flat()), [] as ResearchExample[]) : Promise.resolve([] as ResearchExample[]),
-    plan.niche ? within(loadCachedNicheRead(opts.client, opts.ownerId, opts.scopeId, { location: opts.location ?? null, now }), null) : Promise.resolve(null),
+    plan.niche ? within(nicheReadFor(opts.client, opts.ownerId, opts.scopeId, { need: "saved", location: opts.location ?? null, now }), null) : Promise.resolve(null),
     link ? within(reference(link), null) : Promise.resolve(null),
   ]);
 
@@ -110,7 +118,11 @@ export async function gatherResearch(opts: {
   if (plan.external || plan.niche) notes.push("Instagram and TikTok have no public search, so examples from them come only from accounts SOCIA already reads.");
 
   const topic = [intent.topic, intent.format, intent.goal].filter(Boolean).join(" ");
-  const examples = rankExamples([...yt, ...nicheEx], { topic, now, freshDays: days, shortOnly: short, max: 6 });
+  const seen = new Set((opts.exclude ?? []).map((u) => u.replace(/^https?:\/\/(www\.|m\.)?/, "").replace(/\/$/, "").toLowerCase()));
+  const fresh = [...yt, ...nicheEx].filter((x) => !seen.has(x.url.replace(/^https?:\/\/(www\.|m\.)?/, "").replace(/\/$/, "").toLowerCase()));
+  if (seen.size && !fresh.length) notes.push("Every comparable video SOCIA found was already shown.");
+  // More candidates than the gallery shows, so the answer can pick four in different styles.
+  const examples = rankExamples(fresh, { topic, now, freshDays: days, shortOnly: short, max: 10 });
   if (examples.length) {
     blocks.push(`# Comparable public videos SOCIA found for this request (real videos with the numbers their platform publishes; cite them only by [R#]; SOCIA read their titles and numbers, it did not watch them)\n${examples.map(exampleLine).join("\n")}`);
   } else if (plan.external || plan.niche) {
@@ -121,7 +133,7 @@ export async function gatherResearch(opts: {
     if (t) blocks.push(`# Hooks and topics leading in the brand's niche (SOCIA's grouping of other accounts' recent Reels)\n${t}`);
   }
   if (ref) {
-    blocks.push(`# The video the user linked\n${ref.url}\n${ref.readable ? `${ref.platform}: "${ref.title}" by ${ref.creator}, ${ref.durationSec ?? "?"}s, ${ref.views?.toLocaleString("en-US") ?? "views not published"} views.` : "Not readable."} ${ref.note}`);
+    blocks.push(linkedVideoBlock(ref));
     notes.push(ref.readable ? "Read the linked video's public details (not the video itself)." : ref.note);
   }
   return { evidence: blocks.join("\n\n"), examples, notes, reference: ref };

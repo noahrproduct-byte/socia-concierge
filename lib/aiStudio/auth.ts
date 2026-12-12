@@ -31,7 +31,7 @@ export async function aiRequest(feature: FeatureKey, opts: { mutate?: boolean } 
   return { ok: true, ctx, ent, viewerId: user.id };
 }
 
-export const MIGRATION_HINT = "The AI Clipper and AI Studio need their database tables. Run supabase/ai-studio.sql in the Supabase SQL editor.";
+export const MIGRATION_HINT = "The AI Clipper needs its database tables. Run supabase/ai-studio.sql in the Supabase SQL editor.";
 export const isMissingTable = (e: unknown): boolean => /relation .* does not exist|PGRST205|PGRST202|Could not find the (table|function)/i.test((e as Error)?.message ?? String(e));
 
 const SERVER_ERROR = "SOCIA hit an error on its side. Try again in a moment.";

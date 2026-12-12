@@ -1,0 +1,39 @@
+/* The visual previews on My editing style (components/editingStyle/Previews.tsx). Tokens only, no motion, no card
+   around a drawing: each sits on its row with its sentence under it. Labels are HTML, so they keep their size at
+   every width; the drawings stretch to the row and never push it sideways. */
+
+.es-pv { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; max-width: 68ch; margin: 0; }
+.es-pv-says { margin: 0; color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.es-pv-svg { display: block; width: 100%; overflow: visible; }
+
+/* The range bar. The scale is inset by a mark's width, so a circle at either end stays inside the row. */
+.es-pv-scale { padding-inline: var(--sp-2); }
+.es-pv-svg--bar { height: var(--sp-8); }
+.es-pv-axis { stroke: var(--chart-axis); stroke-width: 1; }
+/* SOCIA's range: a shaded band. The customer's own: an outline. */
+.es-pv-band { stroke: var(--accent-subtle); stroke-width: var(--sp-5); }
+.es-pv-range line { stroke: var(--chart-series); stroke-width: 1.5; }
+/* A video that agrees is a tick; one that differs an open circle. */
+.es-pv-mark--agrees { stroke: var(--chart-series); stroke-width: 2; }
+.es-pv-mark--differs { stroke: var(--ink-2); stroke-width: 1.5; fill: var(--background); }
+.es-pv-ends { display: flex; justify-content: space-between; gap: var(--sp-3); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
+
+/* The shot rows: a video's name, then its shots; the name above the strip on a phone. */
+.es-pv-group { margin: var(--sp-1) 0 0; color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.es-pv-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.es-pv-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.es-pv-row-name { min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.es-pv-row-says { min-width: 0; color: var(--ink-3); }
+.es-pv-svg--strip { height: var(--sp-4); }
+/* Each shot a block; the page's own ground between two shots marks the cut. */
+.es-pv-shot { fill: var(--chart-series-3); stroke: var(--background); stroke-width: 1; }
+@media (max-width: 560px) {
+  .es-pv-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The caption sample: two frames side by side at every width (the sentence under them says left and right). */
+.es-pv-frames { display: grid; grid-template-columns: repeat(2, minmax(0, 200px)); gap: var(--sp-3); }
+.es-pv-frame { min-width: 0; aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--r-control); border: 1px solid var(--border); }
+
+/* Inside "Why SOCIA says this", under the sentence about what was measured. */
+.es-facts dd > .es-pv { margin-top: var(--sp-2); }

@@ -2,6 +2,7 @@
 // or words on screen, no footage) and which need real filming. One model call over the week; the
 // person sees each day's reason and can change the choice. Server only.
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import type { Ctx } from "@/lib/context";
 
@@ -49,12 +50,12 @@ export async function pickAnimatedDays(ctx: Ctx, days: PlanDay[]): Promise<DayPi
   // Sorting a week's posts is an easier task, on the fast model (lib/anthropic.ts).
   const model = modelFor("animated_pick");
   const res = await anthropic.messages.create({
-    model, max_tokens: 2000, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, "low") },
+    model, max_tokens: TASKS.animated_pick.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.animated_pick.effort) },
     messages: [{ role: "user", content: `# The week's posts (index in brackets)\n${lines}` }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ctx.ownerId, "animated_pick", res);
+  recordAiUsage(ctx.ownerId, "animated_pick", res, { task: "animated_pick" });
   const block = res.content.find((b: { type: string }) => b.type === "text");
   const text = block && "text" in block ? (block as { text: string }).text : "";
   let raw: unknown = null;

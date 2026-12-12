@@ -5,6 +5,7 @@
 import { allRows } from "./supabase/allRows";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { syncTikTok } from "./tiktokData";
+import type { TtVideoWithBase } from "./tiktokDaily";
 import { writePlatformSnapshot } from "./platformSnapshots";
 
 export type TikTokSyncRun = { platform: "tiktok"; day: string; accounts: number; synced: number; skipped: number; errors: number };
@@ -24,9 +25,10 @@ export async function runTikTokDailySync(supabase: SupabaseClient, now = new Dat
   const deadline = Date.now() + budgetMs;
   const run: TikTokSyncRun = { platform: "tiktok", day, accounts: 0, synced: 0, skipped: 0, errors: 0 };
 
-  type Row = { user_id: string; workspace_id?: string | null; open_id: string | null; access_token: string | null; last_synced_at: string | null; plan_suspended_at?: string | null };
+  type Row = { user_id: string; workspace_id?: string | null; open_id: string | null; access_token: string | null; last_synced_at: string | null; plan_suspended_at?: string | null; videos?: unknown };
   let rows: Row[] | null = null;
   for (const cols of [
+    "user_id, workspace_id, open_id, access_token, last_synced_at, plan_suspended_at, videos",
     "user_id, workspace_id, open_id, access_token, last_synced_at, plan_suspended_at",
     "user_id, open_id, access_token, last_synced_at",
   ]) {
@@ -40,7 +42,8 @@ export async function runTikTokDailySync(supabase: SupabaseClient, now = new Dat
   for (const r of usable) {
     if (Date.now() > deadline) break;
     if (r.last_synced_at && now.getTime() - new Date(r.last_synced_at).getTime() < everyMs) { run.skipped++; continue; }
-    const res = await syncTikTok(supabase, r.user_id, r.workspace_id ?? null).catch(() => null);
+    const previous = Array.isArray(r.videos) ? (r.videos as TtVideoWithBase[]) : r.videos === undefined ? undefined : null;
+    const res = await syncTikTok(supabase, r.user_id, r.workspace_id ?? null, previous, now).catch(() => null);
     if (!res || (!res.profile && !res.videos)) { run.errors++; continue; }
     run.synced++;
     const accountId = res.profile?.openId ?? r.open_id;
@@ -48,7 +51,8 @@ export async function runTikTokDailySync(supabase: SupabaseClient, now = new Dat
       await writePlatformSnapshot(
         supabase,
         { user_id: r.user_id, workspace_id: r.workspace_id ?? null, platform: "tiktok", account_id: accountId, day },
-        { followers: res.profile.followers },
+        // Views: the observed change at today's first sync (null when not measurable), never a lifetime total.
+        { followers: res.profile.followers, ...(res.observed?.views != null ? { views: res.observed.views, source: "tiktok_observed" } : {}) },
       ).catch(() => false);
     }
   }

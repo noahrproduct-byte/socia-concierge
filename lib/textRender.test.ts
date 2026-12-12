@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASPECTS } from "./studioClips/types";
-import { fitMessage, isRtl, layoutTextLayer, normalizeText, wrapParagraph, type Measure } from "./textRender";
+import { fitMessage, isRtl, layoutTextLayer, normalizeText, wrapBalanced, wrapParagraph, type Measure } from "./textRender";
 import { TEXT_PRESETS, TEXT_PRESET_IDS, charCount, clampChars, clampWords, fitLine, defaultTiming, frameScale, presetForRole, presetForLine, presetInStyle, asStepLabel, becomesStepLabel, presetOf, safeZoneFor, type TextPresetId, type TextSlot, presetInFont, readableOn } from "./textPresets";
 import { CAPCUT_FONTS } from "./studioClips/style";
 
@@ -74,11 +74,24 @@ describe("presets", () => {
     expect(presetOf({ presetId: "nope", role: "cta" }).id).toBe("callout_box");
     expect(presetOf({}).id).toBe("caption_bar");
   });
-  it("set an opening written as two lines as a Hook Pair, and keep old cuts on their look (2026-11-11 study)", () => {
-    expect(presetForLine("opening", "straight from\nTHE DECK").id).toBe("hook_pair");
+  it("set a new line in the plain look for its role, never the Hook Pair or the boxed Label, and keep old cuts on their look (2026-11-29)", () => {
+    expect(presetForLine("opening", "straight from\nTHE DECK").id).toBe("hook_title");
     expect(presetForLine("opening", "Fresh out of the oven").id).toBe("hook_title");
     expect(presetForLine("mid", "the first\ncut").id).toBe("caption_bar");
+    expect(presetForLine("cta", "Book today").id).toBe("caption_bar");
     expect(presetForRole("opening").id).toBe("hook_title");
+    expect(presetForRole("cta").id).toBe("callout_box");
+  });
+  it("draw nothing around the words when the text background is None, and leave a label's own box", () => {
+    for (const id of ["hook_title", "caption_bar", "step_label", "hook_pair"] as const) {
+      const p = presetInStyle(TEXT_PRESETS[id], "montserrat", "plain");
+      expect(p.box.kind).toBe("shadow");
+      expect(p.box.shadow).toBeUndefined();
+      expect(p.box.halo).toBeUndefined();
+      expect(p.box.strokeRatio).toBeUndefined();
+    }
+    expect(presetInStyle(TEXT_PRESETS.callout_box, "montserrat", "plain").box.kind).toBe("fill");
+    expect(presetInStyle(TEXT_PRESETS.hook_title, "montserrat", "none").box.shadow).toBeDefined();
   });
   it("draw outlined looks with the clean shadow unless the video is set to the outline, and the other way round", () => {
     expect(presetInStyle(TEXT_PRESETS.hook_title, "montserrat", "none").box.kind).toBe("shadow");
@@ -120,12 +133,14 @@ describe("presets", () => {
 });
 
 describe("Step Label (2026-11-11 food study)", () => {
-  it("is small, in the middle, and keeps its lighter weight in the video's font", () => {
+  it("is a label, not a title, in the middle, and keeps its lighter weight in the video's font", () => {
     const l = lay("step_label", "green onions");
     expect(l.fits).toBe(true);
-    expect(l.lines[0].fontSize).toBeLessThanOrEqual(58);
+    // Readable on a phone since Noah's 2026-11-25 review, still well under a title.
+    expect(l.lines[0].fontSize).toBeLessThanOrEqual(66);
+    expect(l.lines[0].fontSize).toBeGreaterThanOrEqual(50);
     expect(TEXT_PRESETS.step_label.slot).toBe("middle");
-    expect(presetInStyle(TEXT_PRESETS.step_label, "montserrat", "none").font.weight).toBe(600);
+    expect(presetInStyle(TEXT_PRESETS.step_label, "montserrat", "none").font.weight).toBe(700);
     expect(presetInStyle(TEXT_PRESETS.step_label, "anton", "none").font.weight).toBe(400);
     expect(presetInStyle(TEXT_PRESETS.hook_title, "tiktok", "none").font.weight).toBe(800);
   });
@@ -287,5 +302,20 @@ describe("text backgrounds (BUG-03: the Style tab's boxes draw)", () => {
     expect(readableOn("#ffffff")).toBe("#000000");
     expect(readableOn("#000000")).toBe("#ffffff");
     expect(readableOn("#5b4bd6")).toBe("#ffffff");
+  });
+});
+
+describe("balanced lines (Noah, 2026-11-25)", () => {
+  const mono: Measure = (t) => t.length * 10;
+  it("never leaves one word hanging when the lines can be evened out", () => {
+    const greedy = wrapParagraph("one creamy bite at a time", 210, "x", mono);
+    expect(greedy.map((l) => l.text)).toEqual(["one creamy bite at a", "time"]);
+    const even = wrapBalanced("one creamy bite at a time", 210, "x", mono);
+    expect(even).toHaveLength(2);
+    expect(even.map((l) => l.text)).toEqual(["one creamy", "bite at a time"]);
+    expect(even.every((l) => l.text.includes(" "))).toBe(true);
+  });
+  it("leaves a line that fits alone as one line", () => {
+    expect(wrapBalanced("green onions", 400, "x", mono).map((l) => l.text)).toEqual(["green onions"]);
   });
 });

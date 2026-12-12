@@ -18,10 +18,7 @@ describe("ticksFor: one tick per post read", () => {
 });
 
 describe("offline platforms", () => {
-  it("says Facebook and TikTok aren't open yet, and nothing about the others", () => {
-    expect(offlineReason("Facebook")).toMatch(/aren't open yet/);
-    expect(offlineReason("tiktok")).toMatch(/aren't open yet/);
-    expect(offlineReason("instagram")).toBeNull();
-    expect(offlineReason("YouTube")).toBeNull();
+  it("lists none: every platform is open", () => {
+    for (const p of ["Facebook", "tiktok", "instagram", "YouTube"]) expect(offlineReason(p)).toBeNull();
   });
 });

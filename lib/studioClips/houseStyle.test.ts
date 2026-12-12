@@ -94,6 +94,15 @@ describe("applyHouseStyle", () => {
     expect(applyHouseStyle(briefed, [clip("a", 20), clip("b", 20)]).edl.targetSec).toEqual({ min: 15, max: 30 });
   });
 
+  it("keeps the asked length when the caller says the cut is from a brief, before the brief is attached (2026-11-26)", () => {
+    // The real pipeline shapes the cut first and attaches the brief after: the cut has no `brief` yet here.
+    const long = { ...edl([seg("s1", "a", 0, 3, { role: "opener" }), seg("s2", "b", 0, 12), seg("s3", "a", 4, 19, { role: "ending" })], "food_reel"), targetSec: { min: 25, max: 30 } };
+    const { edl: out, changes } = applyHouseStyle(long, [clip("a", 20), clip("b", 20)], { briefed: true });
+    expect(out.targetSec).toEqual({ min: 25, max: 30 });
+    expect(out.segments.reduce((a, s) => a + s.out - s.in, 0)).toBe(30);
+    expect(changes.map((c) => c.rule)).not.toContain("length");
+  });
+
   it("moves an on-screen ask into the caption but keeps an address or a date as a label", () => {
     const base2 = edl([seg("s1", "a", 0, 3, { role: "opener" }), seg("s2", "b", 0, 3, { role: "ending" })], "food_reel");
     const r = applyHouseStyle({ ...base2, text: [line("t1", 0, 2, "Lunch rush", "opening"), line("t2", 4, 6, "Follow for more", "cta")] }, [clip("a", 10), clip("b", 10)]);
@@ -104,14 +113,15 @@ describe("applyHouseStyle", () => {
     expect(addr.changes.filter((c) => c.rule === "cta")).toHaveLength(0);
   });
 
-  it("puts the opening line on the first frame and asks for one when it is missing, never inventing it", () => {
+  it("puts an opening line the cut has on the first frame; a cut without one is left without one, and no note asks for one", () => {
     const base2 = edl([seg("s1", "a", 0, 3, { role: "opener" }), seg("s2", "b", 0, 3, { role: "ending" })], "product_ab");
     const late = applyHouseStyle({ ...base2, text: [line("t1", 1.2, 3, "Which one would you take?", "opening")] }, [clip("a", 10), clip("b", 10)]);
     expect(late.edl.text[0].at).toBe(0);
     expect(late.changes.map((c) => c.rule)).toContain("opening");
     const none = applyHouseStyle(base2, [clip("a", 10), clip("b", 10)]);
     expect(none.edl.text).toEqual([]);
-    expect(none.edl.notes.some((n) => /opening line/.test(n))).toBe(true);
+    // Whether a cut needs an opening line is the edit's decision (Noah, 2026-11-29), never a nag in the notes.
+    expect(none.edl.notes.some((n) => /opening line/i.test(n))).toBe(false);
     expect(none.changes).toEqual([]);
     // a one-take skit may open on a visual setup instead
     const skit = applyHouseStyle(edl([seg("s1", "a", 0, 8, { role: "opener" })], "one_take_skit"), [clip("a", 10)]);

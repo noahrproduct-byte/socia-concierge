@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { SIGNUPS_OPEN, START_HREF, START_LABEL } from "@/lib/signups";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -144,8 +145,8 @@ export default function HomeWindow({ signedIn }: { signedIn: boolean }) {
                   </button>
                   <div id={panel} className="hm-row-why" hidden={!on}>
                     <p>{r.why}</p>
-                    <Link href={signedIn ? r.href : "/signup"} className="hm-btn hm-btn--primary hm-btn--sm">
-                      {signedIn ? r.action : "Sign up free to see yours"}
+                    <Link href={signedIn ? r.href : START_HREF} className="hm-btn hm-btn--primary hm-btn--sm">
+                      {signedIn ? r.action : SIGNUPS_OPEN ? "Sign up free to see yours" : START_LABEL}
                     </Link>
                   </div>
                 </div>

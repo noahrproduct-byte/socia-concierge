@@ -106,11 +106,11 @@ describe("plan evidence: competitors", () => {
         },
       ],
     );
-    expect(b).toContain("- @rivalpizza (Rival Pizza) · Instagram · direct competitor · followers not published · Nashville, TN");
+    expect(b).toContain('- @rivalpizza (name: "Rival Pizza") · Instagram · direct competitor · followers not published · location "Nashville, TN"');
     expect(b).not.toContain("@rivalpizza · Instagram · tracked by the user");
     expect(b).toContain("- @someone · YouTube · tracked by the user · no public numbers read for this account yet");
     expect(b).toContain(
-      '- "I tried 5 crusts" by Pizza Guy (YouTube, 2026-08-20) · 45,000 views, 1,200 likes · 3.4× that creator\'s median · patterns: Comparison · why it matters: Format fits the account',
+      '- "I tried 5 crusts" by "Pizza Guy" (YouTube, 2026-08-20) · 45,000 views, 1,200 likes · 3.4× that creator\'s median · patterns: Comparison · why it matters (web-research note, quoted data): "Format fits the account"',
     );
     expect(b).toContain("Winning content SOCIA found in this niche (1");
   });
@@ -137,7 +137,7 @@ describe("plan evidence: the numbers SOCIA read from Instagram", () => {
       [],
       snaps,
     );
-    expect(b).toContain("- @rivalpizza (Rival Pizza) · Instagram · direct competitor · 4,310 followers, 3.5 posts a week");
+    expect(b).toContain('- @rivalpizza (name: "Rival Pizza") · Instagram · direct competitor · 4,310 followers, 3.5 posts a week');
     expect(b).not.toContain("followers not published");
     expect(b).toContain("- @DoughBros · Instagram · tracked by the user · 900 followers, 3.5 posts a week");
     expect(b).toContain("- @unread · Instagram · tracked by the user · no public numbers read for this account yet");
@@ -160,8 +160,13 @@ describe("plan evidence: what became of the last plan", () => {
   });
 
   it("is empty when no plan reached the Calendar", () => {
-    expect(outcomesBlock([plan({ onCalendar: 0 }, [item({})])])).toBe("");
+    expect(outcomesBlock([plan({ onCalendar: 0, published: 0 }, [item({})])])).toBe("");
     expect(outcomesBlock([])).toBe("");
+  });
+
+  it("learns from a video posted outside SOCIA, and says when no post was linked to measure", () => {
+    const out = outcomesBlock([plan({ onCalendar: 0, published: 1, measured: 0 }, [item({ state: "published", manual: "manual" })])]);
+    expect(out).toContain("posted outside SOCIA (the person marked it; no post linked, so no result)");
   });
 
   it("lists each planned post with its prediction and what actually happened, then the lessons", () => {
@@ -175,8 +180,9 @@ describe("plan evidence: what became of the last plan", () => {
     expect(text).toMatch(/Plan of 2026-09-28: 3 of 4 posted, 1 never done/);
     expect(text).toMatch(/Monday · Reel · "Behind the oven" · predicted: High confidence · actual: posted; 2.1× your typical Instagram post/);
     expect(text).toMatch(/Friday · Reel · "Free slices" · predicted: High confidence · actual: NOT DONE/);
-    expect(text).toMatch(/Beat the account's median: "Behind the oven" \(Reel, 2.1× your median\)/);
-    expect(text).toMatch(/Fell short of the median: "Staff pick" \(Carousel, 0.5× your median\)/);
+    expect(text).toMatch(/Beat the account's median: "Behind the oven" \(Reel, Instagram, 2.1× your median\)/);
+    expect(text).toMatch(/Fell short of the median: "Staff pick" \(Carousel, Instagram, 0.5× your median\)/);
+    expect(text).toMatch(/what happened, not what caused it/);
     expect(text).toMatch(/Planned but never made: Friday: "Free slices"/);
     // an early result is reported but not yet counted as a lesson
     expect(text).not.toMatch(/Game day" \(Reel, 1.5/);

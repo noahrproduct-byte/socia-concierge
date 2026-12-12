@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPlanOutcome, type DestinationLite } from "./planOutcomes";
+import { originOf, buildPlanOutcome, type DestinationLite } from "./planOutcomes";
 import { EMPTY_SOURCES, type MeasureSources } from "./postResults";
 import type { ScheduledPost } from "./scheduling";
 import type { Deliverable } from "./schema";
@@ -107,5 +107,60 @@ describe("animated posts in a plan", () => {
     const o2 = buildPlanOutcome(withAnimated, filmed, [], sources, NOW);
     expect(o2.items[0].postId).toBe("film");
     expect(o2.items[4].state).toBe("unscheduled");
+  });
+
+  it("counts videos posted outside SOCIA, measures only the ones linked to the account's own post, and never invents a result", () => {
+    const marked = { ...plan, data: { weeklyPlan: [
+      { ...plan.data.weeklyPlan[0], posted: { source: "platform", mediaId: "mon_media", at: ago(90), publishedAt: ago(96) } },
+      { ...plan.data.weeklyPlan[1], posted: { source: "manual", url: "https://www.instagram.com/reel/x/", at: ago(10) } },
+      plan.data.weeklyPlan[2], plan.data.weeklyPlan[3],
+    ] } as unknown as Deliverable };
+    const o = buildPlanOutcome(marked, [], [], sources, NOW);
+    expect(o.items.map((i) => i.state)).toEqual(["published", "published", "unscheduled", "unscheduled"]);
+    expect(o.items[0]).toMatchObject({ manual: "platform", result: { measured: true } });
+    expect(o.items[0].result?.multiplier).toBeCloseTo(105 / 35, 5);
+    expect(o.items[1]).toMatchObject({ manual: "manual", result: null, results: [], permalink: "https://www.instagram.com/reel/x/" });
+    expect(o.summary).toMatchObject({ published: 2, measured: 1, onCalendar: 0, skipped: ["Friday", "Saturday"] });
+  });
+
+  it("lets the person's posted mark win over a Calendar draft, measures TikTok from stored totals, and learns from one post once", () => {
+    const tt = (id: string, views: number) => ({ id, createdAt: ago(50), cover: null, url: null, caption: null, durationSec: 10, views, likes: 0, comments: 0, shares: 0 });
+    const src: MeasureSources = { ...sources, tiktok: [tt("t1", 100), tt("t2", 100), tt("t3", 100), tt("t4", 100), tt("t5", 100), tt("tv", 300)] };
+    const marked = { ...plan, data: { weeklyPlan: [
+      { ...plan.data.weeklyPlan[0], posted: { source: "platform", platform: "tiktok", mediaId: "tv", at: ago(40) } },
+      { ...plan.data.weeklyPlan[1], posted: { source: "platform", platform: "tiktok", mediaId: "tv", at: ago(40) } },
+      plan.data.weeklyPlan[2], plan.data.weeklyPlan[3],
+    ] } as unknown as Deliverable };
+    const draft = post({ id: "mon_draft", plan_day: "Monday", status: "draft" });
+    const o = buildPlanOutcome(marked, [draft], [], src, NOW);
+    expect(o.items[0]).toMatchObject({ state: "published", manual: "platform", postId: null });
+    expect(o.items[0].result?.multiplier).toBeCloseTo(3, 5);
+    expect(o.items[1]).toMatchObject({ state: "published", result: null, results: [] });
+    expect(o.summary).toMatchObject({ published: 2, measured: 1 });
+  });
+
+  it("learns from a post linked in two plans once, for the older plan", () => {
+    const linked = (id: string, created: string) => ({ id, created_at: created, data: { weeklyPlan: [{ ...plan.data.weeklyPlan[0], posted: { source: "platform", mediaId: "mon_media", at: ago(10) } }] } as unknown as Deliverable });
+    const learned = new Set<string>();
+    const older = buildPlanOutcome(linked("old", ago(300)), [], [], sources, NOW, learned);
+    const newer = buildPlanOutcome(linked("new", ago(100)), [], [], sources, NOW, learned);
+    expect(older.items[0].result?.measured).toBe(true);
+    expect(newer.items[0]).toMatchObject({ state: "published", duplicate: true, result: null });
+  });
+});
+
+
+describe("where a post came from", () => {
+  const item = (over: Record<string, unknown>) => ({ day: "Monday", concept: "Behind the oven", hook: "h", format: "Reel", rationale: "", evidence: "", predictedPerformance: "Medium", ...over }) as unknown as Deliverable["weeklyPlan"][number];
+
+  it("links the idea, its brief and the editor project that already exist, and nothing else", () => {
+    expect(originOf(item({ id: "it-1", direction: "Film the oven door opening", autopilot: { project: "proj-a", at: "2026-12-01T00:00:00Z" } }))).toEqual({ itemId: "it-1", idea: "Behind the oven", briefed: true, project: "proj-a", projectBy: "autopilot" });
+    expect(originOf(item({ id: "it-2", built: { project: "proj-b", clips: [] } }))).toMatchObject({ briefed: false, project: "proj-b", projectBy: "build" });
+    expect(originOf(item({}))).toEqual({ itemId: null, idea: "Behind the oven", briefed: false, project: null, projectBy: null });
+  });
+
+  it("is on every outcome item", () => {
+    const o = buildPlanOutcome(plan, [], [], sources, NOW);
+    expect(o.items.every((i) => i.origin?.idea === i.concept)).toBe(true);
   });
 });

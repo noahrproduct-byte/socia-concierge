@@ -75,8 +75,17 @@ export function sentences(words: TranscriptWord[]): [number, number][] {
 
 /** Every pause worth cutting in a clip's speech, classified, with how much of it to keep. */
 /** "natural" keeps half as much again of every pause (demos and calm videos need room to take things in). */
-export type SpeechPace = "tight" | "natural";
-const PACE_SCALE: Record<SpeechPace, number> = { tight: 1, natural: 1.5 };
+export type SpeechPace = "tight" | "natural" | "jump";
+const PACE_SCALE: Record<SpeechPace, number> = { tight: 1, natural: 1.5, jump: 1 };
+/**
+ * "jump": the person asked for every pause out (Umar, 2026-11-25, after a creator's "cut every pause longer
+ * than 0.1 seconds"). Every gap between two words longer than `overSec` is cut down to `keepSec`, whatever the
+ * pause was doing. Only when asked: the default still keeps the pauses that make a line land.
+ */
+export const JUMP = { overSec: 0.1, keepSec: 0.1, minCutSec: 0.1, minPieceSec: 0.3 } as const;
+/** Words in a brief that ask for it. */
+export const ASKS_EVERY_PAUSE = /\b(cut|remove|take out|no)\b[^.]{0,24}\b(every|all|any)\b[^.]{0,12}\bpauses?\b|\bno pauses\b|\bjump[- ]cuts?\b/i;
+export const paceAsked = (asked: string | null | undefined, fallback: SpeechPace): SpeechPace => (asked && ASKS_EVERY_PAUSE.test(asked) ? "jump" : fallback);
 
 export function classifyPauses(words: TranscriptWord[], pace: SpeechPace = "tight"): (SpeechCut & { kind: PauseKind })[] {
   const ws = sorted(words);
@@ -87,6 +96,10 @@ export function classifyPauses(words: TranscriptWord[], pace: SpeechPace = "tigh
   for (let i = 0; i < ws.length - 1; i++) {
     const a = ws[i], b = ws[i + 1];
     const gap = sec(b.startMs - a.endMs);
+    if (pace === "jump") {
+      if (gap - JUMP.keepSec >= JUMP.minCutSec && gap > JUMP.overSec) out.push({ start: r2(sec(a.endMs) + JUMP.keepSec / 2), end: r2(sec(b.startMs) - JUMP.keepSec / 2), why: "pause", kind: gap >= SPEECH.deadSec ? "dead" : "hesitation" });
+      continue;
+    }
     if (gap < SPEECH.breathSec) continue;
     const text = a.text.trim();
     let kind: PauseKind;
@@ -222,21 +235,23 @@ export type SpeechEditResult<S> = { segments: S[]; removed: { why: SpeechCutWhy;
  * role; the pieces after it join with hard cuts (jump cuts).
  */
 export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "out" | "role" | "transition">>(segments: S[], words: Record<string, TranscriptWord[] | null | undefined>, pace: SpeechPace = "tight"): SpeechEditResult<S> {
+  const minCut = pace === "jump" ? JUMP.minCutSec : SPEECH.minCutSec;
+  const minPiece = pace === "jump" ? JUMP.minPieceSec : SPEECH.minPieceSec;
   const removed: { why: SpeechCutWhy; sec: number }[] = [];
   const cache = new Map<string, SpeechCut[]>();
   const out: S[] = [];
   for (const s of segments) {
     const cuts = (cache.get(s.clipId) ?? cache.set(s.clipId, speechCuts(words[s.clipId], pace)).get(s.clipId)!)
       .map((c) => ({ ...c, start: Math.max(c.start, s.in), end: Math.min(c.end, s.out) }))
-      .filter((c) => c.end - c.start >= SPEECH.minCutSec);
+      .filter((c) => c.end - c.start >= minCut);
     let pieceIn = s.in;
     const pieces: { in: number; out: number }[] = [];
     for (const c of cuts) {
       if (c.start < pieceIn) continue;
       // A cut at the very start of the shot just trims its head; anywhere else it must leave real pieces either side.
       const atHead = pieceIn === s.in && c.start - s.in < SPEECH.headSec;
-      if (!atHead && c.start - pieceIn < SPEECH.minPieceSec) continue;
-      if (s.out - c.end < SPEECH.minPieceSec) continue;
+      if (!atHead && c.start - pieceIn < minPiece) continue;
+      if (s.out - c.end < minPiece) continue;
       if (!atHead) pieces.push({ in: pieceIn, out: c.start });
       removed.push({ why: c.why, sec: r2(c.end - c.start) });
       pieceIn = c.end;

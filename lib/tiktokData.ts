@@ -5,6 +5,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchMyProfile, fetchMyVideos, refreshAccessToken, type TtProfile, type TtVideo } from "./tiktokAuth";
 import { activeWorkspaceId, workspacesEnabled } from "./workspaces";
+import { ttCountsWithheld, trustedTtVideos } from "./metrics/tiktok";
+import { carryBases, observeDay, type ObservedDay, type TtVideoWithBase } from "./tiktokDaily";
 
 export type TikTokAccess = {
   token: string;
@@ -100,18 +102,47 @@ export async function syncTikTok(
   supabase: SupabaseClient,
   userId: string,
   workspaceId?: string | null,
-): Promise<{ profile: TtProfile | null; videos: TtVideo[] | null }> {
+  /** The stored list before this sync (with each video's day base), for the observed daily change. */
+  previous?: TtVideoWithBase[] | null,
+  now = new Date(),
+): Promise<{ profile: TtProfile | null; videos: TtVideo[] | null; observed: ObservedDay | null }> {
   const auth = await tiktokAccessToken(supabase, userId, workspaceId);
-  if (!auth) return { profile: null, videos: null };
+  if (!auth) return { profile: null, videos: null, observed: null };
   const [profile, videos] = await Promise.all([fetchMyProfile(auth.token), fetchMyVideos(auth.token, 20)]);
   const patch: Record<string, unknown> = { last_synced_at: new Date().toISOString() };
   if (profile) Object.assign(patch, profileColumns(profile));
-  if (videos) patch.videos = videos;
+  // Each video keeps today's first-sync counts as its base (lib/tiktokDaily.ts).
+  const observed = videos && previous !== undefined ? observeDay(previous, videos, profile?.likes, now) : null;
+  if (videos) patch.videos = previous !== undefined ? carryBases(previous, videos, now) : videos;
+  // Stored as TikTok sent them; readers treat this pattern as "not reported".
+  // Logged (no tokens, no ids) so the cause can be checked in the server logs.
+  if (videos && ttCountsWithheld(profile?.likes, videos)) {
+    console.warn("TikTok video.list: every settled video reports 0 views while lifetime likes > 0", { videos: videos.length, scopes: auth.scopes?.join(",") ?? "unknown" });
+  }
   if (profile || videos) {
     // Only the account we synced (open_id), never every TikTok row of the user.
     let uq = supabase.from("tiktok_connections").update(patch).eq("user_id", userId);
     if (auth.openId) uq = uq.eq("open_id", auth.openId);
     await uq.then(() => undefined, () => undefined);
   }
-  return { profile, videos };
+  return { profile, videos, observed };
+}
+
+/**
+ * The TikTok videos SOCIA's daily sync stored for this account (no call to TikTok), newest first. Counts are dropped
+ * when every video reports 0 views: that is TikTok withholding them, not real zeros (see ttCountsWithheld).
+ */
+export async function storedTikTokVideos(supabase: SupabaseClient, userId: string, workspaceId?: string | null): Promise<TtVideo[]> {
+  try {
+    const wsId = workspaceId !== undefined ? workspaceId : (await workspacesEnabled(supabase)) ? await activeWorkspaceId(supabase, userId) : null;
+    let q = supabase.from("tiktok_connections").select("videos, likes_count").eq("user_id", userId);
+    if (wsId) q = q.eq("workspace_id", wsId);
+    const { data } = await q.limit(1);
+    const row = ((data as { videos?: unknown; likes_count?: number | null }[] | null) ?? [])[0];
+    if (!row || !Array.isArray(row.videos)) return [];
+    // Withheld counts (lib/metrics/tiktok.ts ttCountsWithheld) come back as not reported, never as zeros.
+    return trustedTtVideos(row).videos.filter((v) => v && typeof v.id === "string");
+  } catch {
+    return [];
+  }
 }

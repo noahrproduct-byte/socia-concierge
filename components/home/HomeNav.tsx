@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { START_HREF, START_LABEL } from "@/lib/signups";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import BrandMark from "@/components/BrandMark";
+import FeaturesMenu, { MobileFeatures } from "@/components/marketing/FeaturesMenu";
 
-// The homepage's top bar: brand, section links, log in and the one primary
-// action. On phones the section links fold into a menu under the bar. Other
-// public pages (pricing) use it too, with the section links pointing home.
+// The homepage's top bar: brand, the Features menu, section links, log in and
+// the one primary action. On phones the links fold into a menu under the bar.
+// Other public pages (pricing, features) use it too, with the section links
+// pointing home.
 
 const LINKS = [
-  { href: "#screens", label: "Product" },
   { href: "#how", label: "How it works" },
   { href: "#platforms", label: "Platforms" },
   { href: "/pricing", label: "Pricing" },
@@ -27,6 +29,7 @@ export default function HomeNav({ signedIn, current = "/" }: { signedIn: boolean
             <BrandMark size={32} /> SOCIA
           </Link>
           <nav className="hm-nav-links" aria-label="Sections">
+            <FeaturesMenu current={current} />
             {links.map((l) => (
               <Link key={l.href} href={l.href} aria-current={l.href === current ? "page" : undefined}>
                 {l.label}
@@ -43,8 +46,8 @@ export default function HomeNav({ signedIn, current = "/" }: { signedIn: boolean
                 <Link href="/login" className="hm-btn hm-btn--ghost hm-btn--sm">
                   Log in
                 </Link>
-                <Link href="/signup" className="hm-btn hm-btn--primary hm-btn--sm">
-                  Get started free
+                <Link href={START_HREF} className="hm-btn hm-btn--primary hm-btn--sm">
+                  {START_LABEL}
                 </Link>
               </>
             )}
@@ -61,6 +64,7 @@ export default function HomeNav({ signedIn, current = "/" }: { signedIn: boolean
           </div>
         </div>
         <nav id="hm-nav-menu" className={`hm-nav-menu${open ? " is-open" : ""}`} aria-label="Sections" hidden={!open}>
+          <MobileFeatures onNavigate={() => setOpen(false)} />
           {links.map((l) => (
             <Link key={l.href} href={l.href} aria-current={l.href === current ? "page" : undefined} onClick={() => setOpen(false)}>
               {l.label}

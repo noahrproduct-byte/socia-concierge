@@ -8,18 +8,19 @@ import { createServiceClient } from "./supabase/service";
 import { monthKey } from "./aiSpend";
 import { PLANS, isPlanId, type PlanId } from "./plans";
 import type { SpendFacts } from "./spendCore";
+import { loadGuardFacts } from "./costLedger/admin";
 
 const LIVE = ["active", "trialing", "past_due"];
 
 export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
   const svc = createServiceClient();
-  const empty: SpendFacts = { now, aiMonthMicros: null, aiMonthCalls: null, aiLastMonthMicros: null, topAccounts: null, generations: null, subscriptions: null, lastAlarms: null };
+  const empty: SpendFacts = { now, aiMonthMicros: null, aiMonthCalls: null, aiLastMonthMicros: null, topAccounts: null, generations: null, subscriptions: null, lastAlarms: null, guard: null };
   if (!svc) return empty;
   const month = monthKey(now);
   const lastMonth = monthKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)));
   const monthStart = `${month}T00:00:00Z`;
 
-  const [thisRows, lastRows, gens, subs, alarms] = await Promise.all([
+  const [thisRows, lastRows, gens, subs, alarms, guard] = await Promise.all([
     svc.from("ai_spend").select("user_id, micro_usd, calls").eq("month", month).order("micro_usd", { ascending: false }).limit(5000),
     svc.from("ai_spend").select("micro_usd").eq("month", lastMonth).limit(5000),
     svc.from("generation_jobs").select("created_at, finished_at, model, input").eq("status", "done").gte("created_at", monthStart).limit(10000),
@@ -30,6 +31,8 @@ export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
       return full;
     })(),
     svc.from("alert_events").select("platform, detected_at").eq("type", "provider").order("detected_at", { ascending: false }).limit(5),
+    // The cost guard: open and uncertain reservations, shadow refusals, spend by source (lib/costLedger/admin.ts).
+    loadGuardFacts(svc, now),
   ]);
 
   const rows = thisRows.error ? null : (thisRows.data ?? []) as { user_id: string; micro_usd: number; calls: number }[];
@@ -64,5 +67,5 @@ export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
 
   const lastAlarms = alarms.error ? null : ((alarms.data ?? []) as { platform: string | null; detected_at: string }[]).map((a) => ({ provider: a.platform ?? "unknown", at: a.detected_at }));
 
-  return { now, aiMonthMicros, aiMonthCalls, aiLastMonthMicros, topAccounts, generations, subscriptions, lastAlarms };
+  return { now, aiMonthMicros, aiMonthCalls, aiLastMonthMicros, topAccounts, generations, subscriptions, lastAlarms, guard };
 }

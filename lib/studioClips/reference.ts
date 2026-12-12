@@ -5,8 +5,10 @@
 // A model breaks the reference down into beats and a text style; this file
 // bounds what comes in, turns the breakdown into the brief the editor follows,
 // and maps its text style onto the cut. Pure and tested.
+import { partsForModel } from "./briefParts";
 import { CAPCUT_FONTS, CAPCUT_STYLE, DEFAULT_STYLE, sanitizeStyle, type EdlStyle, type FontId } from "./style";
 import type { ClipCard, ClipMoment, Edl, EdlBrief, EdlSegment, MomentRef, Opportunity } from "./types";
+import { cleanLayout, type GridLayout } from "./grid";
 
 export const PROMPT_MAX = 2000;
 export const REF_MAX_SEC = 180;
@@ -27,6 +29,10 @@ export type ReferenceInput = {
   words: ReferenceWord[] | null;
   /** what the browser measured about its sound */
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
+  /** The Instagram short code when the video is a Reel (from Discover or a pasted link). Part of the key its breakdown is kept under for this brand (./referenceStore.ts); never shared. */
+  code?: string | null;
+  /** The file's content fingerprint (lib/studioClips/ingest.ts fingerprintFile). Part of the key its breakdown is kept under for this brand (./referenceStore.ts). */
+  fingerprint?: string | null;
 };
 
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
@@ -62,6 +68,8 @@ export function sanitizeReference(v: unknown): ReferenceInput | null {
     width: num(o.width, 1, 10000), height: num(o.height, 1, 10000),
     cuts, frames, words: words && words.length ? words : null,
     audio: a && typeof a === "object" ? { hasAudio: Boolean(a.hasAudio), level: typeof a.level === "string" ? a.level.slice(0, 12) : "unknown", audibleRatio: num(a.audibleRatio, 0, 1) } : null,
+    code: typeof o.code === "string" && /^[A-Za-z0-9_-]{5,40}$/.test(o.code) ? o.code : null,
+    fingerprint: typeof o.fingerprint === "string" && /^[a-f0-9]{16,128}$/.test(o.fingerprint) ? o.fingerprint : null,
   };
 }
 
@@ -112,6 +120,8 @@ export type ReferenceBreakdown = {
   transitions: string;
   /** one line per shot, one line per part (a chapter), or no text */
   textPattern: "per_shot" | "chapter" | "none";
+  /** Several clips on screen at once as a grid (lib/studioClips/grid.ts); absent when the picture is one clip at a time. */
+  layout?: GridLayout;
 };
 
 export const BREAKDOWN_SCHEMA = {
@@ -141,8 +151,13 @@ export const BREAKDOWN_SCHEMA = {
     captions: { type: "boolean" },
     transitions: { type: "string" },
     textPattern: { type: "string", enum: ["per_shot", "chapter", "none"] },
+    layout: {
+      type: "object", additionalProperties: false,
+      properties: { kind: { type: "string", enum: ["single", "grid"] }, cols: { type: "number" }, rows: { type: "number" }, sec: { type: "number" } },
+      required: ["kind", "cols", "rows", "sec"],
+    },
   },
-  required: ["summary", "hook", "pace", "ending", "beats", "text", "captions", "transitions", "textPattern"],
+  required: ["summary", "hook", "pace", "ending", "beats", "text", "captions", "transitions", "textPattern", "layout"],
 } as const;
 
 const clip = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\s*\u2014\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");
@@ -164,7 +179,8 @@ export function cleanBreakdown(raw: unknown, durationSec: number): ReferenceBrea
     summary: clip(o.summary, 400), hook: clip(o.hook, 240), pace: clip(o.pace, 240), ending: clip(o.ending, 240), beats,
     text: {
       position: pick(t.position, ["top", "middle", "bottom", "none"] as const, "middle"),
-      box: pick(t.box, ["dark", "light", "accent", "none"] as const, "dark"),
+      // A box only when the breakdown says the reference shows one; an unreadable answer is no box (it was "dark" until 2026-11-29).
+      box: pick(t.box, ["dark", "light", "accent", "none"] as const, "none"),
       uppercase: typeof t.uppercase === "boolean" ? t.uppercase : false,
       size: pick(t.size, ["s", "m", "l"] as const, "m"),
       font: pick(t.font, CAPCUT_FONTS.map((f) => f.id), CAPCUT_STYLE.font),
@@ -173,6 +189,7 @@ export function cleanBreakdown(raw: unknown, durationSec: number): ReferenceBrea
     captions: Boolean(o.captions),
     transitions: clip(o.transitions, 200),
     textPattern: pick(o.textPattern, ["per_shot", "chapter", "none"] as const, "per_shot"),
+    ...(cleanLayout(o.layout, durationSec) ? { layout: cleanLayout(o.layout, durationSec)! } : {}),
   };
 }
 
@@ -189,6 +206,7 @@ export function referenceBrief(b: ReferenceBreakdown, durationSec: number, stats
     `Beats, in order:`,
     ...b.beats.map((x) => `- ${x.start}–${x.end}s: ${x.shows}${x.onscreen ? `. On screen: "${x.onscreen}"` : ""}${x.spoken ? `. Said: "${x.spoken}"` : ""}`),
     `Ending: ${b.ending}`,
+    ...(b.layout ? [`Layout: a ${b.layout.cols} by ${b.layout.rows} grid of clips playing at the same time for the first ${b.layout.sec}s. SOCIA builds that grid itself from these clips; make the cut underneath it one or two long, steady shots with the best sound, at least ${b.layout.sec}s in all.`] : []),
     ...(lengths.length > 1 && lengths.length <= 24 ? [`Shot lengths in order: ${lengths.map((l) => `${l}s`).join(", ")}. Give your shots these lengths in this order where the footage allows (the longest held shot is the one that matters most).`] : []),
     ...(b.transitions ? [`Joins: ${b.transitions}. Use the same kinds at the same places ("leak" for a warm light wash, "flash" for a white frame, "fade" for a dissolve, "cut" otherwise).`] : []),
     ...(b.textPattern === "chapter" ? [`Text pattern: chapter lines. One short line stays up through each part of the video and changes at the part change; put the same pattern here, a line per part, on from the part's first frame to its last, nothing else on screen.`] : b.textPattern === "none" ? [`Text pattern: none. No lines on screen.`] : []),
@@ -197,7 +215,11 @@ export function referenceBrief(b: ReferenceBreakdown, durationSec: number, stats
   return lines.join("\n").slice(0, 3000);
 }
 
-/** The reference's text style applied to a cut; the brand's colour stays unless the reference shows a clear one. */
+/**
+ * The reference's text style applied to a cut; the brand's colour stays unless the reference shows a clear one. The
+ * captions take the reference's face and edge too, written onto them (as they followed the video's font before captions
+ * had their own), so a later change to the lines leaves them as the reference set them.
+ */
 export function referenceStyle(b: ReferenceBreakdown, base: EdlStyle | undefined): EdlStyle {
   const s = sanitizeStyle(base) ?? DEFAULT_STYLE;
   return {
@@ -205,7 +227,7 @@ export function referenceStyle(b: ReferenceBreakdown, base: EdlStyle | undefined
     font: b.text.font,
     accent: b.text.accent || s.accent,
     textBox: b.text.box,
-    captions: { ...s.captions, position: b.text.position === "none" ? s.captions.position : b.text.position, size: b.text.size, box: b.text.box !== "none", uppercase: b.text.uppercase },
+    captions: { ...s.captions, position: b.text.position === "none" ? s.captions.position : b.text.position, size: b.text.size, box: b.text.box !== "none", uppercase: b.text.uppercase, font: b.text.font, textBox: b.text.box },
   };
 }
 
@@ -323,8 +345,12 @@ export function nextBriefIdx(existing: number[]): number {
   return next;
 }
 
-/** The brief as the cut's instructions: the person's words first, then the reference breakdown. */
+/**
+ * The brief as the cut's instructions: each part under a heading that says whose it is (the person's words, the
+ * settings they chose, SOCIA's fuller version, SOCIA's own guidance: lib/studioClips/briefParts.ts), then the
+ * reference breakdown. Only what the person typed is ever called their own words.
+ */
 export function briefText(b: EdlBrief): string {
-  return [b.prompt ? `The person's own words:\n"""\n${b.prompt}\n"""` : null, b.reference].filter(Boolean).join("\n\n");
+  return [partsForModel(b), b.reference].filter(Boolean).join("\n\n");
 }
 export const withBrief = (edl: Edl, brief: EdlBrief | null | undefined): Edl => (brief ? { ...edl, brief } : edl);

@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import StarterNote from "@/components/StarterNote";
+import { loadReadiness } from "@/lib/starter/load";
 import { getViewer } from "@/lib/supabase/server";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import { getIgSnapshot, type IgMediaItem } from "@/lib/instagramSync";
@@ -11,7 +13,7 @@ import { startingMix } from "@/lib/planMixLoad";
 import { planCompetitors } from "@/lib/planEvidence";
 import type { BrandDetail } from "@/lib/profile";
 
-export const metadata = { title: "Content Plan | SOCIA" };
+export const metadata = { title: "Planner | SOCIA" };
 
 const engOf = (m: IgMediaItem) => (m.like_count ?? 0) + (m.comments_count ?? 0);
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -145,6 +147,7 @@ export default async function ContentPlanPage() {
   if (prefill.goal) autoNotes.goal = "From your profile";
 
   const context: PlanContext = {
+    brandKey: `${ctx.ownerId}.${ctx.workspace?.id ?? "default"}`,
     prefill,
     autoNotes,
     // What the Growth Profile already answers; the form shows these instead of asking again.
@@ -167,8 +170,11 @@ export default async function ContentPlanPage() {
     aboutConfirmed: Boolean(brandDetail?.description?.trim() || brandDetail?.formats?.length),
   };
 
+  // A new or low-data account: say so, and point to the starter strategy.
+  const readiness = await loadReadiness(ctx).catch(() => null);
   return (
     <>
+      <StarterNote readiness={readiness} />
       <ContentPlanClient context={context} canSchedule={canSchedule} />
     </>
   );

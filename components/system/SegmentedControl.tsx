@@ -55,7 +55,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
             role={tabs ? "tab" : "radio"}
             aria-selected={tabs ? on : undefined}
             aria-checked={tabs ? undefined : on}
-            aria-controls={tabs && panelId ? panelId(o.value) : undefined}
+            aria-controls={tabs && panelId ? panelId(o.value) || undefined : undefined}
             tabIndex={on ? 0 : -1}
             disabled={o.disabled}
             onClick={() => onChange(o.value)}

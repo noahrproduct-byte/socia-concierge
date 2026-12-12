@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Bot,
   Target,
+  Repeat2,
 } from "lucide-react";
 import { getViewer } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
@@ -25,6 +26,8 @@ import { readSavedStyle } from "@/lib/videoStyle";
 import { animatedAllowed } from "@/lib/planMixLoad";
 import StrategistSettings from "@/components/StrategistSettings";
 import AnimatedChoice from "@/components/animated/AnimatedChoice";
+import AutomaticAiSwitch from "@/components/settings/AutomaticAiSwitch";
+import RepostSettings from "@/components/settings/RepostSettings";
 import IntelligenceCard, { type IntelState } from "@/components/IntelligenceCard";
 import SecurityCard from "@/components/SecurityCard";
 import SettingsNav from "@/components/SettingsNav";
@@ -34,6 +37,8 @@ import InstagramConnect from "@/components/InstagramConnect";
 import FacebookConnect, { type FbPageOption } from "@/components/FacebookConnect";
 import YouTubeConnect from "@/components/YouTubeConnect";
 import TikTokConnect from "@/components/TikTokConnect";
+import PlatformLaunch from "@/components/PlatformLaunch";
+import { launchDates } from "@/lib/platformLaunch";
 import { ttAuthConfigured } from "@/lib/tiktokAuth";
 import { ytAuthConfigured } from "@/lib/youtubeAuth";
 import { YT_WRITE_SCOPES } from "@/lib/publishing/capabilities";
@@ -55,7 +60,9 @@ import WorkspacesManager, { type WorkspaceRow } from "@/components/settings/Work
 import TeamManager, { type TeamMemberRow, type TeamInviteRow } from "@/components/settings/TeamManager";
 import { resolveContext, can, brandWorkspace } from "@/lib/context";
 import { teamEnabled, listMembers, listInvites, seatsUsed } from "@/lib/team";
-import { Gift, Users } from "lucide-react";
+import { Gift, Scissors, SunMoon, Users } from "lucide-react";
+import { editingStyleLinked } from "@/lib/editingDna/page";
+import { AppearanceSetting } from "@/components/AppearanceChoice";
 import type { BrandDetail } from "@/lib/profile";
 import { workspacesEnabled, listWorkspaces, getActiveWorkspace, activeWorkspaces, scopeToWorkspace, competitorScopeId } from "@/lib/workspaces";
 import { listTracked } from "@/lib/trackedCompetitors";
@@ -63,8 +70,9 @@ import { listGoals } from "@/lib/growthStore";
 import { recordStartingPoints } from "@/lib/briefingLoad";
 import type { GoalPlatform } from "@/lib/growth";
 import GrowthProfileCard from "@/components/growth/GrowthProfileCard";
-import { Briefcase, Eye, MapPin, Palette } from "lucide-react";
+import { Briefcase, Eye, Globe, MapPin, Palette } from "lucide-react";
 import PlaceScan from "@/components/PlaceScan";
+import BrandKnowledge from "@/components/BrandKnowledge";
 import { offlineFor } from "@/lib/platformAccess";
 import { isAdminEmail } from "@/lib/admin";
 import { teamActivity, teamWorkFor, workspacePeople } from "@/lib/teamWorkServer";
@@ -206,6 +214,8 @@ export default async function SettingsPage({
   // read stay unknown (never 0); the over-limit state is computed from the
   // same lists the meters render, so the two never disagree.
   const ent = await getEntitlements(supabase, user.id);
+  // Smart reposting follows the brand owner's plan, as the route does.
+  const repostPlanOk = canUseFeature(connCtx.isOwner ? ent : await getEntitlements(connCtx.client, connCtx.ownerId), "repurposing");
   const billing = await readBillingInfo(supabase, user.id);
   const billingNotice =
     billingParam === "success"
@@ -360,7 +370,13 @@ export default async function SettingsPage({
   );
 
   // The video style is read for animated videos, so it shows on plans that have them.
+  // Asked for at the same time as the video style, so it adds no wait of its own to Settings.
+  const editingStyleAsked = editingStyleLinked(connCtx).catch(() => false);
   const videoStyleOn = await animatedAllowed(connCtx.client, connCtx.ownerId).catch(() => false);
+  // My editing style (Personal Editing DNA) is linked only for a brand whose account it is switched on for, and only
+  // for the people who may open it: the same two checks as the page itself (lib/editingDna/routeGate.ts). With the
+  // server's setting off, which is every account today, this reads nothing.
+  const editingStyleOn = await editingStyleAsked;
   // Fresh covers for the Reels SOCIA read: Instagram's image links expire, the latest sync's don't yet.
   const reelThumbs: Record<string, string> = Object.fromEntries((snap?.media ?? []).filter((m) => m.id && m.thumbnail_url).map((m) => [m.id!, m.thumbnail_url!]));
 
@@ -370,7 +386,7 @@ export default async function SettingsPage({
         <PageHeader title="Settings" sub="Manage your brand, connections, intelligence, and plan." />
 
         <div className="st3-layout">
-          <SettingsNav hidden={[...(wsEnabled ? [] : ["workspaces"]), ...(team ? [] : ["team"]), ...(videoStyleOn ? [] : ["video-style"])]} />
+          <SettingsNav hidden={[...(wsEnabled ? [] : ["workspaces"]), ...(team ? [] : ["team"]), ...(videoStyleOn ? [] : ["video-style"]), ...(editingStyleOn ? [] : ["editing-style"])]} />
 
           <div className="st3-main">
             {/* What SOCIA understood from the account's Reels and captions, for the person to confirm. */}
@@ -395,6 +411,21 @@ export default async function SettingsPage({
               </section>
             )}
 
+            {/* How this brand's videos are edited: what SOCIA found in its own videos, and the owner's answers. */}
+            {editingStyleOn && (
+              <section className="st2-card" id="editing-style">
+                <div className="st2-card-head">
+                  <span className="st2-card-ico"><Scissors size={15} /></span>
+                  <h3>My editing style</h3>
+                  <span className="st2-card-note">How SOCIA edits this brand&apos;s videos</span>
+                </div>
+                <div className="br-card">
+                  <p className="br-note">See what this brand&apos;s own videos have in common, say what is and is not your style, and choose which videos count.</p>
+                  <div className="br-actions"><Link href="/settings/editing-style" className="s-btn s-btn--secondary s-btn--sm">Open my editing style</Link></div>
+                </div>
+              </section>
+            )}
+
             {/* 1 — Profile & Brand */}
             <section className="st2-card" id="brand">
               <div className="st2-card-head">
@@ -403,6 +434,16 @@ export default async function SettingsPage({
                 <span className="st2-card-note">Powers every recommendation the AI makes</span>
               </div>
               <BrandSettings email={user.email ?? ""} goalsManaged={growthGoals.tableReady} />
+            </section>
+
+            {/* What the business offers, from its website or typed (lib/brandKnowledge.ts): every writer names only these. */}
+            <section className="st2-card" id="offer">
+              <div className="st2-card-head">
+                <span className="st2-card-ico"><Globe size={15} /></span>
+                <h3>What you offer</h3>
+                <span className="st2-card-note">Scripts, posts and replies name only these</span>
+              </div>
+              <BrandKnowledge />
             </section>
 
             {/* 1a: Your place: photos SOCIA turns into filming directions */}
@@ -423,6 +464,15 @@ export default async function SettingsPage({
                 <span className="st2-card-note">Your goals, audience and what you can make</span>
               </div>
               <GrowthProfileCard initial={brandDetail?.growth ?? {}} goals={growthGoals.goals} goalsReady={growthGoals.tableReady} connected={connectedPlatforms} />
+            </section>
+
+            <section className="st2-card" id="reposting">
+              <div className="st2-card-head">
+                <span className="st2-card-ico"><Repeat2 size={15} /></span>
+                <h3>Reposting</h3>
+                <span className="st2-card-note">Your best posts, suggested again when they are old enough</span>
+              </div>
+              <RepostSettings canEdit={can(connCtx, "publish")} planAllows={repostPlanOk} />
             </section>
 
             {/* 1b — Brand Workspaces */}
@@ -494,6 +544,7 @@ export default async function SettingsPage({
                 paused={pausedOn("facebook")}
                 offline={offlineFor("facebook", user.email)}
               />
+              {!fbConn && offlineFor("facebook", user.email) && <PlatformLaunch platform="facebook" at={launchDates().facebook} />}
               <div className="st2-divider"><span>YouTube</span></div>
               <YouTubeConnect
                 status={yt}
@@ -517,6 +568,7 @@ export default async function SettingsPage({
                 canPublishDirect={ttDirect}
                 offline={offlineFor("tiktok", user.email)}
               />
+              {!ttConn && offlineFor("tiktok", user.email) && <PlatformLaunch platform="tiktok" at={launchDates().tiktok} />}
             </section>
 
             {/* 3 — SOCIA Intelligence */}
@@ -527,6 +579,7 @@ export default async function SettingsPage({
                 <span className="st2-card-note">What SOCIA has learned from your real content</span>
               </div>
               <IntelligenceCard intel={intel} />
+              <AutomaticAiSwitch canEdit={can(connCtx, "manage_workspace")} />
             </section>
 
             {/* 4 — Competitors & Market */}
@@ -576,6 +629,16 @@ export default async function SettingsPage({
               </div>
               <StrategistSettings />
               <AnimatedChoice canEdit={connCtx.role !== "member"} />
+            </section>
+
+            {/* Appearance: Light, Dark or System (lib/appearance.ts) */}
+            <section className="st2-card" id="appearance">
+              <div className="st2-card-head">
+                <span className="st2-card-ico"><SunMoon size={15} /></span>
+                <h3>Appearance</h3>
+                <span className="st2-card-note">Saved to your account</span>
+              </div>
+              <AppearanceSetting />
             </section>
 
             {/* 6 — Notifications & Reports (planned; no fake toggles) */}

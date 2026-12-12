@@ -3,7 +3,8 @@
 // words and numbers; lib/animated/spec.ts cleans them (no invented numbers,
 // short lines; comparison values not in the plan are marked "Example numbers")
 // and components/animated/AnimatedComposition.tsx draws them. Server only.
-import { anthropic, MODEL, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { getProfile } from "@/lib/profile";
 import { brandWorkspace, type Ctx } from "@/lib/context";
@@ -218,13 +219,14 @@ export function specWords(spec: AnimatedSpec): string {
 
 async function reviewSpec(ownerId: string, about: string, post: string, spec: AnimatedSpec): Promise<{ passed: boolean; problems: string[] }> {
   try {
+    const model = modelFor("animated_review");
     const res = await anthropic.messages.create({
-      model: FAST_MODEL, max_tokens: 1200, system: REVIEW_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: REVIEW_SCHEMA }, ...effortFor(FAST_MODEL, "low") },
+      model, max_tokens: TASKS.animated_review.maxTokens, system: REVIEW_SYSTEM,
+      output_config: { format: { type: "json_schema", schema: REVIEW_SCHEMA }, ...effortFor(model, TASKS.animated_review.effort) },
       messages: [{ role: "user", content: `# What the brand sells and wants\n${about}\n\n# The planned post\n${post}\n\n# The video's words\n${specWords(spec)}` }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(ownerId, "animated_review", res);
+    recordAiUsage(ownerId, "animated_review", res, { task: "animated_review" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const raw = JSON.parse((block && "text" in block ? (block as { text: string }).text : "{}").replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as { passed?: unknown; problems?: unknown };
     const problems = (Array.isArray(raw.problems) ? raw.problems : []).filter((x): x is string => typeof x === "string").map((x) => x.replace(/\s*[—–]\s*/g, ", ").slice(0, 200)).slice(0, 5);
@@ -257,13 +259,14 @@ export async function writeAnimatedSpec(ctx: Ctx, post: AnimatedSource, opts: { 
     ? `The owner saw this version:\n${opts.current ? specWords(opts.current) : "(not shown)"}\n\nThey asked for this change: "${opts.change}"\nWrite the whole video again with that change, keeping everything else that worked.`
     : "Write the video's scenes.";
   const write = async (extra: string) => {
+    const model = modelFor("animated_write");
     const res = await anthropic.messages.create({
-      model: MODEL, max_tokens: 6000, system: SYSTEM,
-      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(MODEL, "medium") },
+      model, max_tokens: TASKS.animated_write.maxTokens, system: SYSTEM,
+      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.animated_write.effort) },
       messages: [{ role: "user", content: `# Brand\n${brand}\n\n# What the brand sells and wants\n${about}\n${own}\n# The planned post\n${lines.join("\n")}\n\n${ask}${extra}` }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(ctx.ownerId, "animated_script", res);
+    recordAiUsage(ctx.ownerId, "animated_script", res, { task: "animated_write" });
     if (res.stop_reason === "refusal") throw Object.assign(new Error("SOCIA declined this one. Try a different post."), { status: 422 });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
@@ -275,15 +278,16 @@ export async function writeAnimatedSpec(ctx: Ctx, post: AnimatedSource, opts: { 
   // The storyboard: a format composed for this account and this post (./board.ts). When it can't be written, the templates below still can.
   const writeStory = async (extra: string): Promise<AnimatedSpec | null> => {
     try {
+      const model = modelFor("animated_story");
       const res = await anthropic.messages.create({
         // No strict format: the storyboard's shape is too large for the API to enforce, so it is
         // described in words and cleanBoard checks every field of what comes back.
-        model: MODEL, max_tokens: 14000, system: `${STORY_SYSTEM}\n\n${STORY_SHAPE}`,
-        output_config: { ...effortFor(MODEL, "medium") },
+        model, max_tokens: TASKS.animated_story.maxTokens, system: `${STORY_SYSTEM}\n\n${STORY_SHAPE}`,
+        output_config: { ...effortFor(model, TASKS.animated_story.effort) },
         messages: [{ role: "user", content: `# Brand\n${brand}\n\n# What the brand sells and wants\n${about}\n${ownStory}\n# The planned post\n${lines.join("\n")}\n\n${opts.change ? ask : "Write the storyboard."}${extra}` }],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
-      recordAiUsage(ctx.ownerId, "animated_script", res);
+      recordAiUsage(ctx.ownerId, "animated_script", res, { task: "animated_story" });
       // Every way a storyboard is dropped says why, so a fallback to the templates is never silent.
       if (res.stop_reason === "refusal" || res.stop_reason === "max_tokens") { console.error(`[animated/story] dropped: the answer stopped early (${res.stop_reason})`); return null; }
       const block = res.content.find((b: { type: string }) => b.type === "text");

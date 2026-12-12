@@ -4,6 +4,7 @@
 // clips, and the whole saved on the cut. Server only.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage, recordVoice } from "@/lib/aiUsage";
 import { brandContext } from "@/lib/prompt";
 import { scopeToWorkspace } from "@/lib/workspaces";
@@ -17,7 +18,8 @@ import {
   alignmentToWords, cleanLine, fitScript, linesToVoice, needsVoiceover, pickDefaultVoice, placeLines,
   SCRIPT_SCHEMA, speakingEndSec, voicePath, wordBudget, MAX_LINES, type VoiceChoice, type VoiceNeed,
 } from "@/lib/studioClips/voiceover";
-import { listVoices, speakLine, VoiceError } from "./elevenlabs";
+import { listAllVoices, listVoices, speakLine, VoiceError } from "./elevenlabs";
+import { callTimeout } from "@/lib/ai/callTimeout";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -32,34 +34,36 @@ Rules you never break:
 - When the video ends on a card naming a place, never name a different place in the voice; the card and the voice agree.`;
 
 /** The words of every clip the cut uses, for the need decision. */
-async function cutWords(client: Supa, projectId: string) {
-  const rows = await clipRows(client, projectId);
+async function cutWords(client: Supa, projectId: string, ownerId: string) {
+  const rows = await clipRows(client, projectId, ownerId);
   return Object.fromEntries(rows.map((r) => [r.id, r.transcript?.words ?? null]));
 }
 
 /** Whether this cut wants a voice, from its own speech and brief. */
-export async function voiceNeedFor(client: Supa, edl: Edl, projectId: string): Promise<VoiceNeed> {
-  return needsVoiceover(edl, await cutWords(client, projectId), edl.brief?.prompt ?? null, edl.brief?.voiceover?.on === true);
+export async function voiceNeedFor(client: Supa, edl: Edl, projectId: string, ownerId: string): Promise<VoiceNeed> {
+  return needsVoiceover(edl, await cutWords(client, projectId, ownerId), edl.brief?.prompt ?? null, edl.brief?.voiceover?.on === true);
 }
 
 /** The model's script for the cut, fitted to its shots. */
 export async function writeScript(edl: Edl, acct: AccountContext, ownerId: string, notes?: string | null): Promise<VoiceLine[]> {
   // What the person wrote the voiceover should say, from the editor or from when they made it.
   const said = (notes ?? edl.brief?.voiceover?.notes ?? "").trim();
+  // A script the person approved when making the video (Auto improve) is read as written.
+  const approved = !notes && edl.brief?.voiceover?.approved === true;
   const total = edlDurationSec(edl);
   const speakEnd = speakingEndSec(edl, total);
   const shots = timeline(edl).segments.map((s, i) => `Shot ${i + 1}, ${s.startSec.toFixed(1)}s to ${(s.startSec + s.durationFrames / 30).toFixed(1)}s${s.purpose ? ` (${s.purpose})` : ""}: ${s.note || "no note"}`);
   const onScreen = edl.text.filter((t) => t.text.trim()).map((t) => `"${t.text.replace(/\n/g, " ")}" from ${t.at}s to ${t.end}s`);
   const brand = brandContext(acct.brand);
-  const model = modelFor("fast");
+  const model = modelFor("voiceover_script");
   const res = await anthropic.messages.create({
-    model, max_tokens: 900, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCRIPT_SCHEMA }, ...effortFor(model) },
+    model, max_tokens: TASKS.voiceover_script.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCRIPT_SCHEMA }, ...effortFor(model, TASKS.voiceover_script.effort) },
     messages: [{ role: "user", content: `The video runs ${total.toFixed(1)} seconds.${speakEnd < total ? ` The ending card comes in at ${speakEnd.toFixed(1)}s: every line is finished by then, and the last one is a whole sentence.` : ""} Room for at most ${wordBudget(speakEnd)} words in all, at most ${MAX_LINES} lines.
 ${acct.niche ? `The account's niche: ${acct.niche}.` : ""}
 ${brand ? `Brand facts:\n${brand}` : "No brand facts are set: name no place, product or offer the shots don't show."}
-${edl.brief?.prompt ? `The person's prompt: ${edl.brief.prompt}` : ""}
-${said ? `What the owner wants the voiceover to say (their own words and facts about their business; build the script on these, keep their facts exactly, and add no fact beyond these, the brand facts and the shots):\n${said}` : ""}
+${edl.brief?.prompt ? `The person's prompt: ${edl.brief.prompt}` : edl.brief?.expanded ? `The brief SOCIA wrote for this video (the person typed nothing of their own): ${edl.brief.expanded}` : ""}
+${said && approved ? `The owner read and approved this script. Use its words exactly and in order: only split it into lines and time each line to the shots. Change no word. Only if it can't fit, leave out whole sentences from the end, never the first one:\n${said}` : said ? `What the owner wants the voiceover to say (their own words and facts about their business; build the script on these, keep their facts exactly, and add no fact beyond these, the brand facts and the shots):\n${said}` : ""}
 ${onScreen.length ? `On-screen text: ${onScreen.join("; ")}` : ""}
 ${edl.endCard ? `The ending card (from ${speakEnd.toFixed(1)}s) shows: ${[edl.endCard.location, edl.endCard.cta, edl.endCard.site].filter(Boolean).join(" / ")}.` : ""}
 The shots, in order on the video's own timeline:
@@ -68,7 +72,7 @@ ${shots.join("\n")}
 Write the lines, each with "at" in seconds on the video's timeline.` }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ownerId, "voiceover_script", res);
+  recordAiUsage(ownerId, "voiceover_script", res, { task: "voiceover_script" });
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
   let raw: unknown = null;
@@ -99,7 +103,7 @@ export async function voiceLines(client: Supa, args: { ownerId: string; projectI
   const stale: string[] = [];
   const lines = await inBatches(vo.lines, 3, async (l, i) => {
     if (!todo.has(l.id)) return l;
-    const { audio, alignment } = await speakLine({ text: l.text, voiceId: vo.voiceId, previous: vo.lines[i - 1]?.text, next: vo.lines[i + 1]?.text, signal: AbortSignal.timeout(60_000) });
+    const { audio, alignment } = await speakLine({ text: l.text, voiceId: vo.voiceId, previous: vo.lines[i - 1]?.text, next: vo.lines[i + 1]?.text, signal: callTimeout(60_000), ownerId });
     chars += l.text.length;
     recordVoice(ownerId, l.text.length);
     const words = alignmentToWords(alignment);
@@ -146,8 +150,10 @@ export async function makeVoiceover(client: Supa, args: MakeArgs): Promise<MakeR
   const total = edlDurationSec(edl);
   const voices = await listVoices();
   if (!voices.length) throw new VoiceError("not_configured", "No voices are available in SOCIA right now. Nothing was counted.");
+  // A voice picked from More voices is any of the voice service's voices, not only the four offered first.
+  const all = await listAllVoices().catch(() => voices);
   const cur = edl.voiceover;
-  const chosen = voices.find((v) => v.id === args.voiceId)
+  const chosen = all.find((v) => v.id === (args.voiceId ?? edl.brief?.voiceover?.voiceId))
     ?? (cur ? voices.find((v) => v.id === cur.voiceId) ?? { id: cur.voiceId, name: cur.voiceName, description: "", preview: null } : null)
     ?? pickDefaultVoice(voices, edl.editStyle)!;
 

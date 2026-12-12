@@ -56,6 +56,8 @@ const PUBLIC_OK = new Set([
   "/api/csp-report POST",
   // A brand's public sign-up form (lib/contacts/server.ts): anyone may sign up, within the limits checked below.
   "/api/l/[slug] POST",
+  // The waitlist's live counter: one number, the count of signups, nothing about anyone (lib/waitlist/server.ts).
+  "/api/waitlist/count GET",
 ]);
 
 const routes: Record<string, () => Promise<unknown>> = (import.meta as unknown as { glob: (p: string[]) => Record<string, () => Promise<unknown>> }).glob(["../**/route.ts", "../../oauth/**/route.ts", "../../mcp/route.ts", "../../auth/**/route.ts", "../../.well-known/**/route.ts"]);

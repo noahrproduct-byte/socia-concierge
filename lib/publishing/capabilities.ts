@@ -228,7 +228,7 @@ const FACEBOOK: PlatformCapabilities = {
     description: "supported", thumbnail: "supported", nativeScheduling: "supported", shareToFeed: "unsupported", trialReel: "unsupported",
   },
   fields: {},
-  notes: ["Publishes text, a photo, several photos, or a video to the Page feed. Needs the pages_manage_posts permission: granted to Pages the app admins/testers manage today, and to all users' Pages once Meta approves it. Reconnect Facebook after granting it."],
+  notes: ["Publishes text, a photo, several photos, or a video to the Page feed. Needs the pages_manage_posts permission (approved by Meta 2026-11-26). Reconnect Facebook if it was connected without it."],
   sources: ["https://developers.facebook.com/docs/pages-api/posts/", "https://developers.facebook.com/docs/video-api/guides/reels-publishing/"],
 };
 
@@ -257,8 +257,7 @@ const TIKTOK: PlatformCapabilities = {
   },
   fields: {},
   notes: [
-    "Videos are uploaded to your TikTok inbox as drafts: you finish and post them in the TikTok app. Direct posting switches on once TikTok approves SOCIA's video.publish scope.",
-    "Until TikTok completes its audit of SOCIA, videos posted directly are limited to private visibility.",
+    "With direct posting, SOCIA posts the video with the visibility you choose from the ones TikTok allows your account. Without it, the video goes to your TikTok inbox as a draft and you post it in the TikTok app.",
   ],
   sources: ["https://developers.tiktok.com/doc/content-posting-api-get-started", "https://developers.tiktok.com/doc/content-sharing-guidelines"],
 };

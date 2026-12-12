@@ -1,0 +1,80 @@
+// Observed daily TikTok views, derived from SOCIA's own syncs. TikTok's Display
+// API (the one SOCIA is approved for) gives only lifetime totals per video, so
+// a day's views are measured, not reported: at the first sync of each UTC day
+// every listed video keeps that moment's counts as its `base`, and the next
+// day's first sync subtracts it. Pure.
+//
+// Accuracy rules:
+// - Only consecutive days compare: a base older than yesterday (missed syncs)
+//   gives no figure for that day, never a multi-day lump on one day.
+// - A count that went down (TikTok recounted) is left out, not subtracted.
+// - A video that left the list (deleted, or older than TikTok's 20 most recent)
+//   is left out; a video posted after yesterday's base counts from zero.
+// - Withheld counts (all zeros, lib/metrics/tiktok.ts) give no figure.
+// - Coverage is the listed videos only, and the result says so.
+
+import type { TtVideo } from "./tiktokAuth";
+import { ttCountsWithheld } from "./metrics/tiktok";
+
+export type TtBase = { day: string; at: string; views: number | null };
+export type TtVideoWithBase = TtVideo & { base?: TtBase };
+
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+const prevDay = (day: string) => new Date(Date.parse(day + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+
+/** The fresh list, each video carrying today's base (kept from earlier today, else set now). */
+export function carryBases(prev: TtVideoWithBase[] | null, next: TtVideo[], now = new Date()): TtVideoWithBase[] {
+  const today = dayOf(now);
+  const byId = new Map((prev ?? []).map((v) => [v.id, v]));
+  return next.map((v) => {
+    const old = byId.get(v.id)?.base;
+    const base: TtBase = old && old.day === today ? old : { day: today, at: now.toISOString(), views: v.views };
+    return { ...v, base };
+  });
+}
+
+export type ObservedDay = {
+  /** Views gained by the listed videos in about the 24 hours up to this sync, or null when it can't be measured. */
+  views: number | null;
+  /** Videos compared, posted inside the window, left out for a lower count, and no longer listed. */
+  compared: number;
+  newVideos: number;
+  corrected: number;
+  dropped: number;
+  /** When the window started (yesterday's first sync), if there was one. */
+  since: string | null;
+};
+
+/**
+ * The observed change at the first sync of a day. Null views when this isn't
+ * the day's first sync, yesterday had no base, or counts were withheld.
+ */
+export function observeDay(prev: TtVideoWithBase[] | null, next: TtVideo[], lifetimeLikes: number | null | undefined, now = new Date()): ObservedDay {
+  const empty: ObservedDay = { views: null, compared: 0, newVideos: 0, corrected: 0, dropped: 0, since: null };
+  const today = dayOf(now);
+  const old = prev ?? [];
+  if (old.some((v) => v.base?.day === today)) return empty; // not today's first sync
+  const yesterday = prevDay(today);
+  const based = old.filter((v) => v.base?.day === yesterday && v.base.views != null);
+  if (!based.length) return empty; // missed day(s) or first sync ever
+  if (ttCountsWithheld(lifetimeLikes, next, now) || ttCountsWithheld(lifetimeLikes, old, now)) return empty;
+
+  const since = based.map((v) => v.base!.at).sort()[0];
+  const baseById = new Map(based.map((v) => [v.id, v.base!.views as number]));
+  const nextIds = new Set(next.map((v) => v.id));
+  let sum = 0, compared = 0, newVideos = 0, corrected = 0;
+  for (const v of next) {
+    if (v.views == null) continue;
+    const b = baseById.get(v.id);
+    if (b != null) {
+      if (v.views < b) { corrected++; continue; }
+      sum += v.views - b;
+      compared++;
+    } else if (v.createdAt && v.createdAt >= since) {
+      sum += v.views; // posted inside the window: every view is new
+      newVideos++;
+    }
+  }
+  const dropped = based.filter((v) => !nextIds.has(v.id)).length;
+  return { views: compared + newVideos > 0 ? sum : null, compared, newVideos, corrected, dropped, since };
+}

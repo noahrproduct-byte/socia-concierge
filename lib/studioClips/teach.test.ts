@@ -30,11 +30,14 @@ describe("what a clip gets looked at with", () => {
     const frames = Array.from({ length: 24 }, (_, i) => ({ t: i * 1.5 }));
     const one = editFrames([{ id: "a", frames }]);
     expect(one[0].frames.length).toBe(24);
+    // Four clips share 72: 18 each, so a 35 s clip is seen about every 2 s (it was every 6 s with 24).
+    const four = editFrames(Array.from({ length: 4 }, (_, i) => ({ id: `f${i}`, frames: Array.from({ length: 35 }, (_, k) => ({ t: k })) })));
+    expect(four.every((c) => c.frames.length === 18)).toBe(true);
     const two = editFrames([{ id: "a", frames }, { id: "b", frames: [{ t: 1 }] }], 24);
     expect(two[0].frames.length).toBe(12);
     expect(two[0].frames[11].t).toBeGreaterThan(30);
     expect(two[1].frames.length).toBe(1);
-    const many = editFrames(Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, frames }))); 
+    const many = editFrames(Array.from({ length: 80 }, (_, i) => ({ id: `c${i}`, frames }))); 
     expect(many.every((c) => c.frames.length === 1)).toBe(true);
   });
   it("reads old coarse cards again, and keeps current ones", () => {

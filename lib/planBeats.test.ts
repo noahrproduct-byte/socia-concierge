@@ -10,9 +10,10 @@ describe("a post's timed beats", () => {
       { label: "", from: 15, to: 20, show: "no label" },
       { label: "The ending", from: 15, to: 30, show: "The send." },
       { label: "Fourth", from: 30, to: 40, show: "the last one kept" },
-      { label: "Fifth", from: 40, to: 50, show: "one too many" },
+      { label: "Fifth", from: 40, to: 50, show: "a planned video has more than four shots" },
     ]);
-    expect(b?.map((x) => x.label)).toEqual(["The problem", "The fix", "The ending", "Fourth"]);
+    // A planned video (Help me make a video) has up to 14 shots, so a fifth is kept (it was dropped before 2026-12-12).
+    expect(b?.map((x) => x.label)).toEqual(["The problem", "The fix", "The ending", "Fourth", "Fifth"]);
   });
   it("needs two beats or none", () => {
     expect(cleanBeats([{ label: "Only", from: 0, to: 5, show: "x" }])).toBeUndefined();

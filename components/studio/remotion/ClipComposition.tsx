@@ -23,28 +23,40 @@ import { scanlines } from "@remotion/effects/scanlines";
 import { clipSecAt, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
 import { letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studioClips/look";
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
+import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
-import { DEFAULT_STYLE, captionLayout, captionStyle, withCaptionStyle, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
-import { presetOf, safeZoneFor } from "@/lib/textPresets";
+import { TEXT_PRESETS, isTextPresetId, presetForRole, presetOf, safeZoneFor } from "@/lib/textPresets";
+import { liveTypeBaseSize, liveTypeBleed, liveTypeLook, liveTypeSize, type LiveTypeLook } from "@/lib/studioClips/liveType";
+import { endCardDraw, endCardFace } from "@/lib/studioClips/endCardLook";
 import { renderTextLayer } from "@/lib/textRender";
+import { ZoneCtx, useSafeZone } from "./zoneContext";
+import { StopwatchCorner } from "./StopwatchCorner";
+import { stopwatchStopSec } from "@/lib/studioClips/stopwatch";
+import { zoneIdOf } from "@/lib/safeZones";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
 import type { CaptionAnimation } from "@/lib/studioClips/style";
 import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
-import { SceneLayer, SPLIT_SHIFT, splitShare } from "./SceneLayer";
+import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
+import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
 import { PersonCutout } from "./PersonCutout";
+import { EffectFront, EffectLayer, fxShare, pictureFx } from "./EffectLayer";
+import { fxNeedsPerson, fxShakes, landingShake, sceneSound } from "@/lib/studioClips/sceneFx";
 import type { BuildSource, Edl, EdlText, EndCard } from "@/lib/studioClips/types";
 import { END_CARD_SEC, endLineSize } from "@/lib/studioClips/teach";
 import { viewAt, viewBox } from "@/lib/clipper/reframe";
 import type { SegmentFrame } from "@/lib/studioClips/types";
 import { timeline, captionPages, clearOfText, dbToGain, edgeEnvelope, secToFrames, underVoice, voiceTailEnvelope, videoBox, EDGE_FADE_FRAMES, FPS, type TimelineSegment } from "@/lib/studioClips/timeline";
 import { duckLevel, speechSpans } from "@/lib/studioClips/musicDuck";
+import { originalLevel } from "@/lib/studioClips/audioMix";
+import { AudioLayers, TrackUrlsCtx } from "./AudioLayers";
 import { UNDER_VOICEOVER, voiceSpans } from "@/lib/studioClips/voiceover";
 import { transitionLook, transitionSound } from "@/lib/studioClips/transitions";
 import { punchScaleAt } from "@/lib/studioClips/punch";
@@ -71,6 +83,8 @@ export type ClipCompositionProps = {
   musicUrl?: string | null;
   /** playable links to the voiceover's voiced lines, by storage path (edl.voiceover) */
   voiceUrls?: Record<string, string>;
+  /** playable links to the playlist tracks on the cut's audio layers (edl.audioMix), by track id */
+  trackUrls?: Record<string, string>;
   /** each clip's sound with the background noise reduced (lib/studioClips/cleanSound.ts), played instead of its own when edl.cleanSound is on */
   cleanAudio?: Record<string, string>;
   /** the measured beat of the cut's soundtrack, when it has one: the Beat Cutout captions land on it */
@@ -105,6 +119,7 @@ const SFX_WHOOSH = "/editor-sfx/whoosh.m4a";
 const SFX_FRAMES = 15, SFX_LEAD_FRAMES = 6, SFX_LEVEL = 0.5;
 const SFX_POP = "/editor-sfx/pop.m4a";
 const POP_FRAMES = 8, POP_LEVEL = 0.5;
+const SCENE_SOUND_LEVEL = 0.42;
 
 /** How long before a shot appears the Player starts loading it. */
 const PREMOUNT_FRAMES = 45;
@@ -120,11 +135,12 @@ const outlineWeight = (font: EdlStyle["font"]) => (font === "anton" || font === 
  * so neither path ever paints a fallback face. Only the way in and out is
  * animated here: a fade or a small pop, as the preset says.
  */
-function TextLayer({ line, width, height, font, textBox, accent, animation, captionsOn }: { line: EdlText; width: number; height: number; font: FontId; textBox: EdlStyle["textBox"]; accent: string; /** the theme's entrance; absent = the look's own */ animation?: "pop" | "rise" | "wipe" | "settle" | "letters"; /** captions are on screen in this cut: a live-type line without a slot of its own sits at the top, clear of them */ captionsOn?: boolean }) {
+function TextLayer({ line, width, height, font, textBox, accent, animation, captionsOn, rule, pill, follow }: { line: EdlText; width: number; height: number; font: FontId; textBox: EdlStyle["textBox"]; accent: string; /** the theme's entrance; absent = the look's own */ animation?: "pop" | "rise" | "wipe" | "settle" | "letters"; /** captions are on screen in this cut: a live-type line without a slot of its own sits at the top, clear of them */ captionsOn?: boolean; /** a "letters" line: the theme asks for the accent rule under it */ rule?: boolean; /** a "letters" line: the theme asks for a dark pill behind it on the clean shadow */ pill?: boolean; /** the cut was built with the clean default (edl.textLook): a "letters" line follows the Text background and wraps */ follow?: boolean }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const preset = presetOf(line);
-  const args = useMemo(() => ({ presetId: preset.id, text: line.text, slot: line.slot, width, height, font, textBox, accent }), [preset.id, line.text, line.slot, width, height, font, textBox, accent]);
+  const zone = useContext(ZoneCtx);
+  const args = useMemo(() => ({ presetId: preset.id, text: line.text, slot: line.slot, width, height, font, textBox, accent, zone }), [preset.id, line.text, line.slot, width, height, font, textBox, accent, zone]);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -135,8 +151,12 @@ function TextLayer({ line, width, height, font, textBox, accent, animation, capt
       .finally(() => continueRender(handle));
     return () => { alive = false; };
   }, [args, line.id]);
-  // The Showroom theme's lines are live type, not an image: letters rise in one by one under a gold rule.
-  if (animation === "letters") return <KineticLine text={line.text} slot={line.slot ?? (captionsOn ? "top" : preset.slot)} family={familyFor(font)} accent={accent} width={width} height={height} />;
+  // The Showroom and Mograph themes' lines are live type, not an image: letters rise in one by one. A stored cut draws
+  // them as it always has; a cut built with the clean default follows the Text background (lib/studioClips/liveType.ts).
+  if (animation === "letters") {
+    const look = liveTypeLook({ textBox, accent, themePill: Boolean(pill), themeRule: Boolean(rule), follow: Boolean(follow) });
+    return <KineticLine text={line.text} slot={line.slot ?? (captionsOn ? "top" : preset.slot)} family={familyFor(font)} accent={accent} width={width} height={height} look={look} />;
+  }
   if (!src) return null;
   const inF = Math.max(1, Math.round(fps * 0.25)), outF = Math.max(1, Math.round(fps * 0.25));
   const leave = interpolate(frame, [durationInFrames - outF, durationInFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -183,11 +203,15 @@ function TextLayer({ line, width, height, font, textBox, accent, animation, capt
 }
 
 /**
- * A line of live type (the Showroom theme, from the hand-cut rug reels): the letters rise out of a
- * clipping mask one after another on a spring, then a gold rule draws under them; out is a short
- * rise and fade. Sits in the line's slot of the safe zone, in a dark pill. Everything is frame-driven.
+ * A line of live type (the Showroom and Mograph themes, from the hand-cut rug reels): the letters rise out of a
+ * clipping mask one after another on a spring; out is a short rise and fade. Sits in the line's slot of the safe zone,
+ * inside 92% of the frame's width. `look` (lib/studioClips/liveType.ts liveTypeLook) says what is around the words: a
+ * stored cut's look is the one it always had (a dark pill, a soft shadow, the accent rule, one line), drawn exactly as
+ * before; a cut built with the clean default follows its Text background and wraps at whole words, each word its own
+ * mask, padded so the shadow or outline is never cut off, and sized so the longest word fits the frame.
+ * Everything is frame-driven.
  */
-function KineticLine({ text, slot, family, accent, width, height }: { text: string; slot: "top" | "middle" | "bottom"; family: string; accent: string; width: number; height: number }) {
+function KineticLine({ text, slot, family, accent, width, height, look }: { text: string; slot: "top" | "middle" | "bottom"; family: string; accent: string; width: number; height: number; look: LiveTypeLook }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -195,23 +219,61 @@ function KineticLine({ text, slot, family, accent, width, height }: { text: stri
   const out = interpolate(frame, [durationInFrames - 6, durationInFrames], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const ruleAt = letters * 1.2 + 4;
   const rule = interpolate(frame, [ruleAt, ruleAt + 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const z = safeZoneFor(width, height);
+  const z = useSafeZone(width, height);
   const top = slot === "top" ? z.y + z.height * 0.06 : slot === "middle" ? z.y + z.height * 0.42 : z.y + z.height * 0.74;
-  const size = Math.round((lines.some((l) => l.length > 16) ? 64 : 78) * (width / 1080));
+  const px = (n: number) => Math.round((n * width) / 1080);
+  const ruleBar = <div style={{ height: px(6), width: `${rule * 100}%`, backgroundImage: `linear-gradient(90deg, ${lighten(accent)} 0%, ${accent} 50%, ${darken(accent)} 100%)`, borderRadius: 3, marginBottom: px(10) }} />;
   let n = 0;
+  if (!look.wrap) {
+    // A stored cut: exactly the look it was saved with (one line per written line, in a dark pill, under the rule).
+    const size = liveTypeBaseSize(lines, width);
+    return (
+      <AbsoluteFill style={{ opacity: 1 - out, transform: `translateY(${-out * 40}px)` }}>
+        <div style={{ position: "absolute", top, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+          <div style={{ overflow: "hidden", padding: `${px(10)}px ${px(36)}px ${px(4)}px`, borderRadius: px(24), backgroundColor: look.fill ?? "transparent", display: "flex", flexDirection: "column", alignItems: "center", maxWidth: "92%" }}>
+            {lines.map((l, li) => (
+              <div key={li} style={{ overflow: "hidden", display: "flex", lineHeight: 1.1, paddingBottom: px(6), fontFamily: family, fontWeight: 800, fontSize: size, letterSpacing: 1, color: look.ink, textShadow: "0 3px 10px rgba(0,0,0,0.6)", whiteSpace: "pre" }}>
+                {l.split("").map((ch, i) => {
+                  const k = spring({ frame: frame - n++ * 1.2, fps, config: { damping: 14, stiffness: 190, mass: 0.7 }, durationInFrames: 16 });
+                  return <span key={i} style={{ display: "inline-block", transform: `translateY(${(1 - k) * 110}%)` }}>{ch}</span>;
+                })}
+              </div>
+            ))}
+            {look.rule && ruleBar}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+  const padX = look.fill ? px(36) : 0;
+  const size = liveTypeSize(lines, width, padX);
+  const edge: React.CSSProperties = look.edge === "outline" ? { WebkitTextStroke: `${Math.max(2, Math.round(size * 0.1))}px #000`, paintOrder: "stroke fill" } : look.edge === "shadow" ? { textShadow: "0 3px 10px rgba(0,0,0,0.6)" } : {};
+  const bleed = liveTypeBleed(look.edge, size, width);
+  const drop = px(6) + bleed;
   return (
     <AbsoluteFill style={{ opacity: 1 - out, transform: `translateY(${-out * 40}px)` }}>
       <div style={{ position: "absolute", top, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <div style={{ overflow: "hidden", padding: `${Math.round(10 * width / 1080)}px ${Math.round(36 * width / 1080)}px ${Math.round(4 * width / 1080)}px`, borderRadius: Math.round(24 * width / 1080), backgroundColor: "rgba(10,8,6,0.55)", display: "flex", flexDirection: "column", alignItems: "center", maxWidth: "92%" }}>
+        <div style={{ padding: look.fill ? `${px(10)}px ${padX}px ${px(4)}px` : `${px(10)}px 0 ${px(4)}px`, borderRadius: look.fill ? px(24) : 0, backgroundColor: look.fill ?? "transparent", display: "flex", flexDirection: "column", alignItems: "center", maxWidth: "92%", boxSizing: "border-box" }}>
           {lines.map((l, li) => (
-            <div key={li} style={{ overflow: "hidden", display: "flex", lineHeight: 1.1, paddingBottom: Math.round(6 * width / 1080), fontFamily: family, fontWeight: 800, fontSize: size, letterSpacing: 1, color: "#fff", textShadow: "0 3px 10px rgba(0,0,0,0.6)", whiteSpace: "pre" }}>
-              {l.split("").map((ch, i) => {
-                const k = spring({ frame: frame - n++ * 1.2, fps, config: { damping: 14, stiffness: 190, mass: 0.7 }, durationInFrames: 16 });
-                return <span key={i} style={{ display: "inline-block", transform: `translateY(${(1 - k) * 110}%)` }}>{ch}</span>;
+            <div key={li} style={{ lineHeight: 1.1, textAlign: "center", fontFamily: family, fontWeight: 800, fontSize: size, letterSpacing: 1, color: look.ink, whiteSpace: "normal", maxWidth: "100%", ...edge }}>
+              {l.split(/(\s+)/).map((word, wi) => {
+                if (!word.trim()) return " ";
+                // Each word is its own mask, so the line can wrap between words and the letters still rise out of it. The mask
+                // reaches past the letters by the edge's bleed (pulled back by a negative margin, so nothing moves); the type is
+                // sized (liveTypeSize) so the longest word fits the line. It clips top and bottom only, so a word that still runs
+                // a little wide shows its last letters instead of losing them.
+                return (
+                  <span key={wi} style={{ display: "inline-block", overflowX: "visible", overflowY: "clip", whiteSpace: "nowrap", verticalAlign: "top", padding: `${bleed}px ${bleed}px ${drop}px`, margin: `${-bleed}px ${-bleed}px ${-bleed}px` }}>
+                    {word.split("").map((ch, i) => {
+                      const k = spring({ frame: frame - n++ * 1.2, fps, config: { damping: 14, stiffness: 190, mass: 0.7 }, durationInFrames: 16 });
+                      return <span key={i} style={{ display: "inline-block", transform: `translateY(calc(${(1 - k) * 110}% + ${(1 - k) * drop}px))` }}>{ch}</span>;
+                    })}
+                  </span>
+                );
               })}
             </div>
           ))}
-          <div style={{ height: Math.round(6 * width / 1080), width: `${rule * 100}%`, backgroundImage: `linear-gradient(90deg, ${lighten(accent)} 0%, ${accent} 50%, ${darken(accent)} 100%)`, borderRadius: 3, marginBottom: Math.round(10 * width / 1080) }} />
+          {look.rule && ruleBar}
         </div>
       </div>
     </AbsoluteFill>
@@ -229,7 +291,7 @@ const lastLayouts = new Map<string, { width: number; box: { x: number; y: number
 
 /** The Instagram/TikTok safe zone as a dashed box, for checking the preview; never in the export. */
 function SafeZoneLayer({ width, height }: { width: number; height: number }) {
-  const z = safeZoneFor(width, height);
+  const z = useSafeZone(width, height);
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
       <div style={{ position: "absolute", left: z.x, top: z.y, width: z.width, height: z.height, border: "4px dashed rgba(45,156,255,0.9)", borderRadius: 12, boxSizing: "border-box" }} />
@@ -237,25 +299,26 @@ function SafeZoneLayer({ width, height }: { width: number; height: number }) {
   );
 }
 
-// The ending's face. Drawn only once it has loaded, or the first play shows a fallback serif running off the frame.
-const endFont = () => ({ fontFamily: familyOf("anton"), waitUntilDone: () => loadEditorFont("anton") });
 
 /**
  * The place, the ask and the website over the last shot, no box. Set to leave
  * the picture readable behind it (the payoff, like the pizza cut into four,
  * stays the last thing seen), and the right side clear of the app's icons.
  */
-function EndCardLayer({ card, width, accent, variant, scriptFamily }: { card: EndCard; width: number; /** the theme's accent for the ask; white without a theme */ accent?: string; /** "lockup": the Showroom ending, the ask in the script face over a soft dim */ variant?: "cta" | "lockup"; scriptFamily?: string }) {
+function EndCardLayer({ card, width, accent, variant, scriptFamily, style }: { card: EndCard; width: number; /** the theme's accent for the ask; white without a theme */ accent?: string; /** "lockup": the Showroom ending, the ask in the script face over a soft dim */ variant?: "cta" | "lockup"; scriptFamily?: string; /** the cut's style: a card in the "style" look takes its face, case and edge */ style: EdlStyle }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const family = endFont().fontFamily;
+  // The card's look (lib/studioClips/endCardLook.ts): the cut's own style, or the bold capitals every ending had before.
+  const draw = variant === "lockup" ? ({ look: "bold" } as const) : endCardDraw(card, style);
+  const face: FontId = endCardFace(card, style, variant === "lockup");
+  const family = familyFor(face);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let alive = true;
-    const handle = delayRender("ending font", { timeoutInMilliseconds: 30_000 });
-    endFont().waitUntilDone().catch(() => null).finally(() => { if (alive) setReady(true); continueRender(handle); });
+    const handle = delayRender(`ending font ${face}`, { timeoutInMilliseconds: 30_000 });
+    loadEditorFont(face).catch(() => null).finally(() => { if (alive) setReady(true); continueRender(handle); });
     return () => { alive = false; };
-  }, []);
+  }, [face]);
   const appear = interpolate(frame, [0, 4], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const pop = interpolate(frame, [0, 5], [0.92, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const line = (text: string, base: number, stroke: number) => {
@@ -282,6 +345,23 @@ function EndCardLayer({ card, width, accent, variant, scriptFamily }: { card: En
             {card.site && <div style={{ fontFamily: family, fontWeight: 400, fontSize: endLineSize(card.site, 38, width), letterSpacing: px(3), color: "rgba(255,255,255,0.85)", opacity: sub, whiteSpace: "nowrap" }}>{card.site}</div>}
           </div>
         </AbsoluteFill>
+      </AbsoluteFill>
+    );
+  }
+  if (draw.look === "style") {
+    // The cut's own look: its face and weight, its captions' case, its text background as the edge, the brand colour on
+    // the ask. Case as written unless the cut sets its words in capitals.
+    const k = (s: string) => (draw.uppercase ? s.toUpperCase() : s);
+    const edge: React.CSSProperties = draw.edge === "outline" ? { WebkitTextStroke: `${Math.max(2, Math.round((5 * width) / 1080))}px #000`, paintOrder: "stroke fill" } : draw.edge === "shadow" ? { textShadow: "0 2px 4px rgba(0,0,0,0.5), 0 6px 24px rgba(0,0,0,0.45)" } : {};
+    const own = (text: string, base: number, color: string) => text ? <div style={{ fontSize: endLineSize(text, base, width, draw.widthRatio), lineHeight: 1.15, color, whiteSpace: "nowrap" }}>{text}</div> : null;
+    const px = (n: number) => Math.round((n * width) / 1080);
+    return (
+      <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingRight: `${(40 / 1080) * 100}%`, paddingBottom: "30%", opacity: appear, transform: `scale(${pop})` }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: px(12), fontFamily: family, fontWeight: draw.weight, textAlign: "center", ...(draw.fill ? { backgroundColor: draw.fill, padding: `${px(18)}px ${px(36)}px`, borderRadius: px(24), maxWidth: "88%" } : {}), ...edge }}>
+          {own(k(card.location), 60, draw.ink)}
+          {own(k(card.cta), 120, draw.ask)}
+          {own(card.site, 48, draw.ink)}
+        </div>
       </AbsoluteFill>
     );
   }
@@ -327,7 +407,9 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
   const { fps, width, durationInFrames: seqFrames } = useVideoConfig();
   // A caption styled on its own takes that style's face and colour; the track's size, position and case stay.
   const style = override?.preset && override.preset !== trackStyle.captions.preset ? withCaptionStyle(trackStyle, override.preset) : trackStyle;
-  const fontFamily = style === trackStyle ? trackFamily : familyFor(style.font);
+  // The captions' own face and edge (lib/studioClips/style.ts captionFontOf, captionBoxOf), else the video's.
+  const capFont = captionFontOf(style);
+  const fontFamily = style === trackStyle ? trackFamily : familyFor(capFont);
   const nowMs = page.startMs + (frame / fps) * 1000;
   const spec = captionStyle(style.captions.preset);
   if (spec.mark === "motion") {
@@ -335,13 +417,19 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
   }
   const base0 = captionLayout(style.captions);
   const ty = theme?.typography;
+  // The theme's weight, letter spacing and alignment belong to the theme's own caption style. On a style the person
+  // picked instead they made every style look like the theme's (a left-set, wide-spaced "Classic"), so they are left out.
+  const own = !theme || (themeById(theme.id)?.typography.captionPreset ?? style.captions.preset) === style.captions.preset;
+  const tyOwn = own ? ty : undefined;
   // A lower third sits at the bottom of the safe zone: captions set low move up above it so the two never overlap.
   const base = lowerThird && base0.bottom && style.captions.position === "bottom" ? { ...base0, bottom: "38%" } : base0;
   // One word at a time reads at half again the size; a theme scales the type on top.
   const l = { ...base, fontSize: Math.round(base.fontSize * (spec.maxWords === 1 ? 1.5 : 1) * (ty?.sizeScale ?? 1) * (width / 1080)) };
-  const outline = style.textBox === "outline";
+  // What is around the words (lib/studioClips/style.ts captionEdgeDrawn, which the Caption edge control reads too).
+  const edgeDrawn = captionEdgeDrawn(style);
+  const outline = edgeDrawn === "outline";
   const hi = style.captions.highlight;
-  const left = spec.id === "vox" || ty?.align === "left";
+  const left = spec.id === "vox" || tyOwn?.align === "left";
   const animation: CaptionAnimation = style.captions.animation ?? spec.animation;
   // The page's entrance: a spring pop, a short rise, a fade, a bounce, letters typed in, or nothing.
   const enter = spring({ frame, fps, config: { damping: 14, stiffness: 220, mass: 0.6 }, durationInFrames: 10 });
@@ -352,7 +440,7 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
     : animation === "fade" ? { opacity: Math.min(1, frame / 4) }
     : animation === "bounce" ? { transform: `scale(${interpolate(bounce, [0, 1], [0.5, 1])})`, opacity: Math.min(1, frame / 2) }
     : {};
-  const stroke = outline && !style.captions.box ? { fontWeight: outlineWeight(style.font), WebkitTextStroke: `${Math.max(9, Math.round(l.fontSize * 0.18))}px #000`, paintOrder: "stroke fill" as const } : {};
+  const stroke = outline ? { fontWeight: outlineWeight(capFont), WebkitTextStroke: `${Math.max(9, Math.round(l.fontSize * 0.18))}px #000`, paintOrder: "stroke fill" as const } : {};
   const tokens = page.tokens.filter((t) => t.text.trim());
   // Typewriter: the page's letters arrive a few a frame; the words before the cursor are shown, the rest held back.
   const typed = animation === "typewriter" ? Math.floor(frame * 2.5) : Infinity;
@@ -366,11 +454,11 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
       <div style={{ position: "absolute", ...(l.top ? { top: l.top } : { bottom: l.bottom! }), left: left ? "8%" : "6%", right: left ? "14%" : "6%", textAlign: left ? "left" : "center", ...pageStyle }}>
         <span
           style={{
-            display: "inline-block", fontFamily, fontWeight: outlineWeight(style.font) === 400 ? 400 : ty?.weight && ty.weight >= 700 ? ty.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
+            display: "inline-block", fontFamily, fontWeight: outlineWeight(capFont) === 400 ? 400 : tyOwn?.weight && tyOwn.weight >= 700 ? tyOwn.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
             textTransform: style.captions.uppercase ? "uppercase" : "none",
-            letterSpacing: ty?.letterSpacing ? `${ty.letterSpacing}em` : undefined,
+            letterSpacing: tyOwn?.letterSpacing ? `${tyOwn.letterSpacing}em` : undefined,
             padding: "10px 18px", borderRadius: 16, backgroundColor: pill,
-            textShadow: style.captions.box || outline ? "none" : "0 2px 14px rgba(0,0,0,0.8)",
+            textShadow: edgeDrawn === "shadow" ? "0 2px 14px rgba(0,0,0,0.8)" : "none",
             ...stroke,
           }}
         >
@@ -487,10 +575,15 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
   // The cut's own motion (lib/studioClips/motion.ts): the slow move, word punches and shake, one transform with the transition's.
   const mo = motionAt(s.motion, f, s.durationFrames, clipSec, index);
   const css = transformCss({ ...mo, scale: mo.scale * look.scale * punch, x: mo.x + look.x / 100, y: mo.y + look.y / 100 });
-  const fx: Effects = [...(effects ?? []), ...lookEffects(lookPlan(theme?.color.grade, s.startFrame + f, width))];
-  if (look.zoomBlur > 0.5) fx.push(zoomBlur({ amount: look.zoomBlur, samples: 16 }));
-  if (look.blur > 0.5) fx.push(blur({ radius: look.blur, horizontal: look.blurAxis !== "y", vertical: look.blurAxis !== "x" }));
-  if (look.noise > 0) fx.push(noise({ amount: 0.6 * look.noise, seed: f }));
+  // The Player's video element takes no WebGL effects, so none are built there (they were made and thrown away on every frame of every shot).
+  const preview = useContext(PreviewCtx);
+  const fx: Effects = preview ? [] : [...(effects ?? []), ...lookEffects(lookPlan(theme?.color.grade, s.startFrame + f, width))];
+  if (!preview && look.zoomBlur > 0.5) fx.push(zoomBlur({ amount: look.zoomBlur, samples: 16 }));
+  if (!preview && look.blur > 0.5) fx.push(blur({ radius: look.blur, horizontal: look.blurAxis !== "y", vertical: look.blurAxis !== "x" }));
+  if (!preview && look.noise > 0) fx.push(noise({ amount: 0.6 * look.noise, seed: f }));
+  // What the CSS filter can't carry is drawn over the shot in the Player, so the preview is closer to the export:
+  // the look's darkened corners and its scanlines (grain and the colour split are export only).
+  const grade = preview ? theme?.color.grade : undefined;
   // The Player's video element takes no WebGL effects: the grade and a join's blur become a CSS filter there.
   const cssFilter = [lookCssFilter(theme?.color.grade), look.blur > 0.5 ? `blur(${Math.round(look.blur / 4)}px)` : undefined, look.zoomBlur > 0.5 ? `blur(${Math.round(look.zoomBlur / 8)}px)` : undefined].filter(Boolean).join(" ") || undefined;
   // Behind the ending the picture stays sharp (its last shot is the payoff); only the bottom darkens for the words.
@@ -503,6 +596,8 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
       <AbsoluteFill style={{ clipPath: tearing ? tearClip(look.wipe, 3) : undefined }}>
         {children({ effects: fx.length ? fx : undefined, frame: f, cssFilter })}
       </AbsoluteFill>
+      {grade && grade.vignette > 0 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse at center, rgba(0,0,0,0) ${Math.round((0.7 - grade.vignette * 0.15) * 70)}%, rgba(0,0,0,${Math.min(1, grade.vignette * 0.9).toFixed(2)}) 115%)`, pointerEvents: "none" }} /> : null}
+      {grade && grade.scanlines > 0 ? <AbsoluteFill style={{ backgroundImage: `repeating-linear-gradient(to bottom, rgba(0,0,0,${Math.min(1, grade.scanlines * 0.6).toFixed(2)}) 0px, rgba(0,0,0,0) ${Math.max(2, Math.round((4 * width) / 1080))}px)`, pointerEvents: "none" }} /> : null}
       {look.flash > 0 ? <AbsoluteFill style={{ background: "#fff", opacity: look.flash, pointerEvents: "none" }} /> : null}
       {look.leak > 0 ? <AbsoluteFill style={{ background: "linear-gradient(115deg, rgba(255,140,40,0.95) 0%, rgba(255,232,190,1) 55%, rgba(255,110,30,0.9) 100%)", opacity: Math.min(1, look.leak * 1.05), mixBlendMode: "screen", pointerEvents: "none" }} /> : null}
       {soft > 0 && <AbsoluteFill style={{ background: "linear-gradient(to top, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.25) 45%, rgba(0,0,0,0) 70%)", opacity: soft }} />}
@@ -515,16 +610,23 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
  * (its slow move, punch-ins and shake), shown only in the band at the top of the frame where the scenes sit, so
  * nothing of the second copy is seen anywhere a graphic is not.
  */
-function CutoutFrame({ s, index, offset, low, children }: { s: TimelineSegment; index: number; /** frames into the cut where this run starts */ offset: number; low: boolean; children: React.ReactNode }) {
+function CutoutFrame({ s, index, offset, low, full, grow, lift = 0, children }: { s: TimelineSegment; index: number; /** frames into the cut where this run starts */ offset: number; low: boolean; /** the whole frame, not just the band a card sits in (an effect scene) */ full?: boolean; /** how much larger the person is drawn, from their feet (a dolly zoom) */ grow?: number; /** how far down they are moved, in pixels (the open canvas, where they stand in the smaller picture) */ lift?: number; children: React.ReactNode }) {
   const f = useCurrentFrame() + offset;
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const clipSec = clipSecAt(s, f);
   const punch = s.punches?.length ? punchScaleAt(s, clipSec) : 1;
   const mo = motionAt(s.motion, f, s.durationFrames, clipSec, index);
   const css = transformCss({ ...mo, scale: mo.scale * punch });
-  const top = Math.max(0, Math.round(zone.y + (low ? zone.height * 0.3 : 0) - height * 0.02));
-  const band = Math.round(height * 0.42);
+  const top = full ? 0 : Math.max(0, Math.round(zone.y + (low ? zone.height * 0.3 : 0) - height * 0.02));
+  const band = full ? height : Math.round(height * 0.42);
+  if (full && grow && grow !== 1) {
+    return (
+      <div style={{ position: "absolute", left: 0, top: 0, width, height, pointerEvents: "none", transform: `translateY(${lift}px) scale(${grow})`, transformOrigin: "50% 100%" }}>
+        <div style={{ position: "absolute", left: 0, top: 0, width, height, transform: css.transform, transformOrigin: css.transformOrigin }}>{children}</div>
+      </div>
+    );
+  }
   return (
     <div style={{ position: "absolute", left: 0, top, width, height: band, overflow: "hidden", pointerEvents: "none" }}>
       <div style={{ position: "absolute", left: 0, top: -top, width, height, transform: css.transform, transformOrigin: css.transformOrigin }}>{children}</div>
@@ -535,21 +637,20 @@ function CutoutFrame({ s, index, offset, low, children }: { s: TimelineSegment; 
 /** A clip's picture inside a cut, in constant-rate pieces (a speed ramp is two or three of them). Sound stays on the first child's volume callback. */
 function SegmentVideo({ s, src, effects, cssFilter, volume, muted, objectFit, style }: { s: TimelineSegment; src: string; effects: Effects | undefined; /** the look for the Player's video element (no WebGL there) */ cssFilter?: string; volume: (f: number) => number; muted: boolean; objectFit: "cover" | "fill"; style: React.CSSProperties }) {
   const preview = useContext(PreviewCtx);
-  const pieces = speedPieces(s);
+  // Worked out once per shot, not per frame: a new volume function on every frame made Remotion compute the piece's
+  // whole volume curve again each time.
+  const pieces = useMemo(() => { let from = 0; return speedPieces(s).map((p) => { const at = from; from += p.frames; return { ...p, at, volume: (f: number) => volume(at + f) }; }); }, [s, volume]);
   if (pieces.length === 1 && pieces[0].rate === 1) {
     return <ShotVideo preview={preview} src={src} trimBefore={s.inFrame} frames={s.durationFrames} effects={effects} cssFilter={cssFilter} volume={volume} muted={muted} objectFit={objectFit} style={style} />;
   }
-  let from = 0;
   return (
     <>
-      {pieces.map((p, i) => {
-        const at = from; from += p.frames;
-        return (
-          <Sequence key={i} from={at} durationInFrames={p.frames} name={`${p.rate}x`}>
-            <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={p.frames} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={(f) => volume(at + f)} muted={muted} objectFit={objectFit} style={style} />
-          </Sequence>
-        );
-      })}
+      {pieces.map((p, i) => (
+        // Each piece after the first loads before it is due, like a shot does: a speed ramp used to hitch where the rate changes.
+        <Sequence key={i} from={p.at} durationInFrames={p.frames} premountFor={i ? Math.min(PREMOUNT_FRAMES, p.at) : undefined} name={`${p.rate}x`}>
+          <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={p.frames} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={p.volume} muted={muted} objectFit={objectFit} style={style} />
+        </Sequence>
+      ))}
     </>
   );
 }
@@ -607,7 +708,7 @@ function ProgressBar({ total, color }: { total: number; color: string }) {
 function LowerThird({ name, line, theme, fontFamily }: { name: string; line: string; theme: Theme; fontFamily: string }) {
   const f = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const k = spring({ frame: f, fps, config: { damping: 18, stiffness: 180 }, durationInFrames: 10 });
   const s = width / 1080;
   const kind = theme.layout.lowerThird;
@@ -639,7 +740,7 @@ const readable = (hex: string): string => { const n = parseInt(hex.slice(1), 16)
 function DateStamp({ fontFamily, color, hideFrames }: { fontFamily: string; color: string; /** frame ranges a text line is up: the stamp steps aside so the two never overlap */ hideFrames: [number, number][] }) {
   const f = useCurrentFrame();
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const s = width / 1080;
   const t = f / FPS;
   if (hideFrames.some(([a, b]) => f >= a - 2 && f < b + 2)) return null;
@@ -655,7 +756,7 @@ function DateStamp({ fontFamily, color, hideFrames }: { fontFamily: string; colo
 /** A small brand mark in the top-right corner, inside the safe zone. */
 function Watermark({ url }: { url: string }) {
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const size = Math.round(88 * (width / 1080));
   return <Img src={url} style={{ position: "absolute", right: width - (zone.x + zone.width), top: zone.y, width: size, height: size, objectFit: "contain", opacity: 0.85 }} pauseWhenLoading />;
 }
@@ -664,7 +765,7 @@ function Watermark({ url }: { url: string }) {
 export function LogoCorner({ src, until }: { src: string; until: number }) {
   const f = useCurrentFrame();
   const { width, height } = useVideoConfig();
-  const zone = safeZoneFor(width, height);
+  const zone = useSafeZone(width, height);
   const size = Math.round(120 * (width / 1080));
   const opacity = interpolate(f, [0, 8, until - 6, until], [0, 0.92, 0.92, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return <Img src={src} style={{ position: "absolute", right: width - (zone.x + zone.width), top: zone.y, width: size, height: size, objectFit: "contain", objectPosition: "right top", opacity }} />;
@@ -698,25 +799,51 @@ export function LogoEnding({ src, name, accent, withCard, fontFamily }: { src: s
   );
 }
 
-/** Split screen: while a graphic scene holds the top of the frame, the picture sits lower so the person stays in view under the panel. */
-function PictureShift({ spans, children }: { spans: SceneSpan[]; children: React.ReactNode }) {
-  const f = useCurrentFrame();
-  const { fps, height } = useVideoConfig();
-  if (!spans.length) return <>{children}</>;
-  const share = spans.reduce((m, sp) => (f >= sp.from && f < sp.from + sp.durationInFrames ? Math.max(m, splitShare(f - sp.from, sp.durationInFrames, fps)) : m), 0);
-  return <AbsoluteFill style={{ transform: `translateY(${Math.round(share * SPLIT_SHIFT * height)}px)` }}>{children}</AbsoluteFill>;
+/** The person over an effect: for a dolly zoom they grow toward the camera while the effect is in. */
+function FxPerson({ span, at, children }: { span: SceneSpan; /** frames into the scene where this run starts */ at: number; children: (share: number) => React.ReactNode }) {
+  const f = useCurrentFrame() + at;
+  const { fps } = useVideoConfig();
+  return <>{children(fxShare(f, span.durationInFrames, fps))}</>;
 }
 
-export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, captionsOn, ranking, captionWords, emphasis, finishOn, musicUrl, voiceUrls, cleanAudio, safeZoneGuide, watermarkUrl, preview, beat }) => {
+/** Split screen: while a graphic scene holds the top of the frame, the picture sits lower so the person stays in view under the panel. */
+function PictureShift({ spans, effects, skin, focus, children }: { spans: SceneSpan[]; /** effect scenes that move the picture itself (frame pop, pull-out reveal) */ effects: SceneSpan[]; /** the split screen's look: where the picture sits under the field */ skin: SplitSkinId | undefined; /** where the person's face is in the picture, top to bottom, when the cut was looked at */ focus: number | undefined; children: React.ReactNode }) {
+  const f = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
-  const style = edl.style ?? DEFAULT_STYLE;
+  const fxNow = effects.find((sp) => f >= sp.from && f < sp.from + sp.durationInFrames);
+  const p = fxNow ? pictureFx(fxNow.scene.fx, fxShare(f - fxNow.from, fxNow.durationInFrames, fps), width, height) : null;
+  const share = p ? 0 : spans.reduce((m, sp) => (f >= sp.from && f < sp.from + sp.durationInFrames ? Math.max(m, splitShare(f - sp.from, sp.durationInFrames, fps)) : m), 0);
+  const look = skinOf(skin);
+  const win = pictureWindow(look, share, width, height, focus);
+  // A hard landing shakes the picture for a moment.
+  const hit = effects.find((sp) => fxShakes(sp.scene.fx) && f >= sp.from + 4 && f < sp.from + 4 + fps / 2);
+  const shake = hit && !p ? landingShake((f - hit.from - 4) / fps) : null;
+  // The same three boxes whatever is happening, so the shots inside are never mounted again when a scene starts:
+  // the ground, the box the picture is clipped to, and the full-size picture moved inside that box.
+  return (
+    <AbsoluteFill style={p ? { backgroundColor: p.ground ?? "#0b0c10" } : share ? { backgroundColor: look.bg } : undefined}>
+      <div style={p ? { position: "absolute", left: 0, top: 0, width, height, transform: p.transform, borderRadius: p.radius, overflow: "hidden" } : { position: "absolute", ...win.box, overflow: "hidden" }}>
+        <div style={{ position: "absolute", left: p ? 0 : win.inner.left, top: p ? 0 : win.inner.top, width, height, ...(shake ? { transform: `translate(${(shake.x * width) / 1080}px, ${(shake.y * width) / 1080}px) scale(${1 + 0.03 * shake.k})` } : {}) }}>{children}</div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, captionsOn, ranking, captionWords, emphasis, finishOn, musicUrl, voiceUrls, cleanAudio, safeZoneGuide, watermarkUrl, preview, beat }) => {
+  const { fps, width, height } = useVideoConfig();
+  const style = edl.style ?? LEGACY_STYLE;
   // The cut's theme with the person's overrides (lib/studioClips/themes): the look, the overlays, the caption type.
   const theme = useMemo(() => resolveTheme(edl), [edl]);
   const bars = letterboxPx(theme?.color.grade, height);
   const hasLowerThird = Boolean(theme && theme.layout.lowerThird !== "none" && edl.lowerThird && (edl.lowerThird.name || edl.lowerThird.line));
   const fontFamily = useMemo(() => familyFor(style.font), [style.font]);
+  // The captions may be set in a face of their own (a caption style or caption font picked on top); it loads with the cut.
+  const capFont = captionFontOf(style);
+  const captionFamily = useMemo(() => familyFor(capFont), [capFont]);
   // The theme's second face (the key word of a "script" caption page, the ending's line): loaded with the cut's own.
-  const scriptFont = theme?.typography.scriptFont as FontId | undefined;
+  // The "Script key word" caption style promises a script face on any cut, so it brings one when the theme has none.
+  const usesScript = style.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((o) => o.preset === "script");
+  const scriptFont = (theme?.typography.scriptFont ?? (usesScript ? "kaushan" : undefined)) as FontId | undefined;
   const scriptFamily = useMemo(() => (scriptFont ? familyFor(scriptFont) : undefined), [scriptFont]);
   useEffect(() => {
     if (!scriptFont) return;
@@ -729,7 +856,7 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
     loadEditorFont(style.font).catch(() => null).finally(() => continueRender(handle));
   }, [style.font]);
   // A caption styled on its own may be set in another face: those load with the cut too.
-  const overrideFonts = useMemo(() => Array.from(new Set(Object.values(edl.captionOverrides ?? {}).flatMap((o) => (o.preset ? [withCaptionStyle(style, o.preset).font] : [])))).filter((f) => f !== style.font).join(","), [edl.captionOverrides, style]);
+  const overrideFonts = useMemo(() => Array.from(new Set([capFont, ...Object.values(edl.captionOverrides ?? {}).flatMap((o) => (o.preset ? [captionFontOf(withCaptionStyle(style, o.preset))] : []))])).filter((f) => f !== style.font).join(","), [edl.captionOverrides, style, capFont]);
   useEffect(() => {
     if (!overrideFonts) return;
     const handle = delayRender(`caption fonts ${overrideFonts}`, { timeoutInMilliseconds: 30_000 });
@@ -749,12 +876,18 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
   const words = useMemo(() => Object.fromEntries(Object.values(sources).map((s) => [s.clipId, s.words])), [sources]);
   // With a soundtrack, the clips' own sound plays at the level the person chose for it.
   const music = edl.soundtrack && musicUrl ? edl.soundtrack : null;
-  const original = music ? music.originalVolume : 1;
+  // The clips' own sound over the whole cut (edl.audioMix.original) comes on top of the soundtrack's level for it.
+  const original = (music ? music.originalVolume : 1) * originalLevel(edl.audioMix);
+  // The soundtrack's fades, when the person or Tell SOCIA set them (audioMix.music); else 0.2 s in and 0.8 s out.
+  const musicFadeIn = edl.audioMix?.music?.fadeIn != null ? Math.round(edl.audioMix.music.fadeIn * FPS) : MUSIC_FADE_IN;
+  const musicFadeOut = edl.audioMix?.music?.fadeOut != null ? Math.round(edl.audioMix.music.fadeOut * FPS) : MUSIC_FADE_OUT;
   const finish = finishOn === false ? undefined : edl.finish;
   // The ending card shows when the theme has an outro (or the cut has no theme).
   const card = edl.endCard && (!theme || theme.layout.outro !== "none") ? edl.endCard : null;
-  // The ending's font starts loading with the video, not when the card is due (a first play hitched at the card).
-  useEffect(() => { if (card) void endFont().waitUntilDone().catch(() => null); }, [card]);
+  // The ending's font (the one it is drawn in, lib/studioClips/endCardLook.ts endCardFace) starts loading with the
+  // video, not when the card is due (a first play hitched at the card).
+  const endFace = card ? endCardFace(card, style, theme?.layout.outro === "lockup") : null;
+  useEffect(() => { if (endFace) void loadEditorFont(endFace).catch(() => null); }, [endFace]);
   // One effect instance per graded clip, so the WebGL program isn't rebuilt every frame.
   const effects = useMemo(() => {
     if (!finish || finish.look === "off") return {} as Record<string, ReturnType<typeof colorCorrection>[]>;
@@ -774,11 +907,24 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
   // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
   // With the scenes behind the person: the stretch of each cut a scene runs over, where the person is drawn again on top.
+  // Effect scenes (lib/studioClips/sceneFx.ts) are drawn by EffectLayer; the rest are cards.
+  const usable = (sp: SceneSpan) => tl.segments.every((s) => {
+    if (sp.from >= s.startFrame + s.durationFrames || sp.from + sp.durationInFrames <= s.startFrame) return true;
+    const srcOf = sources[s.clipId];
+    return Boolean(srcOf?.width && srcOf?.height) && !s.frame?.path && !effects[s.clipId]?.length && (!s.motion?.speed || s.motion.speed.rate === 1);
+  });
+  // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
+  const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
+  const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
+  // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
+  const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments);
   const split = Boolean(edl.scenesSplit);
-  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes, tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
+  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
   const logo = edl.logo;
   // With ducking on, the music sits low under speech and comes up between (lib/studioClips/musicDuck.ts).
-  const spoken = useMemo(() => (music?.duck ? speechSpans(edl, words) : []), [music?.duck, edl, words]);
+  const layersDuck = Boolean(edl.audioMix?.layers.some((l) => l.duck));
+  const spoken = useMemo(() => (music?.duck || layersDuck ? speechSpans(edl, words) : []), [music?.duck, layersDuck, edl, words]);
   // A voiceover (lib/studioClips/voiceover.ts): its voiced lines play where they sit, and the
   // clips' own sound and the music dip under it.
   const voice = edl.voiceover?.on && voiceUrls ? edl.voiceover : null;
@@ -788,15 +934,18 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
 
   return (
     <PreviewCtx.Provider value={Boolean(preview)}>
+    <ZoneCtx.Provider value={zoneIdOf(edl)}>
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily }}>
-      <PictureShift spans={split ? scenes : NO_SPANS}>
+      <PictureShift spans={split ? cards : NO_SPANS} effects={fxSpans} skin={edl.scenesSkin} focus={edl.scenesFocus}>
       {tl.segments.map((s, i) => {
         const src = sources[s.clipId];
         if (!src) return null;
         const gain = dbToGain(s.gainDb - maxGain);
         const sound = finish?.sound ? finish.sounds[s.clipId] : undefined;
         const next = tl.segments[i + 1];
-        const cleaned = edl.cleanSound ? cleanAudio?.[s.clipId] : undefined;
+        // Noise reduction is for voices: a shot with no one talking keeps its real sound, the sizzle and the clatter
+        // the cleaning filter would cut (Noah, 2026-12-11).
+        const cleaned = edl.cleanSound && src.words?.length ? cleanAudio?.[s.clipId] : undefined;
         // An L-cut (s.voiceTail): this shot's voice runs on over the next shot, so its sound doesn't fade
         // out at the cut, and the next shot's own sound sits low under it.
         const tailFrames = s.voiceTail && next ? Math.min(secToFrames(s.voiceTail), next.durationFrames) : 0;
@@ -866,6 +1015,29 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
         );
       })}
       </PictureShift>
+      {/* A wall of clips over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts): each tile
+          is one of the project's clips from its own in point, muted; the cut underneath keeps the sound. */}
+      {edl.grid && (() => {
+        const g = edl.grid;
+        const frames = Math.min(tl.durationFrames, Math.max(1, secToFrames(g.sec)));
+        const gap = Math.round(edl.width * 0.008);
+        return (
+          <Sequence from={0} durationInFrames={frames} name={`grid · ${g.cols} by ${g.rows}`}>
+            <AbsoluteFill style={{ background: "#000", display: "grid", gridTemplateColumns: `repeat(${g.cols}, 1fr)`, gridTemplateRows: `repeat(${g.rows}, 1fr)`, gap, padding: gap }}>
+              {g.tiles.map((t, k) => {
+                const src = sources[t.clipId];
+                // A tile never runs past its clip: a short clip holds its last frame rather than going black.
+                const tileFrames = src ? Math.max(1, Math.min(frames, secToFrames(Math.max(0.2, src.durationSec - t.in)))) : 0;
+                return (
+                  <div key={k} style={{ position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0 }}>
+                    {src && <ShotVideo preview={Boolean(preview)} src={src.url} trimBefore={secToFrames(t.in)} frames={tileFrames} effects={undefined} cssFilter={lookCssFilter(theme?.color.grade)} muted volume={0} objectFit="cover" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+                  </div>
+                );
+              })}
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })()}
       {bars > 0 && <Letterbox px={bars} />}
       {theme?.layout.progressBar && <ProgressBar total={tl.durationFrames} color={theme.color.accent} />}
       {hasLowerThird && theme && edl.lowerThird && (
@@ -877,11 +1049,14 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
       {logo?.corner
         ? <Sequence from={0} durationInFrames={tl.durationFrames} name="logo"><LogoCorner src={logo.src} until={logo.ending ? Math.max(8, tl.durationFrames - LOGO_END_FRAMES) : tl.durationFrames + 99} /></Sequence>
         : theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
+      {edl.stopwatch && <Sequence from={0} durationInFrames={tl.durationFrames} name="stopwatch"><StopwatchCorner stopwatch={edl.stopwatch} quiet={tl.segments.filter((s) => s.volume !== 0 && (sources[s.clipId]?.words ?? []).some((w) => w.endMs / 1000 > s.in && w.startMs / 1000 < s.out)).map((s) => [s.startSec, s.startSec + s.durationFrames / FPS] as [number, number])} stopSec={stopwatchStopSec(tl.segments.length > 1 ? tl.segments[tl.segments.length - 1].startSec : null, tl.durationSec)} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} dodge={edl.text.filter((t) => t.text.trim() && (t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot)) === "top").map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
       {music && (
         <Sequence from={0} durationInFrames={tl.durationFrames} name="soundtrack">
           <Audio
             src={musicUrl!}
-            volume={(f) => music.musicVolume * Math.min(spoken.length ? duckLevel(f / fps, spoken) : 1, underVoiceover(f / fps)) * Math.min(1, f / MUSIC_FADE_IN, (tl.durationFrames - f) / MUSIC_FADE_OUT)}
+            // This video's part of the sound (Soundtrack.startSec): it plays from there.
+            trimBefore={music.startSec ? Math.round(music.startSec * fps) : undefined}
+            volume={(f) => music.musicVolume * Math.min(music.duck && spoken.length ? duckLevel(f / fps, spoken) : 1, underVoiceover(f / fps)) * Math.min(1, musicFadeIn > 0 ? f / musicFadeIn : 1, musicFadeOut > 0 ? (tl.durationFrames - f) / musicFadeOut : 1)}
           />
         </Sequence>
       )}
@@ -894,17 +1069,54 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
           </Sequence>
         );
       })}
+      <AudioLayers mix={edl.audioMix} fps={fps} cutFrames={tl.durationFrames} speech={spoken} base={(t) => (music ? music.musicVolume * Math.min(music.duck && spoken.length ? duckLevel(t, spoken) : 1, underVoiceover(t)) : 0) + (voice && voiceSp.some((v) => t >= v.start && t < v.end) ? voice.volume : 0)} />
       {edl.text.filter((t) => t.text.trim()).map((t) => (
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
         <Sequence key={t.id} from={secToFrames(t.at)} durationInFrames={Math.max(1, secToFrames(t.end - t.at))} premountFor={PREMOUNT_FRAMES} name={`text · ${presetOf(t).label}`}>
-          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && pages.length > 0} />
+          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && pages.length > 0} rule={theme?.typography.titleRule} pill={theme?.typography.titlePill} follow={edl.textLook === "clean"} />
         </Sequence>
       ))}
       {ranking && <RankingLayer ranking={ranking} fontFamily={fontFamily} />}
-      {scenes.map((sp) => (
+      {edl.scenesSound && [...fxSpans, ...cards].map((sp) => {
+        // A short sound as each one lands (synthesised originals from Motus's style packs).
+        const snd = sceneSound(sp.scene.kind, sp.scene.fx);
+        if (snd.delay + snd.frames > sp.durationInFrames) return null;
+        return <Sequence key={`snd-${sp.scene.id}`} from={sp.from + snd.delay} durationInFrames={snd.frames} name="graphic sound"><Audio src={snd.src} volume={SCENE_SOUND_LEVEL} /></Sequence>;
+      })}
+      {fxSpans.map((sp) => (
+        <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`effect · ${sp.scene.fx}`}>
+          <EffectLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} />
+        </Sequence>
+      ))}
+      {fxCutouts.map((c) => {
+        const s = tl.segments[c.seg];
+        const src = s ? sources[s.clipId] : undefined;
+        const b = s ? box(s) : null;
+        const sp = fxSpans.find((x) => c.id.startsWith(`${x.scene.id}-`));
+        if (!s || !src || !b || !sp) return null;
+        const fx = sp.scene.fx;
+        return (
+          <Sequence key={`fx-${c.id}`} from={c.from} durationInFrames={c.frames} premountFor={PREMOUNT_FRAMES} name="person in front of the effect">
+            <FxPerson span={sp} at={c.from - sp.from}>
+              {(share) => (
+                // Dolly zoom: the person grows from their feet.
+                <CutoutFrame s={s} index={c.seg} offset={c.offset} low={false} full grow={fx === "dolly" ? 1 + 0.16 * share : 1}>
+                  <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade)} edge={fx === "paper" ? { width: 0.012, color: "#ffffff" } : fx === "sketch" ? { width: 0.006, color: "#ffffff", wobble: true } : undefined} />
+                </CutoutFrame>
+              )}
+            </FxPerson>
+          </Sequence>
+        );
+      })}
+      {fxSpans.filter((sp) => sp.scene.fx === "ribbon" && sp.scene.label).map((sp) => (
+        <Sequence key={`front-${sp.scene.id}`} from={sp.from} durationInFrames={sp.durationInFrames} name="effect · line in front">
+          <EffectFront span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} />
+        </Sequence>
+      ))}
+      {cards.map((sp) => (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} />
+          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} /></StillCtx.Provider>
         </Sequence>
       ))}
       {cutouts.map((c) => {
@@ -922,14 +1134,14 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
           </Sequence>
         );
       })}
-      {pages.map((p, i) => (
+      {pages.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
-          <CaptionPage page={p.page} style={style} fontFamily={fontFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
+          <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
         </Sequence>
       ))}
       {card && (
         <Sequence from={Math.max(0, tl.durationFrames - END_FRAMES + END_SOFTEN_FRAMES)} premountFor={PREMOUNT_FRAMES} name="ending">
-          <EndCardLayer card={card} width={width} accent={theme?.color.accent} variant={theme?.layout.outro === "lockup" ? "lockup" : "cta"} scriptFamily={scriptFamily} />
+          <EndCardLayer card={card} width={width} accent={theme?.color.accent} variant={theme?.layout.outro === "lockup" ? "lockup" : "cta"} scriptFamily={scriptFamily} style={style} />
         </Sequence>
       )}
       {logo?.ending && tl.durationFrames > LOGO_END_FRAMES + 20 && (
@@ -939,6 +1151,19 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
       )}
       {safeZoneGuide && <SafeZoneLayer width={width} height={height} />}
     </AbsoluteFill>
+    </ZoneCtx.Provider>
     </PreviewCtx.Provider>
   );
 };
+
+/**
+ * The composition the Player and the browser render are given. Memoised: the Player draws its child again on every
+ * frame (its own UI reads the frame), and before 2026-11-26 that re-ran this whole component 30 times a second, with
+ * new volume functions for every shot each time, so Remotion worked every shot's volume curve out again per frame.
+ * That was the largest single cause of the preview stuttering. Now it runs when the cut or its media change, and
+ * only the layers that read the frame (a shot's move, a caption page, a transition) run per frame.
+ */
+// The audio layers' playlist links reach AudioLayers through context (TrackUrlsCtx), so the view's own props are unchanged.
+// The editor's Player gives them by a provider around the Player; an export gives them as the trackUrls prop.
+const ClipCompositionWithTracks: React.FC<ClipCompositionProps> = (p) => { const outer = useContext(TrackUrlsCtx); return <TrackUrlsCtx.Provider value={p.trackUrls ?? outer}><ClipCompositionView {...p} /></TrackUrlsCtx.Provider>; };
+export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCompositionWithTracks);

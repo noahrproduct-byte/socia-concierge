@@ -3,11 +3,15 @@
 // names none). Older saved plans lack the newer fields; readers treat them
 // as optional. Pure.
 
-import type { Deliverable, EvidenceSplit, PlanBeat, PlanDecision } from "./schema";
+import { cleanDismissed, cleanPosted } from "./planPosted";
+import { cleanTakes, isClipId } from "./guidedCreation";
+import type { Deliverable, EvidenceSplit, PlanBeat, PlanDecision, PlanMade } from "./schema";
 import type { OwnPostRef } from "./planEvidenceFormat";
 import { sanitizeGuide } from "./studioGuide";
 import { isExperimentId } from "./strategy";
 import { sanitizeRef } from "./trendSignals";
+import { cleanPlanReference } from "./planReferences";
+import { isFrameJob, isFramePath } from "./storyboardDraw";
 
 export type PlanItem = Deliverable["weeklyPlan"][number];
 
@@ -44,9 +48,12 @@ export function platformName(v: string | null | undefined): string | null {
   return hit ? PLATFORMS[hit] : null;
 }
 
+export { cutClean, wholeSentences } from "./cutClean";
+import { cutClean } from "./cutClean";
+
 const clip = (s: unknown, n: number): string | undefined => {
   if (typeof s !== "string") return undefined;
-  const t = s.trim().replace(/\u2014/g, ",").slice(0, n);
+  const t = cutClean(s.trim().replace(/\u2014/g, ","), n);
   return t || undefined;
 };
 
@@ -67,13 +74,54 @@ export function withItemIds<T extends object>(items: T[], newId: () => string = 
   });
 }
 
-/** A post's timed beats, made safe: at most four, each with a label and what to show, times in order within three minutes. Pure. */
+/** The video Build My Video made for this post (Guided Creation): its studio project and the chosen clips it was made from, so building again opens it instead of making another. */
+export function cleanBuilt(v: unknown): { project: string; clips: string[] } | undefined {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (!isClipId(o.project) || !Array.isArray(o.clips)) return undefined;
+  const clips = o.clips.filter(isClipId).slice(0, BEATS_MAX);
+  return clips.length ? { project: o.project, clips } : undefined;
+}
+
+/** The draft Autopilot made for this post: a studio project id and when. Pure. */
+export function cleanAutopilotDraft(v: unknown): { project: string; at: string } | undefined {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (!isClipId(o.project)) return undefined;
+  const at = typeof o.at === "string" && !Number.isNaN(Date.parse(o.at)) ? o.at : new Date(0).toISOString();
+  return { project: o.project, at };
+}
+
+/**
+ * The draft link is written by the server only (lib/autopilot/server.ts linkPlanItem): a save from the browser keeps
+ * the stored one and ignores whatever the page sent, so a tab opened before Autopilot finished never drops it. Items
+ * are matched by id, else by position when the stored item predates ids, and only while the title (or concept) is
+ * unchanged. Pure.
+ */
+type Linked = { id?: string; title?: string; concept?: string; autopilot?: { project: string; at: string } };
+const ideaOf = (p: Linked): string => String(p.title || p.concept || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+export function keepAutopilotDraft<T extends Linked>(incoming: T[], stored: Linked[]): T[] {
+  const byId = new Map(stored.filter((s) => s.id).map((s) => [s.id as string, s]));
+  return incoming.map((item, i) => {
+    const match = item.id && byId.has(item.id) ? byId.get(item.id) : !stored[i]?.id ? stored[i] : undefined;
+    // Only while the post is still the same idea: a new idea accepted on this post drops the old idea's draft.
+    const was = match && ideaOf(match) && ideaOf(match) === ideaOf(item) ? match : undefined;
+    const { autopilot: _sent, ...rest } = item;
+    void _sent;
+    const kept = cleanAutopilotDraft(was?.autopilot);
+    return (kept ? { ...rest, autopilot: kept } : rest) as T;
+  });
+}
+
+/** The most shots a post keeps: SOCIA's weekly posts have up to four; a planned video (lib/videoWorkspace.ts) up to 14. */
+export const BEATS_MAX = 14;
+
+/** A post's timed beats, made safe: at most BEATS_MAX (a Help me make a video plan has up to 14 shots), each with a label and what to show, times in order within three minutes. Pure. */
 export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out: PlanBeat[] = [];
-  for (const raw of v.slice(0, 12)) {
-    if (out.length >= 4) break;
+  for (const raw of v.slice(0, BEATS_MAX)) {
     const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const takes = cleanTakes(b.takes);
     const label = clip(b.label as string, 40);
     const show = clip(b.show as string, 220);
     const say = clip(b.say as string, 240);
@@ -81,7 +129,7 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
     const to = Math.max(0, Math.min(180, Math.round(Number(b.to))));
     if (!label || !show || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
     if (out.length && from < out[out.length - 1].from) continue;
-    out.push({ label, from, to, show, ...(say ? { say } : {}) });
+    out.push({ label, from, to, show, ...(say ? { say } : {}), ...(isFrameJob(b.frameJob) ? { frameJob: b.frameJob } : {}), ...(isFramePath(b.frame) ? { frame: b.frame } : {}), ...(b.filmed === true ? { filmed: true as const } : {}), ...(takes ? { takes } : {}) });
   }
   return out.length >= 2 ? out : undefined;
 }
@@ -140,35 +188,54 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     purpose: clip(p.purpose, 200),
     audience: clip(p.audience, 160),
     platform: platformName(p.platform) ?? undefined,
-    direction: clip(p.direction, 400),
-    production: clip(p.production, 300),
+    direction: clip(p.direction, 900),
+    filmLike: clip(p.filmLike, 600),
+    filmReference: undefined,
+    filmRef: sanitizeRef(p.filmRef) ?? undefined,
+    production: clip(p.production, 600),
     beats: cleanBeats(p.beats),
     successMetric: clip(p.successMetric, 160),
     cta: clip(p.cta, 200),
-    editing: clip(p.editing, 300),
+    editing: clip(p.editing, 600),
     evidenceSplit: cleanEvidenceSplit(p.evidenceSplit),
     ownPosts: Array.isArray(p.ownPosts) ? p.ownPosts.map(sanitizeOwnPost).filter((x): x is OwnPostRef => x != null).slice(0, 4) : undefined,
     experiment: isExperimentId(p.experiment) ? p.experiment : undefined,
     // The model's cited id never reaches a saved plan; the Reel it named does, bounded.
     reference: undefined,
     ref: sanitizeRef(p.ref) ?? undefined,
+    // The person's own pick (lib/planReferences.ts): an Instagram Reel's link only, never a caption.
+    pickedRef: cleanPlanReference(p.pickedRef) ?? undefined,
     animated: p.animated === true ? true : undefined,
     slot: p.animated === true && (p.slot === 1 || p.slot === 2) ? p.slot : undefined,
+    // Guided Creation: the studio project holding this post's footage (lib/guidedCreation.ts).
+    footage: isClipId(p.footage) ? p.footage : undefined,
+    built: cleanBuilt(p.built),
+    autopilot: cleanAutopilotDraft(p.autopilot),
   };
 }
 
 const CORE: Record<string, number> = { day: 32, concept: 1200, hook: 400, format: 200, rationale: 800, evidence: 800, predictedPerformance: 200 };
 
 /** Plan days sent back by the browser (an edit, a decision, an added idea): known fields only, each bounded, at most 28 (7 filmed, up to 14 animated, ideas the person added); anything else is dropped. */
+/** The person's "filmed" or "edited" mark, kept only in its exact shape. */
+function cleanMade(v: unknown): PlanMade | null {
+  const m = v as Partial<PlanMade> | null;
+  if (!m || typeof m !== "object" || (m.step !== "filmed" && m.step !== "edited")) return null;
+  return { step: m.step, at: typeof m.at === "string" && !Number.isNaN(Date.parse(m.at)) ? m.at : new Date().toISOString() };
+}
+
 export function sanitizePlanItems(items: unknown[]): PlanItem[] {
   return items.slice(0, 28).flatMap((raw) => {
     if (!raw || typeof raw !== "object") return [];
     const r = raw as Record<string, unknown>;
     const core = Object.fromEntries(Object.entries(CORE).map(([k, n]) => [k, typeof r[k] === "string" ? (r[k] as string).slice(0, n) : ""])) as Pick<PlanItem, "day" | "concept" | "hook" | "format" | "rationale" | "evidence" | "predictedPerformance">;
     if (!core.day || !core.concept) return [];
-    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], animated: r.animated as boolean, slot: r.slot as PlanItem["slot"] });
+    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"], autopilot: r.autopilot as PlanItem["autopilot"] });
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
-    return [{ ...item, ...(isItemId(r.id) ? { id: r.id } : {}), ...(r.source === "own" ? { source: "own" as const } : {}), ...(decision ? { decision } : {}), ...(guide ? { guide } : {}) }];
+    const made = cleanMade(r.made);
+    const posted = cleanPosted(r.posted);
+    const postedDismissed = cleanDismissed(r.postedDismissed);
+    return [{ ...item, ...(posted ? { posted } : {}), ...(postedDismissed ? { postedDismissed } : {}), ...(isItemId(r.id) ? { id: r.id } : {}), ...(r.source === "own" ? { source: "own" as const } : {}), ...(decision ? { decision } : {}), ...(guide ? { guide } : {}), ...(made ? { made } : {}) }];
   });
 }

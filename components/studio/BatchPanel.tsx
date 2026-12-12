@@ -70,7 +70,7 @@ type Made = {
   outcome: { ok: boolean; text: string } | null;
 };
 
-/** TikTok asks who may see each post and, until it audits SOCIA, allows only private posts: Create Post handles it one by one. */
+/** TikTok needs the creator to choose who may see each post, so TikTok posts go through Create Post one by one. */
 const BATCH_PLATFORMS: Platform[] = ["instagram", "youtube", "facebook"];
 const STEP_COPY: Record<Step, string> = {
   waiting: "Waiting", cut: "Writing the cut", music: "Adding music from your taste", voice: "Adding a voiceover", look: "Correcting the colour", render: "Making the video", upload: "Saving the video", caption: "Writing the caption",
@@ -411,7 +411,7 @@ export default function BatchPanel({ project, autoBuild }: { project: StudioProj
                       <input type="checkbox" checked={dest.has(k)} disabled={Boolean(why)} onChange={(e) => setDest((s) => { const n = new Set(s); if (e.target.checked) n.add(k); else n.delete(k); return n; })} />
                       <span>{PLATFORM_LABEL[a.platform]} · {a.label}</span>
                     </label>
-                    {why && <small>{why}{av.state === "needs_scope" && a.platform === "youtube" ? <> <a href="/api/auth/youtube/start?publish=1">Enable uploads</a></> : null}</small>}
+                    {why && <small>{why}{av.state === "needs_scope" && a.platform === "youtube" ? <> <a href="/api/auth/youtube/start">Reconnect YouTube</a></> : null}</small>}
                   </li>
                 );
               })}

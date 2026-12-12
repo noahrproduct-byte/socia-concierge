@@ -8,17 +8,22 @@ import { brandWorkspace } from "./context";
 import { updateWorkspace } from "./workspaces";
 import { getEntitlements } from "./entitlements";
 import { loadSources } from "./api/sources";
-import { buildAccountSample } from "./intel/accountSample";
+import { buildAccountSample, type SampleInput } from "./intel/accountSample";
 import { whatWorks } from "./intel/overview";
 import { listInsights } from "./intel/insightStore";
 import { currentDetail } from "./intel/understandLoad";
 import { listGoals } from "./growthStore";
 import { getProfile, type BrandDetail } from "./profile";
-import { GOAL_PLATFORM_NAME, formatGoalValue, goalMetric, growthLines } from "./growth";
-import { anthropic, FAST_MODEL, effortFor } from "./anthropic";
+import { GOAL_PLATFORM_NAME, farGoalForAi, formatGoalValue, goalMetric, growthLines } from "./growth";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
-import type { TtVideo } from "./tiktokAuth";
 import { STRATEGY_SYSTEM, factLines, normalizeStrategy, strategySchema, type GrowthStrategy, type StrategyFacts } from "./strategy";
+import { readinessOf, readinessThresholds } from "./starter/readiness";
+import { admiredHandles, nicheObservations } from "./starter/load";
+import { opportunitiesFor } from "./intel/opportunitiesLoad";
+import { opportunitiesEvidence } from "./intel/opportunities";
+import { trustedTtVideos, type TtConnRow } from "./metrics/tiktok";
 
 export async function readStrategy(ctx: Ctx): Promise<GrowthStrategy | null> {
   const s = (await currentDetail(ctx).catch(() => ({}) as BrandDetail)).strategy;
@@ -44,15 +49,22 @@ export async function strategyFacts(ctx: Ctx): Promise<{ facts: StrategyFacts; g
     listGoals(ctx).catch(() => ({ tableReady: false, goals: [] })),
   ]);
   const growth = profile?.brand_detail?.growth ?? null;
-  const sample = src
-    ? buildAccountSample({
+  const sampleInput: SampleInput | null = src
+    ? {
         now: src.now,
         ig: src.ig ? { username: src.ig.snap.username, name: src.ig.snap.name, biography: src.ig.snap.biography, followers: src.ig.snap.followers_count, media: src.ig.media } : null,
         fb: src.fb ? { name: src.fb.snap.page_name, followers: src.fb.snap.followers_count, posts: src.fb.snap.posts ?? [] } : null,
         yt: src.yt ? { title: src.yt.channel.title, handle: src.yt.channel.handle, subscribers: src.yt.channel.subscribers, videos: src.yt.topVideos ?? [] } : null,
-        tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: Array.isArray(src.tt.videos) ? (src.tt.videos as TtVideo[]) : [] } : null,
-      })
-    : { facts: [], posts: [] };
+        tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: trustedTtVideos(src.tt as TtConnRow).videos } : null,
+      }
+    : null;
+  const sample = sampleInput ? buildAccountSample(sampleInput) : { facts: [], posts: [] };
+  // How much history there is to learn from (more posts than the sample above, so the count can reach "established").
+  const readiness = readinessOf(sampleInput ? buildAccountSample(sampleInput, 60).posts : [], src?.now ?? new Date(), readinessThresholds());
+  const starter = readiness.stage !== "established";
+  const [niche, admired] = starter
+    ? await Promise.all([nicheObservations(ctx, { location: profile?.brand_detail?.location ?? null }).catch(() => []), admiredHandles(ctx).catch(() => [])])
+    : [[], []];
   const paces = sample.facts.map((f) => f.postsPerWeek).filter((n): n is number => n != null);
   const goalLines = goals.goals.map((g) => {
     const m = goalMetric(g.metric);
@@ -67,8 +79,13 @@ export async function strategyFacts(ctx: Ctx): Promise<{ facts: StrategyFacts; g
       pace: paces.length ? Math.round(paces.reduce((a, b) => a + b, 0) * 10) / 10 : null,
       works: whatWorks(sample).slice(0, 6).map((w) => `${w.format}s: ${w.multiple}x the account's median ${w.metric} (${w.posts} posts) on ${GOAL_PLATFORM_NAME[w.platform]}`),
       findings: insights.insights.map((i) => `${i.title}. ${i.observation}`),
-      goals: goalLines.map((l, i) => `${goals.goals[i].kind === "primary" ? "Primary" : "Secondary"}: ${l}`),
+      // A target far past reach carries its first step, so milestones aim there (lib/growth.ts farGoal).
+      goals: goalLines.map((l, i) => `${goals.goals[i].kind === "primary" ? "Primary" : "Secondary"}: ${l}${farGoalForAi(goals.goals[i])}`),
       themes: growth?.understanding?.themes ?? [],
+      readiness,
+      nicheSeen: niche,
+      admired,
+      opportunities: opportunitiesEvidence(await opportunitiesFor(ctx).catch(() => [])),
     },
     goalLine: primaryIdx >= 0 ? goalLines[primaryIdx] : null,
   };
@@ -79,13 +96,14 @@ export async function generateStrategy(ctx: Ctx, now = new Date()): Promise<Grow
   const { facts, goalLine } = await strategyFacts(ctx);
   const { prompt, basedOn } = factLines(facts);
   const who = growthLines(facts.growth).join("\n");
+  const model = modelFor("growth_strategy");
   const res = (await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: 3000, system: STRATEGY_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: strategySchema }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.growth_strategy.maxTokens, system: STRATEGY_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: strategySchema }, ...effortFor(model, TASKS.growth_strategy.effort) },
     messages: [{ role: "user", content: `# Their Growth Profile\n${who || "(not filled in yet)"}\n\n# Main goal\n${goalLine ?? "not set"}\n\n# Facts SOCIA holds\n${prompt}\n\nWrite the strategy. Today is ${now.toISOString().slice(0, 10)}.` }],
   } as never)) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ctx.ownerId, "growth_strategy", res);
+  recordAiUsage(ctx.ownerId, "growth_strategy", res, { task: "growth_strategy" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   const raw = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as Record<string, unknown>;
-  return normalizeStrategy(raw, { growth: facts.growth, goalLine, basedOn, now });
+  return normalizeStrategy(raw, { growth: facts.growth, goalLine, basedOn, now, readiness: facts.readiness, nicheSeen: facts.nicheSeen });
 }

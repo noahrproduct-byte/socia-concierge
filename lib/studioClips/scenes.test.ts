@@ -163,3 +163,192 @@ describe("the cut's logo", () => {
     expect(sanitizeLogo({ src })).toBeUndefined();
   });
 });
+
+import { sanitizeArt } from "./sceneArt";
+import { withPictures } from "./scenes";
+import { clearest, headOf, placeClear, samplesFor } from "./placement";
+import { toOutput } from "./lookAtCut";
+import { countryArt } from "./countryMap";
+import { picturesFrom } from "./visualsModel";
+
+describe("picture scenes", () => {
+  it("keeps a drawing made only of path data in known tones", () => {
+    const art = sanitizeArt([{ kind: "draw", name: "Ware<b>house", shapes: [{ d: "M10 44 L50 22 L90 44 V88 H10 Z", fill: "accent" }, { d: "M0 0 <script>", fill: "accent" }, { d: "M1 1 L2 2", fill: "url(#x)", stroke: "none" }] }]);
+    expect(art).toHaveLength(1);
+    expect(art[0]).toMatchObject({ kind: "draw", name: "Warebhouse" });
+    expect(art[0].kind === "draw" && art[0].shapes).toHaveLength(1);
+  });
+  it("finds a country by how it is said, and nothing for a place that is not one", () => {
+    expect(countryArt("Egypt")?.name).toBe("Egypt");
+    expect(countryArt("the US")?.name).toBe("United States");
+    expect(countryArt("Narnia")).toBeNull();
+    expect(countryArt("constructor")).toBeNull();
+  });
+  it("turns a model's answer into scenes on the words it names, dropping what cannot be drawn", () => {
+    const said = [{ text: "I", key: "a@0", sec: 0 }, { text: "bought", key: "a@300", sec: 0.3 }, { text: "a", key: "a@600", sec: 0.6 }, { text: "warehouse", key: "a@900", sec: 0.9 }];
+    const out = picturesFrom({ scenes: [
+      { word: 4, dur: 9, headline: "Warehouse in Egypt.", art: [{ kind: "map", country: "Egypt" }, { kind: "draw", name: "warehouse", shapes: [{ d: "M10 44 L50 22 L90 44 V88 H10 Z", fill: "accent" }] }] },
+      { word: 99, headline: "No such word", art: [{ kind: "map", country: "Egypt" }] },
+      { word: 2, headline: "Nothing to draw", art: [{ kind: "map", country: "Narnia" }] },
+    ] }, said);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ kind: "picture", key: "a@900", dur: 4, text: "Warehouse in Egypt" });
+    expect(out[0].art?.map((a) => a.kind)).toEqual(["map", "draw"]);
+  });
+  it("survives the server's check of a cut and replaces a card that would be up with it", () => {
+    const words = { talk: [100, 400, 700, 1000, 1300, 1600, 1900, 2200, 2500, 2800, 3100, 3400].map((ms, i) => ({ text: `w${i}`, startMs: ms, endMs: ms + 200, confidence: 1 })) };
+    const edl = { version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 1, max: 60 }, segments: [{ id: "s1", clipId: "talk", in: 0, out: 12, role: "opener", note: "" }], text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
+      scenes: [{ id: "g1", kind: "stat", key: "talk@700", dur: 2, text: "500" }] } as unknown as Edl;
+    const pic = { id: "p1", kind: "picture" as const, key: "talk@1000", dur: 3, text: "Warehouse", art: sanitizeArt([{ kind: "draw", name: "w", shapes: [{ d: "M1 1 L9 9 Z", fill: "accent" }] }]) };
+    const merged = withPictures(edl, [pic], words);
+    expect(merged.map((s) => s.kind)).toEqual(["picture"]);
+    expect(sanitizeScenes(merged, new Set(["talk"]))?.[0].art).toHaveLength(1);
+    expect(sanitizeScenes([{ ...pic, art: [] }], new Set(["talk"]))).toBeUndefined();
+  });
+});
+
+describe("keeping things off the face", () => {
+  it("takes the top third of a person as their head and picks the place that clears it", () => {
+    const head = headOf({ top: 0.15, bottom: 0.95 });
+    expect(head.top).toBeCloseTo(0.14);
+    expect(head.bottom).toBeCloseTo(0.42, 1);
+    const cards = { top: { top: 0.12, bottom: 0.4 }, upper: { top: 0.27, bottom: 0.55 }, lower: { top: 0.5, bottom: 0.78 } };
+    expect(clearest(cards, ["top", "upper", "lower"], head)).toBe("lower");
+    expect(clearest(cards, ["top", "upper", "lower"], { top: 0.6, bottom: 0.8 })).toBe("top");
+  });
+  it("maps a band of a wide source into a tall frame's centred crop", () => {
+    expect(toOutput({ top: 0.25, bottom: 0.75 }, 1080, 1920, 1080, 1920)).toEqual({ top: 0.25, bottom: 0.75 });
+    const tall = toOutput({ top: 0, bottom: 0.5 }, 1080, 2400, 1080, 1920);
+    expect(tall.top).toBe(0);
+    expect(tall.bottom).toBeCloseTo(0.5, 1);
+  });
+  it("moves a card, a line and the captions when they would cross the head, and nothing when no one is seen", () => {
+    const words = { talk: [1000, 1300, 1600, 1900].map((ms, i) => ({ text: `w${i}`, startMs: ms, endMs: ms + 200, confidence: 1 })) };
+    const edl = { version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 1, max: 60 }, segments: [{ id: "s1", clipId: "talk", in: 0, out: 10, role: "opener", note: "" }], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
+      text: [{ id: "t1", text: "Hello there", at: 5, end: 7, slot: "top" }], scenes: [{ id: "g1", kind: "stat", key: "talk@1000", dur: 2, text: "500" }],
+      style: { font: "inter", textBox: "none", accent: "#fff", captions: { preset: "pop", position: "top", size: "m", box: false, uppercase: false } } } as unknown as Edl;
+    const samples = samplesFor(edl, words);
+    expect(samples.length).toBeGreaterThanOrEqual(2);
+    const head = { top: 0.1, bottom: 0.45 };
+    const placed = placeClear(edl, samples.map((s) => ({ sec: s.sec, head })), words);
+    expect(placed.edl.scenes?.[0].place).toBe("lower");
+    expect((placed.edl.text[0] as { slot?: string }).slot).toBe("bottom");
+    expect(placed.edl.style?.captions.position).toBe("lower");
+    expect(placed.moved).toEqual({ scenes: 1, lines: 1, captions: true });
+    expect(placeClear(edl, samples.map((s) => ({ sec: s.sec, head: null })), words).edl).toBe(edl);
+  });
+});
+
+import { effectsFrom } from "./visualsModel";
+
+describe("effect scenes", () => {
+  const said = [{ text: "We", key: "a@0", sec: 0 }, { text: "grew", key: "a@300", sec: 0.3 }, { text: "10x", key: "a@600", sec: 0.6 }];
+  it("keeps known effects on the words named and drops the rest", () => {
+    const out = effectsFrom({ effects: [{ word: 3, dur: 9, fx: "graph", text: "10X" }, { word: 1, fx: "explode", text: "x" }, { word: 44, fx: "glass", text: "x" }, { word: 2, fx: "news", text: "One", lines: ["Two", "Three", "Four", "Five"] }] }, said);
+    expect(out.map((s) => [s.fx, s.key, s.dur])).toEqual([["graph", "a@600", 3.5], ["news", "a@300", 2.6]]);
+    expect(out[1].lines).toEqual(["Two", "Three", "Four"]);
+  });
+  it("survives the server's check of a cut, bounded", () => {
+    const kept = sanitizeScenes([{ kind: "effect", fx: "cover", key: "a@0", dur: 30, text: "x".repeat(80), label: "Cover line", lines: ["not for a cover"] }, { kind: "effect", fx: "nope", key: "a@0", dur: 2, text: "" }, { kind: "effect", fx: "dolly", key: "a@0", dur: 2, text: "" }], new Set(["a"]))!;
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toMatchObject({ kind: "effect", fx: "cover", dur: 5, label: "Cover line" });
+    expect(kept[0].text).toHaveLength(28);
+    expect(kept[0].lines).toBeUndefined();
+    expect(kept[1].fx).toBe("dolly");
+  });
+});
+
+import { addScene, effectAt } from "./scenes";
+
+describe("an effect pressed at the playhead", () => {
+  const say = ["We", "sold", "500", "handmade", "rugs", "this", "week", "and", "people", "loved", "them", "so", "much"];
+  const words = { talk: say.map((text, i) => ({ text, startMs: 1000 + i * 400, endMs: 1300 + i * 400, confidence: 1 })) };
+  const edl = { version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 1, max: 60 }, segments: [{ id: "s1", clipId: "talk", in: 0, out: 12, role: "opener", note: "" }], text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
+    scenes: [{ id: "g1", kind: "stat", key: "talk@1800", dur: 2, text: "500" }] } as unknown as Edl;
+  it("lands on the word being said, with its words taken from what is said there", () => {
+    expect(effectAt(edl, words, "glass", 1.1)).toMatchObject({ kind: "effect", fx: "glass", key: "talk@1000", text: "handmade" });
+    expect(effectAt(edl, words, "graph", 1.1)?.text).toBe("500");
+    expect(effectAt(edl, words, "dolly", 99)).toMatchObject({ key: "talk@5800", text: "" });
+    expect(effectAt({ ...edl, segments: [] } as Edl, words, "glass", 0)).toBeNull();
+  });
+  it("takes the place of whatever was on screen then, and leaves the rest", () => {
+    const made = effectAt(edl, words, "cover", 1.1)!;
+    const scenes = addScene(edl, words, made);
+    expect(scenes.map((s) => s.kind)).toEqual(["effect"]);
+    const later = addScene(edl, words, effectAt(edl, words, "frame", 5.4)!);
+    expect(later.map((s) => s.kind)).toEqual(["stat", "effect"]);
+  });
+});
+
+import { SPLIT_SKINS, isSplitSkin, pictureWindow } from "./splitSkins";
+
+describe("split screen looks", () => {
+  it("leaves the picture whole before a scene and puts it in the look's window when one is up", () => {
+    expect(pictureWindow(SPLIT_SKINS.night, 0, 1080, 1920)).toEqual({ box: { left: 0, top: 0, width: 1080, height: 1920, borderRadius: 0 }, inner: { left: -0, top: -0 } });
+    const w = pictureWindow(SPLIT_SKINS.night, 1, 1080, 1920, 0.5);
+    expect(w.box).toEqual({ left: 69, top: 1405, width: 942, height: 455, borderRadius: 46 });
+    // The band of the picture around its middle is what shows.
+    expect(w.inner.top).toBeCloseTo(-(960 - 227.5));
+    // SOCIA's own split shows the same band it always did: the picture a fifth of the frame lower.
+    const own = pictureWindow(SPLIT_SKINS.socia, 1, 1080, 1920);
+    expect(own.box.top + own.inner.top).toBeCloseTo(0.2 * 1920);
+  });
+  it("is kept on a split cut and dropped otherwise", () => {
+    expect(isSplitSkin("ember")).toBe(true);
+    expect(isSplitSkin("toString")).toBe(false);
+  });
+});
+
+import { bareDomain } from "./brandLogo";
+import { publicPage } from "./pageCapture";
+
+describe("real marks and real pages in a picture scene", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const said = [{ text: "We", key: "a@0", sec: 0 }, { text: "use", key: "a@300", sec: 0.3 }, { text: "Notion", key: "a@600", sec: 0.6 }];
+  it("takes only a plain public domain, and only a plain public https page", () => {
+    expect(bareDomain("https://www.Notion.so/product")).toBe("notion.so");
+    expect(bareDomain("localhost")).toBeNull();
+    expect(bareDomain("10.0.0.1")).toBeNull();
+    expect(bareDomain("evil.com@internal")).toBeNull();
+    expect(publicPage("notion.so/pricing")).toEqual({ url: "https://notion.so/pricing", host: "notion.so" });
+    expect(publicPage("https://user:pw@notion.so")).toBeNull();
+    expect(publicPage("https://notion.so:8443/")).toBeNull();
+    expect(publicPage("https://169.254.169.254/latest")).toBeNull();
+  });
+  it("puts a fetched mark in its scene and leaves out one that was not fetched", () => {
+    const out = picturesFrom({ scenes: [{ word: 3, headline: "Everything in Notion", art: [{ kind: "logo", brand: "Notion", domain: "notion.so" }, { kind: "logo", brand: "Other", domain: "other.example" }] }] }, said, { "notion.so": png });
+    expect(out[0].art).toEqual([{ kind: "logo", name: "Notion", src: png }]);
+    expect(picturesFrom({ scenes: [{ word: 3, headline: "x", art: [{ kind: "logo", brand: "Notion", domain: "notion.so" }] }] }, said)).toEqual([]);
+  });
+  it("gives a photographed page the scene to itself, and keeps only image data", () => {
+    const out = picturesFrom({ scenes: [{ word: 3, headline: "Notion's home page", art: [{ kind: "logo", brand: "Notion", domain: "notion.so" }, { kind: "page", url: "https://notion.so" }] }] }, said, { "notion.so": png }, { "https://notion.so/": { src: png, host: "notion.so" } });
+    expect(out[0].art).toEqual([{ kind: "page", name: "notion.so", src: png }]);
+    expect(sanitizeArt([{ kind: "page", name: "x", src: "https://example.com/a.png" }, { kind: "logo", name: "x", src: "data:text/html;base64,AAAA" }])).toEqual([]);
+  });
+});
+
+import { SCENE_FX_IDS, sceneSound } from "./sceneFx";
+
+describe("the sound a graphic lands with", () => {
+  it("has a file and a length for every effect and every card", () => {
+    for (const fx of SCENE_FX_IDS) { const s = sceneSound("effect", fx); expect(s.src).toMatch(/^\/editor-sfx\/m-(pop|click|swish|hit|ping|boom)\.m4a$/); expect(s.frames).toBeGreaterThan(2); }
+    expect(sceneSound("stat", undefined).src).toBe("/editor-sfx/m-pop.m4a");
+    expect(sceneSound("stamp", "stamp")).toMatchObject({ src: "/editor-sfx/m-hit.m4a", delay: 6 });
+  });
+});
+
+import { landingShake } from "./sceneFx";
+
+describe("small things that make a scene act", () => {
+  it("shakes hard at a landing and is still half a second later", () => {
+    const hit = landingShake(0.03);
+    expect(Math.abs(hit.x) + Math.abs(hit.y)).toBeGreaterThan(4);
+    expect(landingShake(0.6)).toEqual({ x: 0, y: 0, k: 0 });
+    expect(landingShake(0.45).k).toBeLessThan(0.03);
+  });
+  it("keeps a drawing's way of moving only when it is a known one", () => {
+    const shape = { d: "M10 44 L50 22 L90 44 V88 H10 Z", fill: "accent" };
+    expect(sanitizeArt([{ kind: "draw", name: "truck", move: "drive", shapes: [shape] }])[0]).toMatchObject({ move: "drive" });
+    expect(sanitizeArt([{ kind: "draw", name: "truck", move: "explode", shapes: [shape] }])[0]).not.toHaveProperty("move");
+  });
+});

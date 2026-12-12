@@ -9,8 +9,15 @@ import { cleanSounds } from "@/lib/studioClips/cleanSound";
 import { OUTPUT, type BuildPlayerData, type BuildSource } from "@/lib/studioClips/types";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
+import { exportBitrate } from "@/lib/studioClips/exportQuality";
+import { levelLoudness } from "@/lib/studioClips/loudness";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
 import { exportProps } from "@/lib/studioClips/renderProps";
+import { isGraphicsLost } from "@/lib/studioClips/renderErrors";
+import { beatFromStart } from "@/lib/studioClips/beats";
+import { beatOfTrack } from "@/lib/studioClips/beatClient";
+import { CAPTION_MOTIONS } from "@/lib/studioClips/captionMotion";
+import { musicLinkBlock } from "@/lib/studioClips/musicExport";
 
 /** Why this browser can't render, or null when it can. */
 export async function renderBlocker(width: number, height: number): Promise<string | null> {
@@ -29,6 +36,9 @@ export async function renderBlocker(width: number, height: number): Promise<stri
 export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null }> {
   const edl = data.build.edl;
   if (!edl) throw new Error("This video has no cut yet.");
+  // A stored soundtrack with no link from this load: refused before rendering, never a video without its music.
+  const musicBlock = musicLinkBlock(edl, data.music, data.musicUnserved);
+  if (musicBlock) throw new Error(musicBlock);
   const tl = timeline(edl);
   const sources = Object.fromEntries(data.sources.map((s) => [s.clipId, s])) as Record<string, BuildSource>;
   const missing = edl.segments.filter((s) => !sources[s.clipId]).length;
@@ -36,24 +46,42 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
   const { renderMediaOnWeb } = await import("@remotion/web-renderer");
   // Background noise reduced first, as in the editor (clips that can't be cleaned keep their own sound).
   const cleanAudio = edl.cleanSound ? await cleanSounds(Array.from(new Set(edl.segments.map((s) => s.clipId))).map((id) => ({ clipId: id, url: sources[id].url }))) : {};
-  const props = exportProps({ edl, sources, musicUrl: edl.soundtrack ? data.music?.[edl.soundtrack.trackId] ?? null : null, voiceUrls: data.voice ?? {}, cleanAudio, watermarkUrl: edl.theme?.id === "socia-brand" ? "/brand/socia-mark.png" : null });
+  const musicUrl = edl.soundtrack ? data.music?.[edl.soundtrack.trackId] ?? null : null;
+  // The beat of the cut's music, measured as the editor measures it, for the caption style that lands on it: without
+  // it this render timed those captions differently from the editor's preview and its own Export.
+  const usesBeat = Boolean(edl.captions) && [edl.style?.captions.preset, ...Object.values(edl.captionOverrides ?? {}).map((o) => o.preset)].some((id) => CAPTION_MOTIONS.some((m) => m.id === id && m.beats));
+  const measured = usesBeat && musicUrl ? await beatOfTrack(musicUrl).catch(() => null) : null;
+  const beat = measured ? beatFromStart(measured, edl.soundtrack?.startSec ?? 0) : null;
+  const props = exportProps({ edl, sources, musicUrl, voiceUrls: data.voice ?? {}, cleanAudio, watermarkUrl: edl.theme?.id === "socia-brand" ? "/brand/socia-mark.png" : null, beat });
+  // The playlist tracks on the cut's audio layers play in the export as in the editor (lib/studioClips/audioMix.ts).
+  const withTracks = { ...props, trackUrls: data.music ?? {} };
   const once = async () => {
     const { getBlob } = await renderMediaOnWeb({
-      composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: props, calculateMetadata: null },
-      inputProps: props,
+      composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: withTracks, calculateMetadata: null },
+      inputProps: withTracks,
       container: "mp4",
-      videoBitrate: "high",
+      videoBitrate: exportBitrate("high", edl.width, edl.height, tl.durationSec),
       pageResponsiveness: "medium",
       signal: opts.signal,
       licenseKey: remotionLicenseKey(),
       onProgress: ({ progress }) => opts.onProgress?.(progress),
     });
-    return getBlob();
+    // The sound levelled to Reels loudness (lib/studioClips/loudness.ts).
+    return levelLoudness(await getBlob(), opts.signal);
   };
   const speaks = edl.segments.some((s) => sources[s.clipId]?.words?.length);
   const voiced = Boolean(edl.voiceover?.on && edl.voiceover.lines.some((l) => l.path && props.voiceUrls[l.path]));
   const expect = { sound: Boolean(props.musicUrl) || speaks || voiced, music: Boolean(props.musicUrl) };
-  let blob = await once();
+  // The browser can drop its graphics context mid-render (other tabs playing video, a busy graphics card): the
+  // render is tried once more after a breath before the person is told (lib/studioClips/renderErrors.ts).
+  const withRetry = async () => {
+    try { return await once(); } catch (e) {
+      if (!isGraphicsLost(e) || opts.signal?.aborted) throw e;
+      await new Promise((r) => setTimeout(r, 1200));
+      return once();
+    }
+  };
+  let blob = await withRetry();
   let report = await inspectRender(blob, edl, expect, opts.signal);
   if (renderFaults(report).length) {
     blob = await once();

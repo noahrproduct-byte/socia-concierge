@@ -35,7 +35,8 @@ const reportOnlyCsp = [
   `media-src 'self' blob: data: ${supabaseOrigin} https://*.cdninstagram.com https://*.fbcdn.net`,
   "font-src 'self' data: https://fonts.gstatic.com",
   `connect-src 'self' ${supabaseOrigin} ${supabaseWs} https://fonts.gstatic.com https://*.cdninstagram.com https://*.fbcdn.net blob: data:`,
-  "frame-src 'none'",
+  // YouTube's privacy-enhanced player only: Ask SOCIA's reference gallery plays YouTube examples in place.
+  "frame-src https://www.youtube-nocookie.com",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'self'",
@@ -55,6 +56,8 @@ const nextConfig = {
     // Reading the account's own Reels (lib/intel/reelRead.ts) and its video style (lib/videoStyleLoad.ts).
     "/api/understand": ["./node_modules/ffmpeg-static/ffmpeg"],
     "/api/video-style": ["./node_modules/ffmpeg-static/ffmpeg"],
+    // Personal Editing DNA's scheduled job reads a brand's own Reels (lib/editingDna/readFile.ts).
+    "/api/jobs/editing-dna": ["./node_modules/ffmpeg-static/ffmpeg"],
     // Stabilization (lib/studioClips/stabilize.ts) runs ffmpeg's vidstab on the clip.
     "/api/studio/clips/[id]/stabilize": ["./node_modules/ffmpeg-static/ffmpeg"],
   },

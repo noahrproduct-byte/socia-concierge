@@ -7,6 +7,7 @@
 // renderer (lib/textRender.ts) draws a preset identically for the preview
 // and the export. Pure: no DOM here.
 import type { FontId } from "./studioClips/style";
+import { EDITOR_INSETS, ZONES, type SafeZoneId } from "./safeZones";
 
 /** The reference frame the numbers below are written for. */
 export const REF_FRAME = { width: 1080, height: 1920 } as const;
@@ -17,14 +18,16 @@ export const REF_FRAME = { width: 1080, height: 1920 } as const;
  * of icons. Insets scale with the frame: left/right by its width, top/bottom
  * by its height.
  */
-export const SAFE_INSETS_REF = { top: 250, bottom: 480, left: 60, right: 140 } as const;
+export const SAFE_INSETS_REF = EDITOR_INSETS;
 
 export type SafeZone = { x: number; y: number; width: number; height: number };
 
-export function safeZoneFor(width: number, height: number): SafeZone {
+/** `zone` is the cut's own (lib/safeZones.ts); absent is the editor's zone, as it has always been. */
+export function safeZoneFor(width: number, height: number, zone: SafeZoneId = "editor"): SafeZone {
+  const ins = ZONES[zone].insets;
   const sx = width / REF_FRAME.width, sy = height / REF_FRAME.height;
-  const left = Math.round(SAFE_INSETS_REF.left * sx), right = Math.round(SAFE_INSETS_REF.right * sx);
-  const top = Math.round(SAFE_INSETS_REF.top * sy), bottom = Math.round(SAFE_INSETS_REF.bottom * sy);
+  const left = Math.round(ins.left * sx), right = Math.round(ins.right * sx);
+  const top = Math.round(ins.top * sy), bottom = Math.round(ins.bottom * sy);
   return { x: left, y: top, width: Math.max(0, width - left - right), height: Math.max(0, height - top - bottom) };
 }
 
@@ -105,7 +108,11 @@ const OUTLINE = { kind: "outline", padding: { x: 0, y: 8 }, radius: 0, strokeRat
 // Reels set white type with a soft shadow and no outline; the outline is the
 // lo-fi native look. Presets drawn with OUTLINE switch to this one when the
 // video's text background is "none" (presetInStyle).
-const SHADOW: TextBoxStyle = { kind: "shadow", padding: { x: 0, y: 10 }, radius: 0, shadow: { blur: 26, offsetY: 3, color: "rgba(0,0,0,0.6)" }, halo: "rgba(0,0,0,0.55)" };
+// Noah, 2026-11-25 (a pasta Reel): white lines over cream sauce and a white plate nearly vanished, so the
+// tight halo is darker and wider; it reads as a soft edge on dark footage and keeps the words on bright food.
+const SHADOW: TextBoxStyle = { kind: "shadow", padding: { x: 0, y: 10 }, radius: 0, shadow: { blur: 26, offsetY: 3, color: "rgba(0,0,0,0.6)" }, halo: "rgba(0,0,0,0.8)" };
+// "None" in the Text background control (textBox "plain"): white words with nothing around them, no shadow, no outline.
+const PLAIN: TextBoxStyle = { kind: "shadow", padding: { x: 0, y: 10 }, radius: 0 };
 const SERIF_ITALIC: TextFont = { family: "serif", weight: 400, italic: true };
 
 export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
@@ -128,7 +135,8 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
   // ("butter", "green onions").
   step_label: {
     id: "step_label", label: "Step Label", hint: "A small label in the middle naming the dish, the ingredient or the step.", sample: "fresh basil",
-    font: { family: "montserrat", weight: 600 }, size: { min: 42, max: 58 }, lineHeight: 1.15, letterSpacing: 0,
+    // Bigger and bolder since Noah's 2026-11-25 review: at 42 to 58 px and 600 the label was too slight to read on a phone.
+    font: { family: "montserrat", weight: 700 }, size: { min: 50, max: 66 }, lineHeight: 1.15, letterSpacing: 0,
     maxLines: 2, maxChars: 32, color: BRAND.white,
     box: SHADOW,
     align: "center", widthPct: 0.86, slot: "middle", time: { start: 0, end: 2 }, animation: "fade",
@@ -181,7 +189,9 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
   // in the middle of the frame, white with a soft shadow, that stays up through an act and changes with it.
   chapter: {
     id: "chapter", label: "Chapter", hint: "A small serif line in the middle that stays up through a part of the video.", sample: "We make it",
-    font: { family: "serif", weight: 400 }, size: { min: 30, max: 40 }, lineHeight: 1.2, letterSpacing: 0.02,
+    // 30 to 40 px was too small to notice on a phone, over food (Noah's pizza Reel, 2026-11-26: "We make it" went unread
+    // for 7.9 s). Still a quiet line, now one that can be read.
+    font: { family: "serif", weight: 400 }, size: { min: 46, max: 60 }, lineHeight: 1.2, letterSpacing: 0.02,
     maxLines: 1, maxChars: 24, color: BRAND.white,
     box: SHADOW,
     align: "center", widthPct: 0.8, slot: "middle", time: { start: 0, end: 12 }, animation: "fade",
@@ -213,6 +223,8 @@ export function presetInStyle(p: TextPreset, font?: FontId | null, textBox?: str
   const f = presetInFont(p, font);
   if (textBox === "outline" && f.box === SHADOW) return { ...f, box: OUTLINE };
   const plain = f.box.kind === "outline" || f.box === SHADOW;
+  // "None": the outline and the shadow both go; a label keeps the box it is made of.
+  if (textBox === "plain") return plain ? { ...f, box: PLAIN } : f;
   // A filled background behind the words (the Style tab's Dark box, Light box and Brand colour): the
   // outlined and shadowed looks take a box that hugs the words; labels keep their own box, except that
   // the brand colour takes over a Label's white box so the call to action carries the brand.
@@ -233,10 +245,15 @@ export function readableOn(hex: string): string {
   return l > 0.4 ? BRAND.black : BRAND.white;
 }
 
-/** The look for a new line: an opening written as two lines (small line, then the big words) is a Hook Pair. */
-export function presetForLine(role: TextRole | string | null | undefined, text: string): TextPreset {
-  if (role === "opening" && text.split("\n").filter((l) => l.trim()).length >= 2) return TEXT_PRESETS.hook_pair;
-  return presetForRole(role);
+/**
+ * The look for a new line SOCIA writes: white bold sans, no box. An opening is a Hook Title, also when it is written
+ * on two lines; every other line, an ask included, is a Caption. The Hook Pair's italic serif and the Label's white
+ * box are looks a person or a theme picks, never the default (Noah's editor brief, 2026-11-29). `text` is kept for
+ * callers that pass it.
+ */
+export function presetForLine(role: TextRole | string | null | undefined, text?: string): TextPreset {
+  void text;
+  return role === "opening" ? TEXT_PRESETS.hook_title : TEXT_PRESETS.caption_bar;
 }
 
 /**
@@ -266,7 +283,7 @@ export const isTextSlot = (v: unknown): v is TextSlot => v === "top" || v === "m
 /** The semantic tag SOCIA keeps on a line (opening / mid / cta), for cuts that predate presets. */
 export type TextRole = "opening" | "mid" | "cta";
 
-/** Cuts made before presets existed carry only a role: it maps to the closest look. */
+/** Cuts made before presets existed carry only a role: it maps to the closest look (so they draw as they always did). */
 export function presetForRole(role: TextRole | string | null | undefined): TextPreset {
   if (role === "opening") return TEXT_PRESETS.hook_title;
   if (role === "cta") return TEXT_PRESETS.callout_box;

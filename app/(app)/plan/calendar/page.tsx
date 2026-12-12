@@ -1,9 +1,13 @@
 import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/supabase/server";
-import CalendarBoard, { type CalPost, type CalItem, type CalDestination, type CalResult, type PublishInfo } from "@/components/CalendarBoard";
+import CalendarBoard, { type CalPost, type CalItem, type OutsidePost, type CalDestination, type CalResult, type PublishInfo } from "@/components/CalendarBoard";
 import { trialOf } from "@/lib/publishing/trial";
 import type { DestinationSettings } from "@/lib/publishing/types";
 import { loadDestinationsLite, loadMeasureSources, resultsForPosts } from "@/lib/planOutcomesLoad";
+import { outsideEntries, planLinks } from "@/lib/planCalendar";
+import type { DestinationLite } from "@/lib/planOutcomes";
+import type { PlanStatus } from "@/lib/planStage";
+import type { Deliverable } from "@/lib/schema";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getIgSnapshot, getActiveConnection } from "@/lib/instagramSync";
 import { PUBLISH_SCOPE } from "@/lib/igPublish";
@@ -143,8 +147,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // (lib/postResults): measured from stored platform data, "measuring" until
   // the platform reports the post.
   let results = new Map<string, CalResult>();
+  let lite: DestinationLite[] = [];
   try {
-    const lite = await loadDestinationsLite(ctx.client, scheduledRows.map((r) => r.id));
+    lite = await loadDestinationsLite(ctx.client, scheduledRows.map((r) => r.id));
     const sources = await loadMeasureSources(ctx.client, ctx.ownerId, wsId, scheduledRows, lite);
     results = resultsForPosts(scheduledRows, lite, sources);
   } catch {
@@ -160,10 +165,26 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     const by = row.created_by ? byId.get(row.created_by) : undefined;
     return { by: by ? (by.isYou ? "You" : shortName(by.label)) : null, byFull: by?.label ?? null, ready: Boolean(row.ready_at) && r.status === "draft" };
   };
+  // Planned videos the person marked as posted outside SOCIA (the Planner's Already posted, lib/planPosted.ts): a
+  // Calendar draft for one is labelled, never changed; one with no Calendar entry shows on its day, read only.
+  let outside: OutsidePost[] = [];
+  let postedDrafts = new Set<string>();
+  // A Calendar entry made from a planned video shows that video's status, in the Planner's words (lib/planCalendar.ts).
+  const planStatusOf = new Map<string, PlanStatus>();
+  try {
+    let q = ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId);
+    if (wsId) q = q.eq("workspace_id", wsId);
+    const { data: plans } = await q.gte("created_at", since).order("created_at", { ascending: false }).limit(12);
+    const list = (plans ?? []) as { id: string; data: Deliverable; created_at: string }[];
+    ({ outside, labelled: postedDrafts } = outsideEntries(list, scheduledRows, lite));
+    for (const link of planLinks(list, scheduledRows, lite)) if (link.calendarPostId) planStatusOf.set(link.calendarPostId, link.status);
+  } catch {
+    // the Calendar still shows its own posts
+  }
   const scheduled: CalItem[] = scheduledRows.map((r) => {
     const ds = destinations.get(r.id);
     const result = results.get(r.id) ?? null;
-    return { ...r, ...(ds ? { destinations: ds } : {}), result, label: postLabel(r.caption, labelSources.get(r.id)), team: teamOf(r) };
+    return { ...r, ...(ds ? { destinations: ds } : {}), result, label: postLabel(r.caption, labelSources.get(r.id)), team: teamOf(r), ...(postedDrafts.has(r.id) ? { postedOutside: true } : {}), ...(planStatusOf.has(r.id) ? { planStatus: planStatusOf.get(r.id) } : {}) };
   });
 
   // Videos the person's Claude made for the weekly plan, waiting for review (lib/claudeWeek).
@@ -181,6 +202,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         userId={user.id}
         publish={publish}
         filming={filming}
+        outside={outside}
       />
     </>
   );

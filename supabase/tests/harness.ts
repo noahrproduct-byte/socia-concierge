@@ -65,6 +65,16 @@ export const MIGRATIONS = [
   "referrals.sql",
   "cancel-flow.sql",
   "perks.sql",
+  "edit-patterns.sql",
+  "editing-knowledge.sql",
+  "editing-knowledge-seed.sql",
+  "editing-knowledge-rollout.sql",
+  "editing-dna.sql",
+  "editing-dna-feedback.sql",
+  "editing-dna-staging.sql",
+  "video-observations.sql",
+  "editing-dna-kinds.sql",
+  "niche-playbook-guard.sql",
 ];
 
 const SUPABASE_STANDIN = `
@@ -148,8 +158,13 @@ export type Db = PGlite;
  * and plans-and-usage.sql are run-once files by design (re-running them would
  * restore superseded policies), so they are never re-applied.
  */
-export async function freshDatabase(opts: { rerun?: string[]; before?: Record<string, (db: Db) => Promise<void>> } = {}): Promise<{ db: Db; applied: string[] }> {
-  const db = new PGlite();
+export async function freshDatabase(opts: { rerun?: string[]; before?: Record<string, (db: Db) => Promise<void>>; dataDir?: string; stopBefore?: string } = {}): Promise<{ db: Db; applied: string[] }> {
+  // stopBefore: apply the migrations up to (not including) this file, so a test
+  // can start from the database as it was before that file ran.
+  if (opts.stopBefore && !MIGRATIONS.includes(opts.stopBefore)) throw new Error(`unknown migration ${opts.stopBefore}`);
+  // dataDir: keep the database files in this directory instead of memory, so a
+  // test can close it and open it again (openDatabase) like a server restart.
+  const db = opts.dataDir ? new PGlite(opts.dataDir) : new PGlite();
   await db.exec(SUPABASE_STANDIN);
   const applied: string[] = [];
   const run = async (file: string, round: number) => {
@@ -162,12 +177,23 @@ export async function freshDatabase(opts: { rerun?: string[]; before?: Record<st
     applied.push(`${file}#${round}`);
   };
   for (const file of MIGRATIONS) {
+    if (file === opts.stopBefore) break;
     // Existing data, as production has it before a migration runs.
     if (opts.before?.[file]) await opts.before[file](db);
     await run(file, 1);
   }
   for (const file of opts.rerun ?? []) await run(file, 2);
   return { db, applied };
+}
+
+/**
+ * Open an existing on-disk database (made by freshDatabase({ dataDir })) in a
+ * new PGlite instance: Postgres starts again from the files, nothing is re-run.
+ */
+export async function openDatabase(dataDir: string): Promise<Db> {
+  const db = new PGlite(dataDir);
+  await db.waitReady;
+  return db;
 }
 
 export type As = { role: "anon" } | { role: "authenticated"; uid: string } | { role: "service_role" };

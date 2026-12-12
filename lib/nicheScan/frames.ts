@@ -79,10 +79,10 @@ function grab(bin: string, url: string, at: number): Promise<Buffer | null> {
 
 /**
  * Frames from inside one Reel or Short, in order; [] when none can be read.
- * Instagram: read from the video file at FRAME_TIMES. YouTube: the three
+ * Instagram: read from the video file at `times` (FRAME_TIMES unless given). YouTube: the three
  * frames YouTube publishes (hq1, hq2, hq3).
  */
-export async function reelFrames(r: { platform: string; url: string; video?: string | null }): Promise<Frame[]> {
+export async function reelFrames(r: { platform: string; url: string; video?: string | null }, times: readonly number[] = FRAME_TIMES): Promise<Frame[]> {
   if (r.platform === "youtube") {
     const id = youtubeId(r.url);
     if (!id) return [];
@@ -93,6 +93,6 @@ export async function reelFrames(r: { platform: string; url: string; video?: str
   if (!video) return [];
   const bin = await ffmpeg();
   if (!bin) return [];
-  const bufs = await Promise.all(FRAME_TIMES.map((t) => grab(bin, video.toString(), t)));
-  return bufs.flatMap((b, i) => (b ? [{ media_type: "image/jpeg" as const, data: b.toString("base64"), at: `${FRAME_TIMES[i]} s` }] : []));
+  const bufs = await Promise.all(times.map((t) => grab(bin, video.toString(), t)));
+  return bufs.flatMap((b, i) => (b ? [{ media_type: "image/jpeg" as const, data: b.toString("base64"), at: `${times[i]} s` }] : []));
 }

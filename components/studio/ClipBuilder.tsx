@@ -8,7 +8,9 @@
 // captions on/off, undo/redo. The video is rendered HERE
 // in the browser (WebCodecs) and saved as a DRAFT post — nothing is scheduled
 // or published without the person doing it in Create Post.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { exportBitrate } from "@/lib/studioClips/exportQuality";
+import { levelLoudness } from "@/lib/studioClips/loudness";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Player, type PlayerRef } from "@remotion/player";
 import { ChevronLeft, Save, ArrowUp, ArrowDown, Trash2, Captions, Info, RefreshCw, Loader2, AlertTriangle, Clapperboard, ArrowRight, Check, Music, Crop, SkipBack, SkipForward, Palette, Volume2, VolumeX, Type, Download, X, Layers, Scissors, SlidersHorizontal, MessageSquare } from "lucide-react";
@@ -21,22 +23,39 @@ import CaptionStylesPanel from "./CaptionStylesPanel";
 import { captionMotion, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import AudioPanel from "./AudioPanel";
 import MusicBox from "./MusicBox";
+import CutMusicCard from "./CutMusicCard";
+import { linksAfterLoad, MUSIC_EXPORT_BLOCK, musicAfterReload } from "@/lib/studioClips/musicExport";
 import VoiceoverCard from "./VoiceoverCard";
 import FinishPanel from "./FinishPanel";
 import TextLayersPanel from "./TextLayersPanel";
 import ScenesPanel from "./ScenesPanel";
 import LogoPanel from "./LogoPanel";
-import { findScenes, sceneSpans } from "@/lib/studioClips/scenes";
+import StopwatchPanel from "./StopwatchPanel";
+import MotionEffectsPanel from "./MotionEffectsPanel";
+import { SCENE_FX } from "@/lib/studioClips/sceneFx";
+import { addScene, effectAt, findScenes, sceneSpans } from "@/lib/studioClips/scenes";
 import { useSafeZoneGuide } from "./TextOverlay";
+import { zoneIdOf } from "@/lib/safeZones";
+import AudioLayersPanel from "./AudioLayersPanel";
+import { TrackUrlsCtx } from "./remotion/AudioLayers";
+import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
+import { sampleRender } from "@/lib/studioClips/sampleRender";
+import CreativeReview, { type WatchState } from "./CreativeReview";
+import { audioLanes } from "@/lib/studioClips/audioLanes";
+import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
 import Timeline, { editorKey, type TimelineSelection } from "./Timeline";
 import { reorder, tracksFor, trimCut } from "@/lib/studioClips/tracks";
 import { cleanSounds, releaseCleanSounds } from "@/lib/studioClips/cleanSound";
 import EndCardPanel from "./EndCardPanel";
 import { timeline } from "@/lib/studioClips/timeline";
 import { speechShare, speechSpans } from "@/lib/studioClips/musicDuck";
+import { cutSpeaks } from "@/lib/music/taste";
 import { autoLook, wantsAutoLook } from "@/lib/studioClips/autoLook";
+import { KIND, type FeedbackKind } from "@/lib/editingDna/feedback";
+import RememberPrompt, { RememberLive, useRemember } from "./RememberPrompt";
+import { EMPTY_PROMPT, afterSave, closeOffer, rememberHeld, rememberSlot, shownOffer, type PromptState, type RememberOffer } from "@/lib/editingLearning/rememberPrompt";
 import type { ClipMeasure } from "@/lib/studioClips/measure";
-import { alignToBeats } from "@/lib/studioClips/beats";
+import { alignToBeats, beatFromStart } from "@/lib/studioClips/beats";
 import { beatOfTrack } from "@/lib/studioClips/beatClient";
 import { clipsForEdl } from "@/lib/studioClips/clientClips";
 import type { Beat } from "@/lib/audio/features";
@@ -44,28 +63,35 @@ import { MAX_WITH_FINDINGS, pacingReport, pacingRules } from "@/lib/studioClips/
 import { EDIT_STYLES, EDIT_STYLE_IDS, isEditStyle, type EditStyleId } from "@/lib/studioClips/profiles";
 import { checkCut, CHECK_LABEL } from "@/lib/studioClips/cutCheck";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
+import { isGraphicsLost, renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { emphasisLabels, pickEmphasis } from "@/lib/studioClips/emphasis";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
 import { bestMomentFor } from "@/lib/studioClips/rank";
 import { readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
 import ThemesPanel from "./ThemesPanel";
 import EffectsPanel from "./EffectsPanel";
-import { DEFAULT_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
+import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel from "./AskPanel";
-import { applyTheme, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
-import { autoEdit } from "@/lib/studioClips/themes/autoEdit";
+import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
+import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
 import { exportProps, previewProps } from "@/lib/studioClips/renderProps";
+import { preloadOrder } from "@/lib/studioClips/preload";
+import { usePreloadMedia } from "./usePreloadMedia";
 import "@/app/(app)/studio/studio.css";
 import "@/app/(app)/studio/studio-motion.css";
 import "@/app/(app)/dashboard/dashboard.css";
 import { motion } from "framer-motion";
 import { Bar, Details, Reveal, Ring, useMotionOk } from "@/components/dashboard/motion";
-import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, DEFAULT_STYLE, FONTS, THEME_FONTS, captionStyle, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
+import { textBackgroundReach } from "@/lib/studioClips/liveType";
+import { endCardLookOf } from "@/lib/studioClips/endCardLook";
+import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, THEME_FONTS, LEGACY_STYLE, captionEdgeChoice, captionStyle, pinCaptionLook, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
 import { ASPECTS, clipLabel, fmtClock, OUTPUT, REGENERATE_OPTIONS, MAX_REGENERATIONS, TRANSITIONS, type BuildPlayerData, type BuildSource, type Edl, type RegenerateDirective, type StudioBuild, type TransitionKind } from "@/lib/studioClips/types";
 
 const MIN_SEG = 0.8;
+/** What a hand change to the shots can move, of the things kept as evidence (lib/editingDna/feedback.ts). */
+const SHAPE: FeedbackKind[] = [KIND.opening_shot, KIND.length, KIND.shots];
 const r2 = (n: number) => Number(n.toFixed(2));
 
 /**
@@ -116,10 +142,11 @@ function Finished({ message }: { message: string }) {
 }
 
 /** The tabs, in CapCut's order: the theme first, then what it is made of. */
-type Panel = "ask" | "theme" | "cut" | "words" | "sound" | "look" | "regenerate";
+type Panel = "ask" | "motion" | "theme" | "cut" | "words" | "sound" | "look" | "regenerate";
 /** The tools under the timeline, in order (the way CapCut lays its tools under the preview); one opens at a time as a panel. */
 const SECTIONS: { id: Panel; label: string; hint: string }[] = [
   { id: "ask", label: "Tell SOCIA", hint: "Type or say what to change in this cut." },
+  { id: "motion", label: "Motion effects", hint: "Press an effect to put it on the video at the playhead." },
   { id: "theme", label: "Theme", hint: "The look, the motion and the joins. Your trims and words stay." },
   { id: "cut", label: "This cut", hint: "Trim, sound, motion and the join of the cut under the playhead." },
   { id: "words", label: "Words", hint: "The lines on the video, the captions, the lower third and the ending." },
@@ -128,7 +155,7 @@ const SECTIONS: { id: Panel; label: string; hint: string }[] = [
   { id: "regenerate", label: "Make it again", hint: "Another first cut, from SOCIA." },
 ];
 const TOOL_ICON: Record<Panel, ReactNode> = {
-  ask: <MessageSquare size={16} />, theme: <Layers size={16} />, cut: <Scissors size={16} />, words: <Type size={16} />, sound: <Music size={16} />, look: <SlidersHorizontal size={16} />, regenerate: <RefreshCw size={16} />,
+  ask: <MessageSquare size={16} />, motion: <Clapperboard size={16} />, theme: <Layers size={16} />, cut: <Scissors size={16} />, words: <Type size={16} />, sound: <Music size={16} />, look: <SlidersHorizontal size={16} />, regenerate: <RefreshCw size={16} />,
 };
 const PANEL_FOR: Record<string, Panel> = { themes: "theme", cut: "cut", text: "words", captions: "words", effects: "cut", transitions: "cut", audio: "sound", finish: "look", adjust: "look", regenerate: "regenerate" };
 
@@ -142,9 +169,21 @@ function ToolHead({ id, title, hint, onClose }: { id: Panel; title: string; hint
   );
 }
 
-type ExportPhase = "idle" | "checking" | "rendering" | "inspecting" | "review" | "uploading" | "saving" | "done" | "error";
+type ExportPhase = "idle" | "checking" | "music" | "rendering" | "inspecting" | "review" | "uploading" | "saving" | "done" | "error";
+/** The longest Export waits for the cut's music to load again before refusing (cannot_verify). */
+const MUSIC_RELOAD_MS = 10_000;
 /** `report`: what SOCIA saw when it watched the finished video (lib/studioClips/renderCheck.ts). */
 type ExportState = { phase: ExportPhase; progress: number; message: string | null; postId: string | null; report?: RenderReport | null; /** the finished file, for Download video (an object URL, freed when the editor closes) */ url?: string | null };
+
+/** How many times a layer song's link is read before the audio panel says it couldn't be loaded. */
+const TRACK_TRIES = 3;
+
+/** Playable links to the person's own playlist songs, by id: the ones the playlist answers for, none on a failed read. */
+async function trackLinks(ids: string[]): Promise<Record<string, string>> {
+  const want = new Set(ids);
+  const j = await fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).catch(() => null) as { tracks?: { id: string; url: string | null }[] } | null;
+  return Object.fromEntries((j?.tracks ?? []).filter((t) => want.has(t.id) && t.url).map((t) => [t.id, t.url as string]));
+}
 
 export default function ClipBuilder({ buildId, title, onBack, fixture, initialPanel }: {
   buildId: string; title: string; onBack: () => void; fixture?: BuildPlayerData;
@@ -159,11 +198,36 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [past, setPast] = useState<Edl[]>([]);
   const [future, setFuture] = useState<Edl[]>([]);
   const [dirty, setDirty] = useState(false);
+  // Which of the unsaved changes are the person's own hand work, for the one thing the server uses that for
+  // (lib/editingDna/feedbackStore.ts keeps what a person changed by hand as evidence). Two things are kept:
+  //   touched  the things whose own control the person has used since the last save, each with the count at
+  //            which it was last used (hand() below is called from those controls and nowhere else);
+  //   worked   how many times anything else that can move those things went into the cut: what SOCIA works out
+  //            (a theme given to a cut on opening it, captions switched on when words arrive, an answer applied
+  //            from Ask SOCIA, a theme or saved look applied whole, the theme's own re-cut, cuts moved onto the
+  //            beat, the Finish panel's changes, a clip swapped in at the moment SOCIA picked, a draft brought
+  //            back from an earlier visit) and undo and redo, which bring back whatever was there before.
+  // A save names the touched things only while `worked` is where it was at the last save, so a control missed
+  // here costs a record and a control wrongly listed here cannot be made up for by anything else.
+  const touched = useRef(new Map<FeedbackKind, number>());
+  const touchTick = useRef(0);
+  const worked = useRef(0);
+  const workedAtSave = useRef(0);
+  const hand = (...kinds: FeedbackKind[]) => { touchTick.current += 1; for (const k of kinds) touched.current.set(k, touchTick.current); };
+  const sociaWork = () => { worked.current += 1; };
+  // "Remember this" (components/studio/RememberPrompt.tsx): offered after a save that names hand changes the route
+  // can keep, only where the cut's load said the person may answer for the brand and the feature is on.
+  const [rememberState, setRememberState] = useState<PromptState>(EMPTY_PROMPT);
+  const rememberCtl = useRemember(buildId, (key) => setRememberState((cur) => closeOffer(cur, key)));
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [regen, setRegen] = useState<RegenerateDirective | null>(null);
   const [regenErr, setRegenErr] = useState<string | null>(null);
   const [exp, setExp] = useState<ExportState>({ phase: "idle", progress: 0, message: null, postId: null });
+  // The finished file's object URL is freed when another export replaces it and when the editor closes (each one
+  // held the whole video in memory until the tab was closed).
+  const expUrl = exp.url;
+  useEffect(() => () => { if (expUrl) URL.revokeObjectURL(expUrl); }, [expUrl]);
   // The stage: the preview, the timeline under it, the tools under that. One tool is open at a time as a panel
   // (a timeline selection opens the tool for it); none open is the clean stage.
   const [section, setSection] = useState<Panel | null>(initialPanel ? PANEL_FOR[initialPanel] ?? null : null);
@@ -188,6 +252,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     }
   };
   // The Look tool in four short pages (it was one five-screen scroll).
+  const [fxNote, setFxNote] = useState<string | null>(null);
   const [lookTab, setLookTab] = useState<"look" | "type" | "frame" | "fix">("look");
   const [presets, setPresets] = useState<VideoPresets>({ brand: null, templates: [] });
   const [tplName, setTplName] = useState("");
@@ -204,7 +269,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   // When the clips' links were signed (they last an hour: lib/studioClips/storage.ts); refreshed before they run out.
   const signedAt = useRef(Date.now());
+  /** The latest load of the cut's links (first load or refreshSources): what Export reads right after reloading. */
+  const lastLoad = useRef<BuildPlayerData | null>(null);
   const [loadTry, setLoadTry] = useState(0);
+  /** The cut's music is being loaded again after it couldn't be checked (data.musicUnserved). */
+  const [musicRetry, setMusicRetry] = useState(false);
   // An edit left unsaved when the page closed (lib/studioClips/localDraft.ts), offered back once.
   const [localDraft, setLocalDraft] = useState<Edl | null>(null);
   useEffect(() => {
@@ -218,14 +287,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res) { setLoadErr("Couldn't reach SOCIA. Check your connection and try again."); return; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setLoadErr(j?.error ?? "Couldn't load this build."); return; }
       signedAt.current = Date.now();
+      lastLoad.current = j;
       setData(j);
-      // A cut saved before every new cut carried a theme (2026-11-13) opens with the default one applied and its
-      // silent shots quiet, so it looks like the cuts SOCIA makes now; it is saved with the next change.
+      // The soundtrack's link in the same update as the cut, so no frame shows its music as not loaded when it was.
+      setTrackUrls((u) => linksAfterLoad(u, j));
+      // A cut saved before every new cut carried a theme (2026-11-13) opens with a theme applied and its silent shots
+      // quiet; it is saved with the next change. That theme is the one stored cuts have always opened in
+      // (LEGACY_THEME_ID): the clean default is for new cuts only (2026-11-29 ruling on PR #439).
       const loaded = j.build.edl as Edl;
-      const theme = !loaded.theme && j.canEdit ? themeById(DEFAULT_THEME_ID) : null;
+      const theme = !loaded.theme && j.canEdit ? themeById(LEGACY_THEME_ID) : null;
       if (theme) {
         const words = Object.fromEntries((j.sources as BuildSource[]).map((x) => [x.clipId, x.words]));
         const themed = muteSilentShots(applyTheme(loaded, theme, { words }), words).edl;
+        worked.current += 1;
         edlRef.current = themed; setEdl(themed); setDirty(true);
       } else setEdl(loaded);
       const kept = readLocalDraft(buildId, j.build.edl);
@@ -236,9 +310,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   useEffect(() => () => { abort.current?.abort(); releaseCleanSounds(); }, []);
 
   /** The clips' links signed again (the same cut, fresh URLs), so a long session never plays or renders an expired link. */
-  const refreshSources = useCallback(async (opts: { keepLinks?: boolean } = {}): Promise<boolean> => {
+  const refreshSources = useCallback(async (opts: { keepLinks?: boolean; retryMusic?: boolean } = {}): Promise<boolean> => {
     if (fixture) return true;
-    const res = await fetch(`/api/studio/builds/${buildId}`).catch(() => null);
+    // retryMusic: the person asked to load the music again ("Try again"); the route ignores it, the studio lab reads it.
+    const res = await fetch(`/api/studio/builds/${buildId}${opts.retryMusic ? "?retry=music" : ""}`).catch(() => null);
     const j = res?.ok ? ((await res.json().catch(() => null)) as BuildPlayerData | null) : null;
     if (!j) return false;
     if (opts.keepLinks) {
@@ -248,14 +323,21 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       setData((d) => {
         if (!d) return j;
         const old = new Map(d.sources.map((x) => [x.clipId, x]));
-        const sources = j.sources.map((n) => { const o = old.get(n.clipId); return o ? { ...o, words: n.words, moments: n.moments, hasAudio: n.hasAudio, transcribing: n.transcribing } : n; });
-        return { ...d, sources };
+        // A clip nothing changed for keeps its own object, and a poll that changed nothing changes no state: every
+        // poll used to hand the player new sources, so the whole preview was laid out again every five seconds.
+        const same = (o: BuildSource, n: BuildSource) => o.hasAudio === n.hasAudio && o.transcribing === n.transcribing && JSON.stringify(o.moments ?? null) === JSON.stringify(n.moments ?? null)
+          && (o.words === n.words || (Boolean(o.words) === Boolean(n.words) && (o.words?.length ?? 0) === (n.words?.length ?? 0) && JSON.stringify(o.words?.[o.words.length - 1] ?? null) === JSON.stringify(n.words?.[n.words.length - 1] ?? null)));
+        const sources = j.sources.map((n) => { const o = old.get(n.clipId); return !o ? n : same(o, n) ? o : { ...o, words: n.words, moments: n.moments, hasAudio: n.hasAudio, transcribing: n.transcribing }; });
+        return sources.length === d.sources.length && sources.every((x, i) => x === d.sources[i]) ? d : { ...d, sources };
       });
       return true;
     }
     signedAt.current = Date.now();
-    setData((d) => (d ? { ...d, sources: j.sources, music: j.music, voice: j.voice } : j));
-    if (j.music) setTrackUrls((u) => ({ ...u, ...j.music }));
+    lastLoad.current = j;
+    setData((d) => (d ? { ...d, sources: j.sources, music: j.music, voice: j.voice, musicUnserved: j.musicUnserved } : j));
+    // Music this load didn't serve has no link any more: an older signed link isn't kept as if it still played, so the
+    // card (with "Try again") and the export check read the same state. Served again later, it comes back here.
+    setTrackUrls((u) => linksAfterLoad(u, j));
     if (j.voice) setVoiceUrls((u) => ({ ...u, ...j.voice }));
     return true;
   }, [buildId, fixture]);
@@ -281,8 +363,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (!data || fixture) return;
     const has = data.sources.some((x) => x.words?.length);
     const cur = edlRef.current;
-    if (has && cur && !cur.captions && !cur.captionsOff && cur.segments.some((sg) => data.sources.find((x) => x.clipId === sg.clipId)?.words?.length)) {
-      const next = { ...cur, captions: { source: "transcript" as const } };
+    // Only for speech that is in the cut and heard (a few words inside the trims of shots whose sound is on), and
+    // never against the look: background talk in a muted clip used to put captions over a whole food Reel.
+    const next = has && cur ? captionsForSpeech(cur, resolveTheme(cur), Object.fromEntries(data.sources.map((x) => [x.clipId, x.words]))) : cur;
+    if (cur && next && next !== cur) {
+      worked.current += 1;
       edlRef.current = next; setEdl(next); setDirty(true);
       if (hadWords.current === false) setHereNote("The words are in: captions are on from the transcript.");
     }
@@ -309,7 +394,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const stamp = new Date().toISOString();
       if (res?.ok && j?.state === "added" && j.voiceover) {
         if (j.urls) setVoiceUrls((u) => ({ ...u, ...j.urls }));
-        // The server saved it, and turned captions on so the words can be read.
+        // The server saved it, and turned captions on so the words can be read. That is SOCIA's change, not the
+        // person's: nothing in this unsaved edit is sent as changed by hand (lib/editingDna/feedbackStore.ts).
+        sociaWork();
         setEdl((e) => (e ? { ...e, voiceover: j.voiceover, voiceAuto: stamp, captions: e.captions ?? { source: "transcript" } } : e));
         setAutoVoice({ state: "added", note: null });
         return;
@@ -351,14 +438,16 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const next: Edl = { ...cur, ...(out.edl.finish ? { finish: out.edl.finish } : {}), lookAuto: out.edl.lookAuto };
       commit(next);
       // Saved right away unless the person has unsaved edits, which then save together.
-      if (!dirtyRef.current) await save(next);
+      if (!dirtyRef.current) await save(next, { own: false });
     })();
     return () => ctrl.abort();
     // Once per opened cut, after it and its clips load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.canEdit, edl == null, sourceCount]);
 
-  const sources = useMemo(() => Object.fromEntries((data?.sources ?? []).map((s) => [s.clipId, s])) as Record<string, BuildSource>, [data]);
+  // Keyed on the clips themselves: a save or an export changes `data` (the build row) but not the clips, and the player must not be laid out again for it.
+  const dataSources = data?.sources;
+  const sources = useMemo(() => Object.fromEntries((dataSources ?? []).map((s) => [s.clipId, s])) as Record<string, BuildSource>, [dataSources]);
   const tl = useMemo(() => (edl ? timeline(edl) : null), [edl]);
   const tlRef = useRef(tl);
   tlRef.current = tl;
@@ -373,20 +462,50 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // The soundtrack's playable link: made tracks are signed when the cut loads, and when one is made here.
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.music) setTrackUrls((u) => ({ ...data.music, ...u })); }, [data?.music]);
+  // A song on an audio layer with no link yet (Tell SOCIA added it, or an undo brought it back): the person's own
+  // playlist links, so it plays in the preview and the export at once. A failed read is tried twice more, then the
+  // audio panel names the songs that couldn't be loaded and offers to try again; the export refuses to drop them.
+  const missingTracks = mixTrackIds(edl?.audioMix).map((t) => t.trackId).filter((id) => !trackUrls[id]).sort().join(",");
+  const [trackTries, setTrackTries] = useState<{ key: string; n: number }>({ key: "", n: 0 });
+  useEffect(() => {
+    if (!missingTracks || fixture) return;
+    const n = trackTries.key === missingTracks ? trackTries.n : 0;
+    if (n >= TRACK_TRIES) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      void trackLinks(missingTracks.split(",")).then((got) => {
+        if (!alive) return;
+        if (Object.keys(got).length) setTrackUrls((u) => ({ ...got, ...u }));
+        setTrackTries({ key: missingTracks, n: n + 1 });
+      });
+    }, n ? 1500 * n : 0);
+    return () => { alive = false; window.clearTimeout(t); };
+  }, [missingTracks, fixture, trackTries]);
+  const unloadedSongs = useMemo(() => (trackTries.key === missingTracks && trackTries.n >= TRACK_TRIES ? mixTrackIds(edl?.audioMix).filter((t) => !trackUrls[t.trackId]) : []), [trackTries, missingTracks, edl?.audioMix, trackUrls]);
   const musicUrl = edl?.soundtrack ? trackUrls[edl.soundtrack.trackId] ?? null : null;
+  /**
+   * The one rule (lib/studioClips/musicExport.ts musicLinkBlock): a stored soundtrack with no link from the latest
+   * load is not playing. The card says so (not_available when the load said so, else couldn't be loaded, with Try
+   * again) and Export reads the same predicate, so they never disagree. No levels are offered for it.
+   */
+  const musicNotPlaying = Boolean(edl?.soundtrack && !musicUrl);
+  const musicReason: "cannot_verify" | "not_available" = data?.musicUnserved?.trackId === edl?.soundtrack?.trackId && data?.musicUnserved?.reason === "not_available" ? "not_available" : "cannot_verify";
   // The voiceover's voiced lines, signed URL by storage path (lib/studioClips/voiceover.ts).
   const [voiceUrls, setVoiceUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.voice) setVoiceUrls((u) => ({ ...data.voice, ...u })); }, [data?.voice]);
   const voiceOn = Boolean(edl?.voiceover?.on && edl.voiceover.lines.some((l) => l.path && voiceUrls[l.path]));
   // The track's beat, measured here from the track itself (lib/studioClips/beat.ts); none when it can't be heard.
-  const [beat, setBeat] = useState<(Beat & { trackId: string }) | null>(null);
+  const [trackBeat, setTrackBeat] = useState<(Beat & { trackId: string }) | null>(null);
   useEffect(() => {
     const id = edl?.soundtrack?.trackId;
-    if (!id || !musicUrl) { setBeat(null); return; }
+    if (!id || !musicUrl) { setTrackBeat(null); return; }
     let alive = true;
-    beatOfTrack(musicUrl).then((b) => { if (alive) setBeat(b ? { ...b, trackId: id } : null); });
+    beatOfTrack(musicUrl).then((b) => { if (alive) setTrackBeat(b ? { ...b, trackId: id } : null); });
     return () => { alive = false; };
   }, [edl?.soundtrack?.trackId, musicUrl]);
+  // The beat as this video hears it: its music starts at its own part of the track (Soundtrack.startSec).
+  const musicStart = edl?.soundtrack?.startSec ?? 0;
+  const beat = useMemo(() => (trackBeat ? beatFromStart(trackBeat, musicStart) : null), [trackBeat, musicStart]);
   // What a viewer would notice, checked again after every change (lib/studioClips/cutCheck.ts).
   const check = useMemo(() => (edl ? checkCut(edl, clipsForEdl(sources)) : null), [edl, sources]);
   // The pacing score, held down while the check has found something.
@@ -398,17 +517,23 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const cur = edlRef.current;
     if (!cur || cur.segments.length < 2) return;
     const r = alignToBeats(cur, clipsForEdl(sources), b);
-    if (r.moved) commit(r.edl);
+    if (r.moved) { sociaWork(); commit(r.edl); }
     if (note) setHereNote(r.moved ? `${r.moved} of ${r.total} cut${r.total === 1 ? "" : "s"} moved onto the beat (${Math.round(b.bpm)} BPM).` : `Every cut already lands on the beat (${Math.round(b.bpm)} BPM).`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources]);
   // Once per track chosen in this session: the cuts land on its beat (one undo step).
   const snappedFor = useRef<string | null>(null);
+  // Choosing another part of the track moves its beat, so the cuts land on it again once the choice settles
+  // (a slider drag is one snap, not one per step).
+  // Never while an export runs: a reload during it must not edit or dirty the cut being rendered.
+  const exportBusy = exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error";
   useEffect(() => {
-    if (!beat || !data?.canEdit || snappedFor.current === beat.trackId) return;
-    snappedFor.current = beat.trackId;
-    snapToBeat(beat);
-  }, [beat, data?.canEdit, snapToBeat]);
+    const key = beat ? `${beat.trackId}@${musicStart}` : null;
+    if (exportBusy || !beat || !key || !data?.canEdit || snappedFor.current === key) return;
+    const first = !snappedFor.current?.startsWith(`${beat.trackId}@`);
+    const t = window.setTimeout(() => { snappedFor.current = key; snapToBeat(beat); }, first ? 0 : 700);
+    return () => window.clearTimeout(t);
+  }, [beat, musicStart, data?.canEdit, snapToBeat, exportBusy]);
   // Background noise reduced in this browser, per clip (lib/studioClips/cleanSound.ts); the preview and the export play it.
   const [cleanAudio, setCleanAudio] = useState<Record<string, string>>({});
   const [cleaning, setCleaning] = useState<{ done: number; total: number } | null>(null);
@@ -443,20 +568,24 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const cur = edlRef.current, prev = past[past.length - 1];
     if (!prev || !cur) return;
     setPast((p) => p.slice(0, -1)); setFuture((f) => [cur, ...f]);
+    sociaWork();
     edlRef.current = prev; setEdl(prev); setDirty(true);
   };
   const redo = () => {
     const cur = edlRef.current, next = future[0];
     if (!next || !cur) return;
     setFuture((f) => f.slice(1)); setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
+    sociaWork();
     edlRef.current = next; setEdl(next); setDirty(true);
   };
 
-  const move = (i: number, dir: -1 | 1) => { if (!edl) return; const j = i + dir; if (j < 0 || j >= edl.segments.length) return; const segs = [...edl.segments]; [segs[i], segs[j]] = [segs[j], segs[i]]; commit({ ...edl, segments: segs }); };
-  const remove = (i: number) => { if (!edl || edl.segments.length <= 1) return; commit({ ...edl, segments: edl.segments.filter((_, k) => k !== i) }); };
+  const move = (i: number, dir: -1 | 1) => { if (!edl) return; const j = i + dir; if (j < 0 || j >= edl.segments.length) return; const segs = [...edl.segments]; [segs[i], segs[j]] = [segs[j], segs[i]]; hand(...SHAPE); commit({ ...edl, segments: segs }); };
+  const remove = (i: number) => { if (!edl || edl.segments.length <= 1) return; hand(...SHAPE); commit({ ...edl, segments: edl.segments.filter((_, k) => k !== i) }); };
   const replace = (i: number, clipId: string) => {
     if (!edl) return; const src = sources[clipId]; if (!src) return;
     const m = bestMomentFor(src);
+    // The person chose the clip; where in it the shot starts and ends is SOCIA's pick.
+    sociaWork();
     commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, clipId, in: r2(m.start), out: r2(Math.max(m.end, m.start + MIN_SEG)), note: "" } : x)) });
     setHereNote(`Swapped in ${m.why}`);
   };
@@ -464,6 +593,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const toggleCaptions = () => {
     if (!edl) return;
     const { captionsOff: _off, ...rest } = edl; void _off;
+    hand(KIND.captions_shown);
     commit(edl.captions ? { ...rest, captions: null, captionsOff: true } : { ...rest, captions: { source: "transcript" } });
   };
   // Highlighted words in the captions (lib/studioClips/emphasis.ts): on picks numbers and names in what is said; off clears them.
@@ -486,13 +616,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const seg = tl.segments[k];
     return { sec, i: k, clipT: r2(seg.in + Math.max(0, sec - seg.startSec)) };
   };
-  const startHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (s.out - p.clipT < MIN_SEG) return setHereNote(`Too close to the end of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, in: p.clipT } : x)) }); };
-  const endHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (p.clipT - s.in < MIN_SEG) return setHereNote(`Too close to the start of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, out: p.clipT } : x)) }); };
+  const startHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (s.out - p.clipT < MIN_SEG) return setHereNote(`Too close to the end of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); hand(...SHAPE); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, in: p.clipT } : x)) }); };
+  const endHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (p.clipT - s.in < MIN_SEG) return setHereNote(`Too close to the start of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); hand(...SHAPE); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, out: p.clipT } : x)) }); };
   const splitHere = () => {
+    if (edl?.audioMix && sel?.kind === "audio") { const sec = (player.current?.getCurrentFrame() ?? 0) / OUTPUT.fps; const next = splitClip(edl.audioMix, sel.id, sec); if (next === edl.audioMix) return setHereNote("Move the playhead inside the selected sound to split it."); setHereNote(null); return commit({ ...edl, audioMix: next }); }
     const p = at(); if (!edl || !p) return; const s = edl.segments[p.i];
     if (p.clipT - s.in < MIN_SEG || s.out - p.clipT < MIN_SEG) return setHereNote(`Move the playhead at least ${MIN_SEG}s from either end of the cut to split it.`);
     setHereNote(null);
     const a = { ...s, out: p.clipT }, b = { ...s, id: `s${Date.now()}`, in: p.clipT, role: "body" as const };
+    hand(...SHAPE);
     commit({ ...edl, segments: [...edl.segments.slice(0, p.i), a, b, ...edl.segments.slice(p.i + 1)] });
   };
 
@@ -507,11 +639,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const setAspect = (w: number, h: number) => { if (!edl || (edl.width === w && edl.height === h)) return; commit({ ...edl, width: w, height: h }); };
 
   // Style (Editor V2): discrete choices are one undo step each; the colour picker is live after one.
-  const st: EdlStyle = edl?.style ?? DEFAULT_STYLE;
+  const st: EdlStyle = edl?.style ?? LEGACY_STYLE;
   const setStyle = (patch: Partial<EdlStyle>) => { if (edl) commit({ ...edl, style: { ...st, ...patch } }); };
-  const liveAccent = (accent: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
-  const liveHighlight = (highlight: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
-  const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
+  const liveAccent = (accent: string) => { if (!edl) return; hand(KIND.brand_colour); setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
+  const liveHighlight = (highlight: string) => { if (!edl) return; hand(KIND.caption_highlight); setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
+  const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; sociaWork(); commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
   const savePreset = async (body: Record<string, unknown>, ok: string) => {
     if (!edl) return;
     setStyleNote(null);
@@ -525,18 +657,34 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // silences, the B-roll pacing, the beat) runs from the clips' own words and goes in as the same undo step.
   const applyCtx = useMemo(() => ({ words: Object.fromEntries(Object.values(sources).map((x) => [x.clipId, x.words])) }), [sources]);
   const theme = useMemo(() => (edl ? resolveTheme(edl) : null), [edl]);
+  // Picking a theme changes how the cut looks and nothing else: the shots, their order, their lengths and every
+  // word on screen stay (Noah, 2026-11-26: a theme click re-edited the video and replaced the text). Picking the
+  // theme the cut is already in changes nothing, so the person's own changes on top are not lost to a second tap.
   const applyThemeHere = (t: Theme) => {
     if (!edl) return;
-    const themed = applyTheme(edl, t, applyCtx);
-    const r = autoEdit(themed, t, { clips: clipsForEdl(sources), words: applyCtx.words, beat, sources });
-    commit(r.edl);
-    setHereNote(r.notes.length ? r.notes.join(" ") : `${t.name} applied.`);
+    if (edl.theme?.id === t.id) { setHereNote(`${t.name} is already on. Reset to theme takes your changes on top of it back.`); return; }
+    sociaWork();
+    commit(captionsForSpeech(applyTheme(edl, t, applyCtx), t, applyCtx.words));
+    setHereNote(`${t.name} applied: the look, the motion and the joins. Your shots and words are as they were.`);
   };
-  const resetThemeHere = () => { if (edl) commit(resetToTheme(edl, applyCtx)); };
+  /** The theme's own edit of the cut (the hook first, dead air out, the theme's shot length, cuts on the beat): asked for, never a side effect. */
+  const recutInTheme = () => {
+    if (!edl || !theme) return;
+    const r = autoEdit(edl, theme, { clips: clipsForEdl(sources), words: applyCtx.words, beat, sources });
+    sociaWork();
+    commit(r.edl);
+    setHereNote(r.notes.length ? r.notes.join(" ") : `${theme.name} found nothing to change in the cut.`);
+  };
+  const resetThemeHere = () => { if (edl) { sociaWork(); commit(resetToTheme(edl, applyCtx)); } };
   const override = (patch: Record<string, unknown>) => { if (edl?.theme) commit(setThemeOverride(edl, patch, applyCtx)); };
   /** A style change: an override on the theme when there is one (so Reset can take it back), the cut's own style otherwise. */
-  const styleChange = (patch: Partial<EdlStyle>) => {
+  const styleChange = (asked: Partial<EdlStyle>) => {
     if (!edl) return;
+    if (asked.font) hand(KIND.font);
+    if (asked.textBox) hand(KIND.text_background);
+    if (asked.accent) hand(KIND.brand_colour);
+    // On a cut built with the clean default, the lines' font or background never reaches the captions: they keep theirs.
+    const patch = pinCaptionLook(st, asked, edl.textLook === "clean");
     if (!edl.theme) { setStyle(patch); return; }
     const o: Record<string, unknown> = {};
     const ty: Record<string, unknown> = {};
@@ -545,8 +693,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (patch.accent) o.color = { accent: patch.accent };
     const c = patch.captions;
     if (c) {
+      // The captions' own face and edge: the lines keep the theme's (an absent field clears an earlier override).
+      if ("font" in c) ty.captionFont = c.font;
+      if ("font" in c || "followFont" in c) ty.captionFollow = c.followFont;
+      if ("textBox" in c) ty.captionTextBox = c.textBox;
       if (c.position) ty.captionPosition = c.position;
-      if (c.size) ty.sizeScale = c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1;
+      if (c.size) Object.assign(ty, captionSizeOverride(theme, c.size, c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1));
       if (typeof c.box === "boolean") ty.pill = c.box;
       if (typeof c.uppercase === "boolean") ty.transform = c.uppercase ? "upper" : "none";
       if (c.preset) ty.captionPreset = c.preset;
@@ -556,7 +708,22 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (Object.keys(ty).length) o.typography = ty;
     override(o);
   };
-  const captionChange = (patch: Partial<EdlStyle["captions"]>) => styleChange({ captions: { ...st.captions, ...patch } });
+  // What the Text background reaches on this cut: the control shows only where it changes something.
+  const bgReach = textBackgroundReach({
+    letters: theme?.typography.titleAnimation === "letters",
+    follow: edl?.textLook === "clean",
+    captionsFollow: captionsOn && !st.captions.textBox && captionEdgeChoice(st) !== null,
+    endCardStyle: Boolean(edl?.endCard) && endCardLookOf(edl?.endCard) === "style",
+  });
+  const captionChange = (patch: Partial<EdlStyle["captions"]>) => {
+    // The one thing the person set. (A caption style is picked from its own row below, which names itself.)
+    if ("font" in patch || "followFont" in patch) hand(KIND.caption_font);
+    if (patch.position) hand(KIND.caption_position);
+    if (patch.size) hand(KIND.caption_size);
+    if (patch.highlight) hand(KIND.caption_highlight);
+    if (patch.animation) hand(KIND.caption_animation);
+    styleChange({ captions: { ...st.captions, ...patch } });
+  };
   const setMotion = (i: number, patch: Partial<NonNullable<Edl["segments"][number]["motion"]>> | null) => {
     if (!edl) return;
     commit({ ...edl, segments: edl.segments.map((x, k) => {
@@ -569,23 +736,33 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (!edl) return;
     commit({ ...edl, segments: edl.segments.map((x, k) => { if (k !== i) return x; if (!strength) { const { stabilize: _s, ...rest } = x; void _s; return rest; } return { ...x, stabilize: { strength } }; }) });
   };
-  const setAllTransitions = (t: TransitionKind) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === 0 ? x : { ...x, transition: t === "cut" ? undefined : t })) }); };
+  const setAllTransitions = (t: TransitionKind) => { if (!edl) return; hand(KIND.transitions); commit({ ...edl, segments: edl.segments.map((x, k) => (k === 0 ? x : { ...x, transition: t === "cut" ? undefined : t })) }); };
   const setVolume = (i: number, v: number) => { if (!edl) return; setEdl({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, volume: v } : x)) }); setDirty(true); };
-  const setTransition = (i: number, t: TransitionKind) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, transition: t === "cut" ? undefined : t } : x)) }); };
+  const setTransition = (i: number, t: TransitionKind) => { if (!edl) return; hand(KIND.transitions); commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, transition: t === "cut" ? undefined : t } : x)) }); };
   const toggleMute = (i: number) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, volume: (x.volume ?? 1) === 0 ? 1 : 0 } : x)) }); };
 
-  /** Save the cut. Returns the cut as the server kept it (re-snapped), or null when it couldn't be saved. */
-  const save = async (next?: Edl): Promise<Edl | null> => {
+  /**
+   * Save the cut. Returns the cut as the server kept it (re-snapped), or null when it couldn't be saved.
+   * `own: false`: a save SOCIA makes by itself (the automatic look), which names nothing as changed by hand.
+   */
+  const save = async (next?: Edl, opts: { own?: boolean } = {}): Promise<Edl | null> => {
     const body = next ?? edlRef.current;
     if (!body) return null;
+    const workedNow = worked.current;
+    const tickNow = touchTick.current;
+    const byHand = opts.own !== false && workedNow === workedAtSave.current ? [...touched.current.keys()] : [];
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(byHand.length ? { edl: body, byHand } : { edl: body }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }
-      const b = j as StudioBuild;
+      const { rememberOffers: offers, ...b } = j as StudioBuild & { rememberOffers?: RememberOffer[] };
+      setRememberState((cur) => afterSave(cur, { allowed: Boolean(data?.remember?.on), saved: b.edl, byHand, offers }));
+      // Everything up to this save is saved now, named or not: what is touched or worked out from here on counts again.
+      workedAtSave.current = workedNow;
+      for (const [k, t] of touched.current) if (t <= tickNow) touched.current.delete(k);
       // Edits made while the save was in flight are kept: only an unchanged cut takes the server's re-snapped copy.
       const unchanged = edlRef.current === body;
       setData((d) => (d ? { ...d, build: b } : d));
@@ -596,16 +773,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     }
   };
 
-  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId) => {
+  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId, ask?: string) => {
     if (!edl || fixture) return;
     setRegen(directive); setRegenErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}/regenerate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ directive, style }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}/regenerate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ directive, style, ...(ask ? { ask } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setRegenErr("SOCIA couldn't be reached. Check your connection and try again; the current cut is unchanged."); return; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setRegenErr(j?.error ?? "Couldn't regenerate. The current cut is unchanged."); return; }
       const b = j as StudioBuild;
       commit(b.edl);
+      // The cut is the server's new one and nothing is unsaved: what SOCIA worked out before it is not in the next edit.
+      workedAtSave.current = worked.current;
+      touched.current.clear();
       setData((d) => (d ? { ...d, build: b } : d)); setDirty(false);
     } finally {
       setRegen(null);
@@ -625,7 +805,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting]);
-  const takeLocalDraft = () => { if (localDraft) { commit(localDraft); setLocalDraft(null); } };
+  // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
+  const takeLocalDraft = () => { if (localDraft) { sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);
@@ -643,7 +824,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   // ------------------------------------------------------------- export ----
   // A render that still has a fault after the second try waits here for the person (Save it anyway, or back to the edit).
-  const held = useRef<{ blob: Blob; path: string | null; report: RenderReport | null } | null>(null);
+  const held = useRef<{ blob: Blob; path: string | null; report: RenderReport | null; cut: Edl } | null>(null);
+  const [watched, setWatched] = useState<WatchState>(null);
+  const reviewsRun = useRef(0);
 
   /** Upload the finished video and save the draft; in fixture mode, download it instead. */
   const saveRendered = async (blob: Blob, path: string | null, report: RenderReport | null) => {
@@ -677,7 +860,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const failExport = (e: unknown) => {
     clearLocalExport(buildId);
     if ((e as Error)?.name === "AbortError") { setExp({ phase: "idle", progress: 0, message: null, postId: null }); return; }
-    setExp({ phase: "error", progress: 0, message: (e as Error)?.message?.replace(/^Upload failed: /, "") || "The video couldn't be made this time. Your edit is saved; try again, and if it keeps failing open SOCIA in Chrome or Edge on a computer.", postId: null });
+    setExp({ phase: "error", progress: 0, message: renderErrorCopy(e), postId: null });
   };
 
   const exportVideo = async (resume?: { path: string }) => {
@@ -693,6 +876,41 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         const why = check.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" ");
         setExp({ phase: "error", progress: 0, message: `This browser can't render video: ${why || "WebCodecs is unavailable."} Open SOCIA in Chrome or Edge on a computer to make the video; your edit is saved and opens there as it is.`, postId: null });
         return;
+      }
+      // Music the latest load didn't serve (the card shows why): the cut's links are loaded again first, as "Try again"
+      // does, and the export is refused, before anything is saved or rendered, only if that load still doesn't serve
+      // it (lib/studioClips/musicExport.ts). Served now, the export goes on with the fresh link and its beat.
+      let renderMusicUrl = musicUrl;
+      let renderBeat = beat;
+      if (edl.soundtrack && !musicUrl) {
+        // One reload, at most 10 seconds, and Cancel stops it; nothing is saved or asked for until it answers.
+        setExp({ phase: "music", progress: 0, message: null, postId: null });
+        const cancelled = () => { setExp({ phase: "idle", progress: 0, message: null, postId: null }); };
+        if (ctrl.signal.aborted) { cancelled(); return; }
+        const outcome = fixture ? "loaded" : await new Promise<"loaded" | "failed" | "timeout" | "cancelled">((resolve) => {
+          const t = window.setTimeout(() => resolve("timeout"), MUSIC_RELOAD_MS);
+          ctrl.signal.addEventListener("abort", () => { window.clearTimeout(t); resolve("cancelled"); }, { once: true });
+          void refreshSources({ retryMusic: true }).then((ok) => { window.clearTimeout(t); resolve(ok ? "loaded" : "failed"); }, () => { window.clearTimeout(t); resolve("failed"); });
+        });
+        if (outcome === "cancelled" || ctrl.signal.aborted) { cancelled(); return; }
+        const { block, url: freshUrl } = outcome === "loaded" ? musicAfterReload(edl, fixture ? data : lastLoad.current) : { block: MUSIC_EXPORT_BLOCK.cannot_verify, url: null };
+        if (block) { setExp({ phase: "error", progress: 0, message: block, postId: null }); return; }
+        // The music came back for this export: the cut is rendered as it is, never re-snapped to the beat while it renders.
+        if (edl.soundtrack) snappedFor.current = `${edl.soundtrack.trackId}@${musicStart}`;
+        setExp({ phase: "checking", progress: 0, message: null, postId: null });
+        renderMusicUrl = freshUrl;
+        const measured = freshUrl ? await beatOfTrack(freshUrl).catch(() => null) : null;
+        renderBeat = measured && edl.soundtrack ? beatFromStart({ ...measured, trackId: edl.soundtrack.trackId }, musicStart) : null;
+        if (ctrl.signal.aborted) { cancelled(); return; }
+      }
+      // Every song on an audio layer needs its link: one more read, and the export stops rather than leave a song out.
+      let layerUrls = trackUrls;
+      const unlinked = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
+      if (unlinked.length && !fixture) {
+        layerUrls = { ...(await trackLinks(unlinked.map((t) => t.trackId))), ...layerUrls };
+        const still = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
+        if (still.length) { setExp({ phase: "error", progress: 0, message: `${still.length === 1 ? "A song" : `${still.length} songs`} on the audio layers couldn't be loaded, so the video wasn't made without ${still.length === 1 ? "it" : "them"}. Make the video again in a moment, or remove ${still.length === 1 ? "it" : "them"} in the Audio section.`, postId: null }); return; }
+        setTrackUrls((u) => ({ ...layerUrls, ...u }));
       }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
       // saved edit and the preview after a reload are one and the same.
@@ -715,28 +933,39 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const renderTl = timeline(toRender);
       // The export waits for the cleaned sound, so the video sounds like the preview.
       const cleaned = cleanOn ? { ...cleanAudio, ...(await cleanFor()) } : {};
-      const props = exportProps({ edl: toRender, sources, musicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat });
+      const props = exportProps({ edl: toRender, sources, musicUrl: renderMusicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat: renderBeat });
+      const withTracks = { ...props, trackUrls: layerUrls };
       const render = async (message: string | null) => {
         setExp({ phase: "rendering", progress: 0, message, postId: null });
         const { getBlob } = await renderMediaOnWeb({
-          composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: renderTl.durationFrames, fps: OUTPUT.fps, width: toRender.width, height: toRender.height, defaultProps: props, calculateMetadata: null },
-          inputProps: props,
+          composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: renderTl.durationFrames, fps: OUTPUT.fps, width: toRender.width, height: toRender.height, defaultProps: withTracks, calculateMetadata: null },
+          inputProps: withTracks,
           container: "mp4",
-          videoBitrate: quality,
+          videoBitrate: exportBitrate(quality, edl.width, edl.height, tl.durationSec),
           pageResponsiveness: "medium",
           signal: ctrl.signal,
           licenseKey: remotionLicenseKey(),
           onProgress: ({ progress }) => setExp((e) => (e.phase === "rendering" ? { ...e, progress } : e)),
         });
-        return getBlob();
+        // The sound levelled to Reels loudness (lib/studioClips/loudness.ts).
+        setExp({ phase: "rendering", progress: 1, message: "Levelling the sound", postId: null });
+        return levelLoudness(await getBlob(), ctrl.signal);
       };
       // SOCIA watches the file it made (lib/studioClips/renderCheck.ts); a render fault gets one more try.
-      const expect = { sound: Boolean(musicUrl) || anySpeech || voiceOn, music: Boolean(musicUrl) };
+      const expect = { sound: Boolean(renderMusicUrl) || anySpeech || voiceOn, music: Boolean(renderMusicUrl) };
       const inspect = async (b: Blob, message: string | null) => {
         setExp({ phase: "inspecting", progress: 1, message, postId: null });
         return inspectRender(b, toRender, expect, ctrl.signal);
       };
-      let blob = await render(null);
+      // The browser can drop its graphics context mid-render: one more try before the person is told (lib/studioClips/renderErrors.ts).
+      const firstTry = async () => {
+        try { return await render(null); } catch (e) {
+          if (!isGraphicsLost(e) || ctrl.signal.aborted) throw e;
+          await new Promise((r) => setTimeout(r, 1200));
+          return render("The browser's graphics hiccuped, so SOCIA is making it once more.");
+        }
+      };
+      let blob = await firstTry();
       let report = await inspect(blob, null);
       if (renderFaults(report).length) {
         const again = `The first try had a problem (${renderFaults(report)[0].detail.replace(/\.$/, "")}), so SOCIA is making it once more.`;
@@ -744,22 +973,41 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         report = await inspect(blob, again);
       }
       if (renderFaults(report).length) {
-        held.current = { blob, path, report };
+        held.current = { blob, path, report, cut: toRender };
         setExp({ phase: "review", progress: 1, message: null, postId: null, report });
         return;
       }
       await saveRendered(blob, path, report);
+      void reviewExport(blob, toRender, report);
     } catch (e) {
       if (path && (e as Error)?.name === "AbortError") await giveBack(path);
       failExport(e);
     }
   };
   exportRef.current = exportVideo;
+  // The review of the exported video (lib/studioClips/renderedReviewPlan.ts): frames taken from the file just made and
+  // the sound the render check measured, judged once per export and at most twice an editor session. Only on when the
+  // server says so (STUDIO_RENDERED_REVIEW=1); it changes nothing, and each fix goes to Tell SOCIA when the person sends it.
+  const reviewExport = async (blob: Blob, cut: Edl, report: RenderReport | null) => {
+    // Notes about an earlier export never stay up as if they were about this one.
+    setWatched(null);
+    if (!data?.renderedReview || reviewsRun.current >= MAX_REVIEWS_PER_SESSION) return;
+    setWatched({ state: "working" });
+    const frames = await sampleRender(blob, framePlan(cut));
+    if (!frames.length) { setWatched(null); return; }
+    // Counted once frames were really taken: a video the browser couldn't read uses up no review.
+    reviewsRun.current++;
+    const res = await fetch(`/api/studio/builds/${buildId}/rendered-review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: cut, frames, sound: report?.sound ?? null }) }).catch(() => null);
+    const j = res ? await res.json().catch(() => null) : null;
+    if (!res?.ok) { setWatched({ state: "error", message: j?.error ?? "SOCIA couldn't review the video this time." }); return; }
+    if (j?.off || !j?.looked?.frames) { setWatched(null); return; }
+    setWatched({ state: "done", review: j as RenderedReview });
+  };
   const saveAnyway = async () => {
     const h = held.current;
     if (!h) return;
     held.current = null;
-    try { await saveRendered(h.blob, h.path, h.report); } catch (e) { failExport(e); }
+    try { await saveRendered(h.blob, h.path, h.report); void reviewExport(h.blob, h.cut, h.report); } catch (e) { failExport(e); }
   };
   const backToEdit = async () => {
     const h = held.current;
@@ -773,6 +1021,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // What's selected on the timeline (Delete removes it). Trims are applied live
   // from the cut as it was when the drag began, as one undo step.
   const [sel, setSel] = useState<TimelineSelection>(null);
+  // Words a Creative Review tip puts in Tell SOCIA; the count remounts the box so the same words can be asked again.
+  const [askSeed, setAskSeed] = useState<{ words: string; n: number } | null>(null);
+  const reviewClips = useMemo(() => Object.values(sources).map((x) => ({ id: x.clipId, position: x.position, durationSec: x.durationSec, words: x.words })), [sources]);
   // The playhead in output seconds (from the timeline, ten times a second): the Cut tab follows it when nothing is selected.
   const [playSec, setPlaySec] = useState(0);
   // Ten reads a second from the timeline, but the state (and so this whole tree) changes only when the
@@ -782,8 +1033,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const segs = tlRef.current?.segments ?? [];
     let i = segs.findIndex((x) => sec >= x.startSec && sec < x.startSec + x.durationFrames / OUTPUT.fps);
     if (i < 0) i = segs.length - 1;
-    if (i !== playCut.current) { playCut.current = i; setPlaySec(sec); }
+    // A transition: the tree is drawn again between frames instead of blocking one, so entering a cut doesn't hitch the picture.
+    if (i !== playCut.current) { playCut.current = i; startTransition(() => setPlaySec(sec)); }
   }, []);
+  // The Audio section of the timeline (lib/studioClips/audioLanes.ts) and its drags: one undo step per drag (beginLive).
+  const audioLaneList = useMemo(() => (edl && tracks ? audioLanes(edl, tracks.video.map((v) => ({ start: v.start, end: v.end })), tracks.duration) : []), [edl, tracks]);
+  const audioLive = (id: string, mode: "move" | "start" | "end", t: number) => {
+    setEdl((cur) => { if (!cur?.audioMix) return cur; const d = tracks?.duration ?? 0; return { ...cur, audioMix: mode === "move" ? moveClip(cur.audioMix, id, t, d) : trimClip(cur.audioMix, id, mode, t, d) }; });
+    setDirty(true);
+  };
   const select = (next: TimelineSelection) => { setSel(next); if (next?.kind === "text" || next?.kind === "caption") setPanel("words"); else if (next?.kind === "cut" || next?.kind === "broll") setPanel("cut"); };
   // ---- captions styled one at a time (lib/studioClips/captionMotion.ts) ----
   const selCaption = useMemo(() => (sel?.kind === "caption" ? tracks?.captions.find((c) => c.key === sel.key) ?? null : null), [sel, tracks]);
@@ -802,12 +1060,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   /** A caption style on every caption, in one undo step: the track's style changes and the styles single captions carried go. */
   const applyTrackPreset = (id: CaptionStyleId) => {
     if (!edl) return;
+    hand(KIND.caption_style);
     const next = withCaptionStyle(st, id);
     const all = Object.fromEntries(Object.entries(edl.captionOverrides ?? {}).flatMap(([k, o]) => { const { preset: _p, ...keep } = o; void _p; return Object.keys(keep).length ? [[k, keep]] : []; }));
     const { captionOverrides: _o, ...rest } = edl; void _o;
     const base: Edl = Object.keys(all).length ? { ...rest, captionOverrides: all } : rest;
-    if (!base.theme) commit({ ...base, style: { ...st, font: next.font, textBox: next.textBox, captions: next.captions } });
-    else commit(setThemeOverride(base, { typography: { font: next.font, textBox: next.textBox, captionPreset: id, captionPosition: next.captions.position, sizeScale: next.captions.size === "s" ? 0.85 : next.captions.size === "l" ? 1.2 : 1, pill: next.captions.box, transform: next.captions.uppercase ? "upper" : "none", highlight: next.captions.highlight } }, applyCtx));
+    // Only the captions change: their own face and edge come with the style, the lines keep theirs.
+    if (!base.theme) commit({ ...base, style: { ...st, captions: next.captions } });
+    else commit(setThemeOverride(base, { typography: { captionFont: next.captions.font, captionTextBox: next.captions.textBox, captionPreset: id, captionPosition: next.captions.position, ...captionSizeOverride(theme, next.captions.size, next.captions.size === "s" ? 0.85 : next.captions.size === "l" ? 1.2 : 1), pill: next.captions.box, transform: next.captions.uppercase ? "upper" : "none", highlight: next.captions.highlight, captionAnimation: captionStyle(id).animation } }, applyCtx));
     setStyleNote(`${captionStyle(id).label} captions: ${captionStyle(id).hint}`);
   };
   /** Play the picked caption in the preview (or the captions from the first one). */
@@ -832,12 +1092,17 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const s = base?.segments[i];
     if (!base || !s) return;
     const next = trimCut(s, edge, delta, sources[s.clipId]?.durationSec ?? s.out);
+    hand(...SHAPE);
     setEdl({ ...base, segments: base.segments.map((x, k) => (k === i ? { ...x, ...next } : x)) });
     setDirty(true);
   };
-  const cutMove = (from: number, to: number) => { if (!edl) return; commit({ ...edl, segments: reorder(edl.segments, from, to) }); setSel({ kind: "cut", index: to }); };
+  const cutMove = (from: number, to: number) => { if (!edl) return; hand(...SHAPE); commit({ ...edl, segments: reorder(edl.segments, from, to) }); setSel({ kind: "cut", index: to }); };
   const deleteSelected = () => {
     if (!edl || !sel) return;
+    if (sel.kind === "audio") {
+      if (edl.audioMix) commit({ ...edl, audioMix: tidyMix(removeClip(edl.audioMix, sel.id)) });
+      return setSel(null);
+    }
     if (sel.kind === "cut") {
       if (!edl.segments[sel.index]) return setSel(null);
       if (edl.segments.length <= 1) return setHereNote("A video needs at least one cut.");
@@ -886,11 +1151,38 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // The cut's clips are fetched ahead so the preview plays from memory (lib/studioClips/preload.ts): each shot used
+  // to start cold from storage and the player froze at the cut waiting for it. A clip is switched to its in-memory
+  // copy only while the player is paused (a source that changes under a waiting player never recovers); the export
+  // keeps reading the originals.
+  const preloadUrls = useMemo(() => (edl ? preloadOrder(edl, sources) : []), [edl, sources]);
+  const fetched = usePreloadMedia(preloadUrls, () => Boolean(player.current?.isPlaying()));
+  const [inMemory, setInMemory] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const p = player.current;
+    if (!p || !p.isPlaying()) { setInMemory(fetched); return; }
+    const adopt = () => setInMemory(fetched);
+    p.addEventListener("pause", adopt);
+    p.addEventListener("ended", adopt);
+    return () => { p.removeEventListener("pause", adopt); p.removeEventListener("ended", adopt); };
+  }, [fetched]);
+  const previewSources = useMemo(() => {
+    let swapped = false;
+    const out: Record<string, BuildSource> = {};
+    for (const [id, src] of Object.entries(sources)) {
+      // Only a copy that is still held (a clip taken out of the cut gives its copy up).
+      const copy = inMemory[src.url];
+      if (copy && fetched[src.url] === copy) { out[id] = { ...src, url: copy }; swapped = true; } else out[id] = src;
+    }
+    return swapped ? out : sources;
+  }, [sources, inMemory, fetched]);
+
   // The watermark slot: SOCIA's own mark on SOCIA's theme; any other brand's mark would have to be the account's own (not stored yet), so the slot stays empty.
   const watermarkUrl = edl?.theme?.id === "socia-brand" ? "/brand/socia-mark.png" : null;
   // The preview's props come from the same builder as the export's (lib/studioClips/renderProps.ts): the parity test keeps them one.
   // Hooks run before the loading guard below: with no cut yet (a build still loading from the server) there are no props.
-  const playerProps = useMemo(() => (edl ? previewProps({ edl, sources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat, finishOn: compare === "after", guide }) : null), [edl, sources, compare, musicUrl, voiceUrls, cleanAudio, guide, watermarkUrl, beat]);
+  // The audio layers' playlist links reach the composition through TrackUrlsCtx around the Player, not its props.
+  const playerProps = useMemo(() => (edl ? previewProps({ edl, sources: previewSources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat, finishOn: compare === "after", guide }) : null), [edl, previewSources, compare, musicUrl, voiceUrls, cleanAudio, guide, watermarkUrl, beat]);
 
   // -------------------------------------------------------------- render ----
   if (planError) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back to the guide</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><PlanNotice error={planError} compact /></div></div></div>;
@@ -899,6 +1191,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   const busy = Boolean(regen) || saving || (exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error");
   const build = data.build;
+  // "Remember this": one offer, drawn in the open tool panel or under the head (rememberSlot), read out by RememberLive.
+  const rememberOffer = shownOffer(rememberState, Boolean(data.remember?.on));
+  const rememberWait = rememberOffer ? rememberHeld(rememberOffer, { saving, current: edl }) : null;
 
   return (
     <div className="cbb">
@@ -913,6 +1208,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         </div>
       </div>
       {saveErr && <p className="cbb-err" role="alert"><AlertTriangle size={13} aria-hidden /> {saveErr} <button type="button" className="sd-check-go" onClick={() => void save()}>Save again</button></p>}
+      <RememberLive gate={data.remember} offer={rememberOffer} ctl={rememberCtl} />
+      {rememberSlot(Boolean(section)) === "page" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} held={rememberWait} />}
       {localDraft && (
         <p className="cbb-err sd-draft" role="status"><Info size={13} aria-hidden /> An edit of this video was left unsaved in this browser. <button type="button" className="sd-check-go" onClick={takeLocalDraft}>Bring it back</button> <button type="button" className="sd-check-go" onClick={dropLocalDraft}>Discard it</button></p>
       )}
@@ -932,6 +1229,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   <span>Click the product to place the point</span>
                 </button>
               )}
+              <TrackUrlsCtx.Provider value={trackUrls}>
               <Player
                 ref={player}
                 component={ClipComposition}
@@ -944,6 +1242,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 acknowledgeRemotionLicense
                 style={{ width: "100%", aspectRatio: `${edl.width} / ${edl.height}` }}
               />
+              </TrackUrlsCtx.Provider>
             </div>
           </div>
           <div className="sd-stage-side">
@@ -1042,7 +1341,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
               <>
                 <ul className="st-progress">
                   <li className={exp.phase === "checking" ? "on" : "done"}><i />Checking this browser can render</li>
-                  <li className={exp.phase === "rendering" ? "on" : exp.phase === "checking" ? "" : "done"}><i />Rendering {exp.phase === "rendering" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
+                  {exp.phase === "music" && <li className="on"><i />Loading this video&apos;s music</li>}
+                  <li className={exp.phase === "rendering" ? "on" : exp.phase === "checking" || exp.phase === "music" ? "" : "done"}><i />Rendering {exp.phase === "rendering" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
                   <li className={exp.phase === "inspecting" ? "on" : exp.phase === "uploading" || exp.phase === "saving" ? "done" : ""}><i />Watching the finished video</li>
                   <li className={exp.phase === "uploading" ? "on" : exp.phase === "saving" ? "done" : ""}><i />Uploading {exp.phase === "uploading" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
                   <li className={exp.phase === "saving" ? "on" : ""}><i />Saving the draft</li>
@@ -1057,6 +1357,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           </div>
         </div>
       </div>
+      {(data.review || watched) && edl && (
+        <CreativeReview
+          review={data.review ?? { made: [], tips: [], checks: [] }}
+          watched={watched}
+          edl={edl}
+          clips={reviewClips}
+          canEdit={data.canEdit && !busy}
+          onSeek={(sec) => { const p = player.current; if (p) { p.pause(); p.seekTo(Math.round(sec * OUTPUT.fps)); } }}
+          onSwap={(clipId) => { const i = edl.segments.findIndex((x) => x.clipId === clipId); if (i < 0) return; select({ kind: "cut", index: i }); }}
+          onAsk={(words) => { setAskSeed((a) => ({ words, n: (a?.n ?? 0) + 1 })); setPanel("ask"); }}
+          onDismiss={(id) => commit({ ...edl, reviewDismissed: [...(edl.reviewDismissed ?? []), id] })}
+        />
+      )}
       {tracks && (
         <div className="ov-card cbb-tl-card">
           <Timeline
@@ -1081,6 +1394,21 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             canUndo={past.length > 0 && data.canEdit && !busy}
             canRedo={future.length > 0 && data.canEdit && !busy}
             note={hereNote}
+            audio={{ lanes: audioLaneList, onStart: beginLive, onLive: audioLive, onPick: (lane) => { if (lane.kind === "original") setPanel("cut"); else setPanel("sound"); } }}
+          />
+          <AudioLayersPanel
+            mix={edl?.audioMix}
+            cutSec={tracks.duration}
+            now={() => (player.current?.getCurrentFrame() ?? 0) / OUTPUT.fps}
+            selectedId={sel?.kind === "audio" ? sel.id : null}
+            canEdit={data.canEdit && !busy}
+            onChange={(next) => { if (!edl) return; const { audioMix: _old, ...rest } = edl; void _old; commit(next ? { ...rest, audioMix: next } : rest); }}
+            onLiveStart={beginLive}
+            onLive={(next) => { setEdl((cur) => { if (!cur) return cur; const { audioMix: _old, ...rest } = cur; void _old; return next ? { ...rest, audioMix: next } : rest; }); setDirty(true); }}
+            onSelect={(id) => setSel(id ? { kind: "audio", index: 0, id } : null)}
+            onTrackUrl={(id, url) => setTrackUrls((u) => ({ ...u, [id]: url }))}
+            unloaded={unloadedSongs}
+            onRetryLoad={() => setTrackTries({ key: "", n: 0 })}
           />
         </div>
       )}
@@ -1095,23 +1423,29 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       {section && (
         <div className="sd-tool" role="region" aria-labelledby={`sd-tool-${section}`}>
           <ToolHead id={section} title={SECTIONS.find((x) => x.id === section)!.label} hint={SECTIONS.find((x) => x.id === section)!.hint} onClose={() => setSection(null)} />
+          {rememberSlot(Boolean(section)) === "panel" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} held={rememberWait} reveal />}
         {section === "ask" && (
           <section className="sd-tool-body" aria-labelledby="sd-tool-ask">
           <AskPanel
+            key={askSeed?.n ?? 0}
+            seed={askSeed?.words}
             buildId={buildId}
             edl={edl}
             canEdit={data.canEdit}
             busy={busy}
+            remaking={Boolean(regen)}
+            canRemake={!data.manual}
+            remakeError={regenErr}
             fixture={Boolean(fixture)}
-            onApply={(next) => { commit(next); setSel(null); }}
-            onRegenerate={(directive) => { if (!data.manual) void regenerate(directive); }}
+            onApply={(next) => { sociaWork(); commit(next); setSel(null); }}
+            onRegenerate={(directive, ask) => { if (!data.manual) void regenerate(directive, undefined, ask); }}
           />
           </section>
         )}
         {section === "theme" && (
           <section className="sd-tool-body" aria-labelledby="sd-tool-theme">
           {(
-            <ThemesPanel edl={edl} sources={sources} ctx={applyCtx} canEdit={data.canEdit} busy={busy} onApply={applyThemeHere} onReset={resetThemeHere} />
+            <ThemesPanel edl={edl} sources={previewSources} ctx={applyCtx} canEdit={data.canEdit} busy={busy} onApply={applyThemeHere} onReset={resetThemeHere} onRecut={recutInTheme} />
           )}
           </section>
         )}
@@ -1227,6 +1561,33 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           </details>
           </section>
         )}
+        {section === "motion" && (
+          <section className="sd-tool-body" aria-labelledby="sd-tool-motion">
+            <MotionEffectsPanel
+              scenes={edl.scenes ?? []}
+              spans={sceneSpans(edl, applyCtx.words)}
+              disabled={!data.canEdit || busy}
+              hasWords={anySpeech}
+              note={fxNote}
+              onAdd={(fx) => {
+                const sec = (player.current?.getCurrentFrame() ?? 0) / OUTPUT.fps;
+                const made = effectAt(edl, applyCtx.words, fx, sec);
+                if (!made) { setFxNote("There is no speech in this cut to put an effect on."); return; }
+                const scenes = addScene(edl, applyCtx.words, made);
+                const mine = scenes.find((x) => x.kind === "effect" && x.key === made.key && x.fx === fx);
+                if (!mine) { setFxNote("There is not enough of the video left after the playhead for an effect. Move the playhead earlier."); return; }
+                const next = { ...edl, scenes };
+                commit(next);
+                const span = sceneSpans(next, applyCtx.words).find((x) => x.scene.id === mine.id);
+                const p = player.current;
+                if (p && span) { p.pause(); p.seekTo(Math.min(tl.durationFrames - 1, span.from + 18)); }
+                setFxNote(`${SCENE_FX[fx].label} is on the video${mine.text ? `, with "${mine.text}" from what is said there` : ""}. Change its words below, or press play.`);
+              }}
+              onChange={(scenes) => { const { scenes: _old, scenesBehind: _b, scenesSplit: _s, ...rest } = edl; commit(scenes.length ? { ...rest, scenes, ...(edl.scenesSplit ? { scenesSplit: true as const } : edl.scenesBehind ? { scenesBehind: true as const } : {}) } : rest); }}
+              onShow={(span) => { const p = player.current; if (p) { p.pause(); p.seekTo(Math.min(tl.durationFrames - 1, span.from + 18)); } }}
+            />
+          </section>
+        )}
         {section === "words" && (
           <section className="sd-tool-body" aria-labelledby="sd-tool-words">
           {(
@@ -1237,6 +1598,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 durationSec={tl.durationSec}
                 frame={{ width: edl.width, height: edl.height }}
                 style={st}
+                zone={zoneIdOf(edl)}
                 canEdit={data.canEdit}
                 busy={busy}
                 playhead={() => at()?.sec ?? null}
@@ -1249,6 +1611,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 disabled={!data.canEdit || busy}
                 hasWords={anySpeech}
                 place={edl.scenesSplit ? "split" : edl.scenesBehind ? "behind" : "over"}
+                skin={edl.scenesSkin ?? "socia"}
+                sound={Boolean(edl.scenesSound)}
+                onSound={(on) => { const { scenesSound: _n, ...rest } = edl; commit(on ? { ...rest, scenesSound: true } : rest); }}
+                onSkin={(id) => { const { scenesSkin: _k, ...rest } = edl; commit(id === "socia" ? rest : { ...rest, scenesSkin: id }); }}
                 onPlace={(p) => { const { scenesBehind: _old, scenesSplit: _s, ...rest } = edl; commit(p === "split" ? { ...rest, scenesSplit: true } : p === "behind" ? { ...rest, scenesBehind: true } : rest); }}
                 onChange={(scenes) => { const { scenes: _old, scenesBehind: _b, scenesSplit: _s, ...rest } = edl; commit(scenes.length ? { ...rest, scenes, ...(edl.scenesSplit ? { scenesSplit: true as const } : edl.scenesBehind ? { scenesBehind: true as const } : {}) } : rest); }}
                 onFind={() => { const { scenes: _old, ...rest } = edl; const found = findScenes(rest, applyCtx.words); commit(found.length ? { ...rest, scenes: found } : rest); return found.length; }}
@@ -1260,6 +1626,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 hasEndCard={Boolean(edl.endCard)}
                 onChange={(logo) => { const { logo: _old, ...rest } = edl; commit(logo ? { ...rest, logo } : rest); }}
               />
+              <StopwatchPanel
+                stopwatch={edl.stopwatch}
+                disabled={!data.canEdit || busy}
+                onChange={(stopwatch) => { const { stopwatch: _old, ...rest } = edl; commit(stopwatch ? { ...rest, stopwatch } : rest); }}
+              />
               <div className="ov-card cbb-caption-copy">
                 <b><Type size={14} /> Lower third</b>
                 <small className="sd-fx-note">{theme ? (theme.layout.lowerThird === "none" ? `${theme.name} has no lower third; another theme shows these words bottom-left.` : `Shown bottom-left for the whole video in ${theme.name}'s style.`) : "Shown bottom-left with a theme that has a lower third."}</small>
@@ -1270,6 +1641,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
               </div>
               <EndCardPanel
                 card={edl.endCard ?? null}
+                newLook={edl.textLook === "clean" ? "style" : undefined}
+                lookFixed={theme?.layout.outro === "lockup" ? `${theme.name} draws its own ending, so the look follows the theme.` : theme?.layout.outro === "none" ? `${theme.name} shows no ending; another theme shows these words.` : null}
                 disabled={!data.canEdit || busy}
                 onChange={(endCard) => { const { endCard: _old, ...rest } = edl; commit(endCard ? { ...rest, endCard } : rest); }}
                 onShow={() => { const p = player.current; if (p) { p.pause(); p.seekTo(tl.durationFrames - 2); } }}
@@ -1309,13 +1682,32 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 <b>Caption style</b>
                 <div className="cbb-capstyles" role="radiogroup" aria-label="Caption style">
                   {CAPTION_STYLES.map((c) => (
-                    <button key={c.id} type="button" role="radio" aria-checked={st.captions.preset === c.id} className={`cbb-capstyle is-${c.id}${st.captions.preset === c.id ? " on" : ""}`} disabled={!data.canEdit || busy} onClick={() => { const next = withCaptionStyle(st, c.id); styleChange({ font: next.font, textBox: next.textBox, captions: next.captions }); setStyleNote(`${c.label} captions: ${c.hint}`); }}>
+                    <button key={c.id} type="button" role="radio" aria-checked={st.captions.preset === c.id} className={`cbb-capstyle is-${c.id}${st.captions.preset === c.id ? " on" : ""}`} disabled={!data.canEdit || busy} onClick={() => { const next = withCaptionStyle(st, c.id); hand(KIND.caption_style); styleChange({ captions: { ...next.captions, animation: c.animation } }); setStyleNote(`${c.label} captions: ${c.hint}`); }}>
                       <span className="cbb-capstyle-demo" aria-hidden style={{ "--cap-hi": st.captions.highlight } as React.CSSProperties}><i>know</i> <em>what</em> <i>to post</i></span>
                       <span className="cbb-capstyle-name">{c.label}</span>
                     </button>
                   ))}
                 </div>
-                <small>{captionStyle(st.captions.preset).hint} Picking a style sets its font, case and position; change any of them below.{theme ? " With a theme, every change here is kept on top of it; Reset to theme (Themes tab) takes it back." : ""}</small>
+                <small>{captionStyle(st.captions.preset).hint} Picking a style sets the captions&apos; font, case and position; change any of them below. Text on screen keeps its own look.{theme ? " With a theme, every change here is kept on top of it; Reset to theme (Themes tab) takes it back." : ""}</small>
+                <label className="cbb-field">Caption font
+                  <select value={st.captions.font ?? ""} disabled={!data.canEdit || busy} onChange={(e) => captionChange({ font: (e.target.value || undefined) as EdlStyle["font"] | undefined, followFont: e.target.value ? undefined : true })}>
+                    <option value="">Same as the text</option>
+                    {FONTS.filter((f) => f.id === st.captions.font || CAPCUT_FONTS.some((c) => c.id === f.id) || THEME_FONTS.includes(f.id)).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                  </select>
+                </label>
+                {/* Only where it changes something: a motion caption style draws its own edge, and with the caption box on
+                    every edge draws the same box (lib/studioClips/style.ts captionEdgeChoice, read by the renderer too). */}
+                {captionEdgeChoice(st) && (
+                  <div className="cbb-field">
+                    <span>Caption edge</span>
+                    <div className="cal2-seg" role="radiogroup" aria-label="Caption edge">
+                      {([["none", "Soft shadow"], ["outline", "Outline"], ["plain", "None"]] as const).map(([id, label]) => {
+                        const on = captionEdgeChoice(st) === id;
+                        return <button key={id} type="button" role="radio" aria-checked={on} className={on ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => captionChange({ textBox: id })}>{label}</button>;
+                      })}
+                    </div>
+                  </div>
+                )}
                 <label className="cbb-field">Highlight colour
                   <input type="color" value={st.captions.highlight} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveHighlight(e.target.value)} onBlur={(e) => { if (edl.theme) override({ typography: { highlight: e.target.value } }); }} />
                 </label>
@@ -1388,20 +1780,24 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 adding={autoVoice?.state === "adding"}
                 autoNote={autoVoice?.note ?? null}
                 // The server already saved these: the cut takes them without becoming "unsaved".
-                onVoiceover={(vo) => setEdl((e) => { if (!e) return e; if (vo) return { ...e, voiceover: vo, captions: e.captions ?? (e.voiceover ? e.captions : { source: "transcript" }) }; const { voiceover: _drop, ...rest } = e; void _drop; return rest; })}
+                onVoiceover={(vo) => { if (vo) sociaWork(); /* adding one switches captions on: SOCIA's change, not the person's */ setEdl((e) => { if (!e) return e; if (vo) return { ...e, voiceover: vo, captions: e.captions ?? (e.voiceover ? e.captions : { source: "transcript" }) }; const { voiceover: _drop, ...rest } = e; void _drop; return rest; }); }}
                 onUrls={(urls) => setVoiceUrls((u) => ({ ...u, ...urls }))}
                 onLevel={(volume) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, volume } } : e)); setDirty(true); }}
                 onSwitch={(on) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, on } } : e)); setDirty(true); }}
               />
-              <div className="ov-card cba-current">
-                <b><Music size={14} /> Music in this video</b>
-                {edl.soundtrack ? <p>“{edl.soundtrack.name}” is in this video. Change the levels below, pick another sound from your playlist, or take it out.</p>
-                  : <p>No sound in this video yet. Drop one below, or pick one from your playlist.</p>}
-                {theme && theme.audio.mood !== "none" && <small className="sd-fx-note">{theme.name} suits {theme.audio.mood === "lofi" ? "lo-fi" : theme.audio.mood} music.</small>}
-              </div>
+              <CutMusicCard
+                name={edl.soundtrack?.name ?? null}
+                canEdit={data.canEdit}
+                // The stored music wasn't served by the latest load (BuildPlayerData.musicUnserved); the saved cut is unchanged.
+                unserved={musicNotPlaying ? musicReason : null}
+                retrying={musicRetry}
+                onRetry={fixture ? null : async () => { setMusicRetry(true); await refreshSources({ retryMusic: true }); setMusicRetry(false); }}
+                note={theme && theme.audio.mood !== "none" ? <small className="sd-fx-note">{theme.name} suits {theme.audio.mood === "lofi" ? "lo-fi" : theme.audio.mood} music.</small> : null}
+              />
               <MusicBox
                 buildId={buildId}
                 edl={edl}
+                notPlaying={musicNotPlaying}
                 canEdit={data.canEdit && !busy}
                 fixture={Boolean(fixture)}
                 onTrackUrl={(id, url) => setTrackUrls((u) => ({ ...u, [id]: url }))}
@@ -1409,7 +1805,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 onSoundtrack={(st) => setEdl((e) => { if (!e) return e; if (st) return { ...e, soundtrack: st }; const { soundtrack: _drop, ...rest } = e; void _drop; return rest; })}
                 onLevels={(musicVolume, originalVolume) => { setEdl((e) => (e?.soundtrack ? { ...e, soundtrack: { ...e.soundtrack, musicVolume, originalVolume } } : e)); setDirty(true); }}
                 onDuck={(on) => { setEdl((e) => { if (!e?.soundtrack) return e; const { duck: _old, ...st } = e.soundtrack; void _old; return { ...e, soundtrack: on ? { ...st, duck: true } : st }; }); setDirty(true); }}
+                onStart={(sec) => { setEdl((e) => { if (!e?.soundtrack) return e; const { startSec: _old, ...st } = e.soundtrack; void _old; return { ...e, soundtrack: sec > 0 ? { ...st, startSec: Math.round(sec * 10) / 10 } : st }; }); setDirty(true); }}
+                videoSec={tl?.durationSec ?? 0}
+                trackUrl={musicUrl}
                 speechPct={speechPct}
+                speaks={Boolean(edl && cutSpeaks(edl.segments, spokenWords))}
               />
               <AudioPanel canEdit={data.canEdit && !busy} current={edl.music} onUse={(line) => commit({ ...edl, music: line })} />
             </div>
@@ -1439,11 +1839,16 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   <input type="color" value={st.accent} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveAccent(e.target.value)} onBlur={(e) => { if (edl.theme) override({ color: { accent: e.target.value } }); }} />
                 </label>
                 <small>Used for the call to action, text boxes set to Brand colour, the lower third bar and the progress bar.</small>
-                <div className="cal2-seg" role="radiogroup" aria-label="Text background">
-                  {([["none", "Clean shadow"], ["outline", "Outline (CapCut)"], ["dark", "Dark box"], ["light", "Light box"], ["accent", "Brand colour"]] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="radio" aria-checked={st.textBox === id} className={st.textBox === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => styleChange({ textBox: id })}>{label}</button>
-                  ))}
-                </div>
+                {/* Only where it changes something: a stored cut's live-type lines (Showroom, Mograph) keep the dark pill they
+                    were saved with (lib/studioClips/liveType.ts textBackgroundReach, liveTypeLook). */}
+                {bgReach.any ? (
+                  <div className="cal2-seg" role="radiogroup" aria-label="Text background">
+                    {([["none", "Soft shadow"], ["plain", "None"], ["outline", "Outline (CapCut)"], ["dark", "Dark box"], ["light", "Light box"], ["accent", "Brand colour"]] as const).map(([id, label]) => (
+                      <button key={id} type="button" role="radio" aria-checked={st.textBox === id} className={st.textBox === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => styleChange({ textBox: id })}>{label}</button>
+                    ))}
+                  </div>
+                ) : <small>This look draws its own text background.</small>}
+                {bgReach.any && !bgReach.lines && <small>The text lines in this look keep their own background.</small>}
               </div>
               <div className="ov-card">
                 <b>Brand style and templates</b>
@@ -1506,7 +1911,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             </div>
           )}
           {lookTab === "fix" && (
-            <FinishPanel edl={edl} sources={sources} canEdit={data.canEdit} busy={busy} initialMeasures={measures} onCommit={(next) => { commit(next); setCompare("after"); }} />
+            <FinishPanel edl={edl} sources={sources} canEdit={data.canEdit} busy={busy} initialMeasures={measures} onCommit={(next) => { sociaWork(); commit(next); setCompare("after"); }} />
           )}
           </section>
         )}

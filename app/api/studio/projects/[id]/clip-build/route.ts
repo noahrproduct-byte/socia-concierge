@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireFeature } from "@/lib/planGuard";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { clipBuild, getProjectRow } from "@/lib/studioClips/server";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse } from "@/lib/dbError";
@@ -24,7 +24,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "build_from_clips");
     if (denied) return denied;
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     const preset = (await readPresets(ctx).catch(() => null))?.brand ?? null;
     const build = await clipBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, clipId, preset });
     return NextResponse.json(build);

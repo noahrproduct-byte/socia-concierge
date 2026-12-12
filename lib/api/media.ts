@@ -97,6 +97,7 @@ export async function copyWorkspaceMedia(ctx: Ctx, svc: Supa, mediaId: string): 
     found = (Array.isArray(p.media) ? p.media : []).find((m) => m?.id === mediaId && m.path) ?? null;
     if (found) break;
   }
+  // No folder check on purpose: scheduled-media is public, and a teammate's file is the normal case (approvals).
   if (!found?.path) throw new ApiFailure("not_found", `Media ${mediaId} isn't in this Brand Workspace. Use list_media to see the files you can use.`);
   const to = newPath(ctx.ownerId, extOf(found.path));
   const { error } = await svc.storage.from(MEDIA_BUCKET).copy(found.path, to);

@@ -3,6 +3,7 @@ import { aiRequest, aiErrorResponse } from "@/lib/aiStudio/auth";
 import { perUserLimit } from "@/lib/rateLimit";
 import { createServiceClient } from "@/lib/supabase/service";
 import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { MAX_SAMPLES, REFRAME_SCHEMA, cleanCropPath, frameLabel, reframeSystem } from "@/lib/clipper/reframe";
 import { clipWords, formatLines, transcriptLines, unpackWords } from "@/lib/clipper/pick";
@@ -59,12 +60,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const model = modelFor("clipper_frame");
     const startedAt = Date.now();
     const res = await anthropic.messages.create({
-      model, max_tokens: 3000, system: reframeSystem(share),
-      output_config: { format: { type: "json_schema", schema: REFRAME_SCHEMA }, ...effortFor(model, "medium") },
+      model, max_tokens: TASKS.clipper_frame.maxTokens, system: reframeSystem(share),
+      output_config: { format: { type: "json_schema", schema: REFRAME_SCHEMA }, ...effortFor(model, TASKS.clipper_frame.effort) },
       messages: [{ role: "user", content }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(r.ctx.ownerId, "clipper_frame", res);
+    recordAiUsage(r.ctx.ownerId, "clipper_frame", res, { task: "clipper_frame" });
     const block = res.content.find((b) => b.type === "text");
     const text = block && "text" in block ? block.text : "";
     let raw: unknown = null;

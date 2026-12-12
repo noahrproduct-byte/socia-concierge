@@ -1,7 +1,8 @@
 import { NextResponse, after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isCronRequest } from "@/lib/cronAuth";
-import { closeStale, duePlaybooks, refreshBrand, runSlice, waitingJobs } from "@/lib/nicheScan/run";
+import { budgetedJob } from "@/lib/jobBudget";
+import { closeStale, refreshDue, runSlice, waitingJobs } from "@/lib/nicheScan/run";
 
 export const runtime = "nodejs";
 // The steps run after the response is sent (next/server after()), up to this limit.
@@ -11,7 +12,8 @@ export const maxDuration = 300;
 // minutes) and its kick (lib/nicheScan/run.ts starts a scan by calling this
 // with ?job=<id>). Answers at once; runs waiting scans' steps in the
 // background within 240 s, closes scans that ran out of time, and starts the
-// weekly refresh for brands whose playbook is older than a week.
+// weekly refresh for brands whose playbook is older than a week, if someone
+// used the brand lately and something new was posted (lib/backgroundAi).
 async function run(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   const svc = createServiceClient();
@@ -23,7 +25,8 @@ async function run(req: Request) {
     try {
       if (!one) {
         await closeStale(svc, now);
-        for (const b of await duePlaybooks(svc, now, 2)) await refreshBrand(svc, b);
+        // The weekly playbook refresh is SOCIA's own job, only for brands in use (lib/backgroundAi); scans a person started run as they did.
+        await budgetedJob("niche scan refresh", () => refreshDue(svc, now, 2), now);
       }
       const ids = one ? [one] : await waitingJobs(svc, now, 3);
       for (const id of ids) {

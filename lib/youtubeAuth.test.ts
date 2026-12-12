@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { ytAuthUrl, YT_READ_SCOPES, YT_WRITE_SCOPE } from "./youtubeAuth";
 
-// The default YouTube connect must request ONLY the two read scopes. The write
-// scope is added only on the explicit publish opt-in.
+// Connecting YouTube is one step (Noah, 2026-12-01): every connect asks for the
+// read scopes and the write scope together, on one Google screen.
 beforeAll(() => {
   process.env.GOOGLE_CLIENT_ID = "test-client-id";
 });
@@ -10,16 +10,9 @@ beforeAll(() => {
 const scopesOf = (url: string) => (new URL(url).searchParams.get("scope") ?? "").split(" ").filter(Boolean);
 
 describe("ytAuthUrl scopes", () => {
-  it("requests only the verified read scopes by default (no write scope, no warning)", () => {
+  it("asks for reading and publishing together, in one consent", () => {
     const scopes = scopesOf(ytAuthUrl("nonce.settings", "https://sociaos.com/api/auth/youtube/callback"));
-    expect(scopes.sort()).toEqual([...YT_READ_SCOPES].sort());
-    expect(scopes).not.toContain(YT_WRITE_SCOPE);
-  });
-
-  it("adds the write scope only when publishing is explicitly requested", () => {
-    const scopes = scopesOf(ytAuthUrl("nonce.settings", "https://sociaos.com/api/auth/youtube/callback", { write: true }));
-    expect(scopes).toContain(YT_WRITE_SCOPE);
-    for (const s of YT_READ_SCOPES) expect(scopes).toContain(s);
+    expect(scopes.sort()).toEqual([...YT_READ_SCOPES, YT_WRITE_SCOPE].sort());
   });
 
   it("still forces offline access + consent so a refresh token always comes back", () => {

@@ -4,10 +4,10 @@ import { deepDiff, deepMerge, parseTheme, withOverrides } from "./schema";
 import { HOUSE_TRANSITIONS } from "../houseStyle";
 
 describe("the shipped themes", () => {
-  it("are twelve, valid, with distinct ids and names", () => {
-    expect(THEMES).toHaveLength(12);
-    expect(new Set(THEMES.map((t) => t.id)).size).toBe(12);
-    expect(new Set(THEMES.map((t) => t.name)).size).toBe(12);
+  it("are thirteen, valid, with distinct ids and names", () => {
+    expect(THEMES).toHaveLength(13);
+    expect(new Set(THEMES.map((t) => t.id)).size).toBe(13);
+    expect(new Set(THEMES.map((t) => t.name)).size).toBe(13);
     expect(isThemeId(DEFAULT_THEME_ID)).toBe(true);
     expect(themeById("nope")).toBeNull();
   });

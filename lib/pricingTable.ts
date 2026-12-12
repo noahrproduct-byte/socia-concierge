@@ -71,12 +71,8 @@ function feature(key: FeatureKey, note?: string): ComparisonRow {
 /** Every platform a workspace can hold, as prose. */
 export const CONNECTED_PLATFORMS = WORKSPACE_PLATFORMS.map((p) => PLATFORM_NAME[p]).join(", ");
 
-/**
- * Platforms SOCIA can publish to today. Facebook publishing waits on Meta's
- * pages_manage_posts review and TikTok on TikTok's content-posting audit, so
- * neither is listed as publishing until it is real.
- */
-export const PUBLISHING_PLATFORMS = "Instagram and YouTube";
+/** Platforms SOCIA can publish to today. */
+export const PUBLISHING_PLATFORMS = "Instagram, Facebook, YouTube and TikTok";
 
 export const COMPARISON: ComparisonCategory[] = [
   {
@@ -151,8 +147,6 @@ export const COMPARISON: ComparisonCategory[] = [
       { label: "Live streams at once", cells: perPlan((p) => (p.limits.stream_channels > 0 ? text(String(p.limits.stream_channels)) : NO)) },
       { label: "Live stream watching", note: "A month. Only the time a channel is live counts.", cells: perPlan((p) => (p.limits.stream_hours_month > 0 ? text(`${p.limits.stream_hours_month} hours`) : NO)) },
       feature("stream_clip_video", "On your own Twitch channel or one you edit, Twitch lets SOCIA keep the clip's video, so it plays in SOCIA. Other channels' clips stay on Twitch."),
-      // AI Studio from Pro; Scale adds the premium model and 15-second clips (lib/credits/config.ts).
-      feature("ai_studio", "Ideas from your brand and niche, turned into AI videos and images. Pro makes clips up to 10 seconds on Kling 3.0 and Wan 3.0; Scale adds Seedance 2.5 and 15-second clips. Paid from your monthly credits."),
     ],
   },
   {
@@ -167,7 +161,7 @@ export const COMPARISON: ComparisonCategory[] = [
   {
     category: "Publishing",
     rows: [
-      { label: "Scheduling and direct publishing", note: `On ${PUBLISHING_PLATFORMS} today. Facebook after Meta's review, TikTok after TikTok's audit.`, cells: publishingCells() },
+      { label: "Scheduling and direct publishing", note: `On ${PUBLISHING_PLATFORMS}.`, cells: publishingCells() },
       feature("comment_replies", "SOCIA drafts a reply to each comment; you approve before anything is sent."),
     ],
   },

@@ -24,6 +24,10 @@ vi.mock("../entitlements", () => ({
   },
 }));
 
+// Brand opens noted for the active-brand rule (lib/backgroundAi): recorded here, never written.
+const opened: { ownerId: string; viewerId: string; workspace: { id: string } | null }[] = [];
+vi.mock("../backgroundAi/load", () => ({ noteBrandOpened: async (ctx: { ownerId: string; viewerId: string; workspace: { id: string } | null }) => { opened.push(ctx); } }));
+
 const { apiContext, guardRequest, listGranted, ApiFailure } = await import("./context");
 
 const ws = (id: string, ownerId: string, over: Partial<Workspace> = {}): Workspace => ({
@@ -103,5 +107,20 @@ describe("the per-request gate", () => {
     await expect(guardRequest(svc, principal(["w1"]), "me")).rejects.toMatchObject({ code: "limited" });
     state.meter = { ...state.meter, allowed: false, unavailable: true };
     await expect(guardRequest(svc, principal(["w1"]), "me")).rejects.toMatchObject({ code: "unavailable" });
+  });
+});
+
+describe("a brand used through an assistant", () => {
+  it("counts as opened, under its owner, once the connection may act on it", async () => {
+    opened.length = 0;
+    await apiContext(svc, principal(["w3"]), "w3");
+    expect(opened.map((c) => [c.ownerId, c.viewerId, c.workspace?.id])).toEqual([["boss", "me", "w3"]]);
+  });
+
+  it("isn't counted when the connection may not act on it", async () => {
+    opened.length = 0;
+    await expect(apiContext(svc, principal(["w1"]), "w2")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(apiContext(svc, principal(["w4"]), "w4")).rejects.toMatchObject({ code: "forbidden" });
+    expect(opened).toEqual([]);
   });
 });

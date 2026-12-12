@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getEntitlements } from "@/lib/entitlements";
 import { requireFeature } from "@/lib/planGuard";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { copyClipsInto, getProjectRow } from "@/lib/studioClips/server";
 import { errorResponse } from "@/lib/dbError";
 
@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (denied) return denied;
     const wsId = ctx.workspace?.id ?? null;
     const project = await getProjectRow(ctx.client, ctx.ownerId, wsId, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     const ent = await getEntitlements(ctx.client, ctx.ownerId);
     return NextResponse.json(await copyClipsInto(ctx.client, { ownerId: ctx.ownerId, viewerId, wsId, ent, project, clipIds }));
   } catch (e) {

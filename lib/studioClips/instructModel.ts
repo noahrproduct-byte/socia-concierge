@@ -1,4 +1,6 @@
 import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
+import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { AnalysisError } from "./analysis";
 import { parseOps, type EditOp } from "./instruct";
@@ -16,17 +18,29 @@ Operations (JSON objects; "index" is a cut number, or "all"; cut numbers and lin
 - {"op":"transition","index":N|"all","kind":"cut"|"fade"|"zoom"|"whip"|"flash"|"tape"|"slide"|"leak"|"tear"|"pushin"|"motionblur"} ("no transitions" = "cut"; "dissolve" = "fade"; "paper tear" = "tear"; "push in" = "pushin")
 - {"op":"theme","id":"<theme id or name>"}
 - {"op":"captions","on":true|false}
-- {"op":"caption_style","preset":"classic"|"karaoke"|"highlight"|"pop"|"boxed"|"vox"|"subtitle"|"script","size":"s"|"m"|"l","position":"top"|"middle"|"lower"|"bottom","highlight":"#rrggbb","uppercase":bool,"animation":"none"|"pop"|"rise"|"fade"|"typewriter"|"bounce","font":"<font id>","box":bool} (only the fields asked for; "bigger" = size "l", "smaller" = "s")
+- {"op":"caption_style","preset":"classic"|"karaoke"|"highlight"|"pop"|"boxed"|"vox"|"subtitle"|"script","size":"s"|"m"|"l","position":"top"|"middle"|"lower"|"bottom","highlight":"#rrggbb","uppercase":bool,"animation":"none"|"pop"|"rise"|"fade"|"typewriter"|"bounce","font":"<font id>","fontFor":"all"|"captions"|"lines","box":bool} (only the fields asked for; "bigger" = size "l", "smaller" = "s"; a font change says what it is for: "all" when the request doesn't name the captions or the text ("change the font to Montserrat"), "captions" for "set the captions in Anton", "lines" for "make the headline Poppins" or "the text on screen in Poppins")
 - {"op":"text_add","text":"...","atSec":S,"endSec":E,"slot":"top"|"middle"|"bottom","role":"opening"|"mid"|"cta"} (a line on the video; place it over the cut the person names using that cut's play times; 2 to 6 words; never reword what they wrote)
 - {"op":"text_edit","index":N,"text":"...","atSec":S,"endSec":E,"slot":...}
 - {"op":"text_remove","index":N|"all"}
-- {"op":"end_card","cta":"...","location":"...","site":"...","off":bool}
+- {"op":"end_card","cta":"...","location":"...","site":"...","off":bool,"look":"style"|"bold"} ("look": "style" draws the ending in the video's own font and edge, "bold" in big outlined capitals; only when asked)
 - {"op":"music","on":false} to remove the music; {"op":"music","volume":0..1,"duck":bool} to change it
 - {"op":"lower_third","name":"...","line":"...","off":bool}
 - {"op":"accent","color":"#rrggbb"}
-- {"op":"regenerate","directive":"faster"|"energetic"|"professional"|"shorter"|"different_hook"|"different_clips"} only when the person wants a different cut altogether (a new edit, a different hook, other clips), never for a change this list can make
+- {"op":"stopwatch","on":true|false,"final":"m:ss"} (a stopwatch in the top corner for the whole video, for "add a stopwatch", "timer on screen", "against the clock"; "final" only when the person says the real final time, as they said it; never make one up)
+- {"op":"graphic_edit","index":N|"all","look":"plain"|"card"} for a number already on the cut ("graphic N" under Graphics): "plain" shows the number on its own with no box or card ("just the number", "no counter box"), "card" puts it back in its card
+- {"op":"graphic_remove","index":N|"all"} to take a graphic that is already on the cut off it
+- {"op":"sfx_add","sound":"<the sound in the person's words>","at":{"kind":"line"|"graphic"|"cut"|"ending"|"stopwatch"|"start"|"end"|"word"|"moment","index":N,"text":"..."},"atSec":S,"untilSec":E,"volume":0..2,"why":"..."} for any sound effect ("a whoosh when the logo comes in", "cash register sound when the price appears", "ticking while the stopwatch runs", "click when I press the button"). Put it on the moment the person means: "at" names the line, graphic, cut (a join is the cut it goes into) or the ending it belongs to, read from the cut above; use "atSec" only when they give a time or the moment is only in the footage (use the cut's play times and what is in the clips). "subtle" or "quiet" = volume 0.3. Never pick a different sound than the one asked for: name it as they said it. "word" with "text" = the moment someone says those words ("a ding when I say fresh"); "moment" with "text" = an action SOCIA saw in a clip, by its label in the clip list ("a whoosh when the dough is tossed").
+- {"op":"sfx_edit","index":N|"all","atSec":S,"at":{...},"volume":0..2,"change":"quieter"|"louder","sound":"..."} for a sound already on the cut ("sound N" under Sound effects)
+- {"op":"sfx_remove","index":N|"all"} ("remove the sound effect but keep everything else")
+- {"op":"music_add","track":"<song name, only if they named one>","mood":"<the mood in their words, only if they gave one>","atSec":S,"endSec":E} ("add a second song halfway through" = atSec at half the length; "something calmer for the ending" = mood "calmer")
+- {"op":"music_fade","inSec":0..10,"outSec":0..10} ("fade the music out at the end" = outSec 2)
+- {"op":"original_audio","level":0..2} for the clips' own recorded sound over the whole video ("mute the original audio" = 0, "keep the room sound low" = 0.3); for one cut use "volume"
+- {"op":"clean_sound","on":true|false} ("remove the background noise")
+Audio requests change only the sound: never answer one with regenerate, a trim or a graphic. "Make the music quieter when I'm talking" = {"op":"music","duck":true}. "Keep the sound of the pizza being sliced" = "volume" on that cut at 1.2 or more. "Add something more cinematic" = music_add with "mood"; SOCIA picks only a playlist song known to have that mood and says so when none is.
+- {"op":"graphics","ask":"..."} for any request to add an animation or graphic: a counter, a timer, a chart, a list, an icon, a drawn picture, a map, a company's logo, a big title, a phone, chat bubbles, notifications, a search bar, a comparison, an effect behind the person, and anything like them. "ask" = what they asked for, in their own words, with any figures, words and the time or shot they named. SOCIA's motion designer makes it from that (it can place it by time, so it works when nobody talks). Never answer that the editor has no graphics or animations.
+- {"op":"regenerate","directive":"faster"|"energetic"|"professional"|"shorter"|"different_hook"|"different_clips"|"asked","ask":"..."} when the change needs a different cut (other shots, another order, a new story, a different hook, other clips) rather than a change this list can make. "asked" with "ask" = the request in the person's words, for any such change the other directives don't name
 
-Rules: "cut 3" and "the third shot" are cut 3; "the last cut" is the highest number; "the talking part" is the cut whose line says it. A time like "at 5 seconds" is an output time. If the request cannot be done with these operations, return no operations and say so in reply, in one sentence, with what they can do instead. If part can be done, do that part and say what was left out. Never invent clip numbers that are not listed.`;
+Rules: "cut 3" and "the third shot" are cut 3; "the last cut" is the highest number; "the talking part" is the cut whose line says it. A time like "at 5 seconds" is an output time. Always change the cut: use the operations above, graphics for anything to add on screen, and regenerate with "asked" when only a new cut can do it. Return no operations only when it truly cannot be done with this footage (a shot that is not in any clip) and say why in reply, in one sentence, with what they can do instead. If part can be done, do that part and say what was left out. Never invent clip numbers that are not listed. Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others, so change only the ones the person's words (after "The person says:") are about and leave every other one as it is. "What is in Clip N" lines say what SOCIA saw when it watched that clip, with moments in clip time: when the person asks for something in the picture (open on a moment, show an action, put a line over a moment), use those moments and their times (trim_cut and move_cut for the shots, text_add over the cut's play time). A clip with no such line was not watched: never guess what is in it, and say in reply that a request about its picture could not be followed.`;
 
 const ANSWER = `\n\nAnswer with JSON only, no prose around it: {"ops":[...],"reply":"..."}.`;
 
@@ -39,12 +53,14 @@ function jsonIn(text: string): unknown {
 }
 
 export async function opsFor(instruction: string, description: string, ownerId: string): Promise<{ ops: EditOp[]; reply: string; rejected: number }> {
-  const model = modelFor("fast");
-  const params = { model, max_tokens: 1500, system: SYSTEM + ANSWER, messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""` }], output_config: { ...effortFor(model, "low") } };
+  const model = modelFor("studio_instruct");
+  // The instructions are the same for every message in an editing session, so they are cached for five minutes
+  // (lib/ai/cache.ts); the cut and what the person said come after the breakpoint.
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(ownerId, "studio_instruct", res);
+  recordAiUsage(ownerId, "studio_instruct", res, { task: "studio_instruct" });
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";

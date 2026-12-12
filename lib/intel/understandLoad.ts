@@ -8,17 +8,18 @@
 
 import type { Ctx } from "../context";
 import { brandWorkspace } from "../context";
-import { anthropic, MODEL, effortFor } from "../anthropic";
+import { anthropic, modelFor, effortFor } from "../anthropic";
+import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import { requireUsage } from "../planGuard";
 import { loadSources } from "../api/sources";
 import { updateWorkspace } from "../workspaces";
 import type { BrandDetail } from "../profile";
-import type { TtVideo } from "../tiktokAuth";
 import { buildAccountSample, sampleIsEnough } from "./accountSample";
 import { pickReels, readOwnReels } from "./reelRead";
 import { accountLines, postLines, profileLines, readItems, reelLines, type ReadEvent } from "./readStages";
 import { UNDERSTAND_SYSTEM, normalizeUnderstanding, understandPrompt, understandingSchema, type Understanding } from "./understanding";
+import { trustedTtVideos, type TtConnRow } from "../metrics/tiktok";
 
 export type UnderstandResult =
   | { status: "done"; understanding: Understanding }
@@ -72,7 +73,7 @@ export async function runUnderstanding(ctx: Ctx, emit: (e: ReadEvent) => void = 
       ig: src.ig ? { username: src.ig.snap.username, name: src.ig.snap.name, biography: src.ig.snap.biography, followers: src.ig.snap.followers_count, media: src.ig.media } : null,
       fb: src.fb ? { name: src.fb.snap.page_name, followers: src.fb.snap.followers_count, posts: src.fb.snap.posts ?? [] } : null,
       yt: src.yt ? { title: src.yt.channel.title, handle: src.yt.channel.handle, subscribers: src.yt.channel.subscribers, videos: src.yt.topVideos ?? [] } : null,
-      tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: Array.isArray(src.tt.videos) ? (src.tt.videos as TtVideo[]) : [] } : null,
+      tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: trustedTtVideos(src.tt as TtConnRow).videos } : null,
     });
     if (!sample.facts.length) {
       emit({ type: "stage", id: "accounts", state: "done", ok: false, lines: ["None of your connected accounts returned anything to read."] });
@@ -90,11 +91,12 @@ export async function runUnderstanding(ctx: Ctx, emit: (e: ReadEvent) => void = 
       await saveUnderstanding(ctx, facts);
       return { status: "too_little", posts: sample.posts.length, understanding: facts };
     }
+    const model = modelFor("brand_understanding");
     const params = {
-      model: MODEL,
-      max_tokens: 1600,
+      model,
+      max_tokens: TASKS.brand_understanding.maxTokens,
       system: UNDERSTAND_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: understandingSchema }, ...effortFor(MODEL) },
+      output_config: { format: { type: "json_schema", schema: understandingSchema }, ...effortFor(model, TASKS.brand_understanding.effort) },
       messages: [{ role: "user", content: understandPrompt(sample) }],
     };
     // Watching the Reels runs beside the caption read; if it fails, the caption read still stands.
@@ -115,7 +117,7 @@ export async function runUnderstanding(ctx: Ctx, emit: (e: ReadEvent) => void = 
     emit({ type: "stage", id: "profile", state: "start" });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "account_audit", res);
+    recordAiUsage(ctx.ownerId, "account_audit", res, { task: "brand_understanding" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
     let raw: unknown = null;

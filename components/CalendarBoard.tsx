@@ -67,6 +67,7 @@ import "./calendar-destinations.css";
 import "./teamwork.css";
 import { StatusPill } from "@/components/system";
 import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/DeleteOnPlatform";
+import ReuseVideo from "@/components/ReuseVideo";
 
 /** Phone width: the Calendar shows the week only. Matches the CSS that hides the Week/Month switch. */
 const PHONE_QUERY = "(max-width: 760px)";
@@ -89,9 +90,33 @@ export type CalResult = { platform: Platform; short: string; text: string; multi
 /** A scheduled post with its destinations and, once published, how it did against the account's own median. */
 export type CalItem = ScheduledPost & {
   destinations?: CalDestination[]; result?: CalResult | null; label?: string | null;
+  /** The Planner says this video went out outside SOCIA (lib/planPosted.ts); the draft itself is left as it is. */
+  postedOutside?: boolean;
+  /** Made from a planned video: that video's status, in the Planner's words (lib/planCalendar.ts). */
+  planStatus?: string;
   /** Who made it and whether a Member marked it ready for review; only once more than one person works here. */
   team?: { by: string | null; byFull: string | null; ready: boolean };
 };
+
+/**
+ * A planned video the person marked as posted outside SOCIA, with no Calendar entry of its own: shown on its day,
+ * read only, so the Calendar, the Planner and the Dashboard tell the same story. Never published or moved from here.
+ */
+export type OutsidePost = { key: string; at: string; title: string; url: string | null; platform: string | null; verified: boolean };
+
+function OutsideCard({ o, compact = false }: { o: OutsidePost; compact?: boolean }) {
+  const line = `Posted outside SOCIA${o.platform ? ` on ${o.platform}` : ""}${o.verified ? "" : ", reported by you"}`;
+  const body = compact ? <>{o.title}</> : (
+    <>
+      <span className="cal2-title">{o.title}</span>
+      <span className="cal2-meta"><span className="cal2-chip st-published"><CheckCircle2 size={10} /> {line}</span></span>
+    </>
+  );
+  const cls = compact ? "cal2-mevent st-published cal2-outside" : "cal2-post st-published cal2-outside";
+  return o.url
+    ? <a className={cls} href={o.url} target="_blank" rel="noopener noreferrer" title={`${o.title}. ${line}. Opens the post.`}>{body}</a>
+    : <div className={cls} title={`${o.title}. ${line}.`}>{body}</div>;
+}
 
 /** "By umar", and "Ready for review" on a draft a Member marked. */
 function TeamLine({ t }: { t?: CalItem["team"] }) {
@@ -206,7 +231,7 @@ const STATUS_LABEL: Record<PostStatus, string> = {
   draft: "Draft",
   scheduled: "Scheduled",
   publishing: "Publishing",
-  published: "Published",
+  published: "Posted",
   failed: "Failed",
   cancelled: "Cancelled",
 };
@@ -347,7 +372,10 @@ export default function CalendarBoard({
   userId,
   publish,
   filming = [],
+  outside = [],
 }: {
+  /** Planned videos posted outside SOCIA with no Calendar entry (see OutsidePost). */
+  outside?: OutsidePost[];
   /** The days the person said they can film, with the time they have (lib/routine.ts). Marked on the week. */
   filming?: { day: string; minutes: number }[];
   posts: CalPost[];
@@ -620,6 +648,7 @@ export default function CalendarBoard({
                 onNew={openNew}
                 drafts={drafts_}
                 filming={filming}
+                outside={outside}
               />
             ) : (
               <MonthGrid
@@ -631,6 +660,7 @@ export default function CalendarBoard({
                 onOpen={openItem}
                 onNew={openNew}
                 drafts={drafts_}
+                outside={outside}
               />
             )}
           </>
@@ -1003,6 +1033,8 @@ function PostCard({ p, at, ghost, onOpen }: { p: CalItem; at: Date; ghost: Platf
         </span>
         {err && <span className="cal2-err">{err}</span>}
         <TeamLine t={p.team} />
+        {p.postedOutside && <span className="cal2-chip st-published"><CheckCircle2 size={10} /> Posted outside SOCIA</span>}
+        {p.status === "draft" && !p.postedOutside && p.planStatus && p.planStatus !== "Planned" && <span className="cal2-planstatus">Video: {p.planStatus.toLowerCase()}</span>}
         <ResultLine r={p.result} />
       </button>
     );
@@ -1019,6 +1051,8 @@ function PostCard({ p, at, ghost, onOpen }: { p: CalItem; at: Date; ghost: Platf
       </span>
       {p.status === "failed" && p.error && <span className="cal2-err">{p.error}</span>}
       <TeamLine t={p.team} />
+      {p.postedOutside && <span className="cal2-chip st-published"><CheckCircle2 size={10} /> Posted outside SOCIA</span>}
+      {p.status === "draft" && !p.postedOutside && p.planStatus && p.planStatus !== "Planned" && <span className="cal2-planstatus">Video: {p.planStatus.toLowerCase()}</span>}
       <ResultLine r={p.result} />
     </button>
   );
@@ -1041,7 +1075,9 @@ function WeekGrid({
   onNew,
   drafts,
   filming,
+  outside,
 }: {
+  outside: OutsidePost[];
   filming: { day: string; minutes: number }[];
   now: Date;
   weekOffset: number;
@@ -1066,6 +1102,7 @@ function WeekGrid({
         const isPast = date.getTime() < todayStart.getTime();
         const best = aud.bestDays.includes(i);
         const dayEvents = placed.get(date.toDateString()) ?? [];
+        const dayOutside = outside.filter((o) => new Date(o.at).toDateString() === date.toDateString());
         const bars = aud.days[i];
         const bestHour = aud.bestHour(i);
         const strength = bars[bestHour] ?? 0;
@@ -1108,6 +1145,7 @@ function WeekGrid({
                 );
               })}
 
+              {dayOutside.map((o) => <OutsideCard o={o} key={o.key} />)}
               {!isPast && (
                 <button type="button" className="cal2-add" onClick={() => onNew(date, i)}>
                   <Plus size={14} />
@@ -1154,7 +1192,9 @@ function MonthGrid({
   onOpen,
   onNew,
   drafts,
+  outside,
 }: {
+  outside: OutsidePost[];
   now: Date;
   monthOffset: number;
   aud: Audience;
@@ -1192,9 +1232,11 @@ function MonthGrid({
           const best = aud.bestDays.includes(wd);
           const isPast = d.getTime() < todayStart.getTime();
           const evs = eventByDate.get(d.toDateString()) ?? [];
+          const outs = outside.filter((o) => new Date(o.at).toDateString() === d.toDateString());
           return (
             <div className={`cal2-mcell${best ? " best" : ""}${isPast ? " past" : ""}${drafts.dragId && !isPast ? " drop" : ""}`} key={d.getTime()} {...dropProps(drafts, items, d, isPast)}>
               <span className={`cal2-mnum${sameDay(d, now) ? " today" : ""}`}>{d.getDate()}</span>
+              {outs.map((o) => <OutsideCard o={o} key={o.key} compact />)}
               {evs.map(({ p, at, ghost }) => {
                 const time = fmtTime(at.toISOString());
                 if (ghost) {
@@ -1461,6 +1503,7 @@ function Composer({
           )}
           {post.status === "failed" && post.error && <p className="cal2-status-err">{post.error}</p>}
           {post.status === "published" && <LegacyPlatformDelete post={post} onDeleted={(deletedAt) => onSaved({ ...post, deleted_at: deletedAt })} />}
+          {post.status === "published" && post.media_path && <ReuseVideo source={{ kind: "post", id: post.id }} from="instagram" kind={post.media_type === "IMAGE" ? "image" : "video"} />}
         </div>
       )}
 

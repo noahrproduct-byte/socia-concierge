@@ -13,6 +13,8 @@
 // Instagram and TikTok have no public search API, so a topic search can't
 // reach them; that limit is said in the answer, never papered over.
 
+import { accountQuoted, quoted } from "../quotedData";
+
 export type ExampleSource = "youtube" | "niche";
 
 export type ResearchExample = {
@@ -98,5 +100,6 @@ const fmt = (v: number | null) => (v == null ? "not published" : v.toLocaleStrin
 export function exampleLine(x: ResearchExample): string {
   const len = x.durationSec != null ? `${x.durationSec}s` : "length unknown";
   const usual = x.vsUsual != null ? `, ${x.vsUsual.toFixed(1)}× ${x.usualBasis ?? "the creator's usual"}` : "";
-  return `[${x.ref}] ${x.platform} · ${x.creator} · "${x.title.slice(0, 110)}" · ${len} · ${x.publishedAt ? x.publishedAt.slice(0, 10) : "date unknown"} · views ${fmt(x.views)}, likes ${fmt(x.likes)}, comments ${fmt(x.comments)}${usual} · found by: ${x.foundBy}`;
+  // The creator and the title are other people's words: quoted data (lib/quotedData.ts).
+  return `[${x.ref}] ${x.platform} · ${accountQuoted(x.creator)} · title (quoted data): ${quoted(x.title, 110)} · ${len} · ${x.publishedAt ? x.publishedAt.slice(0, 10) : "date unknown"} · views ${fmt(x.views)}, likes ${fmt(x.likes)}, comments ${fmt(x.comments)}${usual} · found by: ${x.foundBy}`;
 }

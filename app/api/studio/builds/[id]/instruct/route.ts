@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
-import { buildPlayerData } from "@/lib/studioClips/server";
-import { applyOps, describeCut, type InstructClip } from "@/lib/studioClips/instruct";
-import { opsFor } from "@/lib/studioClips/instructModel";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
+import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
+import type { InstructClip } from "@/lib/studioClips/instruct";
+import { runInstruct } from "@/lib/studioClips/instructRun";
+import { playlistForEdit } from "@/lib/music/tracks";
+import { noteLesson } from "@/lib/studioClips/lessons";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
@@ -24,7 +26,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl } | null;
+  // typed: the person's own words when the instruction carries more (the editor's settings); "" when SOCIA wrote the request.
+  // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now).
+  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first"; chip?: boolean } | null;
   const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
   if (!instruction || !body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "Say what to change, in a sentence or two." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
@@ -32,15 +36,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (limited) return limited;
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
-    if (!data) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
-    const clips: InstructClip[] = data.sources.map((s) => ({ id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments }));
+    if (!data) return buildMissing(ctx, id);
+    // What SOCIA saw in each clip it has watched (its card), so a request about the picture can be followed.
+    const cards = new Map((await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => [])).map((row) => [row.id, row.card]));
+    const clips: InstructClip[] = data.sources.map((s) => {
+      const card = cards.get(s.clipId);
+      return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
+    });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
-    const description = describeCut(body.edl, clips);
-    const { ops, reply, rejected } = await opsFor(instruction, description, ctx.ownerId);
-    const result = applyOps(body.edl, ops, clips);
-    const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : result.skipped;
-    return NextResponse.json({ edl: result.edl, reply: reply || (result.done.length ? "Done." : "Nothing changed."), done: result.done, skipped, regenerate: result.regenerate, changed: result.done.length > 0 && Boolean(ops.length) });
+    // The playlist for Tell SOCIA's "add a second song", read on every request (a song can be asked for by its name alone):
+    // ids, names and stored paths, never signed here and never sent to the model. A failed read is undefined, not empty.
+    const playlist = await playlistForEdit(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null).catch(() => undefined);
+    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist });
+    // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
+    if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);
+    return NextResponse.json(run);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/instruct", e);

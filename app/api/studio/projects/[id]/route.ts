@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { loadProject, getProjectRow, updateProject, deleteProject } from "@/lib/studioClips/server";
+import { readCreativePlan } from "@/lib/studioClips/creativePlanServer";
 import { errorResponse } from "@/lib/dbError";
 
 export const runtime = "nodejs";
 
 // One project: everything the page renders (clips with signed thumbnails,
 // progress while understanding, the Content Yield when ready).
-//   GET            -> StudioProject
+//   GET            -> StudioProject & { creativePlan: CreativePlan | null }
 //   PATCH { title } -> { ok }
 //   DELETE         -> { ok } (footage removed from storage, rows cascade)
 
@@ -17,8 +18,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!r.ok) return r.res;
   try {
     const project = await loadProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
-    return NextResponse.json(project);
+    if (!project) return projectMissing(r.ctx, id);
+    // The plan the video was filmed from (Guided Creation), when it has one; null before supabase/creative-plan.sql.
+    const stored = await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id).catch(() => null);
+    const creativePlan = stored === "missing" ? null : stored;
+    return NextResponse.json({ ...project, creativePlan });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     return errorResponse("studio/projects/[id]", e);
@@ -35,7 +39,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (typeof body?.title !== "string") return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
   try {
     const row = await getProjectRow(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
-    if (!row) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!row) return projectMissing(r.ctx, id);
     await updateProject(r.ctx.client, id, { title: body.title.trim().slice(0, 120) || null });
     return NextResponse.json({ ok: true });
   } catch (e) {
@@ -51,7 +55,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (forbidden) return forbidden;
   try {
     const ok = await deleteProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
-    if (!ok) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!ok) return projectMissing(r.ctx, id);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse("studio/projects/[id]", e);

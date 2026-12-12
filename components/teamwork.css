@@ -59,3 +59,5 @@
 .tm .tm-roles, .tm .tw-activity, .tm .tw-empty { margin-bottom: var(--sp-4); }
 .tw-ready-banner > svg, .tw-line > svg { flex: 0 0 auto; }
 .tw-ready p > svg { display: inline; vertical-align: -2px; margin-right: var(--sp-1); }
+/* A Calendar draft made from a planned video: that video's status (lib/planCalendar.ts). */
+.cal2-planstatus { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }

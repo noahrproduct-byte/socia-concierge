@@ -20,6 +20,7 @@ import { PLATFORM_LABEL, STATUS_LABEL, type Destination, type DestinationStatus 
 import type { ReadinessLevel } from "@/lib/publishing/validate";
 import { PlatformMark, useNow, useViewerZone } from "./ReadinessPanel";
 import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/DeleteOnPlatform";
+import ReuseVideo from "@/components/ReuseVideo";
 
 type DeleteAnswer = { canDelete: boolean; targets: DeleteInfo[] };
 const pickDelete = (j: unknown): DeleteAnswer | null => {
@@ -176,6 +177,9 @@ export default function PublishingStatus({ accounts, submission, onRetry, onEdit
             <span className="cr-life-step pending">Learning</span>
           </div>
           <p>SOCIA measures this against your account median once its analytics arrive, then it feeds back into your Content Plan.</p>
+          {item && item.media.length === 1 && (item.media[0].kind === "video" || item.media[0].kind === "image") && (
+            <ReuseVideo source={{ kind: "post", id: item.id }} kind={item.media[0].kind} />
+          )}
         </div>
       )}
 

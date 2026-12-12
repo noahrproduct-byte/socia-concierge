@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { CAPCUT_STYLE, CAPTION_STYLES, DEFAULT_HIGHLIGHT, DEFAULT_STYLE, captionLayout, captionStyle, cleanVolume, sanitizePresets, sanitizeStyle, withCaptionStyle } from "./style";
+import { CAPCUT_STYLE, CAPTION_STYLES, DEFAULT_HIGHLIGHT, DEFAULT_STYLE, LEGACY_STYLE, captionLayout, captionStyle, cleanVolume, sanitizePresets, sanitizeStyle, withCaptionStyle } from "./style";
 import { revalidateEdl, validateEdl, type ClipForEdl } from "./edl";
 import { aspectOf } from "./types";
 
 const sizeOk = (w: number, h: number) => aspectOf(w, h).width === w && aspectOf(w, h).height === h;
 
 describe("style is bounded", () => {
-  it("keeps known choices and replaces anything else with the defaults", () => {
-    expect(sanitizeStyle({ font: "comic", accent: "red", textBox: "neon", captions: { position: "side", size: "xl", box: "yes" } })).toEqual(DEFAULT_STYLE);
+  it("keeps known choices and replaces anything else with the stored-data fallback (the look stored cuts always had)", () => {
+    expect(sanitizeStyle({ font: "comic", accent: "red", textBox: "neon", captions: { position: "side", size: "xl", box: "yes" } })).toEqual(LEGACY_STYLE);
     expect(sanitizeStyle({ font: "bebas", accent: "#FF0000", textBox: "light", captions: { position: "top", size: "l", box: false, uppercase: true } })).toEqual({ font: "bebas", accent: "#ff0000", textBox: "light", captions: { position: "top", size: "l", box: false, uppercase: true, preset: "classic", highlight: DEFAULT_HIGHLIGHT } });
     expect(sanitizeStyle(null)).toBeUndefined();
   });
@@ -31,7 +31,8 @@ describe("style is bounded", () => {
 describe("what the style draws", () => {
   it("places captions where chosen", () => {
     expect(captionLayout({ position: "top", size: "s" })).toEqual({ top: "12%", bottom: null, fontSize: 44 });
-    expect(captionLayout(DEFAULT_STYLE.captions)).toEqual({ top: null, bottom: "27%", fontSize: 54 });
+    expect(captionLayout({ position: "bottom", size: "m" })).toEqual({ top: null, bottom: "27%", fontSize: 54 });
+    expect(captionLayout(DEFAULT_STYLE.captions)).toEqual({ top: "52%", bottom: null, fontSize: 54 });
   });
 });
 

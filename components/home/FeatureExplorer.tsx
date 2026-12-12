@@ -1,15 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { START_HREF, START_LABEL } from "@/lib/signups";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
 import { PlatformMark } from "@/components/system/PlatformMark";
 import { FEATURE_MIN_PLAN, PLANS, type FeatureKey } from "@/lib/plans";
-import { awaitingAccessText, platformRequestHref } from "@/lib/platformStatus";
+import { awaitingAccessText, offlineReason, openPlatformsText, platformRequestHref, type OfflinePlatform } from "@/lib/platformStatus";
 import ReelDemo from "./ReelDemo";
 import { WEEK } from "./exampleWeek";
 import "./features.css";
+
+/** The platforms the Connected accounts preview lists: what each gives today, or its wait when offline. */
+const CONNS = [
+  { platform: "instagram", name: "Instagram", what: "Analytics, scheduling and publishing" },
+  { platform: "facebook", name: "Facebook", what: "Page analytics, scheduling and publishing" },
+  { platform: "youtube", name: "YouTube", what: "Analytics, video and Shorts uploads" },
+  { platform: "tiktok", name: "TikTok", what: "Video stats and posting" },
+] as const;
 
 // "One platform. Every part of your workflow.": SOCIA's features in five
 // groups (create, video, intelligence, strategy, workflow). Choosing a group
@@ -719,7 +728,7 @@ const FEATURES: Feature[] = [
     name: "Calendar and publishing",
     group: "Workflow",
     line: "One post to every connected account.",
-    does: "Schedule one post to Instagram and YouTube together from the Calendar. Nothing publishes until it is scheduled, and you can withdraw a post until it goes out.",
+    does: `Schedule one post to ${openPlatformsText()} together from the Calendar. Nothing publishes until it is scheduled, and you can withdraw a post until it goes out.`,
     screen: "Calendar",
     href: "/plan/calendar",
     cta: "Open the Calendar",
@@ -869,8 +878,8 @@ const FEATURES: Feature[] = [
     key: "accounts",
     name: "Connected accounts",
     group: "Workflow",
-    line: "Instagram and YouTube today.",
-    does: "Connect Instagram and YouTube with each platform's own sign-in. Facebook and TikTok are waiting on platform access; email us and we'll tell you when they open.",
+    line: `${openPlatformsText()} today.`,
+    does: `Connect ${openPlatformsText()} with each platform's own sign-in.`,
     screen: "Settings: connections",
     href: "/settings",
     cta: "Open Settings",
@@ -882,34 +891,29 @@ const FEATURES: Feature[] = [
     ),
     preview: (
       <ul className="fx-conns">
-        <li style={i(0)}>
-          <PlatformMark platform="instagram" brand />
-          <span>
-            <b>Instagram</b>
-            <em>Analytics, scheduling and publishing</em>
-          </span>
-          <span className="fx-status is-on">Available</span>
-        </li>
-        <li style={i(1)}>
-          <PlatformMark platform="youtube" brand />
-          <span>
-            <b>YouTube</b>
-            <em>Analytics, video and Shorts uploads</em>
-          </span>
-          <span className="fx-status is-on">Available</span>
-        </li>
-        {(["facebook", "tiktok"] as const).map((p, n) => (
-          <li key={p} style={i(n + 2)} className="is-pending">
-            <PlatformMark platform={p} brand />
-            <span>
-              <b>{p === "facebook" ? "Facebook" : "TikTok"}</b>
-              <em>{awaitingAccessText(p)}</em>
-            </span>
-            <a className="fx-chip fx-contact" href={platformRequestHref(p)}>
-              <Mail aria-hidden /> Contact us
-            </a>
-          </li>
-        ))}
+        {CONNS.map((c, n) =>
+          offlineReason(c.platform) ? (
+            <li key={c.platform} style={i(n)} className="is-pending">
+              <PlatformMark platform={c.platform} brand />
+              <span>
+                <b>{c.name}</b>
+                <em>{awaitingAccessText(c.platform as OfflinePlatform)}</em>
+              </span>
+              <a className="fx-chip fx-contact" href={platformRequestHref(c.platform as OfflinePlatform)}>
+                <Mail aria-hidden /> Contact us
+              </a>
+            </li>
+          ) : (
+            <li key={c.platform} style={i(n)}>
+              <PlatformMark platform={c.platform} brand />
+              <span>
+                <b>{c.name}</b>
+                <em>{c.what}</em>
+              </span>
+              <span className="fx-status is-on">Available</span>
+            </li>
+          ),
+        )}
       </ul>
     ),
   },
@@ -1125,8 +1129,8 @@ export default function FeatureExplorer({ signedIn }: { signedIn: boolean }) {
                         See plans <ArrowRight aria-hidden />
                       </Link>
                     ) : (
-                      <Link href="/signup" className="hm-btn hm-btn--outline">
-                        Get started free <ArrowRight aria-hidden />
+                      <Link href={START_HREF} className="hm-btn hm-btn--outline">
+                        {START_LABEL} <ArrowRight aria-hidden />
                       </Link>
                     )}
                   </>
@@ -1137,5 +1141,27 @@ export default function FeatureExplorer({ signedIn }: { signedIn: boolean }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** One example window from the explorer, for a feature's own page (app/features/[slug]). Null when the key has no example. */
+export function FeaturePreview({ id }: { id: string }) {
+  const f = FEATURES.find((x) => x.key === id);
+  if (!f) return null;
+  return (
+    <div className="fx fx-solo">
+      <div className="fx-window">
+        <div className="hm-app-bar">
+          <span className="hm-app-dots" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="hm-app-url">{f.screen}</span>
+          <span className="hm-example">Example</span>
+        </div>
+        <div className="fx-screen">{f.preview}</div>
+      </div>
+    </div>
   );
 }

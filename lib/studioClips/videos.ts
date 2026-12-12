@@ -45,7 +45,7 @@ export function videoTitle(args: {
   switch (videoKind(idx)) {
     case "idea": return ideaTitle?.trim() || "An idea from your clips";
     case "clip": return fileLabel(clipName) ?? "One of your clips";
-    case "brief": return brief?.prompt ? titleFor(brief.prompt, null) : brief?.referenceName ? `Like “${brief.referenceName}”` : "Your video";
+    case "brief": return brief?.prompt ?? brief?.expanded ? titleFor(brief.prompt ?? brief.expanded ?? null, null) : brief?.referenceName ? `Like “${brief.referenceName}”` : "Your video";
     default: return projectTitle?.trim() ? `Your edit: ${projectTitle.trim()}` : `Your edit${dated}`;
   }
 }

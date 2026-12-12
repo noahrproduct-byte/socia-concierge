@@ -20,6 +20,7 @@ import { SUGGEST_SKIP } from "./commentDraftFlags";
 import { workspacesByIds, isMissingColumnError } from "./workspaces";
 import { rateHit } from "./oauth/runtime";
 import { aiBudgetDenied } from "./aiSpend";
+import { withCostContext } from "./costLedger/guard";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -156,7 +157,7 @@ async function syncAllBrandComments(svc: Supa, skip: Set<string>, plans: Map<str
       const ws = b.workspace_id ? (await workspacesByIds(svc, [b.workspace_id])).get(b.workspace_id) ?? null : null;
       if (ws?.suspended) continue;
       const profile = await getProfile(svc, b.user_id, ws && !ws.isDefault ? ws : null);
-      await syncCommentDrafts(svc, b.user_id, b.workspace_id, brandVoiceFrom(profile, ws?.name ?? null), { classify: true });
+      await withCostContext({ ownerId: b.user_id, workspaceId: b.workspace_id, essential: true }, () => syncCommentDrafts(svc, b.user_id, b.workspace_id, brandVoiceFrom(profile, ws?.name ?? null), { classify: true }));
       synced++;
     } catch (e) {
       console.error("[comment-sync]", (e as Error)?.message ?? e);
@@ -181,7 +182,9 @@ export async function runAutoReplies(svc: Supa, now = new Date(), budgetMs = 240
       const allowed = await allowedFor(svc, r.user_id, plans);
       if (allowed === "plan") { out.notEntitled++; continue; }
       if (allowed === "budget") { out.overBudget = (out.overBudget ?? 0) + 1; continue; }
-      const b = await autoReplyBrand(svc, r.user_id, r.workspace_id, r.enabled_at, now);
+      // An automation the customer turned on: the cost guard reserves its calls under the account's background
+      // room as a soft limit, so only a system-wide ceiling can stop it (lib/costLedger/guard.ts).
+      const b = await withCostContext({ ownerId: r.user_id, workspaceId: r.workspace_id, automation: true }, () => autoReplyBrand(svc, r.user_id, r.workspace_id, r.enabled_at, now));
       out.ran++;
       out.sent += b.sent;
       out.failed += b.failed;

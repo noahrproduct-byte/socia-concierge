@@ -27,6 +27,11 @@ export const themeSchema = z.object({
     weight: z.union([z.literal(400), z.literal(600), z.literal(700), z.literal(800)]),
     /** Caption and title type size against the house size (1 = as the caption style sets it). */
     sizeScale: z.number().min(0.7).max(1.5),
+    /**
+     * The caption size a kept style set (a brand preset or a reference, on a new cut): the size the captions are laid
+     * out at, with sizeScale left the theme's own, so the size is applied once (overridesForStyle). Absent = from sizeScale.
+     */
+    captionSize: z.enum(["s", "m", "l"]).optional(),
     /** As a share of the type size (-0.05 to 0.2). */
     letterSpacing: z.number().min(-0.05).max(0.2),
     transform: z.enum(["none", "upper", "lower"]),
@@ -36,8 +41,13 @@ export const themeSchema = z.object({
     /** The caption style the words come in (CAPTION_STYLES): words per page, how the spoken word is marked. */
     captionPreset: z.enum(CAPTION_STYLES.map((c) => c.id) as [string, ...string[]]),
     captionAnimation: z.enum(CAPTION_ANIMATIONS.map((a) => a.id) as [string, ...string[]]),
-    /** The outline, the clean shadow, or a dark, light or brand-coloured pill behind the words. */
-    textBox: z.enum(["outline", "none", "dark", "light", "accent"]),
+    /** The outline, the clean shadow, nothing at all ("plain"), or a dark, light or brand-coloured pill behind the words. */
+    textBox: z.enum(["outline", "none", "dark", "light", "accent", "plain"]),
+    /** The captions' own face and edge, when they differ from the lines' (a caption style picked on top); absent = the font and textBox above. */
+    captionFont: z.enum(fontIds).optional(),
+    captionTextBox: z.enum(["outline", "none", "dark", "light", "accent", "plain"]).optional(),
+    /** The person set the captions to follow the lines' font ("Same as the text"); only with no captionFont. */
+    captionFollow: z.boolean().optional(),
     /** A pill behind the captions. */
     pill: z.boolean(),
     highlight: hex,
@@ -45,6 +55,10 @@ export const themeSchema = z.object({
     titlePreset: z.enum(TEXT_PRESET_IDS as [string, ...string[]]),
     /** How text lines come in: a pop, a rise, a wipe from the left, or the soft settle; out is always a short fade. */
     titleAnimation: z.enum(["pop", "rise", "wipe", "settle", "letters"]).default("settle"),
+    /** A rule in the accent colour draws in under a "letters" line (the Showroom theme). Off unless a theme asks for it. */
+    titleRule: z.boolean().default(false),
+    /** A pill behind a "letters" line even when the text background is the clean shadow (Showroom, Mograph). Off unless a theme asks for it. */
+    titlePill: z.boolean().default(false),
     /** A second face the key word of a caption page is set in (the "script" caption style); absent = the caption face. */
     scriptFont: z.enum(fontIds).optional(),
     /** Word-by-word captions of the speech: off for a theme whose words are chapter lines only. */
@@ -113,7 +127,7 @@ export const themeSchema = z.object({
     pops: z.boolean().default(false),
   }),
   pacing: z.object({
-    /** Pull the strongest spoken line to the front as a big text hook. */
+    /** Pull the strongest spoken line to the front: the shots move, no line is written for it (autoEdit.ts pullHookToFront). */
     hook: z.boolean(),
     /** Two acts: the making first (fire, hands, raw food), then the enjoying (plates, pours, the room), a chapter line over each and a light leak at the change. */
     acts: z.boolean().default(false),

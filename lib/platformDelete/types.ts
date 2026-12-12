@@ -79,7 +79,7 @@ export const DELETE_COPY: Record<DeleteReasonCode, (ctx: CopyCtx) => string> = {
   facebook_suspended: () => "The connected Facebook Page is paused by your plan. Delete this post in the app.",
   yt_not_connected: () => "YouTube is not connected in this workspace. Delete the video on YouTube.",
   yt_channel_mismatch: () => "The YouTube channel connected here is not the one this video is on. Delete the video on YouTube.",
-  yt_needs_scope: () => "Reconnect YouTube with the broader permission (Settings, Enable uploads) to delete videos from SOCIA. Until then, delete it on YouTube.",
+  yt_needs_scope: () => "Reconnect YouTube in Settings to delete videos from SOCIA. Until then, delete it on YouTube.",
   fb_not_connected: () => "This Facebook Page is not connected in this workspace. Delete the post on Facebook.",
   fb_missing_scope: () => "Reconnect Facebook so SOCIA can manage this Page's posts. Until then, delete it on Facebook.",
   migration: () => "SOCIA's database needs the platform-deletions migration before posts can be deleted from here.",

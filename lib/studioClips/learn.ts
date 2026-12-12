@@ -51,7 +51,7 @@ export type StudioOutcome = {
 };
 
 /** Results that can teach something: published, reported, compared with a median, past the early window. */
-export const settled = (o: StudioOutcome): boolean => Boolean(o.result?.measured && o.result.multiplier != null && !o.result.early);
+export const settled = (o: Pick<StudioOutcome, "result">): boolean => Boolean(o.result?.measured && o.result.multiplier != null && !o.result.early);
 
 export const MIN_SETTLED = 3;
 export const MIN_GROUP = 2;

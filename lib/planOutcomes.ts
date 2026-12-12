@@ -25,12 +25,27 @@ export type DestinationLite = {
   deletedResult?: (Measurement & { measuredAt?: string }) | null;
 };
 
+/**
+ * Where a published post came from, composed from fields SOCIA already stores (no new mapping): the plan item (its
+ * id), whether it carries a creative brief, and the editor project made for it (Autopilot's draft, else Build My
+ * Video's). A post made without a Planner idea has no origin; any link that doesn't exist is null, never guessed.
+ */
+export type ItemOrigin = { itemId: string | null; idea: string; briefed: boolean; project: string | null; projectBy: "autopilot" | "build" | null };
+
+export function originOf(it: Deliverable["weeklyPlan"][number]): ItemOrigin {
+  const project = it.autopilot?.project ?? it.built?.project ?? null;
+  const briefed = Boolean([it.direction, it.production, it.editing].some((t) => typeof t === "string" && t.trim()) || (Array.isArray(it.beats) && it.beats.length));
+  return { itemId: it.id ?? null, idea: it.concept, briefed, project, projectBy: it.autopilot?.project ? "autopilot" : it.built?.project ? "build" : null };
+}
+
 export type ItemOutcome = {
   index: number;
   day: string;
   concept: string;
   format: string;
   predicted: string;
+  /** The idea, brief and editor project this post came from (see originOf). */
+  origin?: ItemOrigin;
   state: ItemState;
   postId: string | null;
   scheduledAt: string | null;
@@ -40,6 +55,10 @@ export type ItemOutcome = {
   results: Array<ResultLine & { platform: Platform }>;
   /** The headline result: the best measured multiplier, else the first measured line, else null. */
   result: (ResultLine & { platform: Platform }) | null;
+  /** Posted outside SOCIA and marked by the person: "platform" when linked to the account's own post, else "manual". */
+  manual?: "platform" | "manual";
+  /** Linked to a post already counted for another planned video: posted, but learned from there, not here. */
+  duplicate?: true;
 };
 
 export type PlanOutcome = {
@@ -66,7 +85,7 @@ const isLive = (p: Pick<ScheduledPost, "status">) => p.status !== "cancelled";
  * by weekday, else exact). An animated post ("Monday (animated)") matches only
  * its own day exactly, and never stands in for that day's filmed post.
  */
-function postForItem(item: { day: string }, posts: ScheduledPost[]): ScheduledPost | null {
+export function postForItem(item: { day: string }, posts: ScheduledPost[]): ScheduledPost | null {
   const want = item.day.trim().toLowerCase();
   const wd = weekdayIndex(item.day);
   const animated = isAnimatedDay(item.day);
@@ -82,7 +101,7 @@ function postForItem(item: { day: string }, posts: ScheduledPost[]): ScheduledPo
   return matches.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0] ?? null;
 }
 
-function stateOf(post: ScheduledPost, dests: DestinationLite[]): ItemState {
+export function stateOf(post: ScheduledPost, dests: DestinationLite[]): ItemState {
   const live = dests.filter((d) => d.status !== "cancelled");
   if (live.length) {
     if (live.some((d) => d.status === "uploading" || d.status === "processing")) return "publishing";
@@ -100,7 +119,7 @@ function stateOf(post: ScheduledPost, dests: DestinationLite[]): ItemState {
 }
 
 /** Published destinations of a post; a legacy Instagram row (no destination rows) counts as one. */
-function publishedDestinations(post: ScheduledPost, dests: DestinationLite[]): DestinationLite[] {
+export function publishedDestinations(post: ScheduledPost, dests: DestinationLite[]): DestinationLite[] {
   const out = dests.filter((d) => d.status === "published" && d.externalPostId);
   if (!out.length && post.status === "published" && post.published_media_id) {
     out.push({ postId: post.id, platform: "instagram", status: "published", externalPostId: post.published_media_id, publishedAt: post.updated_at, permalink: post.permalink, deletedAt: post.deleted_at ?? null, deletedResult: deletedResultFromJson(post.deleted_result) });
@@ -114,15 +133,37 @@ export function buildPlanOutcome(
   destinations: DestinationLite[],
   sources: MeasureSources,
   now: Date = new Date(),
+  /** Posts already learned from by older plans (lib/planOutcomesLoad.ts passes one set across plans, oldest first). */
+  learned: Set<string> = new Set(),
 ): PlanOutcome {
   const livePosts = posts.filter((p) => p.plan_id === plan.id && isLive(p));
   const byPost = new Map<string, DestinationLite[]>();
   for (const d of destinations) byPost.set(d.postId, [...(byPost.get(d.postId) ?? []), d]);
 
+  // One post is learned from once: a post SOCIA published, or a second plan post linked to the same post, is not
+  // counted again through an "Already posted" link.
+  const seen = learned;
+  for (const d of destinations) if (d.externalPostId && !d.postId.startsWith("posted:")) seen.add(`${d.platform}:${d.externalPostId}`);
+  for (const p of livePosts) if (p.published_media_id) seen.add(`instagram:${p.published_media_id}`);
   const items: ItemOutcome[] = (plan.data.weeklyPlan ?? []).map((it, index) => {
-    const post = postForItem(it, livePosts);
-    const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "" };
-    if (!post) return { ...base, state: "unscheduled" as const, postId: null, scheduledAt: null, publishedAt: null, permalink: null, results: [], result: null };
+    // A Calendar entry that never went out (a draft, or one that failed) gives way to the person's own "Already
+    // posted" mark: the video went out elsewhere. A scheduled or published entry is the Calendar's to report.
+    const found = postForItem(it, livePosts);
+    const post = found && it.posted && (found.status === "draft" || found.status === "failed") ? null : found;
+    const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "", origin: originOf(it) };
+    if (!post) {
+      // Posted outside SOCIA and marked by the person (lib/planPosted.ts). Measured only when it was linked to a post
+      // read from the account; a link pasted by hand or no link is posted with no result, never an invented one.
+      const mark = it.posted;
+      if (!mark) return { ...base, state: "unscheduled" as const, postId: null, scheduledAt: null, publishedAt: null, permalink: null, results: [], result: null };
+      const at = mark.publishedAt ?? mark.at;
+      const plat: Platform = mark.platform ?? "instagram";
+      const linkKey = mark.mediaId ? `${plat}:${mark.mediaId}` : null;
+      const fresh = linkKey ? !seen.has(linkKey) : false;
+      if (linkKey) seen.add(linkKey);
+      const results = mark.source === "platform" && mark.mediaId && fresh ? [{ platform: plat, ...destinationLine({ platform: plat, externalPostId: mark.mediaId, publishedAt: at }, sources, now) }] : [];
+      return { ...base, state: "published" as const, manual: mark.source, ...(linkKey && !fresh ? { duplicate: true } : {}), postId: null, scheduledAt: null, publishedAt: at, permalink: mark.url ?? null, results, result: results.find((r) => r.measured) ?? null };
+    }
     const dests = byPost.get(post.id) ?? [];
     const state = stateOf(post, dests);
     const published = publishedDestinations(post, dests);
@@ -133,7 +174,8 @@ export function buildPlanOutcome(
     return { ...base, state, postId: post.id, scheduledAt: post.scheduled_at, publishedAt, permalink: published.find((d) => d.permalink)?.permalink ?? post.permalink, results, result: best };
   });
 
-  const onCalendar = items.filter((i) => i.state !== "unscheduled").length;
+  // Posted outside SOCIA counts as posted, not as on the Calendar.
+  const onCalendar = items.filter((i) => i.state !== "unscheduled" && !i.manual).length;
   const publishedItems = items.filter((i) => i.state === "published");
   const measuredItems = publishedItems.filter((i) => i.result?.measured);
   const best = measuredItems.filter((i) => i.result?.multiplier != null).sort((a, b) => (b.result!.multiplier ?? 0) - (a.result!.multiplier ?? 0))[0] ?? null;
@@ -141,7 +183,7 @@ export function buildPlanOutcome(
   const total = items.length;
 
   let line: string | null = null;
-  if (total && onCalendar) {
+  if (total && (onCalendar || publishedItems.length)) {
     const parts = [`${publishedItems.length} of ${total} posted`];
     if (best?.result?.multiplier != null) parts.push(`best: ${best.day} at ${best.result.short.replace(" your median", "")} your median`);
     else if (publishedItems.length && !measuredItems.length) parts.push("results still arriving");

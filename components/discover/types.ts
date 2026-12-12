@@ -1,6 +1,7 @@
 import type { CompetitorRow } from "@/lib/competitorIntel";
 import type { ProvenReel, Tracked } from "@/components/competitors/types";
 import type { Platform } from "@/lib/discoverStyle";
+import type { FeedReel } from "@/lib/discoverFeed";
 
 /** An account on Discover: a competitor the person tracks, or one SOCIA suggests. */
 export type DiscoverAccount = CompetitorRow & {
@@ -17,6 +18,8 @@ export type DiscoverAccount = CompetitorRow & {
   /** On the copy list: added by the person ("you") or found by SOCIA from one of theirs ("found", via copyVia). */
   copy?: "you" | "found";
   copyVia?: string | null;
+  /** A tracked competitor's place in SOCIA's ranking (lib/intel/rank.ts): marked a priority, and why it ranks there. */
+  rank?: { pinned: boolean; reasons: string[] };
 };
 
 export type DiscoverData = {
@@ -40,6 +43,24 @@ export type DiscoverData = {
   nicheReels: ProvenReel[];
   /** Viral Reels made the way the brand's own are (its ownStyle), any topic: to copy the style, not the subject. */
   styleReels: ProvenReel[];
+  /** Recommended for you (lib/discoverFeed.ts): every relevant Reel above in one ranked feed, each with its source. */
+  recommended: FeedReel[];
+  /** The first page of Trending: viral Reels from any industry SOCIA has read, never one already recommended. */
+  trending: FeedReel[];
+  /** Where the next page of Trending starts (app/api/discover/trending), or null when there is no more. */
+  trendingNext: number | null;
+  /** Recent Reels SOCIA can still check against the niche before they can show in Trending. */
+  trendingWaiting: number;
+  /** Automatic trend discovery for this brand (off until the customer turns it on). */
+  trendAuto: boolean;
+  /** When this brand's trends were last refreshed (manually or automatically); null before the first time. */
+  trendUpdatedAt: string | null;
+  /** The line saying automatic discovery is paused for this brand (lib/backgroundAi), or null. */
+  trendPaused?: string | null;
+  /** Whether the viewer may turn automatic trend discovery on or off (owner or admin). */
+  trendCanManage: boolean;
+  /** Reels with a saved adaptation for the business as it is now (their keys): reopening one is free. */
+  adapted: string[];
   /** "Reels to copy" accounts: the ones the person added, then the ones SOCIA found from them. */
   copyFrom: DiscoverAccount[];
   reelsRead: { reels: number; accounts: number };

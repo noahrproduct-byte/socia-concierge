@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PICTURE_BRIEF, quickCut, quickLook, quickStats, rawOf } from "./quickEdit";
+import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf } from "./quickEdit";
 import { briefIntent } from "./briefIntent";
-import { themeById } from "./themes";
+import { THEMES, themeById } from "./themes";
 import type { BuildSource, Edl, TranscriptWord } from "./types";
 
 const w = (text: string, s: number, e: number): TranscriptWord => ({ text, startMs: Math.round(s * 1000), endMs: Math.round(e * 1000), confidence: 1 });
@@ -77,6 +77,8 @@ describe("the graphics and the beat", () => {
     expect(same.edl.segments).toEqual(made.segments);
     const other = quickLook(made, themeById("bold-hook")!, [src]);
     expect(other.edl.theme?.id).toBe("bold-hook");
+    // Another look changes how the cut looks, never what is in it: the shots SOCIA chose from the brief stay.
+    expect(other.edl.segments.map((s) => [s.clipId, s.in, s.out])).toEqual(made.segments.map((s) => [s.clipId, s.in, s.out]));
   });
 
   it("counts a cut from several clips against all the footage", () => {
@@ -93,4 +95,33 @@ describe("the graphics and the beat", () => {
   it("asks for a cut, never a finish of the whole footage", () => {
     expect(briefIntent(PICTURE_BRIEF).keepWhole).toBe(false);
   });
+});
+
+describe("carriedBySpeech (a clip is watched before it is edited, 2026-11-27)", () => {
+  it("is true for a clip someone talks through", () => {
+    expect(carriedBySpeech({ words: talk, durationSec: 10 })).toBe(true);
+  });
+  it("is false for a few words heard in the background of a long clip", () => {
+    const chatter = [w("vale", 3, 3.3), w("sí", 9, 9.2), w("otra", 14, 14.3)];
+    expect(carriedBySpeech({ words: chatter, durationSec: 30 })).toBe(false);
+    const sparse = Array.from({ length: 9 }, (_, i) => w("eh", i * 4, i * 4 + 0.3));
+    expect(carriedBySpeech({ words: sparse, durationSec: 40 })).toBe(false);
+  });
+  it("is true when SOCIA found a spoken line that could open a post, false with no words", () => {
+    expect(carriedBySpeech({ words: [w("Nobody", 1, 1.4), w("does", 1.4, 1.6), w("this", 1.6, 1.9)], durationSec: 30, hookLine: "Nobody does this" })).toBe(true);
+    expect(carriedBySpeech({ words: [], durationSec: 30, hookLine: "x" })).toBe(false);
+    expect(carriedBySpeech({ words: null, durationSec: 30 })).toBe(false);
+  });
+});
+
+describe("quickCut in a theme with a hook writes no words (2026-11-30)", () => {
+  const hooked = THEMES.filter((t) => t.pacing.hook);
+  it("covers every theme with a hook", () => expect(hooked.length).toBe(8));
+  for (const t of hooked) {
+    it(`${t.id}: no line when the cut has none; the cut's own line survives`, () => {
+      expect(quickCut(base, t, [source]).edl.text, t.id).toEqual([]);
+      const line = { id: "o", at: 0, end: 2, text: "Our best seller", role: "opening" as const, presetId: "hook_title" as const };
+      expect(quickCut({ ...base, text: [line] }, t, [source]).edl.text.map((x) => [x.role, x.text]), t.id).toEqual([["opening", "Our best seller"]]);
+    });
+  }
 });

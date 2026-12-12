@@ -1,9 +1,10 @@
 // The edit decision list: validated and snapped from the model's proposal,
 // then rendered as a plain-language edit guide. The same EDL feeds the Player
 // in Phase B, so the guide and the preview can never disagree.
+import { sanitizeAudioMix } from "./audioMix";
 import { cleanPunches } from "./punch";
 import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideStep, SegmentFrame, TranscriptWord, ClipStory } from "./types";
-import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine } from "@/lib/textPresets";
+import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, presetForRole } from "@/lib/textPresets";
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
@@ -15,10 +16,14 @@ import { cleanVolume, isCaptionStyleId, sanitizeStyle } from "./style";
 import { cutSpeaks } from "../music/taste";
 import { cleanEndCard } from "./teach";
 import { isEditStyle } from "./profiles";
+import { sanitizeGrid } from "./grid";
 import { readEmphasis } from "@/lib/clipper/emphasis";
 import { sanitizeCaptionOverrides } from "./captionMotion";
 import { sanitizeScenes } from "./scenes";
 import { sanitizeLogo } from "./types";
+import { sanitizeStopwatch } from "./stopwatch";
+import { isSplitSkin } from "./splitSkins";
+import { isSafeZoneId } from "../safeZones";
 
 /** The most highlighted words a cut keeps. */
 const MAX_EMPHASIS = 40;
@@ -28,6 +33,56 @@ export const MAX_VOICE_TAIL_SEC = 3;
 
 /** A short spoken line earns captions; a stray "okay, okay" doesn't. */
 const MIN_CAPTION_WORDS = 3;
+/** The share of the cut someone is heard talking in before it gets captions (a cut that opens on speech gets them anyway): one line of kitchen chatter (1 s of a 23 s cut) is far under it. */
+export const CAPTION_SPOKEN_SHARE = 0.1;
+/** A pause between two words shorter than this is still talking. */
+const SPEECH_GAP_SEC = 0.7;
+
+/** The share of a cut's running time in which words are heard (shots with their sound on). Pure. */
+export function spokenShare(segments: Pick<EdlSegment, "clipId" | "in" | "out" | "volume" | "motion">[], clips: Pick<ClipForEdl, "id" | "words">[]): number {
+  const words = new Map(clips.map((c) => [c.id, c.words ?? []]));
+  let spoken = 0, total = 0;
+  for (const s of segments) {
+    const rate = s.motion?.speed?.rate ?? 1;
+    total += (s.out - s.in) / rate;
+    if (s.volume === 0) continue;
+    // Talking runs from a word to the next with the short pauses between them, not only the words' own times.
+    let runA = -1, runB = -1;
+    const close = () => { const a = Math.max(s.in, runA), b = Math.min(s.out, runB); if (runA >= 0 && b > a) spoken += (b - a) / rate; };
+    for (const w of [...(words.get(s.clipId) ?? [])].sort((x, y) => x.startMs - y.startMs)) {
+      const a = w.startMs / 1000, b = w.endMs / 1000;
+      if (runA >= 0 && a - runB < SPEECH_GAP_SEC) runB = Math.max(runB, b);
+      else { close(); runA = a; runB = b; }
+    }
+    close();
+  }
+  return total > 0 ? spoken / total : 0;
+}
+
+/** Words heard this soon into the cut make it open on speech (a spoken hook). */
+const OPENER_SPEECH_BY_SEC = 1.5;
+/** A spoken hook is a line of at least this long; "How do you want it?" across a counter (1.1 s) is chatter. */
+const OPENER_LINE_MIN_SEC = 1.5;
+
+/**
+ * The cut opens on someone talking: at least MIN_CAPTION_WORDS heard in the first shot, the first of them within
+ * OPENER_SPEECH_BY_SEC of the start, talking for OPENER_LINE_MIN_SEC or more. A short line of chatter is not a hook. Pure.
+ */
+export function opensOnSpeech(segments: Pick<EdlSegment, "clipId" | "in" | "out" | "volume" | "motion">[], clips: Pick<ClipForEdl, "id" | "words">[]): boolean {
+  const first = segments[0];
+  if (!first || first.volume === 0) return false;
+  const rate = first.motion?.speed?.rate ?? 1;
+  const heard = (clips.find((c) => c.id === first.clipId)?.words ?? []).filter((w) => w.endMs / 1000 > first.in && w.startMs / 1000 < first.out);
+  if (heard.length < MIN_CAPTION_WORDS || (Math.min(...heard.map((w) => w.startMs / 1000)) - first.in) / rate > OPENER_SPEECH_BY_SEC) return false;
+  const total = (first.out - first.in) / rate;
+  return spokenShare([first], clips) * total >= OPENER_LINE_MIN_SEC;
+}
+
+/** Words heard inside one shot (its sound on). Pure. */
+export function wordsHeardIn(s: Pick<EdlSegment, "in" | "out" | "volume">, words: TranscriptWord[] | null | undefined): number {
+  if (s.volume === 0) return 0;
+  return (words ?? []).filter((w) => w.endMs / 1000 > s.in && w.startMs / 1000 < s.out).length;
+}
 
 export type ClipForEdl = {
   id: string;
@@ -56,7 +111,7 @@ export type RawEdl = {
   /** One of ASPECTS; anything else falls back to vertical. */
   width?: number;
   height?: number;
-  segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown }[];
+  segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown; /** the cut model's playback rate, 1 to 2 (a speed-up) */ speed?: number }[];
   style?: unknown;
   text?: { at: number; end?: number; text: string; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
   enhance?: { clipId: string; kind: string; amount?: string; why?: string }[];
@@ -70,6 +125,12 @@ export type RawEdl = {
   emphasis?: unknown;
   /** house-style genre the model classified the post as */
   genre?: string;
+  /**
+   * The decision step's reading of the person's own words (lib/creativeDecision/answer.ts), asked for only with
+   * CREATIVE_DECISION_ENGINE=1. Read by decide.ts alone, tolerantly; never copied into the cut (validateEdl builds the
+   * cut field by field), and ignored when absent.
+   */
+  decision?: unknown;
 };
 
 export const EDL_DEFAULTS = {
@@ -220,6 +281,12 @@ export const edlDurationSec = (edl: Pick<Edl, "segments"> & Partial<Pick<Edl, "t
  * longer than `maxSec`, each new out-point snapped to a word or pause. Mutates
  * the segments; returns the new length.
  */
+/**
+ * The note a new cut carries about the brand's confirmed length (lib/editingKnowledge/lengthAim.ts lengthNote): it
+ * gives the length the cut ran when it was made, so it is dropped when the cut is saved after an edit (revalidateEdl).
+ */
+export const STYLE_LENGTH_NOTE = /^Your editing style says your videos run /;
+
 export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>, maxSec: number): number {
   let total = edlDurationSec({ segments });
   for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
@@ -234,7 +301,24 @@ export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>,
   return total;
 }
 
-export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number } } = {}): { edl: Edl; warnings: string[] } {
+/**
+ * The model's or the person's cut, bounded. `fresh`: the lines are new ones SOCIA just wrote (a build), so a line with
+ * no look gets the plain look for a new line (presetForLine). Otherwise (a save) a line with no look keeps the one it
+ * renders with today (presetForRole, the renderer's own rule), so a stored line never changes look on save.
+ */
+const ARROWS = "→⟶➜➔⇒";
+/** Whether text holds an arrow. */
+export const hasArrow = (text: string | null | undefined): boolean => new RegExp(`[${ARROWS}]`, "u").test(text ?? "");
+/** "A → B" reads "A to B"; arrows at either end of a line are dropped. */
+export function plainArrows(text: string): string {
+  return text
+    .replace(new RegExp(`[\\s${ARROWS}]+$`, "u"), "")
+    .replace(new RegExp(`^[\\s${ARROWS}]+`, "u"), "")
+    .replace(new RegExp(`\\s*[${ARROWS}][\\s${ARROWS}]*`, "gu"), " to ")
+    .trim();
+}
+
+export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean; /** the person typed an arrow themselves: SOCIA's lines keep theirs */ arrowsAsked?: boolean } = {}): { edl: Edl; warnings: string[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const warnings: string[] = [];
   const target = opts.targetSec ?? (raw.targetSec && raw.targetSec.min > 0 && raw.targetSec.max >= raw.targetSec.min ? { min: Math.round(raw.targetSec.min), max: Math.round(raw.targetSec.max) } : EDL_DEFAULTS.targetSec);
@@ -252,7 +336,10 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);
     // How it comes in from the cut before: kept when it's one the renderer has; a hard cut otherwise.
     const transition = segments.length && isTransition(s.transition) && s.transition !== "cut" ? s.transition : undefined;
-    const motion = sanitizeMotion(s.motion, inT, outT);
+    // The cut model asks for a speed-up with a plain rate (fast steps of a process: Noah, 2026-12-11); motion set elsewhere
+    // wins. Never on a shot where someone is heard (a sped-up voice), nor on the hook, the payoff or the close.
+    const speedOk = typeof s.speed === "number" && s.speed >= 1.1 && s.purpose !== "hook" && s.purpose !== "payoff" && s.purpose !== "close" && wordsHeardIn({ in: inT, out: outT, volume }, clip.words) === 0;
+    const motion = sanitizeMotion(s.motion ?? (speedOk ? { speed: { rate: Math.min(2, s.speed as number), rampSec: 0.15 } } : undefined), inT, outT);
     const stab = s.stabilize && typeof s.stabilize === "object" && isStabilizeStrength((s.stabilize as { strength?: unknown }).strength) ? { strength: (s.stabilize as { strength: StabilizeStrength }).strength } : null;
     segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}) });
   });
@@ -283,7 +370,11 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       const at = r2(clamp(t.at ?? 0, 0, Math.max(0, total - 0.5)));
       const end = r2(clamp(t.end ?? at + 2.5, at + 0.5, total || at + 2.5));
       const role = (ROLES.has(t.role ?? "") ? t.role : at < 1 ? "opening" : "mid") as EdlText["role"];
-      const fit = fitLine(t.text, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : presetForLine(role, t.text));
+      // A line SOCIA wrote says "to" where it reached for an arrow ("Dough ball → box"): plain words read on any font.
+      // The person's own lines are kept as typed: a save, or a build whose brief has an arrow in it (a line quoted
+      // from the brief must stay letter for letter, or keepPersonLines puts the original back as a second line).
+      const said = opts.fresh && !opts.arrowsAsked ? plainArrows(t.text) || t.text : t.text;
+      const fit = fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
       const preset = fit.preset;
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;
       const slot = asked && asked !== preset.slot ? asked : undefined;
@@ -305,7 +396,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     segments,
     text,
     // Word-by-word captions only for a cut with real talking; a stray "okay, okay" stays off screen.
-    captions: speechClips.length && cutSpeaks(segments, Object.fromEntries(speechClips.map((c) => [c.id, c.words])), MIN_CAPTION_WORDS) ? { source: "transcript" } : null,
+    // Noah, 2026-12-11: "How do you want it?" said behind the counter of a pizza video is chatter, not the video's
+    // words, so someone has to be talking through a real part of the cut (CAPTION_SPOKEN_SHARE), or open it, before it gets captions.
+    captions: speechClips.length && cutSpeaks(segments, Object.fromEntries(speechClips.map((c) => [c.id, c.words])), MIN_CAPTION_WORDS) && (spokenShare(segments, speechClips) >= CAPTION_SPOKEN_SHARE || opensOnSpeech(segments, speechClips)) ? { source: "transcript" } : null,
     enhance: enh.kept,
     audio: audioBalance(inCut),
     cta: raw.cta?.trim() || null,
@@ -337,7 +430,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened })),
     enhance: edited.enhance.map((e) => ({ clipId: e.clipId, kind: e.kind, amount: e.amount, why: e.why })),
     cta: edited.cta, music: edited.music, caption: edited.caption,
-    notes: edited.notes.filter((n) => !/^This cut runs/.test(n)),
+    // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.
+    notes: edited.notes.filter((n) => !/^This cut runs/.test(n) && !STYLE_LENGTH_NOTE.test(n)),
   };
   const r = validateEdl(raw, clips);
   // Captions are derived from speech; an explicit "off" from the person is kept, and so is an explicit "on"
@@ -386,11 +480,27 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   // Graphic scenes (lib/studioClips/scenes.ts), bounded, for the clips still in the cut.
   const scenes = sanitizeScenes(edited.scenes, new Set(r.edl.segments.map((s) => s.clipId)));
   if (scenes) r.edl.scenes = scenes;
-  if (scenes && edited.scenesSplit === true) r.edl.scenesSplit = true;
+  if (scenes && edited.scenesSplit === true) { r.edl.scenesSplit = true; if (isSplitSkin(edited.scenesSkin) && edited.scenesSkin !== "socia") r.edl.scenesSkin = edited.scenesSkin; if (typeof edited.scenesFocus === "number" && Number.isFinite(edited.scenesFocus)) r.edl.scenesFocus = Math.round(Math.min(0.85, Math.max(0.15, edited.scenesFocus)) * 100) / 100; }
   else if (scenes && edited.scenesBehind === true) r.edl.scenesBehind = true;
+  if (scenes && edited.scenesSound === true) r.edl.scenesSound = true;
+  // Audio layers (lib/studioClips/audioMix.ts), bounded to the cut's length. A playlist track is checked again by the save (server.ts saveBuildEdl).
+  const audioMix = sanitizeAudioMix(edited.audioMix, () => true, edlDurationSec(r.edl));
+  if (audioMix) r.edl.audioMix = audioMix;
+  // Creative Review tips the person dismissed (lib/studioClips/finishedReview.ts): ids only, bounded.
+  if (Array.isArray(edited.reviewDismissed)) { const ids = edited.reviewDismissed.filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(x)).slice(0, 40); if (ids.length) r.edl.reviewDismissed = ids; }
   const logo = sanitizeLogo(edited.logo);
   if (logo) r.edl.logo = logo;
+  const stopwatch = sanitizeStopwatch(edited.stopwatch);
+  if (stopwatch) r.edl.stopwatch = stopwatch;
+  // The grid of clips over the start of the cut (lib/studioClips/grid.ts), for clips still in the project.
+  const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
+  if (grid) r.edl.grid = grid;
   if (typeof edited.lookAuto === "string" && !Number.isNaN(Date.parse(edited.lookAuto))) r.edl.lookAuto = new Date(edited.lookAuto).toISOString();
+  // The destination's text zone stays with the cut; the editor's zone is never written (absent means it).
+  if (isSafeZoneId(edited.safeZone) && edited.safeZone !== "editor") r.edl.safeZone = edited.safeZone;
+  if (edited.brandLook && typeof edited.brandLook.id === "string" && typeof edited.brandLook.at === "string" && !Number.isNaN(Date.parse(edited.brandLook.at))) r.edl.brandLook = { id: edited.brandLook.id.slice(0, 80), at: new Date(edited.brandLook.at).toISOString() };
+  // A cut built with the clean default keeps saying so (lib/studioClips/types.ts textLook); a stored cut never gains it.
+  if (edited.textLook === "clean") r.edl.textLook = "clean";
   return r;
 }
 

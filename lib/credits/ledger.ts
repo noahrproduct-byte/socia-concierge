@@ -8,7 +8,7 @@ import { bonusCredits } from "@/lib/referrals/core";
 import type { PlanId } from "@/lib/plans";
 
 /** What a spend paid for: a Clipper or AI Studio job, or one AI action (an Ask SOCIA answer, a rating...). */
-export type CreditRef = { kind: "clip_job" | "generation_job" | "action"; id: string };
+export type CreditRef = { kind: "clip_job" | "generation_job" | "action" | "autopilot"; id: string };
 
 export class CreditsError extends Error {
   constructor(public code: "insufficient_credits" | "unavailable", message: string, public balance: number | null = null) {

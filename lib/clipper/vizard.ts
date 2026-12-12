@@ -1,6 +1,7 @@
 // Vizard (https://docs.vizard.ai): long video in, captioned vertical clips out.
 // Create a project, then poll it (every 30 s is what Vizard recommends) until
 // `code` is 2000; a workspace-level webhook can also announce it. Server only.
+import { withCostRecording } from "./cost";
 import { ClipperError, type ClipperOptions, type ClipperProvider, type ClipperSource, type ClipperStatus, type ClipLength, type ProviderClip } from "./provider";
 
 const BASE = "https://elb-api.vizard.ai/hvizard-server-front/open-api/v1";
@@ -127,7 +128,10 @@ export class VizardClipper implements ClipperProvider {
   }
 }
 
-/** The configured provider, or null when no key is set. One place to swap providers. */
+/**
+ * The configured provider, or null when no key is set. One place to swap providers. Every submission
+ * Vizard accepts is recorded in the cost ledger (lib/clipper/cost.ts).
+ */
 export function clipperProvider(): ClipperProvider | null {
-  return VizardClipper.configured() ? new VizardClipper() : null;
+  return VizardClipper.configured() ? withCostRecording(new VizardClipper()) : null;
 }

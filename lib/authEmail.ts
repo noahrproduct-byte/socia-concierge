@@ -69,6 +69,12 @@ export function confirmNext(raw: string | null | undefined, origin: string, type
   const fallback = type === "recovery" ? "/reset-password" : "/dashboard";
   let path = raw ?? "";
   if (path.startsWith(`${origin}/`)) path = path.slice(origin.length);
-  const next = safeNext(path, fallback);
+  let next = safeNext(path, fallback);
+  // The magic link's redirect is /auth/callback?next=<where>: keep <where>
+  // (an invite link, say) instead of dropping it with the auth route.
+  if (next.startsWith("/auth/callback?")) {
+    const inner = new URLSearchParams(next.slice(next.indexOf("?") + 1)).get("next");
+    if (inner) next = safeNext(inner, fallback);
+  }
   return next.startsWith("/auth/") ? fallback : next;
 }

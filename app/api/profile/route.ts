@@ -92,9 +92,15 @@ export async function POST(req: Request) {
   if (body.brand_detail && typeof body.brand_detail === "object") {
     let existing: BrandDetail;
     if (brandWs) {
-      existing = (brandWs.brand_detail ?? {}) as BrandDetail;
+      // Merge into the row as saved now, not the copy read when the request began: a save made since (the
+      // "Automatic niche research" switch, an idea set) must not be undone by this one.
+      const { data: cur, error: curErr } = await ctx.client.from("workspaces").select("brand_detail").eq("owner_id", ctx.ownerId).eq("id", brandWs.id).maybeSingle();
+      if (curErr) return NextResponse.json({ error: "Couldn't save the brand for this workspace." }, { status: 500 });
+      existing = ((cur as { brand_detail?: BrandDetail } | null)?.brand_detail ?? brandWs.brand_detail ?? {}) as BrandDetail;
     } else {
-      const { data: cur } = await supabase.from("profiles").select("brand_detail").eq("user_id", user.id).maybeSingle();
+      // A details row that can't be read is never merged into {}: that save would wipe everything else on it.
+      const { data: cur, error: curErr } = await supabase.from("profiles").select("brand_detail").eq("user_id", user.id).maybeSingle();
+      if (curErr) return NextResponse.json({ error: "Couldn't save your brand details. Try again in a minute." }, { status: 500 });
       existing = (cur?.brand_detail ?? {}) as BrandDetail;
     }
     // Only the fields people fill in here are taken from the request. What
@@ -128,9 +134,10 @@ export async function POST(req: Request) {
       ...("growth" in body.brand_detail ? { growth: mergeGrowth(existing.growth, normalizeGrowth(body.brand_detail.growth)) } : existing.growth ? { growth: existing.growth } : {}),
     };
     // Brand details go into almost every AI prompt, so their size is the cost of every call.
-    // What SOCIA stores there itself (the last idea set, music picks, the place scan) is not
+    // What SOCIA stores there itself (the last idea set, music picks, the place scan, Discover's niche checks and
+    // saved adaptations) is not
     // something the person typed and is not counted.
-    const { ideas: _ideas, music: _music, place: _place, videoStyle: _videoStyle, discover: _discover, ...typed } = brand.brand_detail as Record<string, unknown>;
+    const { ideas: _ideas, music: _music, place: _place, videoStyle: _videoStyle, discover: _discover, knowledge: _knowledge, trendNiche: _trendNiche, trendFit: _trendFit, adaptations: _adaptations, ...typed } = brand.brand_detail as Record<string, unknown>;
     if (JSON.stringify(typed).length > LIMITS.brandDetailChars) return tooLongResponse("Your brand details", LIMITS.brandDetailChars);
     brandSaved = true;
   }
