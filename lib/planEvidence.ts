@@ -10,6 +10,7 @@ import type { EvidenceUsed } from "./schema";
 import { listTracked } from "./trackedCompetitors";
 import { scopeToWorkspace } from "./workspaces";
 import type { PlanOutcome, ItemOutcome } from "./planOutcomes";
+import { PLATFORM_NAME } from "./postResults";
 import { activeFindings } from "./intel/insightStore";
 import { FORMATS_PRODUCER, formatsEvidence } from "./nicheFormats";
 import { reasonLabel } from "./planItems";
@@ -283,8 +284,10 @@ export function outcomesBlock(outcomes: PlanOutcome[]): string {
     for (const it of o.items) {
       parts.push(`- ${it.day} · ${it.format} · "${it.concept.slice(0, 80)}" · predicted: ${it.predicted || "n/a"} · actual: ${outcomeWord(it)}`);
       const m = it.result?.measured && !it.result.early ? it.result.multiplier : null;
-      if (m != null && m >= 1.2) worked.push(`"${it.concept.slice(0, 60)}" (${it.format}, ${it.result!.short})`);
-      else if (m != null && m < 0.8) missed.push(`"${it.concept.slice(0, 60)}" (${it.format}, ${it.result!.short})`);
+      // Each result is against that platform's own median, so the platform is named: they are never pooled.
+      const on = it.result ? PLATFORM_NAME[it.result.platform] ?? it.result.platform : "";
+      if (m != null && m >= 1.2) worked.push(`"${it.concept.slice(0, 60)}" (${it.format}, ${on}, ${it.result!.short})`);
+      else if (m != null && m < 0.8) missed.push(`"${it.concept.slice(0, 60)}" (${it.format}, ${on}, ${it.result!.short})`);
       if (it.state === "unscheduled") skipped.push(`${it.day}: "${it.concept.slice(0, 60)}"`);
     }
   }
@@ -292,6 +295,8 @@ export function outcomesBlock(outcomes: PlanOutcome[]): string {
   if (worked.length) lessons.push(`Beat the account's median: ${worked.join("; ")}.`);
   if (missed.length) lessons.push(`Fell short of the median: ${missed.join("; ")}.`);
   if (skipped.length) lessons.push(`Planned but never made: ${skipped.join("; ")}.`);
+  // One post is an observation, not a pattern, and a result says what happened, not why.
+  if (worked.length || missed.length) lessons.push("Each is a single post on one platform: it shows what happened, not what caused it. Treat a pattern as real only when it repeats across at least 3 posts on the same platform.");
   return [
     `What became of the previous plan${acted.length > 1 ? "s" : ""} (SOCIA matched each planned day to the post made from it and measured the post against the account's own median):`,
     ...parts,

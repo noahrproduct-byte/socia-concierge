@@ -18,12 +18,12 @@ import { GOAL_PLATFORM_NAME, farGoalForAi, formatGoalValue, goalMetric, growthLi
 import { anthropic, modelFor, effortFor } from "./anthropic";
 import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
-import type { TtVideo } from "./tiktokAuth";
 import { STRATEGY_SYSTEM, factLines, normalizeStrategy, strategySchema, type GrowthStrategy, type StrategyFacts } from "./strategy";
 import { readinessOf, readinessThresholds } from "./starter/readiness";
 import { admiredHandles, nicheObservations } from "./starter/load";
 import { opportunitiesFor } from "./intel/opportunitiesLoad";
 import { opportunitiesEvidence } from "./intel/opportunities";
+import { trustedTtVideos, type TtConnRow } from "./metrics/tiktok";
 
 export async function readStrategy(ctx: Ctx): Promise<GrowthStrategy | null> {
   const s = (await currentDetail(ctx).catch(() => ({}) as BrandDetail)).strategy;
@@ -55,7 +55,7 @@ export async function strategyFacts(ctx: Ctx): Promise<{ facts: StrategyFacts; g
         ig: src.ig ? { username: src.ig.snap.username, name: src.ig.snap.name, biography: src.ig.snap.biography, followers: src.ig.snap.followers_count, media: src.ig.media } : null,
         fb: src.fb ? { name: src.fb.snap.page_name, followers: src.fb.snap.followers_count, posts: src.fb.snap.posts ?? [] } : null,
         yt: src.yt ? { title: src.yt.channel.title, handle: src.yt.channel.handle, subscribers: src.yt.channel.subscribers, videos: src.yt.topVideos ?? [] } : null,
-        tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: Array.isArray(src.tt.videos) ? (src.tt.videos as TtVideo[]) : [] } : null,
+        tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: trustedTtVideos(src.tt as TtConnRow).videos } : null,
       }
     : null;
   const sample = sampleInput ? buildAccountSample(sampleInput) : { facts: [], posts: [] };

@@ -25,12 +25,12 @@ import { recentPlanOutcomes, loadDestinationsLite } from "./planOutcomesLoad";
 import { measureDestination, resultLine, PLATFORM_NAME } from "./postResults";
 import { igBreakoutPosts, fbBreakoutPosts, ttBreakoutPosts } from "./breakoutPosts";
 import type { FbPost } from "./facebookSync";
-import type { TtVideo } from "./tiktokAuth";
 import type { Platform } from "./publishing/types";
 import { recordAlerts, alertsEnabled } from "./alerts";
 import { getEntitlements, canUseFeature, type Entitlements } from "./entitlements";
 import { competitorScopeId, competitorsScopedEnabled } from "./workspaces";
 import { nicheVetted } from "./discovery";
+import { trustedTtVideos } from "./metrics/tiktok";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -198,7 +198,7 @@ async function crossPlatformFor(svc: Supa, userId: string, workspaceId: string |
   const [fb, yt, tt] = await Promise.all([
     connectionRow<{ page_id: string | null; media: unknown; connection_status: string | null }>(svc, "facebook_connections", "page_id, media, connection_status", userId, workspaceId),
     connectionRow<{ channel_id: string | null }>(svc, "youtube_connections", "channel_id", userId, workspaceId),
-    connectionRow<{ open_id: string | null; videos: unknown }>(svc, "tiktok_connections", "open_id, videos", userId, workspaceId),
+    connectionRow<{ open_id: string | null; videos: unknown; likes_count: number | null }>(svc, "tiktok_connections", "open_id, videos, likes_count", userId, workspaceId),
   ]);
   const fbPosts = fb && fb.connection_status !== "choose_page" && Array.isArray(fb.media) ? (fb.media as FbPost[]) : [];
 
@@ -228,7 +228,7 @@ async function crossPlatformFor(svc: Supa, userId: string, workspaceId: string |
   }
 
   // TikTok: breakout videos by views (TikTok's own per-video totals).
-  const videos = tt && Array.isArray(tt.videos) ? (tt.videos as TtVideo[]) : [];
+  const videos = tt ? trustedTtVideos(tt).videos : []; // withheld zeros are not views
   if (videos.length) {
     out.push(...detectBreakouts({ platform: "tiktok", posts: ttBreakoutPosts(videos), now: now.getTime(), metric: "views", platformLabel: "TikTok" }));
   }

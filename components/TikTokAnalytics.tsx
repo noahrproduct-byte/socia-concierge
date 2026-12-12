@@ -13,7 +13,7 @@ import FollowerChart from "./ov/FollowerChart";
 import OverviewChart from "./ov/OverviewChart";
 import { useAnalyticsSection, PlatformLimit, NOT_REPORTED } from "./analytics/AnalyticsFrame";
 import { Locked, type AnalyticsGate } from "./AnalyticsV3";
-import { CAPABILITIES } from "@/lib/analyticsSections";
+import { CAPABILITIES, tileBasis } from "@/lib/analyticsSections";
 import { fmtNum } from "@/lib/overview";
 import type { FollowerGranularity } from "@/lib/followers";
 import type { Granularity } from "@/lib/overview";
@@ -127,7 +127,7 @@ export default function TikTokAnalytics({ data: d, gate }: { data: TikTokAnalyti
           <div className="ov-kpis four">
             {d.stats.map((s: TtStat) => {
               const t = TILE[s.key] ?? TILE.videos;
-              return <StatTile key={s.key} Icon={t.Icon} tone={t.tone} label={s.label} value={s.value} note={s.note} status={s.status} />;
+              return <StatTile key={s.key} Icon={t.Icon} tone={t.tone} label={s.label} value={s.value} note={s.note} status={s.status} basis={tileBasis("tiktok", s.key, s.status)} />;
             })}
           </div>
           {viewsChart("Performance Over Time", "tt-perf-h") ?? <PlatformLimit title="Performance Over Time" cap={{ support: "none", note: d.historyNote }} platformName="TikTok" />}

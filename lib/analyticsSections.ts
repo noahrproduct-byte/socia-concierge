@@ -61,3 +61,31 @@ export const CAPABILITIES: Record<AnalyticsPlatform, Record<SectionId, Capabilit
     growth: { support: "partial", note: "Follower history and measured daily views, both from SOCIA's once-a-day sync. Nothing before TikTok was connected." },
   },
 };
+
+/**
+ * Where a number comes from, so no figure passes as something it isn't:
+ * - native: the platform reports it for a period (YouTube Analytics, Page Insights, Instagram insights);
+ * - observed: SOCIA measured it itself from comparable snapshots (TikTok daily views, follower changes);
+ * - lifetime: a running total as of the last read (followers, lifetime likes, a post's totals so far);
+ * - unavailable: the platform doesn't give it; shown as a dash with the reason, never zero.
+ */
+export type MetricBasis = "native" | "observed" | "lifetime" | "unavailable";
+
+export const BASIS_LABEL: Record<MetricBasis, string> = {
+  native: "Platform-reported",
+  observed: "Measured by SOCIA",
+  lifetime: "Running total",
+  unavailable: "Not available",
+};
+
+/** The basis of each KPI tile, by platform and tile key. A tile with no data is "unavailable" whatever its key. */
+export const TILE_BASIS: Partial<Record<AnalyticsPlatform, Record<string, MetricBasis>>> = {
+  youtube: { views: "native", watch: "native", subs: "native", avd: "native" },
+  facebook: { followers: "lifetime", views: "native", engagement: "lifetime", avg: "lifetime", posts: "observed" },
+  tiktok: { followers: "lifetime", likes: "lifetime", videos: "lifetime", avg: "lifetime" },
+};
+
+export function tileBasis(platform: AnalyticsPlatform, key: string, status?: "ok" | "unavailable" | "collecting"): MetricBasis | undefined {
+  if (status === "unavailable") return "unavailable";
+  return TILE_BASIS[platform]?.[key];
+}

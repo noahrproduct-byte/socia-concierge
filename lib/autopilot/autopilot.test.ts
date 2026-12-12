@@ -275,13 +275,16 @@ describe("learning", () => {
     expect(lines[0]).toContain("talking to camera (2)");
   });
   it("learns from settled results only from two of a kind, as a pattern against the account's own posts", () => {
-    const one = learningFrom([], [{ kind: "process", multiplier: 2.1 }]);
+    const one = learningFrom([], [{ kind: "process", platform: "instagram", multiplier: 2.1 }]);
     expect(resultLines(one)).toEqual([]);
     expect(learnedLines(one)).toEqual([]);
-    const two = learningFrom([], [{ kind: "process", multiplier: 2.1 }, { kind: "process", multiplier: 0.6 }, { kind: "talking", multiplier: 1.4 }]);
-    expect(resultLines(two)).toEqual(["How it's made: 1 of 2 published Autopilot posts did at least as well as your usual post on the same platform."]);
-    expect(learnedLines(two).join(" ")).toMatch(/not proof/);
-    for (const l of [...resultLines(two), ...learnedLines(two)]) expect(l).not.toMatch(/\u2014|will go viral|guarantee/i);
+    const ig = (kind: string, multiplier: number) => ({ kind, platform: "instagram" as const, multiplier });
+    const three = learningFrom([], [ig("process", 2.1), ig("process", 0.6), ig("process", 1.3), ig("talking", 1.4), { kind: "process", platform: "tiktok", multiplier: 3 }]);
+    expect(resultLines(three)).toEqual(["How it's made on Instagram: 2 of 3 published Autopilot posts did at least as well as your usual Instagram post."]);
+    expect(learnedLines(three).join(" ")).toMatch(/not what caused it/);
+    // Two platforms never pool: one TikTok result and one Instagram result of a kind say nothing.
+    expect(learnedLines(learningFrom([], [ig("process", 2), { kind: "process", platform: "tiktok", multiplier: 2 }, ig("process", 1)]))).toEqual([]);
+    for (const l of [...resultLines(three), ...learnedLines(three)]) expect(l).not.toMatch(/\u2014|will go viral|guarantee/i);
   });
 });
 

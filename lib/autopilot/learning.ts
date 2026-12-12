@@ -8,7 +8,8 @@ import type { Opportunity } from "./types";
 import { typeLabel } from "./types";
 import type { ScheduledPost } from "@/lib/scheduling";
 import { loadDestinationsLite, loadMeasureSources } from "@/lib/planOutcomesLoad";
-import { destinationLine } from "@/lib/postResults";
+import { destinationLine, PLATFORM_NAME } from "@/lib/postResults";
+import type { Platform } from "@/lib/publishing/types";
 import type { DestinationLite } from "@/lib/planOutcomes";
 import { scopeToWorkspace } from "@/lib/workspaces";
 
@@ -16,18 +17,25 @@ import { scopeToWorkspace } from "@/lib/workspaces";
 type Supa = SupabaseClient<any, any, any>;
 
 /** One published Autopilot video with a settled result against the account's median. */
-export type SettledResult = { kind: string; multiplier: number };
+export type SettledResult = { kind: string; platform: Platform; multiplier: number };
 
 export type Learning = {
   /** kind -> how many the customer dismissed / how many were made (kept) */
   dismissed: Record<string, number>;
   made: Record<string, number>;
-  /** kind -> settled published videos that did at least as well as the usual post, and those that did less well */
+  /** "platform|kind" -> settled published videos that did at least as well as that platform's usual post, and those that did less well. Platforms are never pooled: each measures differently. */
   results: Record<string, { above: number; below: number }>;
 };
 
 /** A kind needs this many settled results before Autopilot says anything about it. */
-export const MIN_RESULTS = 2;
+export const MIN_RESULTS = 3;
+
+/** "platform|kind" back into a platform name and a kind. */
+function splitKey(key: string): { platform: string; kind: string } {
+  const i = key.indexOf("|");
+  const p = key.slice(0, i) as Platform;
+  return { platform: PLATFORM_NAME[p] ?? p, kind: key.slice(i + 1) };
+}
 
 export function learningFrom(opps: Pick<Opportunity, "kind" | "status">[], settled: SettledResult[] = []): Learning {
   const dismissed: Record<string, number> = {}, made: Record<string, number> = {};
@@ -38,9 +46,10 @@ export function learningFrom(opps: Pick<Opportunity, "kind" | "status">[], settl
   }
   const results: Learning["results"] = {};
   for (const r of settled) {
-    const e = results[r.kind] ?? { above: 0, below: 0 };
+    const key = `${r.platform}|${r.kind}`;
+    const e = results[key] ?? { above: 0, below: 0 };
     if (r.multiplier >= 1) e.above++; else e.below++;
-    results[r.kind] = e;
+    results[key] = e;
   }
   return { dismissed, made, results };
 }
@@ -75,7 +84,7 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
       if (!d.publishedAt || d.deletedAt) continue;
       const r = destinationLine({ ...d, externalPostId: d.externalPostId! }, sources, now);
       if (!r.measured || r.early || r.multiplier == null) continue;
-      out.push({ kind: kindByPost.get(p.id) ?? "other", multiplier: r.multiplier });
+      out.push({ kind: kindByPost.get(p.id) ?? "other", platform: d.platform, multiplier: r.multiplier });
     }
   }
   return out;
@@ -94,10 +103,11 @@ export function learnedLines(l: Learning): string[] {
   if (dis.length) out.push(`The customer dismissed several ${dis.map(([k, n]) => `${typeLabel(k).toLowerCase()} (${n})`).join(", ")} ideas; propose those only when the footage is clearly strong.`);
   const kept = Object.entries(l.made).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
   if (kept.length) out.push(`Videos the customer kept: ${kept.map(([k, n]) => `${typeLabel(k).toLowerCase()} (${n})`).join(", ")}.`);
-  for (const [k, r] of Object.entries(l.results)) {
+  for (const [key, r] of Object.entries(l.results)) {
     const n = r.above + r.below;
     if (n < MIN_RESULTS) continue;
-    out.push(`Published ${typeLabel(k).toLowerCase()} posts from Autopilot (each platform counted on its own): ${r.above} of ${n} did at least as well as the account's usual post once settled (a pattern in a few posts, not proof).`);
+    const { platform, kind } = splitKey(key);
+    out.push(`Published ${typeLabel(kind).toLowerCase()} posts from Autopilot on ${platform}: ${r.above} of ${n} did at least as well as the account's usual ${platform} post once settled. Observed in ${n} posts; it shows what happened, not what caused it.`);
   }
   return out;
 }
@@ -111,8 +121,9 @@ export function resultLines(l: Learning): string[] {
     .filter(([, r]) => r.above + r.below >= MIN_RESULTS)
     .sort((a, b) => (b[1].above + b[1].below) - (a[1].above + a[1].below))
     .slice(0, 6)
-    .map(([k, r]) => {
+    .map(([key, r]) => {
       const n = r.above + r.below;
-      return `${typeLabel(k)}: ${r.above} of ${n} published Autopilot posts did at least as well as your usual post on the same platform.`;
+      const { platform, kind } = splitKey(key);
+      return `${typeLabel(kind)} on ${platform}: ${r.above} of ${n} published Autopilot posts did at least as well as your usual ${platform} post.`;
     });
 }

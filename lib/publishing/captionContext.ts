@@ -21,6 +21,7 @@ import { readKnown, scopeKey } from "./knownUsernames";
 import { mentionsIn } from "./people";
 import { businessLocations, locationInstruction, performanceFacts, type LocationFact, type PastPost, type PerformanceFacts, type WorkspaceFact } from "./captionRules";
 import { PLATFORM_LABEL, type Platform } from "./types";
+import { trustedTtVideos } from "../metrics/tiktok";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -141,8 +142,11 @@ export async function buildCaptionContext(ctx: Ctx, input: CaptionInput): Promis
     wants("instagram") ? settle(getIgSnapshot(client, ownerId, wsId), null) : Promise.resolve(null),
     wants("tiktok")
       ? settle(
-          scopeToWorkspace(client.from("tiktok_connections").select("username, videos").eq("user_id", ownerId), wsId).limit(1)
-            .then((r: { data: unknown }) => ((r.data as { username: string | null; videos: TtVideo[] | null }[] | null) ?? [])[0] ?? null),
+          scopeToWorkspace(client.from("tiktok_connections").select("username, videos, likes_count").eq("user_id", ownerId), wsId).limit(1)
+            .then((r: { data: unknown }) => {
+              const row = ((r.data as { username: string | null; videos: TtVideo[] | null; likes_count: number | null }[] | null) ?? [])[0];
+              return row ? { username: row.username, videos: trustedTtVideos(row).videos } : null;
+            }),
           null,
         )
       : Promise.resolve(null),

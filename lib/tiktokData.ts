@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchMyProfile, fetchMyVideos, refreshAccessToken, type TtProfile, type TtVideo } from "./tiktokAuth";
 import { activeWorkspaceId, workspacesEnabled } from "./workspaces";
-import { ttCountsWithheld } from "./metrics/tiktok";
+import { ttCountsWithheld, trustedTtVideos } from "./metrics/tiktok";
 import { carryBases, observeDay, type ObservedDay, type TtVideoWithBase } from "./tiktokDaily";
 
 export type TikTokAccess = {
@@ -135,13 +135,13 @@ export async function syncTikTok(
 export async function storedTikTokVideos(supabase: SupabaseClient, userId: string, workspaceId?: string | null): Promise<TtVideo[]> {
   try {
     const wsId = workspaceId !== undefined ? workspaceId : (await workspacesEnabled(supabase)) ? await activeWorkspaceId(supabase, userId) : null;
-    let q = supabase.from("tiktok_connections").select("videos").eq("user_id", userId);
+    let q = supabase.from("tiktok_connections").select("videos, likes_count").eq("user_id", userId);
     if (wsId) q = q.eq("workspace_id", wsId);
     const { data } = await q.limit(1);
-    const vids = (((data as { videos?: unknown }[] | null) ?? [])[0]?.videos ?? []) as TtVideo[];
-    if (!Array.isArray(vids)) return [];
-    const withheld = vids.length > 0 && vids.every((v) => !v.views);
-    return vids.filter((v) => v && typeof v.id === "string").map((v) => (withheld ? { ...v, views: null, likes: null, comments: null, shares: null } : v));
+    const row = ((data as { videos?: unknown; likes_count?: number | null }[] | null) ?? [])[0];
+    if (!row || !Array.isArray(row.videos)) return [];
+    // Withheld counts (lib/metrics/tiktok.ts ttCountsWithheld) come back as not reported, never as zeros.
+    return trustedTtVideos(row).videos.filter((v) => v && typeof v.id === "string");
   } catch {
     return [];
   }

@@ -15,11 +15,11 @@ import { requireUsage } from "../planGuard";
 import { loadSources } from "../api/sources";
 import { updateWorkspace } from "../workspaces";
 import type { BrandDetail } from "../profile";
-import type { TtVideo } from "../tiktokAuth";
 import { buildAccountSample, sampleIsEnough } from "./accountSample";
 import { pickReels, readOwnReels } from "./reelRead";
 import { accountLines, postLines, profileLines, readItems, reelLines, type ReadEvent } from "./readStages";
 import { UNDERSTAND_SYSTEM, normalizeUnderstanding, understandPrompt, understandingSchema, type Understanding } from "./understanding";
+import { trustedTtVideos, type TtConnRow } from "../metrics/tiktok";
 
 export type UnderstandResult =
   | { status: "done"; understanding: Understanding }
@@ -73,7 +73,7 @@ export async function runUnderstanding(ctx: Ctx, emit: (e: ReadEvent) => void = 
       ig: src.ig ? { username: src.ig.snap.username, name: src.ig.snap.name, biography: src.ig.snap.biography, followers: src.ig.snap.followers_count, media: src.ig.media } : null,
       fb: src.fb ? { name: src.fb.snap.page_name, followers: src.fb.snap.followers_count, posts: src.fb.snap.posts ?? [] } : null,
       yt: src.yt ? { title: src.yt.channel.title, handle: src.yt.channel.handle, subscribers: src.yt.channel.subscribers, videos: src.yt.topVideos ?? [] } : null,
-      tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: Array.isArray(src.tt.videos) ? (src.tt.videos as TtVideo[]) : [] } : null,
+      tt: src.tt ? { username: (src.tt.username as string | null) ?? null, followers: (src.tt.follower_count as number | null) ?? null, videos: trustedTtVideos(src.tt as TtConnRow).videos } : null,
     });
     if (!sample.facts.length) {
       emit({ type: "stage", id: "accounts", state: "done", ok: false, lines: ["None of your connected accounts returned anything to read."] });

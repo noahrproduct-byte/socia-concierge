@@ -25,12 +25,27 @@ export type DestinationLite = {
   deletedResult?: (Measurement & { measuredAt?: string }) | null;
 };
 
+/**
+ * Where a published post came from, composed from fields SOCIA already stores (no new mapping): the plan item (its
+ * id), whether it carries a creative brief, and the editor project made for it (Autopilot's draft, else Build My
+ * Video's). A post made without a Planner idea has no origin; any link that doesn't exist is null, never guessed.
+ */
+export type ItemOrigin = { itemId: string | null; idea: string; briefed: boolean; project: string | null; projectBy: "autopilot" | "build" | null };
+
+export function originOf(it: Deliverable["weeklyPlan"][number]): ItemOrigin {
+  const project = it.autopilot?.project ?? it.built?.project ?? null;
+  const briefed = Boolean([it.direction, it.production, it.editing].some((t) => typeof t === "string" && t.trim()) || (Array.isArray(it.beats) && it.beats.length));
+  return { itemId: it.id ?? null, idea: it.concept, briefed, project, projectBy: it.autopilot?.project ? "autopilot" : it.built?.project ? "build" : null };
+}
+
 export type ItemOutcome = {
   index: number;
   day: string;
   concept: string;
   format: string;
   predicted: string;
+  /** The idea, brief and editor project this post came from (see originOf). */
+  origin?: ItemOrigin;
   state: ItemState;
   postId: string | null;
   scheduledAt: string | null;
@@ -135,7 +150,7 @@ export function buildPlanOutcome(
     // posted" mark: the video went out elsewhere. A scheduled or published entry is the Calendar's to report.
     const found = postForItem(it, livePosts);
     const post = found && it.posted && (found.status === "draft" || found.status === "failed") ? null : found;
-    const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "" };
+    const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "", origin: originOf(it) };
     if (!post) {
       // Posted outside SOCIA and marked by the person (lib/planPosted.ts). Measured only when it was linked to a post
       // read from the account; a link pasted by hand or no link is posted with no result, never an invented one.
