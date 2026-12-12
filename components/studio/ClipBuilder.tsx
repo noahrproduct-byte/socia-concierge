@@ -38,7 +38,9 @@ import { useSafeZoneGuide } from "./TextOverlay";
 import { zoneIdOf } from "@/lib/safeZones";
 import AudioLayersPanel from "./AudioLayersPanel";
 import { TrackUrlsCtx } from "./remotion/AudioLayers";
-import CreativeReview from "./CreativeReview";
+import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
+import { sampleRender } from "@/lib/studioClips/sampleRender";
+import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
 import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
 import Timeline, { editorKey, type TimelineSelection } from "./Timeline";
@@ -172,6 +174,16 @@ type ExportPhase = "idle" | "checking" | "music" | "rendering" | "inspecting" | 
 const MUSIC_RELOAD_MS = 10_000;
 /** `report`: what SOCIA saw when it watched the finished video (lib/studioClips/renderCheck.ts). */
 type ExportState = { phase: ExportPhase; progress: number; message: string | null; postId: string | null; report?: RenderReport | null; /** the finished file, for Download video (an object URL, freed when the editor closes) */ url?: string | null };
+
+/** How many times a layer song's link is read before the audio panel says it couldn't be loaded. */
+const TRACK_TRIES = 3;
+
+/** Playable links to the person's own playlist songs, by id: the ones the playlist answers for, none on a failed read. */
+async function trackLinks(ids: string[]): Promise<Record<string, string>> {
+  const want = new Set(ids);
+  const j = await fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).catch(() => null) as { tracks?: { id: string; url: string | null }[] } | null;
+  return Object.fromEntries((j?.tracks ?? []).filter((t) => want.has(t.id) && t.url).map((t) => [t.id, t.url as string]));
+}
 
 export default function ClipBuilder({ buildId, title, onBack, fixture, initialPanel }: {
   buildId: string; title: string; onBack: () => void; fixture?: BuildPlayerData;
@@ -451,18 +463,25 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.music) setTrackUrls((u) => ({ ...data.music, ...u })); }, [data?.music]);
   // A song on an audio layer with no link yet (Tell SOCIA added it, or an undo brought it back): the person's own
-  // playlist links, read once per set of missing ids, so it plays in the preview and the export at once.
+  // playlist links, so it plays in the preview and the export at once. A failed read is tried twice more, then the
+  // audio panel names the songs that couldn't be loaded and offers to try again; the export refuses to drop them.
   const missingTracks = mixTrackIds(edl?.audioMix).map((t) => t.trackId).filter((id) => !trackUrls[id]).sort().join(",");
-  const askedTracks = useRef(new Set<string>());
+  const [trackTries, setTrackTries] = useState<{ key: string; n: number }>({ key: "", n: 0 });
   useEffect(() => {
-    if (!missingTracks || fixture || askedTracks.current.has(missingTracks)) return;
-    askedTracks.current.add(missingTracks);
-    fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).then((j: { tracks?: { id: string; url: string | null }[] } | null) => {
-      const want = new Set(missingTracks.split(","));
-      const got = Object.fromEntries((j?.tracks ?? []).filter((t) => want.has(t.id) && t.url).map((t) => [t.id, t.url as string]));
-      if (Object.keys(got).length) setTrackUrls((u) => ({ ...got, ...u }));
-    }).catch(() => {});
-  }, [missingTracks, fixture]);
+    if (!missingTracks || fixture) return;
+    const n = trackTries.key === missingTracks ? trackTries.n : 0;
+    if (n >= TRACK_TRIES) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      void trackLinks(missingTracks.split(",")).then((got) => {
+        if (!alive) return;
+        if (Object.keys(got).length) setTrackUrls((u) => ({ ...got, ...u }));
+        setTrackTries({ key: missingTracks, n: n + 1 });
+      });
+    }, n ? 1500 * n : 0);
+    return () => { alive = false; window.clearTimeout(t); };
+  }, [missingTracks, fixture, trackTries]);
+  const unloadedSongs = useMemo(() => (trackTries.key === missingTracks && trackTries.n >= TRACK_TRIES ? mixTrackIds(edl?.audioMix).filter((t) => !trackUrls[t.trackId]) : []), [trackTries, missingTracks, edl?.audioMix, trackUrls]);
   const musicUrl = edl?.soundtrack ? trackUrls[edl.soundtrack.trackId] ?? null : null;
   /**
    * The one rule (lib/studioClips/musicExport.ts musicLinkBlock): a stored soundtrack with no link from the latest
@@ -805,7 +824,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   // ------------------------------------------------------------- export ----
   // A render that still has a fault after the second try waits here for the person (Save it anyway, or back to the edit).
-  const held = useRef<{ blob: Blob; path: string | null; report: RenderReport | null } | null>(null);
+  const held = useRef<{ blob: Blob; path: string | null; report: RenderReport | null; cut: Edl } | null>(null);
+  const [watched, setWatched] = useState<WatchState>(null);
+  const reviewsRun = useRef(0);
 
   /** Upload the finished video and save the draft; in fixture mode, download it instead. */
   const saveRendered = async (blob: Blob, path: string | null, report: RenderReport | null) => {
@@ -882,6 +903,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         renderBeat = measured && edl.soundtrack ? beatFromStart({ ...measured, trackId: edl.soundtrack.trackId }, musicStart) : null;
         if (ctrl.signal.aborted) { cancelled(); return; }
       }
+      // Every song on an audio layer needs its link: one more read, and the export stops rather than leave a song out.
+      let layerUrls = trackUrls;
+      const unlinked = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
+      if (unlinked.length && !fixture) {
+        layerUrls = { ...(await trackLinks(unlinked.map((t) => t.trackId))), ...layerUrls };
+        const still = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
+        if (still.length) { setExp({ phase: "error", progress: 0, message: `${still.length === 1 ? "A song" : `${still.length} songs`} on the audio layers couldn't be loaded, so the video wasn't made without ${still.length === 1 ? "it" : "them"}. Try again in the Audio section, or remove ${still.length === 1 ? "it" : "them"}.`, postId: null }); return; }
+        setTrackUrls((u) => ({ ...layerUrls, ...u }));
+      }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
       // saved edit and the preview after a reload are one and the same.
       let toRender: Edl = edl;
@@ -904,7 +934,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       // The export waits for the cleaned sound, so the video sounds like the preview.
       const cleaned = cleanOn ? { ...cleanAudio, ...(await cleanFor()) } : {};
       const props = exportProps({ edl: toRender, sources, musicUrl: renderMusicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat: renderBeat });
-      const withTracks = { ...props, trackUrls };
+      const withTracks = { ...props, trackUrls: layerUrls };
       const render = async (message: string | null) => {
         setExp({ phase: "rendering", progress: 0, message, postId: null });
         const { getBlob } = await renderMediaOnWeb({
@@ -943,22 +973,38 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         report = await inspect(blob, again);
       }
       if (renderFaults(report).length) {
-        held.current = { blob, path, report };
+        held.current = { blob, path, report, cut: toRender };
         setExp({ phase: "review", progress: 1, message: null, postId: null, report });
         return;
       }
       await saveRendered(blob, path, report);
+      void reviewExport(blob, toRender, report);
     } catch (e) {
       if (path && (e as Error)?.name === "AbortError") await giveBack(path);
       failExport(e);
     }
   };
   exportRef.current = exportVideo;
+  // The review of the exported video (lib/studioClips/renderedReviewPlan.ts): frames taken from the file just made and
+  // the sound the render check measured, judged once per export and at most twice an editor session. Only on when the
+  // server says so (STUDIO_RENDERED_REVIEW=1); it changes nothing, and each fix goes to Tell SOCIA when the person sends it.
+  const reviewExport = async (blob: Blob, cut: Edl, report: RenderReport | null) => {
+    if (!data?.renderedReview || reviewsRun.current >= MAX_REVIEWS_PER_SESSION) return;
+    reviewsRun.current++;
+    setWatched({ state: "working" });
+    const frames = await sampleRender(blob, framePlan(cut));
+    if (!frames.length) { setWatched(null); return; }
+    const res = await fetch(`/api/studio/builds/${buildId}/rendered-review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: cut, frames, sound: report?.sound ?? null }) }).catch(() => null);
+    const j = res ? await res.json().catch(() => null) : null;
+    if (!res?.ok) { setWatched({ state: "error", message: j?.error ?? "SOCIA couldn't review the video this time." }); return; }
+    if (j?.off || !j?.looked?.frames) { setWatched(null); return; }
+    setWatched({ state: "done", review: j as RenderedReview });
+  };
   const saveAnyway = async () => {
     const h = held.current;
     if (!h) return;
     held.current = null;
-    try { await saveRendered(h.blob, h.path, h.report); } catch (e) { failExport(e); }
+    try { await saveRendered(h.blob, h.path, h.report); void reviewExport(h.blob, h.cut, h.report); } catch (e) { failExport(e); }
   };
   const backToEdit = async () => {
     const h = held.current;
@@ -1308,9 +1354,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           </div>
         </div>
       </div>
-      {data.review && edl && (
+      {(data.review || watched) && edl && (
         <CreativeReview
-          review={data.review}
+          review={data.review ?? { made: [], tips: [], checks: [] }}
+          watched={watched}
           edl={edl}
           clips={reviewClips}
           canEdit={data.canEdit && !busy}
@@ -1357,6 +1404,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             onLive={(next) => { setEdl((cur) => { if (!cur) return cur; const { audioMix: _old, ...rest } = cur; void _old; return next ? { ...rest, audioMix: next } : rest; }); setDirty(true); }}
             onSelect={(id) => setSel(id ? { kind: "audio", index: 0, id } : null)}
             onTrackUrl={(id, url) => setTrackUrls((u) => ({ ...u, [id]: url }))}
+            unloaded={unloadedSongs}
+            onRetryLoad={() => setTrackTries({ key: "", n: 0 })}
           />
         </div>
       )}

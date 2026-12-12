@@ -9,9 +9,12 @@ import { z } from "zod";
 import { addClip, addLayer, clipName, ensureLayer, removeClip, setClip, setMusicFades, setOriginal, moveClip, type AudioMix } from "./audioMix";
 import { matchSfx, sfxList, sfxOf } from "./sfxLibrary";
 import { END_CARD_SEC } from "./teach";
-import type { Edl } from "./types";
+import { pickByMood } from "@/lib/music/mood";
+import { trustedWords } from "./speechTrust";
+import type { Edl, TranscriptWord } from "./types";
 
-export const anchorSchema = z.object({ kind: z.enum(["line", "graphic", "cut", "ending", "stopwatch", "start", "end"]), index: z.number().int().min(1).optional() });
+/** "word": when a spoken word or phrase is first said (`text`); "moment": when an action SOCIA saw in the footage happens (`text`, its label). */
+export const anchorSchema = z.object({ kind: z.enum(["line", "graphic", "cut", "ending", "stopwatch", "start", "end", "word", "moment"]), index: z.number().int().min(1).optional(), text: z.string().min(1).max(60).optional() });
 
 export const audioOpSchemas = [
   /** A sound effect: what it is in the person's words, and when (an output time, or the moment it belongs to). */
@@ -20,7 +23,7 @@ export const audioOpSchemas = [
   z.object({ op: z.literal("sfx_edit"), index: z.union([z.number().int().min(1), z.literal("all")]), atSec: z.number().min(0).optional(), at: anchorSchema.optional(), volume: z.number().min(0).max(2).optional(), change: z.enum(["quieter", "louder"]).optional(), sound: z.string().min(2).max(80).optional() }),
   z.object({ op: z.literal("sfx_remove"), index: z.union([z.number().int().min(1), z.literal("all")]) }),
   /** Another song from the person's playlist from `atSec` (to `endSec`), on a music layer of its own; it crossfades where it overlaps. */
-  z.object({ op: z.literal("music_add"), track: z.string().max(80).optional(), atSec: z.number().min(0), endSec: z.number().min(0).optional() }),
+  z.object({ op: z.literal("music_add"), track: z.string().max(80).optional(), mood: z.string().max(60).optional(), atSec: z.number().min(0), endSec: z.number().min(0).optional() }),
   z.object({ op: z.literal("music_fade"), inSec: z.number().min(0).max(10).optional(), outSec: z.number().min(0).max(10).optional() }),
   /** The clips' own recorded sound over the whole cut: 0 mutes it, 1 as recorded, up to 2. */
   z.object({ op: z.literal("original_audio"), level: z.number().min(0).max(2) }),
@@ -45,13 +48,38 @@ export type AudioCtx = {
   graphics: { start: number; end: number }[];
   cutSec: number;
   playlist?: PlaylistTrack[];
+  /** trusted spoken words at their output times, in order (only those inside the cut's shots) */
+  spoken?: { t: number; end: number; text: string }[];
+  /** the actions SOCIA saw in the footage, at their output times (only those inside the cut's shots) */
+  moments?: { t: number; end: number; label: string }[];
 };
+
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean);
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 /** The sound effects on the cut, in play order, as describeCut numbers them ("sound 1"). */
 export const sfxClips = (mix: AudioMix | undefined) => (mix?.clips ?? []).filter((c) => c.src.kind === "sfx").sort((a, b) => a.at - b.at);
+
+/**
+ * What is said and what happens in the cut, at output times: each shot's trusted words and the footage moments SOCIA
+ * saw, mapped through the shot's trim and speed. Only what plays is listed, so a sound is never put on a moment that
+ * was cut out.
+ */
+export function cutEvents(edl: Edl, clips: { id: string; words?: TranscriptWord[] | null; moments?: { start: number; end: number; label?: string }[] }[], spans: { start: number; end: number }[]): Pick<AudioCtx, "spoken" | "moments"> {
+  const byId = new Map(clips.map((c) => [c.id, c]));
+  const spoken: NonNullable<AudioCtx["spoken"]> = [], moments: NonNullable<AudioCtx["moments"]> = [];
+  edl.segments.forEach((s, i) => {
+    const sp = spans[i]; const c = byId.get(s.clipId);
+    if (!sp || !c) return;
+    const rate = s.motion?.speed?.rate ?? 1;
+    const at = (src: number) => sp.start + (src - s.in) / rate;
+    for (const w of trustedWords(c.words ?? [])) { const a = w.startMs / 1000; if (a >= s.in && a < s.out) spoken.push({ t: r1(at(a)), end: r1(at(Math.min(s.out, w.endMs / 1000))), text: w.text }); }
+    for (const m of c.moments ?? []) { if (!m.label || m.end <= s.in || m.start >= s.out) continue; moments.push({ t: r1(at(Math.max(m.start, s.in))), end: r1(at(Math.min(m.end, s.out))), label: m.label }); }
+  });
+  return { spoken: spoken.sort((a, b) => a.t - b.t), moments: moments.sort((a, b) => a.t - b.t) };
+}
 
 /** The output time a named moment starts at, or null when the cut has no such moment. */
 export function anchorTime(edl: Edl, a: z.infer<typeof anchorSchema>, ctx: AudioCtx): { t: number; end?: number; what: string } | null {
@@ -64,8 +92,26 @@ export function anchorTime(edl: Edl, a: z.infer<typeof anchorSchema>, ctx: Audio
     case "cut": { const c = ctx.cuts[i]; return c && i > 0 ? { t: c.start, end: c.end, what: `on the join into cut ${i + 1}` } : c ? { t: c.start, end: c.end, what: "on the first cut" } : null; }
     case "ending": return edl.endCard && (edl.endCard.cta || edl.endCard.location) ? { t: Math.max(0, ctx.cutSec - END_CARD_SEC), what: "when the ending comes in" } : null;
     case "stopwatch": return edl.stopwatch ? { t: 0, end: ctx.cutSec, what: "while the stopwatch runs" } : null;
+    case "word": {
+      // The first time the phrase is said in the cut, word for word.
+      const want = words(a.text ?? ""), said = ctx.spoken ?? [];
+      if (!want.length) return null;
+      for (let k = 0; k + want.length <= said.length; k++) if (want.every((w, j) => words(said[k + j].text).join(" ") === w)) return { t: said[k].t, end: said[k + want.length - 1].end, what: `when "${a.text}" is said` };
+      return null;
+    }
+    case "moment": {
+      const want = (a.text ?? "").toLowerCase().trim();
+      const m = (ctx.moments ?? []).find((x) => want && (x.label.toLowerCase().includes(want) || want.includes(x.label.toLowerCase())));
+      return m ? { t: m.t, end: m.end, what: `at ${m.label}` } : null;
+    }
   }
 }
+
+/** Why a sound has no moment to go on, in the person's terms. */
+const missingAnchor = (a: z.infer<typeof anchorSchema>, what: string) =>
+  a.kind === "word" ? `"${a.text ?? ""}" isn't said in this cut, so the ${what} wasn't added`
+    : a.kind === "moment" ? `SOCIA didn't see "${a.text ?? ""}" in the shots this cut uses, so the ${what} wasn't added`
+      : `there is no ${a.kind}${a.index ? ` ${a.index}` : ""} on the cut to put the ${what} on`;
 
 export type AudioApply = { edl: Edl; done: string[]; skipped: string[] };
 
@@ -85,7 +131,7 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       const s = matchSfx(op.sound);
       if (!s) { skipped.push(`SOCIA's sound library has no "${op.sound.trim()}" sound yet (it has: ${sfxList()}), so none was added`); break; }
       const w = when(op);
-      if (!w) { skipped.push(op.at ? `there is no ${op.at.kind}${op.at.index ? ` ${op.at.index}` : ""} on the cut to put the ${s.label.toLowerCase()} on` : `say when the ${s.label.toLowerCase()} should play`); break; }
+      if (!w) { skipped.push(op.at ? missingAnchor(op.at, s.label.toLowerCase()) : `say when the ${s.label.toLowerCase()} should play`); break; }
       // A whoosh starts a little early so its loudest part lands on the moment.
       const at = Math.max(0, w.t - s.lead);
       const loop = s.id === "ticks";
@@ -133,7 +179,10 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       const list = ctx.playlist;
       const want = (op.track ?? "").trim().toLowerCase();
       const used = new Set([edl.soundtrack?.trackId, ...(mix?.clips ?? []).map((c) => (c.src.kind === "track" ? c.src.trackId : null))].filter(Boolean));
-      const t = want ? list.find((x) => x.name.toLowerCase() === want) ?? list.find((x) => x.name.toLowerCase().includes(want)) : list.find((x) => !used.has(x.id));
+      // A named song first; else a mood, read only from what is known of each song (lib/music/mood.ts); else the next unused one.
+      const mood = !want && op.mood ? pickByMood(list, op.mood, used as Set<string>) : null;
+      if (!want && op.mood && !mood && list.length) { skipped.push(`no song in your playlist is known to be ${op.mood.trim()} (SOCIA reads a song's mood from its name, or its tempo once measured); name a song, or make one with that mood in Sound`); break; }
+      const t = want ? list.find((x) => x.name.toLowerCase() === want) ?? list.find((x) => x.name.toLowerCase().includes(want)) : mood ? mood.track : list.find((x) => !used.has(x.id));
       if (!t) { skipped.push(list.length ? (want ? `there is no "${op.track}" in your playlist` : "every sound in your playlist is already on this cut; add another in Sound") : "your playlist has no sounds yet; add one in Sound, then ask again"); break; }
       const at = clamp(op.atSec, 0, Math.max(0, ctx.cutSec - 1));
       const end = op.endSec != null ? clamp(op.endSec, at + 1, ctx.cutSec) : ctx.cutSec;
@@ -145,6 +194,7 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       const { mix: m3, clip } = addClip(made.mix, { layer: made.layer.id, src: { kind: "track", trackId: t.id, name: t.name, path: t.path }, at, dur: end - at, volume: edl.soundtrack?.musicVolume ?? 0.6, fadeIn: fade, fadeOut: fade, label: `song from ${r1(at).toFixed(1)}s`, by: "socia" }, ctx.cutSec);
       if (!clip) { skipped.push("the cut already has as many sounds as it can hold"); break; }
       setMix(m3);
+      if (mood) done.push(`picked "${t.name}" for ${mood.mood} ${mood.by === "name" ? "from its name" : "from its tempo"}`);
       done.push(`"${t.name}" plays from ${r1(at).toFixed(1)}s${end < ctx.cutSec - 0.05 ? ` to ${r1(end).toFixed(1)}s` : ""}, fading in over ${fade.toFixed(1)}s`);
       if (edl.soundtrack) done.push(`the first song keeps playing under it; ask to fade it out at ${r1(at).toFixed(1)}s if you want only the new one`);
       break;

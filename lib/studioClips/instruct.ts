@@ -19,7 +19,7 @@ import { settleCut } from "./cutCheck";
 import type { ClipForEdl } from "./edl";
 import { sceneSpans } from "./scenes";
 import { FPS } from "./timeline";
-import { applyAudioOp, audioOpSchemas, describeAudio, isAudioOp, sfxClips, type PlaylistTrack } from "./audioOps";
+import { applyAudioOp, audioOpSchemas, cutEvents, describeAudio, isAudioOp, sfxClips, type PlaylistTrack } from "./audioOps";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -186,7 +186,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
       // Audio only: the cut's shots, text and graphics are left exactly as they are.
       const spans = cutSpans(out);
       const shown = (out.scenes ?? []).length ? sceneSpans(out, words) : [];
-      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist }, sfxOrder);
+      const r = applyAudioOp(out, op, { cuts: spans, graphics: graphicOrder.map((id) => shown.find((g) => g.scene.id === id)).filter(Boolean).map((g) => ({ start: g!.from / FPS, end: (g!.from + g!.durationInFrames) / FPS })), cutSec: spans.at(-1)?.end ?? 0, playlist: audio.playlist, ...cutEvents(out, clips, spans) }, sfxOrder);
       out = r.edl; done.push(...r.done); skipped.push(...r.skipped);
       continue;
     }
@@ -388,6 +388,9 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         break;
       }
       case "regenerate": {
+        // A sound request is answered on the sound alone: a remake with it would replace shots, text and graphics the
+        // person didn't ask about. With any audio operation in the same answer, the remake is dropped and said.
+        if (ops.some(isAudioOp)) { skipped.push("the rest of the video was left as it is: this was a change to the sound"); break; }
         if (op.directive === "asked" && !op.ask?.trim()) { skipped.push("a new cut was needed but what to change was missing; say it again"); break; }
         regenerate = op.directive as RegenerateDirective;
         if (op.directive === "asked") regenerateAsk = op.ask!.trim();
