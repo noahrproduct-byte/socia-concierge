@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanImproveInput, cleanProposal, footagePlan, improveTask, mergeBeats } from "./planImprove";
 import type { PlanBeat } from "./schema";
-import { cleanBeats } from "./planItems";
+import { BEATS_MAX, cleanBeats } from "./planItems";
 
 const CLIP = "11111111-1111-1111-1111-111111111111";
 const beats: PlanBeat[] = [
@@ -40,10 +40,11 @@ describe("Improve the idea", () => {
     expect(mergeBeats(beats, [{ label: "x", from: 0, to: 2, show: "a", reuse: 9 }])![0].takes).toBeUndefined();
     expect(mergeBeats(beats, undefined)).toBe(beats);
   });
-  it("never proposes shots the plan would drop on saving: at most four, in order, within three minutes", () => {
-    const many = Array.from({ length: 7 }, (_, k) => ({ label: `S${k}`, from: k * 40, to: k * 40 + 30, show: "x", say: "", reuse: 0 }));
+  it("never proposes shots the plan would drop on saving: at most BEATS_MAX, in order, within three minutes", () => {
+    const many = Array.from({ length: 16 }, (_, k) => ({ label: `S${k}`, from: 6 + k * 12, to: 6 + k * 12 + 10, show: "x", say: "", reuse: 0 }));
     const p = cleanProposal({ title: "t", hook: "h", concept: "c", why: "", direction: "", editing: "", beats: [{ label: "Late", from: 5, to: 9, show: "y", say: "", reuse: 2 }, ...many] }, input)!;
-    expect(p.beats!.length).toBeLessThanOrEqual(4);
+    expect(p.beats!.length).toBeLessThanOrEqual(BEATS_MAX);
+    expect(p.beats!.length).toBeGreaterThan(4);
     expect(p.beats!.every((b, k, a) => b.to <= 180 && (k === 0 || b.from >= a[k - 1].from))).toBe(true);
     expect(cleanBeats(mergeBeats(beats, p.beats))?.length).toBe(p.beats!.length);
   });
