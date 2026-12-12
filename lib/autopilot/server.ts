@@ -64,9 +64,12 @@ export async function forgetClip(ownerId: string, wsId: string | null, clipId: s
   try {
     const svc = svcOrNull();
     if (!svc) return;
-    const { data } = await exactBrand(svc.from("autopilot_opportunities").select("id, clip_ids, beats").eq("user_id", ownerId).contains("clip_ids", [clipId]), wsId);
-    for (const r of (data ?? []) as { id: string; clip_ids: string[]; beats: { clipId?: string }[] }[]) {
+    const { data } = await exactBrand(svc.from("autopilot_opportunities").select("id, status, clip_ids, beats").eq("user_id", ownerId).contains("clip_ids", [clipId]), wsId);
+    for (const r of (data ?? []) as { id: string; status: string; clip_ids: string[]; beats: { clipId?: string }[] }[]) {
+      // An idea waiting to be made loses a clip it needed: it stops being made until discovery looks at it again.
+      const open = ["ready", "almost", "needs_footage", "low_quality", "failed"].includes(r.status);
       await svc.from("autopilot_opportunities").update({
+        ...(open ? { status: "stale", reason: "A clip it used was deleted. SOCIA will look at it again with your other footage." } : {}),
         clip_ids: r.clip_ids.filter((c) => c !== clipId),
         beats: (Array.isArray(r.beats) ? r.beats : []).filter((b) => b?.clipId !== clipId),
         updated_at: new Date().toISOString(),
@@ -145,11 +148,28 @@ export async function setClipFeedback(svc: Supa, ownerId: string, wsId: string |
 }
 
 /** Credits Autopilot spent for this brand this month (spends less refunds), from the shared credit ledger. */
-export async function spentThisMonth(svc: Supa, ownerId: string, wsId: string | null, now = new Date()): Promise<number> {
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-  const { data, error } = await svc.from("credit_ledger").select("amount").eq("user_id", ownerId).eq("ref_kind", "autopilot").like("ref_id", `${brandKey(wsId)}:%`).gte("created_at", start);
-  if (error) return 0;
-  return Math.max(0, -((data ?? []) as { amount: number }[]).reduce((a, r) => a + (r.amount ?? 0), 0));
+/**
+ * Automatic videos charged since `since`, from the credit ledger: one entry per attempt whose spend falls in the
+ * window, net of its own refund (a refund of an earlier spend is ignored). Manual makes ("manual:" refs) never match.
+ * Null when the ledger can't be read: callers hold rather than treat it as nothing spent.
+ */
+async function autoSpends(svc: Supa, ownerId: string, wsId: string | null, since: Date): Promise<number[] | null> {
+  const { data, error } = await svc.from("credit_ledger").select("amount, ref_id, created_at").eq("user_id", ownerId).eq("ref_kind", "autopilot").like("ref_id", `${brandKey(wsId)}:%`).gte("created_at", since.toISOString());
+  if (error) return null;
+  const net = new Map<string, { spent: boolean; sum: number }>();
+  for (const r of (data ?? []) as { amount: number; ref_id: string }[]) {
+    const e = net.get(r.ref_id) ?? { spent: false, sum: 0 };
+    if ((r.amount ?? 0) < 0) e.spent = true;
+    e.sum += r.amount ?? 0;
+    net.set(r.ref_id, e);
+  }
+  return Array.from(net.values()).filter((e) => e.spent && e.sum < 0).map((e) => -e.sum);
+}
+
+/** Credits automatic videos used this calendar month (UTC); null when the ledger can't be read. */
+export async function spentThisMonth(svc: Supa, ownerId: string, wsId: string | null, now = new Date()): Promise<number | null> {
+  const rows = await autoSpends(svc, ownerId, wsId, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
+  return rows == null ? null : rows.reduce((a, n) => a + n, 0);
 }
 
 /**
@@ -167,8 +187,8 @@ export function weekStart(now = new Date()): Date {
   return d;
 }
 
-/** Videos Autopilot started for this brand this week (made or being made). */
-export async function startedThisWeek(svc: Supa, ownerId: string, wsId: string | null, now = new Date()): Promise<number> {
-  const { count } = await exactBrand(svc.from("autopilot_opportunities").select("id", { count: "exact", head: true }).eq("user_id", ownerId).in("status", ["creating", "created"]).gte("started_at", weekStart(now).toISOString()), wsId);
-  return count ?? 0;
+/** Automatic videos charged for this brand this week (Monday UTC), refunded ones and manual makes left out; null when unreadable. */
+export async function startedThisWeek(svc: Supa, ownerId: string, wsId: string | null, now = new Date()): Promise<number | null> {
+  const rows = await autoSpends(svc, ownerId, wsId, weekStart(now));
+  return rows == null ? null : rows.length;
 }

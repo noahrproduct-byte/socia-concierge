@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest";
 import { libraryObservations, observe, promptLine, searchObservations, type LibraryRow, type Observation } from "./observations";
 import { decide, footageSig, nextStatus, recommend, type Proposal } from "./classify";
 import { parseDiscovery, promptClips, discoveryMessage } from "./discover";
-import { afterNotes, footageWords, guideFor, withinLimits } from "./create";
+import { afterNotes, footageWords, friendly, guideFor, HOLD_COPY, withinLimits } from "./create";
 import { dueBrands, DEBOUNCE_MS } from "./run";
-import { budgetNotice, missingNotice, readyNotice, suggestNotice } from "./notify";
+import { budgetNotice, failedNotice, missingNotice, readyNotice, suggestNotice } from "./notify";
 import { cleanMemory, conceptKey, settingsFromRow, settingsPatch, oppFromRow } from "./types";
 import { creditRefId, weekStart } from "./server";
 import { learnedLines, learningFrom } from "./learning";
@@ -175,6 +175,23 @@ describe("limits and money", () => {
     expect(withinLimits(s, { week: 2, spent: 0 }, 3)).toBe("weekly");
     expect(withinLimits(s, { week: 0, spent: 8 }, 3)).toBe("budget");
     expect(withinLimits({ ...s, mode: "suggest" }, { week: 0, spent: 0 }, 3)).toBe("mode");
+  });
+  it("never treats usage it couldn't read as nothing used", () => {
+    const s = { mode: "auto_create" as const, weeklyMax: 2, monthlyCredits: 10 };
+    expect(withinLimits(s, { week: null, spent: 0 }, 3)).toBe("unread");
+    expect(withinLimits(s, { week: 0, spent: null }, 3)).toBe("unread");
+  });
+  it("only says credits were given back when the refund went through", () => {
+    expect(friendly("TypeError: x is undefined", true)).toMatch(/given back/);
+    expect(friendly("TypeError: x is undefined", false)).not.toMatch(/were given back/);
+    const o = { id: "o1", title: "Pour-over", startedAt: "2026-12-12T10:00:00.000Z" };
+    expect(failedNotice(o, true, 1).body).not.toMatch(/twice/);
+    expect(failedNotice(o, true, 2).body).toMatch(/twice/);
+    expect(failedNotice(o, false, 2).body).not.toMatch(/were given back/);
+    expect(failedNotice(o, true, 1).fingerprint).not.toBe(failedNotice({ ...o, startedAt: "2026-12-13T10:00:00.000Z" }, true, 1).fingerprint);
+  });
+  it("explains every hold in plain words without em dashes", () => {
+    for (const line of Object.values(HOLD_COPY)) { expect(line).not.toMatch(/\u2014/); expect(line.length).toBeGreaterThan(10); }
   });
   it("charges one attempt once: the reference names the brand, the idea and the attempt", () => {
     expect(creditRefId("ws1", "o1", "2026-12-12T10:00:00.000Z")).toBe(`ws1:o1:${Date.parse("2026-12-12T10:00:00.000Z")}`);

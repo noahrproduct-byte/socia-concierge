@@ -26,7 +26,7 @@ type State = {
   settings?: AutopilotSettings | null;
   opportunities?: Opportunity[];
   costs: { video: number; analysis: number };
-  usage?: { spentThisMonth: number; startedThisWeek: number; balance: number | null };
+  usage?: { spentThisMonth: number | null; startedThisWeek: number | null; balance: number | null };
   library?: { total: number; pending: number; query: string; clips: Clip[] };
 };
 
@@ -200,7 +200,9 @@ export default function AutopilotPage() {
         <p className="ap-line">{MODE_LINE[s.mode]}</p>
         {s.mode === "auto_create" && (
           <p className="ap-meta">
-            This month: {n(data.usage?.spentThisMonth ?? 0)} of {n(s.monthlyCredits)} Autopilot credits. This week: {data.usage?.startedThisWeek ?? 0} of {s.weeklyMax} automatic videos.
+            {data.usage && data.usage.spentThisMonth != null && data.usage.startedThisWeek != null
+              ? `This month: ${n(data.usage.spentThisMonth)} of ${n(s.monthlyCredits)} Autopilot credits. This week: ${data.usage.startedThisWeek} of ${s.weeklyMax} automatic videos.`
+              : "SOCIA couldn't read this month's Autopilot use just now. No automatic video starts until it can."}
             {data.usage?.balance != null ? ` Credit balance: ${n(data.usage.balance)}.` : ""}
           </p>
         )}
@@ -364,7 +366,7 @@ export default function AutopilotPage() {
         body={(
           <div className="ap-confirm">
             <p>When your footage covers a whole video, SOCIA makes it as an editable draft and tells you. It never posts anything.</p>
-            <p>Each automatic video uses {n(data.costs.video)} credits from your monthly balance, the same as making a video from a prompt. At up to {s.weeklyMax} a week that is at most about {n(Math.ceil(weeklyCredits * 52 / 12))} credits a month.</p>
+            <p>Each automatic video uses {n(data.costs.video)} credits from your monthly balance, the same as making a video from a prompt. At up to {s.weeklyMax} a week, that is about {n(Math.ceil(weeklyCredits * 52 / 12))} credits in a typical month. The budget below is the firm limit.</p>
             <Field label="Most credits Autopilot may use this month" hint="It stops making videos when this is reached and tells you. You can change it any time.">
               <Input type="number" min={0} inputMode="numeric" value={budgetDraft} onChange={(e) => setBudgetDraft(e.target.value)} />
             </Field>
@@ -396,7 +398,8 @@ function OppRow({ o, clips, mode, canDraft, busy, costs, onAction }: { o: Opport
       {o.summary && <p className="ap-line">{o.summary}</p>}
       {o.recommendation && (o.status === "almost" || o.status === "needs_footage" || o.status === "low_quality") && <p className="ap-tip">{o.recommendation}</p>}
       {o.status === "ready" && mode === "auto_create" && <p className="ap-meta">Next in line. SOCIA makes it within your weekly and monthly limits.</p>}
-      {o.status === "failed" && <p className="ap-err">{o.lastError ?? "It didn't come out. The credits were given back."}</p>}
+      {o.status === "failed" && <p className="ap-err">{o.lastError ?? "It didn't come out."}</p>}
+      {o.status === "ready" && o.lastError && <p className="ap-err">{o.lastError}</p>}
       {shots.length > 0 && (
         <ol className="ap-beats" aria-label="The shots it uses">
           {shots.map((b, i) => <li key={i}><span className="ap-beat-role">{b.role === "hook" ? "Opening" : b.role === "payoff" ? "Ending" : b.role === "talk" ? "Talking" : b.role === "broll" ? "Cutaway" : "Step"}</span> {b.label || b.clip!.subject} <span className="ap-meta">({b.clip!.subject}, {Math.round(b.start)} to {Math.round(b.end)} sec)</span></li>)}
@@ -404,7 +407,8 @@ function OppRow({ o, clips, mode, canDraft, busy, costs, onAction }: { o: Opport
       )}
       {canDraft && o.status !== "creating" && (
         <div className="ap-row">
-          {(o.status === "ready" || o.status === "failed") && <Button size="sm" variant="primary" busy={busy === `make:${o.id}`} onClick={() => onAction(o.id, "make")}>Make this video ({costs.video} credits)</Button>}
+          {(o.status === "ready" || o.status === "failed") && mode === "off" && <p className="ap-meta">Turn on Suggest or Auto create to make it.</p>}
+          {(o.status === "ready" || o.status === "failed") && mode !== "off" && <Button size="sm" variant="primary" busy={busy === `make:${o.id}`} onClick={() => onAction(o.id, "make")}>Make this video ({costs.video} credits)</Button>}
           <Button size="sm" variant="ghost" busy={busy === `dismiss:${o.id}`} onClick={() => onAction(o.id, "dismiss")}>Dismiss</Button>
         </div>
       )}

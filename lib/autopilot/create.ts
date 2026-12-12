@@ -13,6 +13,7 @@ import { aiBudgetDenied } from "@/lib/aiSpend";
 import { actionCredits } from "@/lib/credits/config";
 import { creditBalance, refundCredits, spendCredits, CreditsError } from "@/lib/credits/ledger";
 import { getWorkspace } from "@/lib/workspaces";
+import { markCutCounted } from "@/lib/studioClips/cutMeter";
 import { accountContext, buildFromBrief, copyClipsInto, createProject, clipRows } from "@/lib/studioClips/server";
 import { monthKey } from "@/lib/aiSpend";
 import { budgetNotice, failedNotice, notifyBrand, readyNotice } from "./notify";
@@ -27,17 +28,34 @@ export const MAX_ATTEMPTS = 2;
 /** A video still "being made" after this long died with its function: it is retried or failed, and refunded. */
 export const STALE_CREATING_MS = 15 * 60_000;
 
+export type HoldWhy = "weekly" | "budget" | "credits" | "plan" | "ai_ceiling" | "mode" | "busy" | "not_ready" | "unread";
+
+/** Why a video wasn't started, for the person who asked. Nothing is charged in any of these. */
+export const HOLD_COPY: Record<HoldWhy, string> = {
+  weekly: "Autopilot reached this week's automatic videos.",
+  budget: "Autopilot reached this month's credit budget.",
+  credits: "Your account doesn't have enough credits for this video. Nothing was charged.",
+  plan: "Your plan doesn't include more AI-made videos this month. Nothing was charged.",
+  ai_ceiling: "Your account reached this month's AI limit. Nothing was charged.",
+  mode: "Turn on Autopilot first.",
+  busy: "SOCIA is already making this video.",
+  not_ready: "SOCIA is still looking at your newest footage. Try again in a few minutes. Nothing was charged.",
+  unread: "SOCIA couldn't check your credits just now. Nothing was charged. Try again in a minute.",
+};
+
 export type CreateOutcome =
   | { status: "created"; projectId: string; buildId: string; seconds: number }
-  | { status: "held"; why: "weekly" | "budget" | "credits" | "plan" | "ai_ceiling" | "mode" | "busy" | "not_ready" }
+  | { status: "held"; why: HoldWhy }
   | { status: "failed"; error: string };
 
 /** The cost of one video: the existing price of an AI-made video (lib/credits/config.ts video_builds). No new price. */
 export const videoCredits = (): number => actionCredits("video_builds");
 
 /** Whether an automatic video may start now under the customer's limits. Pure. */
-export function withinLimits(s: Pick<AutopilotSettings, "mode" | "weeklyMax" | "monthlyCredits">, used: { week: number; spent: number }, cost: number): "ok" | "mode" | "weekly" | "budget" {
+export function withinLimits(s: Pick<AutopilotSettings, "mode" | "weeklyMax" | "monthlyCredits">, used: { week: number | null; spent: number | null }, cost: number): "ok" | "mode" | "weekly" | "budget" | "unread" {
   if (s.mode !== "auto_create") return "mode";
+  // Usage that couldn't be read never counts as nothing used.
+  if (used.week == null || used.spent == null) return "unread";
   if (used.week >= s.weeklyMax) return "weekly";
   if (used.spent + cost > s.monthlyCredits) return "budget";
   return "ok";
@@ -102,29 +120,49 @@ async function release(svc: Supa, ownerId: string, id: string, patch: Record<str
   await svc.from("autopilot_opportunities").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).eq("user_id", ownerId);
 }
 
-export async function createVideo(c: Ctx, oppId: string, now = new Date()): Promise<CreateOutcome> {
+/**
+ * Everything checked before anything is claimed or charged: plan, limits (automatic only), the AI ceiling and the
+ * balance. An automatic video also waits while footage changed since the last discovery pass, so a deleted or new
+ * clip is looked at before a video is made from it.
+ */
+export async function precheck(c: Ctx, now = new Date()): Promise<{ ok: true; ent: Entitlements } | { ok: false; why: HoldWhy }> {
   const { svc, ownerId, wsId, settings } = c;
   const ent: Entitlements = await getEntitlements(svc, ownerId);
-  if (!canUseFeature(ent, "autopilot")) return { status: "held", why: "plan" };
-  if ((ent.config.meters.video_builds ?? 0) <= 0) return { status: "held", why: "plan" };
+  if (!canUseFeature(ent, "autopilot")) return { ok: false, why: "plan" };
+  if ((ent.config.meters.video_builds ?? 0) <= 0) return { ok: false, why: "plan" };
   const cost = videoCredits();
   const month = monthKey(now);
   const owner = { userId: ownerId, workspaceId: wsId };
-
   if (!c.manual) {
+    if (settings.libraryChangedAt && (!settings.discoveredAt || settings.libraryChangedAt > settings.discoveredAt)) return { ok: false, why: "not_ready" };
     const [week, spent] = await Promise.all([startedThisWeek(svc, ownerId, wsId, now), spentThisMonth(svc, ownerId, wsId, now)]);
     const lim = withinLimits(settings, { week, spent }, cost);
     if (lim !== "ok") {
-      if (lim !== "mode") await notifyBrand(svc, owner, settings.notify, [{ kind: "budget", alert: budgetNotice(month, lim, weekStart(now).toISOString().slice(0, 10)) }]);
-      return { status: "held", why: lim };
+      if (lim === "weekly" || lim === "budget") await notifyBrand(svc, owner, settings.notify, [{ kind: "budget", alert: budgetNotice(month, lim, weekStart(now).toISOString().slice(0, 10)) }]);
+      return { ok: false, why: lim };
     }
   }
-  if (await aiBudgetDenied(ownerId, ent)) return { status: "held", why: "ai_ceiling" };
+  if (await aiBudgetDenied(ownerId, ent)) return { ok: false, why: "ai_ceiling" };
   const balance = await creditBalance(ownerId, ent, now).catch(() => null);
-  if (balance == null || balance < cost) {
+  if (balance == null) return { ok: false, why: "unread" };
+  if (balance < cost) {
     if (!c.manual) await notifyBrand(svc, owner, settings.notify, [{ kind: "budget", alert: budgetNotice(month, "credits") }]);
-    return { status: "held", why: "credits" };
+    return { ok: false, why: "credits" };
   }
+  return { ok: true, ent };
+}
+
+export async function createVideo(c: Ctx, oppId: string, now = new Date()): Promise<CreateOutcome> {
+  const { svc, ownerId, wsId, settings } = c;
+  const pre = await precheck(c, now);
+  if (!pre.ok) {
+    // Asked for by a person: the reason shows on the idea itself, so the button never just stops.
+    if (c.manual) await svc.from("autopilot_opportunities").update({ last_error: HOLD_COPY[pre.why], updated_at: new Date().toISOString() }).eq("id", oppId).eq("user_id", ownerId).in("status", ["ready", "failed"]);
+    return { status: "held", why: pre.why };
+  }
+  const ent = pre.ent;
+  const cost = videoCredits();
+  const owner = { userId: ownerId, workspaceId: wsId };
 
   const o = await claim(svc, ownerId, oppId, Boolean(c.manual));
   if (!o) return { status: "held", why: "busy" };
@@ -152,6 +190,8 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     const acct = await accountContext(svc, ownerId, ws && !ws.isDefault ? ws : null, wsId);
     const guide = guideFor(o, names, settings.platforms);
     const build = await buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, reference: null });
+    // The video was paid for here: opening it in the editor must not count it again (lib/studioClips/cutMeter.ts).
+    await markCutCounted(svc, ownerId, wsId, build.id);
     const notes = afterNotes(o, c.observations);
     await release(svc, ownerId, o.id, { status: "created", build_id: build.id, credits: cost, recommendation: notes, reason: `Made from ${copies.length} clip${copies.length === 1 ? "" : "s"}.`, last_error: null });
     await notifyBrand(svc, owner, settings.notify, [{ kind: "ready", alert: readyNotice({ ...o, projectId: project.id }, build.durationSec, footageWords(o, c.observations)) }]);
@@ -162,16 +202,16 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     console.error("[autopilot] create failed:", msg);
     const refunded = (await refundCredits(ownerId, ref, "Autopilot video didn't finish")) != null;
     const last = c.manual || o.attempts >= MAX_ATTEMPTS;
-    await release(svc, ownerId, o.id, { status: last ? "failed" : "ready", last_error: friendly(msg) });
-    if (last) await notifyBrand(svc, owner, settings.notify, [{ kind: "failed", alert: failedNotice(o, refunded) }]);
-    return { status: "failed", error: friendly(msg) };
+    await release(svc, ownerId, o.id, { status: last ? "failed" : "ready", last_error: friendly(msg, refunded) });
+    if (last) await notifyBrand(svc, owner, settings.notify, [{ kind: "failed", alert: failedNotice(o, refunded, c.manual ? 1 : o.attempts) }]);
+    return { status: "failed", error: friendly(msg, refunded) };
   }
 }
 
 /** A failure the customer can read: plan and storage messages as they are, anything technical as a plain sentence. */
-function friendly(msg: string): string {
+export function friendly(msg: string, refunded: boolean): string {
   if (/plan|storage|limit|clip|credits?/i.test(msg) && msg.length < 200 && !/\b(TypeError|undefined|null|stack|ECONN|fetch failed)\b/.test(msg)) return msg;
-  return "The video didn't come out this time. The credits were given back.";
+  return refunded ? "The video didn't come out this time. The credits were given back." : "The video didn't come out this time. If credits were taken, they will be given back.";
 }
 
 /**
@@ -187,23 +227,35 @@ export async function recoverStale(svc: Supa, now = Date.now()): Promise<number>
     const o = oppFromRow(row);
     const ownerId = String(row.user_id), wsId = typeof row.workspace_id === "string" ? row.workspace_id : null;
     // Automatic or asked for: whichever was spent is refunded (a refund without a matching spend does nothing).
-    for (const manual of [false, true]) await refundCredits(ownerId, { kind: "autopilot", id: creditRefId(wsId, o.id, o.startedAt ?? "", manual) }, "Autopilot video didn't finish");
+    let refunded = true;
+    for (const manual of [false, true]) if ((await refundCredits(ownerId, { kind: "autopilot", id: creditRefId(wsId, o.id, o.startedAt ?? "", manual) }, "Autopilot video didn't finish")) == null) refunded = false;
     const last = o.attempts >= MAX_ATTEMPTS;
-    await svc.from("autopilot_opportunities").update({ status: last ? "failed" : "ready", last_error: "The video didn't finish. The credits were given back.", updated_at: new Date(now).toISOString() }).eq("id", o.id).eq("user_id", ownerId).eq("status", "creating");
+    await svc.from("autopilot_opportunities").update({ status: last ? "failed" : "ready", last_error: refunded ? "The video didn't finish. The credits were given back." : "The video didn't finish. If credits were taken, they will be given back.", updated_at: new Date(now).toISOString() }).eq("id", o.id).eq("user_id", ownerId).eq("status", "creating");
     n++;
   }
   return n;
 }
 
-/** The next automatic video to make: the oldest ready opportunity of a brand on Auto create. */
-export async function nextReady(svc: Supa): Promise<{ id: string; ownerId: string; wsId: string | null } | null> {
+/**
+ * Automatic videos waiting to be made, oldest first, one per brand on Auto create, so a brand held by its own limits
+ * never blocks the others: the job tries them in turn until one starts.
+ */
+export async function readyQueue(svc: Supa, limit = 10): Promise<{ id: string; ownerId: string; wsId: string | null }[]> {
   const { data: brands } = await svc.from("autopilot_settings").select("user_id, workspace_id").eq("mode", "auto_create").limit(500);
   const owners = Array.from(new Set(((brands ?? []) as { user_id: string }[]).map((b) => b.user_id)));
-  if (!owners.length) return null;
-  const { data } = await svc.from("autopilot_opportunities").select("id, user_id, workspace_id").eq("status", "ready").in("user_id", owners.slice(0, 200)).order("updated_at").limit(20);
+  if (!owners.length) return [];
+  const { data } = await svc.from("autopilot_opportunities").select("id, user_id, workspace_id").eq("status", "ready").in("user_id", owners.slice(0, 200)).order("updated_at").limit(200);
   const on = new Set(((brands ?? []) as { user_id: string; workspace_id: string | null }[]).map((b) => `${b.user_id}:${b.workspace_id ?? ""}`));
-  const row = ((data ?? []) as { id: string; user_id: string; workspace_id: string | null }[]).find((r) => on.has(`${r.user_id}:${r.workspace_id ?? ""}`));
-  return row ? { id: row.id, ownerId: row.user_id, wsId: row.workspace_id } : null;
+  const seen = new Set<string>();
+  const out: { id: string; ownerId: string; wsId: string | null }[] = [];
+  for (const r of (data ?? []) as { id: string; user_id: string; workspace_id: string | null }[]) {
+    const key = `${r.user_id}:${r.workspace_id ?? ""}`;
+    if (!on.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: r.id, ownerId: r.user_id, wsId: r.workspace_id });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 export { brandKey };

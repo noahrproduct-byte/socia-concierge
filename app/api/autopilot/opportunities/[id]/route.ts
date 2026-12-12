@@ -7,8 +7,7 @@ import { deny } from "@/lib/planGuard";
 import { errorResponse } from "@/lib/dbError";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isMissing, noteLibraryChanged, readLibrary, readSettings, SETUP_HINT } from "@/lib/autopilot/server";
-import { createVideo, videoCredits } from "@/lib/autopilot/create";
-import { creditBalance } from "@/lib/credits/ledger";
+import { createVideo, HOLD_COPY, precheck } from "@/lib/autopilot/create";
 import { OPEN_STATUSES, isOppStatus, oppFromRow } from "@/lib/autopilot/types";
 
 export const runtime = "nodejs";
@@ -45,12 +44,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (action === "make") {
       if (status !== "ready" && status !== "failed") return NextResponse.json({ error: status === "creating" ? "SOCIA is already making this video." : "This idea isn't ready to make yet." }, { status: 409 });
       if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "SOCIA's AI isn't available right now. Nothing was charged." }, { status: 503 });
-      const balance = await creditBalance(ctx.ownerId, ent).catch(() => null);
-      if (balance != null && balance < videoCredits()) return NextResponse.json({ error: `This needs ${videoCredits()} credits and your balance is ${balance}. Nothing was charged.` }, { status: 402 });
       const { settings } = await readSettings(svc, ctx.ownerId, wsId);
-      if (settings.mode === "off") return NextResponse.json({ error: "Turn on Autopilot first." }, { status: 409 });
+      if (settings.mode === "off") return NextResponse.json({ error: HOLD_COPY.mode }, { status: 409 });
       const lib = await readLibrary(svc, ctx.ownerId, wsId);
       const observations = new Map(lib.observations.map((o) => [o.clipId, o] as const));
+      // Every reason not to start is answered now, before the 202: the button never shows progress that won't happen.
+      const pre = await precheck({ svc, ownerId: ctx.ownerId, wsId, settings, observations, manual: { viewerId: r.viewerId } });
+      if (!pre.ok) return NextResponse.json({ error: HOLD_COPY[pre.why] }, { status: pre.why === "credits" ? 402 : pre.why === "unread" ? 503 : 409 });
       after(async () => {
         const out = await createVideo({ svc, ownerId: ctx.ownerId, wsId, settings, observations, manual: { viewerId: r.viewerId } }, id);
         console.log("[autopilot] make", JSON.stringify({ opportunity: id, status: out.status, ...(out.status === "held" ? { why: out.why } : {}) }));

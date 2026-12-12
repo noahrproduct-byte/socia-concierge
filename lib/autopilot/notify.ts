@@ -54,12 +54,12 @@ export function budgetNotice(month: string, why: "budget" | "credits" | "weekly"
   return { ...base, severity: "warning", fingerprint: `autopilot:limit:${why}:${why === "weekly" ? weekKey ?? month : month}`, ...copy, evidence: { why, month }, entityRef: AUTOPILOT_HREF };
 }
 
-/** A genuine failure after the last retry. The credits were given back. */
-export function failedNotice(o: Pick<Opportunity, "id" | "title">, refunded: boolean): AlertCandidate {
+/** A genuine failure after the last try. One notice per attempt (a later retry that fails says so again). */
+export function failedNotice(o: Pick<Opportunity, "id" | "title" | "startedAt">, refunded: boolean, tries: number): AlertCandidate {
   return {
-    ...base, severity: "warning", fingerprint: `autopilot:${o.id}:failed`,
+    ...base, severity: "warning", fingerprint: `autopilot:${o.id}:failed:${Date.parse(o.startedAt ?? "") || 0}`,
     title: `Couldn't make: ${o.title}`,
-    body: `SOCIA tried twice and the video didn't come out.${refunded ? " The credits were given back." : ""} You can try again from Autopilot.`,
+    body: `${tries >= 2 ? "SOCIA tried twice and the video didn't come out." : "The video didn't come out."}${refunded ? " The credits were given back." : " If credits were taken, they will be given back."} You can try again from Autopilot.`,
     evidence: { opportunity: o.id }, entityRef: AUTOPILOT_HREF,
   };
 }

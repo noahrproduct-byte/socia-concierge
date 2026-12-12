@@ -4,7 +4,7 @@ import { isCronRequest } from "@/lib/cronAuth";
 import { budgetedJob } from "@/lib/jobBudget";
 import { brandFromRow, discoverBrand, dueBrands, finishOrphanFootage, lockBrand, unlockBrand } from "@/lib/autopilot/run";
 import { isMissing, readLibrary } from "@/lib/autopilot/server";
-import { createVideo, nextReady, recoverStale } from "@/lib/autopilot/create";
+import { createVideo, readyQueue, recoverStale } from "@/lib/autopilot/create";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -37,11 +37,13 @@ async function run(req: Request) {
         await unlockBrand(svc, String(row.id));
       }
     }
-    // Then at most one automatic video per run, for a brand on Auto create, when there is time to make it.
+    // Then at most one automatic video per run, for a brand on Auto create, when there is time to make it. Brands held
+    // by their own limits are passed over (nothing is claimed or charged for them), so one never blocks the rest.
     summary.recovered = await recoverStale(svc).catch(() => 0);
-    if (Date.now() < deadlineAt - 210_000) {
-      const next = await nextReady(svc).catch(() => null);
-      if (next) {
+    const queue = Date.now() < deadlineAt - 210_000 ? await readyQueue(svc).catch(() => []) : [];
+    for (const next of queue) {
+      if (summary.made === "created" || String(summary.made ?? "") === "failed" || Date.now() >= deadlineAt - 210_000) break;
+      {
         const { data: srow } = await (next.wsId ? svc.from("autopilot_settings").select("*").eq("user_id", next.ownerId).eq("workspace_id", next.wsId) : svc.from("autopilot_settings").select("*").eq("user_id", next.ownerId).is("workspace_id", null)).maybeSingle();
         if (srow && (await lockBrand(svc, String(srow.id)))) {
           try {
