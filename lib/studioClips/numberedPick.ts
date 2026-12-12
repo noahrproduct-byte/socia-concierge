@@ -74,6 +74,13 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
   const shots = shotsOf(t.segments);
   if (shots.length < 2 || shots.length > NUMBERED_MAX) return edl;
   const cardAt = edl.endCard ? t.durationSec - END_CARD_SEC : t.durationSec;
+  // A line near the top (the opening line) would sit under the numbers: then they go in the lower half, where no
+  // captions are (2026-12-11: the "1" card covered "Which one is your favorite?").
+  const topLine = edl.text.some((x) => !NUMBER_ONLY.test(x.text) && (x.slot ? x.slot === "top" : x.role === "opening"));
+  const captionsOn = Boolean(edl.captions && !edl.captionsOff);
+  // Not when a line sits in the middle of the frame: the lower half would put the number on it.
+  const middleLine = edl.text.some((x) => x.slot === "middle" || (!x.slot && (x.presetId === "step_label" || x.presetId === "chapter" || x.presetId === "big_stat")));
+  const place = topLine && !captionsOn && !middleLine ? ("lower" as const) : undefined;
   const numberOf = new Map<string, number>();
   const numbers: EdlScene[] = [];
   for (let i = 0; i < shots.length; i++) {
@@ -84,7 +91,7 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
     const next = i + 1 < shots.length ? shots[i + 1].startSec - NUMBER_LEAD_OUT : t.durationSec;
     const dur = r2(Math.min(next, cardAt, at + NUMBER_MAX_SEC) - at);
     if (dur < NUMBER_MIN_SEC) return edl;
-    numbers.push({ id: `g${i + 1}`, kind: "counter", key: "", atSec: at, dur, text: String(n), still: true });
+    numbers.push({ id: `g${i + 1}`, kind: "counter", key: "", atSec: at, dur, text: String(n), still: true, plain: true, ...(place ? { place } : {}) });
   }
   // The model's own number lines and number key go: the graphics say it, one per shot. Other graphics would sit on
   // top of the numbers, so the numbers are the cut's graphics.
@@ -104,7 +111,9 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
     }
   }
   text = text.sort((a, b) => a.at - b.at);
-  return { ...edl, text, notes, scenes: numbers };
+  // The post's ask that names the numbers ("Comment 1, 2 or 3 for your favorite") names the right ones.
+  const cta = edl.cta && /\bcomment/i.test(edl.cta) && /\b\d\b[^.]*\bor\b[^.]*\b\d\b/.test(edl.cta) ? `Comment your favorite, 1 to ${numberOf.size}` : edl.cta;
+  return { ...edl, text, notes, cta, scenes: numbers };
 }
 
 /** Whether a cut carries the numbers the person asked for, one on every shot: SOCIA adds no pictures over those. */

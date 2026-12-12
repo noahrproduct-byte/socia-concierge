@@ -77,6 +77,8 @@ export type EdlScene = {
   chart?: "bar" | "line";
   /** counter: shows its number from the start instead of counting up to it (a number on each shot, numberedPick.ts) */
   still?: true;
+  /** counter: the number on its own, big over the picture, with no card behind it (Noah, 2026-12-11: "just the number itself") */
+  plain?: true;
 };
 
 export const MAX_SCENES = 6;
@@ -378,6 +380,7 @@ function sanitizeCard(kind: CardKind, o: Record<string, unknown>, scene: EdlScen
     if (v == null || v > 1e9) return null;
     scene.text = scene.text.slice(0, 12);
     if (o.still === true) scene.still = true;
+    if (o.plain === true) scene.plain = true;
   } else if (kind === "timer") {
     const v = figureValue(scene.text);
     const unit: TimerUnit = o.unit === "min" || o.unit === "hr" ? o.unit : "sec";

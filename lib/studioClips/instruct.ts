@@ -17,6 +17,8 @@ import { THEMES, isThemeId } from "./themes";
 import { SPEED_MAX, SPEED_MIN } from "./motion";
 import { settleCut } from "./cutCheck";
 import type { ClipForEdl } from "./edl";
+import { sceneSpans } from "./scenes";
+import { FPS } from "./timeline";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -60,6 +62,9 @@ export const opSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("stopwatch"), on: z.boolean(), final: z.string().max(16).optional() }),
   /** A structural re-cut SOCIA makes again from the footage (the editor's Make it again), not an edit of this cut. */
   z.object({ op: z.literal("regenerate"), directive: z.enum(["asked", ...REGENERATE_OPTIONS.map((o) => o.id)] as [string, ...string[]]), ask: z.string().max(400).optional() }),
+  /** A graphic already on the cut ("graphic N" in the description): drawn as the number alone or in its card. */
+  z.object({ op: z.literal("graphic_edit"), index: z.union([z.number().int(), z.literal("all")]), look: z.enum(["plain", "card"]) }),
+  z.object({ op: z.literal("graphic_remove"), index: z.union([z.number().int(), z.literal("all")]) }),
   /** Graphics the person asked for, in their words: made by the motion designer in the instruct route (visualsModel.ts picturesFor). */
   z.object({ op: z.literal("graphics"), ask: z.string().min(2).max(400) }),
 ]);
@@ -122,12 +127,17 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     bits.push(words ? `says: "${words}"` : "no speech");
     return bits.join("; ");
   });
+  // The graphics on the cut, in play order, so "the numbers", "the counter" and "graphic 2" can be found and changed.
+  const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
+  const shown = (edl.scenes ?? []).length ? sceneSpans(edl, words) : [];
+  const graphics = shown.map((g, i) => `graphic ${i + 1}: ${g.scene.kind}${g.scene.text ? ` "${g.scene.text.replace(/\n/g, " / ")}"` : ""} ${(g.from / FPS).toFixed(1)}-${((g.from + g.durationInFrames) / FPS).toFixed(1)}s${g.scene.kind === "counter" ? (g.scene.plain && !edl.scenesSplit ? " (the number on its own)" : " (in a card)") : ""}`);
   const text = edl.text.map((t, i) => `line ${i + 1}: "${t.text.replace(/\n/g, " / ")}" ${t.at.toFixed(1)}-${t.end.toFixed(1)}s (${t.role}${t.slot ? `, ${t.slot}` : ""})`);
   const st = edl.style;
   const lines = [
     `Length ${spans.length ? spans[spans.length - 1].end.toFixed(1) : "0"}s, ${edl.segments.length} cuts.`,
     ...cuts,
     text.length ? `Text lines:\n${text.join("\n")}` : "No text lines.",
+    graphics.length ? `Graphics:\n${graphics.join("\n")}` : "No graphics.",
     `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
@@ -152,6 +162,9 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   let regenerateAsk: string | undefined;
   const graphics: string[] = [];
   let cutsChanged = false;
+  // Graphics are numbered as describeCut listed them, on the cut as it came in: earlier operations in the same request
+  // (a cut removed or moved) must not change which graphic "graphic 3" is.
+  const graphicOrder = sceneSpans(edl, words).map((g) => g.scene.id);
   const label = (i: number) => `cut ${i + 1}`;
   const segs = (ref: number | "all" | "silent"): number[] => {
     if (ref === "all") return out.segments.map((_, i) => i);
@@ -369,6 +382,29 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
       }
       case "graphics": {
         graphics.push(op.ask.trim());
+        break;
+      }
+      case "graphic_edit":
+      case "graphic_remove": {
+        // Numbered as describeCut lists them: in play order.
+        const order = graphicOrder;
+        const ids = op.index === "all" ? (out.scenes ?? []).map((g) => g.id) : order[op.index - 1] ? [order[op.index - 1]] : [];
+        if (!ids.length) { skipped.push(op.index === "all" ? "there are no graphics on the cut" : `there is no graphic ${op.index} (the cut has ${order.length})`); break; }
+        const hit = new Set(ids);
+        if (op.op === "graphic_remove") {
+          out = { ...out, scenes: (out.scenes ?? []).filter((g) => !hit.has(g.id)) };
+          done.push(op.index === "all" ? "removed the graphics" : `removed graphic ${op.index}`);
+          break;
+        }
+        let changed = 0;
+        out = { ...out, scenes: (out.scenes ?? []).map((g) => {
+          if (!hit.has(g.id) || g.kind !== "counter") return g;
+          changed++;
+          if (op.look === "plain") return { ...g, plain: true as const, still: true as const };
+          const { plain: _p, ...rest } = g; void _p; return rest;
+        }) };
+        if (!changed) { skipped.push("only a counter (a number graphic) can be shown on its own or in a card"); break; }
+        done.push(op.look === "plain" ? `${changed === 1 ? "the number" : "the numbers"} on ${changed === 1 ? "its" : "their"} own, no card` : `${changed === 1 ? "the number" : "the numbers"} back in a card`);
         break;
       }
     }

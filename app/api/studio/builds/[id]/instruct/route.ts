@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { asksNumberEach, numberEachShot } from "@/lib/studioClips/numberedPick";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -67,11 +68,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // The graphics count against the same hourly cap as the editor's own graphics step.
     // Graphics with a remake would be replaced by the new cut: they are asked for again once it is made.
     if (graphicsAsked.length && regenerate) skipped.push(`the graphic you asked for (${graphicsAsked.join("; ")}): ask for it again once the new cut is made`);
-    const graphicsCapped = graphicsAsked.length && !regenerate ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
+    // "A number on each clip": every shot numbered 1 to N exactly (numberedPick.ts), no motion designer and no cap needed.
+    // Only the asks that are about numbering: any other graphic in the same request still goes to the motion designer.
+    const numberAsks = graphicsAsked.filter((a) => asksNumberEach(a) || asksNumberEach(typed) && /\bnumber/i.test(a));
+    const before = edl.scenes ?? [];
+    const numbered = numberAsks.length && !regenerate ? numberEachShot(edl, `${numberAsks.join(". ")}. ${typed}`) : edl;
+    const otherAsks = numbered === edl ? graphicsAsked : graphicsAsked.filter((a) => !numberAsks.includes(a));
+    const graphicsCapped = otherAsks.length && !regenerate ? await perUserLimit(ctx.ownerId, "studio_visuals", 30, "picture graphics") : null;
     if (graphicsCapped) graphicsLeft = true;
     if (graphicsCapped) skipped.push("the graphic you asked for: the hourly limit for graphics is reached. Ask again in an hour");
-    if (graphicsAsked.length && !graphicsCapped && !regenerate) {
-      const ask = graphicsAsked.join("; ").slice(0, 800);
+    if (numbered !== edl) {
+      edl = numbered;
+      const replaced = before.filter((g) => !(g.kind === "counter" && /^\d{1,2}$/.test(g.text))).length;
+      done.push(`numbered every clip, 1 to ${new Set((numbered.scenes ?? []).map((g) => g.text)).size}, each on its own shot${replaced ? `, in place of the ${replaced === 1 ? "graphic" : `${replaced} graphics`} that ${replaced === 1 ? "was" : "were"} on the cut` : ""}`);
+      // The numbers take every shot: another graphic would sit on top of one, so it is answered, not made.
+      if (otherAsks.length) skipped.push(`the other graphic you asked for (${otherAsks.join("; ")}): the numbers are on every shot, so there is no room for it. Remove a number, or ask for it without the numbers`);
+    } else if (otherAsks.length && !graphicsCapped && !regenerate) {
+      const ask = otherAsks.join("; ").slice(0, 800);
       const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));
       const positions = Object.fromEntries(data.sources.map((s) => [s.clipId, s.position]));
       const made = await askedGraphics(edl, words, ask, typed, ctx.ownerId, positions).catch((e) => {

@@ -27,6 +27,8 @@ Operations (JSON objects; "index" is a cut number, or "all"; cut numbers and lin
 - {"op":"lower_third","name":"...","line":"...","off":bool}
 - {"op":"accent","color":"#rrggbb"}
 - {"op":"stopwatch","on":true|false,"final":"m:ss"} (a stopwatch in the top corner for the whole video, for "add a stopwatch", "timer on screen", "against the clock"; "final" only when the person says the real final time, as they said it; never make one up)
+- {"op":"graphic_edit","index":N|"all","look":"plain"|"card"} for a number already on the cut ("graphic N" under Graphics): "plain" shows the number on its own with no box or card ("just the number", "no counter box"), "card" puts it back in its card
+- {"op":"graphic_remove","index":N|"all"} to take a graphic that is already on the cut off it
 - {"op":"graphics","ask":"..."} for any request to add an animation or graphic: a counter, a timer, a chart, a list, an icon, a drawn picture, a map, a company's logo, a big title, a phone, chat bubbles, notifications, a search bar, a comparison, an effect behind the person, and anything like them. "ask" = what they asked for, in their own words, with any figures, words and the time or shot they named. SOCIA's motion designer makes it from that (it can place it by time, so it works when nobody talks). Never answer that the editor has no graphics or animations.
 - {"op":"regenerate","directive":"faster"|"energetic"|"professional"|"shorter"|"different_hook"|"different_clips"|"asked","ask":"..."} when the change needs a different cut (other shots, another order, a new story, a different hook, other clips) rather than a change this list can make. "asked" with "ask" = the request in the person's words, for any such change the other directives don't name
 
