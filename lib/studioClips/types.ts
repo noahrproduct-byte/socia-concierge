@@ -416,7 +416,7 @@ export type Edl = {
    * lines in a dark pill under the accent rule, captions following the video's font.
    */
   textLook?: "clean";
-  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision };
+  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision; /** SOCIA's automatic check of the video it made (lib/studioClips/autoQc.ts); server-owned like `decision`, set once. */ qc?: import("./autoQc").QcRecord };
 
 /** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
 export type EdlLogo = { src: string; name?: string; corner?: true; ending?: true };
@@ -702,6 +702,8 @@ export type BuildPlayerData = {
   review?: import("./finishedReview").CreativeReview;
   /** The review of exported videos is on (STUDIO_RENDERED_REVIEW=1): the editor sends frames of each export to it. */
   renderedReview?: true;
+  /** The automatic check of this video is due: SOCIA made it, it was never checked, and the check is on for this account. */
+  autoQc?: true;
 };
 
 export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };

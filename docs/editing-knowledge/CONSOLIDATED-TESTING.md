@@ -10,7 +10,7 @@ ordered list. Each step says what it needs, its command, the most it can cost by
 
 ## The most it can cost
 
-**At most $50.07 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
+**At most $54.07 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
 table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider's price page before step 2.
 
 | Part | Paid as | At most (estimate) | Basis |
@@ -23,6 +23,8 @@ table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider
 | Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
 | One voiceover (step 9) | as above | $0.17 | `voiceover_script` $0.05 and at most 1,500 characters of speech at $0.08 a 1,000 (below) |
 | Releasing staged knowledge, with the technique plan (step 6b) | API money for the 8 cases made with both switches on; SOCIA credits for 2 live cuts | $4.97 | the decision runner on the 8 cases a live cut can exercise with both switches on (`--plan --only`, step 6b): at most $1.50 (its `--estimate`, 2026-12-08 on branch `ws-exec`: 8 calls, $0.59 low to $1.43 high, $1.50 with no retry; the four plan cases were $0.75 of it on branch `ws-inputs`); 2 live cuts at $1.73 each (`studio_edl`, `studio_visuals`, `brief_enhance` below) plus the guide: by its cap at most 601 input tokens a send (1,202 characters at 2 a token; the largest measured, 547), sent at most 4 times: $0.0048 a cut. $1.50 + 2 x $1.7348 = $4.9696, rounded up |
+
+| The review of a finished video and SOCIA's automatic check (step 10b) | SOCIA's own key on the test accounts only (`STUDIO_RENDERED_REVIEW=accounts`) | $4.00 | 11 automatic checks at $0.23 (one `studio_rendered_review` at $0.15 and one `studio_instruct` at $0.08, below), 6 reviews of an export at $0.15, 6 held fixes sent to Tell SOCIA at $0.08: $2.53 + $0.90 + $0.48 = $3.91, rounded up |
 
 Steps 1, 12 and 13 cost nothing.
 
@@ -40,6 +42,7 @@ most 32,000 tokens (`lib/anthropic.ts`), and its prompt is paid again. The promp
 | `studio_batch` | grouping a clip set, once | main | $0.44 a set | prompt up to 20,000 tokens (assumed); 4,000 answer tokens, then 10,000 |
 | transcription | each new clip with sound, once | AssemblyAI | $0.21 an hour | at most an hour of new footage in all |
 | `voiceover_script` and the voice | the one voiceover | fast; ElevenLabs | $0.17 | prompt up to 4,000 tokens, 900 answer tokens then 2,250: $0.05; at most 1,500 characters at $0.08 a 1,000: $0.12 |
+| `studio_rendered_review` | SOCIA's check of a video it made, once a video; the review of an export, at most twice an editor session; both off unless switched on, 10 an hour | fast | $0.15 a review | prompt at most 16 frames 360 wide (about 310 tokens each) and the cut's text, about 15,000 tokens; 2,500 answer tokens, then 6,250 |
 | `studio_instruct` | the editor's chat, one call a message | fast | $0.08 a message | prompt up to 5,000 tokens; 1,500 answer tokens, then 3,750. No step below sends one; a message sent is extra, at this |
 
 Not made by any step below, so not in the total: `reference_breakdown` (a reference video), the rater, a second study.
@@ -252,6 +255,28 @@ and only for the two test accounts.
   written with its frame time.
 - Written: tracker Phase 1 "Clean text defaults ...", rendered output; Phase 3 rows 22 and 23; Phase 4 row 4b (the
   technique checks run on the rendered cut's own record, if wanted).
+
+### 10b. The finished video: SOCIA's automatic check, the review of an export, music and sound
+
+Switch it on for the two test accounts only, in Vercel's Preview environment first: `STUDIO_RENDERED_REVIEW=accounts`
+and `STUDIO_RENDERED_REVIEW_ACCOUNTS=<owner id>,<owner id>` (the brand owners' user ids, comma-separated). Any other
+value, or none, keeps it off for every account; `1` would switch it on for everyone, so it is not used until this
+step has passed.
+
+- On each of the 11 live cuts SOCIA makes (steps 9 to 11), open the editor and leave it alone until Creative Review
+  shows "SOCIA checked N frames". Write down what it fixed itself, what it held for an OK, and whether each held one
+  is a real improvement. Press Undo once: the whole check comes back out as one step. Open the cut again: the check
+  does not run twice.
+- On one cut, change a line before the check finishes: nothing it found may land in the cut, and the panel says so.
+- Export two of the cuts and read the review of the export: every note must point at something visible in the
+  frames or measured in the sound; areas about motion or music appear only when there were frame sequences, or a
+  measured song.
+- Music: in the Audio section, let the library be measured (the songs get a tempo and an energy once, kept per file);
+  ask Tell SOCIA for "calm music" and "upbeat music" on one cut each and note which song and which part of it was
+  picked. Add two sound effects by word ("a pop on 'cheese'"), export with music, effects and the original sound,
+  and listen: the effects on their moments, the voice clear over the music.
+- Written: tracker rows for the finished-video review and automatic corrections; any fix it made that a person
+  would not want goes to the review notes as a failure, with the cut id.
 
 ### 11. Three instructions on the live site
 

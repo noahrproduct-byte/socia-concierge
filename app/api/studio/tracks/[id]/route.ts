@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { studioRequest, requireMutate, isMissingTable } from "@/lib/studioClips/auth";
-import { confirmTrack, deleteTrack, renameTrack, TrackCheckUnavailable } from "@/lib/music/tracks";
+import { confirmTrack, deleteTrack, renameTrack, saveTrackProfile, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { errorResponse } from "@/lib/dbError";
 
 export const runtime = "nodejs";
@@ -13,6 +13,7 @@ const bad = (e: unknown) => (e instanceof TrackCheckUnavailable ? NextResponse.j
 // One sound of your playlist.
 //   PUT { uploaded: true } -> { track }: the file is up; checked and listed from now on
 //   PUT { name }           -> renamed
+//   PUT { profile }        -> what the song sounds like, measured in the browser (lib/music/profile.ts), kept
 //   DELETE                 -> the row and the file go
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,7 +22,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const { ctx, viewerId } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { uploaded?: unknown; name?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { uploaded?: unknown; name?: unknown; profile?: unknown } | null;
   const wsId = ctx.workspace?.id ?? null;
   try {
     if (body?.uploaded === true) {
@@ -29,6 +30,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       const track = await confirmTrack(ctx.client, ctx.ownerId, wsId, id, { viewerId });
       if (!track) return NextResponse.json({ error: "That sound isn't in your playlist." }, { status: 404 });
       return NextResponse.json({ track });
+    }
+    if (body?.profile !== undefined) {
+      const ok = await saveTrackProfile(ctx.client, ctx.ownerId, wsId, id, body.profile, { viewerId });
+      return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "That measurement couldn't be kept." }, { status: 400 });
     }
     if (typeof body?.name === "string") {
       const ok = await renameTrack(ctx.client, ctx.ownerId, wsId, id, body.name);

@@ -1,8 +1,8 @@
 // Music by mood ("add something upbeat after the reveal", "a calmer song for the ending"). SOCIA stores no mood on a
 // playlist track, so a track's mood is read only from what is known about it: its own name and file name (a song made
-// with SOCIA's AI music is saved as "AI music: <the mood asked for>", lib/music/aiMusic.ts aiMusicName) and, when the
-// editor has measured it, its tempo. A track with neither says nothing about mood and is never picked for one: no
-// mood is guessed. Pure.
+// with SOCIA's AI music is saved as "AI music: <the mood asked for>", lib/music/aiMusic.ts aiMusicName) and, once the
+// editor has measured the file, its tempo and energy (lib/music/profile.ts). A track with neither says nothing about
+// mood and is never picked for one: no mood is guessed. Pure.
 
 export type Mood = "upbeat" | "calm" | "warm" | "dramatic" | "playful" | "romantic" | "dark" | "epic";
 
@@ -35,23 +35,23 @@ export function moodsIn(words: string): Mood[] {
   return (Object.keys(WORDS) as Mood[]).filter((m) => WORDS[m].some((w) => has(t, w)));
 }
 
-/** What a track is known to be, from its names and (when measured) its tempo. Empty: nothing is known. */
-export function trackMoods(t: { name: string; sourceName?: string | null; bpm?: number | null }): Mood[] {
+type Known = { name: string; sourceName?: string | null; profile?: { mood: Mood | null } | null };
+
+/** What a track is known to be: from its names first, else from its measured sound (lib/music/profile.ts). Empty: nothing is known. */
+export function trackMoods(t: Known): Mood[] {
   const named = moodsIn(`${t.name} ${t.sourceName ?? ""}`);
   if (named.length) return named;
-  if (t.bpm != null && t.bpm >= 118) return ["upbeat"];
-  if (t.bpm != null && t.bpm > 0 && t.bpm <= 88) return ["calm"];
-  return [];
+  return t.profile?.mood ? [t.profile.mood] : [];
 }
 
-export type MoodPick<T> = { track: T; mood: Mood; by: "name" | "tempo" };
+export type MoodPick<T> = { track: T; mood: Mood; by: "name" | "sound" };
 
 /**
  * The playlist's best track for a mood: one whose name says that mood (newest first, as the playlist lists them), else
- * one whose measured tempo fits it, skipping tracks already on the cut. Null when nothing is known to fit: the caller
- * says so, never picks another.
+ * one whose measured sound reads as it, skipping tracks already on the cut. Null when nothing is known to fit: the
+ * caller says so, never picks another.
  */
-export function pickByMood<T extends { id: string; name: string; sourceName?: string | null; bpm?: number | null }>(tracks: T[], asked: string, skip: ReadonlySet<string> = new Set()): MoodPick<T> | null {
+export function pickByMood<T extends { id: string } & Known>(tracks: T[], asked: string, skip: ReadonlySet<string> = new Set()): MoodPick<T> | null {
   const wanted = moodsIn(asked);
   if (!wanted.length) return null;
   const open = tracks.filter((t) => !skip.has(t.id));
@@ -60,8 +60,8 @@ export function pickByMood<T extends { id: string; name: string; sourceName?: st
     if (named) return { track: named, mood, by: "name" };
   }
   for (const mood of wanted) {
-    const timed = open.find((t) => !moodsIn(`${t.name} ${t.sourceName ?? ""}`).length && trackMoods(t).includes(mood));
-    if (timed) return { track: timed, mood, by: "tempo" };
+    const heard = open.find((t) => !moodsIn(`${t.name} ${t.sourceName ?? ""}`).length && t.profile?.mood === mood);
+    if (heard) return { track: heard, mood, by: "sound" };
   }
   return null;
 }

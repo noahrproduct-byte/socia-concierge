@@ -14,8 +14,10 @@ import {
 } from "@/lib/studioClips/audioMix";
 import { SFX, isSfxId, sfxOf, type SfxId } from "@/lib/studioClips/sfxLibrary";
 import { MOODS, pickByMood, type Mood } from "@/lib/music/mood";
+import { measureMissing } from "@/lib/music/profileClient";
+import type { TrackProfile } from "@/lib/music/profile";
 
-type Track = { id: string; name: string; url: string | null; durationSec: number; unavailable?: true };
+type Track = { id: string; name: string; url: string | null; durationSec: number; unavailable?: true; profile?: TrackProfile };
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -51,6 +53,8 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
       const list = (j?.tracks ?? []).filter((t) => !t.unavailable && t.url);
       setTracks(list);
       if (list[0]) setTrackId(list[0].id);
+      // Songs not measured yet are measured here, once, so a mood can be read from how they sound.
+      void measureMissing(list, (id, profile) => { if (alive) setTracks((cur) => cur?.map((t) => (t.id === id ? { ...t, profile } : t)) ?? cur); });
     }).catch(() => { if (alive) setTracks([]); });
     return () => { alive = false; };
   }, []);
@@ -114,8 +118,8 @@ export default function AudioLayersPanel({ mix, cutSec, now, selectedId, canEdit
                 const mood = e.target.value as Mood;
                 if (!mood) return;
                 const pick = pickByMood(tracks, mood);
-                if (pick) { setTrackId(pick.track.id); setNote(`"${pick.track.name}" is ${mood} by its name.`); }
-                else setNote(`No song in your playlist is known to be ${mood}. SOCIA reads a song's mood from its name; make one with that mood in Sound.`);
+                if (pick) { setTrackId(pick.track.id); setNote(`"${pick.track.name}" is ${mood} ${pick.by === "name" ? "by its name" : "by its measured tempo and energy"}.`); }
+                else setNote(`No song in your playlist is known to be ${mood}. SOCIA reads a song's mood from its name, or from its tempo and energy once measured; make one with that mood in Sound.`);
               }}>
                 <option value="">Choose</option>
                 {MOODS.map((m) => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}

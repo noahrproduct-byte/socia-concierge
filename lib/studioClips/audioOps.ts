@@ -10,6 +10,7 @@ import { addClip, addLayer, clipName, ensureLayer, removeClip, setClip, setMusic
 import { matchSfx, sfxList, sfxOf } from "./sfxLibrary";
 import { END_CARD_SEC } from "./teach";
 import { pickByMood } from "@/lib/music/mood";
+import { bestStart } from "@/lib/music/profile";
 import { trustedWords } from "./speechTrust";
 import { timeline } from "./timeline";
 import { outputSecAt } from "./outputTime";
@@ -41,7 +42,7 @@ export const AUDIO_OPS = new Set(["sfx_add", "sfx_edit", "sfx_remove", "music_ad
 export const isAudioOp = (op: { op: string }): op is AudioOp => AUDIO_OPS.has(op.op);
 
 /** The person's playlist, for "add a second song": id, name and stored path of each ready track. */
-export type PlaylistTrack = { id: string; name: string; path: string };
+export type PlaylistTrack = { id: string; name: string; path: string; profile?: import("@/lib/music/profile").TrackProfile };
 
 export type AudioCtx = {
   /** output start and end of every cut, in order */
@@ -184,7 +185,7 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       const used = new Set([edl.soundtrack?.trackId, ...(mix?.clips ?? []).map((c) => (c.src.kind === "track" ? c.src.trackId : null))].filter(Boolean));
       // A named song first; else a mood, read only from what is known of each song (lib/music/mood.ts); else the next unused one.
       const mood = !want && op.mood ? pickByMood(list, op.mood, used as Set<string>) : null;
-      if (!want && op.mood && !mood && list.length) { skipped.push(`no song in your playlist is known to be ${op.mood.trim()} (SOCIA reads a song's mood from its name); name a song, or make one with that mood in Sound`); break; }
+      if (!want && op.mood && !mood && list.length) { skipped.push(`no song in your playlist is known to be ${op.mood.trim()} (SOCIA reads a song's mood from its name, or from its sound once the Audio section has measured it); name a song, or make one with that mood in Sound`); break; }
       const t = want ? list.find((x) => x.name.toLowerCase() === want) ?? list.find((x) => x.name.toLowerCase().includes(want)) : mood ? mood.track : list.find((x) => !used.has(x.id));
       if (!t) { skipped.push(list.length ? (want ? `there is no "${op.track}" in your playlist` : "every sound in your playlist is already on this cut; add another in Sound") : "your playlist has no sounds yet; add one in Sound, then ask again"); break; }
       const at = clamp(op.atSec, 0, Math.max(0, ctx.cutSec - 1));
@@ -194,10 +195,13 @@ export function applyAudioOp(edl: Edl, op: AudioOp, ctx: AudioCtx, sfxOrder: str
       const made = free ? { mix: mix!, layer: free } : addLayer(mix, "music");
       if (!made.layer) { skipped.push("the cut has no room for another audio layer"); break; }
       const fade = Math.min(1.5, (end - at) / 3);
-      const { mix: m3, clip } = addClip(made.mix, { layer: made.layer.id, src: { kind: "track", trackId: t.id, name: t.name, path: t.path }, at, dur: end - at, volume: edl.soundtrack?.musicVolume ?? 0.6, fadeIn: fade, fadeOut: fade, label: `song from ${r1(at).toFixed(1)}s`, by: "socia" }, ctx.cutSec);
+      // A measured song starts on its own entrance before its strongest stretch (lib/music/profile.ts bestStart).
+      const from = t.profile ? bestStart(t.profile, end - at) : 0;
+      const { mix: m3, clip } = addClip(made.mix, { layer: made.layer.id, src: { kind: "track", trackId: t.id, name: t.name, path: t.path }, at, dur: end - at, from, volume: edl.soundtrack?.musicVolume ?? 0.6, fadeIn: fade, fadeOut: fade, label: `song from ${r1(at).toFixed(1)}s`, by: "socia" }, ctx.cutSec);
       if (!clip) { skipped.push("the cut already has as many sounds as it can hold"); break; }
       setMix(m3);
-      if (mood) done.push(`picked "${t.name}" for ${mood.mood} ${mood.by === "name" ? "from its name" : "from its tempo"}`);
+      if (mood) done.push(`picked "${t.name}" for ${mood.mood} ${mood.by === "name" ? "from its name" : "from its measured tempo and energy"}`);
+      if (from > 0) done.push(`it starts ${r1(from).toFixed(1)}s into the song, where it builds into its strongest part`);
       done.push(`"${t.name}" plays from ${r1(at).toFixed(1)}s${end < ctx.cutSec - 0.05 ? ` to ${r1(end).toFixed(1)}s` : ""}, fading in over ${fade.toFixed(1)}s`);
       if (edl.soundtrack) done.push(`the first song keeps playing under it; ask to fade it out at ${r1(at).toFixed(1)}s if you want only the new one`);
       break;
