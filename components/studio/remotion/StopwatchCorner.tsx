@@ -11,8 +11,23 @@ import { formatStopwatch, stopwatchAt, type EdlStopwatch } from "@/lib/studioCli
 
 /** How far down the stopwatch steps while a line of text is up at the top, as a share of the frame's height. */
 const DODGE = 0.15;
-/** The stopwatch sounds (public/editor-sfx, made with ffmpeg from sine tones, no recording): a tick, a click, a bell. */
-const SFX_TICK = "/editor-sfx/sw-tick.m4a";
+// The stopwatch sounds (public/editor-sfx, made with ffmpeg from sine tones, no recording).
+/**
+ * Every tick in one track: a tick on each second from 1 s to 300 s, at the levels the single tick played at (about
+ * -46 dB, -42 dB on the even seconds), played once and cut off before the stop. One sound per tick made the preview
+ * load a sound every second, and the player froze the picture while it loaded each one (Noah, 2026-12-11: the editor
+ * lagged).
+ */
+const SFX_TICKS = "/editor-sfx/sw-ticks.m4a";
+/** The last second the tick track has a tick on; a longer cut's clock runs on silently after it. */
+export const TICK_TRACK_SEC = 300;
+/**
+ * Over speech the ticks are turned this far down, never to 0: the player treats 0 as muted, drops the track, and loads
+ * it again when the sound comes back, freezing the picture while it does.
+ */
+const TICK_UNDER_SPEECH = 0.001;
+/** How long the last tick plays before it is cut. */
+const TICK_TAIL_SEC = 0.25;
 const SFX_CLICK = "/editor-sfx/sw-click.m4a";
 const SFX_DING = "/editor-sfx/sw-ding.m4a";
 const RED = "#E5383B";
@@ -39,7 +54,11 @@ export function StopwatchCorner({ stopwatch, fontFamily, accent, stopSec, sound 
   // Under a line of text at the top while it is up, easing down before it lands and back up after it goes.
   const down = Math.max(0, ...dodge.map(([a, b]) => interpolate(f, [a - 8, a, b, b + 8], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })));
   const size = Math.round(72 * u), lh = Math.round(80 * u);
-  const ticks = sound ? Math.max(0, Math.floor(stopSec) - 1) : 0;
+  // The ticks run until the stop, silent wherever someone is heard.
+  // A tick on every whole second before the stop's own second (the stop has its click), as the single ticks were.
+  const lastTick = Math.min(Math.floor(stopSec) - 1, TICK_TRACK_SEC);
+  const tickFrames = sound && lastTick >= 1 ? Math.min(stopFrame, Math.round((lastTick + TICK_TAIL_SEC) * fps)) : 0;
+  const tickVolume = (f: number) => (quiet.some(([a, b]) => f / fps >= a && f / fps < b) ? TICK_UNDER_SPEECH : 1);
   return (
     <>
       <div
@@ -60,9 +79,7 @@ export function StopwatchCorner({ stopwatch, fontFamily, accent, stopSec, sound 
         </div>
       </div>
       {sound && <Sequence from={0} durationInFrames={Math.round(0.3 * fps)} name="stopwatch start"><Audio src={SFX_CLICK} volume={0.5} /></Sequence>}
-      {Array.from({ length: ticks }, (_, i) => quiet.some(([a, b]) => i + 1 >= a && i + 1 < b) ? null : (
-        <Sequence key={i} from={Math.round((i + 1) * fps)} durationInFrames={Math.round(0.2 * fps)} name="stopwatch tick"><Audio src={SFX_TICK} volume={i % 2 ? 0.22 : 0.14} /></Sequence>
-      ))}
+      {tickFrames > 0 && <Sequence from={0} durationInFrames={tickFrames} name="stopwatch ticks"><Audio src={SFX_TICKS} volume={tickVolume} /></Sequence>}
       {sound && <Sequence from={stopFrame} durationInFrames={Math.round(0.3 * fps)} name="stopwatch stop"><Audio src={SFX_CLICK} volume={0.6} /></Sequence>}
       {sound && <Sequence from={stopFrame + 2} name="stopwatch bell"><Audio src={SFX_DING} volume={0.4} /></Sequence>}
     </>
