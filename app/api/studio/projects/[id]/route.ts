@@ -1,3 +1,5 @@
+import { projectLibraryPatch } from "@/lib/studioClips/projectLibrary";
+import { isMissingColumnError } from "@/lib/workspaces";
 import { NextResponse } from "next/server";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { loadProject, getProjectRow, updateProject, deleteProject } from "@/lib/studioClips/server";
@@ -35,12 +37,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!r.ok) return r.res;
   const forbidden = requireMutate(r.ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
-  if (typeof body?.title !== "string") return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
+  const body = (await req.json().catch(() => null)) as { title?: unknown; archived?: unknown; folder?: unknown } | null;
+  const patch = projectLibraryPatch(body);
+  if (!patch) return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
   try {
     const row = await getProjectRow(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
     if (!row) return projectMissing(r.ctx, id);
-    await updateProject(r.ctx.client, id, { title: body.title.trim().slice(0, 120) || null });
+    try {
+      await updateProject(r.ctx.client, id, patch);
+    } catch (e) {
+      // Archive and folder need supabase/studio-project-library.sql; say so instead of failing quietly.
+      if (("archived_at" in patch || "folder" in patch) && isMissingColumnError(e)) return NextResponse.json({ error: "Archiving and folders need a database update (supabase/studio-project-library.sql).", migration: true }, { status: 503 });
+      throw e;
+    }
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse("studio/projects/[id]", e);

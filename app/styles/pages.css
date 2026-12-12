@@ -775,3 +775,10 @@ a.pf-basis:hover { text-decoration: underline; }
 .repost-opt input[type="number"] { width: 7rem; }
 .repost-opt legend { padding: 0; margin-bottom: var(--sp-1); }
 .repost-check { display: inline-flex; align-items: center; gap: var(--sp-1); margin-right: var(--sp-3); color: var(--ink); }
+
+/* Studio project library: search, folders, archived (components/studio/ClipsViews.tsx) */
+.cb-project-search { width: 100%; margin-bottom: var(--sp-2); }
+.cb-project-folder { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-meta); color: var(--ink-3); font-weight: 600; }
+.cb-project-none { margin: var(--sp-2) 0 0; color: var(--ink-3); font-size: var(--fs-meta); }
+.cb-project-archived { margin-top: var(--sp-3); }
+.cb-project-archived summary { cursor: pointer; color: var(--ink-3); font-size: var(--fs-meta); }
