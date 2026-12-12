@@ -1,6 +1,7 @@
 // SOCIA Autopilot: the shapes shared by the job, the routes and the page, and the sanitizers every write goes
 // through. Pure. The footage itself, its cards and transcripts live in studio_clips (lib/studioClips); this module
 // only holds what Autopilot adds: the brand's settings, the video opportunities and the customer's corrections.
+import { cleanPosted, type PlanPosted } from "@/lib/planPosted";
 
 export const AUTOPILOT_MODES = ["off", "suggest", "auto_create"] as const;
 export type AutopilotMode = (typeof AUTOPILOT_MODES)[number];
@@ -110,6 +111,8 @@ export type Opportunity = {
   missing: MissingShot[];
   recommendation: string | null;
   planRef: PlanRef | null;
+  /** The post this draft became outside SOCIA, chosen by the person (supabase/autopilot-posted.sql). Null before it is linked or before the column exists. */
+  posted: PlanPosted | null;
   /** The footage it rests on (classify.ts footageSig): a change means it is looked at, and may notify, again. */
   footageSig: string | null;
   projectId: string | null;
@@ -232,6 +235,7 @@ export function oppFromRow(r: Record<string, unknown>): Opportunity {
     missing: cleanMissing(r.missing),
     recommendation: clean(r.recommendation, 400) || null,
     planRef: plan && typeof plan.planId === "string" && typeof plan.index === "number" ? { planId: plan.planId, index: plan.index, title: clean(plan.title, 120) } : null,
+    posted: cleanPosted(r.posted),
     footageSig: typeof r.footage_sig === "string" ? r.footage_sig : null,
     projectId: typeof r.project_id === "string" ? r.project_id : null,
     buildId: typeof r.build_id === "string" ? r.build_id : null,

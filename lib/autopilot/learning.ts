@@ -83,13 +83,39 @@ export function plannedPostResults(
 }
 
 /**
+ * A draft that isn't part of a plan, linked on the Autopilot page to the post it became: only a post the person chose
+ * from the brand's own account (source "platform", checked on the server when linked). Pure.
+ */
+export function linkedPostResults(opps: Pick<Opportunity, "id" | "kind" | "status" | "posted">[]): Measured[] {
+  const out: Measured[] = [];
+  for (const o of opps) {
+    const p = o.posted;
+    if (o.status !== "created" || !p || p.source !== "platform" || !p.mediaId || !p.platform) continue;
+    out.push({ kind: o.kind ?? "other", d: { postId: `autopilot:${o.id}`, platform: p.platform, status: "published", externalPostId: p.mediaId, publishedAt: p.publishedAt ?? null, permalink: p.url ?? null, deletedAt: null, deletedResult: null } });
+  }
+  return out;
+}
+
+/** One result per post: the same post linked twice (in the Planner and here, or published through SOCIA too) counts once. Pure. */
+export function onePerPost(measured: Measured[]): Measured[] {
+  const seen = new Set<string>();
+  return measured.filter((m) => {
+    const k = `${m.d.platform}:${m.d.externalPostId}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
  * Settled results of Autopilot's published videos. Two ways a video is known to be published: through SOCIA (made
- * idea -> its build -> the post it went out as), or outside SOCIA with the person's own link (plannedPostResults).
+ * idea -> its build -> the post it went out as), or outside SOCIA with the person's own link (plannedPostResults
+ * for a planned post, linkedPostResults for one linked on the Autopilot page).
  * Each platform a video went to is its own result (a video's best platform never stands in for the others).
  * Anything not yet published, without a publish time, still settling, deleted or without a baseline is left out,
  * never counted as a result. Throws when a read fails, so the caller keeps what it had.
  */
-export async function settledResults(svc: Supa, ownerId: string, wsId: string | null, opps: Pick<Opportunity, "kind" | "status" | "buildId" | "projectId" | "planRef">[], now = new Date()): Promise<SettledResult[]> {
+export async function settledResults(svc: Supa, ownerId: string, wsId: string | null, opps: Pick<Opportunity, "id" | "kind" | "status" | "buildId" | "projectId" | "planRef" | "posted">[], now = new Date()): Promise<SettledResult[]> {
   const kindByBuild = new Map<string, string>();
   for (const o of opps) if (o.status === "created" && o.buildId) kindByBuild.set(o.buildId, o.kind ?? "other");
   if (!kindByBuild.size) return [];
@@ -115,7 +141,10 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
   // Videos made for a planned post and not published through SOCIA: the person's own "Already posted" link.
   const builtViaSocia = new Set(((builds ?? []) as { id: string }[]).map((b) => b.id));
   // Only builds that were looked up and found unpublished through SOCIA: one never looked up is never counted twice.
-  const outside = opps.filter((o) => o.status === "created" && o.buildId && asked.has(o.buildId) && !builtViaSocia.has(o.buildId) && o.planRef && o.projectId);
+  const unpublished = opps.filter((o) => o.status === "created" && o.buildId && asked.has(o.buildId) && !builtViaSocia.has(o.buildId));
+  // A draft linked on the Autopilot page counts from that link; a planned one from the Planner's (one record each).
+  measured.push(...linkedPostResults(unpublished));
+  const outside = unpublished.filter((o) => !o.posted && o.planRef && o.projectId);
   const planIds = Array.from(new Set(outside.map((o) => o.planRef!.planId))).slice(0, 20);
   if (planIds.length) {
     const { data: planRows, error: e3 } = await scopeToWorkspace(svc.from("plans").select("id, data").eq("user_id", ownerId).in("id", planIds), wsId);
@@ -123,10 +152,11 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
     const plans = new Map(((planRows ?? []) as { id: string; data?: { weeklyPlan?: unknown[] } }[]).map((r) => [r.id, (Array.isArray(r.data?.weeklyPlan) ? r.data!.weeklyPlan : []) as never[]] as const));
     measured.push(...plannedPostResults(outside, plans));
   }
-  if (!measured.length) return [];
-  const sources = await loadMeasureSources(svc, ownerId, wsId, posts, measured.map((m) => m.d));
+  const unique = onePerPost(measured);
+  if (!unique.length) return [];
+  const sources = await loadMeasureSources(svc, ownerId, wsId, posts, unique.map((m) => m.d));
   const out: SettledResult[] = [];
-  for (const { kind, d } of measured) {
+  for (const { kind, d } of unique) {
     if (!d.publishedAt || d.deletedAt || !d.externalPostId) continue;
     const r = destinationLine({ ...d, externalPostId: d.externalPostId }, sources, now);
     if (!r.measured || r.early || r.multiplier == null) continue;

@@ -19,6 +19,14 @@ select jobname, schedule, active from cron.job where jobname = 'socia-autopilot'
 
 Expect `true, true` and `socia-autopilot | */10 * * * * | true`.
 
+## 1b. Linking posts made outside SOCIA (one column)
+
+Run `supabase/autopilot-posted.sql` in the Supabase SQL editor. It is re-run safe and needs no secret.
+
+Check: `select column_name from information_schema.columns where table_name = 'autopilot_opportunities' and column_name = 'posted';` returns one row. Until it is run, "Link the post" on a made draft says it needs this file, and nothing else changes.
+
+Roll back: `alter table public.autopilot_opportunities drop column if exists posted;`
+
 ## 2. The job reaches SOCIA (about 10 minutes after step 1)
 
 ```sql

@@ -6,7 +6,11 @@ import { featureError } from "@/lib/planErrors";
 import { deny } from "@/lib/planGuard";
 import { errorResponse } from "@/lib/dbError";
 import { createServiceClient } from "@/lib/supabase/service";
-import { isMissing, noteLibraryChanged, readLibrary, readSettings, SETUP_HINT } from "@/lib/autopilot/server";
+import { isMissing, noteLibraryChanged, readLibrary, readOpportunities, readSettings, SETUP_HINT } from "@/lib/autopilot/server";
+import { cleanPosted, postKey, type PlanPosted } from "@/lib/planPosted";
+import { ownRecentPosts } from "@/lib/ownPostsServer";
+
+const POSTED_HINT = "Linking posts needs one more database column. Run supabase/autopilot-posted.sql in the Supabase SQL editor.";
 import { createVideo, HOLD_COPY, precheck } from "@/lib/autopilot/create";
 import { OPEN_STATUSES, isOppStatus, oppFromRow } from "@/lib/autopilot/types";
 
@@ -19,6 +23,11 @@ export const maxDuration = 300;
 //   POST { action: "make" }     -> make this ready idea now, because the customer asked (any mode but Off). Paid with the
 //                                  usual credits for an AI-made video; not counted against the Autopilot budget. 202, made
 //                                  in the background; the page and the bell show when it is ready.
+//   POST { action: "link_post", posted } -> a made draft that went out outside SOCIA: the post it became, chosen by the
+//                                  person (lib/planPosted.ts). A post from the brand's own account is checked here and
+//                                  measured; a pasted link or no link is kept as reported, with no results. A draft
+//                                  from the plan is linked in the Planner instead, so each video has one record.
+//   POST { action: "unlink_post" } -> remove that link.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "That video idea does not exist." }, { status: 404 });
@@ -26,9 +35,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!r.ok) return r.res;
   const { ctx } = r;
   if (!can(ctx, "draft")) return NextResponse.json({ error: forbiddenCopy("draft") }, { status: 403 });
-  const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { action?: unknown; posted?: unknown } | null;
   const action = body?.action;
-  if (action !== "dismiss" && action !== "restore" && action !== "make") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (action !== "dismiss" && action !== "restore" && action !== "make" && action !== "link_post" && action !== "unlink_post") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const ent = await getEntitlements(ctx.client, ctx.ownerId);
     if (!canUseFeature(ent, "autopilot")) return deny(featureError(ent.plan, "autopilot"));
@@ -56,6 +65,43 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         console.log("[autopilot] make", JSON.stringify({ opportunity: id, status: out.status, ...(out.status === "held" ? { why: out.why } : {}) }));
       });
       return NextResponse.json({ opportunity: oppFromRow({ ...row, status: "creating" }), started: true }, { status: 202 });
+    }
+    if (action === "link_post" || action === "unlink_post") {
+      if (status !== "created") return NextResponse.json({ error: "Only a video SOCIA has made can be linked to a post." }, { status: 409 });
+      let posted: PlanPosted | null = null;
+      if (action === "link_post") {
+        const opp = oppFromRow(row);
+        if (opp.planRef) return NextResponse.json({ error: "This video is in your plan. Mark it posted in the Planner, so it has one record." }, { status: 409 });
+        if (opp.buildId) {
+          const { data: b } = await svc.from("studio_builds").select("post_id").eq("id", opp.buildId).eq("user_id", ctx.ownerId).maybeSingle();
+          if ((b as { post_id?: string | null } | null)?.post_id) return NextResponse.json({ error: "This video was published through SOCIA, so its results are already read from there." }, { status: 409 });
+        }
+        posted = cleanPosted({ ...(body?.posted && typeof body.posted === "object" ? body.posted : {}), at: now });
+        if (!posted) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+        if (posted.source === "platform") {
+          const own = await ownRecentPosts(ctx.client, ctx.ownerId, wsId, posted.platform === "youtube").catch(() => null);
+          const key = postKey({ platform: posted.platform, mediaId: posted.mediaId });
+          if (own?.taken.includes(key)) return NextResponse.json({ error: "That post is already linked to another video or was published by SOCIA." }, { status: 409 });
+          const others = (await readOpportunities(svc, ctx.ownerId, wsId)).filter((o) => o.id !== id && o.posted?.source === "platform");
+          if (others.some((o) => postKey({ platform: o.posted!.platform, mediaId: o.posted!.mediaId }) === key)) return NextResponse.json({ error: "That post is already linked to another Autopilot video." }, { status: 409 });
+          // Measured only when it really is one of this brand's posts; otherwise kept as the person's report.
+          const mine = own?.posts.find((p) => postKey(p) === key);
+          if (own?.posts.length && !mine) {
+            const { mediaId: _m, ...rest } = posted;
+            void _m;
+            posted = { ...rest, source: "manual" };
+          } else if (mine) {
+            // The platform's own publish time and link, not the browser's.
+            posted = { ...posted, ...(mine.timestamp ? { publishedAt: mine.timestamp } : {}), ...(mine.permalink ? { url: mine.permalink } : {}) };
+          }
+        }
+      }
+      const { data, error: e4 } = await svc.from("autopilot_opportunities").update({ posted, updated_at: now }).eq("id", id).eq("user_id", ctx.ownerId).select("*").single();
+      if (e4) {
+        if (isMissing(e4)) return NextResponse.json({ error: POSTED_HINT, setup: false }, { status: 503 });
+        throw e4;
+      }
+      return NextResponse.json({ opportunity: oppFromRow(data) });
     }
     if (action === "dismiss") {
       if (status === "creating") return NextResponse.json({ error: "SOCIA is making this video right now. Delete the draft from Content Studio once it's ready." }, { status: 409 });
