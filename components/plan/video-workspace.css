@@ -1,0 +1,65 @@
+/* Help me make a video, simple by default (2026-12-11): one question, three ideas, a focused workspace. Tokens only. */
+
+.vw-simple { display: flex; flex-direction: column; gap: var(--sp-5); max-width: 880px; margin-inline: auto; min-width: 0; }
+.vw-simple .vw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+
+/* 1. One question. */
+.vw-ask-simple { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-6) 0 var(--sp-2); }
+.vw-question { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
+.vw-ask-simple textarea { font-size: var(--fs-section); line-height: var(--lh-section); }
+.vw-ask-simple .vw-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.vw-cost { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+
+/* 2. Searching: real stages only. */
+.vw-searching { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-5) 0; }
+.vw-searching h3 { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); color: var(--ink); }
+
+/* 3. Three ideas. */
+.vw-ideas { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.vw-ideas-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.vw-ideas-head h3 { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); color: var(--ink); }
+.vw-idea-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
+.vw-idea { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); height: 100%; padding: var(--sp-5); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); min-width: 0; }
+.vw-idea.is-recommended { border-color: var(--accent-line); }
+.vw-idea-flag { align-self: flex-start; padding: 2px var(--sp-2); border-radius: var(--r-pill); background: var(--accent-subtle); color: var(--accent-ink); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: var(--fw-semibold); }
+.vw-idea h4 { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
+.vw-idea p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
+.vw-idea dl { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.vw-idea dl div { display: flex; gap: var(--sp-2); }
+.vw-idea dt { flex: none; width: 64px; color: var(--ink-3); }
+.vw-idea dd { margin: 0; color: var(--ink); }
+.vw-idea .ov-btn { margin-top: auto; align-self: flex-start; }
+.vw-why { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
+.vw-why summary { cursor: pointer; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink-2); }
+.vw-why-body { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: var(--sp-3); }
+.vw-again { margin: 0; }
+
+/* 4. The workspace for one idea. */
+.vw-workspace { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.vw-ws-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.vw-ws-title { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
+.vw-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+.vw-steps li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.vw-steps i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); font-style: normal; font-weight: var(--fw-semibold); }
+.vw-steps li.is-done { color: var(--ink-2); }
+.vw-steps li.is-done i { background: var(--success-subtle); border-color: var(--success-subtle); color: var(--success-text); }
+.vw-steps li.is-now { color: var(--ink); font-weight: var(--fw-medium); }
+.vw-steps li.is-now i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.vw-next { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-5); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); }
+.vw-concept { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink); }
+.vw-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; }
+.vw-parts li { display: grid; grid-template-columns: 64px 1fr; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); }
+.vw-parts li > span { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.vw-parts li > small { grid-column: 2; color: var(--ink-2); }
+
+@media (max-width: 600px) {
+  .vw-question { font-size: var(--fs-section); line-height: var(--lh-section); }
+  .vw-idea { padding: var(--sp-4); }
+  .vw-idea-cards { grid-template-columns: minmax(0, 1fr); }
+  .vw-idea .ov-btn { align-self: stretch; }
+  .vw-ask-simple .vw-row .ov-btn { width: 100%; justify-content: center; }
+  .vw-steps { gap: var(--sp-2) var(--sp-3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vw-simple * { transition: none !important; animation: none !important; }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKeys, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { filmingDifficulty, editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKeys, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -224,5 +224,15 @@ describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
     const p = sanitizePlan({ ...raw, graphics: "", wholeOps: ["other"], shots: [{ ...raw.shots[0], edit: "", ops: ["other"] }, raw.shots[1]] })!;
     expect(planHand(p, "hand")).toEqual([]);
     expect(editorHandoffOf(p, "idea").guide).not.toMatch(/Not done in this editor/);
+  });
+});
+
+describe("Help me make a video: the idea cards", () => {
+  it("says how hard an idea is to film from its parts, never as a score", () => {
+    const parts = (n: number) => ({ segments: Array.from({ length: n }, (_, k) => ({ title: `p${k}` })) });
+    expect(filmingDifficulty(parts(0))).toBe("Easy to film");
+    expect(filmingDifficulty(parts(3))).toBe("Easy to film");
+    expect(filmingDifficulty(parts(4))).toBe("A bit more work: about 4 parts");
+    expect(filmingDifficulty(parts(7))).toBe("More work: about 7 parts");
   });
 });

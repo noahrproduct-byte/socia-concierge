@@ -11,13 +11,14 @@
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Clapperboard, Copy, Loader2, Search } from "lucide-react";
-import { Directions, Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
+import { ArrowLeft, Check, Clapperboard, Copy, Loader2, Search } from "lucide-react";
+import { Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
 import PlanView from "./PlanView";
+import "./video-workspace.css";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { briefText, editorHandoffOf, keptChecks, planItemOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -61,6 +62,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   // Back where it was: what was researched and planned for this brand stays in this browser. Nothing is written until
   // this brand's own copy has been read, so switching brands never saves one brand's work under another's key.
   const [loaded, setLoaded] = useState<string | null>(null);
+  /** Asking a different question after ideas came back. */
+  const [editing, setEditing] = useState(false);
   /** The idea whose research came back free (kept from earlier); the note shows only while the box still says it. */
   const [cachedFor, setCachedFor] = useState<string | null>(null);
   // The brand the screen is showing now: an answer for a brand the person has since switched away from is dropped.
@@ -81,6 +84,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const refs = useMemo(() => s.research?.refs ?? [], [s.research]);
   const picked = useMemo(() => refs.filter((r) => s.picked.includes(r.key)), [refs, s.picked]);
   const chosen = s.research?.directions.find((d) => d.id === s.chosen) ?? null;
+  /** Choosing an idea opens its workspace; a different idea starts its plan afresh, the same one keeps it. */
+  const choose = (id: string) => setS((x) => ({ ...x, chosen: id, plan: x.chosen === id ? x.plan : null }));
+  const secs = (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
 
   const call = async (body: Record<string, unknown>) => {
     const res = await fetch("/api/plan/video", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
@@ -126,7 +132,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       if (brandNow.current !== forBrand) return;
       setCachedFor(j.cached === true ? s.idea : null);
       const r: WsResearch = { refs: (j.refs ?? []) as WsResearch["refs"], learned: (j.learned ?? []) as WsResearch["learned"], directions: (j.directions ?? []) as WsResearch["directions"], note: (j.note as string | null) ?? null, sources: (j.sources as WsResearch["sources"]) ?? null };
-      setS((x) => ({ ...x, research: r, picked: r.refs.filter((y) => y.kind !== "inspiration").slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
+      setEditing(false);
+      setS((x) => ({ ...x, research: r, picked: r.refs.filter((y) => y.kind !== "inspiration").slice(0, 1).map((y) => y.key), chosen: null, plan: null }));
     } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) { setBusy(null); setStages([]); } }
   };
   const plan = async (change: PlanChange | null) => {
@@ -172,57 +179,121 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null }); setError(null); setNote(null); };
 
   if (!showing) return <section className="vw" aria-busy="true" />;
-  return (
-    <section className="vw" aria-labelledby="vw-h">
-      <div className="vw-head">
-        <button type="button" className="ov-btn ghost small" onClick={onBack}><ArrowLeft size={13} aria-hidden /> Back to my weekly plan</button>
-        <h2 id="vw-h">Help me make a video</h2>
+
+  // Four stages, one at a time (Noah, 2026-12-11: simple by default): ask, searching, three ideas, the workspace.
+  const hasIdeas = Boolean(s.research && s.research.directions.length);
+  const inWorkspace = Boolean(chosen && s.research && !editing);
+  const stage: "ask" | "searching" | "ideas" | "workspace" =
+    busy === "research" ? "searching" : inWorkspace ? "workspace" : hasIdeas && !editing ? "ideas" : "ask";
+  const steps = ["Your idea", "Your plan", "Your footage", "Your video"];
+  // The idea is chosen (done); then the plan; then the footage, which is the next step once the plan is written.
+  const stepNow = s.plan ? 2 : 1;
+
+  const ask = (
+    <form className="vw-ask vw-ask-simple" onSubmit={(e) => { e.preventDefault(); void research(); }}>
+      <label htmlFor="vw-idea" className="vw-question">What video do you want to make?</label>
+      <textarea id="vw-idea" rows={3} maxLength={800} value={s.idea} disabled={Boolean(busy)} placeholder={ideaExample(niche)} onChange={(e) => setS((x) => ({ ...x, idea: e.target.value }))} />
+      <div className="vw-row">
+        <button type="submit" className="ov-btn primary" disabled={Boolean(busy) || s.idea.trim().length < 6}>
+          <Search size={14} aria-hidden /> Find video ideas
+        </button>
+        <small className="vw-cost">{cost} credits. Free to try again for the same idea within a day.</small>
       </div>
-
-      <form className="vw-ask" onSubmit={(e) => { e.preventDefault(); void research(); }}>
-        <label htmlFor="vw-idea">What video do you want to make?</label>
-        <textarea id="vw-idea" rows={3} maxLength={800} value={s.idea} disabled={Boolean(busy)} placeholder={ideaExample(niche)} onChange={(e) => setS((x) => ({ ...x, idea: e.target.value }))} />
-        <div className="vw-row">
-          <button type="submit" className="ov-btn primary" disabled={Boolean(busy) || s.idea.trim().length < 6}>
-            {busy === "research" ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {busy === "research" ? "Researching…" : s.research ? "Research again" : "Research it"}
-          </button>
-          <small>{cost} credits. SOCIA searches YouTube Shorts, reads Instagram accounts that make this kind of video and the Reels it follows for your brand, picks the closest, and lays out three ways to make yours. About a minute. The same idea again within a day is free.</small>
-        </div>
-      </form>
-      {error && <p className="cbb-err" role="alert">{error}</p>}
       {cachedFor != null && cachedFor === s.idea && s.research && !busy && (
-        <p className="vw-muted" role="status">
-          Your research of this idea from the last day, so nothing was counted.{" "}
-          <button type="button" className="ov-btn ghost small" onClick={() => void research(true)}>Research it again: {cost} credits</button>
-        </p>
+        <p className="vw-muted" role="status">Your ideas for this, from the last day. Nothing was counted.</p>
       )}
+    </form>
+  );
 
-      {busy === "research" && stages.length > 0 && <ResearchProgress stages={stages} />}
+  const searching = (
+    <section className="vw-searching" aria-live="polite" aria-label="Finding video ideas">
+      <h3>Finding video ideas</h3>
+      {stages.length > 0 ? <ResearchProgress stages={stages} /> : <p className="vw-muted">Starting…</p>}
+    </section>
+  );
 
-      {s.research && busy !== "research" && (
-        <>
+  // The three ideas: a title, what happens, how long, the format, how hard to film, one action. The research behind
+  // them (videos, what they teach, sources) waits behind "Why this idea?".
+  const R = s.research;
+  const ideas = R ? (
+    <section className="vw-ideas" aria-labelledby="vw-ideas-h">
+      <div className="vw-ideas-head">
+        <h3 id="vw-ideas-h">Pick one idea</h3>
+        <button type="button" className="ov-btn ghost small" onClick={() => setEditing(true)}>Change my question</button>
+      </div>
+      <ul className="vw-idea-cards">
+        {R.directions.slice(0, 3).map((d) => {
+          const total = d.segments.length ? d.segments[d.segments.length - 1].to : d.seconds;
+          const diff = filmingDifficulty(d);
+          const recommended = d.recommended && refs.length > 0;
+          return (
+            <li key={d.id}>
+              <article className={`vw-idea${recommended ? " is-recommended" : ""}`}>
+                {recommended && <span className="vw-idea-flag">Recommended</span>}
+                <h4>{d.title}</h4>
+                <p>{d.concept}</p>
+                <dl>
+                  <div><dt>Length</dt><dd>About {Math.round(total)} seconds</dd></div>
+                  <div><dt>Format</dt><dd>Vertical video, filmed on your phone</dd></div>
+                  <div><dt>Filming</dt><dd>{diff}</dd></div>
+                </dl>
+                <button type="button" className="ov-btn primary" onClick={() => choose(d.id)}>Choose this idea</button>
+              </article>
+            </li>
+          );
+        })}
+      </ul>
+      <details className="vw-why">
+        <summary>Why this idea?</summary>
+        <div className="vw-why-body">
           <section className="vw-sec" aria-labelledby="vr-refs-h">
-            <h3 id="vr-refs-h">Videos like your idea{s.research.refs.length ? ` (${s.research.refs.length})` : ""}</h3>
-            {s.research.sources && <SourcesLine sources={s.research.sources} />}
-            {s.research.refs.length === 0 ? <p className="vw-muted">{s.research.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
+            <h3 id="vr-refs-h">Videos like your idea{R.refs.length ? ` (${R.refs.length})` : ""}</h3>
+            {R.sources && <SourcesLine sources={R.sources} />}
+            {R.refs.length === 0 ? <p className="vw-muted">{R.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
               <>
-                {s.research.note && <p className="vw-muted">{s.research.note}</p>}
-                <p className="vw-muted">Choose the ones to build on. Open one to watch it: SOCIA knows each by its caption and numbers only.</p>
+                {R.note && <p className="vw-muted">{R.note}</p>}
+                <p className="vw-muted">SOCIA knows each video by its caption and numbers only.</p>
                 <RefRow refs={refs} picked={s.picked} onToggle={(k) => setS((x) => ({ ...x, picked: x.picked.includes(k) ? x.picked.filter((y) => y !== k) : [...x.picked, k] }))} />
               </>
             )}
           </section>
+          <Learned learned={R.learned ?? []} refs={refs} />
+        </div>
+      </details>
+    </section>
+  ) : null;
 
-          <Learned learned={s.research.learned ?? []} refs={refs} />
+  // The dedicated workspace for the chosen idea: its title, the steps, what happens in the video, the plan once written.
+  const workspace = chosen && (
+    <section className="vw-workspace" aria-labelledby="vw-ws-h">
+      <header className="vw-ws-head">
+        <button type="button" className="ov-btn ghost small" onClick={() => { setEditing(false); setS((x) => ({ ...x, chosen: null })); }}><ArrowLeft size={13} aria-hidden /> Other ideas</button>
+        <button type="button" className="ov-btn ghost small" onClick={onBack} title="Your progress is kept in this browser">Save and exit</button>
+      </header>
+      <h2 id="vw-ws-h" className="vw-ws-title">{chosen.title}</h2>
+      <ol className="vw-steps" aria-label="Progress">
+        {steps.map((name, k) => (
+          <li key={name} className={k < stepNow ? "is-done" : k === stepNow ? "is-now" : undefined} aria-current={k === stepNow ? "step" : undefined}>
+            <i aria-hidden>{k < stepNow ? <Check size={12} /> : k + 1}</i>{name}
+          </li>
+        ))}
+      </ol>
 
-          <Directions directions={s.research.directions} chosen={s.chosen} disabled={Boolean(busy)} onChoose={(id) => setS((x) => ({ ...x, chosen: id }))} />
-          <div className="vw-row">
-            <button type="button" className="ov-btn primary" disabled={!chosen || Boolean(busy)} onClick={() => void plan(null)}>
-              {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing the plan…" : s.plan ? "Write the plan again" : "Write the production plan"}
-            </button>
-            <small>{cost} credits. The full script, shot list, editing, sound and caption for {chosen ? `"${chosen.title}"` : "the way you choose"}{picked.length ? `, built on ${picked.length} reference${picked.length === 1 ? "" : "s"}` : ""}, ready for the video editor.</small>
-          </div>
-        </>
+      {!s.plan && (
+        <div className="vw-next">
+          <p className="vw-concept">{chosen.concept}</p>
+          {chosen.segments.length > 0 && (
+            <ol className="vw-parts" aria-label="The video, in order">
+              {chosen.segments.map((g, k) => (
+                <li key={`${g.title}-${k}`}><span>{secs(g.from)}–{secs(g.to)}</span><b>{g.title}</b>{g.footage && <small>{g.footage}</small>}</li>
+              ))}
+            </ol>
+          )}
+          <button type="button" className="ov-btn primary" disabled={Boolean(busy)} onClick={() => void plan(null)}>
+            {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing your plan…" : "Write my plan"}
+          </button>
+          <small className="vw-cost">{cost} credits. Your script, the shots in order, the editing and the caption.</small>
+        </div>
       )}
 
       {s.plan && (
@@ -239,7 +310,6 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             {(Object.keys(PLAN_CHANGES) as PlanChange[]).map((c) => (
               <button key={c} type="button" className="cbr-dir-chip" disabled={Boolean(busy)} onClick={() => void plan(c)}>{busy === c && <Loader2 size={12} className="spin" />} {CHANGE_LABEL[c]}</button>
             ))}
-            <button type="button" className="cbr-dir-chip" disabled={Boolean(busy)} onClick={() => document.getElementById("vw-h")?.scrollIntoView({ behavior: "smooth" })}>Change the direction</button>
             <small className="vw-muted">Each change rewrites only that part and uses {cost} credits. Your edits to the script and caption are kept until you change those parts.</small>
           </div>
 
@@ -258,6 +328,23 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
           <small className="vw-muted">Make this video opens the video editor with this plan as its brief{picked.some((r) => r.platform === "instagram" && servedVideoOf(r)) ? " and your chosen Reel as the reference" : ""}. You add your clips; nothing is made or charged until you press Make the video there.</small>
         </div>
       )}
+    </section>
+  );
+
+  return (
+    <section className="vw vw-simple" aria-labelledby="vw-h" data-stage={stage}>
+      {stage !== "workspace" && (
+        <div className="vw-head">
+          <button type="button" className="ov-btn ghost small" onClick={onBack}><ArrowLeft size={13} aria-hidden /> Back to my weekly plan</button>
+          <h2 id="vw-h">Help me make a video</h2>
+        </div>
+      )}
+      {error && <p className="cbb-err" role="alert">{error}</p>}
+      {stage === "ask" && ask}
+      {stage === "searching" && searching}
+      {stage === "ideas" && ideas}
+      {stage === "workspace" && workspace}
+      {stage === "ideas" && <p className="vw-muted vw-again">Want a different idea? <button type="button" className="ov-btn ghost small" onClick={() => void research(true)} disabled={Boolean(busy)}>Find new ideas: {cost} credits</button></p>}
       {note && <p className="vw-note" role="status">{note}</p>}
     </section>
   );
