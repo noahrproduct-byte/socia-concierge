@@ -3,7 +3,7 @@ import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
-import { buildPlayerData, clipRows, markQc, saveBuildEdl, reviewClips } from "@/lib/studioClips/server";
+import { buildPlayerData, clipRows, markQc, reviewClips } from "@/lib/studioClips/server";
 import { trackProfiles, playlistForEdit } from "@/lib/music/tracks";
 import { opsFor } from "@/lib/studioClips/instructModel";
 import { applySafeFixes, fixesInstruction, QC_VERSION, type QcRecord } from "@/lib/studioClips/autoQc";
@@ -32,8 +32,9 @@ const MAX_WINDOWS = Math.ceil(300 / RENDER.windowSec);
 // export: the review of the video the browser just exported, from frames of the file and its measured sound. Nothing
 //   is changed here: the editor shows the notes, and a fix runs only when the person sends it to Tell SOCIA.
 // auto:   SOCIA's own check of a video it made, from frames the editor drew from the composition (no export): once per
-//   video (the record on the cut, lib/studioClips/autoQc.ts), only on a cut SOCIA made, and corrections only while the
-//   cut is still exactly as SOCIA saved it; safe ones are made and saved as SOCIA's step, the rest held for the person.
+//   video (the record on the cut, lib/studioClips/autoQc.ts, claimed before any paid call), only on a cut SOCIA made,
+//   and fixes worked out only while the cut is still exactly as stored. Nothing is saved here: the corrected cut goes
+//   back to the editor, which takes it only if nothing changed meanwhile and saves it through its own save.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const r = await studioRequest();
@@ -63,14 +64,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }) : null;
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   // Its own bucket, so reviews never use up Tell SOCIA's allowance; the editor asks for at most two a session.
-  const limited = await perUserLimit(ctx.ownerId, "studio_rendered_review", REVIEWS_PER_HOUR, "reviews of your videos");
-  if (limited) return limited;
   try {
     const wsId = ctx.workspace?.id ?? null;
     const data = await buildPlayerData(ctx.client, ctx.ownerId, wsId, id, true);
     if (!data) return buildMissing(ctx, id);
-    // The automatic check runs once, on a cut SOCIA made (autoQc is set only then): asked again, it answers what it found.
+    // The automatic check runs once, on a cut SOCIA made (autoQc is set only then): asked again, it answers what it
+    // found, and uses up no review.
     if (auto && !data.autoQc) return NextResponse.json({ done: true, qc: data.build.edl?.qc ?? null });
+    const limited = await perUserLimit(ctx.ownerId, "studio_rendered_review", REVIEWS_PER_HOUR, "reviews of your videos");
+    if (limited) return limited;
     // What SOCIA saw in each clip when it watched the footage, reused: the review watches nothing again.
     const rows = await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => []);
     const cards = new Map(rows.map((row) => [row.id, row.card]));
@@ -92,28 +94,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       events = timelineEvents(body.edl, song);
     } catch { return NextResponse.json({ error: "That cut couldn't be read. Reload the editor." }, { status: 400 }); }
     const ev = evidenceOf(frames, evidence.length > 0, Boolean(song));
+    // The video is claimed before the paid call: a second tab, a reopen or a failure never pays for it again.
+    const started = new Date().toISOString();
+    if (auto) await markQc(ctx.client, ctx.ownerId, wsId, id, { v: QC_VERSION, at: started, looked: { frames: 0, sound: false }, safe: [], held: [], pending: true });
     const notes = await reviewRendered({ ownerId: ctx.ownerId, asked, description, sound: evidence, events, frames, totalSec, evidence: ev, source: auto ? "composition" : "export" });
     // Only what was really given is claimed: the frames sent, and the sound when it was measured.
     const looked = notes.length ? { frames: frames.length, sound: evidence.length > 0 } : { frames: 0, sound: false };
     const out: RenderedReview = { looked, notes };
     if (!auto) return NextResponse.json(out);
 
-    // The automatic check: corrections only on the cut exactly as SOCIA saved it (the person hasn't changed it).
-    const stored = data.build.edl!;
-    const same = JSON.stringify(sameParts(stored)) === JSON.stringify(sameParts(body.edl));
+    // The automatic check: fixes only on the cut exactly as stored (the person hasn't changed it). They are not saved
+    // here: the editor takes them as one undo step only if its cut is still the one it sent, and saves them itself.
+    const same = stable(comparable(data.build.edl!)) === stable(comparable(body.edl));
     const instruction = fixesInstruction(notes);
-    let qc: QcRecord = { v: QC_VERSION, at: new Date().toISOString(), looked, applied: [], held: [], ...(same ? {} : { skippedForEdits: true as const }) };
+    let qc: QcRecord = { v: QC_VERSION, at: started, looked, safe: [], held: [], ...(same ? {} : { skippedForEdits: true as const }) };
     let edl: Edl | null = null;
     if (same && instruction) {
       // One call to turn the fixes into Tell SOCIA's operations; never repeated for this video.
       const { ops } = await opsFor(instruction, description, ctx.ownerId);
       const playlist = await playlistForEdit(ctx.client, ctx.ownerId, wsId).catch(() => undefined);
-      const fixed = applySafeFixes(stored, ops, clips, reviewClips(rows), { playlist });
-      qc = { ...qc, applied: fixed.applied.slice(0, 12), held: fixed.held.slice(0, 8).map((h) => ({ label: h.label, ask: h.label[0].toUpperCase() + h.label.slice(1) })) };
-      if (fixed.applied.length) edl = (await saveBuildEdl(ctx.client, ctx.ownerId, wsId, id, fixed.edl)).edl ?? null;
+      const fixed = applySafeFixes(body.edl, ops, clips, reviewClips(rows), { playlist });
+      qc = { ...qc, safe: fixed.applied.slice(0, 12), held: fixed.held.slice(0, 8) };
+      if (fixed.applied.length) edl = fixed.edl;
     }
     await markQc(ctx.client, ctx.ownerId, wsId, id, qc);
-    return NextResponse.json({ ...out, qc, ...(edl ? { edl: { ...edl, qc } } : {}) });
+    return NextResponse.json({ ...out, qc, ...(edl ? { edl } : {}) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/rendered-review", e);
@@ -123,5 +128,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 }
 
-/** The parts of a cut the check compares to tell whether the person has changed it since SOCIA saved it. */
-const sameParts = (e: Edl) => ({ segments: e.segments, text: e.text, captions: e.captions ?? null, soundtrack: e.soundtrack ?? null, audioMix: e.audioMix ?? null, endCard: e.endCard ?? null });
+/** The whole cut but the server's own record and decision line: any other difference means it has changed. */
+const comparable = (e: Edl) => { const { qc: _q, decision: _d, ...rest } = e as Edl & { qc?: unknown; decision?: unknown }; void _q; void _d; return rest; };
+/** JSON with keys in order and nothing undefined, so the same cut always reads the same. */
+const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));

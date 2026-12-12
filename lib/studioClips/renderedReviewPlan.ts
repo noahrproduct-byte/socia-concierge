@@ -10,6 +10,7 @@
 import { timeline } from "./timeline";
 import { outputSpans } from "./outputTime";
 import { sfxClips } from "./audioOps";
+import { sfxOf } from "./sfxLibrary";
 import type { SoundRead } from "./renderCheck";
 import type { Edl } from "./types";
 
@@ -91,7 +92,8 @@ export function timelineEvents(edl: Edl, song?: import("@/lib/music/profile").Tr
   spans.forEach((s, i) => { if (i) out.push(`${r1(s.start)}s: ${edl.segments[i].transition && edl.segments[i].transition !== "cut" ? `${edl.segments[i].transition} transition (${r1(s.overlapIn)}s)` : "hard cut"} into shot ${i + 1}`); });
   edl.text.forEach((l, i) => { if (l.text.trim()) out.push(`${r1(l.at)}s to ${r1(l.end)}s: text line ${i + 1} "${l.text.slice(0, 60)}"${l.slot ? ` (${l.slot})` : ""}`); });
   if (edl.captions && !edl.captionsOff) out.push("Captions: on, from the words said");
-  sfxClips(edl.audioMix).slice(0, 12).forEach((c, i) => out.push(`${r1(c.at)}s: sound effect ${i + 1} (${c.src.kind === "sfx" ? c.src.id : "sound"})`));
+  // When each effect is heard: a whoosh starts early (its lead) so its loudest part lands on the moment.
+  sfxClips(edl.audioMix).slice(0, 12).forEach((c, i) => out.push(`${r1(c.at + (c.src.kind === "sfx" ? sfxOf(c.src.id).lead : 0))}s: sound effect ${i + 1} heard (${c.src.kind === "sfx" ? c.src.id : "sound"})`));
   if (edl.soundtrack) {
     out.push(`Music "${edl.soundtrack.name}" from ${r1(edl.soundtrack.startSec ?? 0)}s into the song`);
     if (song) out.push(`The song, measured: ${song.bpm ? `${song.bpm} BPM` : "no steady beat"}, energy ${song.energy}, ${song.mood ? `reads as ${song.mood}` : "no clear mood"}; sections ${song.sections.slice(0, 8).map((x) => `${x.kind} ${r1(x.start)}-${r1(x.end)}s`).join(", ")}`);

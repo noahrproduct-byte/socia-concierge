@@ -4,16 +4,18 @@
 // makes them; the review itself is renderedReview.ts, the corrections are Tell SOCIA's own operations (instruct.ts).
 //
 // Safe: changes that keep the video's direction and lose nothing the person can't get back with one undo: a text line
-// moved or re-timed (never reworded), captions switched, a graphic's look changed or one graphic removed, a join's
-// transition, a clip's own sound level, a sound effect moved, quieter or removed, music lowered, ducked or faded.
-// Everything else (another shot, a reordered or removed shot, new words, a new theme, all graphics gone, a remake)
-// changes the creative direction and is held for the person's OK. At most SAFE_MAX changes, applied once, then the
-// deterministic check (finishedReview.ts repairCut) runs once more over the result. No loop: one review, at most one
-// call to turn its fixes into operations, never again for the same video. Pure.
+// moved or re-timed (never reworded), a caption style, a graphic's look changed or one graphic removed, a join's
+// transition, one shot's own sound made quieter, one sound effect moved, made quieter or removed, music quieter,
+// ducked or faded. Never louder than it is, never "all" of anything. Everything else (another shot, a reordered or
+// removed shot, new words, captions off, a new theme, a remake) changes the creative direction and is held for the
+// person's OK. At most SAFE_MAX changes, then the deterministic check (finishedReview.ts repairCut) runs once more over
+// the result. No loop: one review, at most one call to turn its fixes into operations, never again for the same video.
+// The server never saves the result: it goes back to the editor, which makes it one undo step only if the cut is still
+// exactly what it sent, and saves it through the person's own save. Pure.
 
 import { applyOps, type EditOp, type InstructClip } from "./instruct";
 import { repairCut, type ReviewClip } from "./finishedReview";
-import type { PlaylistTrack } from "./audioOps";
+import { sfxClips, type PlaylistTrack } from "./audioOps";
 import type { Edl } from "./types";
 import type { RenderedNote } from "./renderedReviewPlan";
 
@@ -27,43 +29,62 @@ export type QcRecord = {
   at: string;
   /** what was really looked at */
   looked: { frames: number; sound: boolean };
-  /** what SOCIA changed, one line each, in the person's terms */
-  applied: string[];
+  /** the safe fixes SOCIA worked out and sent back to the editor, one line each, in the person's terms (the editor
+   *  makes them only on an untouched cut; it says which) */
+  safe: string[];
   /** changes SOCIA would make but held for the person's OK: what, and the words to ask Tell SOCIA */
   held: { label: string; ask: string }[];
-  /** the person had already changed the video: nothing was applied */
+  /** the person had already changed the video: no fixes were worked out */
   skippedForEdits?: true;
+  /** the check has started and claimed the video; it never starts again, even if it fails */
+  pending?: true;
 };
 
 /** Whether an operation keeps the video's direction and can be made without asking. */
 export function isSafeOp(op: EditOp, edl: Edl): boolean {
   switch (op.op) {
     case "text_edit": return op.text == null;
-    case "captions": case "graphic_edit": case "transition": case "music_fade": return true;
+    // A caption style is safe; switching captions on or off changes what the video says (held, below).
+    case "caption_style": case "graphic_edit": case "transition": case "music_fade": return true;
     case "graphic_remove": return op.index !== "all";
-    case "volume": return op.index !== "silent" && op.level <= 1.2;
+    // One shot's own sound, never louder than it is now.
+    case "volume": { if (typeof op.index !== "number") return false; const seg = edl.segments[op.index - 1]; return Boolean(seg) && op.level <= (seg.volume ?? 1); }
     case "music": return op.on !== false && (op.volume == null || op.volume <= (edl.soundtrack?.musicVolume ?? 1));
-    case "sfx_edit": return op.sound == null && (op.volume == null || op.volume <= 1) && op.change !== "louder";
+    // One sound effect, no new sound, never louder than it is now.
+    case "sfx_edit": {
+      if (op.index === "all" || op.sound != null || op.change === "louder") return false;
+      const c = sfxClips(edl.audioMix)[op.index - 1];
+      return Boolean(c) && (op.volume == null || op.volume <= (c.volume ?? 1));
+    }
     case "sfx_remove": return op.index !== "all";
     default: return false;
   }
 }
 
-/** What a held operation would do, in the person's terms. */
-export function heldLabel(op: EditOp): string {
+const sec = (n?: number) => (n == null ? "" : ` at ${Math.round(n * 10) / 10}s`);
+/** A held operation: what it would do in the person's terms, and the full request for Tell SOCIA to make it. */
+export function heldItem(op: EditOp): { label: string; ask: string } {
+  const same = (label: string) => ({ label, ask: label[0].toUpperCase() + label.slice(1) });
   switch (op.op) {
-    case "swap_clip": return `use another shot for cut ${String(op.index)}`;
-    case "remove_cut": return `remove cut ${String(op.index)}`;
-    case "move_cut": return "change the order of the shots";
-    case "trim_cut": return `trim cut ${String(op.index)}`;
-    case "text_edit": return `reword text line ${op.index}`;
-    case "text_add": return "add a text line";
-    case "text_remove": return "remove a text line";
-    case "graphic_remove": return "remove every graphic";
-    case "graphics": return "add graphics";
-    case "theme": return "change the look";
-    case "regenerate": return "make the video again";
-    default: return op.op.replace(/_/g, " ");
+    case "swap_clip": return same(`use clip ${op.clip} for cut ${op.index}`);
+    case "remove_cut": return same(`remove cut ${op.index}`);
+    case "move_cut": return same(`move cut ${op.index} to position ${op.to}`);
+    case "trim_cut": return same(`trim cut ${op.index}${op.lengthSec ? ` to ${Math.round(op.lengthSec * 10) / 10}s` : ""}`);
+    case "text_edit": return op.text ? { label: `reword text line ${op.index}`, ask: `Change text line ${op.index} to "${op.text}"` } : same(`change text line ${op.index}`);
+    case "text_add": return { label: `add the line "${op.text}"`, ask: `Add the text "${op.text}"${sec(op.atSec)}` };
+    case "text_remove": return same(op.index === "all" ? "remove every text line" : `remove text line ${op.index}`);
+    case "captions": return same(op.on === false ? "switch captions off" : "switch captions on");
+    case "graphic_remove": return same("remove every graphic");
+    case "graphics": return same("add graphics");
+    case "theme": return same("change the look");
+    case "regenerate": return op.ask ? { label: "make the video again", ask: op.ask } : same("make the video again");
+    case "volume": return same(op.index === "silent" ? "silence the shots' own sound" : op.index === "all" ? `set every shot's sound to ${Math.round(op.level * 100)}%` : `set cut ${op.index}'s sound to ${Math.round(op.level * 100)}%`);
+    case "sfx_edit": return same(op.sound ? `change sound ${op.index} to a ${op.sound}` : op.index === "all" ? "change every sound effect" : `make sound ${op.index} louder`);
+    case "sfx_remove": return same("remove every sound effect");
+    case "sfx_add": return { label: `add a ${op.sound} sound`, ask: `Add a ${op.sound} sound${op.at ? "" : sec(op.atSec)}` };
+    case "music": return same(op.on === false ? "switch the music off" : "make the music louder");
+    case "music_add": return same("change the song");
+    default: return same("make a bigger change to the edit");
   }
 }
 
@@ -71,9 +92,9 @@ export function heldLabel(op: EditOp): string {
  * The review's fixes applied: safe operations (at most SAFE_MAX) made, the rest held, then the deterministic check
  * once more over the result. `ops` are what Tell SOCIA's model read from the review's fixes.
  */
-export function applySafeFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], reviewClips: ReviewClip[], audio: { playlist?: PlaylistTrack[] } = {}): { edl: Edl; applied: string[]; held: { label: string }[] } {
+export function applySafeFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], reviewClips: ReviewClip[], audio: { playlist?: PlaylistTrack[] } = {}): { edl: Edl; applied: string[]; held: { label: string; ask: string }[] } {
   const safe = ops.filter((o) => isSafeOp(o, edl)).slice(0, SAFE_MAX);
-  const held = ops.filter((o) => !safe.includes(o)).map((o) => ({ label: heldLabel(o) }));
+  const held = ops.filter((o) => !safe.includes(o)).map(heldItem);
   if (!safe.length) return { edl, applied: [], held };
   const r = applyOps(edl, safe, clips, audio);
   // The affected parts checked again, deterministically, once.
@@ -92,8 +113,9 @@ export function readQc(v: unknown): QcRecord | null {
   return {
     v: o.v, at: o.at.slice(0, 40),
     looked: { frames: Math.max(0, Math.min(32, Number(o.looked?.frames) || 0)), sound: o.looked?.sound === true },
-    applied: strs(o.applied, 12),
+    safe: strs(o.safe, 12),
     held: (Array.isArray(o.held) ? o.held : []).slice(0, 8).flatMap((h) => (h && typeof h.label === "string" && typeof h.ask === "string" ? [{ label: h.label.slice(0, 120), ask: h.ask.slice(0, 300) }] : [])),
     ...(o.skippedForEdits ? { skippedForEdits: true as const } : {}),
+    ...(o.pending ? { pending: true as const } : {}),
   };
 }

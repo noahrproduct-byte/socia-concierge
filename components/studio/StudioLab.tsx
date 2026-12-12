@@ -151,8 +151,8 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       (window as unknown as { __labRenderedReview?: unknown }).__labRenderedReview = body;
       // The automatic check's stand-in: one safe fix made (line 1 to the top), one held for the person.
       if (body.mode === "auto") {
-        const qc = { v: 1, at: new Date().toISOString(), looked: { frames: body.frames?.length ?? 0, sound: false }, applied: ["moved line 1 to the top"], held: [{ label: "use another shot for cut 1", ask: "Use another shot for cut 1" }] };
-        return json({ looked: qc.looked, notes: [{ area: "typography", verdict: "issue", note: "Lab stand-in: line 1 sits over the subject.", at: 0.5, fix: "Move text line 1 to the top" }, { area: "hook", verdict: "issue", note: "Lab stand-in: a stronger moment is in clip 3.", at: 0.3, fix: "Use another shot for cut 1" }], qc, ...(body.edl ? { edl: { ...body.edl, text: body.edl.text.map((t, i) => (i === 0 ? { ...t, slot: "top" } : t)), qc } } : {}) });
+        const qc = { v: 1, at: new Date().toISOString(), looked: { frames: body.frames?.length ?? 0, sound: false }, safe: ["moved line 1 to the top"], held: [{ label: "use clip 3 for cut 1", ask: "Use clip 3 for cut 1" }] };
+        return json({ looked: qc.looked, notes: [{ area: "typography", verdict: "issue", note: "Lab stand-in: line 1 sits over the subject.", at: 0.5, fix: "Move text line 1 to the top" }, { area: "hook", verdict: "issue", note: "Lab stand-in: a stronger moment is in clip 3.", at: 0.3, fix: "Use clip 3 for cut 1" }], qc, ...(body.edl ? { edl: { ...body.edl, text: body.edl.text.map((t, i) => (i === 0 ? { ...t, slot: "top" } : t)) } } : {}) });
       }
       return json({ looked: { frames: body.frames?.length ?? 0, sound: Boolean(body.sound?.length) }, notes: [
         { area: "hook", verdict: "issue", note: "Lab stand-in: the first frame shows the counter before anything happens.", at: 0.3, fix: "Open the video on the cheese pull" },

@@ -1202,10 +1202,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const res = await fetch(`/api/studio/builds/${buildId}/rendered-review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: sent, frames, mode: "auto" }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res?.ok || !j || j.off) { setWatched(j?.error ? { state: "error", message: j.error } : null); return; }
+      // The corrected cut is taken only if nothing changed while SOCIA looked (the person, the automatic voiceover or
+      // look): then it is one step the person can undo, saved through the editor's own save as SOCIA's work.
       const untouched = edlRef.current === sent;
-      // The corrected cut is already saved on the server; here it becomes one step the person can undo.
-      if (j.edl && untouched) { commit(j.edl as Edl); setDirty(false); }
-      if (!j.looked?.frames && !j.qc?.applied?.length) { setWatched(null); return; }
+      if (j.edl && untouched) { commit(j.edl as Edl); void save(j.edl as Edl, { own: false }); }
+      if (!j.looked?.frames && !j.qc?.safe?.length) { setWatched(null); return; }
       setWatched({ state: "done", review: { looked: j.looked, notes: j.notes ?? [] }, qc: { ...(j.qc ?? {}), ...(j.edl && !untouched ? { notApplied: true } : {}) } });
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps

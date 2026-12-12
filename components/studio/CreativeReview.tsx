@@ -99,13 +99,13 @@ function Watched({ w, canEdit, onSeek, onAsk }: { w: NonNullable<WatchState>; ca
   return (
     <div className="cbb-review-checks cbb-review-watched">
       <p>{qc ? `SOCIA checked ${looked.frames} frame${looked.frames === 1 ? "" : "s"} of the video it made, drawn from the edit itself.` : `SOCIA looked at ${looked.frames} frame${looked.frames === 1 ? "" : "s"} of the video you just made${looked.sound ? " and its measured sound" : ""}.`}</p>
-      {qc && qc.applied.length > 0 && !qc.notApplied && (
+      {qc && qc.safe.length > 0 && (
         <div>
-          <p className="cbb-review-how">SOCIA fixed these itself; Undo takes them back:</p>
-          <ul className="cbb-review-how">{qc.applied.map((a) => <li key={a}>{a[0].toUpperCase() + a.slice(1)}</li>)}</ul>
+          <p className="cbb-review-how">{qc.notApplied ? "You had started editing, so SOCIA left these fixes out of your cut:" : "SOCIA fixed these itself; Undo takes them back:"}</p>
+          <ul className="cbb-review-how">{qc.safe.map((a) => <li key={a}>{a[0].toUpperCase() + a.slice(1)}</li>)}</ul>
         </div>
       )}
-      {qc && (qc.notApplied || qc.skippedForEdits) && <p className="cbb-review-how">You had started editing, so SOCIA left its fixes out of your cut. Each one is below for you to send if you want it.</p>}
+      {qc && (qc.notApplied || qc.skippedForEdits) && <p className="cbb-review-how">{qc.skippedForEdits ? "You had started editing, so SOCIA changed nothing. " : ""}What it found is below; send any fix to Tell SOCIA if you want it.</p>}
       {qc && qc.held.length > 0 && canEdit && (
         <ul className="cbb-review-tips">
           {qc.held.map((h) => (

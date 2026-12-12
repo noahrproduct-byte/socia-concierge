@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn() } }, effortFor: () => ({}), modelFor: () => "test-model" }));
 import { evidenceOf, fixAll, framePlan, MAX_FRAMES, parseRendered, soundEvidence, timelineEvents } from "./renderedReviewPlan";
-import { applySafeFixes, isSafeOp, readQc } from "./autoQc";
+import { applySafeFixes, heldItem, isSafeOp, readQc } from "./autoQc";
 import { opSchema } from "./instruct";
 import { technicalFindings, repairCut } from "./finishedReview";
 import { renderedMessage, renderedReviewOn } from "./renderedReview";
@@ -109,10 +109,23 @@ describe("SOCIA's automatic check: safe corrections only, once", () => {
   const op = (o: unknown) => opSchema.parse(o);
   const base = () => edl(3, { text: [{ id: "t1", at: 0.5, end: 2, text: "Hot", role: "opening" }] });
 
-  it("moving a line, captions, a graphic's look, quieter sound are safe; new words, other shots, all graphics, remakes are held", () => {
-    const e = base();
-    for (const o of [{ op: "text_edit", index: 1, slot: "top" }, { op: "captions", on: false }, { op: "graphic_remove", index: 1 }, { op: "sfx_edit", index: 1, change: "quieter" }, { op: "music_fade", outSec: 1 }]) expect(isSafeOp(op(o), e)).toBe(true);
-    for (const o of [{ op: "text_edit", index: 1, text: "Hotter" }, { op: "graphic_remove", index: "all" }, { op: "regenerate", directive: "shorter" }, { op: "sfx_edit", index: 1, change: "louder" }, { op: "music", on: false }]) expect(isSafeOp(op(o), e)).toBe(false);
+  it("moving a line, a graphic's look, one sound quieter are safe; new words, other shots, captions off, all of anything, louder, remakes are held", () => {
+    const { mix: m0, layer } = ensureLayer(undefined, "sfx");
+    const mix = addClip(m0, { layer: layer!.id, src: { kind: "sfx", id: "pop" }, at: 1, volume: 0.45 }, 6).mix;
+    const e = { ...base(), segments: base().segments.map((x, i) => (i === 0 ? { ...x, volume: 0.5 } : x)), audioMix: mix };
+    for (const o of [{ op: "text_edit", index: 1, slot: "top" }, { op: "graphic_remove", index: 1 }, { op: "sfx_edit", index: 1, change: "quieter" }, { op: "sfx_edit", index: 1, volume: 0.3 }, { op: "volume", index: 1, level: 0.4 }, { op: "music_fade", outSec: 1 }]) expect(isSafeOp(op(o), e), JSON.stringify(o)).toBe(true);
+    for (const o of [
+      { op: "text_edit", index: 1, text: "Hotter" }, { op: "captions", on: false }, { op: "graphic_remove", index: "all" }, { op: "regenerate", directive: "shorter" },
+      { op: "sfx_edit", index: 1, change: "louder" }, { op: "sfx_edit", index: 1, volume: 1 }, { op: "sfx_edit", index: "all", volume: 0.1 }, { op: "sfx_edit", index: 9, volume: 0.1 },
+      { op: "volume", index: 1, level: 1.2 }, { op: "volume", index: "all", level: 0 }, { op: "volume", index: "silent", level: 0 }, { op: "music", on: false },
+    ]) expect(isSafeOp(op(o), e), JSON.stringify(o)).toBe(false);
+  });
+
+  it("a held change asks Tell SOCIA for the whole change, in plain words", () => {
+    expect(heldItem(op({ op: "text_edit", index: 1, text: "Hotter" }))).toEqual({ label: "reword text line 1", ask: 'Change text line 1 to "Hotter"' });
+    expect(heldItem(op({ op: "swap_clip", index: 2, clip: 3 }))).toEqual({ label: "use clip 3 for cut 2", ask: "Use clip 3 for cut 2" });
+    expect(heldItem(op({ op: "captions", on: false })).label).toBe("switch captions off");
+    expect(heldItem(op({ op: "sfx_edit", index: 1, change: "louder" })).label).toBe("make sound 1 louder");
   });
 
   it("applies at most the safe ones, holds the rest with a plain label, and checks the result once more", () => {
@@ -120,28 +133,38 @@ describe("SOCIA's automatic check: safe corrections only, once", () => {
     const r = applySafeFixes(e, [op({ op: "text_edit", index: 1, slot: "top" }), op({ op: "text_edit", index: 1, text: "Hotter" })], [{ id: "c1", position: 0, durationSec: 4, words: [] }], [{ id: "c1", position: 0, durationSec: 4, words: [] }]);
     expect(r.edl.text[0].slot).toBe("top");
     expect(r.edl.text[0].text).toBe("Hot");
-    expect(r.held).toEqual([{ label: "reword text line 1" }]);
+    expect(r.held).toEqual([{ label: "reword text line 1", ask: 'Change text line 1 to "Hotter"' }]);
     expect(r.applied.length).toBeGreaterThan(0);
     expect(applySafeFixes(e, [op({ op: "regenerate", directive: "shorter" })], [], []).edl).toBe(e);
   });
 
   it("its record is read back bounded", () => {
     expect(readQc(null)).toBeNull();
-    expect(readQc({ v: 1, at: "2026-12-12", looked: { frames: 999, sound: true }, applied: ["x"], held: [{ label: "a", ask: "A" }, { label: 1 }] })).toEqual({ v: 1, at: "2026-12-12", looked: { frames: 32, sound: true }, applied: ["x"], held: [{ label: "a", ask: "A" }] });
+    expect(readQc({ v: 1, at: "2026-12-12", looked: { frames: 999, sound: true }, safe: ["x"], held: [{ label: "a", ask: "A" }, { label: 1 }], pending: true })).toEqual({ v: 1, at: "2026-12-12", looked: { frames: 32, sound: true }, safe: ["x"], held: [{ label: "a", ask: "A" }], pending: true });
   });
 });
 
 describe("the free check of every finished cut", () => {
-  it("moves SOCIA's own sound effect onto the join it nearly hit, and leaves the person's alone", () => {
+  it("moves SOCIA's own sound effect so it is heard on the join it nearly hit, and leaves the person's alone", () => {
     const { mix: m0, layer } = ensureLayer(undefined, "sfx");
-    const a = addClip(m0, { layer: layer!.id, src: { kind: "sfx", id: "whoosh" }, at: 2.3, by: "socia" }, 6);
-    const b = addClip(a.mix, { layer: layer!.id, src: { kind: "sfx", id: "pop" }, at: 4.3 }, 6);
+    // A pop heard 0.3s late; a whoosh placed right (starts 0.2s early, its lead, so it is heard on the join at 4s).
+    const a = addClip(m0, { layer: layer!.id, src: { kind: "sfx", id: "pop" }, at: 2.3, by: "socia" }, 6);
+    const w = addClip(a.mix, { layer: layer!.id, src: { kind: "sfx", id: "whoosh" }, at: 3.8, by: "socia" }, 6);
+    const b = addClip(w.mix, { layer: layer!.id, src: { kind: "sfx", id: "pop" }, at: 4.3 }, 6);
     const e = edl(3, { audioMix: b.mix });
     expect(technicalFindings(e, []).map((f) => f.id)).toEqual([`sfx-off-event-${a.clip!.id}`]);
     const r = repairCut(e, []);
     expect(r.edl.audioMix!.clips.find((c) => c.id === a.clip!.id)!.at).toBe(2);
+    expect(r.edl.audioMix!.clips.find((c) => c.id === w.clip!.id)!.at).toBe(3.8);
     expect(r.edl.audioMix!.clips.find((c) => c.id === b.clip!.id)!.at).toBe(4.3);
     expect(r.left).toEqual([]);
+  });
+
+  it("a whoosh heard late is moved by its lead: it starts early so it is heard on the join", () => {
+    const { mix: m0, layer } = ensureLayer(undefined, "sfx");
+    const a = addClip(m0, { layer: layer!.id, src: { kind: "sfx", id: "whoosh" }, at: 2.1, by: "socia" }, 6);
+    const r = repairCut(edl(3, { audioMix: a.mix }), []);
+    expect(r.edl.audioMix!.clips[0].at).toBe(1.8);
   });
 
   it("a line coming in during a soft transition waits until it settles", () => {
@@ -149,5 +172,13 @@ describe("the free check of every finished cut", () => {
     const r = repairCut(e, []);
     expect(r.fixed.join(" ")).toMatch(/once the transition has settled/);
     expect(r.edl.text[0].at).toBe(2);
+  });
+
+  it("a line is not moved onto another line in its place, or past the end", () => {
+    const join = { segments: [seg(0, 0, 2), { ...seg(1, 0, 2), transition: "fade" }] };
+    const clash = edl(2, { ...join, text: [{ id: "t1", at: 1.8, end: 3, text: "Now", role: "mid" }, { id: "t2", at: 2.5, end: 3.5, text: "Then", role: "mid" }] } as unknown as Partial<Edl>);
+    expect(repairCut(clash, []).edl.text[0].at).toBe(1.8);
+    const late = edl(2, { ...join, segments: [seg(0, 0, 2), { ...seg(1, 0, 0.9), transition: "fade" }], text: [{ id: "t1", at: 1.8, end: 2.4, text: "Now", role: "mid" }] } as unknown as Partial<Edl>);
+    expect(repairCut(late, []).edl.text[0].at).toBe(1.8);
   });
 });

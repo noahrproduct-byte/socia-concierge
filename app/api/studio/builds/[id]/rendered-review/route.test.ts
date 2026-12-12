@@ -19,7 +19,7 @@ const s = {
   notes: [] as unknown[],
   modelFails: false,
   ops: [] as unknown[],
-  calls: { review: 0, ops: 0, save: [] as unknown[], mark: [] as unknown[], limit: 0 },
+  calls: { review: 0, ops: 0, save: [] as unknown[], mark: [] as unknown[], limit: 0, order: [] as string[] },
 };
 
 vi.mock("@/lib/studioClips/auth", () => ({
@@ -40,13 +40,13 @@ vi.mock("@/lib/studioClips/server", () => ({
   clipRows: async () => [{ id: "c1", card: null }],
   reviewClips: () => [{ id: "c1", position: 0, durationSec: 8, words: [] }],
   saveBuildEdl: async (_c: unknown, _o: string, _w: unknown, _id: string, edl: unknown) => { s.calls.save.push(edl); return { edl }; },
-  markQc: async (_c: unknown, _o: string, _w: unknown, _id: string, qc: unknown) => { s.calls.mark.push(qc); },
+  markQc: async (_c: unknown, _o: string, _w: unknown, _id: string, qc: { pending?: true }) => { s.calls.mark.push(qc); s.calls.order.push(qc.pending ? "claim" : "record"); },
 }));
 vi.mock("@/lib/music/tracks", () => ({ trackProfiles: async () => new Map(), playlistForEdit: async () => [] }));
 vi.mock("@/lib/studioClips/instructModel", () => ({ opsFor: async () => { s.calls.ops++; return { ops: s.ops, reply: "", rejected: 0 }; } }));
 vi.mock("@/lib/studioClips/renderedReview", async (orig) => ({
   ...(await orig<typeof import("@/lib/studioClips/renderedReview")>()),
-  reviewRendered: async () => { s.calls.review++; if (s.modelFails) throw new Error("boom"); return s.notes; },
+  reviewRendered: async () => { s.calls.review++; s.calls.order.push("review"); if (s.modelFails) throw new Error("boom"); return s.notes; },
 }));
 
 process.env.ANTHROPIC_API_KEY = "test";
@@ -59,7 +59,7 @@ const ISSUE = { area: "typography", verdict: "issue", note: "The line sits over 
 beforeEach(() => {
   process.env.STUDIO_RENDERED_REVIEW = "accounts";
   process.env.STUDIO_RENDERED_REVIEW_ACCOUNTS = OWNER;
-  Object.assign(s, { auth: "ok", owner: OWNER, limited: null, build: { ownerId: OWNER, edl: cut() }, notes: [ISSUE], modelFails: false, ops: [], calls: { review: 0, ops: 0, save: [], mark: [], limit: 0 } });
+  Object.assign(s, { auth: "ok", owner: OWNER, limited: null, build: { ownerId: OWNER, edl: cut() }, notes: [ISSUE], modelFails: false, ops: [], calls: { review: 0, ops: 0, save: [], mark: [], limit: 0, order: [] } });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -118,38 +118,56 @@ describe("the review of an export", () => {
 });
 
 describe("SOCIA's automatic check", () => {
-  it("not due (already checked, or a cut the person made): answers what it found, no paid call", async () => {
+  it("not due (already checked, or a cut the person made): answers what it found, no paid call, no review used up", async () => {
     const j = await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json();
     expect(j.done).toBe(true);
-    expect(s.calls.review).toBe(0);
+    expect(s.calls).toMatchObject({ review: 0, limit: 0 });
   });
-  it("the person changed the cut: reviewed, nothing applied, recorded once", async () => {
+  it("the video is claimed before the paid call, and a failed review leaves the claim: it never runs again", async () => {
+    s.build!.autoQc = true;
+    s.modelFails = true;
+    expect((await call({ edl: cut(), frames: frames(2), mode: "auto" })).status).toBe(500);
+    expect(s.calls.order).toEqual(["claim", "review"]);
+  });
+  it("the person changed the cut: reviewed, no fixes worked out, nothing saved, recorded", async () => {
     s.build!.autoQc = true;
     const edited = { ...cut(), text: [{ ...cut().text[0], text: "Mine" }] };
     const j = await (await call({ edl: edited, frames: frames(2), mode: "auto" })).json();
     expect(j.qc.skippedForEdits).toBe(true);
+    expect(j.edl).toBeUndefined();
     expect(s.calls.ops).toBe(0);
-    expect(s.calls.save).toEqual([]);
-    expect(s.calls.mark.length).toBe(1);
+    expect(s.calls.order).toEqual(["claim", "review", "record"]);
   });
-  it("on SOCIA's unchanged cut: safe corrections made and saved, a change of words held for the person", async () => {
+  it("a server-side change since the editor loaded (the automatic voiceover's captions) counts as changed", async () => {
+    s.build!.autoQc = true;
+    s.build!.edl = { ...cut(), captions: { source: "transcript" } } as never;
+    const j = await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json();
+    expect(j.qc.skippedForEdits).toBe(true);
+    expect(s.calls.ops).toBe(0);
+  });
+  it("the same cut with its keys in another order, and the server's own record, is still the same cut", async () => {
+    s.build!.autoQc = true;
+    s.notes = [{ area: "hook", verdict: "good", note: "Strong." }];
+    s.build!.edl = { qc: { v: 1 }, ...Object.fromEntries(Object.entries(cut()).reverse()) } as never;
+    expect((await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json()).qc.skippedForEdits).toBeUndefined();
+  });
+  it("on the unchanged cut: safe fixes sent back (not saved here), a change of words held with the whole request", async () => {
     s.build!.autoQc = true;
     s.ops = [opSchema.parse({ op: "text_edit", index: 1, slot: "top" }), opSchema.parse({ op: "text_edit", index: 1, text: "Hotter" })];
     const j = await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json();
     expect(s.calls.ops).toBe(1);
-    expect(s.calls.save.length).toBe(1);
-    const saved = s.calls.save[0] as ReturnType<typeof cut>;
-    expect(saved.text[0]).toMatchObject({ text: "Hot", slot: "top" });
-    expect(j.qc.held).toEqual([{ label: "reword text line 1", ask: "Reword text line 1" }]);
-    expect(j.qc.applied.length).toBeGreaterThan(0);
-    expect(s.calls.mark).toEqual([j.qc]);
+    expect(s.calls.save).toEqual([]);
+    expect(j.edl.text[0]).toMatchObject({ text: "Hot", slot: "top" });
+    expect(j.qc.held).toEqual([{ label: "reword text line 1", ask: 'Change text line 1 to "Hotter"' }]);
+    expect(j.qc.safe.length).toBeGreaterThan(0);
+    expect(s.calls.mark.at(-1)).toEqual(j.qc);
   });
   it("no issues: nothing to turn into changes, only the record", async () => {
     s.build!.autoQc = true;
     s.notes = [{ area: "hook", verdict: "good", note: "Strong." }];
     const j = await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json();
     expect(s.calls.ops).toBe(0);
-    expect(j.qc.applied).toEqual([]);
-    expect(s.calls.mark.length).toBe(1);
+    expect(j.qc.safe).toEqual([]);
+    expect(j.edl).toBeUndefined();
   });
 });
