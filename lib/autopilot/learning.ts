@@ -7,7 +7,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Opportunity } from "./types";
 import { typeLabel } from "./types";
 import type { ScheduledPost } from "@/lib/scheduling";
-import { loadDestinationsLite, loadMeasureSources, resultsForPosts } from "@/lib/planOutcomesLoad";
+import { loadDestinationsLite, loadMeasureSources } from "@/lib/planOutcomesLoad";
+import { destinationLine } from "@/lib/postResults";
+import type { DestinationLite } from "@/lib/planOutcomes";
 import { scopeToWorkspace } from "@/lib/workspaces";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,33 +47,44 @@ export function learningFrom(opps: Pick<Opportunity, "kind" | "status">[], settl
 
 /**
  * Settled results of Autopilot's published videos: made idea -> its build -> the post it was published as -> the
- * platform's numbers SOCIA already stores. Anything not yet published, still settling or without a baseline is left
- * out, never counted as a result.
+ * platform's numbers SOCIA already stores. Each platform a video went to is its own result (a video's best platform
+ * never stands in for the others). Anything not yet published, without a publish time, still settling, deleted or
+ * without a baseline is left out, never counted as a result. Throws when a read fails, so the caller keeps what it had.
  */
 export async function settledResults(svc: Supa, ownerId: string, wsId: string | null, opps: Pick<Opportunity, "kind" | "status" | "buildId">[], now = new Date()): Promise<SettledResult[]> {
   const kindByBuild = new Map<string, string>();
   for (const o of opps) if (o.status === "created" && o.buildId) kindByBuild.set(o.buildId, o.kind ?? "other");
   if (!kindByBuild.size) return [];
-  const { data: builds } = await scopeToWorkspace(svc.from("studio_builds").select("id, post_id").eq("user_id", ownerId).in("id", Array.from(kindByBuild.keys()).slice(0, 100)).not("post_id", "is", null), wsId);
+  const { data: builds, error: e1 } = await scopeToWorkspace(svc.from("studio_builds").select("id, post_id").eq("user_id", ownerId).in("id", Array.from(kindByBuild.keys()).slice(0, 100)).not("post_id", "is", null), wsId);
+  if (e1) throw e1;
   const kindByPost = new Map<string, string>();
   for (const b of (builds ?? []) as { id: string; post_id: string }[]) kindByPost.set(b.post_id, kindByBuild.get(b.id) ?? "other");
   if (!kindByPost.size) return [];
-  const { data: postRows } = await scopeToWorkspace(svc.from("scheduled_posts").select("*").eq("user_id", ownerId).in("id", Array.from(kindByPost.keys())), wsId);
+  const { data: postRows, error: e2 } = await scopeToWorkspace(svc.from("scheduled_posts").select("*").eq("user_id", ownerId).in("id", Array.from(kindByPost.keys())), wsId);
+  if (e2) throw e2;
   const posts = (postRows ?? []) as ScheduledPost[];
   if (!posts.length) return [];
   const dests = await loadDestinationsLite(svc, posts.map((p) => p.id));
   const sources = await loadMeasureSources(svc, ownerId, wsId, posts, dests);
   const out: SettledResult[] = [];
-  for (const [postId, r] of resultsForPosts(posts, dests, sources, now)) {
-    if (!r.measured || r.early || r.multiplier == null || r.deletedAt) continue;
-    out.push({ kind: kindByPost.get(postId) ?? "other", multiplier: r.multiplier });
+  for (const p of posts) {
+    const published: DestinationLite[] = dests.filter((d) => d.postId === p.id && d.status === "published" && d.externalPostId);
+    // A post from before destinations existed: its Instagram media, as the Calendar reads it.
+    if (!published.length && p.status === "published" && p.published_media_id) published.push({ postId: p.id, platform: "instagram", status: "published", externalPostId: p.published_media_id, publishedAt: p.updated_at, permalink: p.permalink, deletedAt: p.deleted_at ?? null, deletedResult: null });
+    for (const d of published) {
+      if (!d.publishedAt || d.deletedAt) continue;
+      const r = destinationLine({ ...d, externalPostId: d.externalPostId! }, sources, now);
+      if (!r.measured || r.early || r.multiplier == null) continue;
+      out.push({ kind: kindByPost.get(p.id) ?? "other", multiplier: r.multiplier });
+    }
   }
   return out;
 }
 
-export async function readLearning(svc: Supa, ownerId: string, wsId: string | null, opps: Opportunity[], now = new Date()): Promise<Learning> {
-  const settled = await settledResults(svc, ownerId, wsId, opps, now).catch(() => []);
-  return learningFrom(opps, settled);
+/** Decisions always; results only when they could be read (null otherwise, so the last results shown are kept). */
+export async function readLearning(svc: Supa, ownerId: string, wsId: string | null, opps: Opportunity[], now = new Date()): Promise<Learning & { resultsRead: boolean }> {
+  const settled = await settledResults(svc, ownerId, wsId, opps, now).catch(() => null);
+  return { ...learningFrom(opps, settled ?? []), resultsRead: settled != null };
 }
 
 /** Lines for the discovery prompt. Two or more of a kind before anything is said: one decision is not a pattern. */
@@ -84,7 +97,7 @@ export function learnedLines(l: Learning): string[] {
   for (const [k, r] of Object.entries(l.results)) {
     const n = r.above + r.below;
     if (n < MIN_RESULTS) continue;
-    out.push(`Published ${typeLabel(k).toLowerCase()} videos from Autopilot: ${r.above} of ${n} did at least as well as the account's usual post once settled (a pattern in a few posts, not proof).`);
+    out.push(`Published ${typeLabel(k).toLowerCase()} posts from Autopilot (each platform counted on its own): ${r.above} of ${n} did at least as well as the account's usual post once settled (a pattern in a few posts, not proof).`);
   }
   return out;
 }
@@ -100,6 +113,6 @@ export function resultLines(l: Learning): string[] {
     .slice(0, 6)
     .map(([k, r]) => {
       const n = r.above + r.below;
-      return `${typeLabel(k)}: ${r.above} of ${n} published Autopilot videos did at least as well as your usual post.`;
+      return `${typeLabel(k)}: ${r.above} of ${n} published Autopilot posts did at least as well as your usual post on the same platform.`;
     });
 }

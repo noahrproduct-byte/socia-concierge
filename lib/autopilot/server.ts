@@ -4,7 +4,7 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { libraryObservations, isVerdict, type LibraryRow, type Observation, type Verdict } from "./observations";
-import { oppFromRow, settingsFromRow, type AutopilotSettings, type Opportunity } from "./types";
+import { oppFromRow, samePlanTitle, settingsFromRow, type AutopilotSettings, type Opportunity } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -146,8 +146,7 @@ export async function linkPlanItem(svc: Supa, ownerId: string, wsId: string | nu
     const items = row?.data?.weeklyPlan;
     const item = Array.isArray(items) ? items[ref.index] : null;
     if (!row || !item || item.autopilot) return false;
-    const title = String(item.title ?? item.concept ?? "").slice(0, 120).trim().toLowerCase();
-    if (!title || title !== ref.title.trim().toLowerCase()) return false;
+    if (!samePlanTitle(ref.title, item.title ?? item.concept)) return false;
     const weeklyPlan = items!.map((p, i) => (i === ref.index ? { ...p, autopilot: { project: projectId, at: new Date().toISOString() } } : p));
     const { error } = await scopeToWorkspace(svc.from("plans").update({ data: { ...row.data, weeklyPlan } }).eq("user_id", ownerId).eq("id", row.id), wsId);
     return !error;

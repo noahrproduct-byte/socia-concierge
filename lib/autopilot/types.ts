@@ -119,6 +119,11 @@ export type Opportunity = {
 // ------------------------------------------------------------ sanitizers ----
 
 const clean = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/—|–/g, ", ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** Whether a plan post's live title is still the one an idea was matched to (both cleaned the same way). Pure. */
+export const samePlanTitle = (stored: string, live: unknown): boolean => {
+  const a = clean(stored, 500).toLowerCase().slice(0, 100), b = clean(live, 500).toLowerCase().slice(0, 100);
+  return Boolean(a) && a === b;
+};
 const bool = (v: unknown, dflt: boolean) => (typeof v === "boolean" ? v : dflt);
 const int = (v: unknown, lo: number, hi: number, dflt: number): number => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;

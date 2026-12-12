@@ -81,7 +81,7 @@ export type Deliverable = {
     footage?: string;
     /** Guided Creation: the studio project Build My Video made, and the chosen clips it was made from (lib/planItems.ts cleanBuilt). */
     built?: { project: string; clips: string[] };
-    /** The draft Autopilot made for this post (lib/autopilot/create.ts): its studio project. Written by the server only. */
+    /** The draft Autopilot made for this post (lib/autopilot/create.ts): its studio project. Written by the server only; a save from the browser keeps the stored value (keepAutopilotDraft). */
     autopilot?: { project: string; at: string };
     /** Who makes the video: the person ("you") or their own Claude ("claude", lib/claudeWeek). Older plans lack it: "you". */
     maker?: "you" | "claude";

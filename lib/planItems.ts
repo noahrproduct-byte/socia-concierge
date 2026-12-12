@@ -90,6 +90,22 @@ export function cleanAutopilotDraft(v: unknown): { project: string; at: string }
   return { project: o.project, at };
 }
 
+/**
+ * The draft link is written by the server only (lib/autopilot/server.ts linkPlanItem): a save from the browser keeps
+ * the stored one and ignores whatever the page sent, so a tab opened before Autopilot finished never drops it. Items
+ * are matched by id, else by position when the stored item predates ids. Pure.
+ */
+export function keepAutopilotDraft<T extends { id?: string; autopilot?: { project: string; at: string } }>(incoming: T[], stored: { id?: string; autopilot?: { project: string; at: string } }[]): T[] {
+  const byId = new Map(stored.filter((s) => s.id).map((s) => [s.id as string, s]));
+  return incoming.map((item, i) => {
+    const was = item.id && byId.has(item.id) ? byId.get(item.id) : !stored[i]?.id ? stored[i] : undefined;
+    const { autopilot: _sent, ...rest } = item;
+    void _sent;
+    const kept = cleanAutopilotDraft(was?.autopilot);
+    return (kept ? { ...rest, autopilot: kept } : rest) as T;
+  });
+}
+
 /** The most shots a post keeps: SOCIA's weekly posts have up to four; a planned video (lib/videoWorkspace.ts) up to 14. */
 export const BEATS_MAX = 14;
 

@@ -123,7 +123,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   }
 
   const wrong = new Set(b.settings.memory.wrong.map((w) => w.toLowerCase()));
-  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning ? { results: resultLines(learning) } : {}) });
+  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning) } : {}) });
   await done({ memory });
 
   // No unnecessary notifications: at most one filming request and two "ready to make" notices per pass.
