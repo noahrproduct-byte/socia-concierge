@@ -32,7 +32,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string)
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, idea, direction, editing, onSave }: {
+export default function GuidedShots({ beats, footage, idea, direction, editing, onSave, onBusyChange }: {
   beats: PlanBeat[];
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
@@ -42,6 +42,8 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   editing?: string;
   /** saves the storyboard and/or the footage project; resolves true once saved */
   onSave: (patch: { beats?: PlanBeat[]; footage?: string }) => Promise<boolean>;
+  /** told while clips upload, so the screen around it can hold off leaving */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const [at, setAt] = useState(0);
@@ -55,6 +57,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const [planErr, setPlanErr] = useState<PlanError | null>(null);
   /** Recording straight from the camera is offered where it works: phones and tablets. */
   const [canRecord, setCanRecord] = useState(false);
+  useEffect(() => { onBusyChange?.(busy === "upload"); }, [busy, onBusyChange]);
   useEffect(() => { try { setCanRecord(window.matchMedia("(pointer: coarse)").matches); } catch { /* not offered */ } }, []);
   const supabase = useMemo(() => createClient(), []);
   const shots = beats.map((b) => ({ takes: (b.takes ?? null) as ShotTakes | null }));
@@ -147,7 +150,7 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
   const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
   const uploading = (shot: number | null) => up && up.shot === shot && (
-    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> {up.name}: {up.note} {Math.round(up.progress * 100)}%</p>
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span></p>
   );
 
   return (

@@ -10,7 +10,6 @@
 // brand, so leaving and coming back finds it as it was and switching brands never
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Clapperboard, Copy, Loader2, Search, Video } from "lucide-react";
 import { Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
@@ -69,6 +68,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const [loaded, setLoaded] = useState<string | null>(null);
   /** Asking a different question after ideas came back. */
   const [editing, setEditing] = useState(false);
+  /** Clips are uploading in the workspace: leaving waits until they finish, so nothing is saved late. */
+  const [uploading, setUploading] = useState(false);
   /** The shot the workspace shows. */
   const [seg, setSeg] = useState(0);
   /** The idea whose research came back free (kept from earlier); the note shows only while the box still says it. */
@@ -327,11 +328,11 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     </>
   );
   const workspace = chosen && (
-    <FullScreen titleId="vw-ws-h" onEscape={onBack}>
+    <FullScreen titleId="vw-ws-h" onEscape={onBack} canExit={!busy && !uploading}>
       <section className="vw-workspace vw-fullscreen" aria-labelledby="vw-ws-h">
         <header className="vw-ws-head">
-          <button type="button" className="ov-btn ghost small" onClick={() => { setEditing(false); setS((x) => ({ ...x, chosen: null })); }}><ArrowLeft size={13} aria-hidden /> Other ideas</button>
-          <button type="button" className="ov-btn ghost small" onClick={onBack} title="Your progress is kept">Save and exit</button>
+          <button type="button" className="ov-btn ghost small" disabled={Boolean(busy) || uploading} onClick={() => { setEditing(false); setS((x) => ({ ...x, chosen: null })); }}><ArrowLeft size={13} aria-hidden /> Other ideas</button>
+          <button type="button" className="ov-btn ghost small" onClick={onBack} disabled={Boolean(busy) || uploading} title={uploading ? "Wait for the clips to finish uploading" : "Your progress is kept"}>Save and exit</button>
         </header>
         <div className="vw-ws-intro">
           <h2 id="vw-ws-h" className="vw-ws-title" tabIndex={-1}>{chosen.title}</h2>
@@ -401,6 +402,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             direction={s.plan.direction}
             editing={s.plan.editing}
             onSave={savePost}
+            onBusyChange={setUploading}
           />
         ) : null}
 
@@ -469,33 +471,38 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
 }
 
 /**
- * The workspace as its own layer over the page: put on the body, the page behind made inert (no focus, no screen
- * reader), its scroll locked, focus moved to the title, Escape to save and exit. Everything is undone on close.
+ * The workspace as its own layer over the page, kept where it is in the app (so the app's button sizes, tap targets and
+ * reduced-motion rules still apply): everything beside it, at every level up to the body, made inert (no focus, no
+ * screen reader), the page's scroll locked, focus moved to the title and given back on close, and Escape to save and
+ * exit unless the key belongs to something else or work is running. Everything is undone on close.
  */
-function FullScreen({ children, titleId, onEscape }: { children: React.ReactNode; titleId: string; onEscape: () => void }) {
-  const [host, setHost] = useState<HTMLElement | null>(null);
+function FullScreen({ children, titleId, onEscape, canExit }: { children: React.ReactNode; titleId: string; onEscape: () => void; canExit: boolean }) {
+  const box = useRef<HTMLDivElement | null>(null);
   const escape = useRef(onEscape);
   escape.current = onEscape;
+  const exitOk = useRef(canExit);
+  exitOk.current = canExit;
   useEffect(() => {
-    const el = document.createElement("div");
-    el.setAttribute("role", "dialog");
-    el.setAttribute("aria-modal", "true");
-    el.setAttribute("aria-labelledby", titleId);
-    document.body.appendChild(el);
-    const behind = Array.from(document.body.children).filter((c) => c !== el && !c.hasAttribute("inert")) as HTMLElement[];
-    behind.forEach((c) => c.setAttribute("inert", ""));
+    const el = box.current;
+    if (!el) return;
+    const back = document.activeElement as HTMLElement | null;
+    const made: Element[] = [];
+    for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
+      for (const sib of Array.from(node.parentElement?.children ?? [])) {
+        if (sib !== node && !sib.hasAttribute("inert")) { sib.setAttribute("inert", ""); made.push(sib); }
+      }
+    }
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") escape.current(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && exitOk.current) escape.current(); };
     document.addEventListener("keydown", onKey);
-    setHost(el);
+    document.getElementById(titleId)?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
-      behind.forEach((c) => c.removeAttribute("inert"));
+      made.forEach((n) => n.removeAttribute("inert"));
       document.body.style.overflow = overflow;
-      el.remove();
+      if (back && document.contains(back)) back.focus();
     };
   }, [titleId]);
-  useEffect(() => { if (host) document.getElementById(titleId)?.focus(); }, [host, titleId]);
-  return host ? createPortal(children, host) : null;
+  return <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId}>{children}</div>;
 }

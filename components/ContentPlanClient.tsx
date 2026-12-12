@@ -1065,7 +1065,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}
-                      onSave={(patch) => persist(latestPlan.current.map((d, j) => (j === i ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}) } : d)), "")}
+                      onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}) } : d)), "")}
                     />
                   )}
                   {post.beats?.length ? (
