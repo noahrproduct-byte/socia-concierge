@@ -74,12 +74,22 @@ export function withItemIds<T extends object>(items: T[], newId: () => string = 
   });
 }
 
-/** A post's timed beats, made safe: at most four, each with a label and what to show, times in order within three minutes. Pure. */
+/** The video Build My Video made for this post (Guided Creation): its studio project and the chosen clips it was made from, so building again opens it instead of making another. */
+export function cleanBuilt(v: unknown): { project: string; clips: string[] } | undefined {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (!isClipId(o.project) || !Array.isArray(o.clips)) return undefined;
+  const clips = o.clips.filter(isClipId).slice(0, BEATS_MAX);
+  return clips.length ? { project: o.project, clips } : undefined;
+}
+
+/** The most shots a post keeps: SOCIA's weekly posts have up to four; a planned video (lib/videoWorkspace.ts) up to 14. */
+export const BEATS_MAX = 14;
+
+/** A post's timed beats, made safe: at most BEATS_MAX (a Help me make a video plan has up to 14 shots), each with a label and what to show, times in order within three minutes. Pure. */
 export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out: PlanBeat[] = [];
-  for (const raw of v.slice(0, 12)) {
-    if (out.length >= 4) break;
+  for (const raw of v.slice(0, BEATS_MAX)) {
     const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const takes = cleanTakes(b.takes);
     const label = clip(b.label as string, 40);
@@ -169,6 +179,7 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     slot: p.animated === true && (p.slot === 1 || p.slot === 2) ? p.slot : undefined,
     // Guided Creation: the studio project holding this post's footage (lib/guidedCreation.ts).
     footage: isClipId(p.footage) ? p.footage : undefined,
+    built: cleanBuilt(p.built),
   };
 }
 
@@ -188,7 +199,7 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const r = raw as Record<string, unknown>;
     const core = Object.fromEntries(Object.entries(CORE).map(([k, n]) => [k, typeof r[k] === "string" ? (r[k] as string).slice(0, n) : ""])) as Pick<PlanItem, "day" | "concept" | "hook" | "format" | "rationale" | "evidence" | "predictedPerformance">;
     if (!core.day || !core.concept) return [];
-    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string });
+    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"] });
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
     const made = cleanMade(r.made);
