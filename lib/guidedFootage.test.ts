@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clipFeedback, matchScore, placeClips, type FootageClip } from "./guidedFootage";
-import { creativePlanGuide, sanitizeCreativePlan } from "./studioClips/guidedPlan";
-import { PROMPT_MAX } from "./studioClips/reference";
+import { sanitizeCreativePlan } from "./studioClips/guidedPlan";
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const shot = (show: string, from = 0, to = 3, say?: string) => ({ from, to, show, say });
@@ -60,15 +59,5 @@ describe("the creative plan kept on the video", () => {
     expect(p.shots.map((s) => [s.n, s.clipId, s.skipped])).toEqual([[1, ID(1), false], [2, null, true]]);
     expect(p.references[0].url).toBeNull();
     expect(sanitizeCreativePlan({ ...raw, shots: [] })).toBeNull();
-  });
-  it("gives the editor each shot's clip first and stays within the limit", () => {
-    const p = sanitizeCreativePlan(raw)!;
-    const g = creativePlanGuide(p, () => "slice.mov");
-    expect(g).toMatch(/0:00 to 0:03: Footage: slice\.mov\. Slice/);
-    expect(g).toMatch(/Skipped: no footage, leave it out\./);
-    const big = sanitizeCreativePlan({ ...raw, shots: Array.from({ length: 14 }, (_, k) => ({ from: k * 2, to: k * 2 + 2, film: "x".repeat(240), say: "y".repeat(240), edit: "z".repeat(200), clipId: ID(k + 1) })) })!;
-    const gb = creativePlanGuide(big, (id) => `clip-${id.slice(-2)}.mov`);
-    expect(gb.length).toBeLessThanOrEqual(PROMPT_MAX);
-    expect(gb).toMatch(/clip-14\.mov/);
   });
 });

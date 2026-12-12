@@ -5,7 +5,6 @@
 // person's own idea is their words; everything else is SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md). The
 // shape was agreed with the video editor session, which reads it. Pure.
 import { isClipId } from "@/lib/guidedCreation";
-import { PROMPT_MAX } from "./reference";
 
 export type CreativeShot = {
   n: number; from: number; to: number; film: string;
@@ -69,32 +68,4 @@ export function sanitizeCreativePlan(v: unknown): CreativePlan | null {
     editing: str(o.editing, 800), music: opt(o.music, 300), voiceover: opt(o.voiceover, 300), caption: opt(o.caption, 600), cta: opt(o.cta, 200),
     updatedAt: str(o.updatedAt, 40) || new Date(0).toISOString(),
   };
-}
-
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-const short = (v: string, n: number) => (v.length > n ? `${v.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : v);
-
-/**
- * The plan as the editor's guidance text: the whole-video notes first, then each shot with its clip (or skip) leading,
- * so the editor, which fits guidance by cutting from the end, loses detail before it loses which clip goes where.
- * `nameOf` turns a clip id into the clip's file name. Stays within PROMPT_MAX. Pure.
- */
-export function creativePlanGuide(p: CreativePlan, nameOf: (id: string) => string): string {
-  const head = [
-    `SOCIA's production plan for "${p.brief.title}" (${p.shots.length} shots, about ${Math.round(p.brief.seconds)} s, for ${p.brief.platform}).`,
-    p.storyline ? `Storyline: ${short(p.storyline, 240)}` : "",
-    p.hook.say || p.hook.text ? `Hook: ${short([p.hook.say && `say "${p.hook.say}"`, p.hook.text && `on screen "${p.hook.text}"`].filter(Boolean).join(", "), 200)}` : "",
-    p.editing ? `How to edit it: ${short(p.editing, 300)}` : "",
-    "Shots, in order:",
-  ].filter(Boolean);
-  const lines = p.shots.map((s) => {
-    const clip = s.skipped ? "Skipped: no footage, leave it out." : s.clipId ? `Footage: ${nameOf(s.clipId)}.` : "No footage chosen.";
-    return `- ${clock(s.from)} to ${clock(s.to)}: ${clip} ${short(s.film, 120)}${s.say ? ` Said: "${short(s.say, 100)}".` : ""}${s.edit ? ` Edit: ${short(s.edit, 100)}` : ""}`;
-  });
-  const tail = [p.music ? `Music: ${short(p.music, 160)}` : "", p.cta ? `Call to action: ${short(p.cta, 120)}` : ""].filter(Boolean);
-  let out = [...head, ...lines, ...tail].join("\n");
-  // Over the limit: drop the tail, then shorten each shot to its clip and timing.
-  if (out.length > PROMPT_MAX) out = [...head, ...lines].join("\n");
-  if (out.length > PROMPT_MAX) out = [...head, ...p.shots.map((s) => `- ${clock(s.from)} to ${clock(s.to)}: ${s.skipped ? "Skipped." : s.clipId ? `Footage: ${nameOf(s.clipId)}.` : "No footage."} ${short(s.film, 50)}`)].join("\n");
-  return out.slice(0, PROMPT_MAX);
 }

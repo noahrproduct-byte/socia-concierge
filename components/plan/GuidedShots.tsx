@@ -19,7 +19,7 @@ import PlanNotice from "@/components/PlanNotice";
 import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
 import { clipFeedback, placeClips, type FootageClip } from "@/lib/guidedFootage";
-import { creativePlanGuide, type CreativePlan } from "@/lib/studioClips/guidedPlan";
+import type { CreativePlan } from "@/lib/studioClips/guidedPlan";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
@@ -203,14 +203,13 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     // after a reload; before supabase/creative-plan.sql it travels in this tab only, as before. The idea goes as the
     // person's own words; everything else as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
     const footageOf = (k: number) => { const t = shots[k]?.takes; return t?.chosen ? nameOf(t.chosen) : t?.skipped ? null : ""; };
-    let guide = guideOf(beats, direction, editing, footageOf);
+    const guide = guideOf(beats, direction, editing, footageOf);
     if (creative) {
       const { shotExtras, ...base } = creative;
       const plan: CreativePlan = {
         ...base, v: 1, updatedAt: new Date().toISOString(),
         shots: beats.map((x, k) => ({ n: k + 1, from: x.from, to: x.to, film: x.show, ...(x.say ? { say: x.say } : {}), ...(shotExtras?.[k] ?? {}), clipId: x.takes?.chosen ?? null, skipped: Boolean(x.takes?.skipped && !x.takes?.chosen) })),
       };
-      guide = creativePlanGuide(plan, nameOf);
       await fetch(`/api/studio/projects/${id}/creative-plan`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ creativePlan: plan }) }).catch(() => null);
     }
     handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide });
