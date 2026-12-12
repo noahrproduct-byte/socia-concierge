@@ -44,6 +44,7 @@ import { deepDiff, withOverrides } from "./themes/schema";
 import { DEFAULT_THEME_ID, LEGACY_THEME_ID, themeById } from "./themes";
 import { keepBriefWords } from "./briefIntent";
 import { asNewCut, keepPersonLines } from "./newCut";
+import { numberEachShot } from "./numberedPick";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack, soundtrackOwned, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -1066,7 +1067,8 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
   const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  const edl = keepPersonLines(shapedEdl, raw.text, person);
+  // "A number on each clip … comment which one": every shot numbered 1 to N in order, and the ask on screen (numberedPick.ts).
+  const edl = numberEachShot(keepPersonLines(shapedEdl, raw.text, person), person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
