@@ -1143,3 +1143,25 @@ export default function FeatureExplorer({ signedIn }: { signedIn: boolean }) {
     </section>
   );
 }
+
+/** One example window from the explorer, for a feature's own page (app/features/[slug]). Null when the key has no example. */
+export function FeaturePreview({ id }: { id: string }) {
+  const f = FEATURES.find((x) => x.key === id);
+  if (!f) return null;
+  return (
+    <div className="fx fx-solo">
+      <div className="fx-window">
+        <div className="hm-app-bar">
+          <span className="hm-app-dots" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="hm-app-url">{f.screen}</span>
+          <span className="hm-example">Example</span>
+        </div>
+        <div className="fx-screen">{f.preview}</div>
+      </div>
+    </div>
+  );
+}

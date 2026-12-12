@@ -23,6 +23,7 @@ export default function HomeFooter({ onHome = true }: { onHome?: boolean }) {
           <div>
             <h4>Product</h4>
             <ul>
+              <li><Link href="/features">Features</Link></li>
               <li><Link href="/pricing">Pricing</Link></li>
               <li><a href={`${home}#how`}>How it works</a></li>
               <li><a href={`${home}#platforms`}>Platforms</a></li>
