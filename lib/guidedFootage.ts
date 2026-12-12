@@ -100,7 +100,7 @@ export function placeClips(shots: FootageShot[], open: boolean[], clips: Footage
 export function planWithTakes(base: CreativePlan | null | undefined, beats: PlanBeat[], opts: { title?: string; direction?: string; editing?: string; ids?: { planId: string | null; postId: string | null } }): CreativePlan | null {
   const take = (k: number) => ({ clipId: beats[k]?.takes?.chosen ?? null, ...(beats[k]?.takes?.skipped && !beats[k]?.takes?.chosen ? { skipped: true as const } : {}) });
   const plan = base && base.beats.length === beats.length
-    ? { ...base, source: "guided" as const, beats: base.beats.map((b, k) => ({ ...b, label: beats[k].label || b.label, ...take(k) })) }
+    ? { ...base, beats: base.beats.map((b, k) => ({ ...b, label: beats[k].label || b.label, ...take(k) })) }
     : planFromGuided(beats, { title: opts.title, direction: opts.direction, editing: opts.editing });
   return plan ? { ...plan, ...(opts.ids ? { ids: opts.ids } : {}) } : null;
 }

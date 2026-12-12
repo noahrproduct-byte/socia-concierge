@@ -58,7 +58,7 @@ describe("the plan kept on the video", () => {
   ] } as CreativePlan;
   it("keeps the workspace plan and adds each shot's chosen take or skip, with no idea field", () => {
     const p = planWithTakes(base, beats, { ids: { planId: "p", postId: "q" } })!;
-    expect(p.source).toBe("guided");
+    expect(p.source).toBe("workspace");
     expect(p.beats.map((b) => [b.label, b.clipId, b.skipped ?? false, b.text ?? ""])).toEqual([["Slice", ID(1), false, "Step 1"], ["Dough", null, true, ""]]);
     expect(p.ids).toEqual({ planId: "p", postId: "q" });
     expect(JSON.stringify(p)).not.toMatch(/"idea"/);
