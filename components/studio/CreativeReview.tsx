@@ -102,7 +102,7 @@ function Watched({ w, canEdit, onSeek, onAsk }: { w: NonNullable<WatchState>; ca
       {qc && qc.applied.length > 0 && !qc.notApplied && (
         <div>
           <p className="cbb-review-how">SOCIA fixed these itself; Undo takes them back:</p>
-          <ul>{qc.applied.map((a) => <li key={a}>{a[0].toUpperCase() + a.slice(1)}</li>)}</ul>
+          <ul className="cbb-review-how">{qc.applied.map((a) => <li key={a}>{a[0].toUpperCase() + a.slice(1)}</li>)}</ul>
         </div>
       )}
       {qc && (qc.notApplied || qc.skippedForEdits) && <p className="cbb-review-how">You had started editing, so SOCIA left its fixes out of your cut. Each one is below for you to send if you want it.</p>}
