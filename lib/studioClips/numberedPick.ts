@@ -78,7 +78,9 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
   // captions are (2026-12-11: the "1" card covered "Which one is your favorite?").
   const topLine = edl.text.some((x) => !NUMBER_ONLY.test(x.text) && (x.slot ? x.slot === "top" : x.role === "opening"));
   const captionsOn = Boolean(edl.captions && !edl.captionsOff);
-  const place = topLine && !captionsOn ? ("lower" as const) : undefined;
+  // Not when a line sits in the middle of the frame: the lower half would put the number on it.
+  const middleLine = edl.text.some((x) => x.slot === "middle" || (!x.slot && (x.presetId === "step_label" || x.presetId === "chapter" || x.presetId === "big_stat")));
+  const place = topLine && !captionsOn && !middleLine ? ("lower" as const) : undefined;
   const numberOf = new Map<string, number>();
   const numbers: EdlScene[] = [];
   for (let i = 0; i < shots.length; i++) {
@@ -110,7 +112,7 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
   }
   text = text.sort((a, b) => a.at - b.at);
   // The post's ask that names the numbers ("Comment 1, 2 or 3 for your favorite") names the right ones.
-  const cta = edl.cta && /\b\d\b[^.]*\bor\b[^.]*\b\d\b/.test(edl.cta) ? `Comment your favorite, 1 to ${numberOf.size}` : edl.cta;
+  const cta = edl.cta && /\bcomment/i.test(edl.cta) && /\b\d\b[^.]*\bor\b[^.]*\b\d\b/.test(edl.cta) ? `Comment your favorite, 1 to ${numberOf.size}` : edl.cta;
   return { ...edl, text, notes, cta, scenes: numbers };
 }
 
