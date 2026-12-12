@@ -394,8 +394,9 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         // that came with a sound request ("a whoosh at the logo" read as a remake) would undo what wasn't asked.
         // The sound is changed; the remake is named so the person can ask for it on its own.
         if (ops.some(isAudioOp)) {
-          const what = op.directive === "asked" ? op.ask?.trim() : REGENERATE_OPTIONS.find((o) => o.id === op.directive)?.label.toLowerCase();
-          skipped.push(`the video wasn't made again in the same step as a sound change${what ? `; ask for "${what}" on its own if you want it` : ""}`);
+          // A named remake ("shorter") is said by name; a remake in the person's words may only repeat the sound request.
+          const what = op.directive === "asked" ? null : REGENERATE_OPTIONS.find((o) => o.id === op.directive)?.label.toLowerCase();
+          skipped.push(`the video wasn't made again in the same step as a sound change; ${what ? `ask for "${what}" on its own if you want it` : "if you also wanted the shots or text changed, ask for that on its own"}`);
           break;
         }
         if (op.directive === "asked" && !op.ask?.trim()) { skipped.push("a new cut was needed but what to change was missing; say it again"); break; }

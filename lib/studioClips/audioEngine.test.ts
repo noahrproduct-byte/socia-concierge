@@ -83,7 +83,7 @@ describe("sounds on what is said and what happens", () => {
       expect(r.regenerate ?? null).toBeNull();
       expect(r.edl.segments).toEqual(before.segments);
       expect(r.edl.audioMix?.clips.length).toBe(1);
-      expect(r.skipped.join(" ")).toMatch(/wasn't made again in the same step as a sound change; ask for ".+" on its own/);
+      expect(r.skipped.join(" ")).toMatch(/wasn't made again in the same step as a sound change; (ask for "shorter"|if you also wanted the shots or text changed)/);
     }
   });
 
