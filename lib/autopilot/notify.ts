@@ -1,8 +1,9 @@
 // Autopilot's notices, through SOCIA's bell (alert_events). Each notice has a fingerprint that names the event, so a
-// re-run or a retry never sends it twice, and each kind follows the customer's notification choices. In-app only:
-// SOCIA sends no email or push for these (no email provider is set up for notices, and there is no push channel).
+// re-run or a retry never sends it twice, and each kind follows the customer's notification choices. In-app, and by
+// email only once Autopilot email is switched on and verified (lib/autopilot/email.ts). No push channel exists.
 // The wording claims only what is known: the length is the made cut's own, the footage named is what the
 // opportunity used. Pure, apart from notifyBrand.
+import { emailOn, sendNoticeEmail } from "./email";
 import type { AlertCandidate } from "@/lib/alertDetectors";
 import { recordAlerts } from "@/lib/alerts";
 import type { NotifyPrefs, Opportunity } from "./types";
@@ -70,9 +71,19 @@ export type NoticeKind = keyof NotifyPrefs;
 export async function notifyBrand(svc: unknown, owner: { userId: string; workspaceId: string | null }, prefs: NotifyPrefs, items: { kind: NoticeKind; alert: AlertCandidate }[]): Promise<number> {
   const wanted = items.filter((i) => prefs[i.kind]).map((i) => i.alert);
   if (!wanted.length) return 0;
+  // With email on (switched off until verified), each notice is recorded on its own so an email follows only a notice that is new.
+  const mail = prefs.email && emailOn();
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return await recordAlerts(svc as any, owner, wanted);
+    if (!mail) return await recordAlerts(svc as any, owner, wanted);
+    let n = 0;
+    for (const a of wanted) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const added = await recordAlerts(svc as any, owner, [a]);
+      n += added;
+      if (added > 0) await sendNoticeEmail(svc, owner.userId, a);
+    }
+    return n;
   } catch {
     return 0;
   }

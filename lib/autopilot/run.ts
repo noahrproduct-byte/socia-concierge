@@ -14,7 +14,9 @@ import { requireUsage } from "@/lib/planGuard";
 import { discover } from "./discover";
 import { decide, footageSig, nextStatus, type Proposal } from "./classify";
 import { missingNotice, notifyBrand, suggestNotice, type NoticeKind } from "./notify";
-import { latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings } from "./server";
+import { brandKey, latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings } from "./server";
+import { discoverCostRef, passAllowed } from "./cost";
+import { withCostContext } from "@/lib/costLedger/guard";
 import { learnedLines, readLearning, resultLines } from "./learning";
 import { cleanMemory, OPEN_STATUSES, type AutopilotSettings, type OppStatus } from "./types";
 import type { AlertCandidate } from "@/lib/alertDetectors";
@@ -63,6 +65,9 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   const ent = await getEntitlements(svc, b.ownerId);
   if (!canUseFeature(ent, "autopilot")) { await done(); return { status: "skipped", why: "plan" }; }
   if (await aiBudgetDenied(b.ownerId, ent)) return { status: "skipped", why: "ai_ceiling" };
+  // A background limit whatever the footage does: past it the pass waits for tomorrow (the change stays flagged).
+  const pass = passAllowed(b.settings.memory, now);
+  if (!pass.ok) return { status: "skipped", why: "daily_limit" };
 
   const lib = await readLibrary(svc, b.ownerId, b.wsId);
   const existing = await readOpportunities(svc, b.ownerId, b.wsId);
@@ -74,7 +79,8 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   const made = existing.filter((o) => o.status === "created" || o.status === "creating");
   const learning = await readLearning(svc, b.ownerId, b.wsId, existing).catch(() => null);
 
-  const result = await discover({
+  // Every paid call of the pass is recorded under its own reference in the cost ledger (lib/autopilot/cost.ts).
+  const result = await withCostContext({ ownerId: b.ownerId, workspaceId: b.wsId, source: "background", ref: discoverCostRef(brandKey(b.wsId), now) }, () => discover({
     observations: lib.observations,
     existing: existing.filter((o) => o.status !== "created" && o.status !== "creating").slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title, status: o.status })),
     made: made.slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title })),
@@ -83,7 +89,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
     preferences: { contentTypes: b.settings.contentTypes, platforms: b.settings.platforms, reuse: b.settings.reuse },
     business: { niche: acct?.niche ?? null, goals: acct?.goals ?? null },
     learned: learning ? learnedLines(learning) : [],
-  }, b.ownerId);
+  }, b.ownerId));
 
   const obs = new Map(lib.observations.map((o) => [o.clipId, o] as const));
   const clipUse = new Map(lib.observations.map((o) => [o.clipId, o.usedIn] as const));
@@ -123,7 +129,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date()): Prom
   }
 
   const wrong = new Set(b.settings.memory.wrong.map((w) => w.toLowerCase()));
-  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning) } : {}) });
+  const memory = cleanMemory({ ...b.settings.memory, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning), resultsAt: startedAt } : {}), passes: pass.next });
   await done({ memory });
 
   // No unnecessary notifications: at most one filming request and two "ready to make" notices per pass.
@@ -140,6 +146,44 @@ function oppFields(p: Proposal, beats: Proposal["beats"], status: OppStatus, rea
     plan_ref: post && plan ? { planId: plan.planId, index: post.index, title: post.title } : null,
     ...(status === "ready" ? { attempts: 0, last_error: null } : {}),
   };
+}
+
+/** How often the results of published Autopilot videos are worked out again without new footage. */
+export const RESULTS_EVERY_MS = 24 * 3_600_000;
+
+/** Whether a brand's results are due: never worked out, or older than RESULTS_EVERY_MS. Pure. */
+export const resultsDue = (memory: { resultsAt?: string | null }, now = Date.now()): boolean => {
+  const at = memory.resultsAt ? Date.parse(memory.resultsAt) : NaN;
+  return !Number.isFinite(at) || now - at >= RESULTS_EVERY_MS;
+};
+
+/**
+ * Published results settle days after a video is made, usually with no new footage in between: once a day the job
+ * works them out again for a few brands (reads only, no model call) so the page and the next discovery pass see them.
+ */
+export async function refreshResults(svc: Supa, limit = 5, now = new Date()): Promise<number> {
+  const { data } = await svc.from("autopilot_settings").select("*").neq("mode", "off").order("updated_at").limit(200);
+  const due = ((data ?? []) as Record<string, unknown>[]).filter((r) => resultsDue(cleanMemory(r.memory), now.getTime())).slice(0, limit);
+  let n = 0;
+  for (const row of due) {
+    if (!(await lockBrand(svc, String(row.id)))) continue;
+    try {
+      const b = await brandFromRow(svc, row);
+      const opps = await readOpportunities(svc, b.ownerId, b.wsId);
+      const made = opps.some((o) => o.status === "created" && o.buildId);
+      const learning = made ? await readLearning(svc, b.ownerId, b.wsId, opps, now).catch(() => null) : null;
+      // Nothing made yet: the date alone moves, so the brand isn't read again for a day.
+      if (made && !learning?.resultsRead) continue;
+      const memory = cleanMemory({ ...b.settings.memory, ...(learning ? { results: resultLines(learning) } : {}), resultsAt: now.toISOString() });
+      await svc.from("autopilot_settings").update({ memory }).eq("id", b.settingsId);
+      n++;
+    } catch (e) {
+      console.error("[autopilot] results refresh failed:", (e as Error)?.message ?? e);
+    } finally {
+      await unlockBrand(svc, String(row.id));
+    }
+  }
+  return n;
 }
 
 /**
@@ -165,7 +209,7 @@ export async function finishOrphanFootage(svc: Supa, deadlineAt: number, now = D
     }
     const ws = p.workspace_id ? await getWorkspace(svc, p.user_id, p.workspace_id).catch(() => null) : null;
     const acct = await accountContext(svc, p.user_id, ws && !ws.isDefault ? ws : null, p.workspace_id);
-    const r = await runUnderstand(svc, { projectId: p.id, ownerId: p.user_id, acct, deadlineAt });
+    const r = await withCostContext({ ownerId: p.user_id, workspaceId: p.workspace_id, source: "background", creditsPaid: true, ref: { kind: "autopilot_footage", id: p.id } }, () => runUnderstand(svc, { projectId: p.id, ownerId: p.user_id, acct, deadlineAt }));
     if (!r.ok) await usage.release();
     else await noteLibraryChanged(p.user_id, p.workspace_id);
     started++;

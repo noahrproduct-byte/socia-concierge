@@ -54,13 +54,42 @@ export function learningFrom(opps: Pick<Opportunity, "kind" | "status">[], settl
   return { dismissed, made, results };
 }
 
+/** A published Autopilot video's own post on one platform, to be measured. */
+type Measured = { kind: string; d: DestinationLite };
+
 /**
- * Settled results of Autopilot's published videos: made idea -> its build -> the post it was published as -> the
- * platform's numbers SOCIA already stores. Each platform a video went to is its own result (a video's best platform
- * never stands in for the others). Anything not yet published, without a publish time, still settling, deleted or
- * without a baseline is left out, never counted as a result. Throws when a read fails, so the caller keeps what it had.
+ * A video posted outside SOCIA, linked by the person: the planned post that holds Autopilot's draft was marked
+ * "Already posted" by choosing the post from the connected account (lib/planPosted.ts, source "platform"). That is
+ * the person's own match, so it is measured; a pasted link or a mark without a chosen post is not, and nothing is
+ * ever matched by guessing. Pure.
  */
-export async function settledResults(svc: Supa, ownerId: string, wsId: string | null, opps: Pick<Opportunity, "kind" | "status" | "buildId">[], now = new Date()): Promise<SettledResult[]> {
+export function plannedPostResults(
+  opps: Pick<Opportunity, "kind" | "status" | "projectId" | "planRef">[],
+  plans: Map<string, { autopilot?: { project: string } | null; posted?: { source?: string; platform?: string; mediaId?: string; publishedAt?: string; at?: string } | null }[]>,
+): Measured[] {
+  const out: Measured[] = [];
+  for (const o of opps) {
+    if (o.status !== "created" || !o.projectId || !o.planRef) continue;
+    const item = plans.get(o.planRef.planId)?.[o.planRef.index];
+    const posted = item?.posted;
+    if (!item || item.autopilot?.project !== o.projectId || !posted || posted.source !== "platform" || !posted.mediaId || !posted.platform) continue;
+    if (!["instagram", "facebook", "youtube", "tiktok"].includes(posted.platform)) continue;
+    out.push({
+      kind: o.kind ?? "other",
+      d: { postId: `plan:${o.planRef.planId}:${o.planRef.index}`, platform: posted.platform as DestinationLite["platform"], status: "published", externalPostId: posted.mediaId, publishedAt: posted.publishedAt ?? null, permalink: null, deletedAt: null, deletedResult: null },
+    });
+  }
+  return out;
+}
+
+/**
+ * Settled results of Autopilot's published videos. Two ways a video is known to be published: through SOCIA (made
+ * idea -> its build -> the post it went out as), or outside SOCIA with the person's own link (plannedPostResults).
+ * Each platform a video went to is its own result (a video's best platform never stands in for the others).
+ * Anything not yet published, without a publish time, still settling, deleted or without a baseline is left out,
+ * never counted as a result. Throws when a read fails, so the caller keeps what it had.
+ */
+export async function settledResults(svc: Supa, ownerId: string, wsId: string | null, opps: Pick<Opportunity, "kind" | "status" | "buildId" | "projectId" | "planRef">[], now = new Date()): Promise<SettledResult[]> {
   const kindByBuild = new Map<string, string>();
   for (const o of opps) if (o.status === "created" && o.buildId) kindByBuild.set(o.buildId, o.kind ?? "other");
   if (!kindByBuild.size) return [];
@@ -68,24 +97,38 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
   if (e1) throw e1;
   const kindByPost = new Map<string, string>();
   for (const b of (builds ?? []) as { id: string; post_id: string }[]) kindByPost.set(b.post_id, kindByBuild.get(b.id) ?? "other");
-  if (!kindByPost.size) return [];
-  const { data: postRows, error: e2 } = await scopeToWorkspace(svc.from("scheduled_posts").select("*").eq("user_id", ownerId).in("id", Array.from(kindByPost.keys())), wsId);
-  if (e2) throw e2;
-  const posts = (postRows ?? []) as ScheduledPost[];
-  if (!posts.length) return [];
-  const dests = await loadDestinationsLite(svc, posts.map((p) => p.id));
-  const sources = await loadMeasureSources(svc, ownerId, wsId, posts, dests);
-  const out: SettledResult[] = [];
-  for (const p of posts) {
-    const published: DestinationLite[] = dests.filter((d) => d.postId === p.id && d.status === "published" && d.externalPostId);
-    // A post from before destinations existed: its Instagram media, as the Calendar reads it.
-    if (!published.length && p.status === "published" && p.published_media_id) published.push({ postId: p.id, platform: "instagram", status: "published", externalPostId: p.published_media_id, publishedAt: p.updated_at, permalink: p.permalink, deletedAt: p.deleted_at ?? null, deletedResult: null });
-    for (const d of published) {
-      if (!d.publishedAt || d.deletedAt) continue;
-      const r = destinationLine({ ...d, externalPostId: d.externalPostId! }, sources, now);
-      if (!r.measured || r.early || r.multiplier == null) continue;
-      out.push({ kind: kindByPost.get(p.id) ?? "other", platform: d.platform, multiplier: r.multiplier });
+  const measured: Measured[] = [];
+  let posts: ScheduledPost[] = [];
+  if (kindByPost.size) {
+    const { data: postRows, error: e2 } = await scopeToWorkspace(svc.from("scheduled_posts").select("*").eq("user_id", ownerId).in("id", Array.from(kindByPost.keys())), wsId);
+    if (e2) throw e2;
+    posts = (postRows ?? []) as ScheduledPost[];
+    const dests = posts.length ? await loadDestinationsLite(svc, posts.map((p) => p.id)) : [];
+    for (const p of posts) {
+      const published: DestinationLite[] = dests.filter((d) => d.postId === p.id && d.status === "published" && d.externalPostId);
+      // A post from before destinations existed: its Instagram media, as the Calendar reads it.
+      if (!published.length && p.status === "published" && p.published_media_id) published.push({ postId: p.id, platform: "instagram", status: "published", externalPostId: p.published_media_id, publishedAt: p.updated_at, permalink: p.permalink, deletedAt: p.deleted_at ?? null, deletedResult: null });
+      for (const d of published) measured.push({ kind: kindByPost.get(p.id) ?? "other", d });
     }
+  }
+  // Videos made for a planned post and not published through SOCIA: the person's own "Already posted" link.
+  const builtViaSocia = new Set(((builds ?? []) as { id: string }[]).map((b) => b.id));
+  const outside = opps.filter((o) => o.status === "created" && o.buildId && !builtViaSocia.has(o.buildId) && o.planRef && o.projectId);
+  const planIds = Array.from(new Set(outside.map((o) => o.planRef!.planId))).slice(0, 20);
+  if (planIds.length) {
+    const { data: planRows, error: e3 } = await scopeToWorkspace(svc.from("plans").select("id, data").eq("user_id", ownerId).in("id", planIds), wsId);
+    if (e3) throw e3;
+    const plans = new Map(((planRows ?? []) as { id: string; data?: { weeklyPlan?: unknown[] } }[]).map((r) => [r.id, (Array.isArray(r.data?.weeklyPlan) ? r.data!.weeklyPlan : []) as never[]] as const));
+    measured.push(...plannedPostResults(outside, plans));
+  }
+  if (!measured.length) return [];
+  const sources = await loadMeasureSources(svc, ownerId, wsId, posts, measured.map((m) => m.d));
+  const out: SettledResult[] = [];
+  for (const { kind, d } of measured) {
+    if (!d.publishedAt || d.deletedAt || !d.externalPostId) continue;
+    const r = destinationLine({ ...d, externalPostId: d.externalPostId }, sources, now);
+    if (!r.measured || r.early || r.multiplier == null) continue;
+    out.push({ kind, platform: d.platform, multiplier: r.multiplier });
   }
   return out;
 }

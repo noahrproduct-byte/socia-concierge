@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isCronRequest } from "@/lib/cronAuth";
 import { budgetedJob } from "@/lib/jobBudget";
-import { brandFromRow, discoverBrand, dueBrands, finishOrphanFootage, lockBrand, unlockBrand } from "@/lib/autopilot/run";
+import { brandFromRow, refreshResults, discoverBrand, dueBrands, finishOrphanFootage, lockBrand, unlockBrand } from "@/lib/autopilot/run";
 import { isMissing, readLibrary } from "@/lib/autopilot/server";
 import { createVideo, readyQueue, recoverStale } from "@/lib/autopilot/create";
 
@@ -40,6 +40,8 @@ async function run(req: Request) {
     // Then at most one automatic video per run, for a brand on Auto create, when there is time to make it. Brands held
     // by their own limits are passed over (nothing is claimed or charged for them), so one never blocks the rest.
     summary.recovered = await recoverStale(svc).catch(() => 0);
+    // Published results settle days later, often with no new footage: worked out again once a day (reads only).
+    if (Date.now() < deadlineAt - 60_000) summary.results = await refreshResults(svc).catch(() => 0);
     const queue = Date.now() < deadlineAt - 210_000 ? await readyQueue(svc).catch(() => []) : [];
     for (const next of queue) {
       if (summary.made === "created" || String(summary.made ?? "") === "failed" || Date.now() >= deadlineAt - 210_000) break;

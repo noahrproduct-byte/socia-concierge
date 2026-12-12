@@ -1,0 +1,76 @@
+// Measure what ONE real Autopilot video costs to make, by provider, to check the 3-credit price (lib/credits/config.ts
+// video_builds). A paid run needs Noah's approval. It refuses unless SOCIA_EVAL_APPROVED=1 and --max-usd are both
+// given, and --max-usd can be at most 5. Never run by a test or by CI.
+//
+//   npx tsx --env-file=.env.local scripts/autopilot/measure-build.ts --owner <uuid> --opportunity <uuid> [--workspace <uuid>] --plan-only
+//   SOCIA_EVAL_APPROVED=1 npx tsx --env-file=.env.local scripts/autopilot/measure-build.ts --owner <uuid> --opportunity <uuid> [--workspace <uuid>] --max-usd 2 --run
+//
+// What a run does: makes the one video idea (it must be Ready to create) exactly as "Make this video" does
+// (lib/autopilot/create.ts createVideo, as a manual make: the account's own 3 credits are spent and refunded if it
+// fails; nothing is published), on the owner's account, with the hard ceiling installed before any code that could
+// call a model is loaded (lib/autopilot/measure.ts): every AI request is priced at its most before it is sent, and
+// the run stops before one that could pass the ceiling. Requests to any paid provider other than Anthropic are
+// refused, so footage must already be analysed (Autopilot only proposes analysed clips). Afterwards it reads the
+// build's own rows from the cost ledger (lib/autopilot/cost.ts) and prints the cost by provider next to the price.
+// Keys come from the environment and are never printed.
+
+const args = process.argv.slice(2);
+const flag = (n: string) => args.includes(n);
+const value = (n: string): string | null => { const i = args.indexOf(n); return i >= 0 && i + 1 < args.length ? args[i + 1] : null; };
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function main(): Promise<number> {
+  const owner = value("--owner"), opp = value("--opportunity"), ws = value("--workspace");
+  if (!owner || !ID.test(owner) || !opp || !ID.test(opp) || (ws != null && !ID.test(ws)) || flag("--run") === flag("--plan-only")) {
+    console.error("Usage: measure-build.ts --owner <uuid> --opportunity <uuid> [--workspace <uuid>] (--plan-only | --max-usd <n> --run). Nothing was run.");
+    return 2;
+  }
+  const { ceilingMicros, capFetch, MEASURE_CEILING_USD } = await import("../../lib/autopilot/measure");
+  const cap = ceilingMicros(value("--max-usd"));
+  if (flag("--run")) {
+    if (process.env.SOCIA_EVAL_APPROVED !== "1") { console.error("A paid run needs Noah's approval: set SOCIA_EVAL_APPROVED=1 together with --max-usd. Nothing was run."); return 2; }
+    if ("error" in cap) { console.error(cap.error); return 2; }
+  }
+  const supabaseHost = (() => { try { return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname; } catch { return ""; } })();
+  if (!supabaseHost || !process.env.SUPABASE_SERVICE_ROLE_KEY) { console.error("The database settings aren't in the environment (run with --env-file=.env.local). Nothing was run."); return 2; }
+
+  // The ceiling goes in before anything that could call a model is loaded (lib/anthropic.ts takes fetch when it loads).
+  const state = { spentMicros: 0, calls: 0, refused: null as string | null };
+  const maxMicros = "micros" in cap ? cap.micros : 0;
+  globalThis.fetch = capFetch(globalThis.fetch.bind(globalThis), flag("--run") ? maxMicros : 0, [supabaseHost], state);
+
+  const { createServiceClient } = await import("../../lib/supabase/service");
+  const { readSettings, readLibrary } = await import("../../lib/autopilot/server");
+  const { createVideo, videoCredits } = await import("../../lib/autopilot/create");
+  const { oppFromRow } = await import("../../lib/autopilot/types");
+  const { costOf, compareWithPrice } = await import("../../lib/autopilot/cost");
+  const svc = createServiceClient();
+  if (!svc) { console.error("No database client. Nothing was run."); return 2; }
+
+  const q = svc.from("autopilot_opportunities").select("*").eq("id", opp).eq("user_id", owner);
+  const { data: row, error } = await (ws ? q.eq("workspace_id", ws) : q.is("workspace_id", null)).maybeSingle();
+  if (error || !row) { console.error("That video idea wasn't found for this owner and workspace. Nothing was run."); return 2; }
+  const o = oppFromRow(row);
+  console.log(`Idea: ${o.title} (${o.status}), ${o.clipIds.length} clips. Price: ${videoCredits()} credits. Ceiling: $${(maxMicros / 1e6).toFixed(2)} (at most $${MEASURE_CEILING_USD}).`);
+  if (o.status !== "ready") { console.error("Only an idea that is Ready to create can be measured. Nothing was run."); return 2; }
+  if (flag("--plan-only")) { console.log("Plan only: nothing was made or charged."); return 0; }
+
+  const { settings } = await readSettings(svc, owner, ws);
+  const lib = await readLibrary(svc, owner, ws);
+  const out = await createVideo({ svc, ownerId: owner, wsId: ws, settings, observations: new Map(lib.observations.map((x) => [x.clipId, x] as const)), manual: { viewerId: owner } }, opp);
+  console.log(`Result: ${out.status}${out.status === "held" ? ` (${out.why})` : out.status === "failed" ? ` (${out.error})` : ""}. AI requests sent: ${state.calls}; most they could have cost: $${(state.spentMicros / 1e6).toFixed(4)}.${state.refused ? ` Stopped: ${state.refused}.` : ""}`);
+  if (out.status !== "created") return 1;
+
+  // The ledger rows are written as each call finishes; a few seconds lets the last ones land.
+  await new Promise((r) => setTimeout(r, 8000));
+  const cost = await costOf(svc, out.costRef);
+  if (!cost) { console.error("The cost ledger couldn't be read. The video was made; read its rows later by ref", JSON.stringify(out.costRef)); return 1; }
+  const cmp = compareWithPrice(cost, videoCredits());
+  console.log(`Measured: $${cmp.usd.toFixed(4)} over ${cost.calls} calls${cost.pending ? ` (${cost.pending} not settled yet: an upper figure)` : ""}.`);
+  for (const p of cost.byProvider) console.log(`  ${p.provider}: $${(p.micros / 1e6).toFixed(4)} (${p.calls} calls)`);
+  console.log(`Charged: ${videoCredits()} credits ($${cmp.chargedUsd.toFixed(2)}). The pricing rule would give ${cmp.ruleCredits} credits for this cost: ${cmp.covered ? "covered" : "NOT covered"}.`);
+  console.log(`Video: project ${out.projectId}, ${Math.round(out.seconds)} s. Ledger ref ${out.costRef.kind}/${out.costRef.id}.`);
+  return 0;
+}
+
+main().then((code) => process.exit(code), (e) => { console.error((e as Error)?.message ?? e); process.exit(1); });

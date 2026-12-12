@@ -46,8 +46,9 @@ export const typeLabel = (id: string | null | undefined): string => CONTENT_TYPE
 export const AUTOPILOT_PLATFORMS = ["instagram", "tiktok", "youtube", "facebook"] as const;
 export type AutopilotPlatform = (typeof AUTOPILOT_PLATFORMS)[number];
 
-export type NotifyPrefs = { ready: boolean; missing: boolean; budget: boolean; failed: boolean };
-export const DEFAULT_NOTIFY: NotifyPrefs = { ready: true, missing: true, budget: true, failed: true };
+/** `email`: the same notices by email too, when Autopilot email is switched on (lib/autopilot/email.ts). */
+export type NotifyPrefs = { ready: boolean; missing: boolean; budget: boolean; failed: boolean; email: boolean };
+export const DEFAULT_NOTIFY: NotifyPrefs = { ready: true, missing: true, budget: true, failed: true, email: true };
 
 /** never: a clip used in one video is not offered again. new_concepts: it may be, in a clearly different video. */
 export type ReusePref = "never" | "new_concepts";
@@ -55,7 +56,13 @@ export type ReusePref = "never" | "new_concepts";
 /** One thing SOCIA has read about the brand from its footage. `clips` is how many clips showed it: evidence, not identity. */
 export type MemoryItem = { kind: "product" | "process" | "place" | "format"; text: string; clips: number };
 /** `results`: how Autopilot's published videos did, in plain words, written by the discovery pass (lib/autopilot/learning.ts). */
-export type BrandMemory = { inferred: MemoryItem[]; confirmed: string[]; wrong: string[]; results: string[] };
+export type BrandMemory = {
+  inferred: MemoryItem[]; confirmed: string[]; wrong: string[]; results: string[];
+  /** When `results` was last worked out (the job refreshes it once a day while published videos are settling). */
+  resultsAt?: string | null;
+  /** Discovery passes run today (UTC), for the daily background limit (lib/autopilot/cost.ts). */
+  passes?: { day: string; n: number } | null;
+};
 export const EMPTY_MEMORY: BrandMemory = { inferred: [], confirmed: [], wrong: [], results: [] };
 
 export type AutopilotSettings = {
@@ -132,7 +139,7 @@ const int = (v: unknown, lo: number, hi: number, dflt: number): number => {
 
 export function cleanNotify(v: unknown): NotifyPrefs {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  return { ready: bool(o.ready, true), missing: bool(o.missing, true), budget: bool(o.budget, true), failed: bool(o.failed, true) };
+  return { ready: bool(o.ready, true), missing: bool(o.missing, true), budget: bool(o.budget, true), failed: bool(o.failed, true), email: bool(o.email, true) };
 }
 
 const MEMORY_KINDS = new Set(["product", "process", "place", "format"]);
@@ -148,7 +155,10 @@ export function cleanMemory(v: unknown): BrandMemory {
     }).slice(0, 24)
     : [];
   const results = Array.isArray(o.results) ? o.results.map((x) => clean(x, 160)).filter(Boolean).slice(0, 6) : [];
-  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong), results };
+  const at = typeof o.resultsAt === "string" && !Number.isNaN(Date.parse(o.resultsAt)) ? o.resultsAt : null;
+  const p = o.passes && typeof o.passes === "object" ? (o.passes as Record<string, unknown>) : null;
+  const passes = p && typeof p.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.day) ? { day: p.day, n: int(p.n, 0, 999, 0) } : null;
+  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong), results, resultsAt: at, passes };
 }
 
 /** A settings row from the database (snake_case) into AutopilotSettings; anything missing falls back to the defaults. */
