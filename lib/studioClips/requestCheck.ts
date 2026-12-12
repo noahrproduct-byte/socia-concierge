@@ -42,7 +42,9 @@ Answer with JSON only: {"items":[{"ask":"...","met":true|false,"fix":"...","why"
 export const requestCheckOn = (): boolean => process.env.STUDIO_REQUEST_CHECK !== "0";
 
 /** The most asks checked: more is a brief, not a list of asks. */
-export const MAX_ITEMS = 14;
+export const MAX_ITEMS = 16;
+/** Order kept when items are capped: what the person asked first, then their earlier corrections, then the plan. */
+const RANK = { request: 0, lesson: 1, plan: 2 } as const;
 
 /** The video plan's lines the cut is held to (creativePlan.ts planLines): the person's choices, then SOCIA's plan they accepted. */
 export type PlanCheck = { chosen: string[]; plan: string[] };
@@ -68,7 +70,7 @@ export function parseCheck(raw: unknown): CheckItem[] {
     if (!o || !ask || typeof o.met !== "boolean") return [];
     const met = o.met;
     return [{ ask, met, fix: met ? "" : str(o.fix, 240), why: met ? "" : str(o.why, 200), from: o.from === "lesson" ? "lesson" as const : o.from === "plan" ? "plan" as const : "request" as const }];
-  }).slice(0, MAX_ITEMS);
+  }).sort((a, b) => RANK[a.from] - RANK[b.from]).slice(0, MAX_ITEMS);
 }
 
 /** The instruction for Tell SOCIA's engine: every fix, in order. "" when nothing needs changing. */
@@ -104,7 +106,7 @@ export function checkNotes(items: CheckItem[], run: { done: string[]; skipped: s
   if (cannot.length) notes.push(`Not done: ${cannot.slice(0, 4).join("; ")}.`);
   if (planned.length) {
     const kept = planned.filter((i) => i.met).length;
-    notes.push(`Checked against your video plan: ${planned.length} part${planned.length === 1 ? "" : "s"}, ${kept === planned.length ? "all" : kept} already in the cut.`);
+    notes.push(`Checked against your video plan: ${planned.length} part${planned.length === 1 ? "" : "s"}, ${kept === planned.length ? "all" : kept === 0 ? "none" : kept} already in the cut.`);
   }
   if (lessons.length) {
     const already = lessons.filter((l) => l.met);

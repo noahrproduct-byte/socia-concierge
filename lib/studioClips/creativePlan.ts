@@ -77,6 +77,23 @@ export function cleanPlan(raw: unknown, clips?: Set<string>): CreativePlan | nul
   };
 }
 
+/** Every clip id a plan (as sent, not yet cleaned) names. Pure. */
+export function planClipIds(raw: unknown): string[] {
+  const beats = raw && typeof raw === "object" && Array.isArray((raw as { beats?: unknown }).beats) ? (raw as { beats: unknown[] }).beats : [];
+  return [...new Set(beats.flatMap((b) => { const id = (b as { clipId?: unknown } | null)?.clipId; return typeof id === "string" && ID.test(id) ? [id] : []; }))];
+}
+
+/**
+ * The plan with each clip id swapped for its copy in this project (Build My Video copies the chosen takes into a new
+ * project, and copies get new ids: copyClipsInto). `map`: original id to copy id; an id with no copy is left as it is
+ * and cleanPlan drops it. Pure.
+ */
+export function remapPlanClips(raw: unknown, map: Map<string, string>): unknown {
+  if (!map.size || !raw || typeof raw !== "object" || !Array.isArray((raw as { beats?: unknown }).beats)) return raw;
+  const o = raw as { beats: unknown[] };
+  return { ...o, beats: o.beats.map((b) => { const r = b as { clipId?: unknown } | null; return r && typeof r.clipId === "string" && map.has(r.clipId) ? { ...r, clipId: map.get(r.clipId) } : b; }) };
+}
+
 /** The Planner video workspace's plan as a creative plan (no clips are chosen there yet). Pure. */
 export function planFromWorkspace(p: WsPlan): CreativePlan | null {
   return cleanPlan({
@@ -118,5 +135,6 @@ export function planLines(plan: CreativePlan, nameOf: (clipId: string) => string
     ]),
     ...(plan.cta ? [`Ends by asking: "${plan.cta}".`] : []),
   ];
-  return { chosen: chosen.slice(0, 6), plan: lines.slice(0, 8) };
+  // Bounded so the plan never crowds out what the person asked for (requestCheck.ts MAX_ITEMS).
+  return { chosen: chosen.slice(0, 4), plan: lines.slice(0, 4) };
 }

@@ -48,7 +48,7 @@ import { keepBriefWords } from "./briefIntent";
 import { asNewCut, keepPersonLines } from "./newCut";
 import { numberEachShot } from "./numberedPick";
 import { requestChecked } from "./requestCheckRun";
-import { cleanPlan } from "./creativePlan";
+import { cleanPlan, planClipIds, remapPlanClips } from "./creativePlan";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack, soundtrackOwned, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -863,6 +863,17 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   return rowToBuild(data as BuildRow, rows);
 }
 
+/** Plan clip ids that are not in this project, mapped to this project's copy of the same footage (same fingerprint). Never throws. */
+async function planCopies(client: Supa, ownerId: string, raw: unknown, rows: ClipRow[]): Promise<Map<string, string>> {
+  const here = new Set(rows.map((r) => r.id));
+  const away = planClipIds(raw).filter((id) => !here.has(id));
+  if (!away.length) return new Map();
+  const { data, error } = await client.from("studio_clips").select("id, fingerprint").eq("user_id", ownerId).in("id", away);
+  if (error || !data) return new Map();
+  const copyOf = new Map(rows.filter((r) => !r.purged_at).map((r) => [r.fingerprint, r.id]));
+  return new Map((data as { id: string; fingerprint: string }[]).flatMap((r) => (copyOf.has(r.fingerprint) ? [[r.id, copyOf.get(r.fingerprint)!] as [string, string]] : [])));
+}
+
 export async function buildFromBrief(client: Supa, args: {
   ownerId: string; wsId: string | null; project: ProjectRow; acct: AccountContext;
   prompt: string | null;
@@ -902,7 +913,9 @@ export async function buildFromBrief(client: Supa, args: {
   const opp = opportunityFromBrief(title, prompt ?? args.expanded ?? reference?.breakdown.summary ?? title, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), idx);
   if (!opp.clipIds.length) throw new Error("None of the clips has a usable moment to cut from.");
   // The creative plan, only with clips this project holds: a beat never points at footage that isn't the person's.
-  const plan = args.plan ? cleanPlan(args.plan, new Set(rows.map((r) => r.id))) : null;
+  // Build My Video copies the chosen takes into a new project, under new ids: each plan id is matched to its copy here
+  // by the footage's fingerprint, among this owner's own clips.
+  const plan = args.plan ? cleanPlan(remapPlanClips(args.plan, await planCopies(client, ownerId, args.plan, rows)), new Set(rows.map((r) => r.id))) : null;
   const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}), ...(plan ? { plan } : {}) };
   const urls = await frameUrls(client, usable);
   const audio = acct.audio ?? (await audioLine(client, ownerId, wsId));

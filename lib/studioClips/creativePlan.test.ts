@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPlan, planFromGuided, planLines } from "./creativePlan";
+import { cleanPlan, planClipIds, planFromGuided, planLines, remapPlanClips } from "./creativePlan";
 import { checkMessage, checkNotes, parseCheck } from "./requestCheck";
 
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", X = "99999999-9999-4999-8999-999999999999";
@@ -44,13 +44,33 @@ describe("the creative plan handed to the editor", () => {
   });
 });
 
+describe("Build My Video copies the chosen takes into a new project", () => {
+  it("each beat's clip is matched to its copy, so the person's choices survive the copy", () => {
+    const C = "33333333-3333-4333-8333-333333333333", D = "44444444-4444-4444-8444-444444444444";
+    const sent = planFromGuided(beats)!;
+    expect(planClipIds(sent)).toEqual([A, B]);
+    const moved = cleanPlan(remapPlanClips(sent, new Map([[A, C], [B, D]])), new Set([C, D]))!;
+    expect(moved.beats.map((b) => b.clipId ?? null)).toEqual([C, null, D]);
+    // Without the mapping the copies' project would drop them all (the bug the review found).
+    expect(cleanPlan(sent, new Set([C, D]))!.beats.every((b) => !b.clipId)).toBe(true);
+  });
+
+  it("the plan never crowds out the person's own asks when items are capped", () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ask: `plan ${i}`, met: false, fix: `fix plan ${i}`, from: "plan" }));
+    const items = parseCheck({ items: [...many, { ask: "mine", met: false, fix: "do mine", from: "request" }] });
+    expect(items[0].ask).toBe("mine");
+    expect(items).toHaveLength(16);
+  });
+});
+
 describe("the plan reaches the cut and stays with it", () => {
   it("the brief route passes it, the build cleans it against the project's clips and keeps it on the brief, the checks read it", async () => {
     const { readFileSync } = await import("node:fs");
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
     expect(read("../../app/api/studio/projects/[id]/brief/route.ts")).toContain("plan: body?.creativePlan");
     const server = read("./server.ts");
-    expect(server).toContain("cleanPlan(args.plan, new Set(rows.map((r) => r.id)))");
+    expect(server).toContain("cleanPlan(remapPlanClips(args.plan, await planCopies(client, ownerId, args.plan, rows)), new Set(rows.map((r) => r.id)))");
+    expect(server).toContain('.select("id, fingerprint").eq("user_id", ownerId)');
     expect(server).toContain("...(plan ? { plan } : {})");
     expect(server).toContain("plan: edl.brief?.plan ?? null");
     expect(read("../../app/api/studio/builds/[id]/check/route.ts")).toContain("plan: cleanPlan(data.build.edl?.brief?.plan, known)");

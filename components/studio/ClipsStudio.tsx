@@ -280,6 +280,8 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
       if (editing && handed.data.prompt) setStartPrompt(handed.data.prompt);
       // A handoff that brings a prompt brings who wrote it and its plan (or none); one without a prompt leaves them be.
       if (editing && handed.data.prompt) { setStartTheirs(handed.data.theirs === true); setStartGuide(handed.data.guide ?? null); setStartPlan(handed.data.creativePlan ?? null); }
+      // A plan handed over without the person's own words (they wrote no idea): the plan still comes, as SOCIA's guidance.
+      else if (editing && handed.data.creativePlan) { setStartPrompt(null); setStartTheirs(false); setStartGuide(handed.data.guide ?? null); setStartPlan(handed.data.creativePlan); }
       if (editing && handed.data.reference) setStartReference(handed.data.reference);
       if (editing && handed.data.style) setStartStyle(handed.data.style);
       // Everything handed over fills the Video editor's one screen; nothing is made until the person presses Make the video
