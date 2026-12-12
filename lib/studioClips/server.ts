@@ -13,7 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLimit, type Entitlements } from "@/lib/entitlements";
 import { getProfile } from "@/lib/profile";
 import type { Workspace } from "@/lib/workspaces";
-import { scopeToWorkspace } from "@/lib/workspaces";
+import { scopeToWorkspace, isMissingColumnError } from "@/lib/workspaces";
 import { signUrls, signUrlsChecked, clipFolder, clipFolderOf, clipOwnsPath, removeFolder, storageClient } from "./storage";
 import { checkClipFits, projectTotals, ownerStorageBytes, type FitResult } from "./limits";
 import { copyPaths, dedupeByFootage, MAX_COPY, nextPosition, type LibraryClip } from "./library";
@@ -111,18 +111,23 @@ const now = () => new Date().toISOString();
 
 // ------------------------------------------------------------ projects ----
 
-export type ProjectSummary = { id: string; title: string | null; status: ProjectStatus; clips: number; posts: number | null; updatedAt: string };
+export type ProjectSummary = {
+  id: string; title: string | null; status: ProjectStatus; clips: number; posts: number | null; updatedAt: string;
+  /** Library organisation (supabase/studio-project-library.sql); null / null before that migration or when unset. */
+  archivedAt: string | null; folder: string | null;
+};
 
-export async function listProjects(client: Supa, ownerId: string, wsId: string | null, limit = 12): Promise<ProjectSummary[]> {
-  const { data, error } = await scopeToWorkspace(
-    client.from("studio_projects").select("id, title, status, updated_at, yield, studio_clips(count)").eq("user_id", ownerId),
-    wsId,
-  ).order("updated_at", { ascending: false }).limit(limit);
-  if (error) throw error;
-  return ((data ?? []) as unknown as (ProjectRow & { studio_clips: { count: number }[] })[]).map((r) => ({
+export async function listProjects(client: Supa, ownerId: string, wsId: string | null, limit = 60): Promise<ProjectSummary[]> {
+  const read = (cols: string) => scopeToWorkspace(client.from("studio_projects").select(cols).eq("user_id", ownerId), wsId).order("updated_at", { ascending: false }).limit(limit);
+  let res = await read("id, title, status, updated_at, yield, archived_at, folder, studio_clips(count)");
+  // Before supabase/studio-project-library.sql the two columns don't exist: list without them, as before.
+  if (res.error && isMissingColumnError(res.error)) res = await read("id, title, status, updated_at, yield, studio_clips(count)");
+  if (res.error) throw res.error;
+  return ((res.data ?? []) as unknown as (ProjectRow & { studio_clips: { count: number }[]; archived_at?: string | null; folder?: string | null })[]).map((r) => ({
     id: r.id, title: r.title, status: r.status, updatedAt: r.updated_at,
     clips: r.studio_clips?.[0]?.count ?? 0,
     posts: r.yield ? r.yield.opportunities.length : null,
+    archivedAt: r.archived_at ?? null, folder: r.folder ?? null,
   }));
 }
 
@@ -140,7 +145,7 @@ export async function createProject(client: Supa, ownerId: string, wsId: string 
   return data as ProjectRow;
 }
 
-export async function updateProject(client: Supa, id: string, patch: Partial<Pick<ProjectRow, "title" | "status" | "progress" | "batch" | "yield" | "error">>): Promise<void> {
+export async function updateProject(client: Supa, id: string, patch: Partial<Pick<ProjectRow, "title" | "status" | "progress" | "batch" | "yield" | "error">> & { archived_at?: string | null; folder?: string | null }): Promise<void> {
   const { error } = await client.from("studio_projects").update({ ...patch, updated_at: now() }).eq("id", id);
   if (error) throw error;
 }

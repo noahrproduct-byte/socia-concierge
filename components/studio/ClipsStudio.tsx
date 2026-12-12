@@ -445,6 +445,16 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     })();
   }, [autoText, busyIds, manualBusy, project]);
 
+  const changeProject = useCallback(async (id: string, patch: { title?: string; archived?: boolean; folder?: string | null }) => {
+    const res = await fetch(`/api/studio/projects/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) }).catch(() => null);
+    if (!res?.ok) {
+      const j = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
+      setNotice(j?.error ?? (res ? "Couldn't change that project." : "Couldn't change that project: SOCIA couldn't be reached."));
+      return;
+    }
+    void loadMeta();
+  }, [loadMeta]);
+
   const deleteProject = useCallback(async (id: string) => {
     if (!window.confirm("Delete this project and its uploaded clips? This can't be undone.")) return;
     const res = await fetch(`/api/studio/projects/${id}`, { method: "DELETE" }).catch(() => null);
@@ -588,7 +598,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
               <p className="ov-source">No invented scores. Picture and sound fixes appear only where the measurements support them. From Starter, a song from your playlist goes in on its own, chosen by your taste; you can pick another or take it out.</p>
             </div>
             <LearnCard />
-            <ProjectList projects={projects} onOpen={(id) => void openProject(id)} onDelete={(id) => void deleteProject(id)} busy={uploading} />
+            <ProjectList projects={projects} onOpen={(id) => void openProject(id)} onDelete={(id) => void deleteProject(id)} onChange={(id, patch) => void changeProject(id, patch)} busy={uploading} />
             <ClipLibrary allowPost={false} />
           </div>
         </div>

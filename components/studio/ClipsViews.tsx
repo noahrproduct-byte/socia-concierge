@@ -8,8 +8,9 @@ import Link from "next/link";
 import "@/app/(app)/studio/studio.css";
 import "@/app/(app)/dashboard/dashboard.css";
 import { Bar, Reveal, Ring } from "@/components/dashboard/motion";
-import { FileVideo, AlertTriangle, Check, Clock, Trash2, ChevronLeft, Copy, ArrowRight, Scissors, Type, SunMedium, Volume2, Captions, Music, Timer, Flag, Loader2, FolderOpen, Clapperboard } from "lucide-react";
-import type { ReactNode } from "react";
+import { FileVideo, AlertTriangle, Check, Clock, Trash2, ChevronLeft, Copy, ArrowRight, Scissors, Type, SunMedium, Volume2, Captions, Music, Timer, Flag, Loader2, FolderOpen, Clapperboard, Pencil, Folder, Archive, ArchiveRestore } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { organiseProjects } from "@/lib/studioClips/projectLibrary";
 import type { GuideStep, Opportunity, StudioBuild, StudioClip, UnderstandProgress, YieldResult } from "@/lib/studioClips/types";
 import type { StudioOutcome } from "@/lib/studioClips/learn";
 import { ResultChip } from "./LearnCard";
@@ -274,24 +275,41 @@ export function OpportunityView({ o, build, clips, loading, error, onBack, onRet
   );
 }
 
-export function ProjectList({ projects, onOpen, onDelete, busy }: { projects: ProjectSummary[]; onOpen: (id: string) => void; onDelete: (id: string) => void; busy: boolean }) {
+export function ProjectList({ projects, onOpen, onDelete, onChange, busy }: { projects: ProjectSummary[]; onOpen: (id: string) => void; onDelete: (id: string) => void; onChange: (id: string, patch: { title?: string; archived?: boolean; folder?: string | null }) => void; busy: boolean }) {
+  const [query, setQuery] = useState("");
   if (!projects.length) return null;
+  const { active, archived } = organiseProjects(projects, query);
+  const row = (p: ProjectSummary) => (
+    <li key={p.id}>
+      <button type="button" disabled={busy} onClick={() => onOpen(p.id)}>
+        <span>
+          <b>{p.title || `Project from ${new Date(p.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`}</b>
+          <small>{p.clips} clip{p.clips === 1 ? "" : "s"}{p.posts != null ? ` · ${p.posts} post${p.posts === 1 ? "" : "s"} found` : p.status === "understanding" ? " · understanding…" : ""} · {new Date(p.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small>
+        </span>
+      </button>
+      <button type="button" className="cb-clip-x" aria-label="Rename project" disabled={busy} onClick={() => { const t = window.prompt("Project name", p.title ?? ""); if (t !== null) onChange(p.id, { title: t }); }}><Pencil size={13} /></button>
+      <button type="button" className="cb-clip-x" aria-label="Move to a folder" disabled={busy} onClick={() => { const f = window.prompt("Folder name (leave empty for none)", p.folder ?? ""); if (f !== null) onChange(p.id, { folder: f.trim() ? f : null }); }}><Folder size={13} /></button>
+      <button type="button" className="cb-clip-x" aria-label={p.archivedAt ? "Restore project" : "Archive project"} disabled={busy} onClick={() => onChange(p.id, { archived: !p.archivedAt })}>{p.archivedAt ? <ArchiveRestore size={13} /> : <Archive size={13} />}</button>
+      <button type="button" className="cb-clip-x" aria-label="Delete project" disabled={busy} onClick={() => onDelete(p.id)}><Trash2 size={13} /></button>
+    </li>
+  );
   return (
     <div className="ov-card cb-projects">
       <div className="ov-card-head"><h2><FolderOpen size={15} /> Your clip projects</h2></div>
-      <ul>
-        {projects.map((p) => (
-          <li key={p.id}>
-            <button type="button" disabled={busy} onClick={() => onOpen(p.id)}>
-              <span>
-                <b>{p.title || `Project from ${new Date(p.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`}</b>
-                <small>{p.clips} clip{p.clips === 1 ? "" : "s"}{p.posts != null ? ` · ${p.posts} post${p.posts === 1 ? "" : "s"} found` : p.status === "understanding" ? " · understanding…" : ""} · {new Date(p.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small>
-              </span>
-            </button>
-            <button type="button" className="cb-clip-x" aria-label="Delete project" disabled={busy} onClick={() => onDelete(p.id)}><Trash2 size={13} /></button>
-          </li>
-        ))}
-      </ul>
+      {projects.length > 5 && <input type="search" className="cb-project-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects or folders" aria-label="Search projects or folders" />}
+      {active.map((g) => (
+        <div key={g.folder ?? "none"}>
+          {g.folder && <h3 className="cb-project-folder"><Folder size={12} aria-hidden /> {g.folder}</h3>}
+          <ul>{g.items.map(row)}</ul>
+        </div>
+      ))}
+      {!active.length && !archived.length && <p className="cb-project-none">No project matches that search.</p>}
+      {archived.length > 0 && (
+        <details className="cb-project-archived">
+          <summary>Archived ({archived.length})</summary>
+          <ul>{archived.map(row)}</ul>
+        </details>
+      )}
     </div>
   );
 }

@@ -90,7 +90,7 @@ export function project(thumbs: Thumb[], durationSec: number, state: "collecting
   return { id: PROJECT_ID, title: "Friday shoot", status: state, progress: null, yield: state === "ready" ? yieldResult() : null, error: null, createdAt: NOW, updatedAt: NOW, clips: clips(thumbs, durationSec), builds: state === "ready" ? [0] : [] };
 }
 
-export const summary = (): ProjectSummary => ({ id: PROJECT_ID, title: "Friday shoot", status: "ready", clips: 3, posts: 2, updatedAt: NOW });
+export const summary = (): ProjectSummary => ({ id: PROJECT_ID, title: "Friday shoot", status: "ready", clips: 3, posts: 2, updatedAt: NOW, archivedAt: null, folder: null });
 
 const forEdl = (cs: StudioClip[]): ClipForEdl[] => cs.map((c) => ({ id: c.id, position: c.position, durationSec: c.durationSec ?? 0, words: c.transcript?.words ?? null, silences: c.facts?.audio?.silences ?? null, medianLuma: c.facts?.visual?.medianLuma ?? null, warmth: 0.05, brightness: c.facts?.visual?.brightness ?? null, contrastLevel: "ok", rmsDb: c.facts?.audio?.rmsDb ?? null, audioLevel: c.facts?.audio?.level ?? null, hasSpeech: Boolean(c.transcript?.words?.length) }));
 
