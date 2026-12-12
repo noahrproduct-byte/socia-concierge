@@ -7,6 +7,7 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { asksNumberEach, numberEachShot } from "./numberedPick";
 import { applyOps, describeCut, keepSaidFinals, type InstructClip } from "./instruct";
 import { opsFor } from "./instructModel";
+import type { PlaylistTrack } from "./audioOps";
 import { askedGraphics } from "./askedGraphics";
 import type { Edl, RegenerateDirective } from "./types";
 
@@ -15,12 +16,12 @@ export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: st
 /**
  * One request carried out on a cut. `typed` is the person's own words when the instruction carries more, "" when SOCIA
  * wrote the request (then no graphics are made); `noRemake` when this cut can't be made again from here. */
-export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first" }): Promise<InstructRun> {
+export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first"; playlist?: PlaylistTrack[] }): Promise<InstructRun> {
     const clips = args.clips;
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
     const { ops, reply, rejected } = await opsFor(instruction, description, args.ownerId);
-    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips);
+    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
     const done = [...result.done];
     let edl = result.edl;

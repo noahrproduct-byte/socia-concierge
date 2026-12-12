@@ -16,6 +16,8 @@ export type Transcript = {
   provider: string;
   /** BCP-47-ish code the provider detected, or null. */
   language: string | null;
+  /** How sure the provider was of that language, 0..1, when it detected it (absent on transcripts made before 2026-12-12). */
+  languageConfidence?: number | null;
   text: string;
   words: TranscriptWord[];
   durationMs: number | null;

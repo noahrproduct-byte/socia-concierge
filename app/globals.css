@@ -12180,3 +12180,44 @@ p.cbm-muted { display: block; }
 .vw-add { display: inline-flex; gap: var(--sp-2); align-items: center; }
 .vw-add select { height: 36px; padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; }
 .vw-note { margin: 0; font-size: var(--fs-body); color: var(--success); }
+
+/* The timeline's Audio section (components/studio/Timeline.tsx, lib/studioClips/audioLanes.ts): sound clips on layers
+   are dragged and trimmed; the clip sound, music and voiceover lanes open where they are changed. */
+.cbb-tl-aud-label { font-size: 11px; }
+.cbb-tl-aud-label.is-quiet { color: var(--text-muted); text-decoration: line-through; }
+.cbb-tl-aud-track { background: var(--surface-muted); }
+.cbb-tl-aud { position: absolute; top: 3px; bottom: 3px; display: flex; align-items: center; border-radius: var(--r-chip); overflow: hidden; white-space: nowrap; background: var(--positive-bg); border: 1px solid var(--positive); color: var(--positive-ink); cursor: grab; }
+.cbb-tl-aud em { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: normal; font-size: 11px; padding: 0 var(--sp-1); }
+.cbb-tl-aud.on { outline: 2px solid var(--ink); outline-offset: -1px; z-index: 1; }
+.cbb-tl-aud:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cbb-tl-aud.is-muted, .cbb-tl-aud-fixed.is-muted { opacity: 0.45; }
+.cbb-tl-aud-edge { flex: none; width: 6px; align-self: stretch; cursor: ew-resize; background: var(--positive); opacity: 0.5; }
+@media (pointer: coarse) { .cbb-tl-aud-edge { width: 14px; } }
+.cbb-aud { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: 1px solid var(--rule); }
+.cbb-aud-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.cbb-aud-title { font-size: var(--fs-meta); margin-right: var(--sp-2); }
+.cbb-aud-field { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.cbb-aud-field select, .cbb-aud-field input[type="number"] { width: auto; height: var(--control-h-sm); padding: 0 var(--sp-2); font-size: 12px; }
+.cbb-aud-num input { width: 56px; }
+.cbb-aud-check { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.cbb-aud-name { min-width: 96px; font-size: 12px; font-weight: var(--fw-medium); }
+.cbb-aud-hint { font-size: 12px; color: var(--text-muted); margin: 0; }
+.cbb-aud-layers { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.cbb-aud-sel { display: grid; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface-raised); }
+@media (max-width: 640px) { .cbb-aud-field input[type="range"] { width: 96px; } }
+
+/* Creative Review (components/studio/CreativeReview.tsx): what SOCIA did, open checks, optional tips. */
+.cbb > .cbb-review { margin-top: var(--gap); }
+.cbb-review { display: grid; gap: var(--sp-2); padding: var(--sp-3); }
+.cbb-review-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.cbb-review-head h3 { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); }
+.cbb-review-made { display: flex; gap: var(--sp-2); align-items: baseline; margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); }
+.cbb-review-made svg { flex: none; transform: translateY(2px); }
+.cbb-review-checks p, .cbb-review-sub { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-secondary); }
+.cbb-review-checks ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh-body); }
+.cbb-review-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.cbb-review-tips { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.cbb-review-tip { display: grid; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); }
+.cbb-review-tip > p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); }
+.cbb-review-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.cbb-review-how { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-secondary); }

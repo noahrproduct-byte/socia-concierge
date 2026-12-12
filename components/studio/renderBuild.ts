@@ -53,10 +53,12 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
   const measured = usesBeat && musicUrl ? await beatOfTrack(musicUrl).catch(() => null) : null;
   const beat = measured ? beatFromStart(measured, edl.soundtrack?.startSec ?? 0) : null;
   const props = exportProps({ edl, sources, musicUrl, voiceUrls: data.voice ?? {}, cleanAudio, watermarkUrl: edl.theme?.id === "socia-brand" ? "/brand/socia-mark.png" : null, beat });
+  // The playlist tracks on the cut's audio layers play in the export as in the editor (lib/studioClips/audioMix.ts).
+  const withTracks = { ...props, trackUrls: data.music ?? {} };
   const once = async () => {
     const { getBlob } = await renderMediaOnWeb({
-      composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: props, calculateMetadata: null },
-      inputProps: props,
+      composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: withTracks, calculateMetadata: null },
+      inputProps: withTracks,
       container: "mp4",
       videoBitrate: exportBitrate("high", edl.width, edl.height, tl.durationSec),
       pageResponsiveness: "medium",

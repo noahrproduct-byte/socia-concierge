@@ -3,7 +3,7 @@ import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
-import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
+import { finishedRepair, buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import type { InstructClip } from "@/lib/studioClips/instruct";
 import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import type { Edl } from "@/lib/studioClips/types";
@@ -38,7 +38,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
-    return NextResponse.json(await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true }));
+    const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true });
+    // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
+    const repaired = finishedRepair(checked.edl, await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => []));
+    return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: true, notes: [...checked.notes, ...repaired.notes] } : checked);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/check", e);

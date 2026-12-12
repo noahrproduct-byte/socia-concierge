@@ -55,6 +55,8 @@ import { viewAt, viewBox } from "@/lib/clipper/reframe";
 import type { SegmentFrame } from "@/lib/studioClips/types";
 import { timeline, captionPages, clearOfText, dbToGain, edgeEnvelope, secToFrames, underVoice, voiceTailEnvelope, videoBox, EDGE_FADE_FRAMES, FPS, type TimelineSegment } from "@/lib/studioClips/timeline";
 import { duckLevel, speechSpans } from "@/lib/studioClips/musicDuck";
+import { originalLevel } from "@/lib/studioClips/audioMix";
+import { AudioLayers, TrackUrlsCtx } from "./AudioLayers";
 import { UNDER_VOICEOVER, voiceSpans } from "@/lib/studioClips/voiceover";
 import { transitionLook, transitionSound } from "@/lib/studioClips/transitions";
 import { punchScaleAt } from "@/lib/studioClips/punch";
@@ -81,6 +83,8 @@ export type ClipCompositionProps = {
   musicUrl?: string | null;
   /** playable links to the voiceover's voiced lines, by storage path (edl.voiceover) */
   voiceUrls?: Record<string, string>;
+  /** playable links to the playlist tracks on the cut's audio layers (edl.audioMix), by track id */
+  trackUrls?: Record<string, string>;
   /** each clip's sound with the background noise reduced (lib/studioClips/cleanSound.ts), played instead of its own when edl.cleanSound is on */
   cleanAudio?: Record<string, string>;
   /** the measured beat of the cut's soundtrack, when it has one: the Beat Cutout captions land on it */
@@ -872,7 +876,11 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const words = useMemo(() => Object.fromEntries(Object.values(sources).map((s) => [s.clipId, s.words])), [sources]);
   // With a soundtrack, the clips' own sound plays at the level the person chose for it.
   const music = edl.soundtrack && musicUrl ? edl.soundtrack : null;
-  const original = music ? music.originalVolume : 1;
+  // The clips' own sound over the whole cut (edl.audioMix.original) comes on top of the soundtrack's level for it.
+  const original = (music ? music.originalVolume : 1) * originalLevel(edl.audioMix);
+  // The soundtrack's fades, when the person or Tell SOCIA set them (audioMix.music); else 0.2 s in and 0.8 s out.
+  const musicFadeIn = edl.audioMix?.music?.fadeIn != null ? Math.round(edl.audioMix.music.fadeIn * FPS) : MUSIC_FADE_IN;
+  const musicFadeOut = edl.audioMix?.music?.fadeOut != null ? Math.round(edl.audioMix.music.fadeOut * FPS) : MUSIC_FADE_OUT;
   const finish = finishOn === false ? undefined : edl.finish;
   // The ending card shows when the theme has an outro (or the cut has no theme).
   const card = edl.endCard && (!theme || theme.layout.outro !== "none") ? edl.endCard : null;
@@ -915,7 +923,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
   const logo = edl.logo;
   // With ducking on, the music sits low under speech and comes up between (lib/studioClips/musicDuck.ts).
-  const spoken = useMemo(() => (music?.duck ? speechSpans(edl, words) : []), [music?.duck, edl, words]);
+  const layersDuck = Boolean(edl.audioMix?.layers.some((l) => l.duck));
+  const spoken = useMemo(() => (music?.duck || layersDuck ? speechSpans(edl, words) : []), [music?.duck, layersDuck, edl, words]);
   // A voiceover (lib/studioClips/voiceover.ts): its voiced lines play where they sit, and the
   // clips' own sound and the music dip under it.
   const voice = edl.voiceover?.on && voiceUrls ? edl.voiceover : null;
@@ -1047,7 +1056,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
             src={musicUrl!}
             // This video's part of the sound (Soundtrack.startSec): it plays from there.
             trimBefore={music.startSec ? Math.round(music.startSec * fps) : undefined}
-            volume={(f) => music.musicVolume * Math.min(spoken.length ? duckLevel(f / fps, spoken) : 1, underVoiceover(f / fps)) * Math.min(1, f / MUSIC_FADE_IN, (tl.durationFrames - f) / MUSIC_FADE_OUT)}
+            volume={(f) => music.musicVolume * Math.min(music.duck && spoken.length ? duckLevel(f / fps, spoken) : 1, underVoiceover(f / fps)) * Math.min(1, musicFadeIn > 0 ? f / musicFadeIn : 1, musicFadeOut > 0 ? (tl.durationFrames - f) / musicFadeOut : 1)}
           />
         </Sequence>
       )}
@@ -1060,6 +1069,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           </Sequence>
         );
       })}
+      <AudioLayers mix={edl.audioMix} fps={fps} cutFrames={tl.durationFrames} speech={spoken} base={() => (music ? music.musicVolume : 0) + (voiced.length ? voice!.volume : 0)} />
       {edl.text.filter((t) => t.text.trim()).map((t) => (
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
@@ -1153,4 +1163,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
  * That was the largest single cause of the preview stuttering. Now it runs when the cut or its media change, and
  * only the layers that read the frame (a shot's move, a caption page, a transition) run per frame.
  */
-export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCompositionView);
+// The audio layers' playlist links reach AudioLayers through context (TrackUrlsCtx), so the view's own props are unchanged.
+// The editor's Player gives them by a provider around the Player; an export gives them as the trackUrls prop.
+const ClipCompositionWithTracks: React.FC<ClipCompositionProps> = (p) => { const outer = useContext(TrackUrlsCtx); return <TrackUrlsCtx.Provider value={p.trackUrls ?? outer}><ClipCompositionView {...p} /></TrackUrlsCtx.Provider>; };
+export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCompositionWithTracks);

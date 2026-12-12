@@ -1,3 +1,5 @@
+import { clipWords } from "@/lib/studioClips/speechTrust";
+import type { Transcript } from "@/lib/transcribe/types";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTranscriptionProvider, transcribeUrl } from "@/lib/transcribe";
@@ -72,15 +74,24 @@ export async function POST(req: Request) {
     const held = await heldTranscript(ctx.client, ctx.ownerId, body?.fingerprint);
     if (held) {
       noteReused(ctx.ownerId, "transcribe", { purpose, seconds: Math.round(seconds) });
-      return NextResponse.json({ transcript: held });
+      return NextResponse.json({ transcript: trusted(held) });
     }
     if (seconds != null) recordTranscription(ctx.ownerId, purpose, seconds);
     const transcript = await transcribeUrl(provider, url, Date.now() + 75_000, { ownerId: ctx.ownerId, costSeconds: seconds });
-    return NextResponse.json(transcript ? { transcript } : { transcript: null, reason: "timeout" });
+    return NextResponse.json(transcript ? { transcript: trusted(transcript) } : { transcript: null, reason: "timeout" });
   } catch (e) {
     console.error("[quick-transcribe]", (e as Error)?.message ?? e);
     return NextResponse.json({ transcript: null, reason: "failed" });
   } finally {
     await remove();
   }
+}
+
+/**
+ * Only speech someone could have said goes back to the browser (lib/studioClips/speechTrust.ts): a reference's or a
+ * post's words feed captions and writing, and noise read as a foreign "word" must never reach them. Stored data is untouched.
+ */
+function trusted(t: Transcript): Transcript {
+  const words = clipWords(t);
+  return words.length === t.words.length ? t : { ...t, words, text: words.map((w) => w.text).join(" ") };
 }

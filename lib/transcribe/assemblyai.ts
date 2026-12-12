@@ -14,6 +14,7 @@ type AaiTranscript = {
   words?: AaiWord[] | null;
   utterances?: AaiUtterance[] | null;
   language_code?: string | null;
+  language_confidence?: number | null;
   audio_duration?: number | null;
   error?: string | null;
 };
@@ -76,6 +77,7 @@ export const assemblyAI: TranscriptionProvider = {
     const transcript: Transcript = {
       provider: "assemblyai",
       language: r.language_code ?? null,
+      ...(typeof r.language_confidence === "number" ? { languageConfidence: Math.round(r.language_confidence * 1000) / 1000 } : {}),
       text: (r.text ?? "").trim(),
       words,
       durationMs: typeof r.audio_duration === "number" ? Math.round(r.audio_duration * 1000) : null,
