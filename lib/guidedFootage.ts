@@ -6,6 +6,7 @@ import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 import { contentWords } from "@/lib/shotDetail";
 import { planFromGuided, type CreativePlan } from "@/lib/studioClips/creativePlan";
 import type { PlanBeat } from "@/lib/schema";
+import { addTake } from "@/lib/guidedCreation";
 
 export type FootageClip = {
   id: string;
@@ -15,6 +16,10 @@ export type FootageClip = {
   height?: number | null;
   facts?: ClipFacts | null;
   card?: ClipCard | null;
+  /** the words heard in it, when the same footage was transcribed before (reused on upload, free) */
+  transcript?: { words: { text: string }[] } | null;
+  /** when the camera recorded it, read from the file; null when the file doesn't say */
+  recordedAt?: string | null;
 };
 export type FootageShot = { from: number; to: number; show: string; say?: string; label?: string };
 
@@ -56,22 +61,29 @@ export function clipFeedback(clip: FootageClip, shot: FootageShot): FeedbackLine
   return out;
 }
 
-/** How many content words a shot and a clip share: the clip card's words when it has one, else its file name. Pure. */
+/** Whether SOCIA knows what a clip holds: its card, or the words heard in it. */
+const known = (clip: FootageClip) => Boolean(clip.card || clip.transcript?.words.length);
+
+/**
+ * How many content words a shot and a clip share: what the clip shows (its card) against what the shot films, and
+ * what is heard in it (its transcript) against what the shot says; with neither, its file name. Pure.
+ */
 export function matchScore(shot: FootageShot, clip: FootageClip): number {
+  const share = (a: Set<string>, b: Set<string>) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n; };
   const want = contentWords(`${shot.label ?? ""} ${shot.show}`);
   const c = clip.card;
-  const have = contentWords(c ? `${c.subject} ${c.action} ${c.setting} ${c.tags.join(" ")}` : clip.name.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " "));
-  let n = 0;
-  for (const w of have) if (want.has(w)) n++;
-  return n;
+  const heard = clip.transcript?.words.length ? contentWords(clip.transcript.words.map((w) => w.text).join(" ")) : null;
+  if (!c && !heard) return share(contentWords(clip.name.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")), want);
+  return (c ? share(contentWords(`${c.subject} ${c.action} ${c.setting} ${c.tags.join(" ")}`), want) : 0)
+    + (heard && shot.say ? share(heard, contentWords(shot.say)) : 0);
 }
 
-export type Placement = { shot: number; clip: string; by: "content" | "name" | "order" };
+export type Placement = { shot: number; clip: string; by: "content" | "name" | "filmed" | "order" };
 
 /**
  * Where a batch of new clips goes: each to the open shot (no footage, not skipped) it matches best, by what the clip
  * shows when SOCIA knows it, else by its file name; clips that match nothing fill the remaining open shots in the
- * order they were given (the order the person chose the files). Deterministic: the same clips and shots always give the same placement. Pure.
+ * order they were recorded (when every one says) or else as given. Deterministic: the same clips and shots always give the same placement. Pure.
  */
 export function placeClips(shots: FootageShot[], open: boolean[], clips: FootageClip[]): Placement[] {
   const free = new Set(shots.map((_, k) => k).filter((k) => open[k]));
@@ -84,11 +96,15 @@ export function placeClips(shots: FootageShot[], open: boolean[], clips: Footage
   for (const p of pairs) {
     if (used.has(p.ci) || !free.has(p.k)) continue;
     used.add(p.ci); free.delete(p.k);
-    out.push({ shot: p.k, clip: clips[p.ci].id, by: clips[p.ci].card ? "content" : "name" });
+    out.push({ shot: p.k, clip: clips[p.ci].id, by: known(clips[p.ci]) ? "content" : "name" });
   }
   clips.forEach((c, ci) => { if (!used.has(ci)) left.push(c); });
+  // The rest in the order they were recorded when every one of them says when; otherwise in the order given.
+  const t = (c: FootageClip) => (c.recordedAt ? Date.parse(c.recordedAt) : NaN);
+  const dated = left.length > 0 && left.every((c) => Number.isFinite(t(c)));
+  if (dated) left.sort((a, b) => t(a) - t(b));
   const order = [...free].sort((a, b) => a - b);
-  left.forEach((c, i) => { if (order[i] != null) out.push({ shot: order[i], clip: c.id, by: "order" }); });
+  left.forEach((c, i) => { if (order[i] != null) out.push({ shot: order[i], clip: c.id, by: dated ? "filmed" : "order" }); });
   return out.sort((a, b) => a.shot - b.shot);
 }
 
@@ -106,4 +122,29 @@ export function planWithTakes(base: CreativePlan | null | undefined, beats: Plan
     ? { ...base!, beats: base!.beats.map((b, k) => ({ ...b, label: beats[k].label || b.label, ...take(k) })) }
     : planFromGuided(beats, { title: opts.title, direction: opts.direction, editing: opts.editing });
   return plan ? { ...plan, ...(opts.ids ? { ids: opts.ids } : {}) } : null;
+}
+
+/**
+ * Upload all: new clips placed on the shots still waiting for footage. A shot that has a chosen take or was skipped is
+ * never touched (the person's choice stands), however often this runs. Returns the new beats and where each clip went. Pure.
+ */
+export function placeIntoBeats(beats: PlanBeat[], added: FootageClip[]): { beats: PlanBeat[]; placed: Placement[] } {
+  const open = beats.map((x) => !x.takes?.chosen && !x.takes?.skipped);
+  const placed = placeClips(beats.map((x) => ({ from: x.from, to: x.to, show: x.show, say: x.say, label: x.label })), open, added);
+  const at = new Map(placed.map((p) => [p.shot, p.clip]));
+  return { beats: beats.map((x, k) => (at.has(k) ? { ...x, takes: addTake(x.takes ?? null, at.get(k)!) } : x)), placed };
+}
+
+/** What Upload all says it did: how each clip was placed, honestly, and that the person checks. Pure. */
+export function placedNoteOf(placed: Placement[], added: number): string {
+  if (!placed.length) return "No shot is waiting for footage. Your new clips are in your footage, for any shot.";
+  const n = (by: Placement["by"]) => placed.filter((p) => p.by === by).length;
+  const parts = [
+    n("content") ? `${n("content")} by what SOCIA knows ${n("content") === 1 ? "it shows or says" : "they show or say"}` : "",
+    n("name") ? `${n("name")} by ${n("name") === 1 ? "its name" : "their names"}` : "",
+    n("filmed") ? `${n("filmed")} in the order you filmed them` : "",
+    n("order") ? `${n("order")} in the order you chose them` : "",
+  ].filter(Boolean);
+  const rest = added - placed.length;
+  return `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${parts.join(", ")}. Check each shot and change any.${rest > 0 ? ` ${rest} more ${rest === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipFeedback, matchScore, placeClips, planWithTakes, type FootageClip } from "./guidedFootage";
+import { clipFeedback, matchScore, placeClips, placeIntoBeats, placedNoteOf, planWithTakes, type FootageClip } from "./guidedFootage";
 import type { CreativePlan } from "./studioClips/creativePlan";
 import type { PlanBeat } from "./schema";
 
@@ -73,5 +73,49 @@ describe("the plan kept on the video", () => {
     const p = planWithTakes({ ...base, beats: base.beats.slice(0, 1) }, beats, { title: "T" })!;
     expect(p.brief.title).toBe("T");
     expect(p.beats.map((b) => b.clipId ?? null)).toEqual([ID(1), null]);
+  });
+});
+
+describe("Upload all never overwrites what the person chose", () => {
+  const beat = (label: string, show: string, takes?: PlanBeat["takes"], say?: string): PlanBeat => ({ label, from: 0, to: 3, show, ...(say ? { say } : {}), ...(takes ? { takes } : {}) } as PlanBeat);
+  const start = (): PlanBeat[] => [
+    beat("Slice", "A slice lifted with a cheese pull", { clips: [ID(1), ID(2)], chosen: ID(2) }),
+    beat("Dough", "Hands pressing dough", { clips: [], chosen: null, skipped: true }),
+    beat("Sauce", "Sauce ladled on"),
+    beat("Oven", "The pie in the oven"),
+  ];
+  it("leaves chosen and skipped shots exactly as they were, even when a new clip names them", () => {
+    const before = start();
+    const { beats } = placeIntoBeats(before, [clip(10, "slice.mov"), clip(11, "dough.mov"), clip(12, "oven.mov")]);
+    expect(beats[0]).toEqual(before[0]);
+    expect(beats[1]).toEqual(before[1]);
+    expect(beats[3].takes?.chosen).toBe(ID(12));
+    expect(beats[2].takes?.chosen).toBe(ID(10));
+  });
+  it("running it again keeps every earlier placement and the person's corrections", () => {
+    const first = placeIntoBeats(start(), [clip(12, "oven.mov")]).beats;
+    // The person corrects shot 4 by hand: chooses another take.
+    const corrected = first.map((x, k) => (k === 3 ? { ...x, takes: { clips: [ID(12), ID(20)], chosen: ID(20) } } : x));
+    const again = placeIntoBeats(corrected, [clip(30, "oven-2.mov"), clip(31, "sauce.mov")]);
+    expect(again.beats[3]).toEqual(corrected[3]);
+    expect(again.beats[0]).toEqual(corrected[0]);
+    expect(again.beats[1]).toEqual(corrected[1]);
+    expect(again.beats[2].takes?.chosen).toBe(ID(31));
+    expect(again.placed).toEqual([{ shot: 2, clip: ID(31), by: "name" }]);
+  });
+  it("does nothing when no shot is waiting, and says so", () => {
+    const full = start().map((x) => ({ ...x, takes: x.takes ?? { clips: [ID(5)], chosen: ID(5) } }));
+    const r = placeIntoBeats(full, [clip(40, "sauce.mov")]);
+    expect(r.beats).toEqual(full);
+    expect(placedNoteOf(r.placed, 1)).toMatch(/No shot is waiting for footage/);
+  });
+  it("matches by the words heard in a clip, and fills the rest in the order recorded", () => {
+    const shots = [beat("Hook", "You at the counter", undefined, "This is how we stretch our dough"), beat("A", "Toppings"), beat("B", "Boxing it")];
+    const heard = clip(50, "IMG_9.MOV", { transcript: { words: "so this is how we stretch the dough".split(" ").map((text) => ({ text })) } });
+    const late = clip(51, "IMG_7.MOV", { recordedAt: "2026-12-01T12:05:00Z" });
+    const early = clip(52, "IMG_8.MOV", { recordedAt: "2026-12-01T12:00:00Z" });
+    const r = placeIntoBeats(shots, [late, heard, early]);
+    expect(r.placed).toEqual([{ shot: 0, clip: ID(50), by: "content" }, { shot: 1, clip: ID(52), by: "filmed" }, { shot: 2, clip: ID(51), by: "filmed" }]);
+    expect(placedNoteOf(r.placed, 3)).toBe("Placed 3 clips: 1 by what SOCIA knows it shows or says, 2 in the order you filmed them. Check each shot and change any.");
   });
 });

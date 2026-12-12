@@ -19,7 +19,7 @@ import "./guided-shots.css";
 import PlanNotice from "@/components/PlanNotice";
 import type { PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
-import { clipFeedback, placeClips, planWithTakes, type FootageClip } from "@/lib/guidedFootage";
+import { clipFeedback, placeIntoBeats, placedNoteOf, planWithTakes, type FootageClip } from "@/lib/guidedFootage";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
@@ -118,6 +118,12 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     if (!ok) setError("That couldn't be saved. Try again.");
     return ok;
   };
+  /** Move a take to another shot, in one save: it leaves this shot and becomes that shot's chosen take. */
+  const moveTake = (id: string, to: number) =>
+    write(beats.map((x, i) => {
+      if (i === cur) { const t = removeTake(x.takes ?? null, id); return t ? { ...x, takes: t } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat; }
+      return i === to ? { ...x, takes: addTake(x.takes ?? null, id) } : x;
+    }), "move");
   const setTakes = (k: number, takesNext: ShotTakes | null, label: string) =>
     write(beats.map((x, i) => (i === k ? (takesNext ? { ...x, takes: takesNext } : (({ takes: _t, ...rest }) => rest)(x) as PlanBeat) : x)), label);
 
@@ -155,25 +161,20 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
         if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
-        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card });
+        else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card, transcript: clip.transcript, recordedAt: clip.recordedAt });
       } catch (e) {
         problems.push(`${f.name}: ${clipErrCopy(e)}`);
       }
     }
     setUp(null);
-    // Upload all: each new clip goes to an open shot it matches (what it shows when SOCIA knows it, else its name),
-    // the rest in the order they were chosen (lib/guidedFootage.ts placeClips; no AI). The person checks and can move any.
+    // Upload all: each new clip goes to a shot still waiting for footage, by what SOCIA already knows it shows or says,
+    // else its name, else the order filmed (lib/guidedFootage.ts; no AI). Shots with a chosen take or skipped are never
+    // touched. The person checks and can move any.
     setPlacedNote(null);
     if (shot == null && added.length) {
-      const open = next.map((x) => !x.takes?.chosen && !x.takes?.skipped);
-      const placed = placeClips(next.map((x) => ({ from: x.from, to: x.to, show: x.show, say: x.say, label: x.label })), open, added);
-      for (const pl of placed) next = next.map((x, i) => (i === pl.shot ? { ...x, takes: addTake(x.takes ?? null, pl.clip) } : x));
-      const byMatch = placed.filter((pl) => pl.by !== "order").length;
-      const byOrder = placed.length - byMatch;
-      const unplaced = added.length - placed.length;
-      setPlacedNote(placed.length
-        ? `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${[byMatch ? `${byMatch} by what ${byMatch === 1 ? "it shows or its name" : "they show or their names"}` : "", byOrder ? `${byOrder} in the order you chose them` : ""].filter(Boolean).join(", ")}. Check each shot and change any.${unplaced ? ` ${unplaced} more ${unplaced === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`
-        : "No shot is waiting for footage. Your new clips are in your footage, for any shot.");
+      const r = placeIntoBeats(next, added);
+      next = r.beats;
+      setPlacedNote(placedNoteOf(r.placed, added.length));
     }
     const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
     if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
@@ -285,6 +286,15 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
                   <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
                   {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
                   <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
+                  {beats.length > 1 && (
+                    <label className="gc-move">
+                      <span className="sr-only">Move {nameOf(id)} to another shot</span>
+                      <select value="" disabled={busy != null} onChange={(e) => { const to = Number(e.target.value); if (e.target.value !== "") void moveTake(id, to); }}>
+                        <option value="">Move to…</option>
+                        {beats.map((x, k) => (k === cur ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
+                      </select>
+                    </label>
+                  )}
                   {playing?.id === id && (
                     <video className="gc-play" src={playing.url} controls playsInline autoPlay preload="metadata" />
                   )}
