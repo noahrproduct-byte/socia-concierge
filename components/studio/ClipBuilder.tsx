@@ -1196,7 +1196,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const sent = edl;
     void (async () => {
       setWatched({ state: "working", auto: true });
-      const frames = await sampleComposition(sent, { ...playerProps, trackUrls }, framePlan(sent)).catch(() => []);
+      // The export's own settings (the frame renderer draws only what the export can), on the cut as it was loaded.
+      const frames = await sampleComposition(sent, { ...exportProps({ edl: sent, sources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat }), trackUrls }, framePlan(sent)).catch(() => []);
       if (!frames.length) { setWatched(null); return; }
       const res = await fetch(`/api/studio/builds/${buildId}/rendered-review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: sent, frames, mode: "auto" }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;

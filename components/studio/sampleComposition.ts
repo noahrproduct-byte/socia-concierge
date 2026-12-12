@@ -28,8 +28,9 @@ export async function sampleComposition(edl: Edl, props: Record<string, unknown>
     try {
       const still = await renderStillOnWeb({ composition, inputProps: props, frame: Math.min(tl.durationFrames - 1, Math.max(0, Math.round(p.t * OUTPUT.fps))), scale: FRAME_WIDTH / edl.width, licenseKey: remotionLicenseKey(), signal: signal ?? null } as never);
       out.push({ ...p, data: await base64(await still.blob({ format: "jpeg", quality: 0.72 })) });
-    } catch {
+    } catch (e) {
       // A frame that couldn't be drawn is left out; the review says only what it was given.
+      if (process.env.NODE_ENV !== "production") console.warn("[studio] a frame for the check couldn't be drawn:", e instanceof Error ? e.message : e);
     }
   }
   return out;
