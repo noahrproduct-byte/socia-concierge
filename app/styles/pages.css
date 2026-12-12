@@ -491,6 +491,9 @@
 .pf-meta-k { color: var(--ink-2); }
 .pf-hook { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface-raised); }
 .pf-hook b { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-control); background: var(--accent-subtle); color: var(--accent-ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); }
+/* Back into the full-screen video workspace from the post it is filmed on. */
+.cpl-ws-return { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.cpl-ws-return small { color: var(--ink-3); font-size: var(--fs-meta); }
 .pf-hook span { font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 
 a.pf-basis { text-decoration: none; }

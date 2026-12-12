@@ -34,6 +34,7 @@ import {
   ChevronRight,
   MessageCircle,
   Zap,
+  Maximize2,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { AskDrawer } from "@/components/AskSocia";
@@ -65,6 +66,7 @@ import { cleanPlanReferences, planReferenceFromParam } from "@/lib/planReference
 import { refResult } from "@/lib/trendSignals";
 import ContentIdeas from "@/components/plan/ContentIdeas";
 import VideoWorkspace from "@/components/plan/VideoWorkspace";
+import { workspacePostId } from "@/lib/videoWorkspace";
 import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
 import { clock as shotClock, noteParts } from "@/lib/shotDetail";
 import { FilmNotes } from "@/components/plan/ShotPlan";
@@ -164,6 +166,17 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
   const [result, setResult] = useState<{ data: Deliverable; id: string | null } | null>(initial);
   // Help me make a video: its workspace in place of the weekly plan, which stays as it is.
   const [videoWs, setVideoWs] = useState(false);
+  // Where to put focus back when the video workspace closes: the post it was opened from, else Help me make a video.
+  const wsReturn = useRef<string | null>(null);
+  const openVideoWs = (postId: string | null) => { wsReturn.current = postId; setVideoWs(true); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const closeVideoWs = () => {
+    setVideoWs(false);
+    const id = wsReturn.current;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = (id ? document.querySelector<HTMLElement>(`[data-video-ws-return="${CSS.escape(id)}"]`) : null) ?? document.querySelector<HTMLElement>("[data-video-ws-return]");
+      el?.focus({ preventScroll: false });
+    }));
+  };
   const [history, setHistory] = useState<SavedPlan[]>([]);
   const [outcomes, setOutcomes] = useState<PlanOutcomeSummary[]>([]);
   // This week's mix, starting from the last plan's (lib/planMix.ts).
@@ -502,9 +515,9 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         <section className="cpl-stage">
           {/* One video at a time, above the week (components/plan/ContentIdeas.tsx); Help me make a video takes the week's place until Back. */}
           {videoWs ? (
-            <VideoWorkspace onBack={() => setVideoWs(false)} niche={context.profile.niche} brandKey={context.brandKey} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
+            <VideoWorkspace onBack={closeVideoWs} niche={context.profile.niche} brandKey={context.brandKey} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
               onPlanSaved={(items) => setResult((r) => (r ? { ...r, data: { ...r.data, weeklyPlan: items as typeof r.data.weeklyPlan } } : r))} />
-          ) : <ContentIdeas onMakeVideo={() => { setVideoWs(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+          ) : <ContentIdeas onMakeVideo={() => openVideoWs(null)} />}
           {videoWs ? null : loading ? (
             <div className="sp-start" role="status"><span className="cpl-btn-spin" aria-hidden /> Writing the first day&apos;s idea</div>
           ) : result?.id && stillBuilding(result.data) ? (
@@ -513,7 +526,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
               setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
             }} />
           ) : result ? (
-            <Report data={result.data} planId={result.id} createdAt={history.find((h) => h.id === result.id)?.created_at ?? null} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} />
+            <Report data={result.data} planId={result.id} createdAt={history.find((h) => h.id === result.id)?.created_at ?? null} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={context.brandKey ? workspacePostId(context.brandKey) : null} onOpenWorkspace={(id) => openVideoWs(id)} />
           ) : (
             <div className="cpl-empty">
               <div className="cpl-empty-ico">
@@ -662,7 +675,7 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
   );
 }
 
-function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate }: { data: Deliverable; planId: string | null; createdAt?: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void }) {
+function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate, workspacePost = null, onOpenWorkspace }: { data: Deliverable; planId: string | null; createdAt?: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void; /** the post the video workspace in this browser is filmed on */ workspacePost?: string | null; onOpenWorkspace?: (postId: string) => void }) {
   const [section, setSection] = useState<PlanSectionId>("week");
   const team = usePlanTasks(planId);
   // Times are SOCIA's, from the audience data, never the model's guess. The
@@ -1058,15 +1071,24 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   )}
                   {/* Guided Creation: each shot takes its footage, then the video is built from it (Noah, 2026-12-10). */}
                   {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && (
+                    <>
+                    {post.id && post.id === workspacePost && onOpenWorkspace && (
+                      <div className="cpl-ws-return">
+                        <Button variant="secondary" data-video-ws-return={post.id} onClick={() => onOpenWorkspace(post.id!)}><Maximize2 size={14} aria-hidden /> Continue in the video workspace</Button>
+                        <small>Its plan, shots and footage, full screen. Or film it right here.</small>
+                      </div>
+                    )}
                     <GuidedShots
                       key={`gc-${i}-${post.id ?? ""}`}
                       beats={post.beats}
                       footage={post.footage}
+                      built={post.built}
                       idea={post.title ?? post.hook}
                       direction={post.direction}
                       editing={post.editing}
-                      onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}) } : d)), "")}
+                      onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
                     />
+                    </>
                   )}
                   {post.beats?.length ? (
                     <DrawStoryboard

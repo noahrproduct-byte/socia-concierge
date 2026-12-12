@@ -2,6 +2,7 @@
 // posted. "Filmed" and "edited" are the person's own word (the plan item's
 // `made` mark); "posted" is read from the Calendar (scheduled or published).
 import type { PlanMade } from "./schema";
+import { canBuild, type ShotTakes } from "./guidedCreation";
 
 export const PLAN_STEPS = ["Plan", "Film", "Edit", "Post"] as const;
 /** How many of the four steps are done: 1 planned, 2 filmed, 3 edited, 4 scheduled or posted. */
@@ -9,10 +10,11 @@ export type PlanStage = 1 | 2 | 3 | 4;
 
 const POSTED = new Set(["scheduled", "publishing", "published"]);
 
-export function planStage(item: { made?: PlanMade | null }, calendarState?: string | null): PlanStage {
+export function planStage(item: { made?: PlanMade | null; beats?: { takes?: ShotTakes | null }[] | null }, calendarState?: string | null): PlanStage {
   if (calendarState && POSTED.has(calendarState)) return 4;
   if (item.made?.step === "edited") return 3;
-  if (item.made?.step === "filmed") return 2;
+  // Filmed: the person says so, or Guided Creation has footage (or a skip) for every shot.
+  if (item.made?.step === "filmed" || (item.beats && canBuild(item.beats))) return 2;
   return 1;
 }
 

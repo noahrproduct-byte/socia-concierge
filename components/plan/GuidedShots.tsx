@@ -22,26 +22,33 @@ import { clock, shotPlanText } from "@/lib/shotDetail";
 type Clip = { id: string; name: string; status: string; durationSec: number | null; frames?: { t: number; url: string }[] };
 
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
-export function guideOf(beats: PlanBeat[], direction?: string, editing?: string): string {
+export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
   const t = shotPlanText(beats, { direction, editing });
   return [
     `SOCIA's production plan for this video, shot by shot (${beats.length} shots):`,
-    ...beats.map((b, k) => `- ${clock(b.from)} to ${clock(b.to)}: ${t.shots[k].film}${b.say ? ` Said: "${b.say}".` : ""}${t.shots[k].editing.length ? ` Edit: ${t.shots[k].editing.join(" ")}` : ""}`),
+    ...beats.map((b, k) => {
+      // Which clip the person filmed for the shot, by its file name, or that they skipped it.
+      const f = footageOf?.(k);
+      const clip = f === null ? " No footage: the person skipped this shot, leave it out." : f ? ` Footage: ${f}.` : "";
+      return `- ${clock(b.from)} to ${clock(b.to)}: ${t.shots[k].film}${b.say ? ` Said: "${b.say}".` : ""}${t.shots[k].editing.length ? ` Edit: ${t.shots[k].editing.join(" ")}` : ""}${clip}`;
+    }),
     t.editing.length ? `How to edit it: ${t.editing.map((n) => n.text).join(" ")}` : "",
     t.filming.length ? `Filming: ${t.filming.map((n) => n.text).join(" ")}` : "",
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, idea, direction, editing, onSave, onBusyChange }: {
+export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange }: {
   beats: PlanBeat[];
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
+  /** the video Build My Video made before, and the chosen clips it was made from */
+  built?: { project: string; clips: string[] };
   /** the person's idea for the video (their own words) */
   idea: string;
   direction?: string;
   editing?: string;
   /** saves the storyboard and/or the footage project; resolves true once saved */
-  onSave: (patch: { beats?: PlanBeat[]; footage?: string }) => Promise<boolean>;
+  onSave: (patch: { beats?: PlanBeat[]; footage?: string; built?: { project: string; clips: string[] } }) => Promise<boolean>;
   /** told while clips upload, so the screen around it can hold off leaving */
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -136,12 +143,24 @@ export default function GuidedShots({ beats, footage, idea, direction, editing, 
   const build = async () => {
     const ids = chosenClips(shots);
     setBusy("build"); setError(null);
-    const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fromClips: ids }) }).catch(() => null);
-    const j = r ? await r.json().catch(() => null) : null;
-    if (!r?.ok || typeof j?.id !== "string") { setBusy(null); setError(j?.error ?? "Couldn't gather the footage for the video. Try again."); return; }
-    // The idea goes as the person's own words; the storyboard as SOCIA's guidance (docs/editor/CREATIVE_DECISIONS.md).
-    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide: guideOf(beats, direction, editing) });
-    router.push(`/studio?mode=edit&project=${j.id}`);
+    // Building again with the same chosen clips opens the video made before (if it is still there), never a second copy.
+    let id: string | null = null;
+    if (built && built.clips.join() === ids.join()) {
+      const had = await fetch(`/api/studio/projects/${built.project}`).catch(() => null);
+      if (had?.ok) id = built.project;
+    }
+    if (!id) {
+      const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fromClips: ids }) }).catch(() => null);
+      const j = r ? await r.json().catch(() => null) : null;
+      if (!r?.ok || typeof j?.id !== "string") { setBusy(null); setError(j?.error ?? "Couldn't gather the footage for the video. Try again."); return; }
+      id = j.id as string;
+      if (!(await onSave({ built: { project: id, clips: ids } }))) { setBusy(null); setError("Your video is ready, but it couldn't be saved with this post. Try again."); return; }
+    }
+    // The idea goes as the person's own words; the storyboard, with each shot's clip, as SOCIA's guidance
+    // (docs/editor/CREATIVE_DECISIONS.md).
+    const footageOf = (k: number) => { const t = shots[k]?.takes; return t?.chosen ? nameOf(t.chosen) : t?.skipped ? null : ""; };
+    handFiles("edit", [], { ...(idea.trim() ? { prompt: idea.trim(), theirs: true } : {}), guide: guideOf(beats, direction, editing, footageOf) });
+    router.push(`/studio?mode=edit&project=${id}`);
   };
 
   if (!beats.length) return null;

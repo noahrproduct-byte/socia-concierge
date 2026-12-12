@@ -21,7 +21,7 @@ import "./video-workspace.css";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { findVideoPost, filmingDifficulty, briefText, editorHandoffOf, keptChecks, planItemOf, planSeconds, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -220,12 +220,24 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     setNote(`In your weekly plan on ${p.day}. Film it here now, or come back to it from the Planner.`);
   };
   /** Footage and takes are saved to this video's post only, onto the latest plan list. */
-  const savePost = async (patch: { beats?: PlanBeat[]; footage?: string }): Promise<boolean> => {
+  const savePost = async (patch: { beats?: PlanBeat[]; footage?: string; built?: { project: string; clips: string[] } }): Promise<boolean> => {
     const id = post?.id;
     if (!id) return false;
     const next = itemsRef.current.map((i) => (i.id === id ? { ...i, ...patch } : i));
     return (await saveList(next)) != null;
   };
+  // A post saved while posts kept only four shots gets the rest of its plan's shots, once; its footage stays on the
+  // shots it was filmed for. Only when the saved shots are the plan's first ones, in the same order and times.
+  const healed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!post?.id || !s.plan || healed.current === post.id) return;
+    const want = (planItemOf(s.plan, post.day).beats ?? []) as PlanBeat[];
+    const have = post.beats ?? [];
+    if (have.length < 2 || have.length >= want.length) return;
+    if (!have.every((b, k) => b.from === want[k].from && b.to === want[k].to)) return;
+    healed.current = post.id;
+    void savePost({ beats: [...have, ...want.slice(have.length)] });
+  });
   const copy = async () => { if (!s.plan) return; try { await navigator.clipboard.writeText(briefText(s.plan)); setNote("Filming brief copied."); } catch { setNote("Couldn't copy. Select the plan and copy it."); } };
   // Until this brand's own copy is read, nothing of the previous brand is shown, not even for one frame.
   const showing = loaded === brandKey;
@@ -338,9 +350,10 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
           <h2 id="vw-ws-h" className="vw-ws-title" tabIndex={-1}>{chosen.title}</h2>
           <p className="vw-concept">{chosen.concept}</p>
           <ul className="vw-chips" aria-label="About this video">
-            <li>About {Math.round(chosen.segments.length ? chosen.segments[chosen.segments.length - 1].to : chosen.seconds)} seconds</li>
+            {/* Once the plan is written its own length and shots are the video's; before, the idea's. */}
+            <li>About {Math.round(s.plan ? planSeconds(s.plan) : chosen.segments.length ? chosen.segments[chosen.segments.length - 1].to : chosen.seconds)} seconds</li>
             <li>Vertical video</li>
-            <li>{segs.length} {segs.length === 1 ? "shot" : "shots"}</li>
+            <li>{s.plan ? s.plan.shots.length : segs.length} {(s.plan ? s.plan.shots.length : segs.length) === 1 ? "shot" : "shots"}</li>
             <li>{filmingDifficulty(chosen)}</li>
           </ul>
         </div>
@@ -398,6 +411,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             key={post.id}
             beats={post.beats}
             footage={post.footage}
+            built={post.built}
             idea={s.idea || s.plan.title}
             direction={s.plan.direction}
             editing={s.plan.editing}

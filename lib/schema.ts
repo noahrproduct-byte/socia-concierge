@@ -79,6 +79,8 @@ export type Deliverable = {
     slot?: 1 | 2;
     /** Guided Creation: the studio project holding this post's footage (lib/guidedCreation.ts) */
     footage?: string;
+    /** Guided Creation: the studio project Build My Video made, and the chosen clips it was made from (lib/planItems.ts cleanBuilt). */
+    built?: { project: string; clips: string[] };
     /** Who makes the video: the person ("you") or their own Claude ("claude", lib/claudeWeek). Older plans lack it: "you". */
     maker?: "you" | "claude";
     /** The post's own id, assigned by SOCIA when the plan is saved (lib/planItems.ts withItemIds). Not part of the model's schema. */

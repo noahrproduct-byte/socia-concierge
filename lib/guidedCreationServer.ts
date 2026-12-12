@@ -4,12 +4,13 @@ import { allClipIds, cleanTakes, isClipId, type ShotTakes } from "./guidedCreati
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scopeToWorkspace } from "./workspaces";
 
-type Footage = { footage?: string; beats?: { takes?: ShotTakes | null }[] | null };
+type Footage = { footage?: string; built?: { project: string; clips: string[] }; beats?: { takes?: ShotTakes | null }[] | null };
 
 /** The plan's items with footage only where it is owned: pure, given the ids the owner holds. */
 export function keepOwnedFootage<T extends Footage>(items: T[], ownedProjects: Set<string>, ownedClips: Set<string>): T[] {
   return items.map((item) => {
     const footage = item.footage && ownedProjects.has(item.footage) ? item.footage : undefined;
+    const built = item.built && ownedProjects.has(item.built.project) ? item.built : undefined;
     const beats = item.beats?.map((b) => {
       if (!b.takes) return b;
       const takes = cleanTakes({ clips: b.takes.clips.filter((c) => ownedClips.has(c)), chosen: ownedClips.has(b.takes.chosen ?? "") ? b.takes.chosen : null, skipped: b.takes.skipped });
@@ -17,13 +18,13 @@ export function keepOwnedFootage<T extends Footage>(items: T[], ownedProjects: S
       void _old;
       return takes ? { ...rest, takes } : rest;
     });
-    return { ...item, footage, beats } as T;
+    return { ...item, footage, built, beats } as T;
   });
 }
 
 /** The same, reading the owner's own projects and clips from the database (workspace-scoped). */
 export async function ownedFootage<T extends Footage>(client: SupabaseClient, ownerId: string, wsId: string | null, items: T[]): Promise<T[]> {
-  const projectIds = [...new Set(items.map((i) => i.footage).filter(isClipId))];
+  const projectIds = [...new Set(items.flatMap((i) => [i.footage, i.built?.project]).filter(isClipId))];
   const clipIds = [...new Set(items.flatMap((i) => allClipIds(i.beats ?? [])).filter(isClipId))];
   const ownedProjects = new Set<string>();
   const ownedClips = new Set<string>();

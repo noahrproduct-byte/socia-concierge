@@ -158,6 +158,15 @@ export function refNumbers(r: Pick<WsRef, "views" | "multiplier" | "basis">): st
 /** Where this browser keeps the workspace for one brand: research and plans never cross brands. */
 export const workspaceStoreKey = (brandKey: string) => `socia.videoWorkspace.v3.${brandKey}`;
 
+/** The weekly plan post the video workspace kept in this browser is filmed on, if any. Client only; never throws. */
+export function workspacePostId(brandKey: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(workspaceStoreKey(brandKey));
+    const id = raw ? (JSON.parse(raw) as { postId?: unknown }).postId : null;
+    return typeof id === "string" && id ? id : null;
+  } catch { return null; }
+}
+
 // ---------------------------------------------------------------------------
 // The research kept for a day in SOCIA's private storage, one small file per idea under the brand's own folder
 // (lib/videoWorkspaceServer.ts savedResearch, keepResearch), so asking again is free on any server and a changed
@@ -454,12 +463,21 @@ export function briefText(p: WsPlan): string {
 }
 
 /** The plan as one post of the weekly plan, on the day chosen (lib/planItems.ts sanitizes it on save). */
+/** A shot's short name: its first phrase, cut at a word (never mid-word) to fit 40 characters. Pure. */
+export function shortLabel(film: string): string {
+  const first = film.split(/[.,;:]/)[0].trim();
+  if (first.length <= 40) return first;
+  const cut = first.slice(0, 40);
+  const space = cut.lastIndexOf(" ");
+  return (space > 15 ? cut.slice(0, space) : cut).replace(/\s+(and|or|with|the|a|an|of|on|to|in)$/i, "");
+}
+
 export function planItemOf(p: WsPlan, day: string): Record<string, unknown> {
   return {
     day, concept: p.objective ? `${p.title}. ${p.objective}` : p.title, hook: p.hook.say || p.hook.text || p.hook.visual, format: p.format,
     rationale: p.direction ? `Your own idea, made as: ${p.direction}.` : "Your own idea.", evidence: "Researched in Help me make a video.", predictedPerformance: "Your idea",
     title: p.title, audience: p.audience, platform: p.platform, direction: p.editing, cta: p.cta, editing: p.editing,
-    beats: p.shots.map((s) => ({ label: s.film.split(/[.,]/)[0].slice(0, 40), from: s.from, to: s.to, show: s.film, ...(s.say || s.text ? { say: s.say || s.text } : {}) })),
+    beats: p.shots.map((s) => ({ label: shortLabel(s.film), from: s.from, to: s.to, show: s.film, ...(s.say || s.text ? { say: s.say || s.text } : {}) })),
     source: "own",
   };
 }
