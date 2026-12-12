@@ -78,18 +78,13 @@ describe("sounds on what is said and what happens", () => {
 
   it("an audio request never remakes the video, even if a remake comes with it", () => {
     const before = cut();
-    for (const ask of ["add a whoosh", "make the music louder"]) {
-      const r = applyOps(before, ops([{ op: "sfx_add", sound: "whoosh", atSec: 1 }, { op: "regenerate", directive: "asked", ask }]), CLIPS);
+    // Sound requests usually name a moment ("at the logo"), so no reading of the words can tell them from a remake.
+    for (const r of [{ op: "regenerate", directive: "asked", ask: "add a whoosh at the logo" }, { op: "regenerate", directive: "asked", ask: "make it punchier" }, { op: "regenerate", directive: "shorter" }].map((rg) => applyOps(before, ops([{ op: "sfx_add", sound: "whoosh", atSec: 1 }, rg]), CLIPS))) {
       expect(r.regenerate ?? null).toBeNull();
       expect(r.edl.segments).toEqual(before.segments);
-      expect(r.skipped.join(" ")).toMatch(/left as it is/);
+      expect(r.edl.audioMix?.clips.length).toBe(1);
+      expect(r.skipped.join(" ")).toMatch(/wasn't made again in the same step as a sound change; ask for ".+" on its own/);
     }
-  });
-
-  it("a request for a picture change and a sound keeps both", () => {
-    const r = applyOps(cut(), ops([{ op: "sfx_add", sound: "whoosh", atSec: 1 }, { op: "regenerate", directive: "asked", ask: "make it punchier" }]), CLIPS);
-    expect(r.regenerate).toBe("asked");
-    expect(r.regenerateAsk).toBe("make it punchier");
   });
 
   it("anchors follow where a cut really plays: soft joins overlap, so later words come earlier than the sum of lengths", () => {

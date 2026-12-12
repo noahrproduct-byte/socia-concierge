@@ -106,9 +106,6 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 /** Every cut's output start and end (seconds), for text lines placed over a cut. */
-/** A remake's ask that is about the sound and nothing else (music, sound effects, voice, volume). */
-const SOUND_ONLY = /^(?:[^a-z]*\b(?:the|a|an|some|more|less|of|and|with|to|it|music|song|songs|sound|sounds|audio|sfx|effects?|whoosh|ding|boom|pop|volume|louder|quieter|voice|voiceover|beat|track|mix|add|make|change|turn|up|down|on|off|in|at|for|when)\b)+[^a-z]*$/i;
-
 export function cutSpans(edl: Edl): { start: number; end: number }[] {
   let t = 0;
   return edl.segments.map((s) => { const start = t; t += Math.max(0, s.out - s.in) / (s.motion?.speed?.rate ?? 1); return { start, end: t }; });
@@ -393,10 +390,14 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         break;
       }
       case "regenerate": {
-        // A sound request is answered on the sound alone: a remake with it would replace shots, text and graphics the
-        // person didn't ask about. Beside audio operations a remake stays only when it names a change to the picture
-        // ("make it punchier and add a whoosh at the logo"); one with no such change, or about the sound, is dropped and said.
-        if (ops.some(isAudioOp) && !(op.directive === "asked" && op.ask?.trim() && !SOUND_ONLY.test(op.ask))) { skipped.push("the rest of the video was left as it is: the change asked for was to the sound"); break; }
+        // A sound change and a remake never run in one step: a remake replaces shots, text and graphics, so one
+        // that came with a sound request ("a whoosh at the logo" read as a remake) would undo what wasn't asked.
+        // The sound is changed; the remake is named so the person can ask for it on its own.
+        if (ops.some(isAudioOp)) {
+          const what = op.directive === "asked" ? op.ask?.trim() : REGENERATE_OPTIONS.find((o) => o.id === op.directive)?.label.toLowerCase();
+          skipped.push(`the video wasn't made again in the same step as a sound change${what ? `; ask for "${what}" on its own if you want it` : ""}`);
+          break;
+        }
         if (op.directive === "asked" && !op.ask?.trim()) { skipped.push("a new cut was needed but what to change was missing; say it again"); break; }
         regenerate = op.directive as RegenerateDirective;
         if (op.directive === "asked") regenerateAsk = op.ask!.trim();
