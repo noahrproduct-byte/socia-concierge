@@ -127,3 +127,22 @@ export async function syncTikTok(
   }
   return { profile, videos, observed };
 }
+
+/**
+ * The TikTok videos SOCIA's daily sync stored for this account (no call to TikTok), newest first. Counts are dropped
+ * when every video reports 0 views: that is TikTok withholding them, not real zeros (see ttCountsWithheld).
+ */
+export async function storedTikTokVideos(supabase: SupabaseClient, userId: string, workspaceId?: string | null): Promise<TtVideo[]> {
+  try {
+    const wsId = workspaceId !== undefined ? workspaceId : (await workspacesEnabled(supabase)) ? await activeWorkspaceId(supabase, userId) : null;
+    let q = supabase.from("tiktok_connections").select("videos").eq("user_id", userId);
+    if (wsId) q = q.eq("workspace_id", wsId);
+    const { data } = await q.limit(1);
+    const vids = (((data as { videos?: unknown }[] | null) ?? [])[0]?.videos ?? []) as TtVideo[];
+    if (!Array.isArray(vids)) return [];
+    const withheld = vids.length > 0 && vids.every((v) => !v.views);
+    return vids.filter((v) => v && typeof v.id === "string").map((v) => (withheld ? { ...v, views: null, likes: null, comments: null, shares: null } : v));
+  } catch {
+    return [];
+  }
+}

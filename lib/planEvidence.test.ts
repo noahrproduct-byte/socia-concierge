@@ -160,8 +160,13 @@ describe("plan evidence: what became of the last plan", () => {
   });
 
   it("is empty when no plan reached the Calendar", () => {
-    expect(outcomesBlock([plan({ onCalendar: 0 }, [item({})])])).toBe("");
+    expect(outcomesBlock([plan({ onCalendar: 0, published: 0 }, [item({})])])).toBe("");
     expect(outcomesBlock([])).toBe("");
+  });
+
+  it("learns from a video posted outside SOCIA, and says when no post was linked to measure", () => {
+    const out = outcomesBlock([plan({ onCalendar: 0, published: 1, measured: 0 }, [item({ state: "published", manual: "manual" })])]);
+    expect(out).toContain("posted outside SOCIA (the person marked it; no post linked, so no result)");
   });
 
   it("lists each planned post with its prediction and what actually happened, then the lessons", () => {

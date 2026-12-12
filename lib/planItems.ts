@@ -3,6 +3,7 @@
 // names none). Older saved plans lack the newer fields; readers treat them
 // as optional. Pure.
 
+import { cleanDismissed, cleanPosted } from "./planPosted";
 import { cleanTakes, isClipId } from "./guidedCreation";
 import type { Deliverable, EvidenceSplit, PlanBeat, PlanDecision, PlanMade } from "./schema";
 import type { OwnPostRef } from "./planEvidenceFormat";
@@ -191,6 +192,8 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
     const made = cleanMade(r.made);
-    return [{ ...item, ...(isItemId(r.id) ? { id: r.id } : {}), ...(r.source === "own" ? { source: "own" as const } : {}), ...(decision ? { decision } : {}), ...(guide ? { guide } : {}), ...(made ? { made } : {}) }];
+    const posted = cleanPosted(r.posted);
+    const postedDismissed = cleanDismissed(r.postedDismissed);
+    return [{ ...item, ...(posted ? { posted } : {}), ...(postedDismissed ? { postedDismissed } : {}), ...(isItemId(r.id) ? { id: r.id } : {}), ...(r.source === "own" ? { source: "own" as const } : {}), ...(decision ? { decision } : {}), ...(guide ? { guide } : {}), ...(made ? { made } : {}) }];
   });
 }

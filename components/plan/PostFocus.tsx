@@ -8,7 +8,7 @@
 import { Check, Film, Video, X } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import type { ReelRef } from "@/lib/trendSignals";
-import { PLAN_STEPS, type PlanStage } from "@/lib/planStage";
+import { PLAN_STEPS, type PlanStage, type PlanStatus } from "@/lib/planStage";
 import "./plan-flow.css";
 
 export type StripItem = {
@@ -21,6 +21,8 @@ export type StripItem = {
   state: "approved" | "rejected" | "calendar" | null;
   /** How many of plan, film, edit, post are done. */
   stage?: PlanStage;
+  /** Where it is, in one word (lib/planStage.ts planStatus). */
+  status?: PlanStatus;
 };
 
 export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; selected: number; onSelect: (index: number) => void }) {
@@ -46,6 +48,7 @@ export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; s
               {it.animated ? <Film size={11} aria-hidden /> : <Video size={11} aria-hidden />} {it.animated ? "Animated" : "On camera"}
             </span>
             <span className="pf-chip-title">{it.title}</span>
+            {it.status && <small className={`pf-chip-status${it.status === "Posted" ? " is-posted" : ""}`}>{it.status}</small>}
             {it.stage && it.state !== "rejected" && (
               <span className="pl-dots" role="img" aria-label={`Step ${it.stage} of 4: ${PLAN_STEPS[it.stage - 1]}`}>{PLAN_STEPS.map((_, k) => <i key={k} className={k < it.stage! ? "on" : undefined} />)}</span>
             )}
@@ -60,9 +63,9 @@ export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; s
 export type ShotFrame = { url: string | null; drawing: boolean };
 
 /** Plan, film, edit, post as one track: the steps done, the one in hand, the ones to come. */
-export function PlanTrack({ stage }: { stage: PlanStage }) {
+export function PlanTrack({ stage, status }: { stage: PlanStage; status?: PlanStatus }) {
   return (
-    <ol className="pl-track" aria-label={`Step ${Math.min(4, stage + 1)} of 4`}>
+    <ol className="pl-track" aria-label={status ? `${status}, step ${Math.min(4, stage + 1)} of 4` : `Step ${Math.min(4, stage + 1)} of 4`}>
       {PLAN_STEPS.map((name, k) => {
         const state = k < stage ? "done" : k === stage ? "now" : "todo";
         return (
