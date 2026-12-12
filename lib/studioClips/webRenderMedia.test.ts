@@ -30,3 +30,19 @@ describe("the browser export's media", () => {
     });
   }
 });
+
+describe("the preview never loads a sound every second", () => {
+  // Each <Audio> the player mounts is fetched and decoded as it starts, and the preview's picture waits for it: one
+  // per stopwatch tick froze the editor about once a second (2026-12-11). Repeated sounds play from one track.
+  it("no composition component mounts an Audio per item of a list", () => {
+    for (const p of files(DIR)) {
+      const src = readFileSync(p, "utf8");
+      expect(/Array\.from\([^;]*?=>[^;]{0,300}<Audio\b/s.test(src), relative(DIR, p)).toBe(false);
+    }
+  });
+  it("the stopwatch ticks come from the one tick track", () => {
+    const src = readFileSync(join(DIR, "StopwatchCorner.tsx"), "utf8");
+    expect(src).toContain('"/editor-sfx/sw-ticks.m4a"');
+    expect(src).not.toContain("sw-tick.m4a");
+  });
+});
