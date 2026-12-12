@@ -15,7 +15,8 @@ function fakeDb(hasColumns: boolean) {
       },
       select: (cols: string) => {
         selects.push(cols);
-        const q: any = { eq: () => q, order: async () => (!hasColumns && /likes/.test(cols) ? { data: null, error: { message: "no column" } } : { data: [{ day: "2026-12-10", followers: 5 }], error: null }) };
+        type Q = { eq: () => Q; order: () => Promise<{ data: unknown; error: unknown }> };
+        const q: Q = { eq: () => q, order: async () => (!hasColumns && /likes/.test(cols) ? { data: null, error: { message: "no column" } } : { data: [{ day: "2026-12-10", followers: 5 }], error: null }) };
         return q;
       },
     }),
