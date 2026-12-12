@@ -20,6 +20,10 @@ import { FX_LINE_MAX, FX_TEXT_MAX, MAX_EFFECTS, SCENE_FX, isSceneFx, type SceneF
 
 /** The most motion cards one answer may place. */
 export const MAX_CARDS = 3;
+/** Cards the person asked for: as many as a cut holds (lib/studioClips/scenes.ts MAX_SCENES), "a number on each of the 6 clips". */
+export const MAX_ASKED_CARDS = 6;
+/** The longest typed run of whole numbers ("1 to 6", "1-10") that counts every number in it as typed. */
+const TYPED_RANGE_MAX = 20;
 
 const SYSTEM = `You are the motion designer for SOCIA's short-video editor. You are given the words said in a short vertical video, numbered, each with the second it is said, and sometimes what the person editing asked for. Choose the moments that deserve a picture on screen and design each one.
 
@@ -160,7 +164,14 @@ export function typedWords(text: string | null | undefined): SaidWord[] {
     .replace(/\b(?:at|from|after|until|till|starting at|around|(?:for|in) the (?:first|last))\s+(?:\d+:\d{2}(?:\.\d)?|\d+(?:\.\d+)?\s*(?:s|sec|secs|seconds?|mins?|minutes?)\b)/gi, " ")
     .replace(/\b(?:second|sec|minute)\s+\d+(?:\.\d+)?\b/gi, " ")
     .replace(/\b(?:shot|clip|cut|line)\s+\d+\b/gi, " ");
-  return plain.split(/\s+/).filter(Boolean).slice(0, 400).map((w) => ({ text: w, key: "", sec: 0 }));
+  // A run the person typed ("1 to 6", "1-6", "1 through 6") names every whole number in it: numbering six clips is
+  // not inventing 2 to 5 (2026-12-11: "a number from 1 to 6 on each clip" got only 1 and 6 past this check).
+  const runs: string[] = [];
+  for (const m of plain.matchAll(/\b(\d{1,3})\s*(?:to|through|thru|until|-|–)\s*(\d{1,3})\b/gi)) {
+    const a = Number(m[1]), b = Number(m[2]);
+    if (b > a && b - a <= TYPED_RANGE_MAX) for (let n = a + 1; n < b; n++) runs.push(String(n));
+  }
+  return [...plain.split(/\s+/).filter(Boolean).slice(0, 400), ...runs].map((w) => ({ text: w, key: "", sec: 0 }));
 }
 
 /** What a graphic placed by time may show: what is said within this many seconds of it, and what the person typed. */
@@ -231,7 +242,8 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
   const out: EdlScene[] = [];
   for (const raw of list.slice(0, 10)) {
     const o = raw as Record<string, unknown> | null;
-    if (!o || out.length >= MAX_CARDS || !isCardKind(o.kind)) continue;
+    // SOCIA's own cards stay few; cards the person asked for (ctx.typed) go up to what a cut holds.
+    if (!o || out.length >= (ctx.typed ? MAX_ASKED_CARDS : MAX_CARDS) || !isCardKind(o.kind)) continue;
     const at = anchorOf(o, said, ctx);
     if (!at) continue;
     // What a card may show: what is said near its word (or anywhere, for one placed by time) and what the person typed.
@@ -351,7 +363,7 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   if (!said.length && !asked) return [];
   const model = modelFor("studio_visuals");
   const words = said.slice(0, 900).map((w, i) => `${i + 1}|${w.sec.toFixed(1)}|${w.text}`).join("\n");
-  const byTime = asked ? `\n\nThe finished video runs ${asked.cutSec.toFixed(1)} seconds.${asked.shots ? ` Its shots: ${asked.shots}` : ""} The person is asking for graphics, so make what they asked for. Any scene, effect or card may give "sec" (the second of the finished video it starts on) instead of "word", for a moment no word marks: a shot, a time they named, or when nobody talks. Words the person typed count as said: a figure, name or line from their request may go on a card or a headline, word for word; never one that is in neither. A timer card counts up to a length of time they gave or said. If something they asked for cannot be shown with these scenes, effects and cards, leave it out.` : "";
+  const byTime = asked ? `\n\nThe finished video runs ${asked.cutSec.toFixed(1)} seconds.${asked.shots ? ` Its shots: ${asked.shots}` : ""} The person is asking for graphics, so make what they asked for. Any scene, effect or card may give "sec" (the second of the finished video it starts on) instead of "word", for a moment no word marks: a shot, a time they named, or when nobody talks. Words the person typed count as said: a figure, name or line from their request may go on a card or a headline, word for word; never one that is in neither. A timer card counts up to a length of time they gave or said. When they ask for a card on each shot or a numbered run, give one per shot, up to ${MAX_ASKED_CARDS}, back to back is fine. If something they asked for cannot be shown with these scenes, effects and cards, leave it out.` : "";
   const user = `${said.length ? `The words (number|second|word):\n${words}` : "Nobody talks in this video: there are no words."}${byTime}\n\n${prompt.trim() ? `The person editing asked: """${prompt.trim().slice(0, 1200)}"""` : "The person editing gave no instructions: picture only what clearly deserves it, and use an effect only where the words clearly call for one."}`;
   const picked = wanted.length ? `\n\nThe person picked these effects themselves: ${wanted.map((id) => `"${id}"`).join(", ")}. Use every one of them exactly once, each on the moment in the words it fits best, with its text taken from what is said there. Use no effect they did not pick.` : "";
   const cards = motionCardsOn() || Boolean(asked);

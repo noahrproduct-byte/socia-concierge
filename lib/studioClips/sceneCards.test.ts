@@ -205,3 +205,20 @@ describe("graphics asked for: the review's honesty cases", () => {
     expect(cardsFrom({ cards: [{ sec: at.sec, kind: "counter", dur: 3, text: "200" }] }, said, false, { cutSec: far + 10, typed: [] })).toHaveLength(1);
   });
 });
+
+describe("cards the person asks for (2026-12-11: \"a number from 1 to 6 on each clip\" got three, missing 1, 4 and 5)", () => {
+  const ask = "add a small clean number from 1 to 6 on each clip, in order";
+  const answer = { cards: [1, 2, 3, 4, 5, 6].map((n) => ({ sec: (n - 1) * 3, dur: 2.5, kind: "counter", text: String(n) })) };
+  it("a typed run counts every number in it, and an ask may have up to six cards", async () => {
+    const { typedWords } = await import("./visualsModel");
+    const got = cardsFrom(answer, [], false, { cutSec: 18, typed: typedWords(ask) });
+    expect(got.map((c) => c.text)).toEqual(["1", "2", "3", "4", "5", "6"]);
+  });
+  it("SOCIA's own cards stay at three, and a number outside the typed run is still not made", async () => {
+    const { typedWords } = await import("./visualsModel");
+    expect(cardsFrom(answer, [{ text: "1", key: "c@0", sec: 0 }, { text: "2", key: "c@1", sec: 1 }]).length).toBeLessThanOrEqual(3);
+    const seven = { cards: [{ sec: 0, dur: 2.5, kind: "counter", text: "7" }] };
+    expect(cardsFrom(seven, [], false, { cutSec: 18, typed: typedWords(ask) })).toEqual([]);
+    expect(typedWords("1 to 100").map((w) => w.text)).not.toContain("50");
+  });
+});
