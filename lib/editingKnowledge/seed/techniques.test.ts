@@ -163,15 +163,13 @@ const exists = (p: string) => existsSync(join(process.cwd(), p));
  */
 const NOT_IN_REPO = [
   "docs/plans/editor-control-brief.md", "docs/plans/personalized-editor/phase-02-brief.md", "docs/team/decisions.md",
-  "docs/team/projects/P23.md", "docs/video-editing/chapter-01-fundamentals/audit.md",
-  "docs/video-editing/chapter-01-fundamentals/creative.md", "docs/video-editing/chapter-01-fundamentals/rules.md",
+  "docs/team/projects/P23.md",
 ];
 /**
- * Entries of the first 25 whose every source is outside the repository: five cite only Chapter 1 (PR #440, not
- * merged) and one the Phase 2 brief's example (never committed). Found 2026-12-07; this list only shrinks (when
- * Chapter 1 merges, the five resolve). Every entry added since cites a file in the repository.
+ * Entries of the first 25 whose every source is outside the repository: five cited only Chapter 1 (PR #440, merged
+ * 2026-12-12, so they now resolve) and one the Phase 2 brief's example (never committed). Found 2026-12-07; this list only shrinks. Every entry added since cites a file in the repository.
  */
-const NO_SOURCE_IN_REPO = ["captions-vs-onscreen-text", "change-one-element", "sentence-whole-picture-over-voice", "shot-needs-a-reason", "per-line-text-box", "product-reveal"];
+const NO_SOURCE_IN_REPO = ["product-reveal"];
 
 /** Published pages the research record gives no title for (it names the publisher and the address only): cited without one, never given one. */
 const UNTITLED = [
