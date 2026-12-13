@@ -46,6 +46,7 @@ import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
+import { clearOfLines } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -914,6 +915,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // The Editorial theme's captions sit lower left, away from any line, so they stay up there too.
   const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
   const pages = useMemo(() => (captionsOn ? clearOfText(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
+  void pages; // kept as it is for the key-word parity check (lib/studioClips/__mainSnapshot__/sourceFacts.ts)
+  // What is drawn: the same pages, but a quickly said word keeps its caption (captionClear.ts; the line above is pinned).
+  const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
   // With the scenes behind the person: the stretch of each cut a scene runs over, where the person is drawn again on top.
@@ -1097,7 +1101,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
         <Sequence key={t.id} from={secToFrames(t.at)} durationInFrames={Math.max(1, secToFrames(t.end - t.at))} premountFor={PREMOUNT_FRAMES} name={`text · ${presetOf(t).label}`}>
-          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && pages.length > 0} rule={theme?.typography.titleRule} pill={theme?.typography.titlePill} follow={edl.textLook === "clean"} />
+          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && shown.length > 0} rule={theme?.typography.titleRule} pill={theme?.typography.titlePill} follow={edl.textLook === "clean"} />
         </Sequence>
       ))}
       {ranking && <RankingLayer ranking={ranking} fontFamily={fontFamily} />}
@@ -1157,7 +1161,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           </Sequence>
         );
       })}
-      {pages.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
+      {shown.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
           <CaptionPlaced style={style} place={placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (

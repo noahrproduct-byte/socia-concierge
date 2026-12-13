@@ -194,11 +194,15 @@ export function lookDrift(edl: Edl, lockup = false): string[] {
   if ((edl.scenes ?? []).some((c) => c.kind === "effect" && c.fx === "stamp")) out.push("a rubber stamp graphic");
   if (SCRIPT_FONTS.has(edl.style?.font ?? "") || edl.style?.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((c) => c.preset === "script")) out.push("a script font");
   if (lockup) out.push("a script ending");
+  if (edl.text.some(smallLine)) out.push("small text lines");
   return out;
 }
 
+/** A short line set in the small caption look: in the clean look it is a bold headline, big enough to read. */
+const smallLine = (t: Edl["text"][number]) => t.presetId === "caption_bar" && t.role !== "cta" && t.text.length <= 40;
+
 /** The cut held to one bold sans look: stamps become plain lines, a script face becomes Montserrat, script key words
- *  become plain captions, and the ending is the plain bold one (the theme's script lockup set aside by override). */
+ *  become plain captions, short small lines become bold headlines, and the ending is the plain bold one (the theme's script lockup set aside by override). */
 export function cleanLook(edl: Edl, lockup = false): Edl {
   const scenes = edl.scenes?.map((c) => (c.kind === "effect" && c.fx === "stamp" ? ({ id: c.id, kind: "line", key: c.key, ...(c.atSec != null ? { atSec: c.atSec } : {}), dur: c.dur, text: [c.text, ...(c.lines ?? [])].filter(Boolean).join(" ") } as EdlScene) : c));
   const style = edl.style ? { ...edl.style, ...(SCRIPT_FONTS.has(edl.style.font) ? { font: "montserrat" as typeof edl.style.font } : {}), captions: { ...edl.style.captions, ...(edl.style.captions.preset === "script" ? { preset: "classic" as typeof edl.style.captions.preset } : {}) } } : undefined;
@@ -207,8 +211,39 @@ export function cleanLook(edl: Edl, lockup = false): Edl {
     ...edl,
     ...(scenes ? { scenes } : {}),
     ...(style ? { style } : {}),
+    text: edl.text.map((t) => (smallLine(t) ? { ...t, presetId: "hook_title" as const } : t)),
     ...(edl.captionOverrides ? { captionOverrides: Object.fromEntries(Object.entries(edl.captionOverrides).map(([k, c]) => { if (c.preset !== "script") return [k, c]; const { preset: _p, ...rest } = c; return [k, rest]; })) } : {}),
     ...(edl.endCard ? { endCard: { ...edl.endCard, look: "bold" as const } } : {}),
     ...(lockup && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
+  };
+}
+
+// ------------------------------------------------------------------ the comment ending ----
+
+/** The word the person asked viewers to comment ("comment SOCIA", "tell people to comment 'menu'"); null when none. */
+export function commentWord(prompt: string | null | undefined): string | null {
+  const m = (prompt ?? "").match(/\bcomment\s+["'“‘]?([\p{L}\p{N}]{2,24})["'”’]?/u);
+  if (!m || /^(below|on|with|a|an|the|your|their|and|or|if|to|for|it|this|that|down|section|box|here|now|please|something|anything)$/i.test(m[1])) return null;
+  if (/\b(don'?t|do not|no|never)\s+(ask\s+\w+\s+to\s+)?comment\b/i.test(prompt ?? "")) return null;
+  return m[1];
+}
+
+/** Whether the cut's ending already asks for that comment: its end card, its closing lines, its post. */
+export function endsOnComment(edl: Edl, word: string): boolean {
+  const asks = (t: string | undefined) => Boolean(t && /\bcomment/i.test(t) && t.toLowerCase().includes(word.toLowerCase()));
+  return asks(edl.endCard?.cta) || edl.text.some((t) => t.role === "cta" && asks(t.text));
+}
+
+/** The cut ending on the comment the person asked for: the bold end card, its ask "Comment <word>" in the brand's
+ *  spelling, shown to the end (the theme's "no ending" set aside by override). Null when nothing was asked or it is there. */
+export function withCommentEnding(edl: Edl, prompt: string | null | undefined, outroNone = false): Edl | null {
+  const word = commentWord(prompt);
+  if (!word || endsOnComment(edl, word)) return null;
+  const spelled = edl.spellings?.find((x) => x.toLowerCase() === word.toLowerCase()) ?? word;
+  const overrides = (edl.theme?.overrides ?? {}) as { layout?: Record<string, unknown> };
+  return {
+    ...edl,
+    endCard: { location: edl.endCard?.location ?? "", site: edl.endCard?.site ?? "", ...edl.endCard, cta: `Comment ${spelled}`, look: "bold" },
+    ...(outroNone && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
   };
 }

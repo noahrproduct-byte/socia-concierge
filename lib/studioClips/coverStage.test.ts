@@ -43,20 +43,21 @@ describe("the stage over covered footage, on Noah's founder ad", () => {
   it("the brand's name is its wordmark, spelled the brand's way", () => {
     expect(beats.some((b) => b.kind === "line" && b.text === "SOCIA")).toBe(true);
   });
-  it("a new beat about every 3 seconds (at most 3.4) over the covered stretches, every one marked a beat, every word on it said", () => {
+  it("every beat is whole and every word on it was said: a headline is a whole short clause, a row ends where it ends", () => {
     const said = new Set(heard.map((w) => w.text.toLowerCase().replace(/[^\p{L}\p{N}%]/gu, "")));
-    for (const g of SPANS) {
-      // Each row of a list lands on its own word (SceneLayer, for a beat): each is a new beat on screen.
-      const starts = beats.flatMap((b) => [startOf(b), ...(b.items ?? []).map((x) => heard.find((w) => w.key === x.key)!.at)]).filter((t) => t >= g.at && t < g.end).sort((a, b) => a - b);
-      [g.at, ...starts].forEach((t, i, all) => { if (i) expect(t - all[i - 1], `gap before ${t}`).toBeLessThanOrEqual(3.4); });
-    }
     for (const b of beats) {
       expect(b.beat).toBe(true);
       for (const w of [b.text, b.label ?? "", ...(b.items ?? []).map((x) => x.text)].join(" ").split(/\s+/).map((x) => x.toLowerCase().replace(/[^\p{L}\p{N}%]/gu, "")).filter(Boolean)) {
         expect(said.has(w) || w === "socia", `"${w}" was said`).toBe(true);
       }
     }
+    // The fragments the 2026-12-13 run showed are gone: no piece of a sentence ("Right now we're", "Figuring market").
+    const lines = beats.filter((b) => b.kind === "line").map((b) => b.text);
+    expect(lines.every((t) => t === "SOCIA" || /^[A-Z]/.test(t))).toBe(true);
+    expect(lines.some((t) => /^(and|but|so|because)\b/i.test(t))).toBe(false);
+    expect(beats.flatMap((b) => b.items ?? []).some((x) => x.text === "No spending app was trying")).toBe(false);
   });
+
 });
 
 // A second business, so the patterns don't fit only the founder ad: a taco shop owner, with "no" as an answer and
@@ -74,10 +75,11 @@ describe("the stage on a restaurant's words", () => {
     expect(out.some((b) => b.kind === "counter")).toBe(false);
     expect(lists.flat().some((t) => /don't/.test(t))).toBe(false);
   });
-  it("still a beat about every 3 seconds (at most 3.4)", () => {
-    const starts = out.flatMap((b) => [b.atSec ?? words.find((w) => w.key === b.key)!.at, ...(b.items ?? []).map((x) => words.find((w) => w.key === x.key)!.at)]).sort((a, b) => a - b);
-    starts.forEach((t, i) => { if (i) expect(t - starts[i - 1]).toBeLessThanOrEqual(3.4); });
+  it("no headline is a piece of a sentence", () => {
+    const whole = text.split(/(?<=[.,?!])\s+/).map((c) => c.replace(/[^\p{L}\p{N}' ]/gu, "").trim().toLowerCase());
+    for (const b of out.filter((x) => x.kind === "line")) expect(whole, b.text).toContain(b.text.replace(/[^\p{L}\p{N}' ]/gu, "").toLowerCase());
   });
+
 });
 
 describe("ordinary speech is not a pattern", () => {
@@ -100,8 +102,7 @@ describe("ordinary speech is not a pattern", () => {
     const words = ws.map((w, i) => ({ text: w, at: i * 0.4, key: `c1@${i * 400}` }));
     const out = stageBeats(words, [{ at: 0, end: ws.length * 0.4 }], ["SOCIA"]);
     expect(out.some((b) => b.kind === "sequence" && b.items![0].text === "No agencies")).toBe(true);
-    const starts = out.flatMap((b) => [b.atSec ?? words.find((w) => w.key === b.key)!.at, ...(b.items ?? []).map((x) => words.find((w) => w.key === x.key)!.at)]).sort((a, b) => a - b);
-    starts.forEach((t, i) => { if (i) expect(t - starts[i - 1]).toBeLessThanOrEqual(3.4); });
+
   });
   it("a figure's own words are not used again by another beat", () => {
     const out = run("Right now it's 25% off with Socia today for everyone.");

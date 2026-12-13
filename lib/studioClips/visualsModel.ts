@@ -264,6 +264,18 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
       if (!figureSaid(text, near)) continue;
       if (kind === "progress" && !/%$/.test(text) && !near.some((w) => /^(percent|%)$/i.test(wordOf(w.text)))) continue;
       if (kind === "timer") base.unit = o.unit === "min" || o.unit === "hr" ? o.unit : "sec";
+      // A percentage said with "off" after it is a discount, never something filling up: the figure big on its own,
+      // with what it is ("25% off their first month"), as a plain counter.
+      if (kind === "progress") {
+        const i = near.findIndex((w) => wordOf(w.text) === text.replace(/%$/, "") || wordOf(w.text) === text);
+        const after = i < 0 ? [] : near.slice(i + 1).map((w) => wordOf(w.text)).filter(Boolean);
+        const rest = after[0] === "percent" ? after.slice(1) : after;
+        if (rest[0] === "off") {
+          base.kind = "counter";
+          base.plain = true;
+          base.label = near.slice(i + 1 + (after[0] === "percent" ? 1 : 0)).slice(0, 4).map((w) => w.text.replace(/[^\p{L}\p{N}'’%$-]/gu, "")).filter(Boolean).join(" ").slice(0, SCENE_LABEL_MAX);
+        }
+      }
     } else if (kind === "chart") {
       const points = (Array.isArray(o.points) ? o.points : []).flatMap((p) => {
         const r = p as Record<string, unknown> | null;

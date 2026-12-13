@@ -68,10 +68,14 @@ export const wordEm = (word: string): number => Array.from(word).reduce((n, ch) 
  * the frame (92% of it, less the pill's padding), so one over-wide word can never run off the frame. Pure.
  */
 export function liveTypeSize(lines: string[], width: number, padX: number): number {
-  const base = liveTypeBaseSize(lines, width);
+  // A line that wraps can be set big (the founder ad, 2026-12-13: at 64 px "Your entire social media team" read as a
+  // tiny line at the top of the frame): by how much it says, so a long line doesn't fill the picture.
+  const letters = lines.join(" ").length;
+  const base = Math.round((letters > 40 ? 76 : letters > 16 ? 92 : 112) * (width / 1080));
   const room = width * 0.92 - 2 * padX;
   // Each word must fit: its letters at this size plus the 1 px tracking after each.
-  const fits = lines.flatMap((l) => l.split(/\s+/)).filter(Boolean).map((w) => (room - Array.from(w).length) / Math.max(0.5, wordEm(w)));
+  // and, erring wide, at 0.82 em a letter whatever the letters are.
+  const fits = lines.flatMap((l) => l.split(/\s+/)).filter(Boolean).map((w) => Math.min((room - Array.from(w).length) / Math.max(0.5, wordEm(w)), room / (Array.from(w).length * 0.82)));
   return Math.max(12, Math.min(base, Math.floor(Math.min(Infinity, ...fits))));
 }
 

@@ -15,7 +15,7 @@ export type Span = { at: number; end: number };
 
 /** Words a headline leaves out: the captions carry the sentence, the beat names what it is about ("One platform"). */
 export const SMALL = new Set("um umm uh uhh er ah like so and but or the a an to of in on at for with from by is are was were be been it it's its this that these those i i'm me my we our you your they them he she his her just really very basically actually kind sort then there here what which who how when where why can will would could should do does did have has had not if as up out about into than also all some any more most get got make makes made going gonna want".split(" "));
-const BEAT_SEC = 2, BEAT_MAX = 5, SEQ_MAX = 4, ITEM_MAX = 40;
+const BEAT_MAX = 5, SEQ_MAX = 4, ITEM_MAX = 40;
 /** How long a list stays after its last row lands (each row lands on its own word: SceneLayer, for a beat). */
 const LIST_HOLD = 1.6;
 /** One frame and a little: a beat ends this much before the next starts, so frame rounding never drops one (scenes.ts sceneSpans). */
@@ -40,7 +40,8 @@ function noRows(ws: HeardWord[]): Pick[] {
       let k = j + 1;
       const said: string[] = [];
       while (k < ws.length && said.length < 4 && low(ws[k].text) !== "no") { said.push(clean(ws[k].text)); if (stops(ws[k].text)) { k++; break; } k++; }
-      if (!said.filter(Boolean).length) break;
+      // A whole row: it ends on a mark or where the next "no" begins, never cut off mid-phrase.
+      if (!said.filter(Boolean).length || !(stops(ws[k - 1].text) || low(ws[k]?.text ?? "") === "no")) break;
       rows.push({ key: ws[j].key, text: `No ${said.filter(Boolean).join(" ")}`.slice(0, ITEM_MAX), from: j, to: k - 1 });
       j = k;
       while (j < ws.length && /^(and|or|also)$/.test(low(ws[j].text))) j++;
@@ -135,7 +136,7 @@ function wordmarks(ws: HeardWord[], spellings: string[]): Pick[] {
 
 /**
  * The beats for the covered stretches `spans` from the words heard there (output seconds). Patterns first, in the
- * order above, never overlapping; the time left between them gets a headline every BEAT_SEC.
+ * order above, never overlapping; the time left between them gets a headline where a whole short clause is said there.
  */
 export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[] = []): Omit<EdlScene, "id">[] {
   const out: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
@@ -166,17 +167,28 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
     let t = g.at;
     for (const x of placed) { if (x.at - t > 0.8) gaps.push({ at: t, end: x.at - FRAME_GAP }); t = Math.max(t, x.at + x.scene.dur + FRAME_GAP); }
     if (g.end - t > 0.8) gaps.push({ at: t, end: g.end });
+    // Headlines over the time left: a whole short clause as it is said (two to five words between pauses or marks), never
+    // a piece of a sentence. Where no clause that short is said, nothing: the captions carry it.
     const lines: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
+    const free = ws.filter((w) => !used.some((t) => w.at >= ws[t.from].at && w.at <= ws[t.to].at));
+    const clauses: HeardWord[][] = [[]];
+    free.forEach((w, k) => {
+      const prev = free[k - 1];
+      if (prev && (stops(prev.text) || w.at - prev.at > 0.9 || ws.indexOf(w) !== ws.indexOf(prev) + 1)) clauses.push([]);
+      clauses[clauses.length - 1].push(w);
+    });
     for (const gap of gaps) {
-      for (let s = gap.at; s < gap.end - 0.8; s += BEAT_SEC) {
-        const end = Math.min(gap.end, s + BEAT_SEC);
-        const stop = Math.min(gap.end, s + BEAT_SEC - FRAME_GAP);
-        const said = ws.filter((w) => w.at >= (s === gap.at ? s - 0.2 : s) && w.at < end && !used.some((t) => w.at >= ws[t.from].at && w.at <= ws[t.to].at)).map((w) => clean(w.text)).filter((w) => w && !SMALL.has(w.toLowerCase()));
-        if (!said.length) continue;
-        const text = cap(said.slice(0, 3).join(" "));
-        const last = lines.at(-1);
-        if (last && last.scene.text.toLowerCase() === text.toLowerCase() && Math.abs(last.at + last.scene.dur + FRAME_GAP - s) < 0.05 && stop - last.at <= BEAT_MAX) { last.scene.dur = r2(stop - last.at); continue; }
-        lines.push({ at: r2(s), scene: { kind: "line", key: "", atSec: r2(s), dur: r2(stop - s), text, beat: true } });
+      for (const c of clauses) {
+        if (c.length < 2 || c.length > 5 || c[0].at < gap.at - 0.2 || c[0].at >= gap.end - 0.8) continue;
+        if (!c.some((w) => !SMALL.has(low(w.text)))) continue;
+        // Whole on both sides: it starts after a mark (or the stretch's first word) and ends on one, and doesn't lean on
+        // what came before ("and right now", "because ...").
+        const first = ws.indexOf(c[0]);
+        if (!stops(c.at(-1)!.text) || (first > 0 && !stops(ws[first - 1].text)) || /^(and|but|so|or|because|then|which|that)$/.test(low(c[0].text))) continue;
+        const at = r2(Math.max(gap.at, c[0].at));
+        if (lines.length && at < lines.at(-1)!.at + lines.at(-1)!.scene.dur + FRAME_GAP) continue;
+        const end = Math.min(gap.end, Math.max(at + 1.4, c.at(-1)!.at + 0.8), at + BEAT_MAX);
+        lines.push({ at, scene: { kind: "line", key: "", atSec: at, dur: r2(end - at - FRAME_GAP), text: cap(c.map((w) => clean(w.text)).filter(Boolean).join(" ")), beat: true } });
       }
     }
     const all = [...placed, ...lines].sort((a, b) => a.at - b.at);

@@ -339,7 +339,10 @@ describe("live type on a new cut (A5)", () => {
     expect(liveTypeSize(["MARKETPLACEWORKSHOPS"], width, 0)).toBeLessThan(liveTypeSize(["marketplaceworkshops"], width, 0));
     expect(letterEm("W")).toBeGreaterThan(letterEm("A"));
     expect(letterEm("A")).toBeGreaterThan(0.66);
-    expect(liveTypeSize(["day 1 of 30"], width, 0)).toBe(78);
+    // Set big where it wraps, by how much it says (the founder ad's on-camera lines read as tiny at 64 px).
+    expect(liveTypeSize(["day 1 of 30"], width, 0)).toBe(112);
+    expect(liveTypeSize(["Your entire social media team"], width, 36)).toBe(92);
+    expect(liveTypeSize(["A line that says a good deal more than a headline should"], width, 36)).toBe(76);
     expect(liveTypeBleed("shadow", 78, width)).toBeGreaterThanOrEqual(13); // the 0 3px 10px shadow
     expect(liveTypeBleed("outline", 78, width)).toBeGreaterThanOrEqual(Math.round(78 * 0.1) / 2);
     expect(liveTypeBleed("none", 78, width)).toBe(0);
