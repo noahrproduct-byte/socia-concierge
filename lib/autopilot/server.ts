@@ -94,7 +94,7 @@ export const UPLOAD_GRACE_MS = 30 * 60_000;
 /** Uploads that never finished are mentioned for a week, then left alone. */
 const NOT_UPLOADED_FOR_MS = 7 * 24 * 3_600_000;
 
-/** `next`: what Content Studio offers for that project ("again": Add more clips, then Understand again; "start": Understand this footage; "stopped": a run that stopped partway, with no button yet). */
+/** `next`: what Content Studio offers for that project ("again": Add more clips, then Understand again; "start": Understand this footage; "stopped": a run that stopped partway, then Read again. Content Studio offers that after 90 s without progress, sooner than READING_STALE_MS here). */
 export type Unread = { count: number; projects: { id: string; count: number; failed: boolean; error: string | null; next: "again" | "start" | "stopped" }[] };
 export type ReadingSplit = { pending: number; unread: Unread; notUploaded: number };
 

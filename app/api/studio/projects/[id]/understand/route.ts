@@ -5,6 +5,7 @@ import { brandWorkspace } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, clipRows, updateProject, accountContext, loadProject } from "@/lib/studioClips/server";
 import { runUnderstand } from "@/lib/studioClips/job";
+import { understandStalled } from "@/lib/studioClips/understandStale";
 import { errorResponse } from "@/lib/dbError";
 import { decisionStepFor } from "@/lib/editingKnowledge/cut";
 import { noteLibraryChanged } from "@/lib/autopilot/server";
@@ -30,9 +31,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
     if (!project) return projectMissing(ctx, id);
-    // A run that is still writing progress is left alone; a stale one (the
-    // function died) may be restarted.
-    const fresh = project.status === "understanding" && project.progress && Date.now() - new Date(project.progress.updatedAt).getTime() < 90_000;
+    // A run that is still writing progress is left alone; a stopped one (the
+    // function died) may be restarted. Content Studio offers "Read again" by the same check.
+    const fresh = project.status === "understanding" && !understandStalled(project);
     if (fresh) return NextResponse.json({ error: "SOCIA is already understanding this footage.", running: true }, { status: 409 });
     const clips = (await clipRows(ctx.client, id, ctx.ownerId)).filter((c) => c.status === "uploaded" || c.status === "ready");
     if (!clips.length) return NextResponse.json({ error: "Add at least one clip first." }, { status: 400 });

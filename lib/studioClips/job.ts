@@ -12,6 +12,7 @@ import { validateYield, type ClipForYield } from "./yield";
 import { clipRows, frameUrls, toClipInputs, updateProject, type ClipRow } from "./server";
 import type { UnderstandProgress, UnderstandStage, YieldResult } from "./types";
 import { withoutHeldTranscripts } from "./transcriptReuse";
+import { UNDERSTAND_HEARTBEAT_MS } from "./understandStale";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -41,7 +42,14 @@ export async function runUnderstand(client: Supa, args: { projectId: string; own
     progress = { ...progress, ...patch, updatedAt: new Date().toISOString() };
     await updateProject(client, projectId, { status: "understanding", progress }).catch(() => null);
   };
+  // While the run is alive it says so at least every UNDERSTAND_HEARTBEAT_MS, also through one long model call, so
+  // only a run whose function died looks stopped (understandStale.ts). Stopped before the last write, so a late
+  // heartbeat can never put the status back to "understanding".
+  let beatWrite: Promise<unknown> = Promise.resolve();
+  const beat = setInterval(() => { beatWrite = beatWrite.then(() => setProgress({})); }, UNDERSTAND_HEARTBEAT_MS);
+  const stopBeat = async () => { clearInterval(beat); await beatWrite; };
   const fail = async (error: string): Promise<UnderstandResult> => {
+    await stopBeat();
     await updateProject(client, projectId, { status: "failed", progress: null, error }).catch(() => null);
     return { ok: false, error };
   };
@@ -94,6 +102,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; own
     const forYield: ClipForYield[] = ready.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card }));
     const validated = validateYield(batch.groups, forYield);
     const result: YieldResult = { ...validated, summary: batch.summary, model: batch.model };
+    await stopBeat();
     await updateProject(client, projectId, {
       status: "ready", progress: null, error: null, yield: result,
       batch: { summary: batch.summary, unusable: batch.unusable, model: batch.model, cardFailures: failures, transcriptionAvailable: Boolean(provider) },
@@ -106,6 +115,8 @@ export async function runUnderstand(client: Supa, args: { projectId: string; own
     // the page adds that nothing was counted against the plan.
     const kind = aiFailureKind(e);
     return fail(kind === "failed" ? "Understanding failed. Try again in a moment." : AI_UNAVAILABLE_COPY[kind]);
+  } finally {
+    clearInterval(beat);
   }
 }
 

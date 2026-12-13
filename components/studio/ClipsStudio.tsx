@@ -6,6 +6,7 @@
 // this device; the server runs the analysis and keeps the project so it
 // survives a refresh. Plan limits are enforced by the API; this only shows them.
 import { footageUnderstood } from "@/lib/studioClips/understood";
+import { understandStalled } from "@/lib/studioClips/understandStale";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -172,15 +173,23 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedProject]);
 
-  // Poll while SOCIA is understanding (also after a refresh mid-run).
+  // Poll while SOCIA is understanding (also after a refresh mid-run). `now` moves with each poll, so a run that stopped
+  // writing progress (its function died) shows as stopped, with Read again (lib/studioClips/understandStale.ts).
+  // Polling stops once the run looks stopped; a refused Read again (the server still sees it running) starts it again.
+  const [now, setNow] = useState(() => Date.now());
+  const [pollKey, setPollKey] = useState(0);
   useEffect(() => {
     if (project?.status !== "understanding") return;
+    setNow(Date.now());
     const t = setInterval(async () => {
       const p = await openProject(project.id, true);
+      const at = Date.now();
+      setNow(at);
       if (p && p.status !== "understanding") { clearInterval(t); void loadMeta(); }
+      else if (p && understandStalled(p, at)) clearInterval(t);
     }, POLL_MS);
     return () => clearInterval(t);
-  }, [project?.status, project?.id, openProject, loadMeta]);
+  }, [project?.status, project?.id, openProject, loadMeta, pollKey]);
 
   // ----------------------------------------------------------- uploads ----
   const ensureProject = useCallback(async (): Promise<StudioProject | null> => {
@@ -318,14 +327,17 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     if (!res) { setNotice("Couldn't start: SOCIA couldn't be reached. Check your connection and try again."); return; }
     if (!res.ok) {
       if (isPlanError(j)) setPlanError(j);
-      else if (res.status === 409 && j?.running) { setProject({ ...project, status: "understanding" }); }
+      else if (res.status === 409 && j?.running) { setNotice("SOCIA is still reading this footage. This page updates when it finishes."); setNow(Date.now()); setPollKey((k) => k + 1); void openProject(project.id, true); }
       else setNotice(j?.error ?? "Couldn't start.");
       return;
     }
     setAdding(false);
-    setProject({ ...project, status: "understanding", error: null, progress: null });
+    // What the route has just written, until the first poll brings the run's own progress.
+    const at = new Date().toISOString();
+    setNow(Date.now());
+    setProject({ ...project, status: "understanding", error: null, progress: { stage: "understanding", done: 0, total: project.clips.filter((c) => c.status === "uploaded" || c.status === "ready").length, startedAt: at, updatedAt: at } });
     if (j?.usage) setMeta((m) => (m ? { ...m, usage: j.usage } : m));
-  }, [project]);
+  }, [project, openProject]);
 
   useEffect(() => {
     if (!autoStart || busyIds > 0 || starting) return;
@@ -470,8 +482,10 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const footageSec = readyClips.reduce((a, l) => a + (l.durationSec ?? 0), 0);
   const bytes = readyClips.reduce((a, l) => a + (l.clip?.bytes ?? 0), 0);
   const stale = Boolean(project?.yield && project.status === "collecting");
+  // A reading that stopped partway: the clips stay in view with Read again, instead of progress that never moves.
+  const stalled = Boolean(project && understandStalled(project, now));
   const view: "start" | "collect" | "understanding" | "yield" | "opportunity" | "builder" | "manual" | "custom" =
-    custom ? "custom" : !project ? "start" : manual ? "manual" : project.status === "understanding" ? "understanding" : openOpp && building && build ? "builder" : openOpp ? "opportunity" : project.yield && !adding ? "yield" : "collect";
+    custom ? "custom" : !project ? "start" : manual ? "manual" : project.status === "understanding" ? (stalled ? "collect" : "understanding") : openOpp && building && build ? "builder" : openOpp ? "opportunity" : project.yield && !adding ? "yield" : "collect";
   const canUnderstand = readyClips.length > 0 && !uploading && !starting;
   const limits = meta?.limits;
 
@@ -616,13 +630,13 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             </div>
             <div className="cb-bar-actions">
               {meta?.usage && <UsageLine meter="content_build" used={meta.usage.used} limit={meta.usage.limit} resetsOn={meta.usage.resetsOn} credits={meta.usage.credits} always />}
-              {view === "collect" && project.yield && <button type="button" className="ov-btn ghost small" onClick={() => setAdding(false)}>Back to results</button>}
+              {view === "collect" && project.yield && !stalled && <button type="button" className="ov-btn ghost small" onClick={() => setAdding(false)}>Back to results</button>}
               {view === "collect" && (
                 <button type="button" className={`ov-btn ${editing ? "primary" : "ghost"}`} disabled={!(readyClips.length > 0 && !uploading) || manualBusy} onClick={() => void openManual()} title="Cut, arrange and export these clips yourself. No AI, nothing counted.">
                   {manualBusy ? <Loader2 size={14} className="spin" /> : <Scissors size={14} />} {editing ? "Open the editor" : "Edit them yourself"}
                 </button>
               )}
-              {view === "collect" && !editing && (
+              {view === "collect" && !editing && !stalled && (
                 <button type="button" className="ov-btn primary" disabled={!canUnderstand} onClick={() => void understand()}>
                   {starting ? <Loader2 size={14} className="spin" /> : <ScanSearch size={14} />} {project.yield ? "Understand again" : "Understand this footage"}
                 </button>
@@ -631,6 +645,9 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
           </div>
           {locals.length > 0 && <ClipGrid clips={locals} onRemove={(c) => void removeClip(c)} busy={uploading || view === "understanding"} />}
           {view === "understanding" ? <UnderstandCard progress={project.progress} clipCount={readyClips.length} /> : dropZone(locals.length > 0)}
+          {view === "collect" && stalled && (
+            <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Reading stopped partway</b><p>Nothing has moved on this footage for over a minute, so the reading has most likely stopped. Clips it already read are kept and aren&apos;t read again.</p><button type="button" className="ov-btn ghost small" disabled={!canUnderstand} onClick={() => void understand()}>{starting ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />} Read again{meta?.usage?.credits ? ` (${meta.usage.credits.cost} credits)` : ""}</button></div></div>
+          )}
           {view === "collect" && project.status === "failed" && (
             <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Understanding didn&apos;t finish</b><p>{project.error ?? "Something went wrong."} Nothing was counted against your plan.</p><button type="button" className="ov-btn ghost small" onClick={() => void understand()}><RefreshCw size={12} /> Try again</button></div></div>
           )}
