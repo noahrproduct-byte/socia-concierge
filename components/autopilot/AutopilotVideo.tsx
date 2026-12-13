@@ -52,7 +52,12 @@ export default function AutopilotVideo({ oppId, buildId, projectHref, title, fil
   const abort = useRef<AbortController | null>(null);
   const blobUrl = useRef<string | null>(null);
 
-  useEffect(() => () => { if (blobUrl.current) URL.revokeObjectURL(blobUrl.current); }, []);
+  // Leaving the page stops whatever this card was making ("Make the file again" included) before the link is let go.
+  useEffect(() => () => { abort.current?.abort(); if (blobUrl.current) URL.revokeObjectURL(blobUrl.current); }, []);
+  /** The kept file couldn't be loaded (deleted with its Calendar draft, say): made again, or said plainly. */
+  const [goneUrl, setGoneUrl] = useState<string | null>(null);
+  // Tied to the link that failed: a file kept again comes with a new link and plays.
+  const gone = Boolean(file && goneUrl === file.url);
 
   const make = () => {
     abort.current?.abort();
@@ -104,11 +109,12 @@ export default function AutopilotVideo({ oppId, buildId, projectHref, title, fil
   // No kept file yet: made as soon as the card is on screen, in this browser; stopped when the card goes (a remount,
   // as React's development mode does, starts it again rather than leaving it waiting).
   useEffect(() => {
-    if (file) return;
+    if (file && !gone) return;
+    if (file && gone && !canDraft) return;
     make();
     return () => abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file]);
+  }, [file, gone]);
 
   const editor = projectHref ? <Link className="s-btn s-btn--ghost s-btn--sm" href={projectHref}>Open in the editor</Link> : null;
 
@@ -125,10 +131,13 @@ export default function AutopilotVideo({ oppId, buildId, projectHref, title, fil
       </div>
     );
   }
-  if (file && (phase.at === "idle")) {
+  if (file && gone && !canDraft && phase.at === "idle") {
+    return <div className="ap-video ap-video--empty"><p className="ap-meta">This video&apos;s file isn&apos;t there anymore. It&apos;s made again when someone who can edit this brand opens this page.</p>{editor && <div className="ap-row">{editor}</div>}</div>;
+  }
+  if (file && !gone && phase.at === "idle") {
     return (
       <div className="ap-video">
-        <video className="ap-video-player" src={file.url} controls playsInline preload="metadata" aria-label={`${title}, the finished video`} />
+        <video className="ap-video-player" src={file.url} controls playsInline preload="metadata" aria-label={`${title}, the finished video`} onError={() => setGoneUrl(file.url)} />
         <div className="ap-row">
           <a className="s-btn s-btn--primary s-btn--sm" href={downloadHref(file.url, title)}>Download the video</a>
           {editor}

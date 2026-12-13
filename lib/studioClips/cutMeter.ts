@@ -68,18 +68,11 @@ export async function markCutCounted(client: Supa, ownerId: string, wsId: string
 }
 
 /**
- * Whether a build is a video Autopilot made (its project's autopilot = "video"). Autopilot charges credits when it
- * makes the video (lib/autopilot/create.ts), so opening or exporting it never counts a build again. A failed read is
- * "no" (the usual counting applies).
+ * Whether this build is the very video Autopilot made and charged credits for (lib/autopilot/create.ts records its
+ * build_id on the opportunity), so opening or exporting it never counts a build again. Any other cut in the same
+ * project (one the person made there from Content Studio) counts as usual. A failed read is "no".
  */
-export async function isAutopilotBuild(client: Supa, ownerId: string, build: { projectId?: string | null; buildId?: string }): Promise<boolean> {
-  let projectId = build.projectId ?? null;
-  if (!projectId && build.buildId) {
-    const { data, error } = await client.from("studio_builds").select("project_id").eq("id", build.buildId).eq("user_id", ownerId).maybeSingle();
-    if (error) return false;
-    projectId = (data as { project_id?: string } | null)?.project_id ?? null;
-  }
-  if (!projectId) return false;
-  const { data, error } = await client.from("studio_projects").select("autopilot").eq("id", projectId).eq("user_id", ownerId).maybeSingle();
-  return !error && (data as { autopilot?: string | null } | null)?.autopilot === "video";
+export async function isAutopilotBuild(client: Supa, ownerId: string, buildId: string): Promise<boolean> {
+  const { data, error } = await client.from("autopilot_opportunities").select("id").eq("user_id", ownerId).eq("build_id", buildId).eq("status", "created").limit(1);
+  return !error && Array.isArray(data) && data.length > 0;
 }

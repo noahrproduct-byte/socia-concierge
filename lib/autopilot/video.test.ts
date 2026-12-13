@@ -23,14 +23,14 @@ describe("the made video's kept file", () => {
 describe("making the file of a video Autopilot made costs nothing more", () => {
   const route = src("app/api/studio/builds/[id]/export/route.ts");
   it("the export never counts it, and a failed export gives back nothing it didn't take", () => {
-    expect(route).toMatch(/if \(await isAutopilotBuild\(ctx\.client, ctx\.ownerId, \{ projectId: row\.project_id \}\)\) return NextResponse\.json\(\{ path, usage: null \}\);/);
+    expect(route).toMatch(/if \(await isAutopilotBuild\(ctx\.client, ctx\.ownerId, id\)\) return NextResponse\.json\(\{ path, usage: null \}\);/);
     expect(route.indexOf("isAutopilotBuild(ctx.client")).toBeLessThan(route.indexOf("handOverCut(ctx.client"));
-    expect(route).toMatch(/isAutopilotBuild\(ctx\.client, ctx\.ownerId, \{ projectId: row\.project_id \}\)\) return NextResponse\.json\(\{ ok: true, refunded: false \}\)/);
-    expect(src("lib/studioClips/cutMeter.ts")).toMatch(/autopilot === "video"/);
+    expect(route).toMatch(/isAutopilotBuild\(ctx\.client, ctx\.ownerId, id\)\) return NextResponse\.json\(\{ ok: true, refunded: false \}\)/);
+    expect(src("lib/studioClips/cutMeter.ts")).toMatch(/from\("autopilot_opportunities"\)\.select\("id"\)\.eq\("user_id", ownerId\)\.eq\("build_id", buildId\)/);
   });
   it("opening its cut (the card making the file, or the editor) never counts a build again", () => {
     const get = src("app/api/studio/builds/[id]/route.ts");
-    expect(get).toMatch(/if \(manual \|\| !\(await isAutopilotBuild\(ctx\.client, ctx\.ownerId, \{ buildId: id \}\)\)\) \{\s*const handed = await handOverCut/);
+    expect(get).toMatch(/if \(manual \|\| !\(await isAutopilotBuild\(ctx\.client, ctx\.ownerId, id\)\)\) \{\s*const handed = await handOverCut/);
   });
   it("the card renders through the shared renderBuild and keeps the file with the video, never as a Calendar post", () => {
     const card = src("components/autopilot/AutopilotVideo.tsx");

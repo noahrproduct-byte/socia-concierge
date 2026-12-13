@@ -45,7 +45,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     if (denied) return denied;
     // Opening SOCIA's cut is when it counts (once): lib/studioClips/cutMeter.ts. A video Autopilot made was paid in
     // credits when it was made, so opening it (the editor, or the Autopilot card making its file) never counts again.
-    if (manual || !(await isAutopilotBuild(ctx.client, ctx.ownerId, { buildId: id }))) {
+    if (manual || !(await isAutopilotBuild(ctx.client, ctx.ownerId, id))) {
       const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });
       if (!handed.ok) return handed.res;
     }

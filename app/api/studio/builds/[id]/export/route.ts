@@ -49,7 +49,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "auto_build");
     if (denied) return denied;
     // A video Autopilot made was paid for in credits when it was made (lib/autopilot/create.ts): its file never counts again.
-    if (await isAutopilotBuild(ctx.client, ctx.ownerId, { projectId: row.project_id })) return NextResponse.json({ path, usage: null });
+    if (await isAutopilotBuild(ctx.client, ctx.ownerId, id)) return NextResponse.json({ path, usage: null });
     const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, row);
     if (!handed.ok) return handed.res;
     if (handed.tracked) return NextResponse.json({ path, usage: handed.usage });
@@ -81,7 +81,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     // A render that was kept is not refunded.
     if ((row as { render_path?: string | null }).render_path === path) return NextResponse.json({ ok: true, refunded: false });
     // A video Autopilot made: its export counted nothing (POST above), so there is nothing to give back.
-    if (await isAutopilotBuild(ctx.client, ctx.ownerId, { projectId: row.project_id })) return NextResponse.json({ ok: true, refunded: false });
+    if (await isAutopilotBuild(ctx.client, ctx.ownerId, id)) return NextResponse.json({ ok: true, refunded: false });
     // Counted when it was opened, not by this export: nothing of the export's to give back.
     if ((await cutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id)) !== null) return NextResponse.json({ ok: true, refunded: false });
     // Once per issued path (atomic): a second DELETE for the same export does nothing.
