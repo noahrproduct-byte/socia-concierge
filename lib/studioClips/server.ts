@@ -1007,8 +1007,10 @@ export async function buildFromBrief(client: Supa, args: {
   // over any length target; said in the notes when it runs past the length asked for.
   const keepAll = asksKeepAll(prompt);
   const talking = usable.map((r) => ({ id: r.id, words: trustedWords(r.transcript?.words ?? []), durationSec: r.duration_s ?? 0 }));
+  // The length before any word went back in, for the note when keeping every word runs past it.
+  const usualMax = edl.targetSec.max;
   const keepWords = () => {
-    const kept = keepAll ? keepEveryWord(edl, talking, askedSeconds(prompt)) : null;
+    const kept = keepAll ? keepEveryWord(edl, talking, askedSeconds(prompt) ?? askedSeconds(said), usualMax) : null;
     if (!kept) return;
     // Joined and checked again, never tightened: tightening drops earlier takes and false starts, which are words said.
     Object.assign(edl, finishCut(kept.edl, forEdl, said, { tighten: false }), { targetSec: kept.edl.targetSec });

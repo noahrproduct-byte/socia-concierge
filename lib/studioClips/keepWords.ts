@@ -21,13 +21,16 @@ type WordsClip = { id: string; words: TranscriptWord[] | null | undefined; durat
 
 /** Whether the person asked for every word they say to stay in. */
 export function asksKeepAll(prompt: string | null | undefined): boolean {
-  // Each sentence on its own: "you don't have to keep everything I say" or "no need to keep every word" turn it round,
-  // and "everything I say about pricing" or "every word on screen" ask for something narrower.
-  return (prompt ?? "").toLowerCase().split(/[.!?\n;]+/).some((p) => {
-    if (/\b(don'?t|do not|doesn'?t|no|not|never)\s+(have|need|got)?\s*(to\s+)?(keep|leave|use|include)\b|\bno need to\b|\bnot (all|every)\b/.test(p)) return false;
-    const end = "(?!\\s+(about|on|in the|for|when|from|of the)\\b)";
-    return new RegExp(`\\b(keep|leave|use|include)\\s+(in\\s+)?(absolutely\\s+)?(everything|all)\\s+(of\\s+)?(what\\s+|that\\s+)?(i|we)\\s+(say|said)\\b${end}`).test(p)
-      || new RegExp(`\\b(keep|leave in|use|include)\\s+(every|each)\\s+(single\\s+)?(word|thing i say)\\b${end}`).test(p)
+  // Clause by clause: a "don't" elsewhere in the sentence ("keep everything I say, don't use any music") is about
+  // something else. Only a negation on the keep itself turns it round ("you don't have to keep everything I say", "no
+  // need to keep every word"), and a topic after it narrows it ("everything I say about pricing", "every word on screen").
+  const clauses = (prompt ?? "").toLowerCase().split(/[.!?\n;,]+|\s+(?:and|but|then)\s+/);
+  const KEEP = "(keep|leave|use|include)\\s+(in\\s+)?(absolutely\\s+)?";
+  const NARROW = "(?!\\s+(about|on screen|on the screen|regarding)\\b)";
+  return clauses.some((p) => {
+    if (new RegExp(`\\b((don'?t|do not|doesn'?t|does not|never|not)\\s+((have|need|got)\\s+to\\s+)?|no need to\\s+|not\\s+)${KEEP}(everything|all|every|each)\\b`).test(p)) return false;
+    return new RegExp(`\\b${KEEP}(everything|all)\\s+(of\\s+)?(what\\s+|that\\s+)?(i|we)\\s+(say|said)\\b${NARROW}`).test(p)
+      || new RegExp(`\\b(keep|leave in|use|include)\\s+(every|each)\\s+(single\\s+)?(word|thing i say)\\b${NARROW}`).test(p)
       || /\b(don'?t|do not|never)\s+cut\s+(any|out any|a single)\s+(of\s+)?(my\s+|the\s+)?words?\b/.test(p)
       || /\b(don'?t|do not|never)\s+cut\s+(anything|out anything)\s+(i|we)\s+(say|said)\b/.test(p);
   });
@@ -43,6 +46,8 @@ export function wordsCut(edl: Pick<Edl, "segments">, clips: WordsClip[]): { clip
   const used = new Set(edl.segments.map((s) => s.clipId));
   return clips.filter((c) => used.has(c.id)).map((c) => {
     const segs = edl.segments.filter((s) => s.clipId === c.id && s.volume !== 0);
+    // A clip that only plays muted was silenced on purpose: its words are not the ones asked to be kept.
+    if (!segs.length) return { clipId: c.id, words: [] };
     // A word is in when most of it plays.
     return { clipId: c.id, words: spoken(c.words).filter((w) => { const a = w.startMs / 1000, b = w.endMs / 1000; return !segs.some((s) => Math.min(b, s.out) - Math.max(a, s.in) >= (b - a) * 0.5); }) };
   }).filter((x) => x.words.length);
@@ -85,7 +90,7 @@ function remap(before: Edl, after: Edl, t: number): number | null {
  * of other clips between, stay as they were. Lines, graphics placed by time and b-roll move with the moment they sat
  * on (the ending's line stays at the end). Null when no word was missing.
  */
-export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | null): { edl: Edl; note: string; restored: number; longer: string } | null {
+export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | null, usualSec?: number | null): { edl: Edl; note: string; restored: number; longer: string } | null {
   const missing = wordsCut(edl, clips);
   if (!missing.length) return null;
   const restored = missing.reduce((a, m) => a + m.words.length, 0);
@@ -123,7 +128,8 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
   if (edl.scenes) next.scenes = edl.scenes.map((c) => (c.atSec != null ? { ...c, atSec: move(c.atSec, false) } : c));
   if (edl.broll) next.broll = edl.broll.map((b) => ({ ...b, at: move(b.at, false) }));
   // Running past the length asked for, or past the length the cut was aiming at: said, never hidden.
-  const over = askedSec && newEnd > askedSec + 1 ? askedSec : !askedSec && newEnd > edl.targetSec.max + 1 ? edl.targetSec.max : null;
+  const usual = usualSec ?? edl.targetSec.max;
+  const over = askedSec && newEnd > askedSec + 1 ? askedSec : !askedSec && newEnd > usual + 1 ? usual : null;
   const longer = over ? `it runs ${Math.round(newEnd)} seconds, longer than the ${over} ${askedSec ? "you asked for" : "this kind of video usually runs"}, because keeping every word comes first` : "";
   return { edl: next, restored, longer, note: `You asked to keep everything you say, so every word is in and only the pauses are shortened.${longer ? ` ${longer[0].toUpperCase()}${longer.slice(1)}.` : ""}` };
 }
@@ -133,6 +139,8 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
 /** A covered stretch with nothing new on screen for longer than this gets beats. */
 export const BEAT_GAP = 3;
 const BEAT_SEC = 2;
+/** A line on screen at most this long (scenes.ts caps it when the cut is saved). */
+const BEAT_MAX = 5;
 /** Words a headline leaves out: the captions carry the sentence, the beat names what it is about ("One platform"). */
 const SMALL = new Set("um umm uh uhh er ah like so and but or the a an to of in on at for with from by is are was were be been it it's its this that these those i i'm me my we our you your they them he she his her just really very basically actually kind sort then there here what which who how when where why can will would could should do does did have has had not if as up out about into than also all some any more most get got make makes made going gonna want".split(" "));
 
@@ -179,7 +187,7 @@ export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
       if (!said.length) continue;
       const head = said.slice(0, 3).join(" ");
       const text = head[0].toUpperCase() + head.slice(1);
-      if (out.at(-1)?.text.toLowerCase() === text.toLowerCase()) { out.at(-1)!.dur = r2(end - out.at(-1)!.atSec!); continue; }
+      if (out.at(-1)?.text.toLowerCase() === text.toLowerCase() && end - out.at(-1)!.atSec! <= BEAT_MAX) { out.at(-1)!.dur = r2(end - out.at(-1)!.atSec!); continue; }
       out.push({ id: `beat-${out.length + 1}`, kind: "line", key: "", atSec: r2(t), dur: r2(end - t), text, beat: true });
     }
   }

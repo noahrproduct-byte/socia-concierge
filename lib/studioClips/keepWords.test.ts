@@ -22,7 +22,7 @@ const review = [{ id: "c1", position: 0, durationSec: 67.6, words: W }];
 describe("keep everything I say", () => {
   it("is read from the prompt, and only when asked", () => {
     expect(asksKeepAll(NOAH)).toBe(true);
-    for (const p of ["keep every word", "don't cut any of my words", "Keep all of what I say", "please don't cut anything I say"]) expect(asksKeepAll(p), p).toBe(true);
+    for (const p of ["keep every word", "don't cut any of my words", "Keep all of what I say", "please don't cut anything I say", "Keep everything I say in the video", "keep every word in the edit", "Keep everything I say, don't use any music", "Keep everything I say and don't use the notebook part"]) expect(asksKeepAll(p), p).toBe(true);
     for (const p of ["keep it short", "make a 60 second ad", "keep the best bits", "", null, "You don't have to keep everything I say, cut it to 30 seconds", "no need to keep every word", "include all that I say about pricing", "keep every word on screen short"]) expect(asksKeepAll(p), String(p)).toBe(false);
   });
   it("no word is cut: every phrase is back in, in the order said, only the pauses shortened", () => {
@@ -82,6 +82,11 @@ describe("keep everything with more than one clip, and the edges", () => {
     expect(one).toBeNull();
     const k = keepEveryWord(cut({ segments: [{ ...seg("s1", 2, 3), clipId: "c2", role: "opener" }], text: [] }), [{ id: "c2", words: B, durationSec: 0 }], null)!;
     expect(k.edl.segments[0].out - k.edl.segments[0].in).toBeGreaterThanOrEqual(0.7);
+  });
+  it("a clip that only plays muted was silenced on purpose: nothing is claimed back for it", () => {
+    const e = cut({ segments: [{ ...seg("s1", 0, 10), role: "opener", volume: 0 }], text: [] });
+    expect(wordsCut(e, [CLIP])).toEqual([]);
+    expect(keepEveryWord(e, [CLIP], null)).toBeNull();
   });
   it("running past the length the cut aimed at is said even without a length in the prompt", () => {
     const k = keepEveryWord(cut({ targetSec: { min: 10, max: 30 } }), [CLIP], null)!;

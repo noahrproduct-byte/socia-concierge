@@ -191,8 +191,9 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
   if (findings.some((f) => f.id === "look-drift")) {
     const lockup = resolveTheme(out)?.layout.outro === "lockup";
     const drift = lookDrift(out, lockup);
+    const wasBold = out.endCard?.look === "bold";
     out = cleanLook(out, lockup);
-    const done = [drift.includes("a rubber stamp graphic") ? "the stamp is a plain line" : "", drift.includes("a script font") ? "the script font is a bold sans" : "", drift.includes("a script ending") || out.endCard ? "the ending is the bold one" : ""].filter(Boolean);
+    const done = [drift.includes("a rubber stamp graphic") ? "the stamp is a plain line" : "", drift.includes("a script font") ? "the script font is a bold sans" : "", drift.includes("a script ending") || (out.endCard && !wasBold) ? "the ending is the bold one" : ""].filter(Boolean);
     fixed.push(`held to the one clean look you asked for: ${done.join(", ")}`);
   }
   for (const f of findings) {
