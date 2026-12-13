@@ -7,6 +7,7 @@ import { contentWords } from "@/lib/shotDetail";
 import { planFromGuided, type CreativePlan } from "@/lib/studioClips/creativePlan";
 import type { PlanBeat } from "@/lib/schema";
 import { addTake } from "@/lib/guidedCreation";
+import { analysisCharged, type WatchableClip } from "@/lib/studioClips/analysisCharge";
 import { clipWords } from "@/lib/studioClips/speechTrust";
 import type { TranscriptWord } from "@/lib/transcribe/types";
 
@@ -151,4 +152,29 @@ export function placedNoteOf(placed: Placement[], added: number): string {
   ].filter(Boolean);
   const rest = added - placed.length;
   return `Placed ${placed.length} ${placed.length === 1 ? "clip" : "clips"}: ${parts.join(", ")}. Check each shot and change any.${rest > 0 ? ` ${rest} more ${rest === 1 ? "is" : "are"} in your footage, for any shot.` : ""}`;
+}
+
+/**
+ * Match by what's in them: whether SOCIA must watch any of these clips first (the footage analysis the editor also
+ * uses, priced before it runs and counted per run). Clips it already understood, here or in an earlier upload of the
+ * same footage, need nothing. Pure.
+ */
+export const needsWatching = (clips: WatchableClip[]): boolean => analysisCharged(clips);
+
+/**
+ * Before matching by content: shots that Upload all filled just now by name or order, and that still hold only that
+ * clip as their choice, open again (the person hasn't touched them); every other shot, chosen or skipped by the
+ * person, stays exactly as it is. The freed clips are returned to be placed again by what is in them. Pure.
+ */
+export function reopenGuesses(beats: PlanBeat[], guesses: { shot: number; clip: string }[]): { beats: PlanBeat[]; freed: string[] } {
+  const freed: string[] = [];
+  const out = beats.map((x, k) => {
+    const g = guesses.find((p) => p.shot === k);
+    const t = x.takes;
+    if (!g || !t || t.skipped || t.chosen !== g.clip || t.clips.length !== 1 || t.clips[0] !== g.clip) return x;
+    freed.push(g.clip);
+    const { takes: _t, ...rest } = x;
+    return rest as PlanBeat;
+  });
+  return { beats: out, freed };
 }
