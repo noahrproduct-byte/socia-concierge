@@ -332,7 +332,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
             <div className="rf-grid">
               {rec.map((r) => (
                 <ReelCard key={r.url} r={r} now={now} badge={FEED_BADGE[r.source]}>
-                  <Button size="sm" variant="primary" onClick={() => makeLikeReel(r, (href) => router.push(href))} title="Opens the video editor with a brief written from this Reel; you add your clips.">
+                  <Button size="sm" variant="primary" onClick={() => makeLikeReel(r, (href) => router.push(href))} title="Opens the editor with a brief from this Reel. You add your clips.">
                     <Clapperboard size={13} aria-hidden /> Make a video like this
                   </Button>
                   <span className="rf-row">
@@ -357,11 +357,11 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
           <h2 id="rf-trend"><TrendingUp size={14} aria-hidden /> Trending Reels</h2>
         </div>
         {nicheAccess && <TrendControls auto={trendAuto} updatedAt={trendUpdatedAt} paused={trendPaused} canManage={trendCanManage} now={now} onRefreshed={() => { resetOnData.current = true; }} />}
-        <p className="rf-lead">Reels in your niche taking off now: early trends first, then ones already crowded or slowing. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
+        <p className="rf-lead">Reels taking off in your niche, earliest trends first. Instagram only: TikTok can&apos;t be searched.</p>
         {trending.length === 0 ? (
           <p className="rf-empty">{trendingWaiting > 0
             ? `SOCIA is checking ${trendingWaiting === 1 ? "a recent Reel" : `${trendingWaiting} recent Reels`} against your niche. Open Discover again in a minute to see what fits.`
-            : "Nothing in your niche is taking off right now that SOCIA can see. It checks again each time it reads the accounts in your niche."}</p>
+            : "Nothing is taking off in your niche right now. SOCIA checks again each time it reads your niche."}</p>
         ) : (
           <div className="rf-grid">
             {trending.map((r) => {
@@ -379,7 +379,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         )}
         {moreError && <p className="rf-error" role="alert">{moreError}</p>}
         {next != null && !loading && <button type="button" className="ov-btn ghost small rf-more" onClick={loadMore}>Load more Reels</button>}
-        <small className="cx2-foot">Numbers are what Instagram published for each Reel, against that account&apos;s own usual. A status describes what already happened to other accounts&apos; Reels, not a forecast for yours.</small>
+        <small className="cx2-foot">Numbers are Instagram&apos;s, compared with each account&apos;s usual. They describe other accounts&apos; Reels, not a forecast for yours.</small>
       </section>
 
       <Drawer open={open != null} onOpenChange={(o) => { if (!o) setOpen(null); }} title="Adapt to my business" width={560}>

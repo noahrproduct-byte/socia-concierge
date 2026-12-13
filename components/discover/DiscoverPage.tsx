@@ -218,7 +218,7 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
 
       {!d.igEnabled && (
         <div className="dsc-note" role="status">
-          <b>SOCIA can&apos;t read Instagram accounts right now.</b> Instagram shares other accounts&apos; profiles and Reels only through a Facebook Page linked to an Instagram Professional account. Link one in Settings, then come back.
+          <b>SOCIA can&apos;t read other Instagram accounts yet.</b> Link a Facebook Page to your Instagram Professional account in Settings, then come back.
         </div>
       )}
       {readError && <div className="dsc-note" role="status">{readError}</div>}
@@ -227,7 +227,7 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
         recommended={d.recommended} trending={d.trending} trendingNext={d.trendingNext} trendingWaiting={d.trendingWaiting} trendAuto={d.trendAuto} trendUpdatedAt={d.trendUpdatedAt} trendPaused={d.trendPaused} trendCanManage={d.trendCanManage} adapted={d.adapted}
         now={d.now} nicheAccess={d.nicheAccess} nicheUpgrade={d.nicheUpgrade}
         emptyWhy={d.igEnabled || d.ytConfigured
-          ? d.competitors.length ? "None of the Reels SOCIA has read went viral in the last 30 days yet. Track more accounts, or wait for SOCIA to finish reading them." : "Track a few competitors above and SOCIA fills this with their best Reels and others like them."
+          ? d.competitors.length ? "Nothing has gone viral in the last 30 days yet. Follow more accounts, or check back once SOCIA has read them." : "Track a few competitors above and SOCIA fills this with their best Reels and others like them."
           : "Link a Facebook Page to your Instagram so SOCIA can read Reels."}
       />
 
@@ -272,7 +272,7 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
             ))}
           </ul>
         )}
-        {d.competitors.length > 1 && <p className="dsc-own">Ranked by how much you can learn from each: a business like yours, a similar audience, growth, how their Reels do and whether you could make their kind of video. Your priority accounts come first, and SOCIA studies the top ones first.</p>}
+        {d.competitors.length > 1 && <p className="dsc-own">Ranked by how much you can learn from each. Your priority accounts come first.</p>}
         {d.ownStyle && <p className="dsc-own">Your own Reels read as <b>{d.ownStyle}</b>. Competitors and Reels made the same way come first.</p>}
       </section>
 

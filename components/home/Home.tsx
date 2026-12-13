@@ -140,8 +140,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
               <span className="is-gold">to post next.</span>
             </h1>
             <p className="hm-lead">
-              SOCIA connects your social accounts, analyzes your content and audience, identifies opportunities, and helps
-              you decide what to create next.
+              SOCIA studies your accounts and your niche, tells you what to post next, and helps you make it.
             </p>
             <div className="hm-hero-cta">
               <Link href={startHref} className="hm-btn hm-btn--primary hm-btn--lg">

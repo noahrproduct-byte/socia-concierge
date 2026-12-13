@@ -70,7 +70,7 @@ export default function AiAssistants({ mcpUrl }: { mcpUrl: string }) {
   return (
     <div className="ai-s">
       <p className="ai-s-intro">
-        Connect SOCIA to an AI assistant and ask it about your analytics, top posts, plan and calendar in plain language. It reads your SOCIA data only with your permission and only the Brand Workspaces you choose. On a paid plan you can also let it create, schedule and publish posts; that&apos;s off until you turn it on. It can&apos;t delete posts or change your settings.
+        Connect Claude, ChatGPT or another AI assistant and ask it about your results, plan and calendar. It only sees the brands you choose. On paid plans you can let it create and schedule posts; that&apos;s off until you turn it on. It can&apos;t delete posts or change settings.
       </p>
 
       <div className="ai-s-url">
@@ -128,7 +128,7 @@ export default function AiAssistants({ mcpUrl }: { mcpUrl: string }) {
 
       <div className="ai-s-label">Let Claude make your week</div>
       <div className="ai-s-steps">
-        <p className="ai-s-muted">When your Growth Profile says your Claude makes your videos, each week&apos;s plan marks the posts for it. Claude makes them on your computer, hands them in, and you approve them on the Calendar. Nothing posts until you do.</p>
+        <p className="ai-s-muted">If Claude makes your videos, your weekly plan marks those posts for it. Claude makes them on your computer and you approve them on the Calendar. Nothing posts until you do.</p>
         <ol>
           <li>Use Claude Code, or the Claude app with code tools on: making a video needs a computer, so Claude on the web can&apos;t do it.</li>
           <li>Connect SOCIA above, then turn on <b>Can add videos for review</b> for it.</li>
