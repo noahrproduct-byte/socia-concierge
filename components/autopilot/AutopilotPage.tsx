@@ -31,7 +31,7 @@ type State = {
   costs: { video: number; analysis: number };
   emailOn?: boolean;
   usage?: { spentThisMonth: number | null; startedThisWeek: number | null; balance: number | null };
-  library?: { total: number; pending: number; unread?: { count: number; projects: { id: string; count: number }[] }; query: string; clips: Clip[] };
+  library?: { total: number; pending: number; unread?: { count: number; projects: { id: string; count: number; failed: boolean; error: string | null }[] }; notUploaded?: number; query: string; clips: Clip[] };
 };
 
 type Upload = { key: string; name: string; phase: NonNullable<ClipProgress["phase"]> | "done" | "duplicate" | "error"; progress: number; note: string | null; error: string | null };
@@ -261,13 +261,10 @@ export default function AutopilotPage() {
             ))}
           </ul>
         )}
+        {s.memory.lookIssue && <p className="ap-meta">SOCIA&apos;s last look at your footage didn&apos;t finish, so no ideas came from it. It looks again when you add or change footage.</p>}
         {(reading || lib.pending > 0) && <p className="ap-meta" role="status">SOCIA is reading {lib.pending > 0 ? `${lib.pending} new clip${lib.pending === 1 ? "" : "s"}` : "your new clips"}. You can close this page; it carries on.</p>}
-        {lib.unread && lib.unread.count > 0 && (
-          <p className="ap-meta">
-            {lib.unread.count} clip{lib.unread.count === 1 ? " wasn't" : "s weren't"} read (the reading ran out of time or couldn&apos;t open {lib.unread.count === 1 ? "it" : "them"}), so Autopilot can&apos;t use {lib.unread.count === 1 ? "it" : "them"} yet. Nothing reads {lib.unread.count === 1 ? "it" : "them"} again on its own.{" "}
-            <Link href={`/studio?mode=clips&project=${encodeURIComponent(lib.unread.projects[0].id)}`}>Open {lib.unread.projects.length > 1 ? "the first project" : "them"} in Content Studio</Link> to read {lib.unread.count === 1 ? "it" : "them"} again ({n(data.costs.analysis)} credits per batch).
-          </p>
-        )}
+        {lib.unread && lib.unread.count > 0 && <UnreadLine unread={lib.unread} credits={data.costs.analysis} />}
+        {(lib.notUploaded ?? 0) > 0 && <p className="ap-meta">{lib.notUploaded} clip{lib.notUploaded === 1 ? "" : "s"} didn&apos;t finish uploading, so SOCIA can&apos;t read {lib.notUploaded === 1 ? "it" : "them"}. Add {lib.notUploaded === 1 ? "it" : "them"} again to use {lib.notUploaded === 1 ? "it" : "them"}.</p>}
       </Card>
 
       <section className="ap-section" aria-labelledby="ap-progress">
@@ -521,6 +518,22 @@ function Prefs({ s, costs, emailOn, onSave, busy }: { s: AutopilotSettings; cost
       </fieldset>
       <Button type="submit" variant="primary" busy={busy}>Save</Button>
     </form>
+  );
+}
+
+/** Clips that were uploaded and not read: says so, and where to read them again (only what is known, never a guessed reason). */
+function UnreadLine({ unread, credits }: { unread: { count: number; projects: { id: string; count: number; failed: boolean; error: string | null }[] }; credits: number }) {
+  const first = unread.projects[0];
+  const one = unread.count === 1;
+  const it = one ? "it" : "them";
+  return (
+    <p className="ap-meta">
+      {unread.count} clip{one ? " wasn't" : "s weren't"} read, so Autopilot can&apos;t use {it} yet. Nothing reads {it} again on its own.
+      {first.failed && first.error ? ` Content Studio says: ${first.error}` : ""}{" "}
+      <Link href={`/studio?mode=clips&project=${encodeURIComponent(first.id)}`}>Open {unread.projects.length > 1 ? "the project with the most" : "the project"} in Content Studio</Link>
+      {first.failed ? ", then choose Try again" : ", choose Add more clips, then Understand again"} ({n(credits)} credits per batch).
+      {unread.projects.length > 1 ? ` They are in ${unread.projects.length} projects.` : ""}
+    </p>
   );
 }
 

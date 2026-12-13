@@ -134,12 +134,16 @@ export async function discover(input: DiscoveryInput, ownerId: string): Promise<
 }
 
 /**
- * The answer's JSON. A cut-off or unreadable answer is an error, never "no videos in this footage": the pass then
- * isn't recorded as done, the library stays marked changed and the job tries again (at most MAX_PASSES_PER_DAY).
+ * The answer's JSON. An unreadable answer is an error, never "no videos in this footage": the pass isn't recorded
+ * as done and the job tries again (at most MAX_PASSES_PER_DAY). A cut-off answer is DiscoveryCutOff: it would be cut
+ * off again on the same footage, so the pass is recorded with a lookIssue the page shows, until the footage changes.
  * Pure apart from throwing.
  */
+export class DiscoveryCutOff extends Error {}
+
 export function readDiscoveryAnswer(text: string, stopReason: string | null): unknown {
-  if (stopReason === "max_tokens") throw new Error(`Autopilot discovery answer was cut off (${text.length} characters)`);
+  // Cut off: the same footage would be cut off again, so the caller records the look as unfinished (no retry loop).
+  if (stopReason === "max_tokens") throw new DiscoveryCutOff(`Autopilot discovery answer was cut off (${text.length} characters)`);
   const t = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a < 0 || b <= a) throw new Error(`Autopilot discovery answer had no JSON (${text.length} characters, stop ${stopReason ?? "unknown"})`);

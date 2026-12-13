@@ -82,40 +82,53 @@ export async function forgetClip(ownerId: string, wsId: string | null, clipId: s
 const LIBRARY_COLS = "id, project_id, fingerprint, name, duration_s, created_at, card, frames, feedback, status, purged_at";
 export const LIBRARY_LIMIT = 300;
 
+/** A project's state, as far as reading its clips goes. */
+export type ReadState = { status: string | null; autopilot: string | null; progressAt: string | null; updatedAt: string | null; error: string | null };
+
+/** How long a reading run may go without writing progress before it is taken as stopped. */
+export const READING_STALE_MS = 10 * 60_000;
+/** How long Autopilot footage may wait for the job to start reading it (the job looks after 10 minutes, every 10). */
+export const QUEUE_MS = 30 * 60_000;
+/** How long a clip may stay registered (its upload under way) before it is taken as never uploaded. */
+export const UPLOAD_GRACE_MS = 30 * 60_000;
+
+export type Unread = { count: number; projects: { id: string; count: number; failed: boolean; error: string | null }[] };
+export type ReadingSplit = { pending: number; unread: Unread; notUploaded: number };
+
+/**
+ * Clips without a card, by what is happening to them. Reading (`pending`): their project's run is writing progress
+ * now, or they are Autopilot footage the job starts within its window. Not read (`unread`): everything else that was
+ * uploaded, such as clips a run ran out of time for, couldn't read, or a run that failed; nothing reads those again
+ * on its own. Not uploaded: registered clips whose upload never finished (no reading can read them). A clip still
+ * uploading is in none. Every "reading" ends within a fixed window, so the page never says it forever. Pure.
+ */
+export function readingSplit(rows: Pick<LibraryRow, "card" | "status" | "project_id" | "created_at">[], projects: Map<string, ReadState>, now = Date.now()): ReadingSplit {
+  let pending = 0, notUploaded = 0;
+  const unread = new Map<string, number>();
+  const ago = (iso: string | null | undefined) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? now - t : Infinity; };
+  for (const r of rows) {
+    if (r.card) continue;
+    if (r.status === "registered") { if (ago(r.created_at) >= UPLOAD_GRACE_MS) notUploaded++; continue; }
+    if (r.status !== "uploaded" && r.status !== "ready") continue;
+    const p = projects.get(r.project_id);
+    const running = p?.status === "understanding" && ago(p.progressAt) < READING_STALE_MS;
+    const queued = p?.autopilot === "footage" && p.status === "collecting" && ago(p.updatedAt) < QUEUE_MS;
+    if (running || queued) pending++;
+    else unread.set(r.project_id, (unread.get(r.project_id) ?? 0) + 1);
+  }
+  const list = Array.from(unread.entries()).map(([id, count]) => {
+    const p = projects.get(id);
+    return { id, count, failed: p?.status === "failed", error: p?.status === "failed" ? p.error ?? null : null };
+  }).sort((a, b) => b.count - a.count);
+  return { pending, notUploaded, unread: { count: list.reduce((n, x) => n + x.count, 0), projects: list.slice(0, 5) } };
+}
+
 /**
  * The brand's footage library as observations: every understood clip of the brand (Studio's and Autopilot's), one
  * per piece of footage, without the copies Autopilot put in the videos it made. Also how many videos each piece of
  * footage is already in (any project with a made video counts).
  */
-/** A project's state, as far as reading its clips goes. */
-export type ReadState = { status: string | null; autopilot: string | null; progressAt: string | null };
-
-/** How long a reading run may go without writing progress before it is taken as stopped (Studio restarts one after 90 s). */
-export const READING_STALE_MS = 10 * 60_000;
-
-/**
- * Clips without a card, split by whether anything will read them. Reading: their project's run is writing progress
- * now, or it is Autopilot footage still waiting for the job (which starts it within minutes). Unread: everything else,
- * such as clips a run ran out of time for or couldn't read; nothing reads those again on its own, so they are never
- * shown as being read. Pure.
- */
-export function readingSplit(rows: Pick<LibraryRow, "card" | "status" | "project_id">[], projects: Map<string, ReadState>, now = Date.now()): { pending: number; unread: { count: number; projects: { id: string; count: number }[] } } {
-  let pending = 0;
-  const unread = new Map<string, number>();
-  for (const r of rows) {
-    if (r.card || (r.status !== "uploaded" && r.status !== "registered" && r.status !== "ready")) continue;
-    const p = projects.get(r.project_id);
-    const at = p?.progressAt ? Date.parse(p.progressAt) : NaN;
-    const running = p?.status === "understanding" && Number.isFinite(at) && now - at < READING_STALE_MS;
-    const queued = p?.autopilot === "footage" && p.status === "collecting" && r.status !== "registered";
-    if (running || queued) pending++;
-    else unread.set(r.project_id, (unread.get(r.project_id) ?? 0) + 1);
-  }
-  const list = Array.from(unread.entries()).map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count);
-  return { pending, unread: { count: list.reduce((a, x) => a + x.count, 0), projects: list.slice(0, 5) } };
-}
-
-export async function readLibrary(client: Supa, ownerId: string, wsId: string | null): Promise<{ observations: Observation[]; pending: number; unread: { count: number; projects: { id: string; count: number }[] }; rows: LibraryRow[] }> {
+export async function readLibrary(client: Supa, ownerId: string, wsId: string | null): Promise<{ observations: Observation[]; pending: number; unread: Unread; notUploaded: number; rows: LibraryRow[] }> {
   const videoProjects = await scopeToWorkspace(client.from("studio_projects").select("id").eq("user_id", ownerId).eq("autopilot", "video"), wsId)
     .then((r: { data: { id: string }[] | null; error: unknown }) => (r.error ? [] : (r.data ?? []).map((x) => x.id)), () => []);
   const skip = new Set<string>(videoProjects);
@@ -142,17 +155,20 @@ export async function readLibrary(client: Supa, ownerId: string, wsId: string | 
     counted.add(k);
     used.set(c.fingerprint, (used.get(c.fingerprint) ?? 0) + 1);
   }
-  // Whether each card-less clip is being read: its project's state (status, Autopilot footage, last progress).
-  const waiting = Array.from(new Set(rows.filter((r) => !r.card).map((r) => r.project_id))).slice(0, 200);
+  // Whether each card-less clip is being read: its project's state. Unreadable: nothing is claimed either way.
+  const waiting = Array.from(new Set(rows.filter((r) => !r.card).map((r) => r.project_id)));
   const states = new Map<string, ReadState>();
+  let split: ReadingSplit = { pending: 0, notUploaded: 0, unread: { count: 0, projects: [] } };
   if (waiting.length) {
-    const { data: ps } = await client.from("studio_projects").select("id, status, autopilot, progress").eq("user_id", ownerId).in("id", waiting);
-    for (const p of (ps ?? []) as { id: string; status?: string | null; autopilot?: string | null; progress?: { updatedAt?: string } | null }[]) {
-      states.set(p.id, { status: p.status ?? null, autopilot: p.autopilot ?? null, progressAt: p.progress?.updatedAt ?? null });
+    const { data: ps, error: pe } = await client.from("studio_projects").select("id, status, autopilot, progress, updated_at, error").eq("user_id", ownerId).in("id", waiting.slice(0, 300));
+    if (!pe) {
+      for (const p of (ps ?? []) as { id: string; status?: string | null; autopilot?: string | null; progress?: { updatedAt?: string } | null; updated_at?: string | null; error?: string | null }[]) {
+        states.set(p.id, { status: p.status ?? null, autopilot: p.autopilot ?? null, progressAt: p.progress?.updatedAt ?? null, updatedAt: p.updated_at ?? null, error: p.error ?? null });
+      }
+      split = readingSplit(rows, states);
     }
   }
-  const { pending, unread } = readingSplit(rows, states);
-  return { observations: libraryObservations(rows, used), pending, unread, rows };
+  return { observations: libraryObservations(rows, used), ...split, rows };
 }
 
 export async function readOpportunities(client: Supa, ownerId: string, wsId: string | null): Promise<Opportunity[]> {

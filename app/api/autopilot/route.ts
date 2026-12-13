@@ -78,7 +78,7 @@ export async function GET(req: Request) {
       publishedViaSocia: opportunities.filter((o) => o.buildId && viaSocia.has(o.buildId)).map((o) => o.id),
       usage: { spentThisMonth: spent, startedThisWeek: week, balance },
       library: {
-        total: lib.observations.length, pending: lib.pending, unread: lib.unread, query: q,
+        total: lib.observations.length, pending: lib.pending, unread: lib.unread, notUploaded: lib.notUploaded, query: q,
         clips: shown.slice(0, 200).map((o) => {
           const p = firstFrame(o.clipId);
           return { ...o, thumb: p ? urls[p] ?? null : null };
