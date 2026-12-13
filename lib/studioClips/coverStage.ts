@@ -149,12 +149,17 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
     // Each pattern beat comes on with its first word and lasts no further than the next one or the stretch's end.
     // Only patterns whose first word is inside the cover (never a beat over the face), each at least 0.8 s clear of the
     // last one; each then ends a frame before the next starts.
-    const placed: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
+    // Two too close together: the one that carries more of what is said stays (a list over the brand's name before it).
+    const placed: { at: number; pick: Pick; scene: Omit<EdlScene, "id"> }[] = [];
     for (const p of taken.filter((p) => ws[p.from].at >= g.at).sort((a, b) => ws[a.from].at - ws[b.from].at)) {
       const at = r2(ws[p.from].at);
-      if (placed.length && at - placed.at(-1)!.at < 0.8 + FRAME_GAP) continue;
-      placed.push({ at, scene: { ...p.scene, ...(p.scene.atSec != null ? { atSec: at } : {}) } });
+      const x = { at, pick: p, scene: { ...p.scene, ...(p.scene.atSec != null ? { atSec: at } : {}) } };
+      const prev = placed.at(-1);
+      if (prev && at - prev.at < 0.8 + FRAME_GAP) { if (p.to - p.from > prev.pick.to - prev.pick.from) placed[placed.length - 1] = x; continue; }
+      placed.push(x);
     }
+    // Only the beats placed keep their words from the headlines; a pattern left out gives its words back.
+    const used = placed.map((x) => x.pick);
     placed.forEach((x, k) => { x.scene.dur = r2(Math.max(0.8, Math.min(x.scene.dur, Math.min(g.end, placed[k + 1]?.at ?? g.end) - x.at - FRAME_GAP))); });
     // Headlines over the time left: content words only, three at most, never the whole caption again.
     const gaps: Span[] = [];
@@ -166,7 +171,7 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
       for (let s = gap.at; s < gap.end - 0.8; s += BEAT_SEC) {
         const end = Math.min(gap.end, s + BEAT_SEC);
         const stop = Math.min(gap.end, s + BEAT_SEC - FRAME_GAP);
-        const said = ws.filter((w) => w.at >= (s === gap.at ? s - 0.2 : s) && w.at < end && !taken.some((t) => w.at >= ws[t.from].at && w.at <= ws[t.to].at)).map((w) => clean(w.text)).filter((w) => w && !SMALL.has(w.toLowerCase()));
+        const said = ws.filter((w) => w.at >= (s === gap.at ? s - 0.2 : s) && w.at < end && !used.some((t) => w.at >= ws[t.from].at && w.at <= ws[t.to].at)).map((w) => clean(w.text)).filter((w) => w && !SMALL.has(w.toLowerCase()));
         if (!said.length) continue;
         const text = cap(said.slice(0, 3).join(" "));
         const last = lines.at(-1);
@@ -182,7 +187,7 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
       if (last && x.scene.kind === "line" && last.scene.kind === "line" && last.scene.text === x.scene.text && x.at - (last.at + last.scene.dur) < 0.3 && x.at + x.scene.dur - last.at <= BEAT_MAX) { last.scene.dur = r2(x.at + x.scene.dur - last.at); continue; }
       merged.push(x);
     }
-    out.push(...merged);
+    out.push(...merged.map((x) => ({ at: x.at, scene: x.scene })));
   }
   return out.sort((a, b) => a.at - b.at).map((x) => x.scene);
 }

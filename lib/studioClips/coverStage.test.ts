@@ -95,6 +95,14 @@ describe("ordinary speech is not a pattern", () => {
   it("\"100%\" is emphasis, not a figure", () => {
     expect(run("I'm 100% sure this will help your shop grow this year.").some((b) => b.kind === "counter")).toBe(false);
   });
+  it("the brand's name right before a list: the list stays, and nothing is left bare", () => {
+    const ws = "It's Socia. No agencies, no editing software, no hours lost every week trying to figure it out.".split(/\s+/);
+    const words = ws.map((w, i) => ({ text: w, at: i * 0.4, key: `c1@${i * 400}` }));
+    const out = stageBeats(words, [{ at: 0, end: ws.length * 0.4 }], ["SOCIA"]);
+    expect(out.some((b) => b.kind === "sequence" && b.items![0].text === "No agencies")).toBe(true);
+    const starts = out.flatMap((b) => [b.atSec ?? words.find((w) => w.key === b.key)!.at, ...(b.items ?? []).map((x) => words.find((w) => w.key === x.key)!.at)]).sort((a, b) => a - b);
+    starts.forEach((t, i) => { if (i) expect(t - starts[i - 1]).toBeLessThanOrEqual(3.4); });
+  });
   it("a figure's own words are not used again by another beat", () => {
     const out = run("Right now it's 25% off with Socia today for everyone.");
     expect(out.filter((b) => b.kind === "line").some((b) => /off/i.test(b.text))).toBe(false);
