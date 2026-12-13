@@ -141,7 +141,6 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
 /** A covered stretch with nothing new on screen for longer than this gets beats. */
 export const BEAT_GAP = 3;
 
-
 /** The words heard in the finished video, in output seconds. */
 function heard(edl: Edl, clips: WordsClip[]): HeardWord[] {
   const byId = new Map(clips.map((c) => [c.id, c]));

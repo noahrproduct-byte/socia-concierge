@@ -391,14 +391,16 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   }
 
   if (scene.kind === "sequence") {
-    // One beat: the rows land a fixed 5 frames apart from the card's word, in the order said.
+    // One beat: the rows land a fixed 5 frames apart from the card's word, in the order said. A beat over covered
+    // footage (lib/studioClips/coverStage.ts) is the stage itself, so each of its rows lands on its own word instead.
     return (
       <div style={{ ...card, display: "flex", flexDirection: "column", gap: 18 * s }}>
         {bar}
         {span.rows.map((r, i) => {
-          const pop = spring({ frame: f - 3 - i * 5, fps, config: { damping: 12, stiffness: 200 }, durationInFrames: 12 });
+          const land = scene.beat ? 3 + Math.max(i * 5, r.at) : 3 + i * 5;
+          const pop = spring({ frame: f - land, fps, config: { damping: 12, stiffness: 200 }, durationInFrames: 12 });
           return (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 22 * s, opacity: Math.min(1, Math.max(0, (f - 3 - i * 5) / 3)), transform: `translateY(${(1 - pop) * 26 * s}px)` }}>
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 22 * s, opacity: Math.min(1, Math.max(0, (f - land) / 3)), transform: `translateY(${(1 - pop) * 26 * s}px)` }}>
               <span style={{ flex: "none", width: 22 * s, height: 22 * s, borderRadius: 999, backgroundColor: accent }} />
               <span style={{ fontSize: 66 * s, lineHeight: 1.15, fontWeight: 800 }}>{r.text}</span>
             </div>

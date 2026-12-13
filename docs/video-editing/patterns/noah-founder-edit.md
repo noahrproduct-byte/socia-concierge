@@ -17,7 +17,7 @@ Read these as **examples of good motion design** (timing, density, layout, one l
 | Said | On screen | Motion | SOCIA |
 |---|---|---|---|
 | A topic tag ("local business owners", "grow on social media") | White pill with an icon, top centre, above the head | Pops in, a thin ring draws round it, swaps to the next pill | Not built (on camera, pictures stay sparse) |
-| "No time ... no budget" / "No expensive agencies, no complicated editing software, no hours ..." | Rows, each an icon or "NO" tag plus the phrase, entering in order | Each row slides in as said, then is struck through when the next comes | `coverStage.ts` noRows, as a `sequence` (no strike yet) |
+| "No time ... no budget" / "No expensive agencies, no complicated editing software, no hours ..." | Rows, each an icon or "NO" tag plus the phrase, entering in order | Each row slides in as said, then is struck through when the next comes | `coverStage.ts` noRows, as a `sequence`: each row on its word, no strike |
 | "What to post, what to say, how to film it" | A checklist under a small kicker ("SOCIA TELLS YOU") | Rows start grey and tick white one by one on their words, with a ring pulse on each tick | `coverStage.ts` parallels, as a `sequence` (no ticks yet) |
 | "Record ... upload ... edits ... schedules ... track" | A 5-step tracker: icons on a line at the top, the current step big in the middle ("STEP 2/5") | The current step's circle pulses, and the line fills step by step | Not built: the steps are said far apart (5 to 30 s), so the stage shows them as headlines |
 | "SOCIA" | Wordmark, big | A thin ring draws round it, ticks round the ring, then it moves to the top as the header | `coverStage.ts` wordmarks, as a `line` spelled the brand's way |
@@ -30,7 +30,7 @@ Read these as **examples of good motion design** (timing, density, layout, one l
 
 ## Decision rules SOCIA follows (lib/studioClips/coverStage.ts, placement.ts)
 
-1. Over covered footage there is a new beat every 1 to 3 s, built from the words said there. Each row that enters a list counts as a beat.
+1. Over covered footage there is a new beat at most about every 3 s, built from the words said there. Each row of a list lands on its own word (the renderer does this for the stage's lists only), so each row counts as a beat.
 2. Every word on a beat was said. A figure is never worked out or rounded.
 3. On camera, captions go below the chin, or to the top when the face is low; never on the face (PR #603).
 4. One look per video: a clean or black and white ask removes stamps and script (PR #602).

@@ -318,7 +318,11 @@ function Lab() {
           const e0 = data.build.edl, clips = data.sources.map((c) => ({ id: c.clipId, words: c.words ?? null, durationSec: 0 }));
           // Two shots covered, so the stretch runs past the three seconds a stage needs.
           const e = { ...e0, covers: e0.segments.slice(1, 3).map((sg, i) => ({ id: `cover-${i + 1}`, clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" })) };
-          data.build.edl = { ...e, scenes: [...(e.scenes ?? []), ...coverBeats(e, clips)] };
+          // ?stage=list: one list beat whose two rows are keyed to words about a second apart, to see each land on its word.
+          const ws = (data.sources.find((c) => c.clipId === e.segments[1].clipId)?.words ?? []).filter((w) => w.startMs / 1000 >= e.segments[1].in && w.startMs / 1000 < e.segments[1].out);
+          const key = (w: { startMs: number }) => `${e.segments[1].clipId}@${Math.round(w.startMs)}`;
+          const list = new URLSearchParams(window.location.search).get("stage") === "list" && ws.length > 3 ? [{ id: "beat-list", kind: "sequence" as const, key: key(ws[0]), dur: 3, text: "", items: [{ key: key(ws[0]), text: "First row" }, { key: key(ws[3]), text: "Second row" }], beat: true as const }] : [];
+          data.build.edl = { ...e, scenes: [...(e.scenes ?? []), ...(list.length ? list : coverBeats(e, clips))] };
         }
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
         if (theme) data.build.edl = applyTheme({ ...data.build.edl, lowerThird: { name: "Noah Reyes", line: "Burger shop, Downtown" } }, theme, { words: Object.fromEntries(data.sources.map((x) => [x.clipId, x.words])) });
