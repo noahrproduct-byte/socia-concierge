@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { coverNote } from "@/lib/studioClips/oneClip";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -42,7 +43,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // No talking, or every shot already has the number the person asked for: no pictures over it.
     if (!said.length || numbersEveryShot(body.edl)) return NextResponse.json({ scenes: body.edl.scenes ?? [], pictures: 0, effects: 0 });
     const wanted = (Array.isArray(body.wanted) ? body.wanted : []).filter(isSceneFx).filter((v, i, a) => a.indexOf(v) === i).slice(0, MAX_EFFECTS);
-    const pictures = await picturesFor(said, prompt, ctx.ownerId, wanted, Boolean(body.edl.logo?.src));
+    // Where the footage is covered (oneClip.ts), the graphics are the picture: the model is told where.
+    const pictures = await picturesFor(said, prompt + coverNote(body.edl), ctx.ownerId, wanted, Boolean(body.edl.logo?.src));
     let scenes = pictures.length ? withPictures(body.edl, pictures, words) : body.edl.scenes ?? [];
     // An effect the person picked is always used: where the model left one out, it goes on the first
     // free moment of the video, with its words from what is said there.

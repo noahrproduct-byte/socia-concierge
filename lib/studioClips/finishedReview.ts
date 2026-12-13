@@ -16,6 +16,8 @@
 import { trustedWords } from "./speechTrust";
 import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
+import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
+import { storedAskedOf } from "./briefParts";
 import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
 import { setClip, removeClip, moveClip } from "./audioMix";
@@ -29,7 +31,7 @@ export type ReviewClip = {
   brightness?: "dark" | "ok" | "bright" | null;
 };
 
-export type Finding = { id: string; area: "captions" | "text" | "audio"; text: string; at?: number; /** the line or sound the fix changes */ target?: string };
+export type Finding = { id: string; area: "captions" | "text" | "audio" | "picture"; text: string; at?: number; /** the line or sound the fix changes */ target?: string };
 export type TipKind = "light" | "sound" | "opening" | "ending" | "shot" | "speech";
 /** One piece of creative advice. `optional`: the video is fine without it; `recommended`: a clear gain. */
 export type Tip = { id: string; kind: TipKind; level: "optional" | "recommended"; text: string; filming?: string; clipId?: string; at?: number; /** what to ask Tell SOCIA, when the editor can do something about it */ ask?: string };
@@ -117,6 +119,16 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     // at: where the effect starts so it is heard on the moment.
     if (off > SFX_ON && off <= SFX_SNAP) out.push({ id: `sfx-off-event-${c.id}`, target: c.id, area: "audio", text: `A sound effect at ${r1(hit)}s was heard ${Math.round(off * 1000)} ms off the moment it marks`, at: r2(Math.max(0, near - (hit - c.at))) });
   }
+  // Footage that must not be seen (the person asked not to show it, or nobody could use it; oneClip.ts) still shown
+  // somewhere: each stretch said, and covered by the repair while the voice plays on.
+  const asked = edl.brief ? storedAskedOf(edl.brief) : null;
+  const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked), c.words)] as const).filter(([, v]) => v.length));
+  uncoveredShown(edl, spans).forEach((u, i) => out.push({ id: `footage-shown-${i + 1}`, area: "picture", text: `Footage ${u.why.startsWith("you asked") ? "you asked not to show" : "that can't be used"} plays from ${r1(u.at)}s to ${r1(u.end)}s`, at: u.at }));
+  // The brand's own spelling, in the text and graphics added after the cut was made.
+  if (edl.spellings?.length) {
+    const sp = (t: string | undefined) => (t ? respell(t, edl.spellings!) !== t : false);
+    if (edl.text.some((t) => sp(t.text)) || (edl.scenes ?? []).some((c) => sp(c.text) || sp(c.label) || (c.lines ?? []).some(sp) || (c.items ?? []).some((x) => sp(x.text)))) out.push({ id: "brand-spelling", area: "text", text: `The brand's name isn't spelled ${edl.spellings.join(", ")} everywhere` });
+  }
   // A line that comes in while a soft transition is still moving is hard to read: it waits for the join to settle,
   // when the line still fits before the video ends and doesn't land on another line in its place on screen.
   edl.text.forEach((t, i) => {
@@ -136,6 +148,17 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
   let out: Edl = { ...edl, text: [...edl.text] };
   const total = edl.segments.length ? timeline(edl).durationSec : 0;
   const fixed: string[] = [];
+  // Every stretch of footage that must not be seen, covered at once (one cover over neighbouring stretches).
+  if (findings.some((f) => f.id.startsWith("footage-shown-"))) {
+    const asked = edl.brief ? storedAskedOf(edl.brief) : null;
+    const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked), c.words)] as const).filter(([, v]) => v.length));
+    out = withCovers(out, spans);
+    fixed.push("footage that shouldn't be seen is covered while the voice plays");
+  }
+  if (findings.some((f) => f.id === "brand-spelling") && out.spellings?.length) {
+    out = spelled(out);
+    fixed.push(`the brand's name spelled ${out.spellings!.join(", ")} in the text and graphics`);
+  }
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }
     if (f.id.startsWith("text-late-")) { const id = f.target; out.text = out.text.map((t) => { if (t.id !== id) return t; const at = Math.min(t.at, Math.max(0, r1(total - 0.6))); return { ...t, at, end: r1(total) }; }); fixed.push(`${f.text.toLowerCase().replace(/ ran past.*/, "")} now ends with the video`); continue; }

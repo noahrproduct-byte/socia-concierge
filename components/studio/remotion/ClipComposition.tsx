@@ -44,6 +44,8 @@ import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
+import { coverSpans, respell } from "@/lib/studioClips/oneClip";
+import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
 import { PersonCutout } from "./PersonCutout";
@@ -873,7 +875,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // Measured balance, expressed as attenuation so no clip is pushed above unity; a raise larger than
   // SPEECH_CUT_DB is not taken out of the others (that pulled a voice down 8 dB to lift a quiet clip).
   const maxGain = useMemo(() => Math.min(SPEECH_CUT_DB, Math.max(0, ...tl.segments.map((s) => s.gainDb))), [tl]);
-  const words = useMemo(() => Object.fromEntries(Object.values(sources).map((s) => [s.clipId, s.words])), [sources]);
+  // The brand's own spelling in the captions ("SOCIA", not the transcript's "Socia"; lib/studioClips/oneClip.ts).
+  const words = useMemo(() => Object.fromEntries(Object.values(sources).map((s) => [s.clipId, edl.spellings?.length && s.words ? s.words.map((w) => ({ ...w, text: respell(w.text, edl.spellings!) })) : s.words])), [sources, edl.spellings]);
   // With a soundtrack, the clips' own sound plays at the level the person chose for it.
   const music = edl.soundtrack && musicUrl ? edl.soundtrack : null;
   // The clips' own sound over the whole cut (edl.audioMix.original) comes on top of the soundtrack's level for it.
@@ -918,9 +921,12 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments);
+  // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
+  const coverFrames = coverSpans(edl, tl).map((c) => [Math.floor(c.at * fps), Math.ceil(c.end * fps)] as const);
+  const uncovered = (c: CutoutSpan) => !coverFrames.some(([a, b]) => c.from < b && c.from + c.frames > a);
+  const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments).filter(uncovered);
   const split = Boolean(edl.scenesSplit);
-  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
+  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments).filter(uncovered) : []), [edl.scenesBehind, split, scenes, tl, coverFrames.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const logo = edl.logo;
   // With ducking on, the music sits low under speech and comes up between (lib/studioClips/musicDuck.ts).
   const layersDuck = Boolean(edl.audioMix?.layers.some((l) => l.duck));
@@ -1002,6 +1008,16 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <Audio src={SFX_POP} volume={POP_LEVEL} />
         </Sequence>
       ))}
+      {/* Footage that must not be seen (the person asked, or nobody could use it while they talk): covered while the
+          voice plays on, directly over the shots, under b-roll (which replaces the picture there), every text line, graphic and caption (oneClip.ts). */}
+      {coverSpans(edl, tl).map((c) => {
+        const from = Math.max(0, Math.floor(c.at * fps)), frames = Math.ceil(c.end * fps) - from;
+        return frames > 0 ? (
+          <Sequence key={c.id} from={from} durationInFrames={frames} name="cover over unusable footage">
+            <CoverLayer accent={theme?.color.accent ?? style.accent} />
+          </Sequence>
+        ) : null;
+      })}
       {(edl.broll ?? []).map((b) => {
         const src = sources[b.clipId];
         const frames = Math.max(1, secToFrames(b.out - b.in));
@@ -1167,3 +1183,18 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
 // The editor's Player gives them by a provider around the Player; an export gives them as the trackUrls prop.
 const ClipCompositionWithTracks: React.FC<ClipCompositionProps> = (p) => { const outer = useContext(TrackUrlsCtx); return <TrackUrlsCtx.Provider value={p.trackUrls ?? outer}><ClipCompositionView {...p} /></TrackUrlsCtx.Provider>; };
 export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCompositionWithTracks);
+
+/** A full-frame cover with a slow moving grid, so a stretch with no usable picture reads as a designed graphic moment
+ *  rather than a black hole; the captions and graphics on top carry the words. */
+function CoverLayer({ accent }: { accent: string }) {
+  const f = useCurrentFrame();
+  // Opaque from its first frame: the footage under it is never seen, not even for a fade. Only the grid eases in.
+  const grid = Math.min(1, f / 8);
+  const drift = (f * 0.6) % 120;
+  return (
+    <AbsoluteFill style={{ background: "#0b0b0b" }}>
+      <AbsoluteFill style={{ opacity: grid, backgroundImage: "linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)", backgroundSize: "120px 120px", backgroundPosition: `0 ${drift}px` }} />
+      <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% ${40 + 10 * Math.sin(f / 40)}%, ${accent}22 0%, transparent 60%)` }} />
+    </AbsoluteFill>
+  );
+}

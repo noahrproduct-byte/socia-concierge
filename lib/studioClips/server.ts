@@ -2,6 +2,7 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
+import { coverAndSpell } from "./oneClip";
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { mixForNewCut, mixTrackIds, sanitizeAudioMix } from "./audioMix";
 import { repairCut, reviewCut, type ReviewClip } from "./finishedReview";
@@ -312,12 +313,12 @@ export async function deleteClip(client: Supa, ownerId: string, wsId: string | n
  */
 export async function accountContext(client: Supa, ownerId: string, brandWs: Workspace | null, wsId?: string | null): Promise<AccountContext> {
   const [p, learned, playbook] = await Promise.all([
-    getProfile(client, ownerId, brandWs).catch(() => null) as Promise<{ niche?: string | null; goals?: string | null; brand_detail?: AccountContext["brand"] } | null>,
+    getProfile(client, ownerId, brandWs).catch(() => null) as Promise<{ niche?: string | null; goals?: string | null; brand_name?: string | null; brand_detail?: AccountContext["brand"] } | null>,
     wsId === undefined ? Promise.resolve(null) : studioLearnedLine(client, ownerId, wsId),
     // What goes viral in the niche (lib/nicheScan), read with the service role so a team member's cut gets the owner's playbook.
     nichePlaybookText(createServiceClient() ?? client, brandWs ? `${ownerId}:${brandWs.id}` : ownerId).catch(() => ""),
   ]);
-  return { niche: p?.niche ?? null, location: p?.brand_detail?.location ?? null, goals: p?.goals ?? null, brand: p?.brand_detail ?? null, learned, ownerId, playbook: playbook || null };
+  return { niche: p?.niche ?? null, location: p?.brand_detail?.location ?? null, goals: p?.goals ?? null, brand: p?.brand_detail ?? null, learned, ownerId, playbook: playbook || null, ...(p?.brand_name ? { brandName: p.brand_name } : {}) };
 }
 
 export function toClipInputs(rows: ClipRow[], urls: Record<string, string>): ClipInput[] {
@@ -1050,6 +1051,9 @@ export async function buildFromBrief(client: Supa, args: {
   // "A number on each clip … comment which one" (numberedPick.ts): last, once the clips SOCIA added, the joins and the
   // theme are final, so each number sits on its own shot.
   replaceCut(edl, numberEachShot(edl, prompt));
+  // Footage that must not be seen covered while the voice plays on, and the brand's own spelling (oneClip.ts): after
+  // every step that moves shots, before the checks, which look for any frame of it still shown.
+  replaceCut(edl, coverAndSpell(edl, usable, prompt, acct.brandName));
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
   // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
   // more steps of its own, checks at its end instead (args.check false).

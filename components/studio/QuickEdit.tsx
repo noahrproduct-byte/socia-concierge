@@ -22,6 +22,8 @@
 // watched (components/studio/renderBuild.ts). ClipsStudio owns the uploads.
 // Every step shows what was really measured; a step with nothing to report
 // says nothing. No timer, no estimate, no invented score.
+import { editorAsks, unusableSpans } from "@/lib/studioClips/oneClip";
+import type { ClipCard } from "@/lib/studioClips/types";
 import { handedPlanFor } from "@/lib/studioClips/planHandoff";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -112,6 +114,10 @@ const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_RE.test(f.name);
 /** The words are asked for again this often, for this long (five minutes), as the editor does. */
 const WORDS_EVERY_MS = 3000, WORDS_TRIES = 100;
+/** One clip with a prompt the free word cut can't carry out, on a plan without the AI-made video. */
+const ASKS_LOCKED = "A video made from your prompt is an AI-made video, included from Starter. To cut this clip on your plan, ask only for a tidy cut with captions.";
+/** "a, b and c" */
+const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 /** Several clips at once on a plan without SOCIA's own cuts. */
 export const MANY_LOCKED = "Making one video from several clips is included from Starter. On your plan, drop one clip at a time, or use the full editor to cut them by hand.";
 const LOOK_KEY = "socia.quickEdit.look", BEHIND_KEY = "socia.quickEdit.behind";
@@ -150,7 +156,7 @@ function markPlanLeft(projectId: string) {
   } catch { /* storage off: it stays out for this visit */ }
 }
 
-export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
+export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, cardOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
   viewerId: string;
   /** the clips as ClipsStudio tracks them (their measuring and upload); empty before anything is added */
   locals: LocalClip[];
@@ -172,6 +178,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   understand: (say: (step: string) => void) => Promise<string | null>;
   /** the spoken line SOCIA found that could open a post, for a clip it has watched; null when it found none or has not watched it */
   hookLineOf: (clipId: string) => string | null;
+  /** What SOCIA saw in a clip when it watched it (its moments, rated): a stretch nobody can use sends one clip to the full editor. */
+  cardOf?: (clipId: string) => ClipCard | null;
   onOpenEditor: (buildId: string, title: string) => void;
   /** the person's own edit of these clips, by hand (no AI, nothing counted) */
   onManual: () => void;
@@ -472,9 +480,11 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         base.current = null;
         // A production plan handed over (Help me make a video) is followed by a cut made from the clips; one talking clip
         // stays its own free cut without it (Noah, 2026-12-05: "Free, plan not used"), and the notice says so.
-        if (ids.length > 1 || choice.ref || choice.voice) {
+        // One clip with a prompt that asks for anything beyond a tidy word cut and captions is made by the full editor,
+        // at the price shown (oneClip.ts; Noah: "it should do whatever the prompt tells it to do").
+        if (ids.length > 1 || choice.ref || choice.voice || editorAsks(choice.prompt).length > 0) {
           // Several clips, a reference or a voiceover: the cut is made from what is in them. Their words are heard as part of understanding them.
-          if (canPicture === false) throw new Error(ids.length > 1 ? MANY_LOCKED : "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan.");
+          if (canPicture === false) throw new Error(ids.length > 1 ? MANY_LOCKED : choice.ref || choice.voice ? "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan." : ASKS_LOCKED);
           buildId.current = await fromPicture();
         } else {
           // One clip becomes its own cut (the whole clip, nothing counted).
@@ -518,6 +528,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             if (src && !late && canTranscribe !== false && !carriedBySpeech({ words: src.words, durationSec: src.durationSec, hookLine: hookLineOf(ids[0]) })) {
               byPicture = true;
               setHeard({ words: n, note: "A few words were heard, but they don't carry this clip, so SOCIA cuts it by what is in the picture." });
+            } else if (unusableSpans(cardOf?.(ids[0]), [], src?.words).length > 0) {
+              // A stretch nobody can use (camera covered, pointed at nothing, far too dark): the free cut would show it.
+              byPicture = true;
+              setHeard({ words: n, note: "Part of this clip's picture can't be used, so SOCIA's full editor makes it and covers that part while you keep talking." });
             }
           }
           if (byPicture && canPicture !== false) { buildId.current = await fromPicture(); data = null; }
@@ -742,7 +756,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setFailedAt(cur);
       setStage("error");
     }
-  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, title, onRunning, handed, planData]);
+  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, cardOf, title, onRunning, handed, planData]);
 
   // Different clips are a different video: the next "Make the video" starts a new cut.
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
@@ -923,7 +937,13 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   // ------------------------------------------------------------ the setup ----
   if (stage === "setup") {
     const voiceOk = !voiceOn || (voiceApproved && voiceNotes.trim().length > 0);
-    const picturePath = footageCount > 1 || Boolean(ref) || voiceOn;
+    // What the prompt asks for beyond a tidy word cut (oneClip.ts): any of it, and one clip goes to the full editor.
+    // An already-watched clip with a stretch that can't be shown while its speaker talks goes to the full editor too, and
+    // the price says so before Make the video (not "Free" and a charge after watching).
+    const solo = footageCount === 1 ? locals.find((l) => l.phase !== "error" && l.phase !== "duplicate")?.clip ?? null : null;
+    const soloUnusable = solo ? unusableSpans(cardOf?.(solo.id) ?? solo.card, [], solo.transcript?.words).length > 0 : false;
+    const asks = footageCount === 1 && !ref && !voiceOn ? [...editorAsks(prompt), ...(soloUnusable ? ["covering footage that can't be used"] : [])] : [];
+    const picturePath = footageCount > 1 || Boolean(ref) || voiceOn || asks.length > 0;
     const locked = canPicture === false && picturePath;
     const promptOk = prompt.trim().length >= 3;
     // SOCIA watches the footage before every edit where the plan includes it, a single talking clip too.
@@ -939,7 +959,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       : !promptOk ? "Write what you want your video to look like."
       : reference.reading ? "Wait for SOCIA to finish reading the reference."
       : !voiceOk ? "Approve the voiceover script, or switch the voiceover off."
-      : locked ? (footageCount > 1 ? MANY_LOCKED : "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan.")
+      : locked ? (footageCount > 1 ? MANY_LOCKED : asks.length ? ASKS_LOCKED : "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan.")
       : null;
     const canMake = !why;
     const footage = locals.reduce((a, l) => a + (l.durationSec ?? 0), 0);
@@ -1140,8 +1160,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               {voiceOn && <li><span>Voiceover audio</span><b>{voiceCr} credits</b></li>}
               <li className="is-total"><span>Total</span><b>{total ? `${total} credits` : "Free"}</b></li>
             </ul>
+            {asks.length > 0 && <small>{asks[0] === "what your prompt describes" ? "SOCIA's full editor makes this video and carries out your prompt." : asks[0] === "covering footage that can't be used" ? "Part of this clip's picture can't be used while you talk, so SOCIA's full editor makes this video and covers that part." : `Your prompt asks for ${listAnd(asks.filter((a) => a !== "covering footage that can't be used"))}, so SOCIA's full editor makes this video.`}</small>}
             {!picturePath && canPicture !== false && locals.length > 0 && (
-              <small>SOCIA watches the clip before it edits it. If no one speaks, or the words heard don&apos;t carry the clip, it is cut by the picture instead: an AI-made video, {actionCredits("video_builds")} credits more.</small>
+              <small>SOCIA watches the clip before it edits it. If no one speaks, the words heard don&apos;t carry the clip, or part of the picture can&apos;t be used, it is made by the full editor instead: an AI-made video, {actionCredits("video_builds")} credits more.</small>
             )}
             <div className="qe-make-row">
               <button type="button" className="qe-btn is-primary is-big" disabled={!canMake} onClick={() => void run(choiceNow())}><Scissors size={15} aria-hidden /> Make the video</button>

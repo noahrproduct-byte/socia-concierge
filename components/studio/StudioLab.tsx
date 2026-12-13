@@ -302,6 +302,8 @@ function Lab() {
         const rendered = new URLSearchParams(window.location.search).get("rendered");
         if (rendered) data.renderedReview = true;
         if (rendered === "auto") data.autoQc = true;
+        // ?cover=1: the middle of the sample covered (oneClip.ts), with the brand's spelling on its captions.
+        if (new URLSearchParams(window.location.search).get("cover") && data.build.edl) { const sg = data.build.edl.segments[1]; if (sg) data.build.edl = { ...data.build.edl, covers: [{ id: "cover-1", clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" }], spellings: ["SOCIA"] }; }
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
         if (theme) data.build.edl = applyTheme({ ...data.build.edl, lowerThird: { name: "Noah Reyes", line: "Burger shop, Downtown" } }, theme, { words: Object.fromEntries(data.sources.map((x) => [x.clipId, x.words])) });
         return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" fixture={data} initialPanel={screen === "editor-text" ? "text" : screen === "editor-finish" ? "finish" : "cut"} onBack={noop} />;
