@@ -18,6 +18,10 @@ import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
 import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { storedAskedOf } from "./briefParts";
+import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, coverBeats, keepEveryWord, lookDrift, wordsCut } from "./keepWords";
+import { askedSeconds } from "./profiles";
+import { MAX_BEATS } from "./scenes";
+import { resolveTheme } from "./themes/apply";
 import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
 import { setClip, removeClip, moveClip } from "./audioMix";
@@ -129,6 +133,18 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     const sp = (t: string | undefined) => (t ? respell(t, edl.spellings!) !== t : false);
     if (edl.text.some((t) => sp(t.text)) || (edl.scenes ?? []).some((c) => sp(c.text) || sp(c.label) || (c.lines ?? []).some(sp) || (c.items ?? []).some((x) => sp(x.text)))) out.push({ id: "brand-spelling", area: "text", text: `The brand's name isn't spelled ${edl.spellings.join(", ")} everywhere` });
   }
+  // What the person's words ask of the whole video (keepWords.ts): every word kept, a new beat over covered footage,
+  // one clean look.
+  const talking = clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }));
+  if (asksKeepAll(asked)) {
+    const n = wordsCut(edl, talking).reduce((a, m) => a + m.words.length, 0);
+    if (n) out.push({ id: "words-cut", area: "audio", text: `${n} word${n === 1 ? "" : "s"} you asked to keep ${n === 1 ? "was" : "were"} cut` });
+  }
+  bareCovers(edl, talking).forEach((g, i) => out.push({ id: `cover-bare-${i + 1}`, area: "picture", text: `Nothing new on screen over the covered footage from ${r1(g.at)}s to ${r1(g.end)}s`, at: g.at }));
+  if (asksCleanLook(asked)) {
+    const drift = lookDrift(edl, resolveTheme(edl)?.layout.outro === "lockup");
+    if (drift.length) out.push({ id: "look-drift", area: "text", text: `The clean look you asked for has ${drift.join(" and ")}` });
+  }
   // A line that comes in while a soft transition is still moving is hard to read: it waits for the join to settle,
   // when the line still fits before the video ends and doesn't land on another line in its place on screen.
   edl.text.forEach((t, i) => {
@@ -141,8 +157,21 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   return out;
 }
 
-/** One targeted fix per finding; the rest of the cut is left exactly as it was. */
+/** One targeted fix per finding; the rest of the cut is left exactly as it was. Words the person asked to keep go back
+ *  in first (it moves the shots), and the other fixes are made on that cut. */
 export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[]; left: Finding[] } {
+  if (technicalFindings(edl, clips).some((f) => f.id === "words-cut")) {
+    const asked = edl.brief ? storedAskedOf(edl.brief) : null;
+    const kept = keepEveryWord(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec })), askedSeconds(asked));
+    if (kept) {
+      const rest = repairRest(kept.edl, clips);
+      return { edl: rest.edl, fixed: [`every word you asked to keep is back in (${kept.restored} word${kept.restored === 1 ? "" : "s"}), only the pauses shortened`, ...rest.fixed], left: rest.left };
+    }
+  }
+  return repairRest(edl, clips);
+}
+
+function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[]; left: Finding[] } {
   const findings = technicalFindings(edl, clips);
   if (!findings.length) return { edl, fixed: [], left: [] };
   let out: Edl = { ...edl, text: [...edl.text] };
@@ -158,6 +187,10 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
   if (findings.some((f) => f.id === "brand-spelling") && out.spellings?.length) {
     out = spelled(out);
     fixed.push(`the brand's name spelled ${out.spellings!.join(", ")} in the text and graphics`);
+  }
+  if (findings.some((f) => f.id === "look-drift")) {
+    out = cleanLook(out, resolveTheme(out)?.layout.outro === "lockup");
+    fixed.push("held to the one clean look you asked for: plain lines and a bold ending");
   }
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }
@@ -179,6 +212,13 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
     if (f.id.startsWith("text-in-join-") && f.target && f.at != null) { const id = f.target, at = f.at; out.text = out.text.map((t) => (t.id === id ? { ...t, at, end: Math.max(t.end, r1(at + 1.2)) } : t)); fixed.push(`${f.text.toLowerCase().replace(/ came in during.*/, "")} now comes in once the transition has settled`); continue; }
     // Only SOCIA's own effects are turned down; a level the person set stays theirs (the finding still says it).
     if (f.id.startsWith("sfx-over-speech-") && out.audioMix && f.target && out.audioMix.clips.find((c) => c.id === f.target)?.by === "socia") { out = { ...out, audioMix: setClip(out.audioMix, f.target, { volume: 0.45 }, total) }; fixed.push(`sound effect at ${r1(f.at ?? 0)}s turned down under the talking`); continue; }
+  }
+  // Covered footage with nothing new on screen: a beat every couple of seconds from the words said there, last, once
+  // every line is where it ends up.
+  if (findings.some((f) => f.id.startsWith("cover-bare-"))) {
+    const have = (out.scenes ?? []).filter((c) => c.beat).length;
+    const beats = coverBeats(out, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).slice(0, Math.max(0, MAX_BEATS - have)).map((b, i) => ({ ...b, id: `beat-${have + i + 1}`, text: out.spellings?.length ? respell(b.text, out.spellings) : b.text }));
+    if (beats.length) { out = { ...out, scenes: [...(out.scenes ?? []), ...beats] }; fixed.push(`${beats.length} graphic${beats.length === 1 ? "" : "s"} made from your words over the covered footage, so something new comes on every couple of seconds`); }
   }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);
