@@ -341,7 +341,7 @@ export default function OnboardingFlow({
             {step === "connect" && intro && (
               <>
                 <SioSays large expression="happy" speakAs="happy" title="Hey, I'm SIO." headRef={headRef}>
-                  I&apos;ll help you build a content strategy that fits your goals and your schedule. First, I have a few questions so I can personalize SOCIA for you.
+                  I&apos;ll build a content plan around your goals and your schedule. First, a few quick questions.
                 </SioSays>
                 <div className="ob-actions">
                   <span />
@@ -355,11 +355,11 @@ export default function OnboardingFlow({
             {step === "connect" && !intro && (
               <>
                 <SioSays title="Connect your accounts" headRef={headRef}>
-                  I read your profile and recent posts from each account you connect, so you don&apos;t have to describe them.
+                  I read your profile and recent posts, so you don&apos;t have to describe them.
                 </SioSays>
                 {igStatus && igStatus !== "connected" && RETURN_ERRORS[igStatus] && <div className="ob-err">Instagram {RETURN_ERRORS[igStatus]}</div>}
                 {igInterrupted && !connected.includes("Instagram") && (
-                  <p className="obp-notice" role="status">Instagram didn&apos;t send you back to SOCIA. That happens when it stops to confirm it&apos;s you. You&apos;re signed in to Instagram now, so connect it again and it goes straight through.</p>
+                  <p className="obp-notice" role="status">Instagram stopped to confirm it&apos;s you. You&apos;re signed in now, so connect again and it will go straight through.</p>
                 )}
                 {returned.filter((r) => RETURN_ERRORS[r.code]).map((r) => (
                   <div className="ob-err" key={r.name}>{r.name} {RETURN_ERRORS[r.code]}</div>
@@ -454,7 +454,7 @@ export default function OnboardingFlow({
                   {/* What the business offers: features, menu, products or services, read from its website (lib/brandKnowledge.ts). */}
                   <div className="ob-infield">
                     <span className="s-label">What you offer</span>
-                    <BrandKnowledge intro="Add your website and SOCIA reads what you offer: your app's features, your menu, your products or services. Check the list, or type it yourself. Every script and post names only what's on it." />
+                    <BrandKnowledge intro="Add your website and SOCIA lists what you offer. Check the list or type it yourself. Scripts and posts only mention what's on it." />
                   </div>
                   {u && u.themes.length > 0 && (
                     <div className="ob-themes">
@@ -476,7 +476,7 @@ export default function OnboardingFlow({
             {step === "goal" && (
               <>
                 <SioSays title="What are we working toward?" headRef={headRef}>
-                  Choose what matters most. I&apos;ll build your strategy around it and measure against it. You can change it later in Settings.
+                  Choose what matters most. You can change it later in Settings.
                 </SioSays>
                 <GoalStep ref={goalRef} tableReady={initial.tableReady} connectedPlatforms={connectedPlatforms} today={today} onChosen={setGoalCount}
                   initial={{ main: g0.main_goal, others: g0.other_goals }} suggested={u?.suggested_goal ?? null}
@@ -504,7 +504,7 @@ export default function OnboardingFlow({
                   </button>
                 </div>
                 <p className="ob-note">
-                  Your first weekly plan is being written from this strategy; the bell tells you when it&apos;s ready. Add your audience, voice and what you can produce any time in <Link href="/settings#growth">Settings</Link>.
+                  Your first weekly plan is being written. The bell tells you when it&apos;s ready. Add more about your audience and voice any time in <Link href="/settings#growth">Settings</Link>.
                 </p>
               </>
             )}

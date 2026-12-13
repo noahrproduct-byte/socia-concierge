@@ -41,7 +41,7 @@ export default function CopyFrom({ accounts, limit, onChanged }: { accounts: Dis
         <h2 id="dsc-copy"><Copy size={14} aria-hidden /> Reels to copy from</h2>
         <span className="cx2-micro">{mine.length} of {limit} for this brand</span>
       </div>
-      <p className="dsc-lead">Accounts whose videos you want to copy for their style, on any topic. They aren&apos;t competitors. SOCIA reads their Reels and finds more accounts like them.</p>
+      <p className="dsc-lead">Accounts whose style you want to copy, on any topic. SOCIA reads their Reels and finds more like them.</p>
       <form className="dsc-copy-form" onSubmit={(e) => { e.preventDefault(); if (handle.trim()) void send("POST", handle.trim()); }}>
         <label htmlFor="dsc-copy-handle" className="sr-only">Instagram handle or link</label>
         <input id="dsc-copy-handle" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@handle or Instagram link" autoComplete="off" />

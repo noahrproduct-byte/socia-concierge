@@ -183,7 +183,7 @@ export default function RoutineStep({
             <Choices label="Posting days a week" columns={3} options={POST_DAYS.map((n) => ({ id: String(n), label: `${n} days` }))} value={r.post_days ? String(r.post_days) : ""}
               onChange={(v) => patch({ post_days: Number(v) })} />
             {postDaysNote(r.post_days ?? null, recentPerWeek) && <p className="gp-note" role="status">{postDaysNote(r.post_days ?? null, recentPerWeek)}</p>}
-            <p className="gp-note">A posting day is a day with at least one post, so five posts on one day is still one day. This becomes your weekly target, and you can change it whenever you like.</p>
+            <p className="gp-note">Count days, not posts: five posts on one day is one day. You can change this any time.</p>
           </>
         )}
 

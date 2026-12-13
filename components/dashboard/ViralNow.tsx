@@ -55,7 +55,7 @@ function ReelCard({ r, now, onUse }: { r: ViralReel; now: Date; onUse: (r: Viral
           {r.make ? ` Your version: ${r.make}` : null}
         </p>
         <div className="dash-vn-actions">
-          <Button size="sm" variant="primary" onClick={() => onUse(r)} title="Opens the video editor with a brief written from this video, and the video as the reference when the platform gives its file. You add your own clips; your version is your own.">
+          <Button size="sm" variant="primary" onClick={() => onUse(r)} title="Opens the editor with a brief from this video. You add your own clips.">
             <Clapperboard size={14} aria-hidden /> Use as inspiration
           </Button>
           <a className="dash-vn-open" href={r.url} target="_blank" rel="noopener noreferrer">
@@ -116,8 +116,7 @@ export default function ViralNow() {
 
       {d && d.access && d.reels.length === 0 && (
         <p className="dash-vn-empty">
-          No video in your niche has taken off yet by its own numbers: more than its account&apos;s usual, or past the views bar.
-          Discover shows every video SOCIA has read, and tracking more competitors gives it more to look at.
+          Nothing in your niche has taken off yet. Follow more competitors to give SOCIA more to watch, or browse everything in Discover.
         </p>
       )}
 

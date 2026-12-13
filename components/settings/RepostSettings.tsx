@@ -55,9 +55,9 @@ export default function RepostSettings({ canEdit, planAllows }: { canEdit: boole
         <div className="anc-text">
           <b>Suggest posts to share again</b>
           <span>
-            {s?.enabled === true && "On. The Dashboard shows up to 3 of your best posts that are old enough to share again on the same platform. Each becomes a draft only when you press it, and goes out only when you schedule it."}
+            {s?.enabled === true && "On. Your Dashboard suggests up to 3 past posts worth sharing again. Nothing is drafted or posted until you choose."}
             {s?.enabled === false && "Off. SOCIA doesn't suggest reposts."}
-            {s && " Posts that read as a promotion, an event or a date are never suggested, and neither is a post with a copy already waiting or sent recently."}
+            {s && " Promotions, events, dated posts and recent reposts are never suggested."}
             {s && !planAllows && " Reposting suggestions are on Growth and up."}
             {s && planAllows && !stored && " This needs a database update before it can be turned on (supabase/repost-settings.sql)."}
             {s && planAllows && stored && !canEdit && " The owner or an Admin can change this."}
@@ -81,7 +81,7 @@ export default function RepostSettings({ canEdit, planAllows }: { canEdit: boole
           <label className="repost-check repost-calendar">
             <input type="checkbox" checked={s.toCalendar} disabled={!editable} onChange={() => void save({ ...s, toCalendar: !s.toCalendar })} />
             Put one suggestion a week in my Calendar as a draft
-            <small>SOCIA only makes the draft. It is never scheduled or posted until you do it yourself, and no new one comes while one is waiting.</small>
+            <small>SOCIA only makes the draft. Nothing is scheduled or posted until you do it.</small>
           </label>
           <fieldset className="repost-opt">
             <legend>Platforms</legend>

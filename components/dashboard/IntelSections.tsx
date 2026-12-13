@@ -221,7 +221,7 @@ export function WorksNotes({ works, themes, postsRead, nicheRead = null }: { wor
         </p>
       )}
       {works.length > 0 && <p className="dash-note">Median {works[0].metric} per post for each format, against the account&apos;s own median, from the {postsRead} most recent posts SOCIA read.</p>}
-      <p className="dash-note">Hooks and topics are named from your captions with SOCIA&apos;s tag list. Each needs 3 posts on a platform with 6, and is compared with your median the same way.</p>
+      <p className="dash-note">Hooks and topics come from your captions. Each needs 3 posts, on a platform with at least 6.</p>
       {nicheRead && <p className="dash-note">Niche trends come from {nicheRead.reels} recent Reels by {nicheRead.accounts} accounts that SOCIA last read for Discover. &ldquo;Leads&rdquo; means their median is {LEADS_AT}x their own creators&apos; usual. Other accounts&apos; results, not a forecast for yours.</p>}
     </>
   );

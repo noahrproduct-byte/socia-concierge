@@ -203,7 +203,7 @@ const GoalStep = forwardRef<GoalStepHandle, Props>(function GoalStep({ tableRead
                 {!v.read && (
                   <p className="gp-note" role="status">
                     {v.manual ? "Type where you are now, so progress is measured from it."
-                      : nowValues ? "SOCIA couldn't read where you are now for this goal. You can type it; your starting point is recorded from the account when the numbers arrive."
+                      : nowValues ? "SOCIA couldn't read your starting point yet. Type it, or leave it and SOCIA records it when the numbers arrive."
                       : "Reading where you are now."}
                   </p>
                 )}
