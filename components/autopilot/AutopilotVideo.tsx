@@ -115,7 +115,9 @@ export default function AutopilotVideo({ oppId, buildId, projectHref, title, fil
     if (need === "ok") return;
     if (need !== "none" && !canDraft) return;
     make();
-    return () => abort.current?.abort();
+    // Stopped because the file arrived from elsewhere (another tab or person kept it first): the card shows that file
+    // instead of a frozen progress line. A finished render ("done") stays as it is.
+    return () => { abort.current?.abort(); setPhase((p) => (p.at === "done" ? p : { at: "idle" })); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [need]);
 
