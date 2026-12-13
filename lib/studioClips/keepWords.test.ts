@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, coverBeats, keepEveryWord, lookDrift, wordsCut } from "./keepWords";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { renderPlan } from "./renderCheck";
-import { sanitizeScenes, MAX_SCENES } from "./scenes";
+import { addScene, sanitizeScenes, withPictures, MAX_SCENES } from "./scenes";
 import { timeline } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -23,7 +23,7 @@ describe("keep everything I say", () => {
   it("is read from the prompt, and only when asked", () => {
     expect(asksKeepAll(NOAH)).toBe(true);
     for (const p of ["keep every word", "don't cut any of my words", "Keep all of what I say", "please don't cut anything I say"]) expect(asksKeepAll(p), p).toBe(true);
-    for (const p of ["keep it short", "make a 60 second ad", "keep the best bits", "", null]) expect(asksKeepAll(p), String(p)).toBe(false);
+    for (const p of ["keep it short", "make a 60 second ad", "keep the best bits", "", null, "You don't have to keep everything I say, cut it to 30 seconds", "no need to keep every word", "include all that I say about pricing", "keep every word on screen short"]) expect(asksKeepAll(p), String(p)).toBe(false);
   });
   it("no word is cut: every phrase is back in, in the order said, only the pauses shortened", () => {
     expect(wordsCut(cut(), [CLIP])[0].words.length).toBeGreaterThan(0);
@@ -63,6 +63,32 @@ describe("keep everything I say", () => {
   });
 });
 
+describe("keep everything with more than one clip, and the edges", () => {
+  const B: TranscriptWord[] = [{ text: "look", startMs: 500, endMs: 900, confidence: 1 }];
+  it("the order of the cut stays: a cutaway keeps its place, and each phrase goes with the cut nearest it", () => {
+    const e = cut({ segments: [{ ...seg("s1", 0, 10), role: "opener" }, { id: "s2", clipId: "c2", in: 0, out: 3, role: "body", note: "" }, { ...seg("s3", 20, 30), role: "ending" }], text: [] });
+    const kept = keepEveryWord(e, [CLIP, { id: "c2", words: [], durationSec: 5 }], null)!;
+    const ids = kept.edl.segments.map((s) => s.clipId);
+    const cut2 = ids.indexOf("c2");
+    expect(cut2).toBeGreaterThan(0);
+    expect(cut2).toBeLessThan(ids.length - 1);
+    // Talking before the cutaway's place in the clip plays before it; talking after it, after.
+    expect(Math.max(...kept.edl.segments.slice(0, cut2).map((s) => s.out))).toBeLessThanOrEqual(20);
+    expect(Math.min(...kept.edl.segments.slice(cut2 + 1).map((s) => s.in))).toBeGreaterThanOrEqual(10);
+    expect(wordsCut(kept.edl, [CLIP])).toEqual([]);
+  });
+  it("a lone short word is never a cut too short to see, and a clip with no length still cuts", () => {
+    const one = keepEveryWord(cut({ segments: [{ ...seg("s1", 0.3, 1.2), clipId: "c2", role: "opener" }], text: [] }), [{ id: "c2", words: B, durationSec: 0 }], null);
+    expect(one).toBeNull();
+    const k = keepEveryWord(cut({ segments: [{ ...seg("s1", 2, 3), clipId: "c2", role: "opener" }], text: [] }), [{ id: "c2", words: B, durationSec: 0 }], null)!;
+    expect(k.edl.segments[0].out - k.edl.segments[0].in).toBeGreaterThanOrEqual(0.7);
+  });
+  it("running past the length the cut aimed at is said even without a length in the prompt", () => {
+    const k = keepEveryWord(cut({ targetSec: { min: 10, max: 30 } }), [CLIP], null)!;
+    expect(k.note).toMatch(/longer than the 30 this kind of video usually runs, because keeping every word comes first/);
+  });
+});
+
 describe("covered footage gets a new beat every couple of seconds", () => {
   const covered = () => cut({ segments: [{ ...seg("s1", 0, 64), role: "opener" }], covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 64, why: "you asked not to show the notebook" }], text: [] });
   it("a covered stretch with nothing on screen for over 3 s is found", () => {
@@ -71,12 +97,26 @@ describe("covered footage gets a new beat every couple of seconds", () => {
   it("beats are made from the words said there, never longer than 2 s apart, and don't count against the graphics cap", () => {
     const beats = coverBeats(covered(), [CLIP]);
     expect(beats.length).toBeGreaterThan(8);
-    for (const b of beats) { expect(b.kind).toBe("line"); expect(b.beat).toBe(true); expect(b.text).toMatch(/^w\d+x\d/); }
+    for (const b of beats) { expect(b.kind).toBe("line"); expect(b.beat).toBe(true); expect(b.text).toMatch(/^W\d+x\d/); expect(b.text.split(" ").length).toBeLessThanOrEqual(3); }
     const starts = beats.map((b) => b.atSec!);
     starts.slice(1).forEach((t, i) => expect(t - starts[i]).toBeLessThanOrEqual(2.01));
     const six = Array.from({ length: MAX_SCENES }, (_, i) => ({ id: `g${i}`, kind: "line", key: "", atSec: i, dur: 1, text: "x" }));
     expect(sanitizeScenes([...six, ...beats], new Set(["c1"]))?.length).toBe(MAX_SCENES + beats.length);
     expect(sanitizeScenes([...six, ...six], new Set(["c1"]))?.length).toBe(MAX_SCENES);
+  });
+  it("adding a graphic in the editor, or the graphics step, keeps the beats", () => {
+    const e = covered();
+    const beats = coverBeats(e, [CLIP]);
+    const six = Array.from({ length: MAX_SCENES }, (_, i) => ({ id: `g${i}`, kind: "line" as const, key: "", atSec: i * 1.5, dur: 1, text: "x" }));
+    const withAll = { ...e, scenes: [...six, ...beats] };
+    const added = addScene(withAll, { c1: W }, { id: "new", kind: "line", key: "", atSec: 20, dur: 1, text: "mine" });
+    expect(added.filter((c) => c.beat).length).toBe(beats.length);
+    expect(added.some((c) => c.text === "mine")).toBe(true);
+    expect(added.filter((c) => !c.beat).length).toBe(MAX_SCENES);
+    expect(withPictures(withAll, [], { c1: W }).filter((c) => c.beat).length).toBe(beats.length);
+  });
+  it("b-roll over a covered stretch is something on screen", () => {
+    expect(bareCovers({ ...covered(), broll: [{ id: "b1", clipId: "c1", in: 0, out: 30, at: 36 }] as Edl["broll"] }, [CLIP])).toEqual([]);
   });
   it("the finished-video check adds them and nothing bare is left", () => {
     const r = repairCut(covered(), review);

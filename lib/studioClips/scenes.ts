@@ -432,9 +432,11 @@ export { captionKey };
 export function withPictures(edl: Edl, pictures: EdlScene[], words: Record<string, TranscriptWord[] | null | undefined>): EdlScene[] {
   const pics = sceneSpans({ ...edl, scenes: pictures.slice(0, MAX_SCENES) }, words);
   const gap = Math.round(GAP_SEC * FPS);
-  const others = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => s.kind !== "picture" && s.kind !== "effect") }, words)
-    .filter((o) => !pics.some((p) => o.from < p.from + p.durationInFrames + gap && p.from < o.from + o.durationInFrames + gap));
-  return [...pics, ...others.slice(0, Math.max(0, MAX_SCENES - pics.length))].sort((a, b) => a.from - b.from).map((x, i) => ({ ...x.scene, id: `g${i + 1}` }));
+  const clear = (o: SceneSpan) => !pics.some((p) => o.from < p.from + p.durationInFrames + gap && p.from < o.from + o.durationInFrames + gap);
+  const others = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => s.kind !== "picture" && s.kind !== "effect" && !s.beat) }, words).filter(clear);
+  // Beats over covered footage (keepWords.ts) are outside the cap: kept where no picture lands on them.
+  const beats = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => s.beat) }, words).filter(clear);
+  return [...pics, ...others.slice(0, Math.max(0, MAX_SCENES - pics.length)), ...beats].sort((a, b) => a.from - b.from).map((x, i) => ({ ...x.scene, id: x.scene.beat ? `beat-${i + 1}` : `g${i + 1}` }));
 }
 
 const FIGURE_LIKE = /^[$£€]?\d[\d,.]*(%|x|k|m|\+)?$/i;
@@ -476,5 +478,7 @@ export function addScene(edl: Edl, words: Record<string, TranscriptWord[] | null
   if (!mine) return edl.scenes ?? [];
   const gap = Math.round(GAP_SEC * FPS);
   const kept = sceneSpans(edl, words).filter((o) => !(o.from < mine.from + mine.durationInFrames + gap && mine.from < o.from + o.durationInFrames + gap));
-  return [...kept, mine].sort((a, b) => a.from - b.from).slice(0, MAX_SCENES).map((x, k) => ({ ...x.scene, id: `g${k + 1}` }));
+  // The cap counts the graphics, not the beats over covered footage (keepWords.ts), which stay unless this one lands on them.
+  const graphics = [...kept.filter((x) => !x.scene.beat).slice(0, MAX_SCENES - 1), mine];
+  return [...graphics, ...kept.filter((x) => x.scene.beat)].sort((a, b) => a.from - b.from).map((x, k) => ({ ...x.scene, id: x.scene.beat ? `beat-${k + 1}` : `g${k + 1}` }));
 }

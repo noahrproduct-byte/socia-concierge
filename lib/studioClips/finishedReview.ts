@@ -165,7 +165,7 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
     const kept = keepEveryWord(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec })), askedSeconds(asked));
     if (kept) {
       const rest = repairRest(kept.edl, clips);
-      return { edl: rest.edl, fixed: [`every word you asked to keep is back in (${kept.restored} word${kept.restored === 1 ? "" : "s"}), only the pauses shortened`, ...rest.fixed], left: rest.left };
+      return { edl: rest.edl, fixed: [`every word you asked to keep is back in (${kept.restored} word${kept.restored === 1 ? "" : "s"}), only the pauses shortened${kept.longer ? `; ${kept.longer}` : ""}`, ...rest.fixed], left: rest.left };
     }
   }
   return repairRest(edl, clips);
@@ -189,8 +189,11 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
     fixed.push(`the brand's name spelled ${out.spellings!.join(", ")} in the text and graphics`);
   }
   if (findings.some((f) => f.id === "look-drift")) {
-    out = cleanLook(out, resolveTheme(out)?.layout.outro === "lockup");
-    fixed.push("held to the one clean look you asked for: plain lines and a bold ending");
+    const lockup = resolveTheme(out)?.layout.outro === "lockup";
+    const drift = lookDrift(out, lockup);
+    out = cleanLook(out, lockup);
+    const done = [drift.includes("a rubber stamp graphic") ? "the stamp is a plain line" : "", drift.includes("a script font") ? "the script font is a bold sans" : "", drift.includes("a script ending") || out.endCard ? "the ending is the bold one" : ""].filter(Boolean);
+    fixed.push(`held to the one clean look you asked for: ${done.join(", ")}`);
   }
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }

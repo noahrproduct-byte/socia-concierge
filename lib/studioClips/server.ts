@@ -1012,7 +1012,8 @@ export async function buildFromBrief(client: Supa, args: {
     if (!kept) return;
     // Joined and checked again, never tightened: tightening drops earlier takes and false starts, which are words said.
     Object.assign(edl, finishCut(kept.edl, forEdl, said, { tighten: false }), { targetSec: kept.edl.targetSec });
-    if (!edl.notes.includes(kept.note)) edl.notes.push(kept.note);
+    // The note of the tightening that took the words out no longer holds; this one says what the cut is now.
+    edl.notes = [...edl.notes.filter((n) => !SPEECH_NOTE.test(n) && !n.startsWith("You asked to keep everything you say")), kept.note];
   };
   keepWords();
   edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));

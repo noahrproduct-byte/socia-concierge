@@ -21,15 +21,21 @@ type WordsClip = { id: string; words: TranscriptWord[] | null | undefined; durat
 
 /** Whether the person asked for every word they say to stay in. */
 export function asksKeepAll(prompt: string | null | undefined): boolean {
-  const p = (prompt ?? "").toLowerCase();
-  return /\b(keep|leave|use|include)\s+(in\s+)?(absolutely\s+)?(everything|all)\s+(of\s+)?(what\s+|that\s+)?(i|we)\s+(say|said|talk about)\b/.test(p)
-    || /\b(keep|leave in|use|include)\s+(every|each)\s+(single\s+)?word\b/.test(p)
-    || /\b(don'?t|do not|never)\s+cut\s+(any|out any|a single)\s+(of\s+)?(my\s+|the\s+)?words?\b/.test(p)
-    || /\b(don'?t|do not|never)\s+cut\s+(anything|out anything)\s+(i|we)\s+(say|said)\b/.test(p);
+  // Each sentence on its own: "you don't have to keep everything I say" or "no need to keep every word" turn it round,
+  // and "everything I say about pricing" or "every word on screen" ask for something narrower.
+  return (prompt ?? "").toLowerCase().split(/[.!?\n;]+/).some((p) => {
+    if (/\b(don'?t|do not|doesn'?t|no|not|never)\s+(have|need|got)?\s*(to\s+)?(keep|leave|use|include)\b|\bno need to\b|\bnot (all|every)\b/.test(p)) return false;
+    const end = "(?!\\s+(about|on|in the|for|when|from|of the)\\b)";
+    return new RegExp(`\\b(keep|leave|use|include)\\s+(in\\s+)?(absolutely\\s+)?(everything|all)\\s+(of\\s+)?(what\\s+|that\\s+)?(i|we)\\s+(say|said)\\b${end}`).test(p)
+      || new RegExp(`\\b(keep|leave in|use|include)\\s+(every|each)\\s+(single\\s+)?(word|thing i say)\\b${end}`).test(p)
+      || /\b(don'?t|do not|never)\s+cut\s+(any|out any|a single)\s+(of\s+)?(my\s+|the\s+)?words?\b/.test(p)
+      || /\b(don'?t|do not|never)\s+cut\s+(anything|out anything)\s+(i|we)\s+(say|said)\b/.test(p);
+  });
 }
 
-/** Pauses longer than this between words are shortened to KEEP_PAD on each side; shorter ones stay as said. */
-const KEEP_GAP = 0.6, KEEP_PAD = 0.15;
+/** Pauses longer than this between words are shortened to KEEP_PAD on each side; shorter ones stay as said. A phrase
+ *  is never shorter than KEEP_MIN, so the cut's own check never drops it as too short to see (cutCheck.ts). */
+const KEEP_GAP = 0.6, KEEP_PAD = 0.15, KEEP_MIN = 0.7;
 const spoken = (words: TranscriptWord[] | null | undefined) => (words ?? []).filter((w) => w.text.trim() && w.endMs > w.startMs).slice().sort((a, b) => a.startMs - b.startMs);
 
 /** The words of `clip` no cut of `edl` plays (each counted once). */
@@ -45,14 +51,19 @@ export function wordsCut(edl: Pick<Edl, "segments">, clips: WordsClip[]): { clip
 /** One clip's talking as cuts: every word in, pauses over KEEP_GAP shortened. */
 function phrases(c: WordsClip): { in: number; out: number }[] {
   const ws = spoken(c.words);
+  const len = c.durationSec > 0 ? c.durationSec : Infinity;
   const out: { in: number; out: number }[] = [];
   for (const w of ws) {
     const a = w.startMs / 1000, b = w.endMs / 1000;
     const last = out.at(-1);
-    if (last && a - (last.out - KEEP_PAD) <= KEEP_GAP) last.out = Math.min(c.durationSec, b + KEEP_PAD);
-    else out.push({ in: Math.max(0, a - KEEP_PAD), out: Math.min(c.durationSec || b + KEEP_PAD, b + KEEP_PAD) });
+    if (last && a - (last.out - KEEP_PAD) <= KEEP_GAP) last.out = Math.min(len, b + KEEP_PAD);
+    else out.push({ in: Math.max(0, a - KEEP_PAD), out: Math.min(len, b + KEEP_PAD) });
   }
-  return out.map((p) => ({ in: r2(p.in), out: r2(p.out) }));
+  for (const p of out) if (p.out - p.in < KEEP_MIN) { const grow = (KEEP_MIN - (p.out - p.in)) / 2; p.in = Math.max(0, p.in - grow); p.out = Math.min(len, p.in + KEEP_MIN); }
+  // Grown phrases may now touch: one cut each way.
+  const merged: typeof out = [];
+  for (const p of out) { const last = merged.at(-1); if (last && p.in <= last.out) last.out = Math.max(last.out, p.out); else merged.push({ ...p }); }
+  return merged.map((p) => ({ in: r2(p.in), out: r2(p.out) }));
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -69,27 +80,40 @@ function remap(before: Edl, after: Edl, t: number): number | null {
 }
 
 /**
- * The cut with every word of its talking clips in: each talking clip's cuts become its phrases, in the order said, where
- * its first cut stood; shots of other clips stay where they were. Lines, graphics placed by time and b-roll move with
- * the moment they sat on (the ending's line stays at the end). Null when no word was missing.
+ * The cut with every word of its talking clips in. Each phrase goes to the cut of its clip nearest it in the clip
+ * (the one it overlaps most, else the last one before it), in the order said; so the order of the cut, and the shots
+ * of other clips between, stay as they were. Lines, graphics placed by time and b-roll move with the moment they sat
+ * on (the ending's line stays at the end). Null when no word was missing.
  */
-export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | null): { edl: Edl; note: string; restored: number } | null {
+export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | null): { edl: Edl; note: string; restored: number; longer: string } | null {
   const missing = wordsCut(edl, clips);
   if (!missing.length) return null;
   const restored = missing.reduce((a, m) => a + m.words.length, 0);
   const redo = new Map(missing.map((m) => [m.clipId, clips.find((c) => c.id === m.clipId)!]));
-  const segments: EdlSegment[] = [];
-  const done = new Set<string>();
-  for (const s of edl.segments) {
-    const c = redo.get(s.clipId);
-    if (!c) { segments.push(s); continue; }
-    if (done.has(c.id)) continue;
-    done.add(c.id);
-    // The clip's own settings (its frame, its look) carry over; per-moment ones (speed, punches, joins) don't.
-    const { motion: _m, punches: _p, transition: _t, voiceTail: _v, purpose: _u, ...keep } = s;
-    for (const p of phrases(c)) segments.push({ ...keep, id: "", in: p.in, out: p.out, role: "body", volume: s.volume === 0 ? undefined : s.volume });
+  // Each talking clip's phrases, handed to the cut of that clip they belong with.
+  const home = new Map<number, { in: number; out: number }[]>();
+  for (const c of redo.values()) {
+    const mine = edl.segments.map((s, k) => ({ s, k })).filter((x) => x.s.clipId === c.id && x.s.volume !== 0);
+    if (!mine.length) continue;
+    for (const p of phrases(c)) {
+      const ov = (x: { s: EdlSegment }) => Math.min(p.out, x.s.out) - Math.max(p.in, x.s.in);
+      const best = mine.reduce((b, x) => (ov(x) > ov(b) ? x : b), mine[0]);
+      const before = [...mine].sort((a, b) => a.s.in - b.s.in).filter((x) => x.s.in <= p.in).at(-1);
+      const k = ov(best) > 0 ? best.k : (before ?? [...mine].sort((a, b) => a.s.in - b.s.in)[0]).k;
+      home.set(k, [...(home.get(k) ?? []), p]);
+    }
   }
-  segments.forEach((s, i) => { s.id = `s${i + 1}`; s.role = i === 0 ? "opener" : i === segments.length - 1 && segments.length >= 3 ? "ending" : "body"; if (s.volume === undefined) delete s.volume; });
+  const segments: EdlSegment[] = [];
+  edl.segments.forEach((s, k) => {
+    if (!redo.has(s.clipId) || s.volume === 0) { segments.push({ ...s }); return; }
+    const ps = (home.get(k) ?? []).sort((a, b) => a.in - b.in);
+    // The shot's own settings carry over (its frame, look, theme motion); a speed change and punch-ins were for its old
+    // span. Its join stays on its first phrase; the phrases after it cut hard.
+    const { punches: _p, voiceTail: _v, ...keep } = s;
+    const motion = s.motion?.speed ? undefined : s.motion;
+    ps.forEach((p, n) => { const seg: EdlSegment = { ...keep, id: "", in: p.in, out: p.out }; if (motion) seg.motion = motion; else delete seg.motion; if (n > 0) delete seg.transition; segments.push(seg); });
+  });
+  segments.forEach((s, i) => { s.id = `s${i + 1}`; s.role = i === 0 ? "opener" : i === segments.length - 1 && segments.length >= 3 ? "ending" : "body"; });
   const total = segments.reduce((a, s) => a + (s.out - s.in), 0);
   const next: Edl = { ...edl, segments, targetSec: { min: Math.min(edl.targetSec.min, Math.floor(total)), max: Math.max(edl.targetSec.max, Math.ceil(total) + 1) } };
   const oldEnd = edl.segments.length ? timeline(edl).durationSec : 0;
@@ -98,8 +122,10 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
   next.text = edl.text.map((x) => { const at = move(x.at, x.role === "cta"); return { ...x, at, end: r2(Math.min(newEnd, at + (x.end - x.at))) }; });
   if (edl.scenes) next.scenes = edl.scenes.map((c) => (c.atSec != null ? { ...c, atSec: move(c.atSec, false) } : c));
   if (edl.broll) next.broll = edl.broll.map((b) => ({ ...b, at: move(b.at, false) }));
-  const longer = askedSec && newEnd > askedSec + 1 ? ` It runs ${Math.round(newEnd)} seconds, longer than the ${askedSec} you asked for, because keeping every word comes first.` : "";
-  return { edl: next, restored, note: `You asked to keep everything you say, so every word is in and only the pauses are shortened.${longer}` };
+  // Running past the length asked for, or past the length the cut was aiming at: said, never hidden.
+  const over = askedSec && newEnd > askedSec + 1 ? askedSec : !askedSec && newEnd > edl.targetSec.max + 1 ? edl.targetSec.max : null;
+  const longer = over ? `it runs ${Math.round(newEnd)} seconds, longer than the ${over} ${askedSec ? "you asked for" : "this kind of video usually runs"}, because keeping every word comes first` : "";
+  return { edl: next, restored, longer, note: `You asked to keep everything you say, so every word is in and only the pauses are shortened.${longer ? ` ${longer[0].toUpperCase()}${longer.slice(1)}.` : ""}` };
 }
 
 // ------------------------------------------------------------------ beats over covered stretches ----
@@ -107,7 +133,8 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
 /** A covered stretch with nothing new on screen for longer than this gets beats. */
 export const BEAT_GAP = 3;
 const BEAT_SEC = 2;
-const FILLER = /^(um+|uh+|er+|ah+|like|so|and|but|you know|i mean|basically|actually|just|kind of|sort of)$/i;
+/** Words a headline leaves out: the captions carry the sentence, the beat names what it is about ("One platform"). */
+const SMALL = new Set("um umm uh uhh er ah like so and but or the a an to of in on at for with from by is are was were be been it it's its this that these those i i'm me my we our you your they them he she his her just really very basically actually kind sort then there here what which who how when where why can will would could should do does did have has had not if as up out about into than also all some any more most get got make makes made going gonna want".split(" "));
 
 /** The words heard in the finished video, in output seconds. */
 function heard(edl: Edl, clips: WordsClip[]): { text: string; at: number }[] {
@@ -124,6 +151,7 @@ export function bareCovers(edl: Edl, clips: WordsClip[]): { at: number; end: num
   const busy = [
     ...sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps).map((s) => ({ at: s.from / fps, end: (s.from + s.durationInFrames) / fps })),
     ...edl.text.filter((t) => t.text.trim()).map((t) => ({ at: t.at, end: t.end })),
+    ...(edl.broll ?? []).map((b) => ({ at: b.at, end: b.at + (b.out - b.in) })),
   ].sort((a, b) => a.at - b.at);
   const out: { at: number; end: number }[] = [];
   for (const c of covers) {
@@ -146,9 +174,12 @@ export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
   for (const g of bareCovers(edl, clips)) {
     for (let t = g.at; t < g.end - 0.8; t += BEAT_SEC) {
       const end = Math.min(g.end, t + BEAT_SEC);
-      const said = words.filter((w) => w.at >= t - 0.2 && w.at < end).map((w) => w.text.replace(/[^\p{L}\p{N}%$'’.,!?-]/gu, "")).filter((w) => w && !FILLER.test(w.replace(/[.,!?]/g, "")));
+      // A headline of what is said there: its content words, at most three, never the whole caption again.
+      const said = words.filter((w) => w.at >= t - 0.2 && w.at < end).map((w) => w.text.replace(/[^\p{L}\p{N}%$'’-]/gu, "")).filter((w) => w && !SMALL.has(w.toLowerCase()));
       if (!said.length) continue;
-      const text = said.slice(0, 6).join(" ").replace(/[,]+$/, "");
+      const head = said.slice(0, 3).join(" ");
+      const text = head[0].toUpperCase() + head.slice(1);
+      if (out.at(-1)?.text.toLowerCase() === text.toLowerCase()) { out.at(-1)!.dur = r2(end - out.at(-1)!.atSec!); continue; }
       out.push({ id: `beat-${out.length + 1}`, kind: "line", key: "", atSec: r2(t), dur: r2(end - t), text, beat: true });
     }
   }
@@ -159,7 +190,7 @@ export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
 
 /** Whether the person named a clean, plain look (black and white, minimal, modern, a tech ad). */
 export function asksCleanLook(prompt: string | null | undefined): boolean {
-  return /\b(black and white|black & white|b&w|monochrome|minimal(ist)?|clean (look|style|feel|design)|modern (look|style|feel|motion graphics)|tech ad|apple style|sleek)\b/i.test(prompt ?? "");
+  return /\b(black and white|black & white|b&w|monochrome|minimal(ist)? (look|style|design|aesthetic)|clean (look|style|feel|design|aesthetic)|modern (look|style|feel|motion graphics)|tech ad|apple style|sleek (look|style|design))\b/i.test(prompt ?? "");
 }
 
 /** Faces outside one bold sans look. */
@@ -169,7 +200,7 @@ const SCRIPT_FONTS = new Set(["kaushan"]);
 export function lookDrift(edl: Edl, lockup = false): string[] {
   const out: string[] = [];
   if ((edl.scenes ?? []).some((c) => c.kind === "effect" && c.fx === "stamp")) out.push("a rubber stamp graphic");
-  if (SCRIPT_FONTS.has(edl.style?.font ?? "") || edl.style?.captions.preset === "script") out.push("a script font");
+  if (SCRIPT_FONTS.has(edl.style?.font ?? "") || edl.style?.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((c) => c.preset === "script")) out.push("a script font");
   if (lockup) out.push("a script ending");
   return out;
 }
@@ -184,6 +215,7 @@ export function cleanLook(edl: Edl, lockup = false): Edl {
     ...edl,
     ...(scenes ? { scenes } : {}),
     ...(style ? { style } : {}),
+    ...(edl.captionOverrides ? { captionOverrides: Object.fromEntries(Object.entries(edl.captionOverrides).map(([k, c]) => { if (c.preset !== "script") return [k, c]; const { preset: _p, ...rest } = c; return [k, rest]; })) } : {}),
     ...(edl.endCard ? { endCard: { ...edl.endCard, look: "bold" as const } } : {}),
     ...(lockup && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
   };
