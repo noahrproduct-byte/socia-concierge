@@ -232,10 +232,10 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
   }
 }
 
-/** A failure the customer can read: plan and storage messages as they are, anything technical as a plain sentence. */
 /** Why an idea can't be made when every take of it carries text from an earlier edit. */
 export const BURNED_ONLY = "Every take for this video has text from an earlier edit on it. Film it again without text and Autopilot will use that.";
 
+/** A failure the customer can read: plan and storage messages as they are, anything technical as a plain sentence. */
 export function friendly(msg: string, refunded: boolean): string {
   if (/plan|storage|limit|clip|credits?/i.test(msg) && msg.length < 200 && !/\b(TypeError|undefined|null|stack|ECONN|fetch failed)\b/.test(msg)) return msg;
   return refunded ? "The video didn't come out this time. The credits were given back." : "The video didn't come out this time. If credits were taken, they will be given back.";
@@ -295,7 +295,7 @@ async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildI
   const copyOf = new Map(copies.map((r) => [r.fingerprint, r.id]));
   const onCopy = beats.flatMap((b) => { const id = copyOf.get(obs.get(b.clipId)?.fingerprint ?? ""); return id ? [{ ...b, clipId: id }] : []; });
   let track: { trackId: string; name: string; path: string; known: boolean } | null = null;
-  let unread = false;
+  let unread = false, noFit = false;
   if (montage) {
     const tracks = await playlistForEdit(svc, ownerId, wsId).catch(() => null);
     const pick = tracks ? pickByMood(tracks, "upbeat warm playful") : null;
@@ -304,10 +304,11 @@ async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildI
     const ok = t ? await loadTrack(svc, ownerId, wsId, t.id).then((x) => Boolean(x?.ready)).catch(() => false) : false;
     if (t && ok) track = { trackId: t.id, name: t.name, path: t.path, known: Boolean(pick) };
     else if (tracks === null || (t && !ok)) unread = true;
+    else if (tracks.length) noFit = true;
   }
   const { data } = await svc.from("studio_builds").select("edl").eq("id", buildId).eq("user_id", ownerId).maybeSingle();
   const edl = (data as { edl: Edl | null } | null)?.edl;
   if (!edl) return;
-  const done = finishAutopilotCut(edl, { montage, beats: onCopy, track, musicUnread: unread, process: kind === "process" });
+  const done = finishAutopilotCut(edl, { montage, beats: onCopy, track, musicUnread: unread, noFit, process: kind === "process" });
   await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) });
 }

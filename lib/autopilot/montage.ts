@@ -29,24 +29,31 @@ export function burnedText(card: Pick<ClipCard, "subject" | "action" | "setting"
   for (const t of texts) {
     // Each clause on its own, so "a sign reads Salvos; no other text" is judged part by part.
     for (const part of t.split(/[;,.]|\bbut\b/i)) {
-      if (!BURNED.some((re) => re.test(part))) continue;
       if (NOT_EDIT.test(part)) continue;
+      if (!STRONG.some((re) => re.test(part)) && !(WEAK.some((re) => re.test(part)) && !IN_ROOM.test(part))) continue;
       return t.trim().slice(0, 120);
     }
   }
   return null;
 }
 const OVERLAY = "(?:text|title|titles|caption|captions|words?|lettering|subtitles?|graphic|headline)";
-const BURNED = [
-  new RegExp(`\\b(?:on[- ]?screen|burn(?:ed|t)[- ]?in|overlaid|superimposed|added|edited[- ]in)\\s+${OVERLAY}\\b`, "i"),
+/** Words that only mean an edit: they count even when the same phrase names a thing in the room. */
+const STRONG = [
+  new RegExp(`\\b(?:on[- ]?screen|burn(?:ed|t)[- ]?in|overlaid|superimposed|edited[- ]in)\\s+${OVERLAY}\\b`, "i"),
   new RegExp(`\\b${OVERLAY}\\s+(?:overlay|overlaid|on[- ]?screen|burn(?:ed|t)[- ]?in|superimposed)\\b`, "i"),
-  new RegExp(`\\b${OVERLAY}\\s+(?:across|over|at)\\s+(?:the\\s+)?(?:top|bottom|middle|centre|center|frame|picture|image|video|shot|screen|footage)\\b`, "i"),
-  new RegExp(`\\b(?:written|printed|typed|placed)\\s+(?:over|across|on(?:to)?)\\s+(?:the\\s+)?(?:frame|picture|image|video|shot|footage)\\b`, "i"),
-  new RegExp(`\\b(?:title|caption|subtitle)\\s+(?:reading|reads|saying|says)\\b`, "i"),
+  new RegExp(`\\b(?:written|printed|typed|placed)\\s+(?:over|across|on(?:to)?)\\s+(?:the\\s+)?(?:frame|picture|image|video|footage)\\b`, "i"),
   /\b(?:text overlay|title card|title text|graphic title|lower third)\b/i,
 ];
-/** Not text an edit added: none at all, a screen being filmed or recorded, or words on a thing in the room. */
-const NOT_EDIT = /\b(?:no|without|free of|not any|zero)\s+(?:\S+\s+){0,2}(?:text|titles?|captions?|subtitles?|overlays?|graphics?|words?|lettering)\b|\b(?:screen ?recording|screen ?capture|screenshot|dashboard|laptop|monitor|phone screen|app screen|computer screen|website|browser)\b|\b(?:sign|signs|signage|menu|label|board|chalkboard|poster|packag\w*|box|logo|banner|storefront|shirt|apron|mug|cup|bag|receipt|neon)\b/i;
+/** Words that may also describe a thing filmed in the room (a menu's text across the top): only without one named. */
+const WEAK = [
+  new RegExp(`\\badded\\s+${OVERLAY}\\b`, "i"),
+  new RegExp(`\\b${OVERLAY}\\s+(?:across|over|at)\\s+(?:the\\s+)?(?:top|bottom|middle|centre|center|frame|picture|image|video|shot|screen|footage)\\b`, "i"),
+  new RegExp(`\\b(?:title|caption|subtitle)\\s+(?:reading|reads|saying|says)\\b`, "i"),
+];
+/** None at all, or a screen being filmed or recorded: never text an edit added. */
+const NOT_EDIT = /\b(?:no|without|free of|not any|zero)\s+(?:\S+\s+){0,2}(?:text|titles?|captions?|subtitles?|overlays?|graphics?|words?|lettering)\b|\b(?:screen ?recording|screen ?capture|screenshot|dashboard|laptop|monitor|phone screen|app screen|computer screen|website|browser)\b/i;
+/** A thing in the room that carries words of its own. */
+const IN_ROOM = /\b(?:sign|signs|signage|menu|label|board|chalkboard|poster|packag\w*|box|logo|banner|storefront|shirt|apron|mug|cup|bag|receipt|neon)\b/i;
 
 /** The goal words of the brand's call to action, from what the brand wrote as its goals, or null. Never invented. */
 export function goalWords(goals: string | null | undefined): string | null {
@@ -160,7 +167,8 @@ export function orderByBeats(segments: SegLike[], beats: BeatOnCopy[], opts: { t
   // A payoff shot first stays a tease only when another payoff shot (not the same frames) ends the video.
   const first = kept[0];
   const tease = first.n === 0 && isPayoff(first.i) && payoffs.some((t) => t !== first && !(t.s.clipId === first.s.clipId && t.s.in < first.s.out && t.s.out > first.s.in)) ? first : null;
-  const rest = kept.filter((t) => t !== tease).sort((a, b) => a.i - b.i || a.s.in - b.s.in);
+  // The payoff ends the video wherever the plan listed it: every other shot by beat, then the payoff shots.
+  const rest = kept.filter((t) => t !== tease).sort((a, b) => Number(isPayoff(a.i)) - Number(isPayoff(b.i)) || a.i - b.i || a.s.in - b.s.in);
   let ordered = [...(tease ? [tease.s] : []), ...rest.map((t) => t.s)];
   // A process video opens on the result: a short piece of the payoff shot's last moments, the full shot still at the end.
   if (opts.tease && !tease && payoffs.length && kept.length > 1) {
@@ -181,6 +189,8 @@ export type FinishInput = {
   beats: BeatOnCopy[];
   /** the playlist track chosen for a montage, with how it was chosen, or null when the playlist has none */
   track: { trackId: string; name: string; path: string; known: boolean } | null;
+  /** the playlist has tracks, but none is known to suit this video */
+  noFit?: boolean;
   /** the playlist or the chosen track couldn't be read or checked just now */
   musicUnread?: boolean;
   /** a process video: it opens on a short tease of the result */
@@ -209,6 +219,8 @@ export function finishAutopilotCut(edl: Edl, f: FinishInput): { edl: Edl; notes:
       notes.push(f.track.known ? `Music: "${f.track.name}" from your playlist, with the clips' own sound low under it.` : `Music: "${f.track.name}" from your playlist. No track there is known to suit this mood, so change it in the editor if it doesn't fit.`);
     } else if (f.musicUnread && !out.soundtrack) {
       notes.push("No music yet: your playlist couldn't be read just now. Add a track in the editor.");
+    } else if (f.noFit && !out.soundtrack) {
+      notes.push("No music yet: the tracks in your playlist read as dark, dramatic or romantic, which doesn't suit this video. Add a brighter track in the editor.");
     } else if (!out.soundtrack) {
       notes.push("No music yet: your playlist has no tracks. Add one in the editor and it plays under the clips.");
     }

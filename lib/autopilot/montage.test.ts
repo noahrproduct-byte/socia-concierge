@@ -69,7 +69,9 @@ describe("a process idea with no one talking is a music-led montage, never capti
     expect(withTrack.edl.captions).toBeNull();
     const without = finishAutopilotCut(edl, { montage: true, beats: [], track: null });
     expect(without.edl.soundtrack).toBeUndefined();
-    expect(without.notes.join(" ")).toMatch(/No music yet/);
+    expect(without.notes.join(" ")).toMatch(/No music yet: your playlist has no tracks/);
+    const unsuited = finishAutopilotCut(edl, { montage: true, beats: [], track: null, noFit: true });
+    expect(unsuited.notes.join(" ")).not.toMatch(/has no tracks/);
   });
 
   it("tells the model to edit it as a montage and never caption the sound", () => {
@@ -93,6 +95,7 @@ describe("clips with text from an earlier edit on the picture are skipped", () =
     expect(burnedText(card({ subject: "pizza", action: "x", setting: "y", tags: ["text overlay"] }))).toBe("text overlay");
     const note = (t: string) => burnedText(card({ subject: "pizza", action: "x", setting: "y", quality: { visual: "ok", audio: "ok", notes: [t] } }));
     for (const t of ["white title text \"The Process\" across the top", "words 'The Process' written over the frame", "caption reading The Process", "graphic title over the dough"]) expect(note(t)).toBe(t);
+    for (const t of ["on-screen text \"The Process\" over the dough on a wooden board", "title text The Process across the top of the pizza box", "text overlay above the menu-style layout"]) expect(note(t)).toBe(t);
     for (const t of ["no on-screen text", "clean frame, no subtitles", "laptop screen recording with on-screen text of the dashboard", "the menu board text across the top"]) expect(note(t)).toBeNull();
   });
 
@@ -151,6 +154,12 @@ describe("process beats stay in real order", () => {
     expect(fixed.map((s) => s.id)).toEqual(["e-tease", "a", "b", "e"]);
     expect(fixed[0]).toMatchObject({ clipId: "E", in: 3.5, out: 5, role: "opener" });
     expect(fixed[3]).toMatchObject({ in: 2, out: 5, role: "ending" });
+  });
+
+  it("ends on the payoff even when the plan lists a beat after it", () => {
+    const plan = [beats[0], { role: "payoff" as const, clipId: "E", start: 2, end: 5, label: "cheese pull" }, { role: "detail" as const, clipId: "F", start: 0, end: 2, label: "the crust" }];
+    const fixed = orderByBeats([seg("a", "A", 0, 2), seg("e", "E", 2, 5), seg("f", "F", 0, 2)], plan)!;
+    expect(fixed.map((s) => s.id)).toEqual(["a", "f", "e"]);
   });
 
   it("leaves a cut that is already in order alone", () => {
