@@ -152,7 +152,8 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
     // last one; each then ends a frame before the next starts.
     // Two too close together: the one that carries more of what is said stays (a list over the brand's name before it).
     const placed: { at: number; pick: Pick; scene: Omit<EdlScene, "id"> }[] = [];
-    for (const p of taken.filter((p) => ws[p.from].at >= g.at).sort((a, b) => ws[a.from].at - ws[b.from].at)) {
+    // A beat needs 0.8 s of cover left to be read: one said just before the cover ends gives its words back.
+    for (const p of taken.filter((p) => ws[p.from].at >= g.at && g.end - ws[p.from].at >= 0.8).sort((a, b) => ws[a.from].at - ws[b.from].at)) {
       const at = r2(ws[p.from].at);
       const x = { at, pick: p, scene: { ...p.scene, ...(p.scene.atSec != null ? { atSec: at } : {}) } };
       const prev = placed.at(-1);

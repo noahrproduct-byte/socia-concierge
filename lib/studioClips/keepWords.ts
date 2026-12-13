@@ -232,8 +232,8 @@ export function cleanLook(edl: Edl, lockup = false): Edl {
     ...edl,
     ...(scenes ? { scenes } : {}),
     ...(style ? { style } : {}),
-    // Where the line was: a headline keeps the caption look's place, so it can't land on another line's.
-    text: edl.text.map((t) => (smallLine(t) ? { ...t, presetId: "hook_title" as const, slot: t.slot ?? "bottom" } : t)),
+    // A line shown at the same time as another stays as it was, so the headline can't land on the other line's place.
+    text: edl.text.map((t) => (smallLine(t) && !edl.text.some((u) => u !== t && u.at < t.end && u.end > t.at) ? { ...t, presetId: "hook_title" as const } : t)),
     ...(edl.captionOverrides ? { captionOverrides: Object.fromEntries(Object.entries(edl.captionOverrides).map(([k, c]) => { if (c.preset !== "script") return [k, c]; const { preset: _p, ...rest } = c; return [k, rest]; })) } : {}),
     ...(edl.endCard ? { endCard: { ...edl.endCard, look: "bold" as const } } : {}),
     ...(lockup && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
@@ -258,6 +258,8 @@ export function commentWord(prompt: string | null | undefined, spellings: string
     const quoted = Boolean(m[2] && m[4]);
     const capitals = word.length >= 2 && word === word.toUpperCase();
     const brand = spellings.some((x) => x.toLowerCase() === word.toLowerCase());
+    // A small word typed in capitals ("COMMENT BELOW") is still not a word to type.
+    if (!brand && /^(below|above|on|in|with|about|what|how|why|from|under|for|to|and|or|if|it|this|that|down|here|now|please|something|anything|section|box|they|you|them)$/i.test(word)) continue;
     if (quoted || capitals || brand) return word;
   }
   return null;

@@ -175,7 +175,7 @@ describe("the comment the person asked for is how the video ends (2026-12-13 fou
     expect(commentWord("don't ask people to comment SOCIA")).toBeNull();
     expect(commentWord("a calm video of the shop")).toBeNull();
     // "Comment" that isn't an ask for a word (sentinel, 2026-12-13): nothing, so no finding and no card rewritten.
-    for (const p of ["Reply to every comment in the video", "make people comment about their favourite dish", "ask them to comment what they think", "show a comment from a customer", "pin the top comment under the post", "comment '25%' for the deal", "make people comment socia"]) {
+    for (const p of ["Ask people to COMMENT BELOW", "MAKE PEOPLE COMMENT ABOUT THE FOOD", "Reply to every comment in the video", "make people comment about their favourite dish", "ask them to comment what they think", "show a comment from a customer", "pin the top comment under the post", "comment '25%' for the deal", "make people comment socia"]) {
       expect(commentWord(p), p).toBeNull();
     }
   });
@@ -205,8 +205,8 @@ describe("in the clean look the model's short lines are bold headlines, not smal
     expect(lookDrift(e)).toContain("small text lines");
     const out = cleanLook(e).text;
     expect(out.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar", "caption_bar"]);
-    // It keeps the caption look's place, so it can't land on an opening title at the top.
-    expect(out[0].slot).toBe("bottom");
+    // No slot is written (live type places it above the captions); a line on screen with another stays as it was.
+    expect(out[0].slot).toBeUndefined();
     expect(lookDrift(cleanLook(e))).toEqual([]);
   });
 });
