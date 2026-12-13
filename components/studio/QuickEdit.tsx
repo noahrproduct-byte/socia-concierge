@@ -114,12 +114,12 @@ const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_RE.test(f.name);
 /** The words are asked for again this often, for this long (five minutes), as the editor does. */
 const WORDS_EVERY_MS = 3000, WORDS_TRIES = 100;
-/** Several clips at once on a plan without SOCIA's own cuts. */
-export /** One clip with a prompt the free word cut can't carry out, on a plan without the AI-made video. */
+/** One clip with a prompt the free word cut can't carry out, on a plan without the AI-made video. */
 const ASKS_LOCKED = "A video made from your prompt is an AI-made video, included from Starter. Leave the prompt empty, or ask only for a tidy cut with captions, to cut this clip on your plan.";
 /** "a, b and c" */
 const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
-const MANY_LOCKED = "Making one video from several clips is included from Starter. On your plan, drop one clip at a time, or use the full editor to cut them by hand.";
+/** Several clips at once on a plan without SOCIA's own cuts. */
+export const MANY_LOCKED = "Making one video from several clips is included from Starter. On your plan, drop one clip at a time, or use the full editor to cut them by hand.";
 const LOOK_KEY = "socia.quickEdit.look", BEHIND_KEY = "socia.quickEdit.behind";
 
 const secs = (n: number) => `${n.toFixed(1)} s`;
@@ -528,7 +528,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             if (src && !late && canTranscribe !== false && !carriedBySpeech({ words: src.words, durationSec: src.durationSec, hookLine: hookLineOf(ids[0]) })) {
               byPicture = true;
               setHeard({ words: n, note: "A few words were heard, but they don't carry this clip, so SOCIA cuts it by what is in the picture." });
-            } else if (unusableSpans(cardOf?.(ids[0]), []).length > 0) {
+            } else if (unusableSpans(cardOf?.(ids[0]), [], src?.words).length > 0) {
               // A stretch nobody can use (camera covered, pointed at nothing, far too dark): the free cut would show it.
               byPicture = true;
               setHeard({ words: n, note: "Part of this clip's picture can't be used, so SOCIA's full editor makes it and covers that part while you keep talking." });
@@ -938,7 +938,11 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   if (stage === "setup") {
     const voiceOk = !voiceOn || (voiceApproved && voiceNotes.trim().length > 0);
     // What the prompt asks for beyond a tidy word cut (oneClip.ts): any of it, and one clip goes to the full editor.
-    const asks = footageCount === 1 && !ref && !voiceOn ? editorAsks(prompt) : [];
+    // An already-watched clip with a stretch that can't be shown while its speaker talks goes to the full editor too, and
+    // the price says so before Make the video (not "Free" and a charge after watching).
+    const solo = footageCount === 1 ? locals.find((l) => l.phase !== "error" && l.phase !== "duplicate")?.clip ?? null : null;
+    const soloUnusable = solo ? unusableSpans(cardOf?.(solo.id) ?? solo.card, [], solo.transcript?.words).length > 0 : false;
+    const asks = footageCount === 1 && !ref && !voiceOn ? [...editorAsks(prompt), ...(soloUnusable ? ["covering footage that can't be used"] : [])] : [];
     const picturePath = footageCount > 1 || Boolean(ref) || voiceOn || asks.length > 0;
     const locked = canPicture === false && picturePath;
     const promptOk = prompt.trim().length >= 3;
@@ -1156,7 +1160,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               {voiceOn && <li><span>Voiceover audio</span><b>{voiceCr} credits</b></li>}
               <li className="is-total"><span>Total</span><b>{total ? `${total} credits` : "Free"}</b></li>
             </ul>
-            {asks.length > 0 && <small>{asks[0] === "what your prompt describes" ? "SOCIA's full editor makes this video and carries out your prompt." : `Your prompt asks for ${listAnd(asks)}, so SOCIA's full editor makes this video.`}</small>}
+            {asks.length > 0 && <small>{asks[0] === "what your prompt describes" ? "SOCIA's full editor makes this video and carries out your prompt." : asks[0] === "covering footage that can't be used" ? "Part of this clip's picture can't be used while you talk, so SOCIA's full editor makes this video and covers that part." : `Your prompt asks for ${listAnd(asks.filter((a) => a !== "covering footage that can't be used"))}, so SOCIA's full editor makes this video.`}</small>}
             {!picturePath && canPicture !== false && locals.length > 0 && (
               <small>SOCIA watches the clip before it edits it. If no one speaks, the words heard don&apos;t carry the clip, or part of the picture can&apos;t be used, it is made by the full editor instead: an AI-made video, {actionCredits("video_builds")} credits more.</small>
             )}

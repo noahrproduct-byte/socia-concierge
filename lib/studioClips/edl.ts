@@ -488,7 +488,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   const audioMix = sanitizeAudioMix(edited.audioMix, () => true, edlDurationSec(r.edl));
   if (audioMix) r.edl.audioMix = audioMix;
   // Footage covered while the voice plays on, and the brand's own spellings (lib/studioClips/oneClip.ts), bounded.
-  const covers = sanitizeCovers(edited.covers, edlDurationSec(r.edl));
+  const covers = sanitizeCovers(edited.covers, new Set(r.edl.segments.map((x) => x.clipId)));
   if (covers) r.edl.covers = covers;
   const spellings = sanitizeSpellings(edited.spellings);
   if (spellings) r.edl.spellings = spellings;

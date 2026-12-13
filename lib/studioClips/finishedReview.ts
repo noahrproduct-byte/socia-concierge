@@ -16,7 +16,7 @@
 import { trustedWords } from "./speechTrust";
 import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
-import { coversFor, hideTerms, respell, uncoveredShown, unusableSpans } from "./oneClip";
+import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { storedAskedOf } from "./briefParts";
 import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
@@ -122,8 +122,8 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   // Footage that must not be seen (the person asked not to show it, or nobody could use it; oneClip.ts) still shown
   // somewhere: each stretch said, and covered by the repair while the voice plays on.
   const asked = edl.brief ? storedAskedOf(edl.brief) : null;
-  const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked))] as const).filter(([, v]) => v.length));
-  uncoveredShown(edl, spans).forEach((u, i) => out.push({ id: `footage-shown-${i + 1}`, area: "picture", text: `Footage ${u.why === "the picture there can't be used" ? "nobody can use" : "you asked not to show"} plays from ${r1(u.at)}s to ${r1(u.end)}s`, at: u.at }));
+  const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked), c.words)] as const).filter(([, v]) => v.length));
+  uncoveredShown(edl, spans).forEach((u, i) => out.push({ id: `footage-shown-${i + 1}`, area: "picture", text: `Footage ${u.why.startsWith("you asked") ? "you asked not to show" : "that can't be used"} plays from ${r1(u.at)}s to ${r1(u.end)}s`, at: u.at }));
   // The brand's own spelling, in the text and graphics added after the cut was made.
   if (edl.spellings?.length) {
     const sp = (t: string | undefined) => (t ? respell(t, edl.spellings!) !== t : false);
@@ -151,16 +151,13 @@ export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: str
   // Every stretch of footage that must not be seen, covered at once (one cover over neighbouring stretches).
   if (findings.some((f) => f.id.startsWith("footage-shown-"))) {
     const asked = edl.brief ? storedAskedOf(edl.brief) : null;
-    const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked))] as const).filter(([, v]) => v.length));
-    const need = coversFor(out, spans);
-    out = { ...out, covers: [...(out.covers ?? []), ...need.map((c, i) => ({ ...c, id: `cover-r${i + 1}` }))].sort((a, b) => a.at - b.at) };
-    fixed.push(`footage that shouldn't be seen is covered while the voice plays (${need.length} stretch${need.length === 1 ? "" : "es"})`);
+    const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked), c.words)] as const).filter(([, v]) => v.length));
+    out = withCovers(out, spans);
+    fixed.push("footage that shouldn't be seen is covered while the voice plays");
   }
   if (findings.some((f) => f.id === "brand-spelling") && out.spellings?.length) {
-    const names = out.spellings;
-    const sp = (t: string) => respell(t, names);
-    out = { ...out, text: out.text.map((t) => ({ ...t, text: sp(t.text) })), ...(out.scenes ? { scenes: out.scenes.map((c) => ({ ...c, text: sp(c.text), ...(c.label ? { label: sp(c.label) } : {}), ...(c.lines ? { lines: c.lines.map(sp) } : {}), ...(c.items ? { items: c.items.map((x) => ({ ...x, text: sp(x.text) })) } : {}) })) } : {}) };
-    fixed.push(`the brand's name spelled ${names.join(", ")} in the text and graphics`);
+    out = spelled(out);
+    fixed.push(`the brand's name spelled ${out.spellings!.join(", ")} in the text and graphics`);
   }
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }
