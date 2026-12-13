@@ -31,3 +31,15 @@ describe("which unread clips are really being read", () => {
     expect(readingSplit([clip("q", "registered")], p, now)).toMatchObject({ pending: 0, unread: { count: 1 } });
   });
 });
+
+import { readDiscoveryAnswer } from "./discover";
+describe("a discovery answer that can't be read is an error, not 'nothing found'", () => {
+  it("reads a complete answer", () => {
+    expect(readDiscoveryAnswer('```json\n{"opportunities":[]}\n```', "end_turn")).toEqual({ opportunities: [] });
+  });
+  it("throws on a cut-off, empty or broken answer", () => {
+    expect(() => readDiscoveryAnswer('{"opportunities":[{"title":"a"', "max_tokens")).toThrow(/cut off/);
+    expect(() => readDiscoveryAnswer("", "end_turn")).toThrow(/no JSON/);
+    expect(() => readDiscoveryAnswer("{not json}", "end_turn")).toThrow(/valid JSON/);
+  });
+});

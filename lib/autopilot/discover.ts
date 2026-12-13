@@ -129,11 +129,19 @@ export async function discover(input: DiscoveryInput, ownerId: string): Promise<
   const res = await anthropic.messages.create(params as any);
   recordAiUsage(ownerId, "autopilot_discover", res, { task: "autopilot_discover" });
   const block = res.content.find((b) => b.type === "text");
-  const text = block && "text" in block ? block.text : "";
+  const raw = readDiscoveryAnswer(block && "text" in block ? block.text : "", res.stop_reason ?? null);
+  return { ...parseDiscovery(raw, clips, new Set(input.plan.map((p) => p.index))), model };
+}
+
+/**
+ * The answer's JSON. A cut-off or unreadable answer is an error, never "no videos in this footage": the pass then
+ * isn't recorded as done, the library stays marked changed and the job tries again (at most MAX_PASSES_PER_DAY).
+ * Pure apart from throwing.
+ */
+export function readDiscoveryAnswer(text: string, stopReason: string | null): unknown {
+  if (stopReason === "max_tokens") throw new Error(`Autopilot discovery answer was cut off (${text.length} characters)`);
   const t = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
-  if (a < 0 || b <= a) return { proposals: [], memory: [], model };
-  let raw: unknown = null;
-  try { raw = JSON.parse(t.slice(a, b + 1)); } catch { return { proposals: [], memory: [], model }; }
-  return { ...parseDiscovery(raw, clips, new Set(input.plan.map((p) => p.index))), model };
+  if (a < 0 || b <= a) throw new Error(`Autopilot discovery answer had no JSON (${text.length} characters, stop ${stopReason ?? "unknown"})`);
+  try { return JSON.parse(t.slice(a, b + 1)); } catch { throw new Error(`Autopilot discovery answer wasn't valid JSON (${text.length} characters)`); }
 }
