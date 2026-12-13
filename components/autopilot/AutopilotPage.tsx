@@ -31,7 +31,7 @@ type State = {
   costs: { video: number; analysis: number };
   emailOn?: boolean;
   usage?: { spentThisMonth: number | null; startedThisWeek: number | null; balance: number | null };
-  library?: { total: number; pending: number; query: string; clips: Clip[] };
+  library?: { total: number; pending: number; unread?: { count: number; projects: { id: string; count: number }[] }; query: string; clips: Clip[] };
 };
 
 type Upload = { key: string; name: string; phase: NonNullable<ClipProgress["phase"]> | "done" | "duplicate" | "error"; progress: number; note: string | null; error: string | null };
@@ -262,6 +262,12 @@ export default function AutopilotPage() {
           </ul>
         )}
         {(reading || lib.pending > 0) && <p className="ap-meta" role="status">SOCIA is reading {lib.pending > 0 ? `${lib.pending} new clip${lib.pending === 1 ? "" : "s"}` : "your new clips"}. You can close this page; it carries on.</p>}
+        {lib.unread && lib.unread.count > 0 && (
+          <p className="ap-meta">
+            {lib.unread.count} clip{lib.unread.count === 1 ? " wasn't" : "s weren't"} read (the reading ran out of time or couldn&apos;t open {lib.unread.count === 1 ? "it" : "them"}), so Autopilot can&apos;t use {lib.unread.count === 1 ? "it" : "them"} yet. Nothing reads {lib.unread.count === 1 ? "it" : "them"} again on its own.{" "}
+            <Link href={`/studio?mode=clips&project=${encodeURIComponent(lib.unread.projects[0].id)}`}>Open {lib.unread.projects.length > 1 ? "the first project" : "them"} in Content Studio</Link> to read {lib.unread.count === 1 ? "it" : "them"} again ({n(data.costs.analysis)} credits per batch).
+          </p>
+        )}
       </Card>
 
       <section className="ap-section" aria-labelledby="ap-progress">
