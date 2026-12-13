@@ -5,6 +5,7 @@ import { brandWorkspace } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, clipRows, updateProject, accountContext, loadProject } from "@/lib/studioClips/server";
 import { runUnderstand } from "@/lib/studioClips/job";
+import { analysisCharged } from "@/lib/studioClips/analysisCharge";
 import { errorResponse } from "@/lib/dbError";
 import { decisionStepFor } from "@/lib/editingKnowledge/cut";
 import { noteLibraryChanged } from "@/lib/autopilot/server";
@@ -16,7 +17,7 @@ export const maxDuration = 300;
 const BUDGET_MS = 280_000;
 
 // POST /api/studio/projects/:id/understand — one "clip build" credit, counted
-// before anything runs and given back if nothing came of it. ?sync=1 waits
+// before anything runs and given back if nothing came of it; not counted when every clip is already understood. ?sync=1 waits
 // for the result (tests).
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,7 +38,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const clips = (await clipRows(ctx.client, id, ctx.ownerId)).filter((c) => c.status === "uploaded" || c.status === "ready");
     if (!clips.length) return NextResponse.json({ error: "Add at least one clip first." }, { status: 400 });
 
-    const usage = await requireUsage(ctx.client, ctx.ownerId, "content_build", { feature: "build_from_clips" });
+    // The footage analysis is counted once: when every clip already has its card (understood here, or carried over from
+    // the same footage understood before, as when Build My Video copies the chosen takes), nothing is counted again.
+    const charged = analysisCharged(clips);
+    const usage = charged ? await requireUsage(ctx.client, ctx.ownerId, "content_build", { feature: "build_from_clips" }) : { denied: null, usage: null, release: async () => undefined };
     if (usage.denied) return usage.denied;
 
     const startedAt = new Date().toISOString();

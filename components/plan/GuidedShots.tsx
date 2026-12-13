@@ -7,7 +7,7 @@
 // charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Eye, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import { Button } from "@/components/system";
 import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
@@ -17,12 +17,13 @@ import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile } from "@/li
 import { createClient } from "@/lib/supabase/client";
 import "./guided-shots.css";
 import PlanNotice from "@/components/PlanNotice";
-import type { PlanError } from "@/lib/planErrors";
+import { isPlanError, type PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
-import { clipFeedback, placeIntoBeats, placedNoteOf, planWithTakes, type FootageClip } from "@/lib/guidedFootage";
+import { clipFeedback, needsWatching, placeIntoBeats, placedNoteOf, planWithTakes, reopenGuesses, type FootageClip } from "@/lib/guidedFootage";
+import { actionCredits } from "@/lib/credits/config";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
-type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; frames?: { t: number; url: string }[] };
+type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; transcript?: FootageClip["transcript"]; frames?: { t: number; url: string }[] };
 
 /** The plan's words as guidance for the editor: its shots in order, what is said, and how to edit each. Pure. */
 export function guideOf(beats: PlanBeat[], direction?: string, editing?: string, footageOf?: (k: number) => string | null): string {
@@ -83,6 +84,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   /** The shot chosen in each take's Move select, moved only when Move is pressed (arrow keys never move a take). */
   const [moveTo, setMoveTo] = useState<Record<string, string>>({});
   const [moved, setMoved] = useState<string | null>(null);
+  /** Shots Upload all filled by name or order in this visit (not by content), still open to a better match. */
+  const [guesses, setGuesses] = useState<{ shot: number; clip: string }[]>([]);
   const takesRef = useRef<HTMLDivElement | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -188,12 +191,50 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       const r = placeIntoBeats(next, added);
       next = r.beats;
       setPlacedNote(placedNoteOf(r.placed, added.length));
+      // Placed by name or order: Match by what's in them may place these again, while the person hasn't changed them.
+      setGuesses(r.placed.filter((p) => p.by !== "content").map((p) => ({ shot: p.shot, clip: p.clip })));
     }
     const patch = { ...(footage ? {} : { footage: project }), ...(next !== beats ? { beats: next } : {}) };
     if (Object.keys(patch).length && !(await onSave(patch))) problems.push(shot == null ? "Your clips are uploaded, but they couldn't be saved with this video. Try again." : "Your clips are uploaded, but this shot couldn't be saved. Try again.");
     if (problems.length) setError(problems.join(" "));
     setBusy(null);
     setReload((n) => n + 1);
+  };
+
+  /**
+   * Match by what's in them: SOCIA watches the clips it hasn't understood yet (the footage analysis, price shown first,
+   * only on this click, counted once: /understand reuses every card it already has), then places them by what they
+   * show or say. Shots the person chose or skipped are never touched; Upload all's own guesses are placed again only
+   * while the person hasn't changed them. Nothing moves if the watching fails.
+   */
+  const matchByContent = async () => {
+    if (!footage || busy) return;
+    setBusy("match"); setError(null); setPlanErr(null); setPlacedNote(null);
+    try {
+      const ids = new Set(matchable.map((c) => c.id));
+      if (needsWatching(matchable)) {
+        const r = await fetch(`/api/studio/projects/${footage}/understand`, { method: "POST" }).catch(() => null);
+        const j = r ? await r.json().catch(() => null) : null;
+        if (!r || (!r.ok && r.status !== 409)) { if (j && isPlanError(j)) setPlanErr(j); else setError(j?.error ?? "SOCIA couldn't watch the clips just now. Nothing was moved."); return; }
+        // Wait for the watching to finish (it runs on the server); at most about five minutes.
+        for (let i = 0; i < 100; i++) {
+          await new Promise((res) => setTimeout(res, 3000));
+          const p = await fetch(`/api/studio/projects/${footage}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+          if (p && p.status !== "understanding") { if (p.status === "failed") { setError("SOCIA couldn't watch the clips. Nothing was moved."); return; } break; }
+          if (i === 99) { setError("Watching the clips is taking longer than usual. Try Match by what's in them again in a minute; it won't be counted twice."); return; }
+        }
+      }
+      const p = await fetch(`/api/studio/projects/${footage}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      const fresh: Clip[] = Array.isArray(p?.clips) ? p.clips : [];
+      setClips(fresh);
+      const open = reopenGuesses(beats, guesses);
+      const toPlace = fresh.filter((c) => ids.has(c.id) && (!onShots.has(c.id) || open.freed.includes(c.id)))
+        .map((c) => ({ id: c.id, name: c.name, durationSec: c.durationSec, width: c.width, height: c.height, facts: c.facts, card: c.card, transcript: c.transcript }));
+      const r = placeIntoBeats(open.beats, toPlace);
+      if (await write(r.beats, "match")) { setGuesses([]); setPlacedNote(placedNoteOf(r.placed, toPlace.length)); }
+    } finally {
+      setBusy((b) => (b === "match" ? null : b));
+    }
   };
 
   const build = async () => {
@@ -225,6 +266,10 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   };
 
   if (!beats.length) return null;
+  const onShots = new Set(beats.flatMap((x) => x.takes?.clips ?? []));
+  const waiting = beats.some((x) => !x.takes?.chosen && !x.takes?.skipped);
+  /** Clips Match by what's in them would place: footage on no shot yet (when a shot is waiting), and this visit's guesses. */
+  const matchable = (clips ?? []).filter((c) => c.status !== "failed" && c.status !== "expired" && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
   const ready = canBuild(shots);
   const others = (clips ?? []).filter((c) => !(takes?.clips ?? []).includes(c.id) && c.status !== "failed");
   const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
@@ -256,6 +301,18 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
         </label>
         {uploading(null)}
         <p className="gc-placed" role="status">{placedNote ?? ""}</p>
+        {matchable.length > 0 && (
+          <div className="gc-match">
+            <Button size="sm" variant="ghost" disabled={busy != null} busy={busy === "match"} onClick={() => void matchByContent()}>
+              <Eye size={13} aria-hidden /> Match by what&apos;s in them
+            </Button>
+            <small className="gc-muted">
+              {needsWatching(matchable)
+                ? `SOCIA watches ${matchable.length === 1 ? "this clip" : `these ${matchable.length} clips`} first: the footage analysis, ${actionCredits("content_build")} credits, counted once and not again when you make the video.`
+                : "SOCIA has already watched these clips. Free."}
+            </small>
+          </div>
+        )}
       </div>
 
       <ol className="gc-steps" aria-label="Shots">

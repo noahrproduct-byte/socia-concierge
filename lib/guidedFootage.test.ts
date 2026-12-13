@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clipFeedback, matchScore, placeClips, placeIntoBeats, placedNoteOf, planWithTakes, type FootageClip } from "./guidedFootage";
+import { clipFeedback, matchScore, needsWatching, placeClips, placeIntoBeats, placedNoteOf, planWithTakes, reopenGuesses, type FootageClip } from "./guidedFootage";
+import { analysisCharged } from "./studioClips/analysisCharge";
 import type { CreativePlan } from "./studioClips/creativePlan";
 import type { PlanBeat } from "./schema";
 
@@ -129,5 +130,39 @@ describe("Upload all never overwrites what the person chose", () => {
     const r = placeIntoBeats(shots, [talky, noisy]);
     expect(r.placed).toEqual([{ shot: 0, clip: ID(61), by: "order" }, { shot: 1, clip: ID(60), by: "name" }]);
     expect(placedNoteOf(r.placed, 2)).toContain("1 in the order you chose it");
+  });
+});
+
+describe("Match by what's in them", () => {
+  const card = { subject: "Pizza dough", action: "hands press dough flat", setting: "kitchen", people: "one", moments: [], speech: { present: false, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", notes: [] }, tags: ["dough"], openerCandidate: false, model: "m", createdAt: "" } as never;
+  it("is priced when a clip hasn't been watched, and free once every clip has been (a re-run never pays twice)", () => {
+    expect(needsWatching([{ card: null, status: "uploaded" }, { card, status: "ready" }])).toBe(true);
+    expect(needsWatching([{ card, status: "ready" }, { card, status: "ready" }])).toBe(false);
+    // The route counts by the same rule: after the watching, every card is there, so running it again counts nothing.
+    expect(analysisCharged([{ card, status: "ready" }])).toBe(false);
+    // Failed or still-registering clips aren't watched, so they never make a run chargeable.
+    expect(analysisCharged([{ card, status: "ready" }, { card: null, status: "failed" }, { card: null, status: "registered" }])).toBe(false);
+  });
+  const beat = (label: string, show: string, takes?: PlanBeat["takes"]): PlanBeat => ({ label, from: 0, to: 3, show, ...(takes ? { takes } : {}) } as PlanBeat);
+  it("reopens only Upload all's own guesses the person hasn't changed; their picks and skips stay", () => {
+    const beats = [
+      beat("Dough", "Hands pressing dough", { clips: [ID(1)], chosen: ID(1), skipped: false }),       // guess, untouched
+      beat("Oven", "Into the oven", { clips: [ID(2), ID(9)], chosen: ID(9), skipped: false }),        // guess, person added a take
+      beat("Sauce", "Sauce ladled", { clips: [ID(3)], chosen: ID(3), skipped: false }),               // the person's own pick
+      beat("Box", "Boxing it", { clips: [], chosen: null, skipped: true }),                           // skipped
+    ];
+    const kept = JSON.parse(JSON.stringify(beats));
+    const r = reopenGuesses(beats, [{ shot: 0, clip: ID(1) }, { shot: 1, clip: ID(2) }]);
+    expect(r.freed).toEqual([ID(1)]);
+    expect(r.beats[0].takes).toBeUndefined();
+    expect(r.beats.slice(1)).toEqual(kept.slice(1));
+    expect(beats).toEqual(kept);
+  });
+  it("then places the watched clips by content, never on a chosen or skipped shot", () => {
+    const beats = [beat("Oven", "Into the oven"), beat("Dough", "Hands pressing dough"), beat("Sauce", "Sauce ladled", { clips: [ID(3)], chosen: ID(3), skipped: false })];
+    const open = reopenGuesses(beats, []);
+    const r = placeIntoBeats(open.beats, [clip(1, "IMG_1.MOV", { card })]);
+    expect(r.placed).toEqual([{ shot: 1, clip: ID(1), by: "content" }]);
+    expect(r.beats[2]).toEqual(beats[2]);
   });
 });
