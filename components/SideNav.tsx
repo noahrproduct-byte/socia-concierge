@@ -20,6 +20,7 @@ import {
   FileBarChart,
   House,
   Inbox,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   LifeBuoy,
@@ -48,7 +49,11 @@ const ICONS: Record<string, LucideIcon> = {
   comments: MessageSquare,
   contacts: Users,
   settings: Settings,
+  autopilot: Layers,
 };
+
+/** The icon for a nav key; a key added to lib/nav.ts without one gets a neutral icon instead of crashing the menu. */
+export const navIcon = (key: string): LucideIcon => ICONS[key] ?? LayoutGrid;
 
 /** The dock's icons, for the phone tab bar: by dock key, in the dock's words. */
 const DOCK_ICONS: Record<string, LucideIcon> = {
@@ -152,7 +157,7 @@ export function TabBar() {
     <nav className="s-tabbar" aria-label="Main">
       {DOCK.map((d) => {
         const n = NAV.find((x) => x.key === d.key)!;
-        const Icon = DOCK_ICONS[d.key] ?? ICONS[d.key];
+        const Icon = DOCK_ICONS[d.key] ?? navIcon(d.key);
         const current = dockKey === d.key;
         return (
           <Link
@@ -180,7 +185,7 @@ export function SideNav({ counts }: { counts?: Partial<Record<string, number>> }
         <div className="s-nav-group" key={g.key}>
           <div className="s-nav-label">{g.label}</div>
           {NAV.filter((n) => n.group === g.key).map((n) => {
-            const Icon = ICONS[n.key];
+            const Icon = navIcon(n.key);
             const count = counts?.[n.key];
             return (
               <Link key={n.key} href={n.href} className="s-nav-item" aria-current={active === n.key ? "page" : undefined}>
