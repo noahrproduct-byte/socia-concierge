@@ -14,6 +14,7 @@
 import type { Edl } from "@/lib/studioClips/types";
 import { captionStyle } from "@/lib/studioClips/style";
 import { captionPages } from "@/lib/studioClips/timeline";
+import { coverBeats } from "@/lib/studioClips/keepWords";
 import { addScene, effectAt, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { isSceneFx } from "@/lib/studioClips/sceneFx";
 import { DEMO_EGYPT, DEMO_WAREHOUSE } from "@/lib/studioClips/sceneArtDemo";
@@ -312,6 +313,13 @@ function Lab() {
           data.build.edl = { ...e, captionPlaces: { from: e.style?.captions.position ?? "bottom", at: Object.fromEntries(captionPages(e, ws, 30, spec.pageMs, spec.maxWords).map((p) => [p.key, "top" as const])) } };
         }
         if (new URLSearchParams(window.location.search).get("cover") && data.build.edl) { const sg = data.build.edl.segments[1]; if (sg) data.build.edl = { ...data.build.edl, covers: [{ id: "cover-1", clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" }], spellings: ["SOCIA"] }; }
+        // ?stage=1 (with ?cover=1): the covered stretch's stage as coverStage.ts builds it from the sample's own words.
+        if (new URLSearchParams(window.location.search).get("stage") && data.build.edl?.covers?.length) {
+          const e0 = data.build.edl, clips = data.sources.map((c) => ({ id: c.clipId, words: c.words ?? null, durationSec: 0 }));
+          // Two shots covered, so the stretch runs past the three seconds a stage needs.
+          const e = { ...e0, covers: e0.segments.slice(1, 3).map((sg, i) => ({ id: `cover-${i + 1}`, clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" })) };
+          data.build.edl = { ...e, scenes: [...(e.scenes ?? []), ...coverBeats(e, clips)] };
+        }
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
         if (theme) data.build.edl = applyTheme({ ...data.build.edl, lowerThird: { name: "Noah Reyes", line: "Burger shop, Downtown" } }, theme, { words: Object.fromEntries(data.sources.map((x) => [x.clipId, x.words])) });
         return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" fixture={data} initialPanel={screen === "editor-text" ? "text" : screen === "editor-finish" ? "finish" : "cut"} onBack={noop} />;

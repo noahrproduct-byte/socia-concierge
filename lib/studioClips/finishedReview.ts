@@ -221,7 +221,7 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
   // every line is where it ends up.
   if (findings.some((f) => f.id.startsWith("cover-bare-"))) {
     const have = (out.scenes ?? []).filter((c) => c.beat).length;
-    const beats = coverBeats(out, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).slice(0, Math.max(0, MAX_BEATS - have)).map((b, i) => ({ ...b, id: `beat-${have + i + 1}`, text: out.spellings?.length ? respell(b.text, out.spellings) : b.text }));
+    const beats = coverBeats(out, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).slice(0, Math.max(0, MAX_BEATS - have)).map((b, i) => ({ ...b, id: `beat-${have + i + 1}`, ...(out.spellings?.length ? { text: respell(b.text, out.spellings), ...(b.label ? { label: respell(b.label, out.spellings) } : {}), ...(b.items ? { items: b.items.map((x) => ({ ...x, text: respell(x.text, out.spellings!) })) } : {}) } : {}) }));
     if (beats.length) { out = { ...out, scenes: [...(out.scenes ?? []), ...beats] }; fixed.push(`${beats.length} graphic${beats.length === 1 ? "" : "s"} made from your words over the covered footage, so something new comes on every couple of seconds`); }
   }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
