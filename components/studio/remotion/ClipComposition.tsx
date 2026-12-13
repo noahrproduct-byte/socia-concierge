@@ -45,6 +45,7 @@ import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
+import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
 import { PersonCutout } from "./PersonCutout";
@@ -920,9 +921,12 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments);
+  // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
+  const coverFrames = coverSpans(edl, tl).map((c) => [Math.floor(c.at * fps), Math.ceil(c.end * fps)] as const);
+  const uncovered = (c: CutoutSpan) => !coverFrames.some(([a, b]) => c.from < b && c.from + c.frames > a);
+  const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments).filter(uncovered);
   const split = Boolean(edl.scenesSplit);
-  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
+  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments).filter(uncovered) : []), [edl.scenesBehind, split, scenes, tl, coverFrames.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const logo = edl.logo;
   // With ducking on, the music sits low under speech and comes up between (lib/studioClips/musicDuck.ts).
   const layersDuck = Boolean(edl.audioMix?.layers.some((l) => l.duck));
@@ -1004,6 +1008,16 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <Audio src={SFX_POP} volume={POP_LEVEL} />
         </Sequence>
       ))}
+      {/* Footage that must not be seen (the person asked, or nobody could use it while they talk): covered while the
+          voice plays on, directly over the shots, under b-roll (which replaces the picture there), every text line, graphic and caption (oneClip.ts). */}
+      {coverSpans(edl, tl).map((c) => {
+        const from = Math.max(0, Math.floor(c.at * fps)), frames = Math.ceil(c.end * fps) - from;
+        return frames > 0 ? (
+          <Sequence key={c.id} from={from} durationInFrames={frames} name="cover over unusable footage">
+            <CoverLayer accent={theme?.color.accent ?? style.accent} />
+          </Sequence>
+        ) : null;
+      })}
       {(edl.broll ?? []).map((b) => {
         const src = sources[b.clipId];
         const frames = Math.max(1, secToFrames(b.out - b.in));
@@ -1017,16 +1031,6 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         );
       })}
       </PictureShift>
-      {/* Footage that must not be seen (the person asked, or nobody could use it while they talk): covered while the
-          voice plays on, directly over the picture so every text line, graphic and caption sits on top (oneClip.ts). */}
-      {coverSpans(edl, tl).map((c) => {
-        const from = Math.max(0, Math.floor(c.at * fps)), frames = Math.ceil(c.end * fps) - from;
-        return frames > 0 ? (
-          <Sequence key={c.id} from={from} durationInFrames={frames} name="cover over unusable footage">
-            <CoverLayer accent={theme?.color.accent ?? style.accent} />
-          </Sequence>
-        ) : null;
-      })}
       {/* A wall of clips over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts): each tile
           is one of the project's clips from its own in point, muted; the cut underneath keeps the sound. */}
       {edl.grid && (() => {

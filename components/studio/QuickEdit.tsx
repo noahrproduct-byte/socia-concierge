@@ -115,7 +115,7 @@ const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_RE.test(f.name
 /** The words are asked for again this often, for this long (five minutes), as the editor does. */
 const WORDS_EVERY_MS = 3000, WORDS_TRIES = 100;
 /** One clip with a prompt the free word cut can't carry out, on a plan without the AI-made video. */
-const ASKS_LOCKED = "A video made from your prompt is an AI-made video, included from Starter. Leave the prompt empty, or ask only for a tidy cut with captions, to cut this clip on your plan.";
+const ASKS_LOCKED = "A video made from your prompt is an AI-made video, included from Starter. To cut this clip on your plan, ask only for a tidy cut with captions.";
 /** "a, b and c" */
 const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 /** Several clips at once on a plan without SOCIA's own cuts. */

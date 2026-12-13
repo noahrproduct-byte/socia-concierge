@@ -25,7 +25,10 @@ type Span = { start: number; end: number; why: string };
 const PLAIN = /\b(please|pls|just|only|this|that|the|a|an|my|it|its|me|for|of|and|with|in|on|to|up|out|all|any|some|clip|video|reel|make|turn|into|give|add|put|keep|tidy|clean|cleanup|edit|cut|trim|remove|take|get|rid|skip|drop|lose|don'?t|do|not|use|ums?|uhs?|ahs?|erm|filler|fillers|words?|pauses?|silences?|silent|gaps?|dead|air|mistakes?|stumbles?|retakes?|bad|takes?|captions?|subtitles?|bold|big|readable|auto|automatic|simple|quick|nice|neat|tight|tighter|short|from|footage|raw|as|is|can|you|could|would|i|want|need|like|parts?|bits?)\b/g;
 /** Whether a prompt asks only for what the free cut does. */
 export function plainCutOnly(prompt: string | null | undefined): boolean {
-  return (prompt ?? "").toLowerCase().replace(PLAIN, " ").replace(/[^a-z]+/g, " ").trim() === "";
+  const p = (prompt ?? "").toLowerCase();
+  // Refusing what the free cut always does ("no captions", "don't add subtitles") is a request it can't carry out.
+  if (/\b(no|without|don'?t (?:add|use|want|put)|do not (?:add|use|want|put))\s+(?:any\s+)?(captions?|subtitles?)\b/.test(p)) return false;
+  return p.replace(PLAIN, " ").replace(/[^a-z]+/g, " ").trim() === "";
 }
 
 /**
@@ -82,7 +85,7 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
     if (!(m.end > m.start) || m.label === "whole clip") continue;
     const label = m.label.toLowerCase();
     if (/\b(no|not|without)\b/.test(label)) continue;
-    const hit = terms.find((t) => new RegExp(`\\b${t}s?\\b`).test(label));
+    const hit = terms.map((t) => new RegExp(`\\b${t}s?\\b`).exec(label)?.[0]).find(Boolean);
     if (hit) out.push({ start: m.start, end: m.end, why: `you asked not to show the ${hit}` });
     else if (m.strength === "weak" && m.end - m.start >= 1 && spoken(words, m.start, m.end) >= 3) out.push({ start: m.start, end: m.end, why: "the picture there can't be used while you talk" });
   }

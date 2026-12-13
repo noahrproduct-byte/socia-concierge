@@ -29,7 +29,7 @@ describe("one clip: which prompts the free word cut can carry out", () => {
     for (const p of ["", "   ", null, "Tidy this up and add captions", "cut the ums and pauses", "cut out the ums and pauses", "skip the silences", "don't use filler words", "keep it short and add captions", "short captions please", "make a reel of this clip", "bold captions please", "Remove my mistakes and dead air."]) expect(editorAsks(p), String(p)).toEqual([]);
   });
   it("any other prompt is carried out by the full editor (Noah: it should do whatever the prompt tells it to do)", () => {
-    for (const p of ["make it funny", "start with the part where I mention prices", "I cover three tips, add captions", "This is about our summer offer, tidy it up", "tidy this up, answer a comment I got"]) expect(editorAsks(p), p).toEqual(["what your prompt describes"]);
+    for (const p of ["don't use captions", "no subtitles please", "make it funny", "start with the part where I mention prices", "I cover three tips, add captions", "This is about our summer offer, tidy it up", "tidy this up, answer a comment I got"]) expect(editorAsks(p), p).toEqual(["what your prompt describes"]);
   });
 });
 
