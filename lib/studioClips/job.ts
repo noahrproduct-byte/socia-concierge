@@ -46,7 +46,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; own
   // only a run whose function died looks stopped (understandStale.ts). Stopped before the last write, so a late
   // heartbeat can never put the status back to "understanding".
   let beatWrite: Promise<unknown> = Promise.resolve();
-  const beat = setInterval(() => { beatWrite = setProgress({}); }, UNDERSTAND_HEARTBEAT_MS);
+  const beat = setInterval(() => { beatWrite = beatWrite.then(() => setProgress({})); }, UNDERSTAND_HEARTBEAT_MS);
   const stopBeat = async () => { clearInterval(beat); await beatWrite; };
   const fail = async (error: string): Promise<UnderstandResult> => {
     await stopBeat();

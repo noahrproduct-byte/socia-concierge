@@ -175,17 +175,21 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   // Poll while SOCIA is understanding (also after a refresh mid-run). `now` moves with each poll, so a run that stopped
   // writing progress (its function died) shows as stopped, with Read again (lib/studioClips/understandStale.ts).
+  // Polling stops once the run looks stopped; a refused Read again (the server still sees it running) starts it again.
   const [now, setNow] = useState(() => Date.now());
+  const [pollKey, setPollKey] = useState(0);
   useEffect(() => {
     if (project?.status !== "understanding") return;
     setNow(Date.now());
     const t = setInterval(async () => {
       const p = await openProject(project.id, true);
-      setNow(Date.now());
+      const at = Date.now();
+      setNow(at);
       if (p && p.status !== "understanding") { clearInterval(t); void loadMeta(); }
+      else if (p && understandStalled(p, at)) clearInterval(t);
     }, POLL_MS);
     return () => clearInterval(t);
-  }, [project?.status, project?.id, openProject, loadMeta]);
+  }, [project?.status, project?.id, openProject, loadMeta, pollKey]);
 
   // ----------------------------------------------------------- uploads ----
   const ensureProject = useCallback(async (): Promise<StudioProject | null> => {
@@ -323,7 +327,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     if (!res) { setNotice("Couldn't start: SOCIA couldn't be reached. Check your connection and try again."); return; }
     if (!res.ok) {
       if (isPlanError(j)) setPlanError(j);
-      else if (res.status === 409 && j?.running) { void openProject(project.id, true); }
+      else if (res.status === 409 && j?.running) { setNotice("SOCIA is still reading this footage. This page updates when it finishes."); setNow(Date.now()); setPollKey((k) => k + 1); void openProject(project.id, true); }
       else setNotice(j?.error ?? "Couldn't start.");
       return;
     }
@@ -642,7 +646,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
           {locals.length > 0 && <ClipGrid clips={locals} onRemove={(c) => void removeClip(c)} busy={uploading || view === "understanding"} />}
           {view === "understanding" ? <UnderstandCard progress={project.progress} clipCount={readyClips.length} /> : dropZone(locals.length > 0)}
           {view === "collect" && stalled && (
-            <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Reading stopped partway</b><p>SOCIA stopped writing progress on this footage, so it isn&apos;t being read any more. Clips it already read are kept and aren&apos;t read again.</p><button type="button" className="ov-btn ghost small" disabled={!canUnderstand} onClick={() => void understand()}>{starting ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />} Read again{meta?.usage?.credits ? ` (${meta.usage.credits.cost} credits)` : ""}</button></div></div>
+            <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Reading stopped partway</b><p>Nothing has moved on this footage for over a minute, so the reading has most likely stopped. Clips it already read are kept and aren&apos;t read again.</p><button type="button" className="ov-btn ghost small" disabled={!canUnderstand} onClick={() => void understand()}>{starting ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />} Read again{meta?.usage?.credits ? ` (${meta.usage.credits.cost} credits)` : ""}</button></div></div>
           )}
           {view === "collect" && project.status === "failed" && (
             <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Understanding didn&apos;t finish</b><p>{project.error ?? "Something went wrong."} Nothing was counted against your plan.</p><button type="button" className="ov-btn ghost small" onClick={() => void understand()}><RefreshCw size={12} /> Try again</button></div></div>
