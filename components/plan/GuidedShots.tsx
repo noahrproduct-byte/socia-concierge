@@ -209,7 +209,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
 
   /**
    * Match by what's in them: SOCIA watches the clips it hasn't understood yet (the footage analysis, price shown first,
-   * only on this click, counted once: /understand reuses every card it already has), then places them by what they
+   * only on this click; /understand counts each run and reuses every card it already has, so a run is asked for only while a clip is unwatched), then places them by what they
    * show or say. Shots the person chose or skipped are never touched; Upload all's own guesses are placed again only
    * while the person hasn't changed them. Nothing moves if the watching fails.
    */
@@ -242,7 +242,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       setClips(fresh);
       const now = beatsRef.current;
       const open = reopenGuesses(now, guesses);
-      const toPlace = fresh.filter((c) => ids.has(c.id) && (!onShots.has(c.id) || open.freed.includes(c.id)))
+      const onNow = new Set(now.flatMap((x) => x.takes?.clips ?? []));
+      const toPlace = fresh.filter((c) => ids.has(c.id) && (!onNow.has(c.id) || open.freed.includes(c.id)))
         .map((c) => ({ id: c.id, name: c.name, durationSec: c.durationSec, width: c.width, height: c.height, facts: c.facts, card: c.card, transcript: c.transcript }));
       if (!toPlace.length) { setPlacedNote("Nothing left to place: every clip is on a shot or already chosen."); return; }
       const r = placeIntoBeats(open.beats, toPlace);

@@ -156,7 +156,7 @@ export function placedNoteOf(placed: Placement[], added: number): string {
 
 /**
  * Match by what's in them: whether SOCIA must watch any of these clips first (the footage analysis the editor also
- * uses, priced before it runs and counted once). Clips it already understood, here or in an earlier upload of the
+ * uses, priced before it runs and counted per run). Clips it already understood, here or in an earlier upload of the
  * same footage, need nothing. Pure.
  */
 export const needsWatching = (clips: WatchableClip[]): boolean => analysisCharged(clips);
