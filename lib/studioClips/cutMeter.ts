@@ -66,3 +66,13 @@ export async function markCutCounted(client: Supa, ownerId: string, wsId: string
   );
   if (error && !missingColumn(error)) console.error("[cut-meter] couldn't mark a counted cut:", error.message);
 }
+
+/**
+ * Whether this build is the very video Autopilot made and charged credits for (lib/autopilot/create.ts records its
+ * build_id on the opportunity), so opening or exporting it never counts a build again. Any other cut in the same
+ * project (one the person made there from Content Studio) counts as usual. A failed read is "no".
+ */
+export async function isAutopilotBuild(client: Supa, ownerId: string, buildId: string): Promise<boolean> {
+  const { data, error } = await client.from("autopilot_opportunities").select("id").eq("user_id", ownerId).eq("build_id", buildId).eq("status", "created").limit(1);
+  return !error && Array.isArray(data) && data.length > 0;
+}

@@ -11,7 +11,7 @@ const ctx = { client: { tag: "session" }, ownerId: "owner-1", viewerId: "viewer-
 vi.mock("@/lib/studioClips/auth", () => ({ studioRequest: async () => ({ ok: true, ctx }), requireMutate: () => null, isMissingTable: () => false, MIGRATION_HINT: "", buildMissing: () => NextResponse.json({ error: "missing" }, { status: 404 }) }));
 vi.mock("@/lib/planGuard", () => ({ requireFeature: async () => ({ denied: null }) }));
 vi.mock("@/lib/entitlements", () => ({ getEntitlements: async () => ({}), checkFeature: () => ({ ok: true }) }));
-vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => ({ ok: true }) }));
+vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => ({ ok: true }), isAutopilotBuild: async () => false }));
 vi.mock("@/lib/studioClips/styleStore", () => ({ readPresets: async () => ({ brand: null, templates: [] }) }));
 const seg = { id: "s1", clipId: "c", in: 0, out: 3, role: "opener", note: "" };
 const BEFORE = { segments: [seg], style: DEFAULT_STYLE };

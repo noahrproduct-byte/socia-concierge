@@ -1,5 +1,6 @@
 import { emailOn } from "@/lib/autopilot/email";
 import { madeVideo, type MadeVideo } from "@/lib/autopilot/video";
+import { buildsGoingOut } from "@/lib/autopilot/goingOut";
 import { NextResponse } from "next/server";
 import { studioRequest } from "@/lib/studioClips/auth";
 import { can, forbiddenCopy } from "@/lib/context";
@@ -28,9 +29,6 @@ export const maxDuration = 120;
 //   POST { action: "refresh" } -> look at the library now (at most once per 20 minutes; the job does it otherwise)
 
 const THUMBS = 80;
-
-/** Post statuses that mean the video is going out through SOCIA (a Calendar draft, failed or cancelled post is not). */
-const GOING_OUT = new Set(["scheduled", "publishing", "published"]);
 
 export async function GET(req: Request) {
   const r = await studioRequest();
@@ -65,11 +63,10 @@ export async function GET(req: Request) {
       // Before rendered_at exists (lib/studioClips/server.ts markRendered falls back the same way): no "older" check.
       const rows = first.error ? (await svc.from("studio_builds").select("id, post_id, render_path, render_status").eq("user_id", ctx.ownerId).in("id", builds)).data : first.data;
       const list = ((rows ?? []) as { id: string; post_id: string | null; render_path: string | null; render_status: string | null; rendered_at?: string | null; updated_at?: string | null }[]).map((b) => ({ ...b, rendered_at: b.rendered_at ?? null, updated_at: b.updated_at ?? null }));
-      const postIds = list.map((b) => b.post_id).filter((x): x is string => Boolean(x));
-      const { data: posts } = postIds.length ? await svc.from("scheduled_posts").select("id, status").eq("user_id", ctx.ownerId).in("id", postIds) : { data: [] };
-      const statusOf = new Map(((posts ?? []) as { id: string; status: string }[]).map((p) => [p.id, p.status] as const));
+      const goingOut = await buildsGoingOut(svc, ctx.ownerId, builds).catch(() => null);
       for (const b of list) {
-        if (b.post_id && GOING_OUT.has(statusOf.get(b.post_id) ?? "")) viaSocia.add(b.id);
+        // An unreadable post status claims neither way: "Link the post" stays, and link_post checks again.
+        if (goingOut?.has(b.id)) viaSocia.add(b.id);
         const file = madeVideo(b, b.render_path ? svc.storage.from("scheduled-media").getPublicUrl(b.render_path).data.publicUrl : null);
         if (file) files.set(b.id, file);
       }

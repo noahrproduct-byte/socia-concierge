@@ -2,9 +2,10 @@
 
 // The finished video on an Autopilot "Ready for you" card. Autopilot makes the cut on the server; the video file is
 // rendered here, in the person's browser, through the same renderBuild the editor's Make and schedule uses
-// (components/studio/renderBuild.ts), then kept as a Calendar draft through the editor's own export and draft routes,
+// (components/studio/renderBuild.ts), uploaded to the path the editor's export route signs, and kept with the video,
 // so the next visit plays the kept file. A video Autopilot made was paid for when it was made: making its file
-// counts nothing (app/api/studio/builds/[id]/export). Nothing is scheduled or published.
+// counts nothing (app/api/studio/builds/[id]/export). The file is kept on the video itself (keep_file), never as a
+// Calendar post: nothing lands in the Calendar, nothing is scheduled or published.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/system";
@@ -26,7 +27,7 @@ type Phase =
   | { at: "blocked"; message: string }
   | { at: "error"; message: string };
 
-/** One render at a time on the page, newest card first in line: rendering is heavy for the browser. */
+/** One render at a time on the page, in the order the cards ask: rendering is heavy for the browser. */
 let line: Promise<unknown> = Promise.resolve();
 function inLine<T>(job: () => Promise<T>): Promise<T> {
   const next = line.then(job, job);
@@ -38,8 +39,8 @@ const fileName = (title: string) => `${title.toLowerCase().replace(/[^a-z0-9]+/g
 /** Supabase public links download as a file with ?download= (a cross-origin link ignores the download attribute). */
 const downloadHref = (url: string, title: string) => `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(fileName(title))}`;
 
-export default function AutopilotVideo({ buildId, projectHref, title, file, canDraft, onKept }: {
-  buildId: string; projectHref: string | null; title: string;
+export default function AutopilotVideo({ oppId, buildId, projectHref, title, file, canDraft, onKept }: {
+  oppId: string; buildId: string; projectHref: string | null; title: string;
   /** The kept file, when one was made (GET /api/autopilot `videos`). */
   file: MadeVideo | null;
   /** The viewer may keep the file as a draft (owner, admin or editor); others watch a file made for them only. */
@@ -50,9 +51,13 @@ export default function AutopilotVideo({ buildId, projectHref, title, file, canD
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
   const abort = useRef<AbortController | null>(null);
   const blobUrl = useRef<string | null>(null);
-  const started = useRef(false);
 
+  // Leaving the page stops whatever this card was making ("Make the file again" included) before the link is let go.
   useEffect(() => () => { abort.current?.abort(); if (blobUrl.current) URL.revokeObjectURL(blobUrl.current); }, []);
+  /** The kept file couldn't be loaded (MEDIA_ERR_SRC_NOT_SUPPORTED: a 404 once it was deleted with its Calendar draft, say), never a passing network drop: made again, or said plainly. */
+  const [goneUrl, setGoneUrl] = useState<string | null>(null);
+  // Tied to the link that failed: a file kept again comes with a new link and plays.
+  const gone = Boolean(file && goneUrl === file.url);
 
   const make = () => {
     abort.current?.abort();
@@ -77,19 +82,19 @@ export default function AutopilotVideo({ buildId, projectHref, title, file, canD
         blobUrl.current = url;
         const notes = leftOutNotes(out);
         made = { url, notes };
-        if (!canDraft) { setPhase({ at: "done", url, kept: false, note: "Made in this browser for you to watch. Someone who can edit this brand keeps it as a draft.", notes }); return; }
-        // Kept as a Calendar draft (the editor's own export and draft routes), so the next visit plays this file.
+        if (!canDraft) { setPhase({ at: "done", url, kept: false, note: "Made in this browser for you to watch. It's kept for everyone when someone who can edit this brand opens this page.", notes }); return; }
+        // Kept with the video (keep_file), so the next visit plays this file. Never a Calendar post.
         setPhase({ at: "keeping", progress: 0 });
         const ex = await fetch(`/api/studio/builds/${buildId}/export`, { method: "POST", signal: ctrl.signal }).catch(() => null);
         const ej = ex ? ((await ex.json().catch(() => null)) as { path?: string; error?: string } | null) : null;
         if (!ex?.ok || !ej?.path) { setPhase({ at: "done", url, kept: false, note: `It couldn't be kept (${(ej?.error ?? "SOCIA couldn't be reached").replace(/\.$/, "")}), so it's made again the next time you open this page. Download it to keep this copy.`, notes }); return; }
         path = ej.path;
         await uploadMedia(supabase, "scheduled-media", path, new File([out.blob], "video.mp4", { type: "video/mp4" }), (sent, total) => setPhase({ at: "keeping", progress: total ? sent / total : 0 }), ctrl.signal);
-        const d = await fetch(`/api/studio/builds/${buildId}/draft`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, durationSec: out.durationSec, caption: data.build.edl.caption }), signal: ctrl.signal });
-        const dj = (await d.json().catch(() => null)) as { postId?: string; error?: string } | null;
-        if (!d.ok || !dj?.postId) throw new Error(dj?.error ?? "The draft couldn't be saved.");
+        const d = await fetch(`/api/autopilot/opportunities/${oppId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "keep_file", path }), signal: ctrl.signal });
+        const dj = (await d.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+        if (!d.ok || !dj?.ok) throw new Error(dj?.error ?? "The file couldn't be kept.");
         path = null;
-        setPhase({ at: "done", url, kept: true, note: "Kept as a draft in your Calendar. Nothing is scheduled or posted.", notes });
+        setPhase({ at: "done", url, kept: true, note: "Kept here with this idea. Nothing is scheduled or posted.", notes });
         onKept();
       } catch (e) {
         if (path) void fetch(`/api/studio/builds/${buildId}/export`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }).catch(() => null);
@@ -101,13 +106,20 @@ export default function AutopilotVideo({ buildId, projectHref, title, file, canD
     });
   };
 
-  // No kept file yet: made as soon as the card is on screen, in this browser.
+  // No kept file yet: made as soon as the card is on screen, in this browser; stopped when the card goes (a remount,
+  // as React's development mode does, starts it again rather than leaving it waiting).
+  // Keyed on what decides it (no file, a file, a file that failed), never on the file object, which every refresh of
+  // the page makes anew: a render in progress is never restarted by a refresh.
+  const need = !file ? "none" : gone ? `gone:${file.url}` : "ok";
   useEffect(() => {
-    if (file || started.current) return;
-    started.current = true;
+    if (need === "ok") return;
+    if (need !== "none" && !canDraft) return;
     make();
+    // Stopped because the file arrived from elsewhere (another tab or person kept it first): the card shows that file
+    // instead of a frozen progress line. A finished render ("done") stays as it is.
+    return () => { abort.current?.abort(); setPhase((p) => (p.at === "done" ? p : { at: "idle" })); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file]);
+  }, [need]);
 
   const editor = projectHref ? <Link className="s-btn s-btn--ghost s-btn--sm" href={projectHref}>Open in the editor</Link> : null;
 
@@ -124,16 +136,19 @@ export default function AutopilotVideo({ buildId, projectHref, title, file, canD
       </div>
     );
   }
-  if (file && (phase.at === "idle")) {
+  if (file && gone && !canDraft && phase.at === "idle") {
+    return <div className="ap-video ap-video--empty"><p className="ap-meta">This video&apos;s file isn&apos;t there anymore. It&apos;s made again when someone who can edit this brand opens this page.</p>{editor && <div className="ap-row">{editor}</div>}</div>;
+  }
+  if (file && !gone && phase.at === "idle") {
     return (
       <div className="ap-video">
-        <video className="ap-video-player" src={file.url} controls playsInline preload="metadata" aria-label={`${title}, the finished video`} />
+        <video className="ap-video-player" src={file.url} controls playsInline preload="metadata" aria-label={`${title}, the finished video`} onError={(e) => { if (e.currentTarget.error?.code === 4) setGoneUrl(file.url); }} />
         <div className="ap-row">
           <a className="s-btn s-btn--primary s-btn--sm" href={downloadHref(file.url, title)}>Download the video</a>
           {editor}
           {file.older && canDraft && <Button size="sm" variant="ghost" onClick={make}>Make the file again</Button>}
         </div>
-        {file.older && <p className="ap-meta">You changed this video in the editor after this file was made, so the file is the earlier version.{canDraft ? " Making it again uses the cut as it is now and costs nothing." : ""}</p>}
+        {file.older && <p className="ap-meta">The cut was saved again in the editor after this file was made, so the file may not match it.{canDraft ? " Making it again uses the cut as it is now and costs nothing." : ""}</p>}
       </div>
     );
   }

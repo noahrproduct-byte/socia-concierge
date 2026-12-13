@@ -10,7 +10,7 @@ const ctx = { client: { tag: "session" }, ownerId: "owner-1", viewerId: "viewer-
 vi.mock("@/lib/studioClips/auth", () => ({ studioRequest: async () => ({ ok: true, ctx }), requireMutate: () => null, isMissingTable: () => false, MIGRATION_HINT: "", buildMissing: () => NextResponse.json({ error: "missing" }, { status: 404 }) }));
 vi.mock("@/lib/planGuard", () => ({ requireFeature: async () => ({ denied: null }) }));
 vi.mock("@/lib/entitlements", () => ({ getEntitlements: async () => ({}), checkFeature: () => ({ ok: true }) }));
-vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => ({ ok: true }) }));
+vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => ({ ok: true }), isAutopilotBuild: async () => false }));
 vi.mock("@/lib/studioClips/styleStore", () => ({ readPresets: async () => null }));
 const SAVED = { before: { segments: [] }, after: { segments: [] }, savedAt: "2026-12-03T10:00:00.000Z", cutRound: 2, cutBy: "socia" };
 const saveBuildEdl = vi.fn(async (...a: unknown[]) => { const onSaved = a[5] as ((s: unknown) => unknown) | undefined; await onSaved?.(SAVED); return { id: "b-1", edl: {} }; });

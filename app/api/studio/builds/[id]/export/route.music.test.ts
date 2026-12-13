@@ -14,7 +14,7 @@ vi.mock("@/lib/studioClips/server", () => ({
 vi.mock("@/lib/music/tracks", () => ({ soundtrackOwned: async () => state.owned }));
 vi.mock("@/lib/planGuard", () => ({ requireFeature: async () => ({ denied: null }), requireUsage: async () => ({ denied: null, usage: null }) }));
 vi.mock("@/lib/studioClips/exportToken", () => ({ signedExportPath: () => "owner-1/studio/b-1/1-sig.mp4", verifyExportPath: () => true }));
-vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => { state.handed++; return { ok: true, tracked: true, usage: null }; }, cutCounted: async () => false }));
+vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => { state.handed++; return { ok: true, tracked: true, usage: null }; }, cutCounted: async () => false, isAutopilotBuild: async () => false }));
 vi.mock("@/lib/instagramSync", () => ({ getActiveConnection: async () => null }));
 vi.mock("@/lib/teamWorkServer", () => ({ stampPostAuthor: async () => undefined }));
 
