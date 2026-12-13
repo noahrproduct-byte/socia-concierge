@@ -78,6 +78,11 @@ export default function RepostSettings({ canEdit, planAllows }: { canEdit: boole
             <input type="number" min={GAP_RANGE[0]} max={GAP_RANGE[1]} defaultValue={s.gapDays} disabled={!editable}
               onBlur={(e) => { const v = days(e.target.value, GAP_RANGE); if (v !== s.gapDays) void save({ ...s, gapDays: v }); }} />
           </label>
+          <label className="repost-check repost-calendar">
+            <input type="checkbox" checked={s.toCalendar} disabled={!editable} onChange={() => void save({ ...s, toCalendar: !s.toCalendar })} />
+            Put one suggestion a week in my Calendar as a draft
+            <small>SOCIA only makes the draft. It is never scheduled or posted until you do it yourself, and no new one comes while one is waiting.</small>
+          </label>
           <fieldset className="repost-opt">
             <legend>Platforms</legend>
             {REPOST_PLATFORMS.map((p) => (

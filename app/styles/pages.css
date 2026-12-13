@@ -782,3 +782,6 @@ a.pf-basis:hover { text-decoration: underline; }
 .cb-project-none { margin: var(--sp-2) 0 0; color: var(--ink-3); font-size: var(--fs-meta); }
 .cb-project-archived { margin-top: var(--sp-3); }
 .cb-project-archived summary { cursor: pointer; color: var(--ink-3); font-size: var(--fs-meta); }
+
+.repost-calendar { display: grid; grid-template-columns: auto 1fr; align-items: start; column-gap: var(--sp-2); flex-basis: 100%; }
+.repost-calendar small { grid-column: 2; color: var(--ink-3); font-size: var(--fs-meta); }
