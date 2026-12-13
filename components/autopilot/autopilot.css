@@ -60,3 +60,10 @@
   .ap-clips { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
   .ap-item { padding: var(--sp-3); }
 }
+
+/* The finished video on a "Ready for you" card (AutopilotVideo.tsx). */
+.ap-video { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ap-video-player { display: block; width: 100%; max-width: 320px; max-height: 70vh; aspect-ratio: 9 / 16; background: var(--inverse-surface); border-radius: var(--r-card); object-fit: contain; }
+.ap-video--empty { padding: var(--sp-3); border: 1px dashed var(--border); border-radius: var(--r-card); }
+.ap-video-status { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ap-video-progress { width: 100%; max-width: 320px; height: 6px; accent-color: var(--ink); }

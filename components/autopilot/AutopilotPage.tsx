@@ -16,6 +16,8 @@ import type { Observation, Verdict } from "@/lib/autopilot/observations";
 import { CONTENT_TYPES, STATUS_LABEL, typeLabel, type AutopilotMode, type AutopilotSettings, type Opportunity, type OppStatus } from "@/lib/autopilot/types";
 import { projectHref } from "@/lib/autopilot/notify";
 import PostedDialog from "@/components/plan/PostedDialog";
+import AutopilotVideo from "./AutopilotVideo";
+import type { MadeVideo } from "@/lib/autopilot/video";
 import { PLATFORM_WORD, postKey, type OwnPost, type PlanPosted, type PostPlatform } from "@/lib/planPosted";
 
 type Clip = Observation & { thumb: string | null };
@@ -28,6 +30,8 @@ type State = {
   settings?: AutopilotSettings | null;
   opportunities?: Opportunity[];
   publishedViaSocia?: string[];
+  /** Each made video's kept file, by opportunity id (lib/autopilot/video.ts). */
+  videos?: Record<string, MadeVideo>;
   costs: { video: number; analysis: number };
   emailOn?: boolean;
   usage?: { spentThisMonth: number | null; startedThisWeek: number | null; balance: number | null };
@@ -309,9 +313,11 @@ export default function AutopilotPage() {
                 <div className="ap-item-head"><b>{o.title}</b><StatusPill tone="positive">Draft</StatusPill></div>
                 <p className="ap-meta">{typeLabel(o.kind)} · made {fmtDate(o.updatedAt)}{o.planRef ? ` · from your plan: ${o.planRef.title}` : ""}</p>
                 {o.summary && <p className="ap-line">{o.summary}</p>}
+                {o.buildId
+                  ? <AutopilotVideo buildId={o.buildId} projectHref={o.projectId ? projectHref(o.projectId) : null} title={o.title} file={data.videos?.[o.id] ?? null} canDraft={Boolean(data.canDraft)} onKept={() => void load()} />
+                  : o.projectId && <div className="ap-row"><Link className="s-btn s-btn--primary s-btn--sm" href={projectHref(o.projectId)}>Open in the editor</Link></div>}
                 {o.recommendation && <p className="ap-tip">{o.recommendation}</p>}
                 <div className="ap-row">
-                  {o.projectId && <Link className="s-btn s-btn--primary s-btn--sm" href={projectHref(o.projectId)}>Open in the editor</Link>}
                   {!data.publishedViaSocia?.includes(o.id) && !o.posted && data.canDraft && (o.planRef
                     ? <Link className="s-btn s-btn--ghost s-btn--sm" href="/plan">Posted it? Mark it in the Planner</Link>
                     : <Button size="sm" variant="ghost" onClick={() => openLink(o)}>Posted it outside SOCIA? Link the post</Button>)}
