@@ -328,14 +328,14 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
   let beats = 0;
   for (const raw of v.slice(0, 24 + MAX_BEATS)) {
     const o = raw as Record<string, unknown>;
-    const isBeat = Boolean(o && typeof o === "object" && o.beat === true && o.kind === "line");
+    const isBeat = Boolean(o && typeof o === "object" && o.beat === true && (o.kind === "line" || o.kind === "counter" || o.kind === "sequence"));
     if (!raw || typeof raw !== "object" || (isBeat ? beats >= MAX_BEATS : out.length - beats >= MAX_SCENES)) continue;
     const kind = KINDS.find((k) => k === o.kind);
     // A scene on a word of the cut, or placed by time (atSec, with no word: never a list, whose rows come on their words).
     const atSec = o.key === "" && typeof o.atSec === "number" && Number.isFinite(o.atSec) && o.atSec >= 0 && o.atSec <= AT_SEC_MAX && kind !== "steps" && kind !== "sequence" ? r2(o.atSec) : null;
     if (!kind || (atSec == null && !okKey(o.key)) || typeof o.dur !== "number" || !Number.isFinite(o.dur)) continue;
     const scene: EdlScene = { id: `g${out.length + 1}`, kind, key: atSec == null ? (o.key as string) : "", ...(atSec == null ? {} : { atSec }), dur: r2(Math.min(STEPS_MAX_SEC, Math.max(0.8, o.dur))), text: str(o.text, SCENE_TEXT_MAX) };
-    if (isCardKind(kind)) { const c = sanitizeCard(kind, o, scene, okKey); if (c) out.push(c); continue; }
+    if (isCardKind(kind)) { const c = sanitizeCard(kind, o, scene, okKey); if (c) { if (isBeat) { c.beat = true; beats++; } out.push(c); } continue; }
     if (kind === "stat" || kind === "change") { const label = str(o.label, SCENE_LABEL_MAX); if (label) scene.label = label; }
     if (kind === "change") { const was = str(o.was, SCENE_TEXT_MAX); if (!was) continue; scene.was = was; }
     if (kind !== "steps" && kind !== "picture" && isSceneIcon(o.icon)) scene.icon = o.icon;

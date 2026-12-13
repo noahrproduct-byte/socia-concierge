@@ -120,6 +120,19 @@ describe("covered footage gets a new beat every couple of seconds", () => {
     expect(added.filter((c) => !c.beat).length).toBe(MAX_SCENES);
     expect(withPictures(withAll, [], { c1: W }).filter((c) => c.beat).length).toBe(beats.length);
   });
+  it("the stage is a fallback: a graphic the model or the person puts over covered footage replaces the beats there", () => {
+    const e = covered();
+    const mine = { id: "g1", kind: "line" as const, key: "", atSec: 40, dur: 4, text: "mine" };
+    // Designed first: no beat is made under it.
+    const around = coverBeats({ ...e, scenes: [mine] }, [CLIP]);
+    expect(around.some((b) => (b.atSec ?? 0) < 44 && (b.atSec ?? 0) + b.dur > 40)).toBe(false);
+    // Designed after: the beats it lands on give way, the rest stay.
+    const beats = coverBeats(e, [CLIP]);
+    const added = addScene({ ...e, scenes: beats }, { c1: W }, mine);
+    expect(added.some((c) => c.text === "mine")).toBe(true);
+    expect(added.filter((c) => c.beat).some((b) => (b.atSec ?? 0) < 44 && (b.atSec ?? 0) + b.dur > 40)).toBe(false);
+    expect(added.filter((c) => c.beat).length).toBeGreaterThan(0);
+  });
   it("b-roll over a covered stretch is something on screen", () => {
     expect(bareCovers({ ...covered(), broll: [{ id: "b1", clipId: "c1", in: 0, out: 30, at: 36 }] as Edl["broll"] }, [CLIP])).toEqual([]);
   });

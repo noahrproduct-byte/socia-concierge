@@ -9,6 +9,8 @@
 //   font on the ending.
 // Pure.
 
+import { captionKey } from "./captionMotion";
+import { stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
 import { sceneSpans, type EdlScene } from "./scenes";
@@ -138,17 +140,12 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
 
 /** A covered stretch with nothing new on screen for longer than this gets beats. */
 export const BEAT_GAP = 3;
-const BEAT_SEC = 2;
-/** A line on screen at most this long (scenes.ts caps it when the cut is saved). */
-const BEAT_MAX = 5;
-/** Words a headline leaves out: the captions carry the sentence, the beat names what it is about ("One platform"). */
-const SMALL = new Set("um umm uh uhh er ah like so and but or the a an to of in on at for with from by is are was were be been it it's its this that these those i i'm me my we our you your they them he she his her just really very basically actually kind sort then there here what which who how when where why can will would could should do does did have has had not if as up out about into than also all some any more most get got make makes made going gonna want".split(" "));
 
 /** The words heard in the finished video, in output seconds. */
-function heard(edl: Edl, clips: WordsClip[]): { text: string; at: number }[] {
+function heard(edl: Edl, clips: WordsClip[]): HeardWord[] {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const tl = timeline(edl);
-  return edl.segments.flatMap((s, i) => (s.volume === 0 ? [] : spoken(byId.get(s.clipId)?.words).filter((w) => w.startMs / 1000 >= s.in && w.startMs / 1000 < s.out).map((w) => ({ text: w.text.trim(), at: outputSecAt(edl, i, w.startMs / 1000, tl) }))));
+  return edl.segments.flatMap((s, i) => (s.volume === 0 ? [] : spoken(byId.get(s.clipId)?.words).filter((w) => w.startMs / 1000 >= s.in && w.startMs / 1000 < s.out).map((w) => ({ text: w.text.trim(), at: outputSecAt(edl, i, w.startMs / 1000, tl), key: captionKey(s.clipId, w.startMs) }))));
 }
 
 /** Stretches of covered footage (output seconds) where no graphic or line is on screen for longer than BEAT_GAP. */
@@ -177,21 +174,8 @@ export function bareCovers(edl: Edl, clips: WordsClip[]): { at: number; end: num
 /** Beats for those stretches: a line every BEAT_SEC, made from the words said under it. Marked `beat`, so they don't
  *  count against the graphics the cut is allowed. */
 export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
-  const words = heard(edl, clips);
-  const out: EdlScene[] = [];
-  for (const g of bareCovers(edl, clips)) {
-    for (let t = g.at; t < g.end - 0.8; t += BEAT_SEC) {
-      const end = Math.min(g.end, t + BEAT_SEC);
-      // A headline of what is said there: its content words, at most three, never the whole caption again.
-      const said = words.filter((w) => w.at >= t - 0.2 && w.at < end).map((w) => w.text.replace(/[^\p{L}\p{N}%$'’-]/gu, "")).filter((w) => w && !SMALL.has(w.toLowerCase()));
-      if (!said.length) continue;
-      const head = said.slice(0, 3).join(" ");
-      const text = head[0].toUpperCase() + head.slice(1);
-      if (out.at(-1)?.text.toLowerCase() === text.toLowerCase() && end - out.at(-1)!.atSec! <= BEAT_MAX) { out.at(-1)!.dur = r2(end - out.at(-1)!.atSec!); continue; }
-      out.push({ id: `beat-${out.length + 1}`, kind: "line", key: "", atSec: r2(t), dur: r2(end - t), text, beat: true });
-    }
-  }
-  return out;
+  // The stage over the covered stretches, in Noah's own patterns (coverStage.ts), spelled the brand's way.
+  return stageBeats(heard(edl, clips), bareCovers(edl, clips), edl.spellings ?? []).map((b, i) => ({ ...b, id: `beat-${i + 1}` }));
 }
 
 // ------------------------------------------------------------------ one clean look ----

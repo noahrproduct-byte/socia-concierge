@@ -1,0 +1,193 @@
+// What goes on screen over covered footage, picked from what is said there, the way Noah's own founder ad does it
+// (docs/video-editing/patterns/noah-founder-edit.md). The panel over the footage is a stage, and the words said over it
+// become its beats, one every one to three seconds:
+//   "no X, no Y, no Z"                      the rows, each on its word         (sequence)
+//   "what to post, what to say, how to..."  the parallel things, in order      (sequence)
+//   "simpler, faster, more affordable"      the qualities, stacking            (sequence)
+//   "25% off"                               the figure, big, on its own        (counter, plain)
+//   the brand's own name                    its wordmark, spelled the brand's way (line)
+//   anything else                           a headline of its content words    (line)
+// Every word on a beat was said there. Nothing is worked out, rounded or invented. Pure.
+import type { EdlScene } from "./scenes";
+
+export type HeardWord = { text: string; at: number; key: string };
+export type Span = { at: number; end: number };
+
+/** Words a headline leaves out: the captions carry the sentence, the beat names what it is about ("One platform"). */
+export const SMALL = new Set("um umm uh uhh er ah like so and but or the a an to of in on at for with from by is are was were be been it it's its this that these those i i'm me my we our you your they them he she his her just really very basically actually kind sort then there here what which who how when where why can will would could should do does did have has had not if as up out about into than also all some any more most get got make makes made going gonna want".split(" "));
+const BEAT_SEC = 2, BEAT_MAX = 5, SEQ_MAX = 4, ITEM_MAX = 40;
+/** How long a list stays after its last row lands (each row lands on its own word: SceneLayer, for a beat). */
+const LIST_HOLD = 1.6;
+/** One frame and a little: a beat ends this much before the next starts, so frame rounding never drops one (scenes.ts sceneSpans). */
+const FRAME_GAP = 0.07;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const clean = (t: string) => t.replace(/[^\p{L}\p{N}%$'’-]/gu, "");
+const low = (t: string) => clean(t).toLowerCase();
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** Where a spoken phrase ends: a sentence or clause mark after the word. */
+const stops = (t: string) => /[.,!?;:]$/.test(t.trim());
+
+type Pick = { from: number; to: number; scene: Omit<EdlScene, "id"> };
+
+/** "no X" rows: each "no"/"without" and the words after it, up to a comma, the next "no", or four words. */
+function noRows(ws: HeardWord[]): Pick[] {
+  const out: Pick[] = [];
+  let i = 0;
+  while (i < ws.length) {
+    const rows: { key: string; text: string; from: number; to: number }[] = [];
+    let j = i;
+    while (j < ws.length && low(ws[j].text) === "no" && !stops(ws[j].text) && (!rows.length || ws[j].at - ws[rows.at(-1)!.to].at < 4)) {
+      let k = j + 1;
+      const said: string[] = [];
+      while (k < ws.length && said.length < 4 && low(ws[k].text) !== "no") { said.push(clean(ws[k].text)); if (stops(ws[k].text)) { k++; break; } k++; }
+      if (!said.filter(Boolean).length) break;
+      rows.push({ key: ws[j].key, text: `No ${said.filter(Boolean).join(" ")}`.slice(0, ITEM_MAX), from: j, to: k - 1 });
+      j = k;
+      while (j < ws.length && /^(and|or|also)$/.test(low(ws[j].text))) j++;
+    }
+    if (rows.length >= 2) {
+      const items = rows.slice(0, SEQ_MAX);
+      out.push({ from: items[0].from, to: items.at(-1)!.to, scene: { kind: "sequence", key: items[0].key, dur: r2(Math.min(8, ws[items.at(-1)!.from].at - ws[items[0].from].at + LIST_HOLD)), text: "", items: items.map((r) => ({ key: r.key, text: r.text })), beat: true } });
+      i = items.at(-1)!.to + 1;
+    } else i++;
+  }
+  return out;
+}
+
+/** Parallel things said in a row: "what to post, what to say, how to film it", "simpler, faster, more affordable". */
+function parallels(ws: HeardWord[]): Pick[] {
+  const out: Pick[] = [];
+  const isQ = (t: string) => /^(what|how|where|when|why|who)$/.test(low(t));
+  const isQuality = (i: number) => /^\w{3,}er$/.test(low(ws[i].text)) && !/^(never|ever|other|after|over|under|either|whether|together|number|offer|order|water|paper|super)$/.test(low(ws[i].text));
+  let i = 0;
+  while (i < ws.length) {
+    const rows: { key: string; text: string; from: number; to: number }[] = [];
+    let j = i;
+    // "what to X" rows
+    while (j + 2 < ws.length && isQ(ws[j].text) && low(ws[j + 1].text) === "to") {
+      let k = j + 2;
+      const said = [clean(ws[j].text), "to"];
+      while (k < ws.length && said.length < 5 && !isQ(ws[k].text) && low(ws[k].text) !== "and") { said.push(clean(ws[k].text)); if (stops(ws[k].text)) { k++; break; } k++; }
+      rows.push({ key: ws[j].key, text: cap(said.join(" ")).slice(0, ITEM_MAX), from: j, to: k - 1 });
+      j = k;
+      while (j < ws.length && /^(and|or)$/.test(low(ws[j].text))) j++;
+    }
+    // "saving time, saving money, and growing your business" rows: each starts on an -ing word and ends at its comma
+    if (rows.length < 2) {
+      rows.length = 0; j = i;
+      while (j < ws.length && /^\w{3,}ing$/.test(low(ws[j].text)) && !/^(thing|something|nothing|anything|everything|bring|king|morning|evening)$/.test(low(ws[j].text))) {
+        let k = j;
+        const said: string[] = [];
+        while (k < ws.length && said.length < 4) { said.push(clean(ws[k].text)); if (stops(ws[k].text)) { k++; break; } k++; }
+        rows.push({ key: ws[j].key, text: cap(said.join(" ")).slice(0, ITEM_MAX), from: j, to: k - 1 });
+        j = k;
+        while (j < ws.length && /^(and|or)$/.test(low(ws[j].text))) j++;
+        if (!stops(ws[k - 1]?.text ?? "") && !/^(and|or)$/.test(low(ws[k - 1]?.text ?? ""))) break;
+      }
+    }
+    // "simpler, faster, more affordable" rows
+    if (rows.length < 2) {
+      rows.length = 0; j = i;
+      while (j < ws.length) {
+        // A comma between the qualities ("simpler, faster, and ..."): two -er words side by side are no list ("a better burger").
+        const listed = rows.length === 0 ? stops(ws[j].text) || (/^(more|less)$/.test(low(ws[j].text)) && stops(ws[j + 1]?.text ?? "")) : stops(ws[rows.at(-1)!.to].text);
+        if (!listed) break;
+        if (isQuality(j)) { rows.push({ key: ws[j].key, text: `${cap(clean(ws[j].text))}.`, from: j, to: j }); j++; }
+        else if (/^(more|less)$/.test(low(ws[j].text)) && j + 1 < ws.length && /^\w{4,}$/.test(clean(ws[j + 1].text)) && !SMALL.has(low(ws[j + 1].text))) { rows.push({ key: ws[j].key, text: `${cap(clean(ws[j].text))} ${clean(ws[j + 1].text)}.`, from: j, to: j + 1 }); j += 2; }
+        else break;
+        while (j < ws.length && /^(and|or)$/.test(low(ws[j].text))) j++;
+      }
+    }
+    if (rows.length >= 2) {
+      const items = rows.slice(0, SEQ_MAX);
+      out.push({ from: items[0].from, to: items.at(-1)!.to, scene: { kind: "sequence", key: items[0].key, dur: r2(Math.min(8, ws[items.at(-1)!.from].at - ws[items[0].from].at + LIST_HOLD)), text: "", items: items.map((r) => ({ key: r.key, text: r.text })), beat: true } });
+      i = items.at(-1)!.to + 1;
+    } else i++;
+  }
+  return out;
+}
+
+/** A percentage said ("25%", "25 percent"), big on its own, with the words right after it ("off your first month"). */
+function percents(ws: HeardWord[]): Pick[] {
+  const out: Pick[] = [];
+  ws.forEach((w, i) => {
+    const t = clean(w.text);
+    const pct = /^\d{1,3}%$/.test(t) ? t : /^\d{1,3}$/.test(t) && low(ws[i + 1]?.text ?? "") === "percent" ? `${t}%` : null;
+    // "100%" is said for emphasis ("100% sure"), not as a figure.
+    if (!pct || pct === "100%") return;
+    const after = pct === t ? i + 1 : i + 2;
+    const label = ws.slice(after, after + 4).map((x) => clean(x.text)).filter(Boolean);
+    const cut = label.findIndex((_, k) => stops(ws[after + k]?.text ?? ""));
+    const words = cut >= 0 ? label.slice(0, cut + 1) : label;
+    out.push({ from: i, to: Math.max(i, after - 1 + words.length), scene: { kind: "counter", key: w.key, dur: 2.4, text: pct, ...(words.length ? { label: words.join(" ").slice(0, 40) } : {}), plain: true, beat: true } });
+  });
+  return out;
+}
+
+/** The brand's name said: its wordmark, spelled the brand's way. */
+function wordmarks(ws: HeardWord[], spellings: string[]): Pick[] {
+  const names = new Map(spellings.map((s) => [s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), s]));
+  return ws.flatMap((w, i) => {
+    const name = names.get(low(w.text).replace(/[^\p{L}\p{N}]/gu, ""));
+    return name ? [{ from: i, to: i, scene: { kind: "line" as const, key: "", atSec: r2(w.at), dur: 1.6, text: name, beat: true as const } }] : [];
+  });
+}
+
+/**
+ * The beats for the covered stretches `spans` from the words heard there (output seconds). Patterns first, in the
+ * order above, never overlapping; the time left between them gets a headline every BEAT_SEC.
+ */
+export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[] = []): Omit<EdlScene, "id">[] {
+  const out: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
+  for (const g of spans) {
+    const ws = heard.filter((w) => w.at >= g.at - 0.2 && w.at < g.end);
+    const taken: Pick[] = [];
+    for (const p of [...noRows(ws), ...parallels(ws), ...percents(ws), ...wordmarks(ws, spellings)]) {
+      if (taken.some((t) => p.from <= t.to && t.from <= p.to)) continue;
+      taken.push(p);
+    }
+    // Each pattern beat comes on with its first word and lasts no further than the next one or the stretch's end.
+    // Only patterns whose first word is inside the cover (never a beat over the face), each at least 0.8 s clear of the
+    // last one; each then ends a frame before the next starts.
+    // Two too close together: the one that carries more of what is said stays (a list over the brand's name before it).
+    const placed: { at: number; pick: Pick; scene: Omit<EdlScene, "id"> }[] = [];
+    for (const p of taken.filter((p) => ws[p.from].at >= g.at).sort((a, b) => ws[a.from].at - ws[b.from].at)) {
+      const at = r2(ws[p.from].at);
+      const x = { at, pick: p, scene: { ...p.scene, ...(p.scene.atSec != null ? { atSec: at } : {}) } };
+      const prev = placed.at(-1);
+      if (prev && at - prev.at < 0.8 + FRAME_GAP) { if (p.to - p.from > prev.pick.to - prev.pick.from) placed[placed.length - 1] = x; continue; }
+      placed.push(x);
+    }
+    // Only the beats placed keep their words from the headlines; a pattern left out gives its words back.
+    const used = placed.map((x) => x.pick);
+    placed.forEach((x, k) => { x.scene.dur = r2(Math.max(0.8, Math.min(x.scene.dur, Math.min(g.end, placed[k + 1]?.at ?? g.end) - x.at - FRAME_GAP))); });
+    // Headlines over the time left: content words only, three at most, never the whole caption again.
+    const gaps: Span[] = [];
+    let t = g.at;
+    for (const x of placed) { if (x.at - t > 0.8) gaps.push({ at: t, end: x.at - FRAME_GAP }); t = Math.max(t, x.at + x.scene.dur + FRAME_GAP); }
+    if (g.end - t > 0.8) gaps.push({ at: t, end: g.end });
+    const lines: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
+    for (const gap of gaps) {
+      for (let s = gap.at; s < gap.end - 0.8; s += BEAT_SEC) {
+        const end = Math.min(gap.end, s + BEAT_SEC);
+        const stop = Math.min(gap.end, s + BEAT_SEC - FRAME_GAP);
+        const said = ws.filter((w) => w.at >= (s === gap.at ? s - 0.2 : s) && w.at < end && !used.some((t) => w.at >= ws[t.from].at && w.at <= ws[t.to].at)).map((w) => clean(w.text)).filter((w) => w && !SMALL.has(w.toLowerCase()));
+        if (!said.length) continue;
+        const text = cap(said.slice(0, 3).join(" "));
+        const last = lines.at(-1);
+        if (last && last.scene.text.toLowerCase() === text.toLowerCase() && Math.abs(last.at + last.scene.dur + FRAME_GAP - s) < 0.05 && stop - last.at <= BEAT_MAX) { last.scene.dur = r2(stop - last.at); continue; }
+        lines.push({ at: r2(s), scene: { kind: "line", key: "", atSec: r2(s), dur: r2(stop - s), text, beat: true } });
+      }
+    }
+    const all = [...placed, ...lines].sort((a, b) => a.at - b.at);
+    // The same line twice in a row (the brand named again a moment later) stays up as one.
+    const merged: typeof all = [];
+    for (const x of all) {
+      const last = merged.at(-1);
+      if (last && x.scene.kind === "line" && last.scene.kind === "line" && last.scene.text === x.scene.text && x.at - (last.at + last.scene.dur) < 0.3 && x.at + x.scene.dur - last.at <= BEAT_MAX) { last.scene.dur = r2(x.at + x.scene.dur - last.at); continue; }
+      merged.push(x);
+    }
+    out.push(...merged.map((x) => ({ at: x.at, scene: x.scene })));
+  }
+  return out.sort((a, b) => a.at - b.at).map((x) => x.scene);
+}
