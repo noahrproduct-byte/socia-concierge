@@ -49,6 +49,7 @@ import { keepBriefWords } from "./briefIntent";
 import { asNewCut, keepPersonLines } from "./newCut";
 import { numberEachShot } from "./numberedPick";
 import { requestChecked } from "./requestCheckRun";
+import { copiedCutRow, nextCopyIdx } from "./duplicateCut";
 import { cleanPlan, planClipIds, remapPlanClips } from "./creativePlan";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack, soundtrackOwned, TrackCheckUnavailable } from "@/lib/music/tracks";
@@ -1623,4 +1624,19 @@ export function studioLimits(ent: Entitlements) {
     footageMinutes: getLimit(ent, "studio_footage_minutes"),
     uploadMb: getLimit(ent, "studio_upload_mb"),
   };
+}
+
+/**
+ * Duplicate a cut inside its project (lib/studioClips/duplicateCut.ts): same footage, no file copied, no render and
+ * no post. Returns the new build's id, or null when the source isn't this owner's in this brand.
+ */
+export async function duplicateBuild(client: Supa, ownerId: string, wsId: string | null, buildId: string): Promise<string | null> {
+  const src = await loadBuildRow(client, ownerId, wsId, buildId);
+  if (!src) return null;
+  const { data: all, error: listErr } = await client.from("studio_builds").select("opportunity_idx").eq("project_id", src.project_id).eq("user_id", ownerId);
+  if (listErr) throw listErr;
+  const idx = nextCopyIdx(((all ?? []) as { opportunity_idx: number }[]).map((b) => b.opportunity_idx));
+  const { data, error } = await client.from("studio_builds").insert(copiedCutRow({ project_id: src.project_id, edl: src.edl, guide: src.guide, caption: src.caption }, ownerId, wsId, idx, now())).select("id").single();
+  if (error) throw error;
+  return (data as { id: string }).id;
 }

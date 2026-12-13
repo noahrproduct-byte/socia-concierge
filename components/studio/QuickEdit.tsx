@@ -27,7 +27,7 @@ import { PROMPT_MAX } from "@/lib/studioClips/reference";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, ArrowRight, CalendarClock, Check, Columns2, Download, Film, Link2, Loader2, PenLine, RefreshCw, Scissors, Send, SlidersHorizontal, Undo2, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CalendarClock, Check, Copy, Columns2, Download, Film, Link2, Loader2, PenLine, RefreshCw, Scissors, Send, SlidersHorizontal, Undo2, Upload, X } from "lucide-react";
 import { animate, motion, useReducedMotion } from "framer-motion";
 import "./quick-edit.css";
 import { createClient } from "@/lib/supabase/client";
@@ -753,6 +753,18 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   });
 
   /** Upload the finished file and keep it as a draft in the Calendar (the editor's own export path and rules). */
+  const [dupBusy, setDupBusy] = useState(false);
+  /** A copy of this cut in the same project (POST /api/studio/builds/[id]/duplicate), opened in the editor. */
+  const duplicateCut = async () => {
+    if (!result || dupBusy) return;
+    setDupBusy(true);
+    const res = await fetch(`/api/studio/builds/${result.buildId}/duplicate`, { method: "POST" }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => null)) as { buildId?: string; error?: string } | null) : null;
+    setDupBusy(false);
+    if (!res?.ok || !j?.buildId) { setDraft({ phase: "error", message: j?.error ?? "Couldn't duplicate this video. Try again." }); return; }
+    onOpenEditor(j.buildId, `${result.title} copy`);
+  };
+
   const saveDraft = async (next: "schedule" | "now" | null = null) => {
     if (!result) return;
     // Already saved: the same draft goes on to Create post. The video is never uploaded twice.
@@ -1183,6 +1195,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               <a className="qe-btn is-primary" href={result.url} download={`${result.title.replace(/[^\w -]+/g, "").trim() || "socia-video"}.mp4`}><Download size={15} aria-hidden /> Download MP4</a>
               {result.rawUrl && <button type="button" className="qe-btn" aria-pressed={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={15} aria-hidden /> {compare ? "Hide raw" : "Compare with raw"}</button>}
               <button type="button" className="qe-btn" onClick={() => onOpenEditor(result.buildId, result.title)}><Scissors size={15} aria-hidden /> Open in the editor</button>
+              <button type="button" className="qe-btn" disabled={dupBusy} title="A second editable copy of this cut with the same footage. Nothing is scheduled or posted." onClick={() => void duplicateCut()}><Copy size={15} aria-hidden /> {dupBusy ? "Duplicating" : "Duplicate"}</button>
               <button type="button" className="qe-btn is-quiet" onClick={again}>Edit another</button>
             </motion.div>
             <div className="qe-actions" role="group" aria-label="Post this video">

@@ -32,10 +32,12 @@ export type RepostSettings = {
   gapDays: number;
   /** Platforms reposts are offered for. */
   platforms: Platform[];
+  /** Suggest only: once a week SOCIA may put ONE repost DRAFT in the Calendar for the person to approve. Never schedules or publishes. */
+  toCalendar: boolean;
 };
 
 export const REPOST_PLATFORMS: Platform[] = ["instagram", "facebook", "youtube"];
-export const REPOST_DEFAULTS: RepostSettings = { enabled: false, minAgeDays: 60, gapDays: 90, platforms: ["instagram"] };
+export const REPOST_DEFAULTS: RepostSettings = { enabled: false, minAgeDays: 60, gapDays: 90, platforms: ["instagram"], toCalendar: false };
 export const MIN_AGE_RANGE = [30, 365] as const;
 export const GAP_RANGE = [30, 365] as const;
 export const MAX_REPOSTS = 3;
@@ -57,6 +59,7 @@ export function normalizeRepostSettings(raw: unknown): RepostSettings {
     minAgeDays: clamp(r.minAgeDays ?? r.min_age_days, MIN_AGE_RANGE, REPOST_DEFAULTS.minAgeDays),
     gapDays: clamp(r.gapDays ?? r.gap_days, GAP_RANGE, REPOST_DEFAULTS.gapDays),
     platforms,
+    toCalendar: r.toCalendar === true || r.calendar_drafts === true,
   };
 }
 

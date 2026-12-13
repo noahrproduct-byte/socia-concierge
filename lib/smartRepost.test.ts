@@ -87,6 +87,6 @@ describe("smart reposting", () => {
 
   it("normalizes stored and sent settings into their ranges", () => {
     const s = normalizeRepostSettings({ enabled: true, min_age_days: 5, gap_days: 9999, platforms: ["instagram", "tiktok", "nope"] });
-    expect(s).toEqual({ enabled: true, minAgeDays: 30, gapDays: 365, platforms: ["instagram"] });
+    expect(s).toEqual({ enabled: true, minAgeDays: 30, gapDays: 365, platforms: ["instagram"], toCalendar: false });
   });
 });
