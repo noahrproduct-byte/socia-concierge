@@ -13,7 +13,7 @@ import { sanitizeMotion, segmentFrames } from "./motion";
 import { isThemeId } from "./themes";
 import { resolveTheme } from "./themes/apply";
 import { finishSteps, sanitizeFinish } from "./finish";
-import { cleanVolume, isCaptionStyleId, sanitizeStyle } from "./style";
+import { cleanVolume, isCaptionStyleId, sanitizeStyle, type CaptionPosition } from "./style";
 import { cutSpeaks } from "../music/taste";
 import { cleanEndCard } from "./teach";
 import { isEditStyle } from "./profiles";
@@ -478,6 +478,11 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   // The person's changes to single captions (lib/studioClips/captionMotion.ts), bounded.
   const overrides = sanitizeCaptionOverrides(edited.captionOverrides, isCaptionStyleId);
   if (overrides) r.edl.captionOverrides = overrides;
+  // Single captions SOCIA moved off the face (lib/studioClips/placement.ts), bounded.
+  if (edited.captionPlaces && typeof edited.captionPlaces === "object") {
+    const places = Object.entries(edited.captionPlaces as Record<string, unknown>).slice(0, 400).filter((e): e is [string, CaptionPosition] => /^[\w-]{1,64}@\d{1,9}$/.test(e[0]) && (e[1] === "top" || e[1] === "middle" || e[1] === "lower" || e[1] === "bottom"));
+    if (places.length) r.edl.captionPlaces = Object.fromEntries(places);
+  }
   // Graphic scenes (lib/studioClips/scenes.ts), bounded, for the clips still in the cut.
   const scenes = sanitizeScenes(edited.scenes, new Set(r.edl.segments.map((s) => s.clipId)));
   if (scenes) r.edl.scenes = scenes;

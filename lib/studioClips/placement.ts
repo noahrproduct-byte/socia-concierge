@@ -7,7 +7,9 @@
 // face. Where no one is found, nothing is moved. Pure.
 import { timeline, FPS } from "./timeline";
 import { sceneSpans, type ScenePlace, type EdlScene } from "./scenes";
-import { LEGACY_STYLE } from "./style";
+import { LEGACY_STYLE, captionStyle } from "./style";
+import { captionPages } from "./timeline";
+import { coverSpans } from "./oneClip";
 import type { Edl, TranscriptWord } from "./types";
 
 /** A band of the frame, top to bottom, as shares of its height (0 = top edge, 1 = bottom edge). */
@@ -44,12 +46,17 @@ export function clearest<K extends string>(bands: Record<K, Band>, order: K[], h
 /** The frames worth looking at: where each scene and each line shows, and the middle of each shot. */
 export function samplesFor(edl: Edl, words: Record<string, TranscriptWord[] | null | undefined>): Sample[] {
   const tl = timeline(edl);
-  const want: number[] = [];
+  const hidden = coverSpans(edl, tl);
+  const shown = (sec: number) => !hidden.some((c) => sec >= c.at && sec < c.end);
+  // Every shot the viewer sees first, spread over the whole cut (the captions are placed shot by shot), then where
+  // each graphic and line shows. Covered footage is never looked at: it is not seen, and what is in it is no face.
+  const mids = tl.segments.map((s) => s.startSec + (s.durationFrames / FPS) / 2).filter(shown);
+  const step = Math.max(1, Math.ceil(mids.length / 8));
+  const want: number[] = mids.filter((_, i) => i % step === 0);
   for (const sp of sceneSpans(edl, words)) want.push(sp.from / FPS + 0.5);
   for (const t of edl.text) if (t.text.trim()) want.push(t.at + 0.3);
-  for (const s of tl.segments.slice(0, 6)) want.push(s.startSec + (s.durationFrames / FPS) / 2);
   const out: Sample[] = [];
-  for (const sec of want) {
+  for (const sec of want.filter(shown)) {
     if (out.length >= MAX_SAMPLES || out.some((o) => Math.abs(o.sec - sec) < 0.4)) continue;
     const s = tl.segments.find((x) => sec >= x.startSec && sec < x.startSec + x.durationFrames / FPS);
     if (s) out.push({ sec: Math.round(sec * 100) / 100, clipId: s.clipId, clipSec: Math.round((s.in + (sec - s.startSec) * (s.motion?.speed?.rate ?? 1)) * 100) / 100 });
@@ -63,9 +70,28 @@ const headAt = (looks: Look[], sec: number): Band | null => {
   return best?.head ?? null;
 };
 
+/** The band captions in `position` fill: two lines of large captions reach higher than the slot's own band. */
+export function captionBand(position: string, size?: string): Band | null {
+  const b = CAPTION[position];
+  if (!b) return null;
+  return size === "l" ? { top: b.top - 0.05, bottom: b.bottom + 0.02 } : b;
+}
+
+/** The head in the shot playing at `sec`: the nearest look in that shot, else the nearest within NEAR_SEC. */
+const headIn = (looks: Look[], sec: number, tl: ReturnType<typeof timeline>): Band | null => {
+  const s = tl.segments.find((x) => sec >= x.startSec && sec < x.startSec + x.durationFrames / FPS);
+  const inShot = s ? looks.filter((l) => l.sec >= s.startSec && l.sec < s.startSec + s.durationFrames / FPS) : [];
+  const pool = inShot.length ? inShot : looks.filter((l) => Math.abs(l.sec - sec) <= NEAR_SEC);
+  const best = pool.reduce<Look | null>((b, l) => (!b || Math.abs(l.sec - sec) < Math.abs(b.sec - sec) ? l : b), null);
+  return best?.head ?? null;
+};
+
 /** The cut with everything moved clear of the face, and how many things were moved. */
-export function placeClear(edl: Edl, looks: Look[], words: Record<string, TranscriptWord[] | null | undefined>): { edl: Edl; moved: { scenes: number; lines: number; captions: boolean } } {
+export function placeClear(edl: Edl, looks0: Look[], words: Record<string, TranscriptWord[] | null | undefined>): { edl: Edl; moved: { scenes: number; lines: number; captions: boolean } } {
   const moved = { scenes: 0, lines: 0, captions: false };
+  // A look at covered footage sees what the viewer never does (a hand, a notebook read as a person): left out.
+  const hidden = coverSpans(edl);
+  const looks = looks0.filter((l) => !hidden.some((c) => l.sec >= c.at && l.sec < c.end));
   if (!looks.some((l) => l.head)) return { edl, moved };
   let out = edl;
   // A split screen keeps the face in the window under the field: the middle of the heads seen, a little below centre so the shoulders show.
@@ -98,13 +124,33 @@ export function placeClear(edl: Edl, looks: Look[], words: Record<string, Transc
     return { ...t, slot: next };
   });
   if (moved.lines) out = { ...out, text };
-  // Captions: one place for the whole video, so they move only when they would cross the face in most of what was seen.
+  // Captions: a place for the whole video, moved when they would cross the face in most of what was seen; then each
+  // caption on a shot where they would still cross it is set below the chin, or at the top when the face is low.
   const style = out.style ?? LEGACY_STYLE;
-  const band = CAPTION[style.captions.position];
+  const size = style.captions.size;
+  const band = captionBand(style.captions.position, size);
   const heads = looks.flatMap((l) => (l.head ? [l.head] : []));
+  let track = style.captions.position;
   if (band && heads.filter((h) => overlap(band, h) > 0.02).length > heads.length / 2) {
-    const next = (["lower", "bottom"] as const).find((p) => heads.filter((h) => overlap(CAPTION[p], h) > 0.02).length <= heads.length / 4) ?? "bottom";
-    if (next !== style.captions.position) { out = { ...out, style: { ...style, captions: { ...style.captions, position: next } } }; moved.captions = true; }
+    const next = (["lower", "bottom"] as const).find((p) => heads.filter((h) => overlap(captionBand(p, size)!, h) > 0.02).length <= heads.length / 4) ?? "bottom";
+    if (next !== track) { out = { ...out, style: { ...style, captions: { ...style.captions, position: next } } }; moved.captions = true; track = next; }
+  }
+  if (out.captions) {
+    const spec = captionStyle(style.captions.preset);
+    const tl = timeline(out);
+    const places = { ...(out.captionPlaces ?? {}) };
+    let changed = false;
+    for (const p of captionPages(out, words, FPS, spec.pageMs, spec.maxWords)) {
+      const head = headIn(looks, p.from / FPS + 0.2, tl);
+      const now = places[p.key] ?? track;
+      if (!head || overlap(captionBand(now, size)!, head) <= 0.02) continue;
+      const bands = Object.fromEntries((["lower", "bottom", "top"] as const).map((k) => [k, captionBand(k, size)!])) as Record<"lower" | "bottom" | "top", Band>;
+      const next = clearest(bands, head.bottom > 0.7 ? ["top", "lower", "bottom"] : ["lower", "bottom", "top"], head);
+      if (next === now) continue;
+      places[p.key] = next;
+      changed = true;
+    }
+    if (changed) { out = { ...out, captionPlaces: places }; moved.captions = true; }
   }
   return { edl: out, moved };
 }
