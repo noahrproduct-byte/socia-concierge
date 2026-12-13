@@ -1,4 +1,5 @@
 import { emailOn } from "@/lib/autopilot/email";
+import { madeVideo, type MadeVideo } from "@/lib/autopilot/video";
 import { NextResponse } from "next/server";
 import { studioRequest } from "@/lib/studioClips/auth";
 import { can, forbiddenCopy } from "@/lib/context";
@@ -28,6 +29,9 @@ export const maxDuration = 120;
 
 const THUMBS = 80;
 
+/** Post statuses that mean the video is going out through SOCIA (a Calendar draft, failed or cancelled post is not). */
+const GOING_OUT = new Set(["scheduled", "publishing", "published"]);
+
 export async function GET(req: Request) {
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -50,12 +54,25 @@ export async function GET(req: Request) {
       setup = false;
     }
     const lib = await readLibrary(ctx.client, ctx.ownerId, wsId);
-    // Made drafts already published through SOCIA: their results come from there, so they aren't offered "Link the post".
+    // Each made video's finished file, when one was made (the card plays it), and the made drafts already going out
+    // through SOCIA (scheduled, publishing or published; a Calendar draft is not): their results come from there, so
+    // they aren't offered "Link the post".
     const builds = opportunities.filter((o) => o.status === "created" && o.buildId).map((o) => o.buildId!).slice(0, 100);
     const viaSocia = new Set<string>();
+    const files = new Map<string, MadeVideo>();
     if (builds.length) {
-      const { data: rows } = await svc.from("studio_builds").select("id, post_id").eq("user_id", ctx.ownerId).in("id", builds).not("post_id", "is", null);
-      for (const b of (rows ?? []) as { id: string }[]) viaSocia.add(b.id);
+      const first: { data: Record<string, unknown>[] | null; error: unknown } = await svc.from("studio_builds").select("id, post_id, render_path, render_status, rendered_at, updated_at").eq("user_id", ctx.ownerId).in("id", builds);
+      // Before rendered_at exists (lib/studioClips/server.ts markRendered falls back the same way): no "older" check.
+      const rows = first.error ? (await svc.from("studio_builds").select("id, post_id, render_path, render_status").eq("user_id", ctx.ownerId).in("id", builds)).data : first.data;
+      const list = ((rows ?? []) as { id: string; post_id: string | null; render_path: string | null; render_status: string | null; rendered_at?: string | null; updated_at?: string | null }[]).map((b) => ({ ...b, rendered_at: b.rendered_at ?? null, updated_at: b.updated_at ?? null }));
+      const postIds = list.map((b) => b.post_id).filter((x): x is string => Boolean(x));
+      const { data: posts } = postIds.length ? await svc.from("scheduled_posts").select("id, status").eq("user_id", ctx.ownerId).in("id", postIds) : { data: [] };
+      const statusOf = new Map(((posts ?? []) as { id: string; status: string }[]).map((p) => [p.id, p.status] as const));
+      for (const b of list) {
+        if (b.post_id && GOING_OUT.has(statusOf.get(b.post_id) ?? "")) viaSocia.add(b.id);
+        const file = madeVideo(b, b.render_path ? svc.storage.from("scheduled-media").getPublicUrl(b.render_path).data.publicUrl : null);
+        if (file) files.set(b.id, file);
+      }
     }
     const q = new URL(req.url).searchParams.get("q")?.slice(0, 80) ?? "";
     const shown = q ? searchObservations(lib.observations, q) : lib.observations;
@@ -76,6 +93,7 @@ export async function GET(req: Request) {
       canManage: can(ctx, "manage_workspace"), canDraft: can(ctx, "draft"),
       settings, opportunities, costs,
       publishedViaSocia: opportunities.filter((o) => o.buildId && viaSocia.has(o.buildId)).map((o) => o.id),
+      videos: Object.fromEntries(opportunities.filter((o) => o.buildId && files.has(o.buildId)).map((o) => [o.id, files.get(o.buildId!)!])),
       usage: { spentThisMonth: spent, startedThisWeek: week, balance },
       library: {
         total: lib.observations.length, pending: lib.pending, unread: lib.unread, notUploaded: lib.notUploaded, query: q,

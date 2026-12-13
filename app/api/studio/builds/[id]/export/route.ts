@@ -46,6 +46,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       if (denied) return denied;
       return NextResponse.json({ path, usage: null });
     }
+    // A video Autopilot made was paid for in credits when it was made (lib/autopilot/create.ts): its file never counts again.
+    if (await autopilotMade(ctx.client, ctx.ownerId, row.project_id)) return NextResponse.json({ path, usage: null });
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "auto_build");
     if (denied) return denied;
     const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, row);
@@ -78,6 +80,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     if (isOwnCutIdx(row.opportunity_idx)) return NextResponse.json({ ok: true, refunded: false });
     // A render that was kept is not refunded.
     if ((row as { render_path?: string | null }).render_path === path) return NextResponse.json({ ok: true, refunded: false });
+    // A video Autopilot made: its export counted nothing (POST above), so there is nothing to give back.
+    if (await autopilotMade(ctx.client, ctx.ownerId, row.project_id)) return NextResponse.json({ ok: true, refunded: false });
     // Counted when it was opened, not by this export: nothing of the export's to give back.
     if ((await cutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id)) !== null) return NextResponse.json({ ok: true, refunded: false });
     // Once per issued path (atomic): a second DELETE for the same export does nothing.
@@ -88,4 +92,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     console.error("[studio/export] refund", (e as Error)?.message ?? e);
     return NextResponse.json({ error: "Couldn't give the build back just now." }, { status: 500 });
   }
+}
+
+/** Whether the build's project is a video Autopilot made (studio_projects.autopilot = "video"). A failed read is "no". */
+async function autopilotMade(client: Parameters<typeof loadBuildRow>[0], ownerId: string, projectId: string): Promise<boolean> {
+  const { data, error } = await client.from("studio_projects").select("autopilot").eq("id", projectId).eq("user_id", ownerId).maybeSingle();
+  return !error && (data as { autopilot?: string | null } | null)?.autopilot === "video";
 }
