@@ -2,7 +2,7 @@
 // process Reel with no one talking was cut as "talking to camera" and captioned with the lyrics of a radio in the
 // kitchen; a clip carried "The Process" written on it from an earlier SOCIA edit; the steps ran out of order; no music;
 // a generic ask over the ending). Pure.
-import type { ClipCard, Transcript } from "@/lib/studioClips/types";
+import type { ClipCard } from "@/lib/studioClips/types";
 import type { Edl, EdlText } from "@/lib/studioClips/types";
 import type { CreativePlan } from "@/lib/studioClips/creativePlan";
 import type { Beat, Opportunity } from "./types";
@@ -15,6 +15,8 @@ export const isMontage = (o: { beats: Pick<Beat, "role">[] }): boolean => o.beat
 
 /** Clip sound under a montage's music: the room is heard, never over the music. */
 export const MONTAGE_CLIP_VOLUME = 0.2;
+/** The music under a montage. The clips' sound is set per shot (montageCut), so the soundtrack leaves it as it is. */
+export const MONTAGE_MUSIC_VOLUME = 0.85;
 
 /**
  * Text put on the picture by an earlier edit, as the clip's card describes it, or null. Only words that mean an edit
@@ -25,12 +27,26 @@ export function burnedText(card: Pick<ClipCard, "subject" | "action" | "setting"
   if (!card) return null;
   const texts = [card.subject, card.action, card.setting, ...card.tags, ...card.moments.map((m) => m.label), ...card.quality.notes].filter((t): t is string => typeof t === "string" && Boolean(t));
   for (const t of texts) {
-    const m = t.match(BURNED);
-    if (m) return t.trim().slice(0, 120);
+    // Each clause on its own, so "a sign reads Salvos; no other text" is judged part by part.
+    for (const part of t.split(/[;,.]|\bbut\b/i)) {
+      if (!BURNED.some((re) => re.test(part))) continue;
+      if (NOT_EDIT.test(part)) continue;
+      return t.trim().slice(0, 120);
+    }
   }
   return null;
 }
-const BURNED = /\b(?:on[- ]?screen|burn(?:ed|t)[- ]?in|overlaid|superimposed)\s+(?:text|title|caption|captions|words?|lettering|graphic)\b|\b(?:text|title|caption|captions|lettering|subtitles?)\s+(?:overlay|overlaid|on[- ]?screen|burn(?:ed|t)[- ]?in|superimposed)\b|\btext overlay\b|\btitle card\b|\bsubtitles?\b/i;
+const OVERLAY = "(?:text|title|titles|caption|captions|words?|lettering|subtitles?|graphic|headline)";
+const BURNED = [
+  new RegExp(`\\b(?:on[- ]?screen|burn(?:ed|t)[- ]?in|overlaid|superimposed|added|edited[- ]in)\\s+${OVERLAY}\\b`, "i"),
+  new RegExp(`\\b${OVERLAY}\\s+(?:overlay|overlaid|on[- ]?screen|burn(?:ed|t)[- ]?in|superimposed)\\b`, "i"),
+  new RegExp(`\\b${OVERLAY}\\s+(?:across|over|at)\\s+(?:the\\s+)?(?:top|bottom|middle|centre|center|frame|picture|image|video|shot|screen|footage)\\b`, "i"),
+  new RegExp(`\\b(?:written|printed|typed|placed)\\s+(?:over|across|on(?:to)?)\\s+(?:the\\s+)?(?:frame|picture|image|video|shot|footage)\\b`, "i"),
+  new RegExp(`\\b(?:title|caption|subtitle)\\s+(?:reading|reads|saying|says)\\b`, "i"),
+  /\b(?:text overlay|title card|title text|graphic title|lower third)\b/i,
+];
+/** Not text an edit added: none at all, a screen being filmed or recorded, or words on a thing in the room. */
+const NOT_EDIT = /\b(?:no|without|free of|not any|zero)\s+(?:\S+\s+){0,2}(?:text|titles?|captions?|subtitles?|overlays?|graphics?|words?|lettering)\b|\b(?:screen ?recording|screen ?capture|screenshot|dashboard|laptop|monitor|phone screen|app screen|computer screen|website|browser)\b|\b(?:sign|signs|signage|menu|label|board|chalkboard|poster|packag\w*|box|logo|banner|storefront|shirt|apron|mug|cup|bag|receipt|neon)\b/i;
 
 /** The goal words of the brand's call to action, from what the brand wrote as its goals, or null. Never invented. */
 export function goalWords(goals: string | null | undefined): string | null {
@@ -43,8 +59,7 @@ export function makingLines(o: Pick<Opportunity, "kind" | "beats">, goals: strin
   const montage = isMontage(o);
   const lines = [
     montage ? "No one talks to the viewer in this video: edit it as a music-led montage. Never caption the clips' sound (a radio, a song, background talk); keep the clips' own sound low under the music." : "",
-    o.kind === "process" ? "Keep the steps in the real order they happen; the only shot allowed out of order is a short tease of the result at the very start. End on the result the title promises." : "",
-    "Open on the strongest moment of the footage.",
+    o.kind === "process" ? "Open on a one to two second tease of the result (the strongest moment), then the steps in the real order they happen, and end on the full result the title promises." : "Open on the strongest moment of the footage.",
     goalWords(goals) ? `End with one short call to action, on its own and over no other text, that serves the business's goal: ${goalWords(goals)}. Never a generic ask like "comment your favorite".` : "End with one short call to action, on its own and over no other text.",
   ];
   return lines.filter(Boolean);
@@ -78,10 +93,12 @@ export function montageCut(edl: Edl): Edl {
     captionsOff: true,
     segments: edl.segments.map((s) => {
       const { voiceTail: _v, ...rest } = s; void _v;
-      return s.sound ? rest : { ...rest, volume: Math.min(typeof s.volume === "number" ? s.volume : 1, MONTAGE_CLIP_VOLUME) };
+      return s.sound ? { ...rest, volume: typeof s.volume === "number" ? s.volume : 1 } : { ...rest, volume: Math.min(typeof s.volume === "number" ? s.volume : 1, MONTAGE_CLIP_VOLUME) };
     }),
   };
 }
+
+const MIN_LINE_SEC = 0.8;
 
 /** The call to action on its own: any other line on screen ends where it starts. Pure: returns new lines. */
 export function ctaAlone(text: EdlText[]): EdlText[] {
@@ -90,7 +107,8 @@ export function ctaAlone(text: EdlText[]): EdlText[] {
   return text.flatMap((t) => {
     if (t === cta || t.role === "cta" || t.end <= cta.at || t.at >= cta.end) return t.role === "cta" && t !== cta ? [] : [t];
     if (t.at >= cta.at) return [];
-    return [{ ...t, end: cta.at }];
+    // A line left too short to read once it stops at the ask is dropped (the cut stretches short lines back over it).
+    return cta.at - t.at >= MIN_LINE_SEC ? [{ ...t, end: cta.at }] : [];
   });
 }
 
@@ -122,21 +140,36 @@ function beatOf(s: Pick<SegLike, "clipId" | "in" | "out">, beats: BeatOnCopy[]):
   return best;
 }
 
+/** How long a tease of the result at the start runs. */
+export const TEASE_SEC = 1.5;
+
 /**
  * The shots in the plan's order: each shot sorted by the beat it plays, then by time in its clip; a shot from a clip
- * the plan doesn't use is dropped. A first shot that teases the payoff stays first. Roles follow the new order. Null
- * when the order is already right or nothing would be left. Pure.
+ * the plan doesn't use is dropped. The video always ends on the payoff when the plan has one: a payoff shot that
+ * opened the cut moves to the end, unless another payoff shot ends it. A process video (`tease`) opens on a short
+ * tease of the result taken from the payoff shot's last moments, when it doesn't already. Roles follow the new
+ * order. Null when nothing changes or nothing would be left. Pure.
  */
-export function orderByBeats(segments: SegLike[], beats: BeatOnCopy[]): SegLike[] | null {
+export function orderByBeats(segments: SegLike[], beats: BeatOnCopy[], opts: { tease?: boolean } = {}): SegLike[] | null {
   if (!beats.length || !segments.length) return null;
+  const isPayoff = (i: number) => beats[i]?.role === "payoff";
   const tagged = segments.map((s, n) => ({ s, n, i: beatOf(s, beats) }));
   const kept = tagged.filter((t) => t.i >= 0);
   if (!kept.length) return null;
-  const tease = kept[0].n === 0 && beats[kept[0].i]?.role === "payoff" && kept.length > 1 ? kept[0] : null;
+  const payoffs = kept.filter((t) => isPayoff(t.i));
+  // A payoff shot first stays a tease only when another payoff shot (not the same frames) ends the video.
+  const first = kept[0];
+  const tease = first.n === 0 && isPayoff(first.i) && payoffs.some((t) => t !== first && !(t.s.clipId === first.s.clipId && t.s.in < first.s.out && t.s.out > first.s.in)) ? first : null;
   const rest = kept.filter((t) => t !== tease).sort((a, b) => a.i - b.i || a.s.in - b.s.in);
-  const ordered = [...(tease ? [tease] : []), ...rest];
-  if (ordered.length === segments.length && ordered.every((t, k) => t.n === k)) return null;
-  return ordered.map((t, k) => ({ ...t.s, role: k === 0 ? "opener" : k === ordered.length - 1 ? "ending" : "body", ...(k === 0 ? { transition: undefined } : {}) }));
+  let ordered = [...(tease ? [tease.s] : []), ...rest.map((t) => t.s)];
+  // A process video opens on the result: a short piece of the payoff shot's last moments, the full shot still at the end.
+  if (opts.tease && !tease && payoffs.length && kept.length > 1) {
+    const end = rest.filter((t) => isPayoff(t.i)).at(-1)!.s;
+    const len = Math.min(TEASE_SEC, end.out - end.in);
+    if (len >= 0.8) ordered = [{ ...end, id: `${end.id}-tease`, in: end.out - len, out: end.out }, ...ordered];
+  }
+  if (ordered.length === segments.length && ordered.every((s, k) => s === segments[k])) return null;
+  return ordered.map((s, k) => ({ ...s, role: k === 0 ? "opener" : k === ordered.length - 1 ? "ending" : "body", ...(k === 0 ? { transition: undefined } : {}) }));
 }
 
 /** A generic ask that serves no goal of the business. */
@@ -148,6 +181,10 @@ export type FinishInput = {
   beats: BeatOnCopy[];
   /** the playlist track chosen for a montage, with how it was chosen, or null when the playlist has none */
   track: { trackId: string; name: string; path: string; known: boolean } | null;
+  /** the playlist or the chosen track couldn't be read or checked just now */
+  musicUnread?: boolean;
+  /** a process video: it opens on a short tease of the result */
+  process?: boolean;
 };
 
 /**
@@ -158,18 +195,20 @@ export type FinishInput = {
 export function finishAutopilotCut(edl: Edl, f: FinishInput): { edl: Edl; notes: string[] } {
   const notes: string[] = [];
   let out: Edl = { ...edl };
-  const ordered = orderByBeats(out.segments, f.beats);
+  const ordered = orderByBeats(out.segments, f.beats, { tease: f.process });
   if (ordered) {
     out.segments = ordered;
     // Text put on a shot moves away from it when the shots move: only the opening line and the ask stay.
     out.text = out.text.filter((t) => t.role !== "mid");
-    notes.push("The shots were put back in the plan's order.");
+    notes.push(f.process ? "The shots follow the steps in order, open on a short look at the result and end on it." : "The shots were put back in the plan's order.");
   }
   if (f.montage) {
     out = montageCut(out);
     if (f.track) {
-      out.soundtrack = { trackId: f.track.trackId, name: f.track.name, path: f.track.path, musicVolume: 0.85, originalVolume: MONTAGE_CLIP_VOLUME };
-      notes.push(f.track.known ? `Music: "${f.track.name}" from your playlist, with the clips' own sound low under it.` : `Music: "${f.track.name}", the newest track in your playlist (no track there is known to suit this mood). Change it in the editor.`);
+      out.soundtrack = { trackId: f.track.trackId, name: f.track.name, path: f.track.path, musicVolume: MONTAGE_MUSIC_VOLUME, originalVolume: 1 };
+      notes.push(f.track.known ? `Music: "${f.track.name}" from your playlist, with the clips' own sound low under it.` : `Music: "${f.track.name}" from your playlist. No track there is known to suit this mood, so change it in the editor if it doesn't fit.`);
+    } else if (f.musicUnread && !out.soundtrack) {
+      notes.push("No music yet: your playlist couldn't be read just now. Add a track in the editor.");
     } else if (!out.soundtrack) {
       notes.push("No music yet: your playlist has no tracks. Add one in the editor and it plays under the clips.");
     }
@@ -183,7 +222,3 @@ export function finishAutopilotCut(edl: Edl, f: FinishInput): { edl: Edl; notes:
   return { edl: out, notes };
 }
 
-/** A transcript with nothing said in it: the clip's sound was heard and holds no speech for this video. Pure. */
-export function silentTranscript(t: Transcript | null | undefined): Transcript {
-  return { ...(t ?? { provider: "autopilot", language: null, durationMs: null }), text: "", words: [] } as Transcript;
-}

@@ -2,9 +2,10 @@
 // captioned as speech, a clip carried "The Process" from an earlier edit, the steps ran out of order, no music and a
 // generic ask over the ending.
 import { describe, it, expect } from "vitest";
-import { burnedText, ctaAlone, finishAutopilotCut, inBeatOrder, isMontage, makingLines, montageCut, orderByBeats, silentTranscript, autopilotPlan, MONTAGE_CLIP_VOLUME } from "./montage";
+import { burnedText, ctaAlone, finishAutopilotCut, inBeatOrder, isMontage, makingLines, montageCut, orderByBeats, autopilotPlan, MONTAGE_CLIP_VOLUME } from "./montage";
 import { libraryObservations, promptLine, type LibraryRow } from "./observations";
-import { parseDiscovery } from "./discover";
+import { parseDiscovery, withTainted } from "./discover";
+import { withoutSpeech } from "@/lib/studioClips/noSpeech";
 import type { ClipCard, Edl, EdlSegment, EdlText } from "@/lib/studioClips/types";
 
 const card = (over: Partial<ClipCard> & Pick<ClipCard, "subject" | "action" | "setting">): ClipCard => ({
@@ -50,17 +51,21 @@ describe("a process idea with no one talking is a music-led montage, never capti
     expect(out.segments[1].volume).toBe(1);
   });
 
-  it("the copies' transcript is kept with no words, so nothing is captioned and the clip never reads as unread", () => {
-    const t = silentTranscript({ provider: "x", language: "es", text: "la radio canta", words: [{ text: "la", startMs: 0, endMs: 200 }], durationMs: 8000 } as never);
-    expect(t.words).toEqual([]);
-    expect(t.text).toBe("");
-    expect(t).not.toBeNull();
+  it("the cut reads the clips as saying nothing, without changing what is stored", () => {
+    const stored = { transcript: { provider: "x", language: "es", text: "la radio canta", words: [{ text: "la", startMs: 0, endMs: 200 }], durationMs: 8000 }, card: card({ subject: "dough", action: "x", setting: "y", speech: { present: true, summary: "song lyrics", hookLine: "la radio" } }) } as never as { transcript: { words: unknown[]; text: string }; card: ClipCard };
+    const read = withoutSpeech(stored as never) as typeof stored;
+    expect(read.transcript.words).toEqual([]);
+    expect(read.card.speech.present).toBe(false);
+    // The stored row keeps its words for every other use (re-uploads, Quick Analyze, the caption writer).
+    expect(stored.transcript.words).toHaveLength(1);
+    expect(stored.card.speech.present).toBe(true);
   });
 
   it("puts music from the playlist under the clips, and says plainly when there is none", () => {
     const edl = edlOf([seg("s1", "A", 0, 2)]);
     const withTrack = finishAutopilotCut(edl, { montage: true, beats: [], track: { trackId: "t1", name: "Sunny groove", path: "o/music/t1.mp3", known: true } });
-    expect(withTrack.edl.soundtrack).toMatchObject({ trackId: "t1", originalVolume: MONTAGE_CLIP_VOLUME });
+    // The clips' sound is lowered once, per shot: the soundtrack doesn't lower it again.
+    expect(withTrack.edl.soundtrack).toMatchObject({ trackId: "t1", originalVolume: 1 });
     expect(withTrack.edl.captions).toBeNull();
     const without = finishAutopilotCut(edl, { montage: true, beats: [], track: null });
     expect(without.edl.soundtrack).toBeUndefined();
@@ -86,6 +91,9 @@ describe("clips with text from an earlier edit on the picture are skipped", () =
     expect(burnedText(clean.card)).toBeNull();
     expect(burnedText(sign.card)).toBeNull();
     expect(burnedText(card({ subject: "pizza", action: "x", setting: "y", tags: ["text overlay"] }))).toBe("text overlay");
+    const note = (t: string) => burnedText(card({ subject: "pizza", action: "x", setting: "y", quality: { visual: "ok", audio: "ok", notes: [t] } }));
+    for (const t of ["white title text \"The Process\" across the top", "words 'The Process' written over the frame", "caption reading The Process", "graphic title over the dough"]) expect(note(t)).toBe(t);
+    for (const t of ["no on-screen text", "clean frame, no subtitles", "laptop screen recording with on-screen text of the dashboard", "the menu board text across the top"]) expect(note(t)).toBeNull();
   });
 
   it("marks the clip in the producer's footage list", () => {
@@ -103,7 +111,13 @@ describe("clips with text from an earlier edit on the picture are skipped", () =
     ] }] }, clips, new Set());
     const p = out.proposals[0];
     expect(p.beats.map((b) => b.clipId)).toEqual([clean.id]);
-    expect(p.missing[0].shot).toMatch(/dough balls, filmed again without text/);
+    expect(p.missing[0]).toMatchObject({ essential: true });
+    expect(p.missing[0].shot).toMatch(/dough balls, filmed without text/);
+  });
+
+  it("never pushes the model's own essential missing shots out", () => {
+    const m = withTainted([{ shot: "a", essential: false }, { shot: "the cheese pull", essential: true }], [{ label: "dough balls", essential: false }]) as { shot: string }[];
+    expect(m.map((x) => x.shot)).toEqual(["the cheese pull", "dough balls, filmed without text on the picture", "a"]);
   });
 });
 
@@ -124,6 +138,19 @@ describe("process beats stay in real order", () => {
   it("lets a short tease of the payoff open the video, then the steps in order", () => {
     const out = [seg("t", "E", 2, 3), seg("d", "D", 0, 2), seg("a", "A", 0, 2), seg("e", "E", 3, 5)];
     expect(orderByBeats(out, beats)!.map((s) => s.id)).toEqual(["t", "a", "d", "e"]);
+  });
+
+  it("ends on the payoff when the model opened on the only payoff shot", () => {
+    const out = [seg("e", "E", 2, 5), seg("a", "A", 0, 2), seg("b", "B", 0, 3)];
+    expect(orderByBeats(out, beats)!.map((s) => s.id)).toEqual(["a", "b", "e"]);
+  });
+
+  it("a process video opens on a short tease from the end of the payoff shot and still ends on the full payoff", () => {
+    const out = [seg("a", "A", 0, 2), seg("b", "B", 0, 3), seg("e", "E", 2, 5)];
+    const fixed = orderByBeats(out, beats, { tease: true })!;
+    expect(fixed.map((s) => s.id)).toEqual(["e-tease", "a", "b", "e"]);
+    expect(fixed[0]).toMatchObject({ clipId: "E", in: 3.5, out: 5, role: "opener" });
+    expect(fixed[3]).toMatchObject({ in: 2, out: 5, role: "ending" });
   });
 
   it("leaves a cut that is already in order alone", () => {

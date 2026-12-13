@@ -92,11 +92,15 @@ export function parseDiscovery(raw: unknown, clips: Observation[], planIndexes: 
     if (!key || !title || seen.has(key)) continue;
     seen.add(key);
     // A beat on a clip with text from an earlier edit is never kept: the shot is listed as missing instead.
-    const tainted: string[] = [];
+    const tainted: { label: string; essential: boolean }[] = [];
     const beatsRaw = (Array.isArray(p.beats) ? p.beats : []).filter((b) => {
       const r = b && typeof b === "object" ? (b as Record<string, unknown>) : {};
       const clip = typeof r.clip === "string" ? byAlias.get(r.clip.trim()) : undefined;
-      if (clip?.burnedText) { tainted.push(typeof r.label === "string" && r.label.trim() ? r.label.trim() : "that shot"); return false; }
+      if (clip?.burnedText) {
+        const label = typeof r.label === "string" && r.label.trim() ? r.label.trim() : "that shot";
+        if (!tainted.some((t) => t.label === label)) tainted.push({ label, essential: r.role === "payoff" || r.role === "hook" });
+        return false;
+      }
       return true;
     });
     const beats = cleanBeats(beatsRaw.map((b) => {
@@ -109,7 +113,7 @@ export function parseDiscovery(raw: unknown, clips: Observation[], planIndexes: 
     const plan = typeof p.plan === "number" && planIndexes.has(p.plan) ? p.plan : null;
     proposals.push({
       key, title, kind: isContentType(p.kind) ? p.kind : null, hook: str(p.hook, 200), story: str(p.story, 300),
-      beats, missing: cleanMissing([...tainted.map((label) => ({ shot: `${label}, filmed again without text on the picture`, seconds: 4, why: "the only take has text from an earlier edit on it", essential: false })), ...(Array.isArray(p.missing) ? p.missing : [])]), have: str(p.have, 60), sameAs: conceptKey(p.same_as) || null,
+      beats, missing: cleanMissing(withTainted(Array.isArray(p.missing) ? p.missing : [], tainted)), have: str(p.have, 60), sameAs: conceptKey(p.same_as) || null,
       qualityIssue: str(p.quality_issue, 200), planIndex: plan,
     });
   }
@@ -158,4 +162,14 @@ export function readDiscoveryAnswer(text: string, stopReason: string | null): un
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a < 0 || b <= a) throw new Error(`Autopilot discovery answer had no JSON (${text.length} characters, stop ${stopReason ?? "unknown"})`);
   try { return JSON.parse(t.slice(a, b + 1)); } catch { throw new Error(`Autopilot discovery answer wasn't valid JSON (${text.length} characters)`); }
+}
+
+/**
+ * The model's missing shots with the shots left out for text from an earlier edit: its essential ones first, then
+ * these, then the rest, so none of its essential shots is pushed out of the four kept. Pure.
+ */
+export function withTainted(missing: unknown[], tainted: { label: string; essential: boolean }[]): unknown[] {
+  const isEssential = (m: unknown) => Boolean(m && typeof m === "object" && (m as Record<string, unknown>).essential === true);
+  const ours = tainted.map((t) => ({ shot: `${t.label}, filmed without text on the picture`, seconds: 4, why: "the take used had text from an earlier edit on it", essential: t.essential }));
+  return [...missing.filter(isEssential), ...ours, ...missing.filter((m) => !isEssential(m))];
 }

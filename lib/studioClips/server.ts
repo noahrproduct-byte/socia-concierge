@@ -33,6 +33,7 @@ import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefPart
 import { varyJumpCuts } from "./jumpCuts";
 import { QUIET_ROOM_VOLUME, teachEdit } from "./teach";
 import { reuseForNewClip } from "./transcriptReuse";
+import { withoutSpeech } from "./noSpeech";
 import { noteReused } from "@/lib/analysisCache";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
 import { studioLearnedLine } from "./learnLoad";
@@ -900,6 +901,12 @@ export async function buildFromBrief(client: Supa, args: {
   voiceover?: VoiceoverAsk;
   /** Whether the person chose this cut's look, and the brand's pattern scope, for the editing knowledge (lib/editingKnowledge/cut.ts). Read only when editing knowledge is on for the brand (lib/editingKnowledge/flag.ts). */
   knowledge?: CutKnowledgeInputs;
+  /**
+   * No one talks to the viewer in this video (an Autopilot montage, lib/autopilot/montage.ts): the clips' sound is read
+   * as holding no speech for this cut only, so it is never captioned and the talking style is never picked. Nothing
+   * stored changes: the clips keep their transcripts for every other use.
+   */
+  noSpeech?: boolean;
 }): Promise<StudioBuild> {
   const { ownerId, wsId, project, acct, prompt, reference, preset } = args;
   // Who said what stays apart (lib/studioClips/briefParts.ts): a word names a style only in what the person typed;
@@ -910,7 +917,8 @@ export async function buildFromBrief(client: Supa, args: {
   // The person's own request: the only text keepPersonLines and keepBriefWords read (their quoted lines, word for word
   // and in their letters), and the words the model is told decide each property.
   const asked = askedOf(parts);
-  const rows = await clipRows(client, project.id, ownerId);
+  const stored = await clipRows(client, project.id, ownerId);
+  const rows = args.noSpeech ? stored.map(withoutSpeech) : stored;
   const all = rows.filter((r) => r.card && !r.purged_at && r.status !== "expired");
   if (!all.length) throw new Error("SOCIA hasn't understood these clips yet. Run Understand this footage first.");
   // Takes of one line (lib/studioClips/takes.ts): the cleanest one is offered to the cut, the others stay in the clips.
@@ -1640,3 +1648,4 @@ export async function duplicateBuild(client: Supa, ownerId: string, wsId: string
   if (error) throw error;
   return (data as { id: string }).id;
 }
+
