@@ -126,6 +126,9 @@ function ArtPiece({ art, size, accent, at, s, ink = "#fff", ground = PANEL }: { 
             <Img src={art.src} style={{ display: "block", width: "100%", transform: `translateY(${-interpolate(f, [at + 10, at + 110], [0, 14], CLAMP)}%)` }} />
           </div>
         </div>
+      ) : art.kind === "flag" ? (
+        // A country's standard flag, drawn by the font from its code, on a soft tile.
+        <div style={{ width: size * 0.86, height: size * 0.86, margin: size * 0.07, borderRadius: size * 0.2, backgroundColor: "rgba(255,255,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.58, lineHeight: 1 }} aria-label={`Flag of ${art.name}`}>{art.emoji}</div>
       ) : art.kind === "logo" ? (
         // A company's own mark, on a white tile so any mark reads on any ground.
         <div style={{ width: size * 0.86, height: size * 0.86, margin: size * 0.07, boxSizing: "border-box", padding: size * 0.14, borderRadius: size * 0.2, backgroundColor: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>

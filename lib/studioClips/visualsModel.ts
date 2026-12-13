@@ -5,7 +5,8 @@ import { AnalysisError } from "./analysis";
 import { countryArt } from "./countryMap";
 import { bareDomain, brandLogo } from "./brandLogo";
 import { pageCapture, publicPage } from "./pageCapture";
-import { sanitizeArt, ART_MAX, type SceneArt } from "./sceneArt";
+import { sanitizeArt, provOf, ART_MAX, type SceneArt } from "./sceneArt";
+import { lookupAsset, type Asset } from "../assets/lookup";
 import { CHART_LABEL_MAX, CHART_POINTS_MAX, MAX_PICTURES, SCENE_LABEL_MAX, SEQUENCE_MAX, figureValue, isCardKind, type EdlScene } from "./scenes";
 import { isSceneIcon, SCENE_ICON_IDS } from "./sceneIcons";
 import { spokenNumbers } from "./spokenNumber";
@@ -31,6 +32,7 @@ A picture scene shows 1 to 3 drawings side by side with a short headline under t
 
 Drawings, two kinds:
 - A country: {"kind":"map","country":"Egypt"}. Only real countries. Never draw a country yourself.
+- A country's flag, when the country itself is the point (its people, a team, a language, where something is from): {"kind":"flag","country":"France"}. Only real countries; the standard flag is used, never drawn by you. If the country isn't known, the flag is left out.
 - A company or product that is named in the words: {"kind":"logo","brand":"Notion","domain":"notion.so"}. Its real mark is fetched from its website, so give the main website domain of that exact company or product, and only when you are sure of it. Never draw a logo yourself, and never use one for a company that was not named.
 - A real web page: {"kind":"page","url":"https://notion.so"}. The page is photographed and shown in a browser window, alone in its scene (give no other drawing with it). Only the home page or a well-known page of a company, product or site that is named in the words, and only when you are sure of the address. At most 2 in a video.
 - A thing: {"kind":"draw","name":"warehouse","shapes":[...]}. A bold, flat, simple drawing on a 100 by 100 grid (x right, y down), like a good app icon: 4 to 12 shapes, instantly readable at a glance, filling most of the grid (keep inside 6..94). Each shape is {"d":"<SVG path data>","fill":TONE,"stroke":TONE,"w":N}. TONE is one of "accent" (the brand colour, use it for the main body), "light" (white), "mid" (soft grey, for secondary parts), "dark" (the background colour, for windows, doors and cut-outs on top of filled parts), "none". "w" is the stroke width, 2 to 5. Path data may only use the letters M L H V C S Q T A Z (either case) and numbers. Draw the object itself, front or side view, no text, no people's faces, no logos or brand marks, no flags. A drawing may also carry "move": how the thing behaves once drawn, so it acts the sentence out: "drive" (a vehicle rolling), "spin" (a wheel, a fan, a coin, a loading ring), "bounce" (a ball, something landing or popping), "float" (a balloon, a cloud, something light), "pulse" (a heart, an alarm, a signal), "fill" (a tank, a battery, a glass filling up). Leave it out for things that stand still (a building, a map).
@@ -93,6 +95,7 @@ A picture scene shows 1 to 3 drawings side by side with a short headline under t
 
 Drawings, two kinds:
 - A country: {"kind":"map","country":"Egypt"}. Only real countries. Never draw a country yourself.
+- A country's flag, when the country itself is the point (its people, a team, a language, where something is from): {"kind":"flag","country":"France"}. Only real countries; the standard flag is used, never drawn by you. If the country isn't known, the flag is left out.
 - A company or product that is named in the words: {"kind":"logo","brand":"Notion","domain":"notion.so"}. Its real mark is fetched from its website, so give the main website domain of that exact company or product, and only when you are sure of it. Never draw a logo yourself, and never use one for a company that was not named.
 - A real web page: {"kind":"page","url":"https://notion.so"}. The page is photographed and shown in a browser window, alone in its scene (give no other drawing with it). Only the home page or a well-known page of a company, product or site that is named in the words, and only when you are sure of the address. At most 2 in a video.
 - A thing: {"kind":"draw","name":"warehouse","shapes":[...]}. A bold, flat, simple drawing on a 100 by 100 grid (x right, y down), like a good app icon: 4 to 12 shapes, instantly readable at a glance, filling most of the grid (keep inside 6..94). Each shape is {"d":"<SVG path data>","fill":TONE,"stroke":TONE,"w":N}. TONE is one of "accent" (the brand colour, use it for the main body), "light" (white), "mid" (soft grey, for secondary parts), "dark" (the background colour, for windows, doors and cut-outs on top of filled parts), "none". "w" is the stroke width, 2 to 5. Path data may only use the letters M L H V C S Q T A Z (either case) and numbers. Draw the object itself, front or side view, no text, no people's faces, no logos or brand marks, no flags. A drawing may also carry "move": how the thing behaves once drawn, so it acts the sentence out: "drive" (a vehicle rolling), "spin" (a wheel, a fan, a coin, a loading ring), "bounce" (a ball, something landing or popping), "float" (a balloon, a cloud, something light), "pulse" (a heart, an alarm, a signal), "fill" (a tank, a battery, a glass filling up). Leave it out for things that stand still (a building, a map).
@@ -293,6 +296,18 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
   return out;
 }
 
+/** The key a looked-up asset is kept under for picturesFrom. Pure. */
+export const assetKey = (kind: "flag" | "logo", text: string) => `${kind}:${text.trim().toLowerCase()}`;
+
+/** The flags and marks the model asked for, through the one asset lookup (lib/assets/lookup.ts): cache first, then
+ *  its sources. Anything it can't clear is absent, and the drawing is left out. */
+export async function assetsFor(data: unknown, domains: string[]): Promise<Record<string, Asset>> {
+  const countries = [...new Set(((data as { scenes?: { art?: { kind?: string; country?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "flag" && typeof a.country === "string").map((a) => (a.country as string).trim()).filter(Boolean))].slice(0, 6);
+  const asks: { key: string; kind: "flag" | "logo"; text: string }[] = [...countries.map((c) => ({ key: assetKey("flag", c), kind: "flag" as const, text: c })), ...domains.map((d) => ({ key: assetKey("logo", d), kind: "logo" as const, text: d }))];
+  const got = await Promise.all(asks.map((a) => lookupAsset({ kind: a.kind, text: a.text }).catch(() => null)));
+  return Object.fromEntries(asks.flatMap((a, i) => (got[i] ? [[a.key, got[i] as Asset]] : [])));
+}
+
 function jsonIn(text: string): unknown {
   const t = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
@@ -301,7 +316,7 @@ function jsonIn(text: string): unknown {
 }
 
 /** The model's answer made into picture scenes: countries looked up, drawings checked, anything unusable dropped. Pure. */
-export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<string, string> = {}, pages: Record<string, { src: string; host: string }> = {}, ctx: GraphicsCtx = {}): EdlScene[] {
+export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<string, string> = {}, pages: Record<string, { src: string; host: string }> = {}, ctx: GraphicsCtx = {}, assets: Record<string, Asset> = {}): EdlScene[] {
   const list = (data as { scenes?: unknown } | null)?.scenes;
   if (!Array.isArray(list)) return [];
   const out: EdlScene[] = [];
@@ -314,9 +329,18 @@ export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<stri
     for (const a of Array.isArray(o.art) ? o.art.slice(0, 6) : []) {
       const r = a as Record<string, unknown> | null;
       if (!r || art.length >= ART_MAX) continue;
-      if (r.kind === "map") { const m = typeof r.country === "string" ? countryArt(r.country) : null; if (m) art.push(m); }
+      if (r.kind === "map") { const m = typeof r.country === "string" ? countryArt(r.country) : null; if (m) art.push({ ...m, prov: { source: "country-outlines", licence: "SOCIA's simplified country outlines.", rights: "free", needsConfirmation: false } }); }
+      else if (r.kind === "flag") {
+        // Only a flag the asset lookup found (assetKey): a country it doesn't know is left out, never guessed.
+        const hit = typeof r.country === "string" ? assets[assetKey("flag", r.country)] : undefined;
+        if (hit?.ref.emoji) art.push(...sanitizeArt([{ kind: "flag", name: hit.label, code: hit.id, emoji: hit.ref.emoji, prov: provOf(hit) }]));
+      }
       else if (r.kind === "page") { const pg = publicPage(r.url); const got = pg ? pages[pg.url] : undefined; if (got) art.push(...sanitizeArt([{ kind: "page", name: got.host, src: got.src }])); }
-      else if (r.kind === "logo") { const d = bareDomain(r.domain); if (d && logos[d]) art.push(...sanitizeArt([{ kind: "logo", name: typeof r.brand === "string" ? r.brand : d, src: logos[d] }])); }
+      else if (r.kind === "logo") {
+        // A mark the lookup cleared and the site served; it carries its record and waits for the person's yes.
+        const d = bareDomain(r.domain); const hit = d ? assets[assetKey("logo", d)] : undefined;
+        if (d && logos[d] && hit) art.push(...sanitizeArt([{ kind: "logo", name: typeof r.brand === "string" ? r.brand : d, src: logos[d], prov: provOf(hit) }]));
+      }
       else art.push(...sanitizeArt([r]));
     }
     if (!art.length) continue;
@@ -381,12 +405,15 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   const data = jsonIn(text);
   // The marks of the companies named, fetched together; one that cannot be fetched is simply left out of its scene.
   const domains = [...new Set(((data as { scenes?: { art?: { kind?: string; domain?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "logo").map((a) => bareDomain(a.domain)).filter((d): d is string => Boolean(d)))].slice(0, 4);
-  const found = await Promise.all(domains.map((d) => brandLogo(d)));
-  const logos = Object.fromEntries(domains.flatMap((d, i) => (found[i] ? [[d, found[i] as string]] : [])));
+  const assets = await assetsFor(data, domains);
+  // Only marks the lookup cleared are fetched at all.
+  const cleared = domains.filter((d) => assets[assetKey("logo", d)]);
+  const found = await Promise.all(cleared.map((d) => brandLogo(d)));
+  const logos = Object.fromEntries(cleared.flatMap((d, i) => (found[i] ? [[d, found[i] as string]] : [])));
   const urls = [...new Set(((data as { scenes?: { art?: { kind?: string; url?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "page").map((a) => publicPage(a.url)?.url).filter((u): u is string => Boolean(u)))].slice(0, 2);
   const shots = await Promise.all(urls.map((u) => pageCapture(u, ownerId)));
   const pages = Object.fromEntries(urls.flatMap((u, i) => (shots[i] ? [[u, shots[i] as { src: string; host: string }]] : [])));
   const ctx: GraphicsCtx = asked ? { cutSec: asked.cutSec, typed: typedWords(asked.typed) } : {};
   // Cards the person asks for are made whatever the cards switch says; without an ask, only with it on.
-  return [...picturesFrom(data, said, logos, pages, ctx), ...effectsFrom(data, said, ctx), ...(cards ? cardsFrom(data, said, hasLogo, ctx) : [])];
+  return [...picturesFrom(data, said, logos, pages, ctx, assets), ...effectsFrom(data, said, ctx), ...(cards ? cardsFrom(data, said, hasLogo, ctx) : [])];
 }

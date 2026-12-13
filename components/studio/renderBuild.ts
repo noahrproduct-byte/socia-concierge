@@ -3,6 +3,7 @@
 // Render one build to an MP4 in this browser (WebCodecs, @remotion/web-renderer),
 // exactly as the editor's Export does: the same composition, the same EDL.
 // Used by Make and schedule to make a whole project's videos in a row.
+import { artNeedingConfirmation, settleMarks } from "@/lib/studioClips/sceneArt";
 import { ClipComposition } from "./remotion/ClipComposition";
 import { timeline } from "@/lib/studioClips/timeline";
 import { cleanSounds } from "@/lib/studioClips/cleanSound";
@@ -33,9 +34,12 @@ export async function renderBlocker(width: number, height: number): Promise<stri
  * gets one more try. `report` is what SOCIA saw in the video returned; the
  * caller decides what to do with a fault that is still there.
  */
-export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null }> {
-  const edl = data.build.edl;
-  if (!edl) throw new Error("This video has no cut yet.");
+export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null; marksLeftOut: string[] }> {
+  const cut = data.build.edl;
+  if (!cut) throw new Error("This video has no cut yet.");
+  // Another company's mark the person hasn't said yes to is left out of this video (the editor asks; lib/studioClips/sceneArt.ts).
+  const marksLeftOut = artNeedingConfirmation(cut.scenes);
+  const edl = marksLeftOut.length ? { ...cut, scenes: settleMarks(cut.scenes ?? [], false) } : cut;
   // A stored soundtrack with no link from this load: refused before rendering, never a video without its music.
   const musicBlock = musicLinkBlock(edl, data.music, data.musicUnserved);
   if (musicBlock) throw new Error(musicBlock);
@@ -87,7 +91,7 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
     blob = await once();
     report = await inspectRender(blob, edl, expect, opts.signal);
   }
-  return { blob, durationSec: tl.durationSec, width: edl.width, height: edl.height, report };
+  return { blob, durationSec: tl.durationSec, width: edl.width, height: edl.height, report, marksLeftOut };
 }
 
 /** The words spoken inside the cut, in order: what the caption writer hears. */

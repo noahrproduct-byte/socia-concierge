@@ -730,7 +730,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setResult({
         creative: choice.creative, ref: choice.ref?.name ?? null, voice: Boolean(kept.voiceover?.on && kept.voiceover.lines.some((l) => l.path)), voiceNote,
         buildId: id, title, blob: out.blob, url, rawUrl: data.sources.length === 1 ? data.sources[0].url : null, stats: st, clips: data.sources.length, clipsUsed: used, picture: viaPicture.current, prompt: choice.prompt.trim(), fx: choice.fx,
-        notes: [...cut.notes, ...aiNotes, ...musicNotes], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
+        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...(out.marksLeftOut.length ? [`Left out until you say yes: ${out.marksLeftOut.join(", ")} (another company's logo). Open the editor to use it or take it out.`] : [])], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
       });
       setStage("done");
       onRunning?.(false);

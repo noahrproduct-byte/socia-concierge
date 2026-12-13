@@ -316,8 +316,10 @@ describe("real marks and real pages in a picture scene", () => {
     expect(publicPage("https://169.254.169.254/latest")).toBeNull();
   });
   it("puts a fetched mark in its scene and leaves out one that was not fetched", () => {
-    const out = picturesFrom({ scenes: [{ word: 3, headline: "Everything in Notion", art: [{ kind: "logo", brand: "Notion", domain: "notion.so" }, { kind: "logo", brand: "Other", domain: "other.example" }] }] }, said, { "notion.so": png });
-    expect(out[0].art).toEqual([{ kind: "logo", name: "Notion", src: png }]);
+    // The mark is cleared by the asset lookup (lib/assets/lookup.ts) and keeps its record (sceneAssets.test.ts).
+    const cleared = { "logo:notion.so": logoSource.find({ kind: "logo", text: "notion.so" }) as Asset, "logo:other.example": logoSource.find({ kind: "logo", text: "other.example" }) as Asset };
+    const out = picturesFrom({ scenes: [{ word: 3, headline: "Everything in Notion", art: [{ kind: "logo", brand: "Notion", domain: "notion.so" }, { kind: "logo", brand: "Other", domain: "other.example" }] }] }, said, { "notion.so": png }, {}, {}, cleared);
+    expect(out[0].art).toEqual([{ kind: "logo", name: "Notion", src: png, prov: { source: "site-icon", licence: "A company's mark: for naming that company only, not as the customer's own.", rights: "reference", needsConfirmation: true } }]);
     expect(picturesFrom({ scenes: [{ word: 3, headline: "x", art: [{ kind: "logo", brand: "Notion", domain: "notion.so" }] }] }, said)).toEqual([]);
   });
   it("gives a photographed page the scene to itself, and keeps only image data", () => {
@@ -328,6 +330,7 @@ describe("real marks and real pages in a picture scene", () => {
 });
 
 import { SCENE_FX_IDS, sceneSound } from "./sceneFx";
+import { logoSource, type Asset } from "../assets/lookup";
 
 describe("the sound a graphic lands with", () => {
   it("has a file and a length for every effect and every card", () => {

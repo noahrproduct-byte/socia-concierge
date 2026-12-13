@@ -8,6 +8,7 @@
 // captions on/off, undo/redo. The video is rendered HERE
 // in the browser (WebCodecs) and saved as a DRAFT post — nothing is scheduled
 // or published without the person doing it in Create Post.
+import { artNeedingConfirmation, settleMarks } from "@/lib/studioClips/sceneArt";
 import { exportBitrate } from "@/lib/studioClips/exportQuality";
 import { levelLoudness } from "@/lib/studioClips/loudness";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -864,8 +865,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     setExp({ phase: "error", progress: 0, message: renderErrorCopy(e), postId: null });
   };
 
+  const [marksAsk, setMarksAsk] = useState(false);
+  const marks = useMemo(() => artNeedingConfirmation(edl?.scenes), [edl?.scenes]);
   const exportVideo = async (resume?: { path: string }) => {
     if (!edl || !tl || !data) return;
+    // Another company's mark is used only once the person has said yes to it (the card above the player).
+    if (artNeedingConfirmation(edl.scenes).length) { setMarksAsk(true); return; }
     const ctrl = new AbortController(); abort.current = ctrl;
     held.current = null;
     setExp({ phase: "checking", progress: 0, message: resume ? "An export was interrupted by a reload, so SOCIA is making the video again." : null, postId: null });
@@ -1235,6 +1240,13 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           )}
         </div>
       </div>
+      {marks.length > 0 && (marksAsk || exp.phase === "idle") && (
+        <div className="cbb-err" role={marksAsk ? "alert" : "status"}>
+          <Info size={13} aria-hidden /> This video shows {marks.length === 1 ? "another company's logo" : "other companies' logos"}: {marks.join(", ")}. {marks.length === 1 ? "It" : "They"} may only name that company, never stand for your own brand, and the video is made once you choose.{" "}
+          <button type="button" className="sd-check-go" onClick={() => { if (edl) commit({ ...edl, scenes: settleMarks(edl.scenes ?? [], true) }); setMarksAsk(false); }}>Use {marks.length === 1 ? "it" : "them"}</button>{" "}
+          <button type="button" className="sd-check-go" onClick={() => { if (edl) commit({ ...edl, scenes: settleMarks(edl.scenes ?? [], false) }); setMarksAsk(false); }}>Take {marks.length === 1 ? "it" : "them"} out</button>
+        </div>
+      )}
       {saveErr && <p className="cbb-err" role="alert"><AlertTriangle size={13} aria-hidden /> {saveErr} <button type="button" className="sd-check-go" onClick={() => void save()}>Save again</button></p>}
       <RememberLive gate={data.remember} offer={rememberOffer} ctl={rememberCtl} />
       {rememberSlot(Boolean(section)) === "page" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} held={rememberWait} />}
