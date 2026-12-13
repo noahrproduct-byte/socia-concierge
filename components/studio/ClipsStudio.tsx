@@ -395,6 +395,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   /** The spoken line SOCIA found in a clip it has watched (the clip's card), for deciding whether its speech carries it. */
   const hookLineOf = useCallback((clipId: string): string | null => projectRef.current?.clips.find((c) => c.id === clipId)?.card?.speech.hookLine ?? null, []);
+  const cardOf = useCallback((clipId: string) => projectRef.current?.clips.find((c) => c.id === clipId)?.card ?? null, []);
 
   // Video editor: clips picked from Your clips join the video being made here.
   const addFromLibrary = useCallback(async (clipIds: string[]): Promise<string | null> => {
@@ -560,6 +561,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             onRemove={(c) => void removeClip(c)}
             understand={ensureUnderstood}
             hookLineOf={hookLineOf}
+            cardOf={cardOf}
             onOpenEditor={(id, title) => { setRunning(false); setCustom({ id, title }); }}
             onManual={() => void openManual()}
             manualBusy={manualBusy}

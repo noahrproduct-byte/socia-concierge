@@ -1,4 +1,5 @@
 import { sceneSpans, tokens, withPictures, type EdlScene } from "./scenes";
+import { coverNote } from "./oneClip";
 import { FPS, timeline } from "./timeline";
 import { picturesFor, type SaidWord } from "./visualsModel";
 import type { Edl, TranscriptWord } from "./types";
@@ -30,7 +31,7 @@ export function saidIn(edl: Edl, words: Words): SaidWord[] {
 /** `ask` is what to make (it may be SOCIA's summary of the request); `typed` is the person's own words, the only typed source of a figure or line. */
 export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; made: number }> {
   const cutSec = timeline(edl).durationSec;
-  const fresh = await picturesFor(saidIn(edl, words), ask, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
+  const fresh = await picturesFor(saidIn(edl, words), ask + coverNote(edl), ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
   if (!fresh.length) return { scenes: edl.scenes ?? [], made: 0 };
   // Every new graphic gets an id of its own before it is merged, so the count below is of the ones that stayed.
   // Back-to-back graphics (a number on each shot) each end where the next one starts, so one longer than its shot

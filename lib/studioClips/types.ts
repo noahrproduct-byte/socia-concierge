@@ -393,6 +393,10 @@ export type Edl = {
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
   captionOverrides?: Record<string, CaptionOverride>;
+  /** Stretches of the finished video where the footage is covered and only the sound plays: the person asked not to show it, or nobody could use it (lib/studioClips/oneClip.ts). Absent = none. */
+  covers?: import("./oneClip").EdlCover[];
+  /** The brand's own spellings, kept in the captions ("SOCIA", not "Socia"; lib/studioClips/oneClip.ts). Absent = as transcribed. */
+  spellings?: string[];
   /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
   scenes?: EdlScene[];
   /** The graphic scenes sit behind the person talking, who is cut out of the shot in the browser (lib/studioClips/matte.ts). Absent = in front. */

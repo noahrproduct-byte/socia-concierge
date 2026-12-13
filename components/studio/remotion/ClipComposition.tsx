@@ -44,6 +44,7 @@ import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
+import { respell } from "@/lib/studioClips/oneClip";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
 import { PersonCutout } from "./PersonCutout";
@@ -873,7 +874,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // Measured balance, expressed as attenuation so no clip is pushed above unity; a raise larger than
   // SPEECH_CUT_DB is not taken out of the others (that pulled a voice down 8 dB to lift a quiet clip).
   const maxGain = useMemo(() => Math.min(SPEECH_CUT_DB, Math.max(0, ...tl.segments.map((s) => s.gainDb))), [tl]);
-  const words = useMemo(() => Object.fromEntries(Object.values(sources).map((s) => [s.clipId, s.words])), [sources]);
+  // The brand's own spelling in the captions ("SOCIA", not the transcript's "Socia"; lib/studioClips/oneClip.ts).
+  const words = useMemo(() => Object.fromEntries(Object.values(sources).map((s) => [s.clipId, edl.spellings?.length && s.words ? s.words.map((w) => ({ ...w, text: respell(w.text, edl.spellings!) })) : s.words])), [sources, edl.spellings]);
   // With a soundtrack, the clips' own sound plays at the level the person chose for it.
   const music = edl.soundtrack && musicUrl ? edl.soundtrack : null;
   // The clips' own sound over the whole cut (edl.audioMix.original) comes on top of the soundtrack's level for it.
@@ -1084,6 +1086,16 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         if (snd.delay + snd.frames > sp.durationInFrames) return null;
         return <Sequence key={`snd-${sp.scene.id}`} from={sp.from + snd.delay} durationInFrames={snd.frames} name="graphic sound"><Audio src={snd.src} volume={SCENE_SOUND_LEVEL} /></Sequence>;
       })}
+      {/* Footage that must not be seen (the person asked, or nobody could use it): covered while the voice plays on,
+          under the graphics and captions (lib/studioClips/oneClip.ts). */}
+      {(edl.covers ?? []).map((c) => {
+        const from = Math.max(0, Math.round(c.at * fps)), frames = Math.round(c.end * fps) - from;
+        return frames > 0 ? (
+          <Sequence key={c.id} from={from} durationInFrames={frames} name="cover over unusable footage">
+            <CoverLayer accent={theme?.color.accent ?? style.accent} frames={frames} />
+          </Sequence>
+        ) : null;
+      })}
       {fxSpans.map((sp) => (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`effect · ${sp.scene.fx}`}>
           <EffectLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} />
@@ -1167,3 +1179,17 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
 // The editor's Player gives them by a provider around the Player; an export gives them as the trackUrls prop.
 const ClipCompositionWithTracks: React.FC<ClipCompositionProps> = (p) => { const outer = useContext(TrackUrlsCtx); return <TrackUrlsCtx.Provider value={p.trackUrls ?? outer}><ClipCompositionView {...p} /></TrackUrlsCtx.Provider>; };
 export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCompositionWithTracks);
+
+/** A full-frame cover with a slow moving grid, so a stretch with no usable picture reads as a designed graphic moment
+ *  rather than a black hole; the captions and graphics on top carry the words. */
+function CoverLayer({ accent, frames }: { accent: string; frames: number }) {
+  const f = useCurrentFrame();
+  const fade = Math.min(1, f / 6, (frames - f) / 6);
+  const drift = (f * 0.6) % 120;
+  return (
+    <AbsoluteFill style={{ background: "#0b0b0b", opacity: Math.max(0, fade) }}>
+      <AbsoluteFill style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)", backgroundSize: "120px 120px", backgroundPosition: `0 ${drift}px` }} />
+      <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% ${40 + 10 * Math.sin(f / 40)}%, ${accent}22 0%, transparent 60%)` }} />
+    </AbsoluteFill>
+  );
+}

@@ -1,6 +1,7 @@
 // The edit decision list: validated and snapped from the model's proposal,
 // then rendered as a plain-language edit guide. The same EDL feeds the Player
 // in Phase B, so the guide and the preview can never disagree.
+import { sanitizeCovers, sanitizeSpellings } from "./oneClip";
 import { sanitizeAudioMix } from "./audioMix";
 import { cleanPunches } from "./punch";
 import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideStep, SegmentFrame, TranscriptWord, ClipStory } from "./types";
@@ -486,6 +487,11 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   // Audio layers (lib/studioClips/audioMix.ts), bounded to the cut's length. A playlist track is checked again by the save (server.ts saveBuildEdl).
   const audioMix = sanitizeAudioMix(edited.audioMix, () => true, edlDurationSec(r.edl));
   if (audioMix) r.edl.audioMix = audioMix;
+  // Footage covered while the voice plays on, and the brand's own spellings (lib/studioClips/oneClip.ts), bounded.
+  const covers = sanitizeCovers(edited.covers, edlDurationSec(r.edl));
+  if (covers) r.edl.covers = covers;
+  const spellings = sanitizeSpellings(edited.spellings);
+  if (spellings) r.edl.spellings = spellings;
   // Creative Review tips the person dismissed (lib/studioClips/finishedReview.ts): ids only, bounded.
   if (Array.isArray(edited.reviewDismissed)) { const ids = edited.reviewDismissed.filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(x)).slice(0, 40); if (ids.length) r.edl.reviewDismissed = ids; }
   const logo = sanitizeLogo(edited.logo);
