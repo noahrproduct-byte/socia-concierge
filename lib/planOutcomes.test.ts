@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { originOf, buildPlanOutcome, type DestinationLite } from "./planOutcomes";
+import type { PlanLink } from "./planCalendar";
 import { EMPTY_SOURCES, type MeasureSources } from "./postResults";
 import type { ScheduledPost } from "./scheduling";
 import type { Deliverable } from "./schema";
@@ -151,16 +152,15 @@ describe("animated posts in a plan", () => {
 
 
 describe("where a post came from", () => {
-  const item = (over: Record<string, unknown>) => ({ day: "Monday", concept: "Behind the oven", hook: "h", format: "Reel", rationale: "", evidence: "", predictedPerformance: "Medium", ...over }) as unknown as Deliverable["weeklyPlan"][number];
+  const link = (over: Partial<PlanLink>): PlanLink => ({ planId: "plan1", itemId: "it-1", day: "Monday", title: "Behind the oven", brief: { hook: "h", concept: "Behind the oven", direction: null }, status: "planned" as PlanLink["status"], project: null, calendarPostId: null, posts: [], ...over });
 
-  it("links the idea, its brief and the editor project that already exist, and nothing else", () => {
-    expect(originOf(item({ id: "it-1", direction: "Film the oven door opening", autopilot: { project: "proj-a", at: "2026-12-01T00:00:00Z" } }))).toEqual({ itemId: "it-1", idea: "Behind the oven", briefed: true, project: "proj-a", projectBy: "autopilot" });
-    expect(originOf(item({ id: "it-2", built: { project: "proj-b", clips: [] } }))).toMatchObject({ briefed: false, project: "proj-b", projectBy: "build" });
-    expect(originOf(item({}))).toEqual({ itemId: null, idea: "Behind the oven", briefed: false, project: null, projectBy: null });
+  it("reads the idea, brief and editor project from the Planner's link record", () => {
+    expect(originOf(link({ brief: { hook: "h", concept: "c", direction: "Film the oven door" }, project: { id: "proj-a", by: "autopilot" } }))).toEqual({ itemId: "it-1", idea: "Behind the oven", briefed: true, project: "proj-a", projectBy: "autopilot" });
+    expect(originOf(link({ itemId: null, brief: { hook: "", concept: "", direction: null } }))).toEqual({ itemId: null, idea: "Behind the oven", briefed: false, project: null, projectBy: null });
   });
 
-  it("is on every outcome item", () => {
+  it("is on every outcome item, matched to the same planned video", () => {
     const o = buildPlanOutcome(plan, [], [], sources, NOW);
-    expect(o.items.every((i) => i.origin?.idea === i.concept)).toBe(true);
+    expect(o.items.map((i) => i.origin?.idea)).toEqual(["h", "h", "h", "h"]); // the link record's title: title, else hook, else concept
   });
 });

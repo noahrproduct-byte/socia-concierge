@@ -35,6 +35,10 @@ export type SnapshotMetrics = {
   views?: number | null;
   followers_gained?: number | null;
   watch_time_minutes?: number | null;
+  /** TikTok's observed daily change in likes, comments and shares (source 'tiktok_observed'); columns from supabase/tiktok-daily-engagement.sql. */
+  likes?: number | null;
+  comments?: number | null;
+  shares?: number | null;
   /** 'socia_snapshot' (point-in-time) | '<platform>_api' (finalised daily). */
   source?: string;
 };
@@ -50,7 +54,7 @@ export async function writePlatformSnapshot(
   opts: { overwrite?: boolean } = {},
 ): Promise<boolean> {
   // Nothing worth recording — never store a fabricated 0.
-  if (metrics.followers == null && metrics.views == null && metrics.followers_gained == null && metrics.watch_time_minutes == null) {
+  if (metrics.followers == null && metrics.views == null && metrics.followers_gained == null && metrics.watch_time_minutes == null && metrics.likes == null && metrics.comments == null && metrics.shares == null) {
     return false;
   }
   const base: Record<string, unknown> = {
@@ -66,7 +70,13 @@ export async function writePlatformSnapshot(
     retrieved_at: new Date().toISOString(),
   };
   const withWs = row.workspace_id ? { ...base, workspace_id: row.workspace_id } : base;
-  for (const candidate of withWs === base ? [base] : [withWs, base]) {
+  // The engagement columns exist only after tiktok-daily-engagement.sql: try with them, then without, so a database
+  // that hasn't run it still records followers and views.
+  const extras: Record<string, number> = {};
+  for (const k of ["likes", "comments", "shares"] as const) if (metrics[k] != null) extras[k] = metrics[k] as number;
+  const narrow = withWs === base ? [base] : [withWs, base];
+  const candidates = Object.keys(extras).length ? [...narrow.map((c) => ({ ...c, ...extras })), ...narrow] : narrow;
+  for (const candidate of candidates) {
     try {
       const { error } = await supabase
         .from("platform_snapshots")
@@ -122,6 +132,8 @@ export async function writePlatformSnapshotsBatch(supabase: Supa, rows: Snapshot
   return 0;
 }
 
+const SNAP_COLS = "day, followers, views, followers_gained, watch_time_minutes, source";
+
 export type PlatformSnapshotRow = {
   day: string;
   followers: number | null;
@@ -129,6 +141,10 @@ export type PlatformSnapshotRow = {
   followers_gained: number | null;
   watch_time_minutes: number | null;
   source: string | null;
+  /** Only present once tiktok-daily-engagement.sql has run, and only on TikTok days SOCIA measured them. */
+  likes?: number | null;
+  comments?: number | null;
+  shares?: number | null;
 };
 
 /** One account's daily snapshot rows, oldest first. Empty on any error or when
@@ -140,15 +156,18 @@ export async function readPlatformSnapshots(
   accountId: string,
 ): Promise<PlatformSnapshotRow[]> {
   try {
-    const { data, error } = await supabase
-      .from("platform_snapshots")
-      .select("day, followers, views, followers_gained, watch_time_minutes, source")
-      .eq("user_id", userId)
-      .eq("platform", platform)
-      .eq("account_id", accountId)
-      .order("day", { ascending: true });
-    if (error) return [];
-    return (data ?? []) as PlatformSnapshotRow[];
+    // Engagement columns for TikTok only; an older database falls back to the columns it has.
+    for (const cols of platform === "tiktok" ? [SNAP_COLS + ", likes, comments, shares", SNAP_COLS] : [SNAP_COLS]) {
+      const { data, error } = await supabase
+        .from("platform_snapshots")
+        .select(cols)
+        .eq("user_id", userId)
+        .eq("platform", platform)
+        .eq("account_id", accountId)
+        .order("day", { ascending: true });
+      if (!error) return (data ?? []) as PlatformSnapshotRow[];
+    }
+    return [];
   } catch {
     return [];
   }

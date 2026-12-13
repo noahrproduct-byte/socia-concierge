@@ -146,7 +146,7 @@ async function planResultsFor(svc: Supa, userId: string, workspaceId: string | n
 // Cross-platform (Growth+): the other platforms' stored data, no API calls.
 // ---------------------------------------------------------------------------
 
-type PlatSnap = { day: string; followers: number | null; views: number | null; followers_gained: number | null; watch_time_minutes: number | null; source: string | null };
+type PlatSnap = { day: string; followers: number | null; views: number | null; followers_gained: number | null; watch_time_minutes: number | null; source: string | null; likes?: number | null; comments?: number | null; shares?: number | null };
 
 /** A connection row in this workspace (or the user's, before workspaces). */
 async function connectionRow<T>(svc: Supa, table: string, cols: string, userId: string, workspaceId: string | null): Promise<T | null> {
@@ -164,9 +164,14 @@ async function connectionRow<T>(svc: Supa, table: string, cols: string, userId: 
 async function platformSnaps(svc: Supa, userId: string, platform: string, accountId: string, now: Date): Promise<PlatSnap[]> {
   try {
     const since = new Date(now.getTime() - 15 * dayMs).toISOString().slice(0, 10);
-    const { data, error } = await svc.from("platform_snapshots").select("day, followers, views, followers_gained, watch_time_minutes, source")
+    const { data, error } = await svc.from("platform_snapshots").select(platform === "tiktok" ? "day, followers, views, followers_gained, watch_time_minutes, source, likes, comments, shares" : "day, followers, views, followers_gained, watch_time_minutes, source")
       .eq("user_id", userId).eq("platform", platform).eq("account_id", accountId).gte("day", since);
-    if (error) return [];
+    if (error) {
+      // Before tiktok-daily-engagement.sql runs the extra columns don't exist: ask again for the columns that do.
+      if (platform !== "tiktok") return [];
+      const again = await svc.from("platform_snapshots").select("day, followers, views, followers_gained, watch_time_minutes, source").eq("user_id", userId).eq("platform", platform).eq("account_id", accountId).gte("day", since);
+      return again.error ? [] : ((again.data ?? []) as PlatSnap[]);
+    }
     return (data ?? []) as PlatSnap[];
   } catch {
     return [];
@@ -178,6 +183,14 @@ function weekSums(rows: PlatSnap[], pick: (r: PlatSnap) => number | null, now: D
   const mid = now.getTime() - 7 * dayMs, start = now.getTime() - 14 * dayMs;
   const t = (d: string) => new Date(`${d}T00:00:00Z`).getTime();
   const sum = (xs: PlatSnap[]) => { const v = xs.map(pick).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+  return { cur: sum(rows.filter((r) => t(r.day) >= mid)), prev: sum(rows.filter((r) => t(r.day) >= start && t(r.day) < mid)) };
+}
+
+/** Like weekSums, but a week with fewer than 7 measured days is null: a missing day is never a low day. */
+export function completeWeekSums(rows: PlatSnap[], pick: (r: PlatSnap) => number | null, now: Date): { cur: number | null; prev: number | null } {
+  const day = 24 * 3600 * 1000, mid = now.getTime() - 7 * day, start = now.getTime() - 14 * day;
+  const t = (d: string) => new Date(`${d}T00:00:00Z`).getTime();
+  const sum = (xs: PlatSnap[]) => { const v = xs.map(pick).filter((x): x is number => x != null); return v.length === 7 ? v.reduce((a, b) => a + b, 0) : null; };
   return { cur: sum(rows.filter((r) => t(r.day) >= mid)), prev: sum(rows.filter((r) => t(r.day) >= start && t(r.day) < mid)) };
 }
 
@@ -223,6 +236,22 @@ async function crossPlatformFor(svc: Supa, userId: string, workspaceId: string |
     for (const m of metrics) {
       const w = weekSums(rows, m.pick, now);
       const a = detectPerformanceChange({ platform: "youtube", metric: m.metric, metricLabel: m.label, current: w.cur, previous: w.prev, periodDays: 7, weekKey, minPct: 25, floor: m.floor });
+      if (a) out.push(a);
+    }
+  }
+
+  // TikTok: week over week change in what SOCIA measured itself (lib/tiktokDaily.ts). A week counts only when every one
+  // of its 7 days was measured, so a gap never reads as a drop; both weeks must be complete. These are SOCIA-observed
+  // changes in the listed videos' lifetime counts, not TikTok-reported analytics, and the alert says only that they changed.
+  if (tt?.open_id) {
+    const rows = (await platformSnaps(svc, userId, "tiktok", tt.open_id, now)).filter((r) => r.source === "tiktok_observed");
+    const metrics: { metric: string; label: string; pick: (r: PlatSnap) => number | null; floor: number }[] = [
+      { metric: "views", label: "TikTok views measured by SOCIA", pick: (r) => r.views, floor: 100 },
+      { metric: "engagement", label: "TikTok likes, comments and shares measured by SOCIA", pick: (r) => (r.likes != null && r.comments != null && r.shares != null ? r.likes + r.comments + r.shares : null), floor: 30 },
+    ];
+    for (const m of metrics) {
+      const w = completeWeekSums(rows, m.pick, now);
+      const a = detectPerformanceChange({ platform: "tiktok", metric: m.metric, metricLabel: m.label, current: w.cur, previous: w.prev, periodDays: 7, weekKey, minPct: 25, floor: m.floor });
       if (a) out.push(a);
     }
   }

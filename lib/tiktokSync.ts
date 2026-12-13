@@ -52,7 +52,12 @@ export async function runTikTokDailySync(supabase: SupabaseClient, now = new Dat
         supabase,
         { user_id: r.user_id, workspace_id: r.workspace_id ?? null, platform: "tiktok", account_id: accountId, day },
         // Views: the observed change at today's first sync (null when not measurable), never a lifetime total.
-        { followers: res.profile.followers, ...(res.observed?.views != null ? { views: res.observed.views, source: "tiktok_observed" } : {}) },
+        {
+          followers: res.profile.followers,
+          ...(res.observed && [res.observed.views, res.observed.likes, res.observed.comments, res.observed.shares].some((x) => x != null)
+            ? { views: res.observed.views, likes: res.observed.likes, comments: res.observed.comments, shares: res.observed.shares, source: "tiktok_observed" }
+            : {}),
+        },
       ).catch(() => false);
     }
   }
