@@ -15,7 +15,7 @@
 // if a fault is still there, asks before saving. Clipping and level are told,
 // never blocking. This file plans which frames to look at and judges what was
 // measured; inspectRender.ts reads the file. Pure, unit-tested.
-import { timeline } from "./timeline";
+import { timeline } from "./timeline"; import { coverSpans } from "./oneClip";
 import type { Edl } from "./types";
 import { fmtClock } from "./types";
 
@@ -55,8 +55,9 @@ export function renderPlan(edl: Edl): RenderPlan {
   const tl = timeline(edl);
   const last = tl.durationFrames - 1;
   const probes: Probe[] = [];
-  tl.segments.forEach((s, i) => {
-    if (i) {
+  const covered = coverSpans(edl, tl).map((c) => [Math.floor(c.at * edl.fps), Math.ceil(c.end * edl.fps)]); tl.segments.forEach((s, i) => {
+    // A join under a cover shows the cover's still panel, never the shot loading (oneClip.ts): no frozen-frame probe there.
+    if (i && !covered.some(([a, b]) => s.startFrame >= a - 2 && s.startFrame < b)) {
       // From just before the join to RENDER.settleFrames after the incoming shot is fully in.
       const settle = s.startFrame + s.overlapIn;
       for (let f = s.startFrame - 2; f < settle + RENDER.settleFrames; f++) if (f >= 0 && f <= last) probes.push({ frame: f, kind: "join", shot: i });

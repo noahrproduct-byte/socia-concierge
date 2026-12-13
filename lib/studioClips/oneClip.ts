@@ -195,7 +195,7 @@ export function coverNote(edl: Edl): string {
   const c = coverSpans(edl);
   if (!c.length) return "";
   const when = c.map((x) => `${x.at.toFixed(1)}s to ${x.end.toFixed(1)}s`).join(", ");
-  return `\n\nThe footage is hidden behind a full-screen panel from ${when} while the person keeps talking. Fill those stretches with graphics, one after another, each carrying what is said there; they are the video's picture there.`;
+  return `\n\nThe footage is hidden behind a full-screen panel from ${when} while the person keeps talking. They are the video's picture there: fill them with graphics back to back, a new one every 1 to 3 seconds, each carrying what is said under it (a list as its items are said, a tick for each benefit, a number as it is said, the brand's name as a big wordmark when it is said). No stretch of the panel stays empty for longer than 3 seconds.`;
 }
 
 // ------------------------------------------------------------------ kept by the editor's save ----

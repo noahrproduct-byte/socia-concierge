@@ -3,6 +3,7 @@
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
 import { coverAndSpell } from "./oneClip";
+import { asksKeepAll, keepEveryWord } from "./keepWords";
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { mixForNewCut, mixTrackIds, sanitizeAudioMix } from "./audioMix";
 import { repairCut, reviewCut, type ReviewClip } from "./finishedReview";
@@ -1002,6 +1003,21 @@ export async function buildFromBrief(client: Supa, args: {
   if (takeLine) edl.notes.push(takeLine);
   // Clips added so every one is in the cut join and sound like the rest of it.
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, said));
+  // "Keep everything I say" (keepWords.ts): every word heard in the talking clips stays in, only the pauses shortened,
+  // over any length target; said in the notes when it runs past the length asked for.
+  const keepAll = asksKeepAll(prompt);
+  const talking = usable.map((r) => ({ id: r.id, words: trustedWords(r.transcript?.words ?? []), durationSec: r.duration_s ?? 0 }));
+  // The length before any word went back in, for the note when keeping every word runs past it.
+  const usualMax = edl.targetSec.max;
+  const keepWords = () => {
+    const kept = keepAll ? keepEveryWord(edl, talking, askedSeconds(prompt) ?? askedSeconds(said), usualMax) : null;
+    if (!kept) return;
+    // Joined and checked again, never tightened: tightening drops earlier takes and false starts, which are words said.
+    Object.assign(edl, finishCut(kept.edl, forEdl, said, { tighten: false }), { targetSec: kept.edl.targetSec });
+    // The note of the tightening that took the words out no longer holds; this one says what the cut is now.
+    edl.notes = [...edl.notes.filter((n) => !SPEECH_NOTE.test(n) && !n.startsWith("You asked to keep everything you say")), kept.note];
+  };
+  keepWords();
   edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   if (preset) { edl.width = preset.width; edl.height = preset.height; }
   edl.style = preset?.style ?? CLEAN_STYLE;
@@ -1053,6 +1069,8 @@ export async function buildFromBrief(client: Supa, args: {
   replaceCut(edl, numberEachShot(edl, prompt));
   // Footage that must not be seen covered while the voice plays on, and the brand's own spelling (oneClip.ts): after
   // every step that moves shots, before the checks, which look for any frame of it still shown.
+  // Any step since that took words out again (a length band, a style's pace): they go back in.
+  keepWords();
   replaceCut(edl, coverAndSpell(edl, usable, prompt, acct.brandName));
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
   // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
