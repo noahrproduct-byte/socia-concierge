@@ -5,6 +5,7 @@
 // open a post → the edit guide. Everything heavy about a clip is measured on
 // this device; the server runs the analysis and keeps the project so it
 // survives a refresh. Plan limits are enforced by the API; this only shows them.
+import { footageUnderstood } from "@/lib/studioClips/understood";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -361,7 +362,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const p = projectRef.current;
     if (!p) return "Add your clips first.";
     if (busyIds > 0) return "Wait for your clips to finish uploading.";
-    if (p.yield && p.status === "ready") return null;
+    if (footageUnderstood(p)) return null;
     say("Understanding your clips first (about a minute)…");
     if (p.status !== "understanding") {
       const res = await fetch(`/api/studio/projects/${p.id}/understand`, { method: "POST" }).catch(() => null);
@@ -537,7 +538,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             locals={locals}
             uploading={uploading}
             projectId={project?.id ?? null}
-            understood={Boolean(project?.yield && project.status === "ready")}
+            understood={footageUnderstood(project)}
             canTranscribe={meta ? meta.transcription : null}
             canPicture={meta ? meta.autoBuild : null}
             drag={drag}
