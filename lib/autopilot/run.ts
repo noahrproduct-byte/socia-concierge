@@ -14,7 +14,7 @@ import { requireUsage } from "@/lib/planGuard";
 import { DiscoveryCutOff, discover } from "./discover";
 import { decide, footageSig, nextStatus, type Proposal } from "./classify";
 import { missingNotice, notifyBrand, suggestNotice, type NoticeKind } from "./notify";
-import { brandKey, latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings } from "./server";
+import { brandKey, latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings, UPLOAD_GRACE_MS } from "./server";
 import { discoverCostRef, passAllowed } from "./cost";
 import { withCostContext } from "@/lib/costLedger/guard";
 import { learnedLines, readLearning, resultLines } from "./learning";
@@ -72,7 +72,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
 
   const lib = await readLibrary(svc, b.ownerId, b.wsId);
   const existing = await readOpportunities(svc, b.ownerId, b.wsId);
-  if (!lib.observations.length) { await done(); return { status: "done", opportunities: 0 }; }
+  if (!lib.observations.length) { await done({ memory: cleanMemory({ ...b.settings.memory, lookIssue: null }) }); return { status: "done", opportunities: 0 }; }
   // Counted before the paid call, so a pass that fails (and is picked up again next run) still uses up the day's limit.
   const counted = cleanMemory({ ...b.settings.memory, passes: pass.next });
   const { error: countErr } = await svc.from("autopilot_settings").update({ memory: counted }).eq("id", b.settingsId);
@@ -216,12 +216,13 @@ export async function finishOrphanFootage(svc: Supa, deadlineAt: number, now = D
     const clips = all.filter((c) => c.status === "uploaded" || c.status === "ready");
     // Nothing was uploaded and nothing is still uploading: closed, so it never holds the queue (looked past otherwise).
     if (!clips.length) {
-      const uploading = all.some((c) => c.status === "registered" && Date.now() - Date.parse(c.created_at) < 30 * 60_000);
+      const uploading = all.some((c) => c.status === "registered" && Date.now() - Date.parse(c.created_at) < UPLOAD_GRACE_MS);
       if (!uploading) await svc.from("studio_projects").update({ status: "failed", error: "None of these clips finished uploading. Add them again." }).eq("id", p.id).eq("status", "collecting");
       continue;
     }
-    // Every clip already read (copies of read footage): moved to the back of the queue, so it never holds it.
-    if (clips.every((c) => c.card)) { await svc.from("studio_projects").update({ updated_at: new Date().toISOString() }).eq("id", p.id).eq("status", "collecting"); continue; }
+    // Every clip already read (copies of read footage): nothing to read, so it leaves the queue (ready, no results;
+    // Content Studio treats a project without results as not yet understood).
+    if (clips.every((c) => c.card)) { await svc.from("studio_projects").update({ status: "ready", error: null }).eq("id", p.id).eq("status", "collecting"); continue; }
     const ent = await getEntitlements(svc, p.user_id);
     if (!canUseFeature(ent, "autopilot")) {
       await svc.from("studio_projects").update({ status: "failed", error: "Autopilot isn't on your plan, so SOCIA didn't read these clips." }).eq("id", p.id).eq("status", "collecting");

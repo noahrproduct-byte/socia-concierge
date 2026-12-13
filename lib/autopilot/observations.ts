@@ -11,6 +11,8 @@ export type LibraryRow = {
   name: string;
   duration_s: number | null;
   created_at: string;
+  /** Last change to the clip row (an upload finishing writes it). */
+  updated_at?: string | null;
   card: ClipCard | null;
   /** Optional: the library read leaves the transcript out (the card's speech summary is enough) to keep the read small. */
   transcript?: Transcript | null;

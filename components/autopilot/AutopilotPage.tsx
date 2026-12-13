@@ -31,7 +31,7 @@ type State = {
   costs: { video: number; analysis: number };
   emailOn?: boolean;
   usage?: { spentThisMonth: number | null; startedThisWeek: number | null; balance: number | null };
-  library?: { total: number; pending: number; unread?: { count: number; projects: { id: string; count: number; failed: boolean; error: string | null }[] }; notUploaded?: number; query: string; clips: Clip[] };
+  library?: { total: number; pending: number; unread?: { count: number; projects: { id: string; count: number; failed: boolean; error: string | null; next: "again" | "start" | "stopped" }[] }; notUploaded?: number; query: string; clips: Clip[] };
 };
 
 type Upload = { key: string; name: string; phase: NonNullable<ClipProgress["phase"]> | "done" | "duplicate" | "error"; progress: number; note: string | null; error: string | null };
@@ -261,7 +261,7 @@ export default function AutopilotPage() {
             ))}
           </ul>
         )}
-        {s.memory.lookIssue && <p className="ap-meta">SOCIA&apos;s last look at your footage didn&apos;t finish, so no ideas came from it. It looks again when you add or change footage.</p>}
+        {s.memory.lookIssue && <p className="ap-meta">SOCIA&apos;s last look at your footage didn&apos;t finish, so no ideas came from it. It looks again when your footage changes.</p>}
         {(reading || lib.pending > 0) && <p className="ap-meta" role="status">SOCIA is reading {lib.pending > 0 ? `${lib.pending} new clip${lib.pending === 1 ? "" : "s"}` : "your new clips"}. You can close this page; it carries on.</p>}
         {lib.unread && lib.unread.count > 0 && <UnreadLine unread={lib.unread} credits={data.costs.analysis} />}
         {(lib.notUploaded ?? 0) > 0 && <p className="ap-meta">{lib.notUploaded} clip{lib.notUploaded === 1 ? "" : "s"} didn&apos;t finish uploading, so SOCIA can&apos;t read {lib.notUploaded === 1 ? "it" : "them"}. Add {lib.notUploaded === 1 ? "it" : "them"} again to use {lib.notUploaded === 1 ? "it" : "them"}.</p>}
@@ -522,7 +522,7 @@ function Prefs({ s, costs, emailOn, onSave, busy }: { s: AutopilotSettings; cost
 }
 
 /** Clips that were uploaded and not read: says so, and where to read them again (only what is known, never a guessed reason). */
-function UnreadLine({ unread, credits }: { unread: { count: number; projects: { id: string; count: number; failed: boolean; error: string | null }[] }; credits: number }) {
+function UnreadLine({ unread, credits }: { unread: { count: number; projects: { id: string; count: number; failed: boolean; error: string | null; next: "again" | "start" | "stopped" }[] }; credits: number }) {
   const first = unread.projects[0];
   const one = unread.count === 1;
   const it = one ? "it" : "them";
@@ -530,8 +530,10 @@ function UnreadLine({ unread, credits }: { unread: { count: number; projects: { 
     <p className="ap-meta">
       {unread.count} clip{one ? " wasn't" : "s weren't"} read, so Autopilot can&apos;t use {it} yet. Nothing reads {it} again on its own.
       {first.failed && first.error ? ` Content Studio says: ${first.error}` : ""}{" "}
-      <Link href={`/studio?mode=clips&project=${encodeURIComponent(first.id)}`}>Open {unread.projects.length > 1 ? "the project with the most" : "the project"} in Content Studio</Link>
-      {first.failed ? ", then choose Try again" : ", choose Add more clips, then Understand again"} ({n(credits)} credits per batch).
+      {first.next === "stopped"
+        ? <>SOCIA&apos;s reading of {unread.projects.length > 1 ? "the project with the most of them" : "that project"} stopped partway, and it can&apos;t be started again from here yet.</>
+        : <><Link href={`/studio?mode=clips&project=${encodeURIComponent(first.id)}`}>Open {unread.projects.length > 1 ? "the project with the most of them" : "the project"} in Content Studio</Link>
+          {first.next === "again" ? ", choose Add more clips, then Understand again" : ", then choose Understand this footage"} ({n(credits)} credits per batch).</>}
       {unread.projects.length > 1 ? ` They are in ${unread.projects.length} projects.` : ""}
     </p>
   );
