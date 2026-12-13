@@ -2,6 +2,8 @@
 
 Source: Noah's own edit of his founder ad (`Socia - Noah edit v5.mp4`, 60.3 s, his hand cut), studied frame by frame at 2 fps with local ffmpeg on 2026-12-13, with the raw clip's transcript from the case in `evals/out/editing-matrix/cases/founder-socia-ad/`. v4 and the raw clip's frames were not studied here. These are **creative preferences from one edit by the product's founder**, not established principles: a brand can state them, and SOCIA follows them where noted below. Nothing here claims more than the editor does.
 
+Read these as **examples of good motion design** (timing, density, layout, one look), not as templates to pick from. Noah's direction (2026-12-13) is that SOCIA should invent the right animation for each video, moment by moment. The only part built from them is a free, deterministic fallback for covered footage (`lib/studioClips/coverStage.ts`). It fills only stretches nothing else covers, and any graphic the model or the person adds there replaces it. It will not be extended with more trigger phrases.
+
 ## The whole video
 
 - One look throughout: black background, white type, one bold sans, no colour, no script, no stamps.
@@ -26,13 +28,13 @@ Source: Noah's own edit of his founder ad (`Socia - Noah edit v5.mp4`, 60.3 s, h
 | "Saving time, saving money, growing your business" | Pills with icons, stacking | Each pill pops in on its word, with a ring | `coverStage.ts` parallels, as a `sequence` |
 | "Comment SOCIA" | A comment box that types "SOCIA", with a Post button | Typing, then a link pill ("send you the link") | Not built |
 
-## Rules SOCIA follows (lib/studioClips/coverStage.ts, placement.ts)
+## Decision rules SOCIA follows (lib/studioClips/coverStage.ts, placement.ts)
 
 1. Over covered footage there is a new beat every 1 to 3 s, built from the words said there. Each row that enters a list counts as a beat.
 2. Every word on a beat was said. A figure is never worked out or rounded.
 3. On camera, captions go below the chin, or to the top when the face is low; never on the face (PR #603).
 4. One look per video: a clean or black and white ask removes stamps and script (PR #602).
 
-## Not yet built
+## Not built, by design
 
-Strike-through on "no" rows, ticking checklists, the step tracker, the cost-bar comparison, rings that draw round a word, the comment-box ending, and captions stepping aside while the stage carries the words.
+Strike-through on "no" rows, ticking checklists, the step tracker, the cost-bar comparison, rings that draw round a word and the comment-box ending are not being built as fixed templates. They are reference for what a model-designed beat can reach with composable parts.

@@ -53,3 +53,24 @@ describe("the stage over covered footage, on Noah's founder ad", () => {
     }
   });
 });
+
+// A second business, so the patterns don't fit only the founder ad: a taco shop owner, with "no" as an answer and
+// ordinary -er words (burger, summer, better, longer, dinner) that are no list.
+describe("the stage on a restaurant's words", () => {
+  const text = "Hey, I'm Maria and this is my family's taco shop. People always ask, do you do delivery? No, we don't, but we're two minutes from the station. Every morning at six we press the tortillas by hand. Our burger special is back for the summer, and honestly it's better than last year. We have no freezers, no microwaves, nothing frozen. Come in before dinner, the line gets longer after seven. Everything is fresher, cheaper, and more filling than the chains. On Tuesdays it's 2 for 1 tacos and kids eat free. Follow us for the weekly menu.";
+  const ws = text.split(/\s+/);
+  const words: HeardWord[] = ws.map((w, i) => ({ text: w, at: Math.round(i * 38) / 100, key: `c1@${i * 380}` }));
+  const out = stageBeats(words, [{ at: 0, end: ws.length * 0.38 }]);
+  const lists = out.filter((b) => b.kind === "sequence").map((b) => b.items!.map((x) => x.text));
+  it("finds its own lists and nothing else", () => {
+    expect(lists).toEqual([["No freezers", "No microwaves"], ["Fresher.", "Cheaper.", "More filling."]]);
+  });
+  it("\"No, we don't\" is an answer, not a NO row, and no figure is made up", () => {
+    expect(out.some((b) => b.kind === "counter")).toBe(false);
+    expect(lists.flat().some((t) => /don't/.test(t))).toBe(false);
+  });
+  it("still a beat at least every 3 seconds", () => {
+    const starts = out.flatMap((b) => [b.atSec ?? words.find((w) => w.key === b.key)!.at, ...(b.items ?? []).map((x) => words.find((w) => w.key === x.key)!.at)]).sort((a, b) => a - b);
+    starts.forEach((t, i) => { if (i) expect(t - starts[i - 1]).toBeLessThanOrEqual(3.2); });
+  });
+});
