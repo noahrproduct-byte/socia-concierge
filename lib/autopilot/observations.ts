@@ -2,6 +2,7 @@
 // (the clip card, the measured facts and the transcript in studio_clips), plus the customer's word on the clip and
 // whether it was already used in a video. Nothing is analysed again here and no new model call is made: this is the
 // persistent, searchable layer over existing analysis. Pure.
+import { burnedText } from "./montage";
 import type { ClipCard, Transcript } from "@/lib/studioClips/types";
 
 export type LibraryRow = {
@@ -50,6 +51,8 @@ export type Observation = {
   /** How many videos the same footage is already in (any copy of it). */
   usedIn: number;
   feedback: Verdict | null;
+  /** Text an earlier edit put on the picture, as the card describes it (montage.ts burnedText): the clip is not used. */
+  burnedText?: string | null;
 };
 
 const VISUAL_POOR = new Set(["dark", "low_contrast"]);
@@ -85,7 +88,7 @@ export function observe(r: LibraryRow, usedIn = 0): Observation | null {
     hook: card.openerCandidate || Boolean(card.speech.hookLine),
     quality, qualityNotes: notes,
     broll: !(speaks && (words == null || words > 8)) && moments.some((m) => m.strength !== "weak"),
-    usedIn, feedback: verdict,
+    usedIn, feedback: verdict, burnedText: burnedText(card),
   };
 }
 
@@ -130,6 +133,7 @@ export function promptLine(alias: string, o: Observation): string {
     o.tags.length ? `tags: ${o.tags.join(", ")}` : "",
     o.usedIn ? `already used in ${o.usedIn} video${o.usedIn === 1 ? "" : "s"}` : "",
     o.feedback === "weak" ? "the customer marked this shot weak" : o.feedback === "good" ? "the customer likes this shot" : "",
+    o.burnedText ? `HAS TEXT FROM AN EARLIER EDIT ON THE PICTURE (${o.burnedText}): never use this clip` : "",
   ];
   return parts.filter(Boolean).join(" | ");
 }
