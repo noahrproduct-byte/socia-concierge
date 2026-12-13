@@ -25,6 +25,7 @@ import { letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studi
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
+import { placeOf } from "@/lib/studioClips/placement";
 import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type CaptionPosition, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
@@ -397,6 +398,12 @@ const darken = (hex: string) => mix(hex, 0, 0.35);
 const VOICE_FADE_FRAMES = 3;
 const VOICE_TAIL_FRAMES = 6;
 
+/** The track's caption style with this caption's own place, when SOCIA moved it (placement.ts captionPlaces). */
+function CaptionPlaced({ style, place, children }: { style: EdlStyle; place?: CaptionPosition; children: (style: EdlStyle) => React.ReactNode }) {
+  const placed = useMemo(() => (place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style), [style, place]);
+  return <>{children(placed)}</>;
+}
+
 /**
  * One caption page in the cut's caption style (lib/studioClips/style.ts
  * CAPTION_STYLES): the words of the page, the spoken word marked the style's
@@ -404,12 +411,6 @@ const VOICE_TAIL_FRAMES = 6;
  * the page coming in with the style's motion. Everything is driven by the
  * frame, so the Player and the browser render agree.
  */
-/** The track's caption style with this caption's own place, when SOCIA moved it (placement.ts captionPlaces). */
-function CaptionPlaced({ style, place, children }: { style: EdlStyle; place?: CaptionPosition; children: (style: EdlStyle) => React.ReactNode }) {
-  const placed = useMemo(() => (place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style), [style, place]);
-  return <>{children(placed)}</>;
-}
-
 export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, scriptFamily, emphasis, theme, lowerThird, override, durationInFrames, beat }: { page: TikTokPage; style: EdlStyle; fontFamily: string; /** the face the key word of a "script" page is set in; absent = the caption face */ scriptFamily?: string; /** normalised words to colour, one a line at most (lib/clipper/emphasis.ts) */ emphasis?: string[]; /** the cut's theme, for its type scale, spacing, alignment and pill colour */ theme?: Theme | null; /** a lower third is on screen: captions keep clear of it */ lowerThird?: boolean; /** the person's changes to this one caption (lib/studioClips/captionMotion.ts) */ override?: CaptionOverride; /** frames this page is on screen */ durationInFrames?: number; /** the cut's measured beat, for Beat Cutout */ beat?: Beat | null }) {
   const frame = useCurrentFrame();
   const { fps, width, durationInFrames: seqFrames } = useVideoConfig();
@@ -1159,7 +1160,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {pages.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
-          <CaptionPlaced style={style} place={edl.captionPlaces?.[p.key]}>{(style) => (
+          <CaptionPlaced style={style} place={placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (
             <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
           )}</CaptionPlaced>
         </Sequence>

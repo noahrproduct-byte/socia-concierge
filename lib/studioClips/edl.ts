@@ -478,10 +478,12 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   // The person's changes to single captions (lib/studioClips/captionMotion.ts), bounded.
   const overrides = sanitizeCaptionOverrides(edited.captionOverrides, isCaptionStyleId);
   if (overrides) r.edl.captionOverrides = overrides;
-  // Single captions SOCIA moved off the face (lib/studioClips/placement.ts), bounded.
-  if (edited.captionPlaces && typeof edited.captionPlaces === "object") {
-    const places = Object.entries(edited.captionPlaces as Record<string, unknown>).slice(0, 400).filter((e): e is [string, CaptionPosition] => /^[\w-]{1,64}@\d{1,9}$/.test(e[0]) && (e[1] === "top" || e[1] === "middle" || e[1] === "lower" || e[1] === "bottom"));
-    if (places.length) r.edl.captionPlaces = Object.fromEntries(places);
+  // Single captions SOCIA moved off the face (lib/studioClips/placement.ts), bounded, with the track place they were set against.
+  const isPos = (v: unknown): v is CaptionPosition => v === "top" || v === "middle" || v === "lower" || v === "bottom";
+  const cp = edited.captionPlaces as { from?: unknown; at?: unknown } | undefined;
+  if (cp && typeof cp === "object" && isPos(cp.from) && cp.at && typeof cp.at === "object") {
+    const places = Object.entries(cp.at as Record<string, unknown>).slice(0, 400).filter((e): e is [string, CaptionPosition] => /^[\w-]{1,64}@\d{1,9}$/.test(e[0]) && isPos(e[1]));
+    if (places.length) r.edl.captionPlaces = { from: cp.from, at: Object.fromEntries(places) };
   }
   // Graphic scenes (lib/studioClips/scenes.ts), bounded, for the clips still in the cut.
   const scenes = sanitizeScenes(edited.scenes, new Set(r.edl.segments.map((s) => s.clipId)));

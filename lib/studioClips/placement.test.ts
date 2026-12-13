@@ -5,7 +5,7 @@
 // for the whole video. These pin the fix: covered footage is never looked at, every shot is, and each caption on a
 // shot where it would still cross the face sits below the chin, or at the top when the face is low.
 import { describe, expect, it } from "vitest";
-import { captionBand, placeClear, samplesFor, type Look } from "./placement";
+import { captionBand, placeClear, placeOf, samplesFor, type Look } from "./placement";
 import { captionPages } from "./timeline";
 import { captionStyle } from "./style";
 import type { Edl, TranscriptWord } from "./types";
@@ -32,8 +32,8 @@ describe("captions keep off the face", () => {
     const spec = captionStyle("classic");
     const track = out.style!.captions.position;
     for (const p of captionPages(out, words, 30, spec.pageMs, spec.maxWords).filter((x) => x.from / 30 < 36)) {
-      const pos = out.captionPlaces?.[p.key] ?? track;
-      expect(overlaps(captionBand(pos, "l")!, FACE), `caption at ${(p.from / 30).toFixed(1)}s in ${pos}`).toBe(false);
+      const pos = (out.captionPlaces?.from === track ? out.captionPlaces.at[p.key] : undefined) ?? track;
+      expect(overlaps(captionBand(pos, "l"), FACE), `caption at ${(p.from / 30).toFixed(1)}s in ${pos}`).toBe(false);
     }
   });
   it("placed shot by shot: where a later shot has the face low, its captions go to the top", () => {
@@ -42,8 +42,29 @@ describe("captions keep off the face", () => {
     const spec = captionStyle("classic");
     const pages = captionPages(out, words, 30, spec.pageMs, spec.maxWords);
     const at = (sec: number) => pages.find((p) => p.from / 30 >= sec)!;
-    expect(out.captionPlaces?.[at(5).key]).toBeUndefined();
-    expect(out.captionPlaces?.[at(25).key]).toBe("top");
+    expect(out.captionPlaces?.at[at(5).key]).toBeUndefined();
+    expect(out.captionPlaces?.at[at(25).key]).toBe("top");
+    expect(out.captionPlaces?.from).toBe(out.style!.captions.position);
+  });
+  it("the bands are where the renderer draws (style.ts captionLayout): large lower captions reach the founder's chin, bottom ones clear it", () => {
+    expect(overlaps(captionBand("lower", "l"), FACE)).toBe(true);
+    expect(overlaps(captionBand("bottom", "l"), FACE)).toBe(false);
+  });
+  it("on the founder clip the captions end up below his chin, where Noah's own edit has them", () => {
+    const out = placeClear(edl(), looks, words).edl;
+    expect(out.style!.captions.position).toBe("bottom");
+  });
+  it("placed against the track's place: once it changes (the Position control, a request), the moved ones are set aside", () => {
+    const e = edl({ covers: undefined, style: { ...edl().style!, captions: { ...edl().style!.captions, position: "lower" } } });
+    const out = placeClear(e, [{ sec: 5, head: { top: 0.2, bottom: 0.45 } }, { sec: 28, head: { top: 0.6, bottom: 0.85 } }], words).edl;
+    const key = Object.keys(out.captionPlaces!.at)[0];
+    expect(placeOf(out, key)).toBe("top");
+    expect(placeOf({ ...out, style: { ...out.style!, captions: { ...out.style!.captions, position: "bottom" } } }, key)).toBeUndefined();
+  });
+  it("never moved up to the top while a graphic is on screen", () => {
+    const e = edl({ covers: undefined, scenes: [{ id: "g1", kind: "line", key: "", atSec: 20, dur: 15, text: "One platform" }] as Edl["scenes"] });
+    const out = placeClear(e, [{ sec: 28, head: { top: 0.6, bottom: 0.85 } }], words).edl;
+    expect(Object.values(out.captionPlaces?.at ?? {})).not.toContain("top");
   });
   it("no face found: nothing moves", () => {
     const e = edl();

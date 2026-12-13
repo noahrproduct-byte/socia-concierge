@@ -309,7 +309,7 @@ function Lab() {
         if (new URLSearchParams(window.location.search).get("captop") && data.build.edl) {
           const e = data.build.edl, ws = Object.fromEntries(data.sources.map((c) => [c.clipId, c.words ?? null]));
           const spec = captionStyle(e.style?.captions.preset ?? "classic");
-          data.build.edl = { ...e, captionPlaces: Object.fromEntries(captionPages(e, ws, 30, spec.pageMs, spec.maxWords).map((p) => [p.key, "top" as const])) };
+          data.build.edl = { ...e, captionPlaces: { from: e.style?.captions.position ?? "bottom", at: Object.fromEntries(captionPages(e, ws, 30, spec.pageMs, spec.maxWords).map((p) => [p.key, "top" as const])) } };
         }
         if (new URLSearchParams(window.location.search).get("cover") && data.build.edl) { const sg = data.build.edl.segments[1]; if (sg) data.build.edl = { ...data.build.edl, covers: [{ id: "cover-1", clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" }], spellings: ["SOCIA"] }; }
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
