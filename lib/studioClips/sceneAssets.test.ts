@@ -68,7 +68,7 @@ describe("flags only where they are true and drawable", () => {
     expect(out[0].art!.map((a) => a.kind)).toEqual(["map"]);
     expect(leftOutNotes({ marksLeftOut: ["Notion", "Slack"], flagsLeftOut: true })).toEqual([
       "Left out until you say yes: Notion, Slack (other companies' logos). Open the editor to use them or take them out.",
-      "Country flags were left out: this browser can't draw them. A Mac, iPhone or Android phone can.",
+      "Country flags were left out: this browser can't draw them. Making it on a Mac keeps them.",
     ]);
     expect(leftOutNotes({ marksLeftOut: [], flagsLeftOut: false })).toEqual([]);
   });

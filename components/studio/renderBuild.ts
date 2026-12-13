@@ -113,6 +113,6 @@ export function leftOutNotes(out: { marksLeftOut: string[]; flagsLeftOut: boolea
   const n = out.marksLeftOut.length;
   return [
     ...(n ? [`Left out until you say yes: ${out.marksLeftOut.join(", ")} (${n === 1 ? "another company's logo" : "other companies' logos"}). Open the editor to use ${n === 1 ? "it" : "them"} or take ${n === 1 ? "it" : "them"} out.`] : []),
-    ...(out.flagsLeftOut ? ["Country flags were left out: this browser can't draw them. A Mac, iPhone or Android phone can."] : []),
+    ...(out.flagsLeftOut ? ["Country flags were left out: this browser can't draw them. Making it on a Mac keeps them."] : []),
   ];
 }

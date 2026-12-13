@@ -1261,7 +1261,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           <button type="button" className="sd-check-go" onClick={() => settle(false)}>Take {marks.length === 1 ? "it" : "them"} out</button>
         </div>
       )}
-      {data.canEdit && flagsOff && <p className="cbb-err sd-draft" role="status"><Info size={13} aria-hidden /> This browser can&apos;t draw country flags, so the video made here leaves them out. A Mac, iPhone or Android phone draws them.</p>}
+      {data.canEdit && flagsOff && <p className="cbb-err sd-draft" role="status"><Info size={13} aria-hidden /> This browser can&apos;t draw country flags, so the video made here leaves them out. Making it on a Mac keeps them.</p>}
       {saveErr && <p className="cbb-err" role="alert"><AlertTriangle size={13} aria-hidden /> {saveErr} <button type="button" className="sd-check-go" onClick={() => void save()}>Save again</button></p>}
       <RememberLive gate={data.remember} offer={rememberOffer} ctl={rememberCtl} />
       {rememberSlot(Boolean(section)) === "page" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} held={rememberWait} />}
