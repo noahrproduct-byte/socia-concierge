@@ -526,14 +526,16 @@ function UnreadLine({ unread, credits }: { unread: { count: number; projects: { 
   const first = unread.projects[0];
   const one = unread.count === 1;
   const it = one ? "it" : "them";
+  const which = unread.projects.length > 1 ? "the project with the most of them" : "the project";
+  const href = `/studio?mode=clips&project=${encodeURIComponent(first.id)}`;
   return (
     <p className="ap-meta">
       {unread.count} clip{one ? " wasn't" : "s weren't"} read, so Autopilot can&apos;t use {it} yet. Nothing reads {it} again on its own.
       {first.failed && first.error ? ` Content Studio says: ${first.error}` : ""}{" "}
       {first.next === "stopped"
-        ? <>SOCIA&apos;s reading of {unread.projects.length > 1 ? "the project with the most of them" : "that project"} stopped partway, and it can&apos;t be started again from here yet.</>
-        : <><Link href={`/studio?mode=clips&project=${encodeURIComponent(first.id)}`}>Open {unread.projects.length > 1 ? "the project with the most of them" : "the project"} in Content Studio</Link>
-          {first.next === "again" ? ", choose Add more clips, then Understand again" : ", then choose Understand this footage"} ({n(credits)} credits per batch).</>}
+        ? <>SOCIA&apos;s reading of {which} stopped partway. <Link href={href}>Open it in Content Studio</Link>, then choose Read again</>
+        : <><Link href={href}>Open {which} in Content Studio</Link>{first.next === "again" ? ", choose Add more clips, then Understand again" : ", then choose Understand this footage"}</>}
+      {" "}({n(credits)} credits per batch).
       {unread.projects.length > 1 ? ` They are in ${unread.projects.length} projects.` : ""}
     </p>
   );
