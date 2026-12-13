@@ -287,7 +287,9 @@ const carriedPattern = (property: string, value: string): TextPattern => ({
   role: "caption", property, what: `TEST ${property}`, status: "observed", usual: true, value, seen: 4, of: 5, confidence: "medium", counts: [], agreeing: ["v0", "v1", "v2", "v3"], differing: ["v4"], recent: null, says: `TEST ${property}.`,
 });
 
-describe("an answer with some of the captions' parts: the screen against the cut", () => {
+// 300 made-up brands run in about 5 s alone; the full suite runs files in parallel, which slows them past the 5 s default.
+// The assertions are unchanged; only the time they may take.
+describe("an answer with some of the captions' parts: the screen against the cut", { timeout: 60_000 }, () => {
   const BRANDS = 300;
   it(`for ${BRANDS} brands, the saved row's level and sentence are what the cut takes from that very value, and the notice says the row's sentence`, async () => {
     const bad: string[] = [];

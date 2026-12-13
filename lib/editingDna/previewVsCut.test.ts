@@ -105,7 +105,9 @@ function compare(sample: CaptionPreview | undefined, r: Awaited<ReturnType<typeo
   return bad;
 }
 
-describe("the caption sample against the cut, over made-up brands", () => {
+// 300 made-up brands run in about 5 s alone; the full suite runs files in parallel, which slows them past the 5 s default.
+// The assertions are unchanged; only the time they may take.
+describe("the caption sample against the cut, over made-up brands", { timeout: 60_000 }, () => {
   const BRANDS = 300;
 
   it(`answers: for ${BRANDS} brands, each answer's sample is what the cut sets from it on the same line`, async () => {
