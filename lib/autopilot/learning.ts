@@ -3,6 +3,7 @@
 // measure the Calendar shows). It is handed to the next discovery pass as patterns, never as rules: an explicit
 // preference the customer set always wins, and nothing here claims a cause. A result counts only once it has settled
 // (SETTLE_HOURS) and the account has enough posts for a median; two settled videos of a kind before anything is said.
+import { goesOut } from "./goingOut";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Opportunity } from "./types";
 import { typeLabel } from "./types";
@@ -139,7 +140,10 @@ export async function settledResults(svc: Supa, ownerId: string, wsId: string | 
     }
   }
   // Videos made for a planned post and not published through SOCIA: the person's own "Already posted" link.
-  const builtViaSocia = new Set(((builds ?? []) as { id: string }[]).map((b) => b.id));
+  // Built via SOCIA only when its post is going out through SOCIA (lib/autopilot/goingOut.ts): a kept Calendar draft
+  // is not, so its own "Already posted" link still counts.
+  const statusOf = new Map(posts.map((p) => [p.id, p.status] as const));
+  const builtViaSocia = new Set(((builds ?? []) as { id: string; post_id: string }[]).filter((b) => goesOut(statusOf.get(b.post_id))).map((b) => b.id));
   // Only builds that were looked up and found unpublished through SOCIA: one never looked up is never counted twice.
   const unpublished = opps.filter((o) => o.status === "created" && o.buildId && asked.has(o.buildId) && !builtViaSocia.has(o.buildId));
   // A draft linked on the Autopilot page counts from that link; a planned one from the Planner's (one record each).

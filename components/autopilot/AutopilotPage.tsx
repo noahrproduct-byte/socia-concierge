@@ -314,7 +314,7 @@ export default function AutopilotPage() {
                 <p className="ap-meta">{typeLabel(o.kind)} · made {fmtDate(o.updatedAt)}{o.planRef ? ` · from your plan: ${o.planRef.title}` : ""}</p>
                 {o.summary && <p className="ap-line">{o.summary}</p>}
                 {o.buildId
-                  ? <AutopilotVideo buildId={o.buildId} projectHref={o.projectId ? projectHref(o.projectId) : null} title={o.title} file={data.videos?.[o.id] ?? null} canDraft={Boolean(data.canDraft)} onKept={() => void load()} />
+                  ? <AutopilotVideo oppId={o.id} buildId={o.buildId} projectHref={o.projectId ? projectHref(o.projectId) : null} title={o.title} file={data.videos?.[o.id] ?? null} canDraft={Boolean(data.canDraft)} onKept={() => void load()} />
                   : o.projectId && <div className="ap-row"><Link className="s-btn s-btn--primary s-btn--sm" href={projectHref(o.projectId)}>Open in the editor</Link></div>}
                 {o.recommendation && <p className="ap-tip">{o.recommendation}</p>}
                 <div className="ap-row">

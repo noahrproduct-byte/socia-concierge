@@ -12,6 +12,8 @@ import { ownRecentPosts } from "@/lib/ownPostsServer";
 
 const POSTED_HINT = "Linking posts needs one more database column. Run supabase/autopilot-posted.sql in the Supabase SQL editor.";
 import { createVideo, HOLD_COPY, precheck } from "@/lib/autopilot/create";
+import { buildsGoingOut } from "@/lib/autopilot/goingOut";
+import { verifyExportPath } from "@/lib/studioClips/exportToken";
 import { OPEN_STATUSES, isOppStatus, oppFromRow } from "@/lib/autopilot/types";
 
 export const runtime = "nodejs";
@@ -33,11 +35,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "That video idea does not exist." }, { status: 404 });
   const r = await studioRequest();
   if (!r.ok) return r.res;
-  const { ctx } = r;
+  const { ctx, viewerId } = r;
   if (!can(ctx, "draft")) return NextResponse.json({ error: forbiddenCopy("draft") }, { status: 403 });
-  const body = (await req.json().catch(() => null)) as { action?: unknown; posted?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { action?: unknown; posted?: unknown; path?: unknown } | null;
   const action = body?.action;
-  if (action !== "dismiss" && action !== "restore" && action !== "make" && action !== "link_post" && action !== "unlink_post") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (action !== "dismiss" && action !== "restore" && action !== "make" && action !== "link_post" && action !== "unlink_post" && action !== "keep_file") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const ent = await getEntitlements(ctx.client, ctx.ownerId);
     if (!canUseFeature(ent, "autopilot")) return deny(featureError(ent.plan, "autopilot"));
@@ -66,6 +68,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       });
       return NextResponse.json({ opportunity: oppFromRow({ ...row, status: "creating" }), started: true }, { status: 202 });
     }
+    if (action === "keep_file") {
+      // The finished file the card made in the person's browser (components/autopilot/AutopilotVideo.tsx), kept on the
+      // video itself: never a Calendar post, so nothing lands in the Calendar and the plan's week stays as it was.
+      const opp = oppFromRow(row);
+      const path = typeof body?.path === "string" ? body.path : "";
+      if (status !== "created" || !opp.buildId) return NextResponse.json({ error: "Only a video SOCIA has made has a file to keep." }, { status: 409 });
+      if (!verifyExportPath(path, viewerId, opp.buildId)) return NextResponse.json({ error: "That media file is not yours." }, { status: 403 });
+      const folder = path.slice(0, path.lastIndexOf("/"));
+      const { data: listed, error: le } = await svc.storage.from("scheduled-media").list(folder, { limit: 100, search: path.slice(folder.length + 1) });
+      if (le || !(listed ?? []).some((f: { name: string }) => `${folder}/${f.name}` === path)) return NextResponse.json({ error: "The video file didn't arrive, so it wasn't kept." }, { status: 409 });
+      const at = new Date().toISOString();
+      let { error: ue } = await svc.from("studio_builds").update({ render_path: path, render_status: "done", rendered_at: at, updated_at: at }).eq("id", opp.buildId).eq("user_id", ctx.ownerId);
+      if (ue && /column|does not exist/i.test(ue.message ?? "")) ({ error: ue } = await svc.from("studio_builds").update({ render_path: path, render_status: "done", updated_at: at }).eq("id", opp.buildId).eq("user_id", ctx.ownerId));
+      if (ue) throw ue;
+      return NextResponse.json({ ok: true, url: svc.storage.from("scheduled-media").getPublicUrl(path).data.publicUrl });
+    }
     if (action === "link_post" || action === "unlink_post") {
       if (status !== "created") return NextResponse.json({ error: "Only a video SOCIA has made can be linked to a post." }, { status: 409 });
       let posted: PlanPosted | null = null;
@@ -73,9 +91,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         const opp = oppFromRow(row);
         if (opp.planRef) return NextResponse.json({ error: "This video is in your plan. Mark it posted in the Planner, so it has one record." }, { status: 409 });
         if (opp.buildId) {
-          const { data: b, error: eb } = await svc.from("studio_builds").select("post_id").eq("id", opp.buildId).eq("user_id", ctx.ownerId).maybeSingle();
-          if (eb) return NextResponse.json({ error: "SOCIA couldn't check this video just now. Nothing was linked. Try again shortly." }, { status: 503 });
-          if ((b as { post_id?: string | null } | null)?.post_id) return NextResponse.json({ error: "This video was published through SOCIA, so its results are already read from there." }, { status: 409 });
+          // Only a post going out through SOCIA (scheduled, publishing, published) has its results read from there; a
+          // Calendar draft doesn't, so a draft can still be linked to the post made outside SOCIA.
+          const going = await buildsGoingOut(svc, ctx.ownerId, [opp.buildId]).catch(() => null);
+          if (!going) return NextResponse.json({ error: "SOCIA couldn't check this video just now. Nothing was linked. Try again shortly." }, { status: 503 });
+          if (going.has(opp.buildId)) return NextResponse.json({ error: "This video is scheduled or published through SOCIA, so its results are read from there." }, { status: 409 });
         }
         posted = cleanPosted({ ...(body?.posted && typeof body.posted === "object" ? body.posted : {}), at: now });
         if (!posted) return NextResponse.json({ error: "Invalid request." }, { status: 400 });

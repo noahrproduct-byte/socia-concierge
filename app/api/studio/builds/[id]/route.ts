@@ -7,7 +7,7 @@ import { buildFeature, buildPlayerData, isManualBuild, saveBuildEdl } from "@/li
 import type { Edl } from "@/lib/studioClips/types";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse } from "@/lib/dbError";
-import { handOverCut } from "@/lib/studioClips/cutMeter";
+import { handOverCut, isAutopilotBuild } from "@/lib/studioClips/cutMeter";
 import { createServiceClient } from "@/lib/supabase/service";
 import { handKinds } from "@/lib/editingDna/feedback";
 import { noteEdit } from "@/lib/editingDna/feedbackStore";
@@ -43,9 +43,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const feature = buildFeature(manual);
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, feature, ent);
     if (denied) return denied;
-    // Opening SOCIA's cut is when it counts (once): lib/studioClips/cutMeter.ts.
-    const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });
-    if (!handed.ok) return handed.res;
+    // Opening SOCIA's cut is when it counts (once): lib/studioClips/cutMeter.ts. A video Autopilot made was paid in
+    // credits when it was made, so opening it (the editor, or the Autopilot card making its file) never counts again.
+    if (manual || !(await isAutopilotBuild(ctx.client, ctx.ownerId, { buildId: id }))) {
+      const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });
+      if (!handed.ok) return handed.res;
+    }
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, checkFeature(ent, feature).ok && can(ctx, "draft"));
     if (!data) return buildMissing(ctx, id);
     const [presets, remember] = await Promise.all([readPresets(ctx).catch(() => ({ brand: null, templates: [] })), rememberGate(ctx)]);

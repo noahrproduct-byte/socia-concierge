@@ -23,19 +23,38 @@ describe("the made video's kept file", () => {
 describe("making the file of a video Autopilot made costs nothing more", () => {
   const route = src("app/api/studio/builds/[id]/export/route.ts");
   it("the export never counts it, and a failed export gives back nothing it didn't take", () => {
-    expect(route).toMatch(/if \(await autopilotMade\(ctx\.client, ctx\.ownerId, row\.project_id\)\) return NextResponse\.json\(\{ path, usage: null \}\);/);
-    expect(route.indexOf("autopilotMade(ctx.client")).toBeLessThan(route.indexOf("handOverCut(ctx.client"));
-    expect(route).toMatch(/autopilotMade\(ctx\.client, ctx\.ownerId, row\.project_id\)\) return NextResponse\.json\(\{ ok: true, refunded: false \}\)/);
-    expect(route).toMatch(/autopilot === "video"/);
+    expect(route).toMatch(/if \(await isAutopilotBuild\(ctx\.client, ctx\.ownerId, \{ projectId: row\.project_id \}\)\) return NextResponse\.json\(\{ path, usage: null \}\);/);
+    expect(route.indexOf("isAutopilotBuild(ctx.client")).toBeLessThan(route.indexOf("handOverCut(ctx.client"));
+    expect(route).toMatch(/isAutopilotBuild\(ctx\.client, ctx\.ownerId, \{ projectId: row\.project_id \}\)\) return NextResponse\.json\(\{ ok: true, refunded: false \}\)/);
+    expect(src("lib/studioClips/cutMeter.ts")).toMatch(/autopilot === "video"/);
   });
-  it("the card renders through the editor's shared renderBuild and keeps the file through the editor's own routes", () => {
+  it("opening its cut (the card making the file, or the editor) never counts a build again", () => {
+    const get = src("app/api/studio/builds/[id]/route.ts");
+    expect(get).toMatch(/if \(manual \|\| !\(await isAutopilotBuild\(ctx\.client, ctx\.ownerId, \{ buildId: id \}\)\)\) \{\s*const handed = await handOverCut/);
+  });
+  it("the card renders through the shared renderBuild and keeps the file with the video, never as a Calendar post", () => {
     const card = src("components/autopilot/AutopilotVideo.tsx");
     expect(card).toMatch(/renderBuild\(data,/);
     expect(card).toMatch(/\/api\/studio\/builds\/\$\{buildId\}\/export/);
-    expect(card).toMatch(/\/api\/studio\/builds\/\$\{buildId\}\/draft/);
-    expect(card).not.toMatch(/\/publish|scheduled_at|status: "scheduled"/);
+    expect(card).toMatch(/action: "keep_file"/);
+    expect(card).not.toMatch(/\/draft`|\/publish|scheduled_at|status: "scheduled"/);
+    const keep = src("app/api/autopilot/opportunities/[id]/route.ts");
+    const block = keep.slice(keep.indexOf('if (action === "keep_file")'), keep.indexOf('if (action === "link_post" || action === "unlink_post")'));
+    expect(block).toMatch(/verifyExportPath\(path, viewerId, opp\.buildId\)/);
+    expect(block).not.toMatch(/scheduled_posts|post_id/);
   });
-  it("a Calendar draft is not 'published through SOCIA'", () => {
-    expect(src("app/api/autopilot/route.ts")).toMatch(/const GOING_OUT = new Set\(\["scheduled", "publishing", "published"\]\)/);
+  it("one rule for 'going out through SOCIA' (never a Calendar draft), used by the page, link_post and the results", () => {
+    expect(src("lib/autopilot/goingOut.ts")).toMatch(/new Set\(\["scheduled", "publishing", "published"\]\)/);
+    expect(src("app/api/autopilot/route.ts")).toMatch(/buildsGoingOut\(/);
+    expect(src("app/api/autopilot/opportunities/[id]/route.ts")).toMatch(/buildsGoingOut\(svc, ctx\.ownerId, \[opp\.buildId\]\)/);
+    expect(src("lib/autopilot/learning.ts")).toMatch(/filter\(\(b\) => goesOut\(statusOf\.get\(b\.post_id\)\)\)/);
+  });
+});
+
+import { goesOut } from "./goingOut";
+describe("going out through SOCIA", () => {
+  it("is scheduled, publishing or published; never a draft, failed, cancelled or unknown post", () => {
+    for (const st of ["scheduled", "publishing", "published"]) expect(goesOut(st)).toBe(true);
+    for (const st of ["draft", "failed", "cancelled", null, undefined, ""]) expect(goesOut(st)).toBe(false);
   });
 });
