@@ -207,6 +207,14 @@ describe("in the clean look the model's short lines are bold headlines, not smal
     expect(out.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar", "caption_bar"]);
     // No slot is written (live type places it above the captions); a line on screen with another stays as it was.
     expect(out[0].slot).toBeUndefined();
+  });
+  it("a short line on screen with another is neither flagged nor changed, so the check clears (sentinel, 2026-12-13)", () => {
+    const e = cut({ text: [
+      { id: "t1", role: "opener", at: 0, end: 3, text: "Wait for it", presetId: "hook_title" },
+      { id: "t2", role: "mid", at: 2, end: 4, text: "Your entire social media team", presetId: "caption_bar" },
+    ] as Edl["text"] });
+    expect(lookDrift(e)).toEqual([]);
+    expect(cleanLook(e).text.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar"]);
     expect(lookDrift(cleanLook(e))).toEqual([]);
   });
 });

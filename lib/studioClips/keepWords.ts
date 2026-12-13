@@ -215,12 +215,14 @@ export function lookDrift(edl: Edl, lockup = false): string[] {
   if ((edl.scenes ?? []).some((c) => c.kind === "effect" && c.fx === "stamp")) out.push("a rubber stamp graphic");
   if (SCRIPT_FONTS.has(edl.style?.font ?? "") || edl.style?.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((c) => c.preset === "script")) out.push("a script font");
   if (lockup) out.push("a script ending");
-  if (edl.text.some(smallLine)) out.push("small text lines");
+  if (edl.text.some((t) => smallLine(t, edl.text))) out.push("small text lines");
   return out;
 }
 
-/** A short line set in the small caption look: in the clean look it is a bold headline, big enough to read. */
-const smallLine = (t: Edl["text"][number]) => t.presetId === "caption_bar" && t.role !== "cta" && t.text.length <= 40;
+/** A short line set in the small caption look: in the clean look it is a bold headline, big enough to read. One on
+ *  screen at the same time as another line stays as it is (the headline could land on the other line's place), and
+ *  is not counted, so the check and the repair agree. */
+const smallLine = (t: Edl["text"][number], all: Edl["text"]) => t.presetId === "caption_bar" && t.role !== "cta" && t.text.length <= 40 && !all.some((u) => u !== t && u.at < t.end && u.end > t.at);
 
 /** The cut held to one bold sans look: stamps become plain lines, a script face becomes Montserrat, script key words
  *  become plain captions, short small lines become bold headlines, and the ending is the plain bold one (the theme's script lockup set aside by override). */
@@ -232,8 +234,7 @@ export function cleanLook(edl: Edl, lockup = false): Edl {
     ...edl,
     ...(scenes ? { scenes } : {}),
     ...(style ? { style } : {}),
-    // A line shown at the same time as another stays as it was, so the headline can't land on the other line's place.
-    text: edl.text.map((t) => (smallLine(t) && !edl.text.some((u) => u !== t && u.at < t.end && u.end > t.at) ? { ...t, presetId: "hook_title" as const } : t)),
+    text: edl.text.map((t) => (smallLine(t, edl.text) ? { ...t, presetId: "hook_title" as const } : t)),
     ...(edl.captionOverrides ? { captionOverrides: Object.fromEntries(Object.entries(edl.captionOverrides).map(([k, c]) => { if (c.preset !== "script") return [k, c]; const { preset: _p, ...rest } = c; return [k, rest]; })) } : {}),
     ...(edl.endCard ? { endCard: { ...edl.endCard, look: "bold" as const } } : {}),
     ...(lockup && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
