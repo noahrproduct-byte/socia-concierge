@@ -11,10 +11,10 @@ import { getWorkspace } from "@/lib/workspaces";
 import { accountContext, clipRows } from "@/lib/studioClips/server";
 import { runUnderstand } from "@/lib/studioClips/job";
 import { requireUsage } from "@/lib/planGuard";
-import { discover } from "./discover";
+import { DiscoveryCutOff, discover } from "./discover";
 import { decide, footageSig, nextStatus, type Proposal } from "./classify";
 import { missingNotice, notifyBrand, suggestNotice, type NoticeKind } from "./notify";
-import { brandKey, latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings } from "./server";
+import { brandKey, latestPlan, noteLibraryChanged, readLibrary, readOpportunities, readSettings, UPLOAD_GRACE_MS } from "./server";
 import { discoverCostRef, passAllowed } from "./cost";
 import { withCostContext } from "@/lib/costLedger/guard";
 import { learnedLines, readLearning, resultLines } from "./learning";
@@ -72,7 +72,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
 
   const lib = await readLibrary(svc, b.ownerId, b.wsId);
   const existing = await readOpportunities(svc, b.ownerId, b.wsId);
-  if (!lib.observations.length) { await done(); return { status: "done", opportunities: 0 }; }
+  if (!lib.observations.length) { await done({ memory: cleanMemory({ ...b.settings.memory, lookIssue: null }) }); return { status: "done", opportunities: 0 }; }
   // Counted before the paid call, so a pass that fails (and is picked up again next run) still uses up the day's limit.
   const counted = cleanMemory({ ...b.settings.memory, passes: pass.next });
   const { error: countErr } = await svc.from("autopilot_settings").update({ memory: counted }).eq("id", b.settingsId);
@@ -85,7 +85,9 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
   const learning = await readLearning(svc, b.ownerId, b.wsId, existing).catch(() => null);
 
   // Every paid call of the pass is recorded under its own reference in the cost ledger (lib/autopilot/cost.ts).
-  const result = await withCostContext({ ownerId: b.ownerId, workspaceId: b.wsId, source, ref: discoverCostRef(b.ownerId, brandKey(b.wsId), now) }, () => discover({
+  let result: Awaited<ReturnType<typeof discover>>;
+  try {
+    result = await withCostContext({ ownerId: b.ownerId, workspaceId: b.wsId, source, ref: discoverCostRef(b.ownerId, brandKey(b.wsId), now) }, () => discover({
     observations: lib.observations,
     existing: existing.filter((o) => o.status !== "created" && o.status !== "creating").slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title, status: o.status })),
     made: made.slice(0, 30).map((o) => ({ key: o.conceptKey, title: o.title })),
@@ -95,6 +97,12 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
     business: { niche: acct?.niche ?? null, goals: acct?.goals ?? null },
     learned: learning ? learnedLines(learning) : [],
   }, b.ownerId));
+  } catch (e) {
+    if (!(e instanceof DiscoveryCutOff)) throw e;
+    console.error("[autopilot]", e.message);
+    await done({ memory: cleanMemory({ ...counted, lookIssue: { at: startedAt, kind: "cut_off" } }) });
+    return { status: "skipped", why: "cut_off" };
+  }
 
   const obs = new Map(lib.observations.map((o) => [o.clipId, o] as const));
   const clipUse = new Map(lib.observations.map((o) => [o.clipId, o.usedIn] as const));
@@ -134,7 +142,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
   }
 
   const wrong = new Set(b.settings.memory.wrong.map((w) => w.toLowerCase()));
-  const memory = cleanMemory({ ...counted, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning), resultsAt: startedAt } : {}), passes: pass.next });
+  const memory = cleanMemory({ ...counted, lookIssue: null, inferred: result.memory.filter((m) => !wrong.has(m.text.toLowerCase())), ...(learning?.resultsRead ? { results: resultLines(learning), resultsAt: startedAt } : {}), passes: pass.next });
   await done({ memory });
 
   // No unnecessary notifications: at most one filming request and two "ready to make" notices per pass.
@@ -199,15 +207,27 @@ export async function refreshResults(svc: Supa, limit = 5, now = new Date()): Pr
  */
 export async function finishOrphanFootage(svc: Supa, deadlineAt: number, now = Date.now()): Promise<number> {
   const before = new Date(now - ORPHAN_AFTER_MS).toISOString();
-  const { data, error } = await svc.from("studio_projects").select("id, user_id, workspace_id, status, updated_at").eq("autopilot", "footage").eq("status", "collecting").lt("updated_at", before).order("updated_at").limit(3);
+  const { data, error } = await svc.from("studio_projects").select("id, user_id, workspace_id, status, updated_at").eq("autopilot", "footage").eq("status", "collecting").lt("updated_at", before).order("updated_at").limit(20);
   if (error) return 0;
   let started = 0;
   for (const p of (data ?? []) as { id: string; user_id: string; workspace_id: string | null }[]) {
-    if (Date.now() > deadlineAt - 200_000) break;
-    const clips = (await clipRows(svc, p.id, p.user_id)).filter((c) => c.status === "uploaded" || c.status === "ready");
-    if (!clips.length || clips.every((c) => c.card)) continue;
+    if (started >= 3 || Date.now() > deadlineAt - 200_000) break;
+    const all = await clipRows(svc, p.id, p.user_id);
+    const clips = all.filter((c) => c.status === "uploaded" || c.status === "ready");
+    // Nothing was uploaded and nothing is still uploading: closed, so it never holds the queue (looked past otherwise).
+    if (!clips.length) {
+      const uploading = all.some((c) => c.status === "registered" && Date.now() - Date.parse(c.created_at) < UPLOAD_GRACE_MS);
+      if (!uploading) await svc.from("studio_projects").update({ status: "failed", error: "None of these clips finished uploading. Add them again." }).eq("id", p.id).eq("status", "collecting");
+      continue;
+    }
+    // Every clip already read (copies of read footage): nothing to read, so it leaves the queue (ready, no results;
+    // Content Studio treats a project without results as not yet understood).
+    if (clips.every((c) => c.card)) { await svc.from("studio_projects").update({ status: "ready", error: null }).eq("id", p.id).eq("status", "collecting"); continue; }
     const ent = await getEntitlements(svc, p.user_id);
-    if (!canUseFeature(ent, "autopilot")) continue;
+    if (!canUseFeature(ent, "autopilot")) {
+      await svc.from("studio_projects").update({ status: "failed", error: "Autopilot isn't on your plan, so SOCIA didn't read these clips." }).eq("id", p.id).eq("status", "collecting");
+      continue;
+    }
     const usage = await requireUsage(svc, p.user_id, "content_build", { feature: "build_from_clips", ent });
     if (usage.denied) {
       // No credits or allowance: leave it for the customer, and don't try again every run.

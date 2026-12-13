@@ -79,15 +79,62 @@ export async function forgetClip(ownerId: string, wsId: string | null, clipId: s
   } catch { /* not set up */ }
 }
 
-const LIBRARY_COLS = "id, project_id, fingerprint, name, duration_s, created_at, card, frames, feedback, status, purged_at";
+const LIBRARY_COLS = "id, project_id, fingerprint, name, duration_s, created_at, updated_at, card, frames, feedback, status, purged_at";
 export const LIBRARY_LIMIT = 300;
+
+/** A project's state, as far as reading its clips goes. */
+export type ReadState = { status: string | null; autopilot: string | null; progressAt: string | null; updatedAt: string | null; error: string | null; hasYield: boolean };
+
+/** How long a reading run may go without writing progress before it is taken as stopped. */
+export const READING_STALE_MS = 10 * 60_000;
+/** How long Autopilot footage may wait for the job to start reading it (after 10 minutes, about one batch a run), from its last upload. */
+export const QUEUE_MS = 60 * 60_000;
+/** How long a clip may stay registered (its upload under way) before it is taken as never uploaded. */
+export const UPLOAD_GRACE_MS = 30 * 60_000;
+/** Uploads that never finished are mentioned for a week, then left alone. */
+const NOT_UPLOADED_FOR_MS = 7 * 24 * 3_600_000;
+
+/** `next`: what Content Studio offers for that project ("again": Add more clips, then Understand again; "start": Understand this footage; "stopped": a run that stopped partway, with no button yet). */
+export type Unread = { count: number; projects: { id: string; count: number; failed: boolean; error: string | null; next: "again" | "start" | "stopped" }[] };
+export type ReadingSplit = { pending: number; unread: Unread; notUploaded: number };
+
+/**
+ * Clips without a card, by what is happening to them. Reading (`pending`): their project's run is writing progress
+ * now, or they are Autopilot footage the job starts within its window. Not read (`unread`): everything else that was
+ * uploaded, such as clips a run ran out of time for, couldn't read, or a run that failed; nothing reads those again
+ * on its own. Not uploaded: registered clips whose upload never finished (no reading can read them). A clip still
+ * uploading is in none. Every "reading" ends within a fixed window, so the page never says it forever. Pure.
+ */
+export function readingSplit(rows: (Pick<LibraryRow, "card" | "status" | "project_id" | "created_at" | "fingerprint"> & { updated_at?: string | null })[], projects: Map<string, ReadState>, now = Date.now()): ReadingSplit {
+  let pending = 0, notUploaded = 0;
+  // Footage that did arrive somewhere (re-added after a failed upload): its failed copy is not mentioned.
+  const arrived = new Set(rows.filter((r) => r.card || r.status === "uploaded" || r.status === "ready").map((r) => r.fingerprint));
+  const unread = new Map<string, number>();
+  const ago = (iso: string | null | undefined) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? now - t : Infinity; };
+  for (const r of rows) {
+    if (r.card) continue;
+    if (r.status === "registered") { const a = ago(r.created_at); if (a >= UPLOAD_GRACE_MS && a < NOT_UPLOADED_FOR_MS && !arrived.has(r.fingerprint)) notUploaded++; continue; }
+    if (r.status !== "uploaded" && r.status !== "ready") continue;
+    const p = projects.get(r.project_id);
+    const running = p?.status === "understanding" && ago(p.progressAt) < READING_STALE_MS;
+    const queued = p?.autopilot === "footage" && p.status === "collecting" && Math.min(ago(p.updatedAt), ago(r.updated_at)) < QUEUE_MS;
+    if (running || queued) pending++;
+    else unread.set(r.project_id, (unread.get(r.project_id) ?? 0) + 1);
+  }
+  const list = Array.from(unread.entries()).map(([id, count]) => {
+    const p = projects.get(id);
+    const next = p?.status === "understanding" ? "stopped" as const : p?.hasYield ? "again" as const : "start" as const;
+    return { id, count, failed: p?.status === "failed", error: p?.status === "failed" ? p.error ?? null : null, next };
+  }).sort((a, b) => b.count - a.count);
+  return { pending, notUploaded, unread: { count: list.reduce((n, x) => n + x.count, 0), projects: list.slice(0, 5) } };
+}
 
 /**
  * The brand's footage library as observations: every understood clip of the brand (Studio's and Autopilot's), one
  * per piece of footage, without the copies Autopilot put in the videos it made. Also how many videos each piece of
  * footage is already in (any project with a made video counts).
  */
-export async function readLibrary(client: Supa, ownerId: string, wsId: string | null): Promise<{ observations: Observation[]; pending: number; rows: LibraryRow[] }> {
+export async function readLibrary(client: Supa, ownerId: string, wsId: string | null): Promise<{ observations: Observation[]; pending: number; unread: Unread; notUploaded: number; rows: LibraryRow[] }> {
   const videoProjects = await scopeToWorkspace(client.from("studio_projects").select("id").eq("user_id", ownerId).eq("autopilot", "video"), wsId)
     .then((r: { data: { id: string }[] | null; error: unknown }) => (r.error ? [] : (r.data ?? []).map((x) => x.id)), () => []);
   const skip = new Set<string>(videoProjects);
@@ -114,8 +161,20 @@ export async function readLibrary(client: Supa, ownerId: string, wsId: string | 
     counted.add(k);
     used.set(c.fingerprint, (used.get(c.fingerprint) ?? 0) + 1);
   }
-  const pending = rows.filter((r) => !r.card && (r.status === "uploaded" || r.status === "registered")).length;
-  return { observations: libraryObservations(rows, used), pending, rows };
+  // Whether each card-less clip is being read: its project's state. Unreadable: nothing is claimed either way.
+  const waiting = Array.from(new Set(rows.filter((r) => !r.card).map((r) => r.project_id)));
+  const states = new Map<string, ReadState>();
+  let split: ReadingSplit = { pending: 0, notUploaded: 0, unread: { count: 0, projects: [] } };
+  if (waiting.length) {
+    const { data: ps, error: pe } = await client.from("studio_projects").select("id, status, autopilot, progress, updated_at, error, has_yield:yield->summary").eq("user_id", ownerId).in("id", waiting.slice(0, 300));
+    if (!pe) {
+      for (const p of (ps ?? []) as { id: string; status?: string | null; autopilot?: string | null; progress?: { updatedAt?: string } | null; updated_at?: string | null; error?: string | null; has_yield?: unknown }[]) {
+        states.set(p.id, { status: p.status ?? null, autopilot: p.autopilot ?? null, progressAt: p.progress?.updatedAt ?? null, updatedAt: p.updated_at ?? null, error: p.error ?? null, hasYield: p.has_yield != null });
+      }
+      split = readingSplit(rows, states);
+    }
+  }
+  return { observations: libraryObservations(rows, used), ...split, rows };
 }
 
 export async function readOpportunities(client: Supa, ownerId: string, wsId: string | null): Promise<Opportunity[]> {

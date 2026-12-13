@@ -63,6 +63,8 @@ export type BrandMemory = {
   resultsAt?: string | null;
   /** Discovery passes run today (UTC), for the daily background limit (lib/autopilot/cost.ts). */
   passes?: { day: string; n: number } | null;
+  /** The last discovery pass didn't finish (its answer was cut off); cleared by the next pass that does. */
+  lookIssue?: { at: string; kind: "cut_off" } | null;
 };
 export const EMPTY_MEMORY: BrandMemory = { inferred: [], confirmed: [], wrong: [], results: [] };
 
@@ -161,7 +163,9 @@ export function cleanMemory(v: unknown): BrandMemory {
   const at = typeof o.resultsAt === "string" && !Number.isNaN(Date.parse(o.resultsAt)) ? o.resultsAt : null;
   const p = o.passes && typeof o.passes === "object" ? (o.passes as Record<string, unknown>) : null;
   const passes = p && typeof p.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.day) ? { day: p.day, n: int(p.n, 0, 999, 0) } : null;
-  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong), results, resultsAt: at, passes };
+  const li = o.lookIssue && typeof o.lookIssue === "object" ? (o.lookIssue as Record<string, unknown>) : null;
+  const lookIssue = li && li.kind === "cut_off" && typeof li.at === "string" && !Number.isNaN(Date.parse(li.at)) ? { at: li.at, kind: "cut_off" as const } : null;
+  return { inferred, confirmed: texts(o.confirmed), wrong: texts(o.wrong), results, resultsAt: at, passes, lookIssue };
 }
 
 /** A settings row from the database (snake_case) into AutopilotSettings; anything missing falls back to the defaults. */
