@@ -18,7 +18,7 @@ import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
 import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { storedAskedOf } from "./briefParts";
-import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, withCommentEnding, wordsCut } from "./keepWords";
+import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { askedSeconds } from "./profiles";
 import { MAX_BEATS } from "./scenes";
 import { resolveTheme } from "./themes/apply";
@@ -140,10 +140,11 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     const n = wordsCut(edl, talking).reduce((a, m) => a + m.words.length, 0);
     if (n) out.push({ id: "words-cut", area: "audio", text: `${n} word${n === 1 ? "" : "s"} you asked to keep ${n === 1 ? "was" : "were"} cut` });
   }
-  // Once the stage has been made, what it leaves free is carried by the captions (when they are on): not empty.
-  const staged = Boolean(edl.captions) && (edl.scenes ?? []).some((c) => c.beat);
-  if (!staged) bareCovers(edl, talking).forEach((g, i) => out.push({ id: `cover-bare-${i + 1}`, area: "picture", text: `Nothing new on screen over the covered footage from ${r1(g.at)}s to ${r1(g.end)}s`, at: g.at }));
-  const ask = commentWord(asked);
+  // Once the stage has been made, the captions carry a covered stretch where words are said (keepWords.ts uncarried);
+  // a stretch with nothing said for a while, a cover with no stage at all, or no captions is still bare.
+  const staged = (edl.scenes ?? []).some((c) => c.beat);
+  (staged ? uncarried(edl, talking) : bareCovers(edl, talking)).forEach((g, i) => out.push({ id: `cover-bare-${i + 1}`, area: "picture", text: `Nothing new on screen over the covered footage from ${r1(g.at)}s to ${r1(g.end)}s`, at: g.at }));
+  const ask = commentWord(asked, edl.spellings ?? []);
   if (ask && !endsOnComment(edl, ask)) out.push({ id: "comment-ending", area: "text", text: `You asked people to comment ${ask}, and the ending doesn't ask them to` });
   if (asksCleanLook(asked)) {
     const drift = lookDrift(edl, resolveTheme(edl)?.layout.outro === "lockup");
@@ -223,10 +224,10 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
   }
   // The comment the person asked for, as the ending: after the look is settled, so it is the bold card.
   if (findings.some((f) => f.id === "comment-ending")) {
-    const ended = withCommentEnding(out, out.brief ? storedAskedOf(out.brief) : null, resolveTheme(out)?.layout.outro === "none");
+    const ended = withCommentEnding(out, out.brief ? storedAskedOf(out.brief) : null, resolveTheme(out)?.layout.outro);
     if (ended) { out = ended; fixed.push(`the video ends on "${ended.endCard!.cta}"`); }
   }
-  // Covered footage with nothing new on screen: a beat every couple of seconds from the words said there, last, once
+  // Covered footage with nothing new on screen: the stage from the words said there (coverStage.ts), last, once
   // every line is where it ends up.
   if (findings.some((f) => f.id.startsWith("cover-bare-"))) {
     const have = (out.scenes ?? []).filter((c) => c.beat).length;

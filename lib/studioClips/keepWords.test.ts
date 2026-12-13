@@ -2,7 +2,7 @@
 // speech cut ("It's called SOCIA…"); the covered half had stretches of a small caption on black; a rubber stamp and a
 // script ending broke "clean black and white"; a cover's start read as a frozen shot. These pin the fixes.
 import { describe, expect, it } from "vitest";
-import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, keepEveryWord, lookDrift, withCommentEnding, wordsCut } from "./keepWords";
+import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, keepEveryWord, lookDrift, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { renderPlan } from "./renderCheck";
 import { addScene, sanitizeScenes, withPictures, MAX_SCENES } from "./scenes";
@@ -168,13 +168,21 @@ describe("a clean look stays one look", () => {
 describe("the comment the person asked for is how the video ends (2026-12-13 founder run)", () => {
   it("reads the word to comment, and nothing when there is none or it is turned down", () => {
     expect(commentWord(NOAH)).toBe("SOCIA");
+    expect(commentWord("Make an ad. Comment SOCIA for the link")).toBe("SOCIA");
+    expect(commentWord("ask viewers to COMMENT socia", ["SOCIA"])).toBe("socia");
     expect(commentWord("tell people to comment 'menu' for the full list")).toBe("menu");
     expect(commentWord("ask them to comment below")).toBeNull();
     expect(commentWord("don't ask people to comment SOCIA")).toBeNull();
     expect(commentWord("a calm video of the shop")).toBeNull();
+    // "Comment" that isn't an ask for a word (sentinel, 2026-12-13): nothing, so no finding and no card rewritten.
+    for (const p of ["Reply to every comment in the video", "make people comment about their favourite dish", "ask them to comment what they think", "show a comment from a customer", "pin the top comment under the post", "comment '25%' for the deal", "make people comment socia"]) {
+      expect(commentWord(p), p).toBeNull();
+    }
   });
   it("a cut with no comment ending gets the bold one, kept to the last frame, in the brand's spelling", () => {
     const e = withCommentEnding(cut({ text: [], endCard: undefined, spellings: ["SOCIA"] }), "make people comment socia")!;
+    // A person's own ending is kept when they didn't ask for a comment.
+    expect(withCommentEnding(cut({ text: [], endCard: { location: "", site: "", cta: "Book a table" } }), "Reply to every comment in the video")).toBeNull();
     expect(e.endCard).toMatchObject({ cta: "Comment SOCIA", look: "bold" });
     // One already there is left alone, on the card or as the closing line.
     expect(withCommentEnding({ ...e }, NOAH)).toBeNull();
@@ -197,6 +205,25 @@ describe("in the clean look the model's short lines are bold headlines, not smal
     expect(lookDrift(e)).toContain("small text lines");
     const out = cleanLook(e).text;
     expect(out.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar", "caption_bar"]);
+    // It keeps the caption look's place, so it can't land on an opening title at the top.
+    expect(out[0].slot).toBe("bottom");
     expect(lookDrift(cleanLook(e))).toEqual([]);
+  });
+});
+
+describe("once the stage is made, a covered stretch still bare is still found (sentinel, 2026-12-13)", () => {
+  const covered = () => cut({ segments: [{ ...seg("s1", 0, 64), role: "opener" }], covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 64, why: "x" }], text: [] });
+  const beat = { id: "b1", kind: "line" as const, key: "", atSec: 36, dur: 1.5, text: "Something", beat: true as const };
+  it("where words are said under captions, the captions carry it", () => {
+    expect(uncarried({ ...covered(), scenes: [beat] }, [CLIP])).toEqual([]);
+  });
+  it("a stretch with nothing said for over 3 s is bare", () => {
+    const quiet = { ...CLIP, words: W.filter((w) => w.startMs < 44000 || w.startMs > 52000) };
+    expect(uncarried({ ...covered(), scenes: [beat] }, [quiet]).length).toBeGreaterThan(0);
+  });
+  it("with captions off, or on a cover the stage never reached, it is bare", () => {
+    expect(uncarried({ ...covered(), scenes: [beat], captions: null }, [CLIP]).length).toBeGreaterThan(0);
+    const two = { ...covered(), covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 44, why: "x" }, { id: "cover-2", clipId: "c1", start: 50, end: 64, why: "x" }], scenes: [beat] };
+    expect(uncarried(two, [CLIP]).some((g) => g.at >= 50)).toBe(true);
   });
 });

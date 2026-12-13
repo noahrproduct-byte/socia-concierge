@@ -56,6 +56,8 @@ describe("the stage over covered footage, on Noah's founder ad", () => {
     expect(lines.every((t) => t === "SOCIA" || /^[A-Z]/.test(t))).toBe(true);
     expect(lines.some((t) => /^(and|but|so|because)\b/i.test(t))).toBe(false);
     expect(beats.flatMap((b) => b.items ?? []).some((x) => x.text === "No spending app was trying")).toBe(false);
+    // And none runs past its cover onto the picture.
+    for (const b of beats.filter((x) => x.atSec != null)) expect(SPANS.some((c) => b.atSec! >= c.at && b.atSec! + b.dur <= c.end + 0.01), b.text).toBe(true);
   });
 
 });

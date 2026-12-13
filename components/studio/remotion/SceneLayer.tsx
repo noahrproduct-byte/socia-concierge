@@ -208,7 +208,9 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
     backgroundColor: skin.bg, ...(skin.seam ? { borderBottom: `${Math.max(4, Math.round(12 * s))}px solid ${accent}` } : {}), color: ink, fontFamily, overflow: "hidden",
     transform: `translateY(${-(1 - share) * 100}%)`,
   } : stage ? {
-    position: "absolute", left: zone.x, top: zone.y, width: width - zone.x * 2, height: Math.round(height * 0.6) - zone.y, boxSizing: "border-box",
+    // Above the captions wherever they sit: the middle and lower captions start at 44% and 52% of the height, so the
+    // stage ends at 42%; with captions at the top it takes the middle of the frame under them.
+    position: "absolute", left: zone.x, top: low ? Math.round(height * 0.3) : zone.y, width: width - zone.x * 2, height: low ? Math.round(height * 0.45) : Math.round(height * 0.42) - zone.y, boxSizing: "border-box",
     display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center",
     color: "#fff", fontFamily,
     opacity: Math.min(1, f / 3) * (1 - leave), transform: `translateY(${((1 - land) * 24 - leave * 16) * s}px) scale(${0.96 + 0.04 * land})`,

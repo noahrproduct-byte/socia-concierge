@@ -267,7 +267,8 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
       // A percentage said with "off" after it is a discount, never something filling up: the figure big on its own,
       // with what it is ("25% off their first month"), as a plain counter.
       if (kind === "progress") {
-        const i = near.findIndex((w) => wordOf(w.text) === text.replace(/%$/, "") || wordOf(w.text) === text);
+        // Where the percentage was said: the figure written with "%", or the word "percent" (however the number was written).
+        const i = near.findIndex((w) => { const x = wordOf(w.text); return x === text || (x.endsWith("%") && x === text) || x === "percent"; });
         const after = i < 0 ? [] : near.slice(i + 1).map((w) => wordOf(w.text)).filter(Boolean);
         const rest = after[0] === "percent" ? after.slice(1) : after;
         if (rest[0] === "off") {

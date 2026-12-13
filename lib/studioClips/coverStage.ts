@@ -161,8 +161,8 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
     }
     // Only the beats placed keep their words from the headlines; a pattern left out gives its words back.
     const used = placed.map((x) => x.pick);
-    placed.forEach((x, k) => { x.scene.dur = r2(Math.max(0.8, Math.min(x.scene.dur, Math.min(g.end, placed[k + 1]?.at ?? g.end) - x.at - FRAME_GAP))); });
-    // Headlines over the time left: content words only, three at most, never the whole caption again.
+    // Each lasts until the next or the cover's end, and never past the cover: off it, the stage would be bare text on the picture.
+    placed.forEach((x, k) => { x.scene.dur = r2(Math.min(g.end - x.at, Math.max(0.8, Math.min(x.scene.dur, Math.min(g.end, placed[k + 1]?.at ?? g.end) - x.at - FRAME_GAP)))); });
     const gaps: Span[] = [];
     let t = g.at;
     for (const x of placed) { if (x.at - t > 0.8) gaps.push({ at: t, end: x.at - FRAME_GAP }); t = Math.max(t, x.at + x.scene.dur + FRAME_GAP); }
