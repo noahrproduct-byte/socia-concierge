@@ -21,6 +21,7 @@ import { isPlanError, type PlanError } from "@/lib/planErrors";
 import { clock, shotPlanText } from "@/lib/shotDetail";
 import { clipFeedback, needsWatching, placeIntoBeats, placedNoteOf, planWithTakes, reopenGuesses, type FootageClip } from "@/lib/guidedFootage";
 import { actionCredits } from "@/lib/credits/config";
+import { watchable } from "@/lib/studioClips/analysisCharge";
 import type { ClipCard, ClipFacts } from "@/lib/studioClips/types";
 
 type Clip = { id: string; name: string; status: string; durationSec: number | null; width?: number | null; height?: number | null; facts?: ClipFacts | null; card?: ClipCard | null; transcript?: FootageClip["transcript"]; frames?: { t: number; url: string }[] };
@@ -87,6 +88,11 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   /** Shots Upload all filled by name or order in this visit (not by content), still open to a better match. */
   const [guesses, setGuesses] = useState<{ shot: number; clip: string }[]>([]);
   const takesRef = useRef<HTMLDivElement | null>(null);
+  /** The storyboard as it is now, and whether this screen is still open: a long wait never saves an old storyboard. */
+  const beatsRef = useRef(beats);
+  beatsRef.current = beats;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -212,28 +218,37 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     setBusy("match"); setError(null); setPlanErr(null); setPlacedNote(null);
     try {
       const ids = new Set(matchable.map((c) => c.id));
-      if (needsWatching(matchable)) {
+      if (needsWatching(clips ?? [])) {
         const r = await fetch(`/api/studio/projects/${footage}/understand`, { method: "POST" }).catch(() => null);
         const j = r ? await r.json().catch(() => null) : null;
         if (!r || (!r.ok && r.status !== 409)) { if (j && isPlanError(j)) setPlanErr(j); else setError(j?.error ?? "SOCIA couldn't watch the clips just now. Nothing was moved."); return; }
-        // Wait for the watching to finish (it runs on the server); at most about five minutes.
-        for (let i = 0; i < 100; i++) {
+        // Wait for the watching (it runs on the server): stop if this screen closes, if the run stops reporting, or after
+        // about five minutes.
+        for (let i = 0; ; i++) {
           await new Promise((res) => setTimeout(res, 3000));
+          if (!mounted.current) return;
           const p = await fetch(`/api/studio/projects/${footage}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-          if (p && p.status !== "understanding") { if (p.status === "failed") { setError("SOCIA couldn't watch the clips. Nothing was moved."); return; } break; }
-          if (i === 99) { setError("Watching the clips is taking longer than usual. Try Match by what's in them again in a minute; it won't be counted twice."); return; }
+          if (p?.status === "failed") { setError(p.error ?? "SOCIA couldn't watch the clips. Nothing was moved."); return; }
+          if (p && p.status !== "understanding") break;
+          const quiet = p?.progress?.updatedAt ? Date.now() - Date.parse(p.progress.updatedAt) > 90_000 : false;
+          if (i >= 100 || quiet) { setError("Watching the clips is taking longer than usual. Nothing was moved. Try again in a few minutes."); return; }
         }
       }
+      if (!mounted.current) return;
       const p = await fetch(`/api/studio/projects/${footage}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-      const fresh: Clip[] = Array.isArray(p?.clips) ? p.clips : [];
+      const fresh: Clip[] | null = Array.isArray(p?.clips) ? p.clips : null;
+      // No clips read back: stop, nothing changes (the guesses stay on their shots).
+      if (!fresh?.length) { setError("SOCIA couldn't read the clips back just now. Nothing was moved. Try again."); return; }
       setClips(fresh);
-      const open = reopenGuesses(beats, guesses);
+      const now = beatsRef.current;
+      const open = reopenGuesses(now, guesses);
       const toPlace = fresh.filter((c) => ids.has(c.id) && (!onShots.has(c.id) || open.freed.includes(c.id)))
         .map((c) => ({ id: c.id, name: c.name, durationSec: c.durationSec, width: c.width, height: c.height, facts: c.facts, card: c.card, transcript: c.transcript }));
+      if (!toPlace.length) { setPlacedNote("Nothing left to place: every clip is on a shot or already chosen."); return; }
       const r = placeIntoBeats(open.beats, toPlace);
       if (await write(r.beats, "match")) { setGuesses([]); setPlacedNote(placedNoteOf(r.placed, toPlace.length)); }
     } finally {
-      setBusy((b) => (b === "match" ? null : b));
+      if (mounted.current) setBusy((b) => (b === "match" ? null : b));
     }
   };
 
@@ -269,7 +284,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const onShots = new Set(beats.flatMap((x) => x.takes?.clips ?? []));
   const waiting = beats.some((x) => !x.takes?.chosen && !x.takes?.skipped);
   /** Clips Match by what's in them would place: footage on no shot yet (when a shot is waiting), and this visit's guesses. */
-  const matchable = (clips ?? []).filter((c) => c.status !== "failed" && c.status !== "expired" && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
+  const matchable = (clips ?? []).filter((c) => watchable(c) && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
+  /** Clips in this video's footage SOCIA hasn't watched yet: what one analysis run would look at. */
+  const unwatched = (clips ?? []).filter((c) => watchable(c) && !c.card).length;
   const ready = canBuild(shots);
   const others = (clips ?? []).filter((c) => !(takes?.clips ?? []).includes(c.id) && c.status !== "failed");
   const nameOf = (id: string) => clips?.find((c) => c.id === id)?.name ?? "A clip";
@@ -307,8 +324,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
               <Eye size={13} aria-hidden /> Match by what&apos;s in them
             </Button>
             <small className="gc-muted">
-              {needsWatching(matchable)
-                ? `SOCIA watches ${matchable.length === 1 ? "this clip" : `these ${matchable.length} clips`} first: the footage analysis, ${actionCredits("content_build")} credits, counted once and not again when you make the video.`
+              {needsWatching(clips ?? [])
+                ? `SOCIA first watches the ${unwatched === 1 ? "clip" : `${unwatched} clips`} in this video's footage it hasn't seen: the footage analysis, ${actionCredits("content_build")} credits. Clips it has already watched are never watched again.`
                 : "SOCIA has already watched these clips. Free."}
             </small>
           </div>

@@ -138,10 +138,10 @@ describe("Match by what's in them", () => {
   it("is priced when a clip hasn't been watched, and free once every clip has been (a re-run never pays twice)", () => {
     expect(needsWatching([{ card: null, status: "uploaded" }, { card, status: "ready" }])).toBe(true);
     expect(needsWatching([{ card, status: "ready" }, { card, status: "ready" }])).toBe(false);
-    // The route counts by the same rule: after the watching, every card is there, so running it again counts nothing.
+    // After the watching every card is there: the screen asks for no second run, so nothing is counted again.
     expect(analysisCharged([{ card, status: "ready" }])).toBe(false);
-    // Failed or still-registering clips aren't watched, so they never make a run chargeable.
-    expect(analysisCharged([{ card, status: "ready" }, { card: null, status: "failed" }, { card: null, status: "registered" }])).toBe(false);
+    // Failed, expired or still-uploading clips aren't watched, so they never make a run (or a price) appear.
+    expect(analysisCharged([{ card, status: "ready" }, { card: null, status: "failed" }, { card: null, status: "registered" }, { card: null, status: "expired" }])).toBe(false);
   });
   const beat = (label: string, show: string, takes?: PlanBeat["takes"]): PlanBeat => ({ label, from: 0, to: 3, show, ...(takes ? { takes } : {}) } as PlanBeat);
   it("reopens only Upload all's own guesses the person hasn't changed; their picks and skips stay", () => {
