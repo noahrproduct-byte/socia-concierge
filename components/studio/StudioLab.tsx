@@ -12,6 +12,8 @@
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
 import type { Edl } from "@/lib/studioClips/types";
+import { captionStyle } from "@/lib/studioClips/style";
+import { captionPages } from "@/lib/studioClips/timeline";
 import { addScene, effectAt, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { isSceneFx } from "@/lib/studioClips/sceneFx";
 import { DEMO_EGYPT, DEMO_WAREHOUSE } from "@/lib/studioClips/sceneArtDemo";
@@ -303,6 +305,12 @@ function Lab() {
         if (rendered) data.renderedReview = true;
         if (rendered === "auto") data.autoQc = true;
         // ?cover=1: the middle of the sample covered (oneClip.ts), with the brand's spelling on its captions.
+        // ?captop=1: every caption placed on its own at the top (placement.ts per-caption position), as SOCIA does on a shot where the face is low.
+        if (new URLSearchParams(window.location.search).get("captop") && data.build.edl) {
+          const e = data.build.edl, ws = Object.fromEntries(data.sources.map((c) => [c.clipId, c.words ?? null]));
+          const spec = captionStyle(e.style?.captions.preset ?? "classic");
+          data.build.edl = { ...e, captionPlaces: { from: e.style?.captions.position ?? "bottom", at: Object.fromEntries(captionPages(e, ws, 30, spec.pageMs, spec.maxWords).map((p) => [p.key, "top" as const])) } };
+        }
         if (new URLSearchParams(window.location.search).get("cover") && data.build.edl) { const sg = data.build.edl.segments[1]; if (sg) data.build.edl = { ...data.build.edl, covers: [{ id: "cover-1", clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" }], spellings: ["SOCIA"] }; }
         const theme = themeById(new URLSearchParams(window.location.search).get("theme"));
         if (theme) data.build.edl = applyTheme({ ...data.build.edl, lowerThird: { name: "Noah Reyes", line: "Burger shop, Downtown" } }, theme, { words: Object.fromEntries(data.sources.map((x) => [x.clipId, x.words])) });

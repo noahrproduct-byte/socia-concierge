@@ -25,7 +25,8 @@ import { letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studi
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
-import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { placeOf } from "@/lib/studioClips/placement";
+import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type CaptionPosition, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
@@ -396,6 +397,12 @@ const darken = (hex: string) => mix(hex, 0, 0.35);
 /** A voiced line fades in and out over this many frames, and keeps this many after its last word, so it never clicks or clips a breath. */
 const VOICE_FADE_FRAMES = 3;
 const VOICE_TAIL_FRAMES = 6;
+
+/** The track's caption style with this caption's own place, when SOCIA moved it (placement.ts captionPlaces). */
+function CaptionPlaced({ style, place, children }: { style: EdlStyle; place?: CaptionPosition; children: (style: EdlStyle) => React.ReactNode }) {
+  const placed = useMemo(() => (place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style), [style, place]);
+  return <>{children(placed)}</>;
+}
 
 /**
  * One caption page in the cut's caption style (lib/studioClips/style.ts
@@ -1152,7 +1159,10 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       })}
       {pages.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
-          <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
+          {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
+          <CaptionPlaced style={style} place={placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (
+            <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
+          )}</CaptionPlaced>
         </Sequence>
       ))}
       {card && (
