@@ -24,7 +24,7 @@ import type { PickerAccount } from "@/lib/publishing/composer";
 import { schedulePost } from "@/lib/publishing/scheduleClient";
 import { batchOrder, MAX_PER_DAY, scheduleBatch, tomorrowIn, type BatchItem, type CalendarPost } from "@/lib/studioClips/batch";
 import { clipLabel, type BuildPlayerData, type StudioBuild, type StudioProject } from "@/lib/studioClips/types";
-import { renderBlocker, renderBuild, spokenText } from "./renderBuild";
+import { leftOutNotes, renderBlocker, renderBuild, spokenText } from "./renderBuild";
 import { renderFaults } from "@/lib/studioClips/renderCheck";
 import { autoLook, wantsAutoLook } from "@/lib/studioClips/autoLook";
 import { Bar } from "@/components/dashboard/motion";
@@ -209,6 +209,7 @@ export default function BatchPanel({ project, autoBuild }: { project: StudioProj
 
     let blob: Blob | null = null;
     let durationSec: number | null = null;
+    let leftOut: string[] = [];
     const width = edl.width, height = edl.height;
     if (!path) {
       patch(key, { step: "render", progress: 0 });
@@ -217,6 +218,7 @@ export default function BatchPanel({ project, autoBuild }: { project: StudioProj
       const fault = renderFaults(out.report)[0];
       if (fault) throw new Error(`SOCIA made this video twice and found the same problem both times: ${fault.detail} Open it in the editor to look.`);
       blob = out.blob; durationSec = out.durationSec;
+      leftOut = leftOutNotes(out);
       patch(key, { step: "upload", progress: 0 });
       const ex = await fetch(`/api/studio/builds/${build.id}/export`, { method: "POST", signal });
       const ej = await readJson(ex);
@@ -262,7 +264,7 @@ export default function BatchPanel({ project, autoBuild }: { project: StudioProj
     }
     // A single clip has no title of its own: YouTube gets the caption's first line instead of a file name.
     const firstLine = caption.split("\n").map((l) => l.replace(/#[\p{L}\p{N}_]+/gu, "").trim()).find(Boolean) ?? "";
-    patch(key, { step: "ready", progress: 1, caption, captionNote, ...(c.source.kind === "clip" && firstLine ? { ytTitle: ytTitleFrom(firstLine) } : {}) });
+    patch(key, { step: "ready", progress: 1, caption, captionNote: [captionNote, ...leftOut].filter(Boolean).join(" ") || null, ...(c.source.kind === "clip" && firstLine ? { ytTitle: ytTitleFrom(firstLine) } : {}) });
   };
 
   const make = async () => {

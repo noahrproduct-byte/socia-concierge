@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assetKey, assetsFor, picturesFrom, typedWords } from "./visualsModel";
-import { artNeedingConfirmation, sanitizeArt, settleMarks, type SceneArt } from "./sceneArt";
+import { artNeedingConfirmation, hasFlags, sanitizeArt, settleMarks, withoutFlags, type SceneArt } from "./sceneArt";
+import { leftOutNotes } from "@/components/studio/renderBuild";
 
 const cut = (typed: string) => ({ cutSec: 20, typed: typedWords(typed) });
 const LOGO = "data:image/png;base64,iVBORw0KGgo=";
@@ -46,5 +47,29 @@ describe("flags and marks come from the one asset lookup, with their record", ()
     expect(sanitizeArt([{ kind: "flag", name: "x", code: "ZZ", emoji: "💣" }])).toEqual([]);
     const [f] = sanitizeArt([{ kind: "flag", name: "Japan", code: "JP", emoji: "💣", prov: { source: "unicode-flags", licence: "A standard.", rights: "free", needsConfirmation: false, extra: "<b>" } }]);
     expect(f).toEqual({ kind: "flag", name: "Japan", code: "JP", emoji: "🇯🇵", prov: { source: "unicode-flags", licence: "A standard.", rights: "free", needsConfirmation: false } });
+  });
+});
+
+describe("flags only where they are true and drawable", () => {
+  it("a flag needs its country named: never inferred from a language or a dish", async () => {
+    const data = ask([{ kind: "flag", country: "Spain" }]);
+    const assets = await assetsFor(data, []);
+    expect(picturesFrom(data, [], {}, {}, cut("add a picture for learning spanish"), assets)).toEqual([]);
+    expect(picturesFrom(data, [], {}, {}, cut("add the flag of Spain"), assets)).toHaveLength(1);
+  });
+  it("Scotland, England and Wales are not found, never shown with the Union flag", async () => {
+    for (const c of ["Scotland", "England", "Wales"]) expect((await assetsFor(ask([{ kind: "flag", country: c }]), []))[assetKey("flag", c)]).toBeUndefined();
+  });
+  it("flags come out where the machine can't draw them, and the note says so", () => {
+    const scenes = [{ art: [{ kind: "flag", name: "France", code: "FR", emoji: "🇫🇷" } as SceneArt] }, { art: [{ kind: "flag", name: "Japan", code: "JP", emoji: "🇯🇵" } as SceneArt, { kind: "map", name: "Japan", d: "M0 0 L1 1 Z", c: [50, 50] } as SceneArt] }];
+    expect(hasFlags(scenes)).toBe(true);
+    const out = withoutFlags(scenes);
+    expect(out).toHaveLength(1);
+    expect(out[0].art!.map((a) => a.kind)).toEqual(["map"]);
+    expect(leftOutNotes({ marksLeftOut: ["Notion", "Slack"], flagsLeftOut: true })).toEqual([
+      "Left out until you say yes: Notion, Slack (other companies' logos). Open the editor to use them or take them out.",
+      "Country flags were left out: this browser can't draw them. A Mac, iPhone or Android phone can.",
+    ]);
+    expect(leftOutNotes({ marksLeftOut: [], flagsLeftOut: false })).toEqual([]);
   });
 });

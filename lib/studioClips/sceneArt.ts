@@ -101,7 +101,7 @@ const unconfirmed = (a: SceneArt) => a.kind === "logo" && (!a.prov || (a.prov.ne
 
 /** The marks in a cut's pictures still waiting for the person's yes, by name. A video is not made while any wait. Pure. */
 export function artNeedingConfirmation(scenes: { art?: SceneArt[] }[] | undefined): string[] {
-  return [...new Set((scenes ?? []).flatMap((s) => (s.art ?? []).filter(unconfirmed).map((a) => a.name || "a company's logo")))];
+  return [...new Set((scenes ?? []).flatMap((s) => (s.art ?? []).filter(unconfirmed).map((a) => a.name || "an unnamed company")))];
 }
 
 /** The cut's scenes with every waiting mark either confirmed (`use`) or taken out (a picture left empty goes). Pure. */
@@ -111,6 +111,17 @@ export function settleMarks<T extends { art?: SceneArt[] }>(scenes: T[], use: bo
     const art = use
       ? s.art.map((a) => (unconfirmed(a) && a.kind === "logo" ? { ...a, prov: { ...(a.prov ?? { source: "site-icon", licence: "A company's mark: for naming that company only, not as the customer's own.", rights: "reference" as const, needsConfirmation: true }), confirmed: true as const } } : a))
       : s.art.filter((a) => !unconfirmed(a));
+    return art.length ? [{ ...s, art }] : [];
+  });
+}
+
+/** Whether a cut's pictures hold any flag. Pure. */
+export const hasFlags = (scenes: { art?: SceneArt[] }[] | undefined) => (scenes ?? []).some((s) => (s.art ?? []).some((a) => a.kind === "flag"));
+/** The scenes without their flags (a picture left empty goes): for a browser whose font can't draw them. Pure. */
+export function withoutFlags<T extends { art?: SceneArt[] }>(scenes: T[]): T[] {
+  return scenes.flatMap((s) => {
+    if (!s.art?.some((a) => a.kind === "flag")) return [s];
+    const art = s.art.filter((a) => a.kind !== "flag");
     return art.length ? [{ ...s, art }] : [];
   });
 }

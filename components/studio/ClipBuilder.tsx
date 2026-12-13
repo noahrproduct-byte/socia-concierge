@@ -8,7 +8,8 @@
 // captions on/off, undo/redo. The video is rendered HERE
 // in the browser (WebCodecs) and saved as a DRAFT post — nothing is scheduled
 // or published without the person doing it in Create Post.
-import { artNeedingConfirmation, settleMarks } from "@/lib/studioClips/sceneArt";
+import { artNeedingConfirmation, hasFlags, settleMarks, withoutFlags } from "@/lib/studioClips/sceneArt";
+import { drawsFlags } from "@/lib/studioClips/flagDraw";
 import { exportBitrate } from "@/lib/studioClips/exportQuality";
 import { levelLoudness } from "@/lib/studioClips/loudness";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -866,11 +867,23 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   };
 
   const [marksAsk, setMarksAsk] = useState(false);
+  const marksRef = useRef<HTMLDivElement | null>(null);
   const marks = useMemo(() => artNeedingConfirmation(edl?.scenes), [edl?.scenes]);
+  // Flags are drawn by this machine's font: where it can't (Windows), the video made here leaves them out.
+  const [flagsOff, setFlagsOff] = useState(false);
+  useEffect(() => { setFlagsOff(hasFlags(edl?.scenes) && !drawsFlags()); }, [edl?.scenes]);
+  /** The person's choice on the waiting marks, saved with the cut so it isn't asked again. */
+  const settle = (use: boolean) => {
+    if (!edl) return;
+    const next = { ...edl, scenes: settleMarks(edl.scenes ?? [], use) };
+    commit(next);
+    setMarksAsk(false);
+    void save(next);
+  };
   const exportVideo = async (resume?: { path: string }) => {
     if (!edl || !tl || !data) return;
     // Another company's mark is used only once the person has said yes to it (the card above the player).
-    if (artNeedingConfirmation(edl.scenes).length) { setMarksAsk(true); return; }
+    if (artNeedingConfirmation(edl.scenes).length) { setMarksAsk(true); requestAnimationFrame(() => marksRef.current?.focus()); return; }
     const ctrl = new AbortController(); abort.current = ctrl;
     held.current = null;
     setExp({ phase: "checking", progress: 0, message: resume ? "An export was interrupted by a reload, so SOCIA is making the video again." : null, postId: null });
@@ -920,11 +933,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
       // saved edit and the preview after a reload are one and the same.
-      let toRender: Edl = edl;
+      // Flags this browser can't draw are left out of the video (the notice above says so), never shown as two letters.
+      let toRender: Edl = flagsOff ? { ...edl, scenes: withoutFlags(edl.scenes ?? []) } : edl;
       if (dirty && !fixture) {
         const saved = await save();
         if (!saved) { setExp({ phase: "error", progress: 0, message: "The edit couldn't be saved, so the video wasn't made. Save it first, then try again.", postId: null }); return; }
-        toRender = saved;
+        toRender = flagsOff ? { ...saved, scenes: withoutFlags(saved.scenes ?? []) } : saved;
       }
       // Links signed over 50 minutes ago are signed again first (they last an hour).
       if (!fixture && Date.now() - signedAt.current > SOURCE_REFRESH_MS && !(await refreshSources())) { setExp({ phase: "error", progress: 0, message: "Couldn't refresh the clips' links. Check your connection and try again.", postId: null }); return; }
@@ -1240,13 +1254,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           )}
         </div>
       </div>
-      {marks.length > 0 && (marksAsk || exp.phase === "idle") && (
-        <div className="cbb-err" role={marksAsk ? "alert" : "status"}>
-          <Info size={13} aria-hidden /> This video shows {marks.length === 1 ? "another company's logo" : "other companies' logos"}: {marks.join(", ")}. {marks.length === 1 ? "It" : "They"} may only name that company, never stand for your own brand, and the video is made once you choose.{" "}
-          <button type="button" className="sd-check-go" onClick={() => { if (edl) commit({ ...edl, scenes: settleMarks(edl.scenes ?? [], true) }); setMarksAsk(false); }}>Use {marks.length === 1 ? "it" : "them"}</button>{" "}
-          <button type="button" className="sd-check-go" onClick={() => { if (edl) commit({ ...edl, scenes: settleMarks(edl.scenes ?? [], false) }); setMarksAsk(false); }}>Take {marks.length === 1 ? "it" : "them"} out</button>
+      {data.canEdit && marks.length > 0 && (
+        <div ref={marksRef} tabIndex={-1} className={`cbb-err sd-draft${marksAsk ? " is-asked" : ""}`} role={marksAsk ? "alert" : "status"}>
+          <Info size={13} aria-hidden /> {marksAsk ? "Choose first, then the video is made. " : ""}This video shows {marks.length === 1 ? "another company's logo" : "other companies' logos"}: {marks.join(", ")}. {marks.length === 1 ? "It" : "They"} may only name that company, never stand for your own brand.{" "}
+          <button type="button" className="sd-check-go" onClick={() => settle(true)}>Use {marks.length === 1 ? "it" : "them"}</button>{" "}
+          <button type="button" className="sd-check-go" onClick={() => settle(false)}>Take {marks.length === 1 ? "it" : "them"} out</button>
         </div>
       )}
+      {data.canEdit && flagsOff && <p className="cbb-err sd-draft" role="status"><Info size={13} aria-hidden /> This browser can&apos;t draw country flags, so the video made here leaves them out. A Mac, iPhone or Android phone draws them.</p>}
       {saveErr && <p className="cbb-err" role="alert"><AlertTriangle size={13} aria-hidden /> {saveErr} <button type="button" className="sd-check-go" onClick={() => void save()}>Save again</button></p>}
       <RememberLive gate={data.remember} offer={rememberOffer} ctl={rememberCtl} />
       {rememberSlot(Boolean(section)) === "page" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} held={rememberWait} />}

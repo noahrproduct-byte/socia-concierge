@@ -3,7 +3,8 @@
 // Render one build to an MP4 in this browser (WebCodecs, @remotion/web-renderer),
 // exactly as the editor's Export does: the same composition, the same EDL.
 // Used by Make and schedule to make a whole project's videos in a row.
-import { artNeedingConfirmation, settleMarks } from "@/lib/studioClips/sceneArt";
+import { artNeedingConfirmation, hasFlags, settleMarks, withoutFlags } from "@/lib/studioClips/sceneArt";
+import { drawsFlags } from "@/lib/studioClips/flagDraw";
 import { ClipComposition } from "./remotion/ClipComposition";
 import { timeline } from "@/lib/studioClips/timeline";
 import { cleanSounds } from "@/lib/studioClips/cleanSound";
@@ -34,12 +35,15 @@ export async function renderBlocker(width: number, height: number): Promise<stri
  * gets one more try. `report` is what SOCIA saw in the video returned; the
  * caller decides what to do with a fault that is still there.
  */
-export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null; marksLeftOut: string[] }> {
+export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null; marksLeftOut: string[]; flagsLeftOut: boolean }> {
   const cut = data.build.edl;
   if (!cut) throw new Error("This video has no cut yet.");
   // Another company's mark the person hasn't said yes to is left out of this video (the editor asks; lib/studioClips/sceneArt.ts).
   const marksLeftOut = artNeedingConfirmation(cut.scenes);
-  const edl = marksLeftOut.length ? { ...cut, scenes: settleMarks(cut.scenes ?? [], false) } : cut;
+  // Flags are drawn by this machine's font; where it can't draw them (Windows) they are left out, never two letters.
+  const flagsLeftOut = hasFlags(cut.scenes) && !drawsFlags();
+  const scenes = flagsLeftOut ? withoutFlags(cut.scenes ?? []) : cut.scenes;
+  const edl = marksLeftOut.length || flagsLeftOut ? { ...cut, scenes: settleMarks(scenes ?? [], false) } : cut;
   // A stored soundtrack with no link from this load: refused before rendering, never a video without its music.
   const musicBlock = musicLinkBlock(edl, data.music, data.musicUnserved);
   if (musicBlock) throw new Error(musicBlock);
@@ -91,7 +95,7 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
     blob = await once();
     report = await inspectRender(blob, edl, expect, opts.signal);
   }
-  return { blob, durationSec: tl.durationSec, width: edl.width, height: edl.height, report, marksLeftOut };
+  return { blob, durationSec: tl.durationSec, width: edl.width, height: edl.height, report, marksLeftOut, flagsLeftOut };
 }
 
 /** The words spoken inside the cut, in order: what the caption writer hears. */
@@ -102,4 +106,13 @@ export function spokenText(data: BuildPlayerData): string | null {
   const parts = edl.segments.flatMap((s) => (words.get(s.clipId) ?? []).filter((w) => w.startMs / 1000 >= s.in && w.endMs / 1000 <= s.out).map((w) => w.text));
   const text = parts.join(" ").replace(/\s+/g, " ").trim();
   return text ? text.slice(0, 4000) : null;
+}
+
+/** What a render left out, said plainly (components/studio/renderBuild.ts). */
+export function leftOutNotes(out: { marksLeftOut: string[]; flagsLeftOut: boolean }): string[] {
+  const n = out.marksLeftOut.length;
+  return [
+    ...(n ? [`Left out until you say yes: ${out.marksLeftOut.join(", ")} (${n === 1 ? "another company's logo" : "other companies' logos"}). Open the editor to use ${n === 1 ? "it" : "them"} or take ${n === 1 ? "it" : "them"} out.`] : []),
+    ...(out.flagsLeftOut ? ["Country flags were left out: this browser can't draw them. A Mac, iPhone or Android phone can."] : []),
+  ];
 }

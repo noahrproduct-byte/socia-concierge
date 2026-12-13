@@ -30,9 +30,9 @@ const SYSTEM = `You are the motion designer for SOCIA's short-video editor. You 
 
 A picture scene shows 1 to 3 drawings side by side with a short headline under them, for 2.5 to 4 seconds, starting on the word it is about. Example: for "I bought a warehouse in Egypt" at the word "warehouse": a drawing of a warehouse and a map of Egypt, headline "Warehouse in Egypt".
 
-Drawings, two kinds:
+Drawings, these kinds:
 - A country: {"kind":"map","country":"Egypt"}. Only real countries. Never draw a country yourself.
-- A country's flag, when the country itself is the point (its people, a team, a language, where something is from): {"kind":"flag","country":"France"}. Only real countries; the standard flag is used, never drawn by you. If the country isn't known, the flag is left out.
+- A country's flag, only when that country is named in the words or the request: {"kind":"flag","country":"France"}. Never for a language, a food or a guess at where something is from. The standard flag is used, never drawn by you. If the country isn't known, the flag is left out.
 - A company or product that is named in the words: {"kind":"logo","brand":"Notion","domain":"notion.so"}. Its real mark is fetched from its website, so give the main website domain of that exact company or product, and only when you are sure of it. Never draw a logo yourself, and never use one for a company that was not named.
 - A real web page: {"kind":"page","url":"https://notion.so"}. The page is photographed and shown in a browser window, alone in its scene (give no other drawing with it). Only the home page or a well-known page of a company, product or site that is named in the words, and only when you are sure of the address. At most 2 in a video.
 - A thing: {"kind":"draw","name":"warehouse","shapes":[...]}. A bold, flat, simple drawing on a 100 by 100 grid (x right, y down), like a good app icon: 4 to 12 shapes, instantly readable at a glance, filling most of the grid (keep inside 6..94). Each shape is {"d":"<SVG path data>","fill":TONE,"stroke":TONE,"w":N}. TONE is one of "accent" (the brand colour, use it for the main body), "light" (white), "mid" (soft grey, for secondary parts), "dark" (the background colour, for windows, doors and cut-outs on top of filled parts), "none". "w" is the stroke width, 2 to 5. Path data may only use the letters M L H V C S Q T A Z (either case) and numbers. Draw the object itself, front or side view, no text, no people's faces, no logos or brand marks, no flags. A drawing may also carry "move": how the thing behaves once drawn, so it acts the sentence out: "drive" (a vehicle rolling), "spin" (a wheel, a fan, a coin, a loading ring), "bounce" (a ball, something landing or popping), "float" (a balloon, a cloud, something light), "pulse" (a heart, an alarm, a signal), "fill" (a tank, a battery, a glass filling up). Leave it out for things that stand still (a building, a map).
@@ -93,9 +93,9 @@ export const SYSTEM_WITHOUT_CARDS = `You are the motion designer for SOCIA's sho
 
 A picture scene shows 1 to 3 drawings side by side with a short headline under them, for 2.5 to 4 seconds, starting on the word it is about. Example: for "I bought a warehouse in Egypt" at the word "warehouse": a drawing of a warehouse and a map of Egypt, headline "Warehouse in Egypt".
 
-Drawings, two kinds:
+Drawings, these kinds:
 - A country: {"kind":"map","country":"Egypt"}. Only real countries. Never draw a country yourself.
-- A country's flag, when the country itself is the point (its people, a team, a language, where something is from): {"kind":"flag","country":"France"}. Only real countries; the standard flag is used, never drawn by you. If the country isn't known, the flag is left out.
+- A country's flag, only when that country is named in the words or the request: {"kind":"flag","country":"France"}. Never for a language, a food or a guess at where something is from. The standard flag is used, never drawn by you. If the country isn't known, the flag is left out.
 - A company or product that is named in the words: {"kind":"logo","brand":"Notion","domain":"notion.so"}. Its real mark is fetched from its website, so give the main website domain of that exact company or product, and only when you are sure of it. Never draw a logo yourself, and never use one for a company that was not named.
 - A real web page: {"kind":"page","url":"https://notion.so"}. The page is photographed and shown in a browser window, alone in its scene (give no other drawing with it). Only the home page or a well-known page of a company, product or site that is named in the words, and only when you are sure of the address. At most 2 in a video.
 - A thing: {"kind":"draw","name":"warehouse","shapes":[...]}. A bold, flat, simple drawing on a 100 by 100 grid (x right, y down), like a good app icon: 4 to 12 shapes, instantly readable at a glance, filling most of the grid (keep inside 6..94). Each shape is {"d":"<SVG path data>","fill":TONE,"stroke":TONE,"w":N}. TONE is one of "accent" (the brand colour, use it for the main body), "light" (white), "mid" (soft grey, for secondary parts), "dark" (the background colour, for windows, doors and cut-outs on top of filled parts), "none". "w" is the stroke width, 2 to 5. Path data may only use the letters M L H V C S Q T A Z (either case) and numbers. Draw the object itself, front or side view, no text, no people's faces, no logos or brand marks, no flags. A drawing may also carry "move": how the thing behaves once drawn, so it acts the sentence out: "drive" (a vehicle rolling), "spin" (a wheel, a fan, a coin, a loading ring), "bounce" (a ball, something landing or popping), "float" (a balloon, a cloud, something light), "pulse" (a heart, an alarm, a signal), "fill" (a tank, a battery, a glass filling up). Leave it out for things that stand still (a building, a map).
@@ -296,6 +296,14 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
   return out;
 }
 
+/** Whether a name's words are all said (or typed) among these words. Pure. */
+function namedIn(nameText: string, words: SaidWord[]): boolean {
+  const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const have = new Set(words.map((w) => bare(w.text)));
+  const want = nameText.split(/\s+/).map(bare).filter((w) => w && !["the", "of"].includes(w));
+  return want.length > 0 && want.every((w) => have.has(w) || have.has(`${w}s`) || have.has(`${w}'s`.replace("'", "")));
+}
+
 /** The key a looked-up asset is kept under for picturesFrom. Pure. */
 export const assetKey = (kind: "flag" | "logo", text: string) => `${kind}:${text.trim().toLowerCase()}`;
 
@@ -333,7 +341,8 @@ export function picturesFrom(data: unknown, said: SaidWord[], logos: Record<stri
       else if (r.kind === "flag") {
         // Only a flag the asset lookup found (assetKey): a country it doesn't know is left out, never guessed.
         const hit = typeof r.country === "string" ? assets[assetKey("flag", r.country)] : undefined;
-        if (hit?.ref.emoji) art.push(...sanitizeArt([{ kind: "flag", name: hit.label, code: hit.id, emoji: hit.ref.emoji, prov: provOf(hit) }]));
+        // ...and only for a country named near the moment or in the request: never inferred from a language or a dish.
+        if (hit?.ref.emoji && typeof r.country === "string" && namedIn(r.country, nearOf(at, said, ctx))) art.push(...sanitizeArt([{ kind: "flag", name: hit.label, code: hit.id, emoji: hit.ref.emoji, prov: provOf(hit) }]));
       }
       else if (r.kind === "page") { const pg = publicPage(r.url); const got = pg ? pages[pg.url] : undefined; if (got) art.push(...sanitizeArt([{ kind: "page", name: got.host, src: got.src }])); }
       else if (r.kind === "logo") {
