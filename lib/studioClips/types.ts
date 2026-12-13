@@ -393,10 +393,6 @@ export type Edl = {
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
   captionOverrides?: Record<string, CaptionOverride>;
-  /** Stretches of the finished video where the footage is covered and only the sound plays: the person asked not to show it, or nobody could use it (lib/studioClips/oneClip.ts). Absent = none. */
-  covers?: import("./oneClip").EdlCover[];
-  /** The brand's own spellings, kept in the captions ("SOCIA", not "Socia"; lib/studioClips/oneClip.ts). Absent = as transcribed. */
-  spellings?: string[];
   /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
   scenes?: EdlScene[];
   /** The graphic scenes sit behind the person talking, who is cut out of the shot in the browser (lib/studioClips/matte.ts). Absent = in front. */
@@ -420,7 +416,7 @@ export type Edl = {
    * lines in a dark pill under the accent rule, captions following the video's font.
    */
   textLook?: "clean";
-  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision; /** SOCIA's automatic check of the video it made (lib/studioClips/autoQc.ts); server-owned like `decision`, set once. */ qc?: import("./autoQc").QcRecord };
+  /** How the cut was decided (lib/creativeDecision; CREATIVE_DECISIONS.md s.17); server-owned, read with readDecision; absent on older cuts, which read as before. One line: lines below are pinned by number. */ decision?: import("@/lib/creativeDecision/types").CutDecision; /** SOCIA's automatic check of the video it made (lib/studioClips/autoQc.ts); server-owned like `decision`, set once. */ qc?: import("./autoQc").QcRecord; /** Stretches where the footage is covered and only the sound plays (the person asked not to show it, or nobody could use it), and the brand's own spellings kept in the captions (lib/studioClips/oneClip.ts); on this line so pinned lines below don't move. */ covers?: import("./oneClip").EdlCover[]; spellings?: string[] };
 
 /** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
 export type EdlLogo = { src: string; name?: string; corner?: true; ending?: true };

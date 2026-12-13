@@ -16,7 +16,11 @@ import type { EdlScene } from "./scenes";
 /** A stretch of the finished video (output seconds) where the footage is covered and only the sound plays. */
 export type EdlCover = { id: string; at: number; end: number; why: string };
 
-/** What a prompt asks for beyond a tidy word cut and captions, in plain words; empty = the free word cut does it. */
+/**
+ * What a prompt asks for beyond a tidy word cut and captions, in plain words; empty = the free word cut does all of it.
+ * Noah, 2026-12-13: "it should do whatever the prompt tells it to do." So any prompt is carried out by the full editor
+ * unless every word of it asks only for what the free cut does (tidy, cut pauses or mistakes, captions).
+ */
 export function editorAsks(prompt: string | null | undefined): string[] {
   const p = (prompt ?? "").toLowerCase();
   if (!p.trim()) return [];
@@ -28,7 +32,15 @@ export function editorAsks(prompt: string | null | undefined): string[] {
   if (has(/\b(music|song|soundtrack|beat|sound effects?|sfx)\b/)) out.push("music or sound");
   if (hideTerms(prompt).length || has(/\b(don'?t|do not|never) (show|use|include)\b|\b(hide|cover|replace|cut out|skip)\b/)) out.push("hiding or replacing part of the picture");
   if (has(/\b(end (on|with)|ending|call to action|cta|comment|link in bio|offer|discount|sign up|book now|dm me)\b|% off/)) out.push("an ending or a call to action");
-  return out;
+  if (out.length) return out;
+  // Anything else the prompt says, beyond the plain cut, is still carried out by the full editor.
+  return plainCutOnly(p) ? [] : ["what your prompt describes"];
+}
+
+/** Words a request for only the free cut is made of: tidy it, cut the pauses and mistakes, add captions. */
+const PLAIN = /\b(please|pls|just|only|this|that|the|a|an|my|it|its|me|for|of|and|with|in|on|to|up|out|all|any|some|clip|video|reel|short|make|turn|into|give|add|put|keep|tidy|clean|cleanup|edit|cut|trim|remove|take|get|rid|ums?|uhs?|ahs?|erm|filler|fillers|words?|pauses?|silences?|gaps?|dead|air|mistakes?|stumbles?|retakes?|bad|takes?|captions?|subtitles?|bold|big|readable|auto|automatic|simple|quick|nice|neat|tight|tighter|from|footage|raw|as|is|can|you|could|would|i|want|need|like|do)\b/g;
+function plainCutOnly(p: string): boolean {
+  return p.replace(PLAIN, " ").replace(/[^a-z]+/g, " ").trim() === "";
 }
 
 const STOP = new Set(["the", "a", "an", "my", "our", "your", "that", "this", "part", "bit", "section", "it", "there", "camera", "phone", "footage", "shot", "shots", "clip", "video", "where", "when", "of", "at", "on", "to", "and"]);

@@ -116,7 +116,7 @@ const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_RE.test(f.name
 const WORDS_EVERY_MS = 3000, WORDS_TRIES = 100;
 /** Several clips at once on a plan without SOCIA's own cuts. */
 export /** One clip with a prompt the free word cut can't carry out, on a plan without the AI-made video. */
-const ASKS_LOCKED = "Graphics, a length, a look, music, hiding part of the picture or an ending are made by the AI-made video, included from Starter. Ask only for a tidy cut with captions to cut this clip on your plan.";
+const ASKS_LOCKED = "A video made from your prompt is an AI-made video, included from Starter. Leave the prompt empty, or ask only for a tidy cut with captions, to cut this clip on your plan.";
 /** "a, b and c" */
 const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 const MANY_LOCKED = "Making one video from several clips is included from Starter. On your plan, drop one clip at a time, or use the full editor to cut them by hand.";
@@ -480,8 +480,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         base.current = null;
         // A production plan handed over (Help me make a video) is followed by a cut made from the clips; one talking clip
         // stays its own free cut without it (Noah, 2026-12-05: "Free, plan not used"), and the notice says so.
-        // One clip with a prompt that asks for more than a tidy word cut and captions (graphics, a length, a look,
-        // music, part of the picture hidden, an ending) is made by the full editor, at the price shown (oneClip.ts).
+        // One clip with a prompt that asks for anything beyond a tidy word cut and captions is made by the full editor,
+        // at the price shown (oneClip.ts; Noah: "it should do whatever the prompt tells it to do").
         if (ids.length > 1 || choice.ref || choice.voice || editorAsks(choice.prompt).length > 0) {
           // Several clips, a reference or a voiceover: the cut is made from what is in them. Their words are heard as part of understanding them.
           if (canPicture === false) throw new Error(ids.length > 1 ? MANY_LOCKED : choice.ref || choice.voice ? "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan." : ASKS_LOCKED);
@@ -1156,7 +1156,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               {voiceOn && <li><span>Voiceover audio</span><b>{voiceCr} credits</b></li>}
               <li className="is-total"><span>Total</span><b>{total ? `${total} credits` : "Free"}</b></li>
             </ul>
-            {asks.length > 0 && <small>Your prompt asks for {listAnd(asks)}, so SOCIA&apos;s full editor makes this video.</small>}
+            {asks.length > 0 && <small>{asks[0] === "what your prompt describes" ? "SOCIA's full editor makes this video and carries out your prompt." : `Your prompt asks for ${listAnd(asks)}, so SOCIA's full editor makes this video.`}</small>}
             {!picturePath && canPicture !== false && locals.length > 0 && (
               <small>SOCIA watches the clip before it edits it. If no one speaks, the words heard don&apos;t carry the clip, or part of the picture can&apos;t be used, it is made by the full editor instead: an AI-made video, {actionCredits("video_builds")} credits more.</small>
             )}
