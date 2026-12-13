@@ -130,7 +130,7 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
   // Running past the length asked for, or past the length the cut was aiming at: said, never hidden.
   const usual = usualSec ?? edl.targetSec.max;
   const over = askedSec && newEnd > askedSec + 1 ? askedSec : !askedSec && newEnd > usual + 1 ? usual : null;
-  const longer = over ? `it runs ${Math.round(newEnd)} seconds, longer than the ${over} ${askedSec ? "you asked for" : "this kind of video usually runs"}, because keeping every word comes first` : "";
+  const longer = over ? `it runs ${Math.round(newEnd)} seconds, longer than the ${over} ${askedSec ? "you asked for" : "the cut was set to"}, because keeping every word comes first` : "";
   return { edl: next, restored, longer, note: `You asked to keep everything you say, so every word is in and only the pauses are shortened.${longer ? ` ${longer[0].toUpperCase()}${longer.slice(1)}.` : ""}` };
 }
 

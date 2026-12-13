@@ -90,7 +90,7 @@ describe("keep everything with more than one clip, and the edges", () => {
   });
   it("running past the length the cut aimed at is said even without a length in the prompt", () => {
     const k = keepEveryWord(cut({ targetSec: { min: 10, max: 30 } }), [CLIP], null)!;
-    expect(k.note).toMatch(/longer than the 30 this kind of video usually runs, because keeping every word comes first/);
+    expect(k.note).toMatch(/longer than the 30 the cut was set to, because keeping every word comes first/);
   });
 });
 
