@@ -12,6 +12,8 @@ describe("a boxed caption never shows the spoken word as a blank white box (foun
     expect(luminance("gold")).toBeNull();
     expect(whiteish("#ffffff")).toBe(true);
     expect(whiteish("#e6e6e6")).toBe(true);
+    expect(whiteish("#cccccc")).toBe(true);
+    expect(whiteish("#808080")).toBe(false);
     expect(whiteish(DEFAULT_HIGHLIGHT)).toBe(false);
     expect(whiteish("#22c55e")).toBe(false);
     expect(whiteish("#ffe0e0")).toBe(false);

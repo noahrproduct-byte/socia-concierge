@@ -16,7 +16,7 @@ export function luminance(hex: string | null | undefined): number | null {
 /** White or a light grey: white text on it is a blank box. A colour (the stock yellow, a brand pink) is not. */
 export function whiteish(hex: string | null | undefined): boolean {
   const l = luminance(hex);
-  if (l == null || l < 0.75) return false;
+  if (l == null || l < 0.5) return false;
   const h = hex!.trim().replace("#", "");
   const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
