@@ -179,9 +179,9 @@
   font-weight: var(--fw-medium);
 }
 
-/* ---- four stat cards ---- */
+/* ---- three stat cards: views, engagement, followers ---- */
 .dash-stack .dash-stats {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 /* ---- what to do next ---- */
@@ -275,7 +275,7 @@
 
 @media (max-width: 960px) {
   .dash-stack .dash-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 640px) {
@@ -733,4 +733,14 @@ button.dash-hud-ring {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
+}
+
+/* Three rings side by side on a phone: the ring (drawn at a fixed size) is scaled to fit its card. */
+@media (max-width: 560px) {
+  .dash-stack .dash-stats .dash-ring {
+    zoom: 0.62;
+  }
+  .dash-stack .dash-stats .dash-hud-label {
+    letter-spacing: 0.04em;
+  }
 }
