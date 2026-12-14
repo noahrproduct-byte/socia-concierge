@@ -52,6 +52,8 @@ export type MotionSpec = {
   /** the stage camera over every layer: a push (scale), a pan (x) or a tilt (y) */
   camera?: Pick<Anim, "x" | "y" | "scale" | "rotate">;
   sound?: Cue[];
+  /** set by SOCIA once the moment has been reviewed from frames (lib/motionSpec/review.ts): it is never reviewed twice */
+  reviewed?: true;
 };
 
 /** What a spec is checked against: the words said over its moment, the brand's spellings, the head, covered or not. */
@@ -124,12 +126,15 @@ function placementError(l: Layer, s: MotionSpec, ctx: SpecContext): string | nul
     const ox = (l.x + p.x - 0.5) * cam.scale, oy = (l.y + p.y - 0.5) * cam.scale * A;
     const cx = 0.5 + ox * Math.cos(rad) - oy * Math.sin(rad) + cam.x, cy = 0.5 + (ox * Math.sin(rad) + oy * Math.cos(rad)) / A + cam.y;
     // A stagger's piece offset is drawn inside the layer, so it grows with the layer's scale; blur spreads past the edge.
-    let hw = (w0 * k) / 2 + p.blur / 1080, hh = (h0 * k) / 2 + dy * p.scale * cam.scale + p.blur / 1920;
+    // Blur, the layer's or a stagger piece's, spreads about twice its radius past the edge.
+    const spread = 2 * Math.max(p.blur, st?.from?.blur ?? 0);
+    let hw = (w0 * k) / 2 + spread / 1080, hh = (h0 * k) / 2 + dy * p.scale * cam.scale + spread / 1920;
     // Turned at all: the box's whole reach, its half diagonal, every way.
     if (Math.abs(((p.rotate + cam.rotate) % 180 + 180) % 180) > 0.5) { const r = Math.hypot(hw, hh * A); hw = r; hh = r / A; }
     const b = { left: cx - hw, right: cx + hw, top: cy - hh, bottom: cy + hh };
-    // A wash: a rectangle or window filling the frame as it is drawn right now (not one shrunk or moved off it).
-    const full = fillable && b.left <= 0.01 && b.right >= 0.99 && b.top <= 0.01 && b.bottom >= 0.99;
+    // A wash: a rectangle or window filling the frame as it is drawn right now (not one shrunk, moved or turned off it).
+    const square = Math.abs(((p.rotate + cam.rotate) % 180 + 180) % 180) < 0.5;
+    const full = fillable && square && b.left <= 0.01 && b.right >= 0.99 && b.top <= 0.01 && b.bottom >= 0.99;
     if (!full && (b.left < SAFE.left - 0.005 || b.right > SAFE.right + 0.005 || b.top < SAFE.top - 0.005 || b.bottom > SAFE.bottom + 0.005)) return `outside the safe zone at ${t.toFixed(2)} s`;
     if (face && Math.min(b.bottom, face.bottom) - Math.max(b.top, face.top) > 0.02) return `over the face (${face.top.toFixed(2)} to ${face.bottom.toFixed(2)} of the height) at ${t.toFixed(2)} s`;
   }
@@ -152,6 +157,8 @@ export function validateSpec(raw: unknown, ctx: SpecContext): { ok: true; spec: 
   if (!Array.isArray(s.layers) || !s.layers.length) errors.push("layers: at least one");
   const layers = Array.isArray(s.layers) ? s.layers : [];
   if (layers.length > MOTION_LIMITS.layers) errors.push(`layers: at most ${MOTION_LIMITS.layers}`);
+  // The words it shows are the line it is in the editor: a moment with none would have nothing to stand for it.
+  if (layers.length && !layers.some((l) => l && l.type === "text")) errors.push("layers: at least one text layer, the words this moment shows");
   const said = new Set(ctx.heard.flatMap((t) => t.split(/\s+/)).map(norm).filter(Boolean));
   const spelled = new Set((ctx.spellings ?? []).flatMap((t) => t.split(/\s+/)).map(norm));
   const ids = new Set<string>();

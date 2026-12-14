@@ -493,9 +493,10 @@ export function addScene(edl: Edl, words: Record<string, TranscriptWord[] | null
  * (same second, same words) keeps the stored scene's spec, checked when it was made, while the footage under it is
  * as it was then: a moment made over covered footage (a beat: the dark field, no face check) stays only while it is
  * still all covered, and one made on camera only while none of it is. Otherwise it is a plain line. Scene ids are
- * renumbered by sanitizeScenes, so the match is by place and words. `covered` is the cut's covered stretches, seconds.
+ * renumbered by sanitizeScenes, so the match is by place and words. `covered` is the cut's covered stretches, seconds;
+ * `sameUntil(sec)` says the cut up to that second is the one the spec was made on (sameCutUntil).
  */
-export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | undefined, covered: { at: number; end: number }[] = []): EdlScene[] | undefined {
+export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | undefined, covered: { at: number; end: number }[] = [], sameUntil: (sec: number) => boolean = () => true): EdlScene[] | undefined {
   const made = (stored ?? []).filter((s) => s.motion && s.kind === "line" && s.atSec != null);
   if (!scenes) return scenes;
   const all = (a: number, b: number) => covered.some((c) => a >= c.at - 0.05 && b <= c.end + 0.05);
@@ -505,7 +506,18 @@ export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | 
     const was = sc.kind === "line" && sc.atSec != null ? made.find((m) => Math.abs(m.atSec! - sc.atSec!) < 0.01 && m.text === sc.text) : undefined;
     if (!was?.motion) return rest;
     const end = was.atSec! + was.dur;
-    const still = was.beat ? all(was.atSec!, end) : !any(was.atSec!, end);
+    // The same footage and words under it (nothing before or under it trimmed, moved or swapped), seen the same way.
+    const still = sameUntil(end) && (was.beat ? all(was.atSec!, end) : !any(was.atSec!, end));
     return still ? { ...rest, motion: was.motion, dur: was.dur, ...(was.beat ? { beat: true as const } : {}) } : rest;
+  });
+}
+
+/** Whether two cuts play the same footage up to a second of the video: the same shots, trimmed the same, at the same speed. */
+export function sameCutUntil(a: Edl | null | undefined, b: Edl, sec: number): boolean {
+  if (!a) return false;
+  const sa = timeline(a).segments.filter((x) => x.startSec < sec), sb = timeline(b).segments.filter((x) => x.startSec < sec);
+  return sa.length === sb.length && sa.every((x, i) => {
+    const y = sb[i];
+    return x.clipId === y.clipId && Math.abs(x.in - y.in) < 0.01 && Math.abs(x.out - y.out) < 0.01 && Math.abs(x.startSec - y.startSec) < 0.01 && (x.motion?.speed?.rate ?? 1) === (y.motion?.speed?.rate ?? 1);
   });
 }

@@ -81,7 +81,8 @@ import { brandContext } from "@/lib/prompt";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
-import { keepMotion } from "./scenes";
+import { keepMotion, sameCutUntil, type EdlScene } from "./scenes";
+import { motionSpecOn } from "@/lib/motionSpec/server";
 import { coverSpans } from "./oneClip";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -435,7 +436,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
   const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
   const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}) };
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn() && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && !build.edl.scenes?.some((s) => s.motion) ? { motionDesign: true as const } : {}) };
 }
 
 /**
@@ -615,7 +616,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   delete edl.qc;
   if (row.edl?.qc) edl.qc = row.edl.qc;
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
-  if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl));
+  if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
@@ -1436,6 +1437,21 @@ export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({
  * The finished-video review's one repair pass (finishedReview.ts repairCut), with what it did and what it could not as
  * notes; null when it found nothing. Off with STUDIO_FINISHED_REVIEW=0.
  */
+/**
+ * Designed moments (lib/motionSpec) written to the stored cut as SOCIA's own step: only if the stored cut is still the
+ * one they were made on (the person changed nothing meanwhile), replacing any designed before, the cut before them
+ * kept in history so they can be undone. Returns the new cut, or null when the stored cut has changed.
+ */
+export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[]): Promise<Edl | null> {
+  const row = await loadBuildRow(client, ownerId, wsId, buildId);
+  if (!row?.edl || JSON.stringify(row.edl) !== JSON.stringify(madeOn)) return null;
+  const edl: Edl = { ...row.edl, scenes: [...(row.edl.scenes ?? []).filter((s) => !s.motion), ...scenes] };
+  const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
+  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  if (error) throw error;
+  return edl;
+}
+
 /** Keep the automatic check's record on the build's stored cut, changing nothing else (no history entry: it is a record, not an edit). */
 export async function markQc(client: Supa, ownerId: string, wsId: string | null, buildId: string, qc: import("./autoQc").QcRecord): Promise<void> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);

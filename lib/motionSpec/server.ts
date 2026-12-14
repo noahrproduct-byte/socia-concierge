@@ -17,13 +17,20 @@ import type { Edl } from "@/lib/studioClips/types";
 import type { Band } from "@/lib/studioClips/placement";
 import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMessage, jsonOf, parseExecute, parseExplore, picked, specText, type ExploreInput, type Moment } from "./prompts";
 import { validateSpec, type MotionSpec } from "./spec";
+import { parseReview, REVIEW_SYSTEM, reviewMessage, type Verdict } from "./review";
 
 export const motionSpecOn = (): boolean => process.env.STUDIO_MOTION_SPEC === "1";
 
-/** Who the call is for (its usage row), and for the evaluation runner, `quiet`: no usage row (it keeps its own ledger). */
-export type Call = { ownerId: string | null; quiet?: boolean; onUsage?: (task: "motion_explore" | "motion_execute", res: unknown) => void };
+/** The face band assumed on camera when the head was not measured (prompts.ts says: designs to y 0.1 to 0.3 or 0.66 to 0.8). */
+export const UNMEASURED_HEAD: Band = { top: 0.3, bottom: 0.66 };
 
-async function ask(task: "motion_explore" | "motion_execute", system: string, message: string, call: Call): Promise<unknown> {
+/** Who the call is for (its usage row), and for the evaluation runner, `quiet`: no usage row (it keeps its own ledger). */
+export type Call = { ownerId: string | null; quiet?: boolean; onUsage?: (task: "motion_explore" | "motion_execute" | "motion_review", res: unknown) => void };
+
+type Task = "motion_explore" | "motion_execute" | "motion_review";
+type Content = string | ({ type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } })[];
+
+async function ask(task: Task, system: string, message: Content, call: Call): Promise<unknown> {
   const model = modelFor(task);
   const params = { model, max_tokens: TASKS[task].maxTokens, system: cachedSystem(system), messages: [{ role: "user", content: message }], output_config: { ...effortFor(model, TASKS[task].effort ?? undefined) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in renderedReview.ts.
@@ -67,7 +74,9 @@ export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<E
   const concept = picked(m);
   if (!concept || !motionSpecOn()) return { moment: m, spec: null, text: "", errors: concept ? ["off"] : [], tries: 0 };
   const covered = x.covered.some((c) => m.at >= c.at - 0.05 && m.end <= c.end + 0.05);
-  const head: Band | null = x.heads?.find((h) => m.at < h.end && h.at < m.end)?.head ?? null;
+  // Where the head was not measured, the band the prompt keeps designs out of (the middle of the frame) is checked as
+  // the face: on camera nothing is let through unchecked.
+  const head: Band | null = covered ? null : x.heads?.find((h) => m.at < h.end && h.at < m.end)?.head ?? UNMEASURED_HEAD;
   const input = { concept: concept.idea, why: m.why, at: m.at, end: m.end, words: x.words.filter((w) => w.at >= m.at - 0.1 && w.at < m.end), covered, head, look: x.look, spellings: x.spellings };
   let errors: string[] = [];
   for (let tries = 1; tries <= 2; tries++) {
@@ -89,4 +98,39 @@ export function motionScenes(done: Executed[]): EdlScene[] {
     const beat = Boolean(d.covered);
     return [{ id: `motion-${i + 1}`, kind: "line" as const, key: "", atSec: d.moment.at, dur: spec.dur, text: d.text, motion: spec, ...(beat ? { beat: true as const } : {}) }];
   });
+}
+
+/** A frame of the composition the editor drew for the review (sampleComposition), JPEG base64. */
+export type MotionFrame = { t: number; why: string; data: string; seq?: string };
+
+/** Review: the designed moments seen in frames of the finished composition, one model call. Off with the switch. */
+export async function reviewMoments(scenes: EdlScene[], frames: MotionFrame[], why: Record<string, string>, call: Call): Promise<Verdict[]> {
+  const ids = scenes.filter((s) => s.motion).map((s) => s.id);
+  if (!motionSpecOn() || !ids.length || !frames.length) return [];
+  const content: Content = [
+    { type: "text", text: reviewMessage(scenes, why) },
+    { type: "text", text: `${frames.length} frames drawn from the composition follow.` },
+    ...frames.flatMap((f) => [
+      { type: "text" as const, text: `Frame at ${f.t.toFixed(2)} s: ${f.why}` },
+      { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.data } },
+    ]),
+  ];
+  return parseReview(await ask("motion_review", REVIEW_SYSTEM, content, call), ids);
+}
+
+/**
+ * The one revision a reviewed moment gets: one execute call told the spec and what the review saw. The validator still
+ * decides: a revision it rejects leaves the moment as it was (null).
+ */
+export async function revise(scene: EdlScene, note: string, x: ExploreInput, call: Call): Promise<EdlScene | null> {
+  if (!motionSpecOn() || !scene.motion || scene.atSec == null) return null;
+  const at = scene.atSec, end = Math.round((at + scene.dur) * 100) / 100;
+  const covered = Boolean(scene.beat);
+  const head: Band | null = covered ? null : x.heads?.find((h) => at < h.end && h.at < end)?.head ?? UNMEASURED_HEAD;
+  const input = { concept: "the same moment, revised", why: "", at, end, words: x.words.filter((w) => w.at >= at - 0.1 && w.at < end), covered, head, look: x.look, spellings: x.spellings };
+  const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, undefined, { spec: scene.motion, note }), call));
+  if (!got) return null;
+  const v = validateSpec(got.spec, contextFor(input));
+  const text = v.ok ? specText(v.spec) : "";
+  return v.ok && text ? { ...scene, motion: v.spec, dur: v.spec.dur, text } : null;
 }

@@ -704,6 +704,8 @@ export type BuildPlayerData = {
   renderedReview?: true;
   /** The automatic check of this video is due: SOCIA made it, it was never checked, and the check is on for this account. */
   autoQc?: true;
+  /** SOCIA designs this video's moments first (lib/motionSpec, STUDIO_MOTION_SPEC=1): its first check is due and none are designed yet. */
+  motionDesign?: true;
 };
 
 export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };

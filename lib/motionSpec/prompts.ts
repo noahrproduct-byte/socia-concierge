@@ -76,13 +76,22 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
  * from nothing, not overlapping one another or a graphic already there, with a "clean" concept among the concepts and a
  * pick that is one of them. A moment whose pick is "clean" is kept (it is a decision) but designs nothing.
  */
-export function parseExplore(raw: unknown, x: Pick<ExploreInput, "durationSec" | "existing">): Moment[] {
+export function parseExplore(raw: unknown, x: Pick<ExploreInput, "durationSec" | "existing"> & { covered?: ExploreInput["covered"] }): Moment[] {
   const list = (raw as { moments?: unknown })?.moments;
   if (!Array.isArray(list)) return [];
   const out: Moment[] = [];
   for (const m of list as Record<string, unknown>[]) {
     if (!m || !num(m.at) || !num(m.end) || m.at < 0 || m.end > x.durationSec + 0.05 || m.end - m.at < 0.6) continue;
-    const at = Math.round(m.at * 100) / 100, end = Math.round(Math.min(m.end, m.at + MOTION_LIMITS.durSec, x.durationSec) * 100) / 100;
+    const at = Math.round(m.at * 100) / 100;
+    let end = Math.round(Math.min(m.end, m.at + MOTION_LIMITS.durSec, x.durationSec) * 100) / 100;
+    // One side of a cover's edge: a moment is all over covered footage or all on camera (its spec is checked as one
+    // or the other, and kept on save only while it still is). One that crosses an edge ends at it.
+    for (const c of x.covered ?? []) {
+      const inside = at >= c.at - 0.05 && at < c.end;
+      if (inside && end > c.end + 0.05) end = c.end;
+      else if (!inside && at < c.at && end > c.at + 0.05) end = c.at;
+    }
+    if (end - at < MOTION_LIMITS.minDurSec) continue;
     const concepts: Concept[] = (Array.isArray(m.concepts) ? m.concepts : []).flatMap((c: Record<string, unknown>) => {
       if (!c || typeof c.id !== "string" || typeof c.idea !== "string" || !c.idea.trim()) return [];
       const scores = Object.fromEntries(SCORES.flatMap((k) => { const v = (c.scores as Record<string, unknown> | undefined)?.[k]; return num(v) && v >= 1 && v <= 5 ? [[k, v]] : []; })) as Concept["scores"];
@@ -114,7 +123,7 @@ The spec: {"v":1,"dur":seconds,"backdrop":"none"|"dim"|"solid","layers":[...],"c
 - anim: keyframes per property (${PROPS.join(", ")}), each a list of {"t":s,"v":n,"ease":${EASES.map((e) => `"${e}"`).join("|")}} in time order, at most ${MOTION_LIMITS.keys} keys. x and y move the layer by shares of the frame, scale 0 to 4, rotate in degrees, opacity 0 to 1, blur 0 to 40 px. The ease is for the move into that key.
 - camera: keyframes for x, y, scale or rotate over every layer (a push, a pan, a tilt).
 - sound: at most ${MOTION_LIMITS.cues} cues from SOCIA's library: ${SFX.map((s) => `${s.id} (${s.label.toLowerCase()})`).join(", ")}.
-- Every word of text was said in this moment (you are given the words), except the brand's own name. Figures exactly as said. No dashes as punctuation.
+- At least one text layer: the words this moment shows. Every word of text was said in this moment (you are given the words), except the brand's own name. Figures exactly as said. No dashes as punctuation.
 
 Design like a senior motion designer: one idea, clear hierarchy, motion that carries the eye in the order the words are said, layers coming on as their words are said, a clean exit in the last 0.3 s. Fewer layers done well beat many.
 
@@ -123,7 +132,7 @@ Answer with JSON only: {"spec":{...}}`;
 /** What execute is given for one moment. */
 export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; look: ExploreInput["look"]; spellings: string[] };
 
-export function executeMessage(x: ExecuteInput, errors?: string[]): string {
+export function executeMessage(x: ExecuteInput, errors?: string[], revision?: { spec: unknown; note: string }): string {
   return [
     `The concept: ${x.concept}`,
     x.why ? `Why this moment: ${x.why}` : "",
@@ -131,6 +140,7 @@ export function executeMessage(x: ExecuteInput, errors?: string[]): string {
     !x.covered ? (x.head ? `The head is ${x.head.top.toFixed(2)} to ${x.head.bottom.toFixed(2)} of the frame's height: keep every layer above or below it.` : "The head's position was not measured: keep layers to y 0.1 to 0.3 or 0.66 to 0.8.") : "",
     `The look: ${x.look.name}, accent ${x.look.accent}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,
     `The words said in this moment, with seconds from its start:\n${x.words.map((w) => `${(w.at - x.at).toFixed(2)} ${w.text}`).join("\n")}`,
+    revision ? `This spec was drawn and reviewed from frames of the finished video:\n${JSON.stringify(revision.spec)}\nThe review: ${revision.note}\nWrite it again with that change, within the rules. Keep what works.` : "",
     errors?.length ? `Your last spec was rejected:\n${errors.slice(0, 12).join("\n")}\nWrite it again within the rules.` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -151,7 +161,8 @@ export const contextFor = (x: ExecuteInput): SpecContext => ({ heard: x.words.ma
  * Empty when the spec shows no words.
  */
 export function specText(spec: MotionSpec): string {
-  const all = spec.layers.flatMap((l) => (l.type === "text" ? [l.text.trim()] : [])).join(" ");
+  // Spaced as the save cleans a line (scenes.ts str), so the stored line and the saved one always match.
+  const all = spec.layers.flatMap((l) => (l.type === "text" ? [l.text] : [])).join(" ").replace(/\s+/g, " ").trim();
   if (all.length <= 60) return all;
   const cut = all.slice(0, 60);
   return cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).trim();

@@ -43,6 +43,7 @@ import { TrackUrlsCtx } from "./remotion/AudioLayers";
 import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { sampleComposition } from "./sampleComposition";
+import { reviewPicks } from "@/lib/motionSpec/review";
 import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
 import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
@@ -1208,9 +1209,42 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // before anything is changed: frames drawn from the composition itself (no export), one review on the server, safe
   // corrections made there and saved as SOCIA's step, the rest held for the person. If the person starts editing while
   // it runs, nothing it found is applied here: their cut stays theirs.
+  // SOCIA's designed moments (lib/motionSpec, only with STUDIO_MOTION_SPEC=1): before the automatic check, once, as the
+  // editor first opens a video SOCIA made. The server designs and stores them; the editor draws each moment's key
+  // frames from the composition for the one review, and takes each result as SOCIA's step (undoable) only if nothing
+  // changed meanwhile. The check below waits for it, so it sees the finished video.
+  const motionRan = useRef(false);
+  const motionSteps = useRef(0);
+  const [motionDone, setMotionDone] = useState(false);
+  useEffect(() => {
+    if (!data?.motionDesign || motionRan.current || !edl || !playerProps || past.length || dirty) return;
+    motionRan.current = true;
+    const step = async (body: object) => {
+      const res = await fetch(`/api/studio/builds/${buildId}/motion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      const j = res?.ok ? ((await res.json().catch(() => null)) as { edl?: Edl } | null) : null;
+      return j?.edl ?? null;
+    };
+    const take = async (sent: Edl, next: Edl | null): Promise<Edl | null> => {
+      if (!next || edlRef.current !== sent) return null;
+      commit(next); motionSteps.current++;
+      return (await save(next, { own: false })) ? next : null;
+    };
+    void (async () => {
+      try {
+        const sent = edl;
+        const designed = await take(sent, await step({ step: "design" }));
+        if (!designed) return;
+        const picks = reviewPicks(designed.scenes ?? []);
+        const frames = picks.length ? await sampleComposition(designed, { ...exportProps({ edl: designed, sources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat }), trackUrls }, picks).catch(() => []) : [];
+        if (frames.length) await take(designed, await step({ step: "review", frames }));
+      } finally { setMotionDone(true); }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.motionDesign, edl, playerProps, past.length, dirty]);
+
   const qcRan = useRef(false);
   useEffect(() => {
-    if (!data?.autoQc || qcRan.current || !edl || !playerProps || past.length || dirty) return;
+    if (!data?.autoQc || qcRan.current || !edl || !playerProps || past.length > motionSteps.current || dirty || (data.motionDesign && !motionDone)) return;
     qcRan.current = true;
     const sent = edl;
     void (async () => {
@@ -1229,7 +1263,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       setWatched({ state: "done", review: { looked: j.looked, notes: j.notes ?? [] }, qc: { ...(j.qc ?? {}), ...(j.edl && !untouched ? { notApplied: true } : {}) } });
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.autoQc, edl, playerProps, past.length, dirty]);
+  }, [data?.autoQc, edl, playerProps, past.length, dirty, motionDone]);
 
   // -------------------------------------------------------------- render ----
   if (planError) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back to the guide</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><PlanNotice error={planError} compact /></div></div></div>;

@@ -80,7 +80,7 @@ describe("the validator: anything invalid is rejected whole", () => {
     expect(validateSpec(turned, ctx).ok).toBe(false);
   });
   it("a full-frame shape may fill the dark field, never cover the face on camera", () => {
-    const wash: MotionSpec = { ...pair(), layers: [{ id: "w", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { opacity: [{ t: 0, v: 0.3 }] } }] };
+    const wash: MotionSpec = { ...pair(), layers: [{ id: "w", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { opacity: [{ t: 0, v: 0.3 }] } }, { id: "t", type: "text", text: "content", x: 0.5, y: 0.7, size: 0.05, color: "ink" }] };
     expect(validateSpec(wash, ctx).ok).toBe(false);
     expect(validateSpec({ ...wash, backdrop: "solid" }, { ...ctx, covered: true }).ok).toBe(true);
   });
@@ -126,6 +126,14 @@ describe("playing a spec", () => {
 describe("explore's and execute's answers", () => {
   const x = { durationSec: 60, existing: [{ at: 40, end: 44, what: "line" }] };
   const c = (id: string, clean = false) => ({ id, idea: clean ? "Leave the footage clean" : `Idea ${id}`, clean, scores: { relevance: 4, appeal: 9 } });
+  it("a moment crossing a cover's edge ends at it, so it is all covered or all on camera (sentinel note 1)", () => {
+    const m = parseExplore({ moments: [
+      { at: 4, end: 7.4, concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 33, end: 37, concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 5.6, end: 9, concepts: [c("a"), c("b", true)], pick: "a" },
+    ] }, { durationSec: 60, existing: [], covered: [{ at: 6, end: 36 }] });
+    expect(m.map((y) => [y.at, y.end])).toEqual([[4, 6], [33, 36]]);
+  });
   it("a moment is kept with a clean concept among its concepts and a pick that is one of them", () => {
     const m = parseExplore({ moments: [
       { at: 4, end: 8, why: "the problem", concepts: [c("a"), c("b", true)], pick: "a" },
@@ -201,13 +209,28 @@ describe("a designed moment in the cut", () => {
   it("placement: a stagger's offset grows with the layer's scale; a shrunk wash is no wash; a framed window stays off the face", () => {
     const big: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "g", type: "text", text: "go", x: 0.5, y: 0.6, size: 0.025, color: "ink", anim: { scale: [{ t: 0, v: 4 }] }, stagger: { by: "word", step: 0.3, dur: 1, from: { y: 0.1 } } }] };
     expect(validateSpec(big, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
-    const shrunk: MotionSpec = { v: 1, dur: 2, backdrop: "solid", layers: [{ id: "r", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 0.08 }], x: [{ t: 0, v: 0.42 }], y: [{ t: 0, v: 0.42 }] } }] };
-    expect(validateSpec(shrunk, { heard: [], covered: true }).ok).toBe(false);
-    const roundWash: MotionSpec = { ...shrunk, layers: [{ id: "c", type: "shape", shape: "circle", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent" }] };
-    expect(validateSpec(roundWash, { heard: [], covered: true }).ok).toBe(false);
-    const frame: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "w", type: "window", x: 0.5, y: 0.4, w: 0.6, h: 0.3 }] };
-    expect(validateSpec(frame, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
-    expect(validateSpec({ ...frame, backdrop: "dim" }, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(true);
+    const shrunk: MotionSpec = { v: 1, dur: 2, backdrop: "solid", layers: [{ id: "r", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 0.08 }], x: [{ t: 0, v: 0.42 }], y: [{ t: 0, v: 0.42 }] } }, { id: "t", type: "text", text: "go", x: 0.5, y: 0.5, size: 0.05, color: "ink" }] };
+    expect(validateSpec(shrunk, { heard: ["go"], covered: true })).toMatchObject({ ok: false, errors: [expect.stringMatching(/layer 1 \(r\): outside the safe zone/)] });
+    const upright = { ...shrunk, layers: [{ ...shrunk.layers[0], anim: undefined }, shrunk.layers[1]] } as MotionSpec;
+    expect(validateSpec(upright, { heard: ["go"], covered: true }).ok).toBe(true);
+    // A thin bar scaled and turned is drawn across the frame, not over all of it: no wash.
+    const bar = { ...shrunk, layers: [{ id: "b", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 0.05, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 4 }], rotate: [{ t: 0, v: 45 }] } }, shrunk.layers[1]] } as MotionSpec;
+    expect(validateSpec(bar, { heard: ["go"], covered: true }).ok).toBe(false);
+    const roundWash: MotionSpec = { ...shrunk, layers: [{ id: "c", type: "shape", shape: "circle", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent" }, shrunk.layers[1]] };
+    expect(validateSpec(roundWash, { heard: ["go"], covered: true }).ok).toBe(false);
+    expect(validateSpec({ ...shrunk, layers: [shrunk.layers[0]] }, { heard: [], covered: true })).toMatchObject({ ok: false, errors: expect.arrayContaining([expect.stringMatching(/at least one text layer/)]) });
+    const frame: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "w", type: "window", x: 0.5, y: 0.4, w: 0.6, h: 0.3 }, { id: "t", type: "text", text: "go", x: 0.5, y: 0.7, size: 0.05, color: "ink" }] };
+    expect(validateSpec(frame, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
+    expect(validateSpec({ ...frame, backdrop: "dim" }, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(true);
+  });
+  it("the stored line is spaced as the save cleans it, so the spec survives a save (sentinel note 2)", () => {
+    const s = pair(); (s.layers[0] as { text: string }).text = "Time  to\ncreate content";
+    expect(specText(s)).toBe("Time to create content Money to hire an agency");
+  });
+  it("a spec is dropped once the cut under or before it changes (sentinel note 5)", () => {
+    const stored = [{ id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() }];
+    expect(keepMotion([{ ...stored[0], id: "g1" }], stored, [], () => false)![0].motion).toBeUndefined();
+    expect(keepMotion([{ ...stored[0], id: "g1" }], stored, [], () => true)![0].motion).toEqual(pair());
   });
   it("a text that is not a string is rejected, not thrown", () => {
     const s = pair(); (s.layers[0] as { text: unknown }).text = 5;
@@ -221,5 +244,39 @@ describe("reduced motion", () => {
     const t = landedAt(s);
     expect(t).toBeGreaterThanOrEqual(1.75);
     expect(t).toBeLessThan(3);
+  });
+});
+
+describe("review: frames of each designed moment, keep, remove or one revision", () => {
+  it("two frames a moment, as it comes on and landed, in video seconds; only designed moments", async () => {
+    const { reviewPicks } = await import("./review");
+    const scenes = [
+      { id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() },
+      { id: "g1", kind: "line" as const, key: "c1@100", dur: 2, text: "A card" },
+    ];
+    const picks = reviewPicks(scenes);
+    expect(picks.map((p) => p.seq)).toEqual(["motion-1", "motion-1"]);
+    expect(picks[0].t).toBeGreaterThan(4);
+    expect(picks[1].t).toBeCloseTo(4 + landedAt(pair()), 2);
+    expect(picks[0].t).toBeLessThan(picks[1].t);
+  });
+  it("verdicts: one per moment, unknown ids ignored, a moment left out is kept", async () => {
+    const { parseReview } = await import("./review");
+    const v = parseReview({ moments: [{ id: "motion-1", verdict: "remove", note: "covers the product" }, { id: "x", verdict: "remove" }, { id: "motion-2", verdict: "odd" }] }, ["motion-1", "motion-2", "motion-3"]);
+    expect(v.map((y) => [y.id, y.verdict])).toEqual([["motion-1", "remove"], ["motion-2", "keep"], ["motion-3", "keep"]]);
+    expect(parseReview(null, ["motion-1"])).toEqual([{ id: "motion-1", verdict: "keep", note: "" }]);
+  });
+  it("off unless STUDIO_MOTION_SPEC is 1: no review and no revision call", async () => {
+    const { reviewMoments, revise } = await import("./server");
+    const scene = { id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() };
+    expect(await reviewMoments([scene], [{ t: 5, why: "x", data: "/9j/" }], {}, { ownerId: null })).toEqual([]);
+    const x = { asked: "", words: [], shots: [], covered: [], existing: [], look: { name: "x", accent: "#fff", font: "x" }, spellings: [], durationSec: 10 };
+    expect(await revise(scene, "smaller", x, { ownerId: null })).toBeNull();
+  });
+  it("on camera with the head not measured, the middle of the frame is checked as the face", async () => {
+    const { UNMEASURED_HEAD } = await import("./server");
+    const mid = pair(); mid.layers[0].y = 0.5;
+    expect(validateSpec(mid, { ...ctx, head: UNMEASURED_HEAD }).ok).toBe(false);
+    expect(validateSpec(pair(), { ...ctx, head: UNMEASURED_HEAD }).ok).toBe(true);
   });
 });
