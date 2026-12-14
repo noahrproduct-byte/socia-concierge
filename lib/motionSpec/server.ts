@@ -12,7 +12,7 @@ import { recordAiUsage } from "@/lib/aiUsage";
 import { coverSpans } from "@/lib/studioClips/oneClip";
 import { bareCovers, heard, type WordsClip } from "@/lib/studioClips/keepWords";
 import { stageBeats } from "@/lib/studioClips/coverStage";
-import { MAX_BEATS, MAX_SCENES, sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
+import { MAX_BEATS, MAX_SCENES, ownGraphic, sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl } from "@/lib/studioClips/types";
 import type { Band } from "@/lib/studioClips/placement";
@@ -81,7 +81,7 @@ export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[], op
   // ever comes back, so the counts only ever hold.
   let kept = base;
   const admitted: EdlScene[] = [];
-  const count = (list: EdlScene[]) => ({ cards: list.filter((s) => !s.beat).length, beats: list.filter((s) => s.beat).length });
+  const count = (list: EdlScene[]) => ({ cards: list.filter(ownGraphic).length, beats: list.filter((s) => s.beat).length });
   for (const m of [...motion].sort((a, b) => (a.atSec ?? 0) - (b.atSec ?? 0))) {
     const gone = new Set(replacedBy(m).map((s) => s.id));
     const trial = [...kept.filter((s) => !gone.has(s.id)), ...admitted, m];

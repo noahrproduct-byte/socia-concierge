@@ -6,7 +6,7 @@ import { cameraMoments, CAMERA_MAX } from "./keepWords";
 import { patternPicks } from "./coverStage";
 import { repairCut } from "./finishedReview";
 import { sceneSound } from "./sceneFx";
-import { MAX_SCENES, sanitizeScenes } from "./scenes";
+import { MAX_MOMENTS, MAX_SCENES, sanitizeScenes } from "./scenes";
 import type { Edl, TranscriptWord } from "./types";
 
 const SRT = readFileSync(new URL("./__fixtures__/founder-transcript.srt", import.meta.url), "utf8");
@@ -72,17 +72,32 @@ describe("designed moments on camera (founder ad, 2026-12-13)", () => {
   });
 });
 
-describe("the cut's graphics cap (founder ad rerun, 2026-12-14: nothing before 35 s)", () => {
-  // Moments past scenes.ts MAX_SCENES were made, then dropped by the save while the note said they were added.
-  const later = (i: number) => ({ id: `g${i}`, kind: "line" as const, key: "", atSec: 40 + i * 3, dur: 2, text: `Later ${i}` });
-  it("made only where the cut has room for them, and every one made survives the save", () => {
-    for (const n of [1, 3, 4, 5, 6]) {
-      const own = Array.from({ length: n }, (_, i) => later(i));
-      const made = cameraMoments(cut({ scenes: [beat, ...own] }), [CLIP]);
-      expect(made.length, String(n)).toBe(Math.min(3, MAX_SCENES - n));
-      const saved = sanitizeScenes([beat, ...own, ...made], new Set(["c1"])) ?? [];
-      expect(saved.filter((x) => !x.beat).length, String(n)).toBe(n + made.length);
-    }
+describe("their own allowance (founder ad rerun, 2026-12-14: six graphics of its own, nothing in the first 35 s)", () => {
+  // The rerun's shape: six graphics of the model's after the cover starts, and beats on the covered footage. Moments
+  // counted against the cut's six were made, then dropped by the save while the check's note said they were added.
+  const own = Array.from({ length: MAX_SCENES }, (_, i) => ({ id: `g${i + 1}`, kind: "line" as const, key: "", atSec: 37 + i * 4, dur: 2.5, text: `Graphic ${i + 1}` }));
+  const beats = [40, 48, 56, 62].map((t, i) => ({ ...beat, id: `beat-${i + 1}`, atSec: t, dur: 1.5 }));
+  const full = cut({ scenes: [...own, ...beats] });
+  const made = cameraMoments(full, [CLIP]);
+  it("made on a cut whose six graphics are taken, all before the cover", () => {
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.length).toBeLessThanOrEqual(MAX_MOMENTS);
+    for (const x of made) { expect(x.camera).toBe(true); expect(startOf(x) + x.dur).toBeLessThan(36); }
+  });
+  it("every one survives the save, renumbered, and the cut's own six and the beats stay", () => {
+    const saved = sanitizeScenes([...own, ...beats, ...made], new Set(["c1"])) ?? [];
+    expect(saved.filter((x) => x.camera).length).toBe(made.length);
+    expect(saved.filter((x) => !x.camera && !x.beat).length).toBe(MAX_SCENES);
+    expect(saved.filter((x) => x.beat).length).toBe(beats.length);
+    // After the save they are g-numbered: the flag, not the id, keeps them from being made again.
+    expect(saved.some((x) => x.id.startsWith("moment-"))).toBe(false);
+    expect(cameraMoments({ ...full, scenes: saved }, [CLIP])).toEqual([]);
+  });
+  it("the save keeps three at most, and never a seventh graphic of the cut's own", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ id: `x${i}`, kind: "line" as const, key: "", atSec: 2 + i * 5, dur: 1.8, text: "SOCIA", camera: true as const }));
+    const saved = sanitizeScenes([...own, { ...own[0], id: "g7" }, ...many], new Set(["c1"])) ?? [];
+    expect(saved.filter((x) => x.camera).length).toBe(MAX_MOMENTS);
+    expect(saved.filter((x) => !x.camera && !x.beat).length).toBe(MAX_SCENES);
   });
 });
 
