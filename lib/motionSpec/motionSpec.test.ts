@@ -1,0 +1,225 @@
+// The motion spec (docs/finance/creative-freedom-investigation-2026-12-13.md, "Proposed design"): the validator is the
+// gate, the player's maths, explore's and execute's answers read, and the switch that keeps every model call off.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { validateSpec, MOTION_LIMITS, type MotionSpec } from "./spec";
+import { eased, landedAt, pose, staggerPieces, valueAt } from "./play";
+import { jsonOf, parseExecute, parseExplore, picked, specText, transcriptLines } from "./prompts";
+import { keepMotion, sanitizeScenes } from "@/lib/studioClips/scenes";
+
+vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(() => { throw new Error("no model call in a test"); }) } }, effortFor: () => ({}), modelFor: () => "claude-opus-5-5" }));
+
+// The founder's problem pair (2026-12-13), as a designer might set it: two rows coming on with their words, a rule.
+const SAID = "you don't have the time to create content, nor the money to hire a social media agency".split(" ");
+const pair = (): MotionSpec => ({
+  v: 1, dur: 3.4, backdrop: "dim",
+  layers: [
+    { id: "row1", type: "text", text: "Time to create content", x: 0.5, y: 0.7, size: 0.07, color: "ink", stagger: { by: "word", step: 0.12, from: { y: 0.02, opacity: 0 } }, anim: { opacity: [{ t: 3, v: 1 }, { t: 3.4, v: 0, ease: "in" }] } },
+    { id: "row2", type: "text", text: "Money to hire an agency", x: 0.5, y: 0.76, size: 0.06, color: "accent", anim: { opacity: [{ t: 0, v: 0 }, { t: 1.6, v: 0 }, { t: 1.9, v: 1 }] } },
+    { id: "rule", type: "shape", shape: "line", x: 0.5, y: 0.66, w: 0.4, h: 0.004, color: "accent", anim: { scale: [{ t: 0, v: 0 }, { t: 0.5, v: 1, ease: "spring" }] } },
+  ],
+  camera: { scale: [{ t: 0, v: 1 }, { t: 3.4, v: 1.04, ease: "linear" }] },
+  sound: [{ t: 0, sfx: "swish" }],
+});
+const ctx = { heard: SAID, spellings: ["SOCIA"], head: { top: 0.2, bottom: 0.55 } };
+
+describe("the validator: anything invalid is rejected whole", () => {
+  it("a spec within every rule passes", () => {
+    const v = validateSpec(pair(), ctx);
+    expect(v.ok ? [] : v.errors).toEqual([]);
+  });
+  it("words on screen were said there (or are the brand's spelling); figures as said", () => {
+    const s = pair();
+    (s.layers[0] as { text: string }).text = "Save 50% today";
+    const v = validateSpec(s, ctx);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.errors.join(" ")).toMatch(/"save" was not said here.*"50%" was not said here/);
+    (s.layers[0] as { text: string }).text = "SOCIA";
+    expect(validateSpec(s, ctx).ok).toBe(true);
+  });
+  it("never over the face on camera; the dark field over covered footage has no face to clear", () => {
+    const s = pair();
+    s.layers[0].y = 0.4;
+    const v = validateSpec(s, ctx);
+    expect(!v.ok && v.errors.some((e) => /over the face/.test(e))).toBe(true);
+    expect(validateSpec({ ...s, backdrop: "solid" }, { ...ctx, covered: true }).ok).toBe(true);
+    expect(validateSpec({ ...s, backdrop: "solid" }, ctx).ok).toBe(false);
+  });
+  it("inside the safe zone, colours from the look, icons and sounds from SOCIA's own sets", () => {
+    const off = pair(); off.layers[0].x = 0.02;
+    expect(validateSpec(off, ctx).ok).toBe(false);
+    const red = pair(); (red.layers[1] as { color: string }).color = "#ff0000";
+    expect(validateSpec(red, ctx).ok).toBe(false);
+    const icon = pair(); icon.layers.push({ id: "i", type: "icon", icon: "rocket" as never, x: 0.5, y: 0.15, size: 0.1, color: "ink" });
+    expect(validateSpec(icon, ctx).ok).toBe(false);
+    icon.layers[3] = { id: "i", type: "icon", icon: "growth", x: 0.5, y: 0.15, size: 0.1, color: "ink" };
+    expect(validateSpec(icon, ctx).ok).toBe(true);
+    expect(validateSpec({ ...pair(), sound: [{ t: 0, sfx: "airhorn" as never }] }, ctx).ok).toBe(false);
+  });
+  it("limits: layers, length, keys in order, values in range, no window onto covered footage", () => {
+    const many = pair(); many.layers = Array.from({ length: MOTION_LIMITS.layers + 1 }, (_, i) => ({ id: `s${i}`, type: "shape" as const, shape: "rect" as const, x: 0.5, y: 0.75, w: 0.1, h: 0.01, color: "muted" as const }));
+    expect(validateSpec(many, ctx).ok).toBe(false);
+    expect(validateSpec({ ...pair(), dur: 7 }, ctx).ok).toBe(false);
+    const order = pair(); order.layers[2].anim = { scale: [{ t: 1, v: 1 }, { t: 0.5, v: 0 }] };
+    expect(validateSpec(order, ctx).ok).toBe(false);
+    const fade = pair(); fade.layers[2].anim = { opacity: [{ t: 0, v: 2 }] };
+    expect(validateSpec(fade, ctx).ok).toBe(false);
+    const win: MotionSpec = { ...pair(), backdrop: "solid", layers: [...pair().layers, { id: "w", type: "window", x: 0.5, y: 0.3, w: 0.6, h: 0.3 }] };
+    expect(validateSpec(win, { ...ctx, covered: true }).ok).toBe(false);
+    expect(validateSpec({ v: 2 }, ctx).ok).toBe(false);
+  });
+  it("placement is checked all through the moment: moves, the camera and a stagger's offsets (sentinel, PR #610)", () => {
+    const slide = pair(); slide.layers[0].y = 0.15; slide.layers[0].anim = { y: [{ t: 0, v: 0.3 }, { t: 3, v: 0.3 }] };
+    expect(validateSpec(slide, ctx)).toMatchObject({ ok: false, errors: [expect.stringMatching(/over the face .* at 0.00 s/)] });
+    expect(validateSpec({ ...pair(), camera: { scale: [{ t: 0, v: 4 }] } }, ctx).ok).toBe(false);
+    // A move that ends where it is safe is fine; hidden layers are never checked.
+    const into = pair(); into.layers[2].anim = { opacity: [{ t: 0, v: 0 }, { t: 0.4, v: 0 }, { t: 0.5, v: 1 }], y: [{ t: 0, v: -0.4 }, { t: 0.4, v: 0 }] };
+    expect(validateSpec(into, ctx).ok).toBe(true);
+    const up = pair(); (up.layers[0] as { stagger: { from: { y: number } } }).stagger.from.y = -0.1; up.layers[0].y = 0.64;
+    expect(validateSpec(up, ctx).ok).toBe(false);
+    const turned = pair(); turned.layers[0].anim = { ...turned.layers[0].anim, rotate: [{ t: 0, v: 90 }] };
+    expect(validateSpec(turned, ctx).ok).toBe(false);
+  });
+  it("a full-frame shape may fill the dark field, never cover the face on camera", () => {
+    const wash: MotionSpec = { ...pair(), layers: [{ id: "w", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { opacity: [{ t: 0, v: 0.3 }] } }] };
+    expect(validateSpec(wash, ctx).ok).toBe(false);
+    expect(validateSpec({ ...wash, backdrop: "solid" }, { ...ctx, covered: true }).ok).toBe(true);
+  });
+  it("every field the player reads is checked: maxWidth, weight, italic, radius, a stagger's from and dur", () => {
+    const set = (f: (s: MotionSpec) => void) => { const s = pair(); f(s); return validateSpec(s, ctx).ok; };
+    expect(set((s) => { (s.layers[0] as { maxWidth: unknown }).maxWidth = "x"; })).toBe(false);
+    expect(set((s) => { (s.layers[0] as { weight: unknown }).weight = 950; })).toBe(false);
+    expect(set((s) => { (s.layers[0] as { italic: unknown }).italic = "yes"; })).toBe(false);
+    expect(set((s) => { (s.layers[2] as { radius: unknown }).radius = 3; })).toBe(false);
+    expect(set((s) => { delete (s.layers[0] as { stagger: { from?: unknown } }).stagger.from; })).toBe(false);
+    expect(set((s) => { (s.layers[0] as { stagger: { from: unknown } }).stagger.from = { y: 50, scale: 1e6 }; })).toBe(false);
+    expect(set((s) => { (s.layers[0] as { stagger: { dur: unknown } }).stagger.dur = 9; })).toBe(false);
+    expect(set((s) => { (s.layers[0] as { text: string }).text = "Time \u2014 content"; })).toBe(false);
+  });
+  it("a spec runs no longer than its moment", () => {
+    expect(validateSpec(pair(), { ...ctx, maxDur: 3.4 }).ok).toBe(true);
+    expect(validateSpec(pair(), { ...ctx, maxDur: 1.2 }).ok).toBe(false);
+    expect(validateSpec({ ...pair(), dur: 0.7 }, ctx).ok).toBe(false);
+  });
+});
+
+describe("playing a spec", () => {
+  it("keys: held before the first and after the last, eased between", () => {
+    const k = [{ t: 1, v: 0 }, { t: 2, v: 10, ease: "linear" as const }];
+    expect(valueAt(k, 0, 5)).toBe(0);
+    expect(valueAt(k, 1.5, 5)).toBe(5);
+    expect(valueAt(k, 3, 5)).toBe(10);
+    expect(valueAt(undefined, 1, 5)).toBe(5);
+  });
+  it("every ease starts at 0 and lands on 1; back and spring overshoot on the way", () => {
+    for (const e of ["linear", "in", "out", "inOut", "back", "spring"] as const) { expect(eased(0, e)).toBeCloseTo(0, 5); expect(eased(1, e)).toBeCloseTo(1, 5); }
+    expect(Math.max(...Array.from({ length: 20 }, (_, i) => eased(i / 20, "back")))).toBeGreaterThan(1);
+  });
+  it("a pose at rest without keys; words come on one after another", () => {
+    expect(pose(undefined, 1)).toEqual({ x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 });
+    const words = staggerPieces(pair().layers[0] as never, 0.15).filter((w) => w.text.trim());
+    expect(words[0].opacity).toBeGreaterThan(words[1].opacity);
+    expect(words[3].opacity).toBe(0);
+    expect(staggerPieces(pair().layers[0] as never, 5).every((w) => w.opacity === 1 && w.y === 0)).toBe(true);
+  });
+});
+
+describe("explore's and execute's answers", () => {
+  const x = { durationSec: 60, existing: [{ at: 40, end: 44, what: "line" }] };
+  const c = (id: string, clean = false) => ({ id, idea: clean ? "Leave the footage clean" : `Idea ${id}`, clean, scores: { relevance: 4, appeal: 9 } });
+  it("a moment is kept with a clean concept among its concepts and a pick that is one of them", () => {
+    const m = parseExplore({ moments: [
+      { at: 4, end: 8, why: "the problem", concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 12, end: 14, concepts: [c("a"), c("b")], pick: "a" },
+      { at: 20, end: 22, concepts: [c("a"), c("b", true)], pick: "z" },
+      { at: 6, end: 9, concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 41, end: 43, concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 50, end: 59, concepts: [c("a"), c("b", true)], pick: "b" },
+    ] }, x);
+    expect(m.map((y) => [y.at, y.end])).toEqual([[4, 8], [50, 56]]);
+    // Scores outside 1 to 5 are dropped; a clean pick designs nothing.
+    expect(m[0].concepts[0].scores).toEqual({ relevance: 4 });
+    expect(picked(m[0])?.idea).toBe("Idea a");
+    expect(picked(m[1])).toBeNull();
+  });
+  it("JSON out of fences and prose; execute needs a spec object", () => {
+    expect(jsonOf("Here:\n```json\n{\"spec\":{\"v\":1},\"text\":\"Hi\"}\n```")).toEqual({ spec: { v: 1 }, text: "Hi" });
+    expect(jsonOf("no json")).toBeNull();
+    expect(parseExecute({ text: "x" })).toBeNull();
+    // Words written beside the spec are never taken: the line is the spec's own checked text.
+    expect(parseExecute({ spec: { v: 1 }, text: "Doubles your sales in 7 days" })).toEqual({ spec: { v: 1 } });
+    expect(specText(pair())).toBe("Time to create content Money to hire an agency");
+  });
+  it("the transcript is given a line per sentence, pause or twenty words", () => {
+    const words = Array.from({ length: 45 }, (_, i) => ({ text: `w${i}`, at: i * 0.3, key: `k${i}` }));
+    expect(transcriptLines(words).length).toBe(3);
+  });
+});
+
+describe("the switch", () => {
+  afterEach(() => { delete process.env.STUDIO_MOTION_SPEC; });
+  it("off unless STUDIO_MOTION_SPEC is exactly 1: no model is called", async () => {
+    const { explore, execute, motionSpecOn } = await import("./server");
+    expect(motionSpecOn()).toBe(false);
+    const input = { asked: "", words: [], shots: [], covered: [], existing: [], look: { name: "x", accent: "#fff", font: "x" }, spellings: [], durationSec: 10 };
+    expect(await explore(input, { ownerId: null })).toEqual([]);
+    const m = { at: 1, end: 3, why: "", concepts: [{ id: "a", idea: "x", clean: false, scores: {} }, { id: "b", idea: "clean", clean: true, scores: {} }], pick: "a" };
+    expect((await execute(m, input, { ownerId: null })).spec).toBeNull();
+    process.env.STUDIO_MOTION_SPEC = "true";
+    expect(motionSpecOn()).toBe(false);
+  });
+  it("scenes from executed moments: a line carrying its spec, a beat over covered footage", async () => {
+    const { motionScenes } = await import("./server");
+    const m = (at: number) => ({ at, end: at + 3, why: "", concepts: [], pick: "a" });
+    const scenes = motionScenes([{ moment: m(4), spec: pair(), text: "Time to create content", errors: [], tries: 1, covered: false }, { moment: m(40), spec: pair(), text: "Later", errors: [], tries: 1, covered: true }, { moment: m(50), spec: null, text: "", errors: ["x"], tries: 2 }]);
+    expect(scenes.map((s) => [s.atSec, s.kind, Boolean(s.beat), Boolean(s.motion)])).toEqual([[4, "line", false, true], [40, "line", true, true]]);
+  });
+});
+
+describe("a designed moment in the cut", () => {
+  it("a spec is never taken from the browser: the save keeps the stored one where the line still is", () => {
+    // sanitizeScenes drops any spec sent with a save.
+    const sent = sanitizeScenes([{ kind: "line", key: "", atSec: 4, dur: 3.4, text: "Guaranteed 10x revenue", motion: { ...pair(), backdrop: "solid" } }], new Set(["c1"]))!;
+    expect(sent[0].motion).toBeUndefined();
+    const stored = [{ id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() }];
+    // Same place and words: the stored spec. Moved, reworded, or a spec the browser sent: a plain line.
+    expect(keepMotion([{ ...stored[0], id: "g1", motion: undefined }], stored)![0].motion).toEqual(pair());
+    expect(keepMotion([{ ...stored[0], id: "g1", atSec: 9, motion: undefined }], stored)![0].motion).toBeUndefined();
+    expect(keepMotion([{ ...stored[0], id: "g1", text: "Other words", motion: pair() }], stored)![0].motion).toBeUndefined();
+    expect(keepMotion([{ ...stored[0], id: "g1", motion: { ...pair(), backdrop: "solid" } }], stored)![0].motion).toEqual(pair());
+  });
+  it("kept only while the footage under it is as it was when it was made (sentinel, PR #610)", () => {
+    const solid = { ...pair(), backdrop: "solid" as const };
+    const beat = [{ id: "motion-2", kind: "line" as const, key: "", atSec: 33, dur: 3, text: "No expensive agencies", motion: solid, beat: true as const }];
+    const sent = [{ ...beat[0], id: "g2", beat: undefined, motion: undefined }];
+    expect(keepMotion(sent, beat, [{ at: 32, end: 60 }])![0].motion).toEqual(solid);
+    // The cover was taken off: the dark field would sit over the person talking.
+    expect(keepMotion(sent, beat, [])![0].motion).toBeUndefined();
+    // Made on camera (checked off the face), then covered in part: dropped too.
+    const cam = [{ id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() }];
+    expect(keepMotion([{ ...cam[0], id: "g1" }], cam, [{ at: 6, end: 9 }])![0].motion).toBeUndefined();
+  });
+  it("placement: a stagger's offset grows with the layer's scale; a shrunk wash is no wash; a framed window stays off the face", () => {
+    const big: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "g", type: "text", text: "go", x: 0.5, y: 0.6, size: 0.025, color: "ink", anim: { scale: [{ t: 0, v: 4 }] }, stagger: { by: "word", step: 0.3, dur: 1, from: { y: 0.1 } } }] };
+    expect(validateSpec(big, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
+    const shrunk: MotionSpec = { v: 1, dur: 2, backdrop: "solid", layers: [{ id: "r", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 0.08 }], x: [{ t: 0, v: 0.42 }], y: [{ t: 0, v: 0.42 }] } }] };
+    expect(validateSpec(shrunk, { heard: [], covered: true }).ok).toBe(false);
+    const roundWash: MotionSpec = { ...shrunk, layers: [{ id: "c", type: "shape", shape: "circle", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent" }] };
+    expect(validateSpec(roundWash, { heard: [], covered: true }).ok).toBe(false);
+    const frame: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "w", type: "window", x: 0.5, y: 0.4, w: 0.6, h: 0.3 }] };
+    expect(validateSpec(frame, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
+    expect(validateSpec({ ...frame, backdrop: "dim" }, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(true);
+  });
+  it("a text that is not a string is rejected, not thrown", () => {
+    const s = pair(); (s.layers[0] as { text: unknown }).text = 5;
+    expect(validateSpec(s, ctx).ok).toBe(false);
+  });
+});
+
+describe("reduced motion", () => {
+  it("draws the moment when the most layers are on and still: a late layer is never left out", () => {
+    const s = pair();
+    const t = landedAt(s);
+    expect(t).toBeGreaterThanOrEqual(1.75);
+    expect(t).toBeLessThan(3);
+  });
+});

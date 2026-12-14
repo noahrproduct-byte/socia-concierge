@@ -11,6 +11,7 @@
 // word's time in it), not to a time in the output, so it stays on its words
 // through trims and moves, and goes when its words are cut out. Pure,
 // unit-tested (scenes.test.ts). Drawn by components/studio/remotion/SceneLayer.tsx.
+import type { MotionSpec } from "@/lib/motionSpec/spec";
 import { captionKey } from "./captionMotion";
 import { iconFor, isSceneIcon, type SceneIconId } from "./sceneIcons";
 import { sanitizeArt, type SceneArt } from "./sceneArt";
@@ -79,6 +80,10 @@ export type EdlScene = {
   still?: true;
   /** counter: the number on its own, big over the picture, with no card behind it (Noah, 2026-12-11: "just the number itself") */
   plain?: true;
+  /** line: a designed moment played from its motion spec (lib/motionSpec/spec.ts) by MotionLayer; the line's own text is
+   *  what the editor shows. Always the server's: written only where it was made and checked (lib/motionSpec/server.ts),
+   *  never taken from the browser (sanitizeScenes drops it; the save keeps the stored one, keepMotion) */
+  motion?: MotionSpec;
 };
 
 export const MAX_SCENES = 6; /** Beats over covered footage, on top of those (keepWords.ts). */ export const MAX_BEATS = 30;
@@ -481,4 +486,26 @@ export function addScene(edl: Edl, words: Record<string, TranscriptWord[] | null
   // The cap counts the graphics, not the beats over covered footage (keepWords.ts), which stay unless this one lands on them.
   const graphics = [...kept.filter((x) => !x.scene.beat).slice(0, MAX_SCENES - 1), mine];
   return [...graphics, ...kept.filter((x) => x.scene.beat)].sort((a, b) => a.from - b.from).map((x, k) => ({ ...x.scene, id: x.scene.beat ? `beat-${k + 1}` : `g${k + 1}` }));
+}
+
+/**
+ * The designed moments a save keeps: a spec is never taken from the browser. A line still where the stored one was
+ * (same second, same words) keeps the stored scene's spec, checked when it was made, while the footage under it is
+ * as it was then: a moment made over covered footage (a beat: the dark field, no face check) stays only while it is
+ * still all covered, and one made on camera only while none of it is. Otherwise it is a plain line. Scene ids are
+ * renumbered by sanitizeScenes, so the match is by place and words. `covered` is the cut's covered stretches, seconds.
+ */
+export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | undefined, covered: { at: number; end: number }[] = []): EdlScene[] | undefined {
+  const made = (stored ?? []).filter((s) => s.motion && s.kind === "line" && s.atSec != null);
+  if (!scenes) return scenes;
+  const all = (a: number, b: number) => covered.some((c) => a >= c.at - 0.05 && b <= c.end + 0.05);
+  const any = (a: number, b: number) => covered.some((c) => a < c.end && c.at < b);
+  return scenes.map((sc) => {
+    const { motion: _sent, ...rest } = sc;
+    const was = sc.kind === "line" && sc.atSec != null ? made.find((m) => Math.abs(m.atSec! - sc.atSec!) < 0.01 && m.text === sc.text) : undefined;
+    if (!was?.motion) return rest;
+    const end = was.atSec! + was.dur;
+    const still = was.beat ? all(was.atSec!, end) : !any(was.atSec!, end);
+    return still ? { ...rest, motion: was.motion, dur: was.dur, ...(was.beat ? { beat: true as const } : {}) } : rest;
+  });
 }
