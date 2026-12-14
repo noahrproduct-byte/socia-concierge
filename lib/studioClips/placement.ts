@@ -46,6 +46,10 @@ export function headFromRows(widths: number[], on = 0.02): Band | null {
   const widest = Math.max(...widths);
   const shoulders = widths.findIndex((w, y) => y > first && w >= 0.7 * widest);
   if (shoulders < 0 || shoulders - first < widths.length * 0.06) return null;
+  // Shoulders are clearly wider than the head; a close-up with none in frame (the face the widest part) reads nothing.
+  // (the face, the head's upper four fifths, against the shoulders: about 3x in a head-and-shoulders framing)
+  const face = Math.max(...widths.slice(first, first + Math.max(1, Math.floor((shoulders - first) * 0.8))));
+  if (widest < 1.8 * face || face > 0.45) return null;
   const n = widths.length;
   return { top: Math.max(0, first / n - 0.01), bottom: Math.min(1, shoulders / n + 0.02) };
 }

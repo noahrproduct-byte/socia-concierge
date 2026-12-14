@@ -82,6 +82,10 @@ describe("the head read from the person's outline (founder ad, 2026-12-13: capti
     // The top third of the outline would have ended at about 0.47, above his chin.
     expect(headOf({ top: 0.2, bottom: 1 }).bottom).toBeLessThan(0.5);
   });
+  it("a tight close-up, the face the widest part: nothing read", () => {
+    // The face fills the frame from the top edge, widening to the jaw; no shoulders below.
+    expect(headFromRows(Array.from({ length: 100 }, (_, y) => Math.min(0.75, 0.4 + y * 0.012)))).toBeNull();
+  });
   it("no shoulders in the outline: nothing read (the top third is used)", () => {
     expect(headFromRows(Array.from({ length: 100 }, (_, y) => (y < 20 ? 0 : 0.3)))).toBeNull();
     expect(headFromRows(new Array(100).fill(0))).toBeNull();

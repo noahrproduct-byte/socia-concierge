@@ -36,13 +36,27 @@ describe("a theme's contrast never darkens the footage (founder ad, 2026-12-13: 
     // Without the hold, the same boost pulls it down.
     expect(level(0.22, { contrast: 1.08, exposure: 0 })).toBeLessThan(0.21);
   });
-  it("unmeasured footage gets no boost; bright footage and a softening are left as they were", () => {
-    expect(holdLevel(1.08, null)).toEqual({ contrast: 1, exposure: 0 });
+  it("unmeasured footage keeps the theme's contrast as before (shots and B-roll still match); bright footage and a softening too", () => {
+    expect(holdLevel(1.08, null)).toEqual({ contrast: 1.08, exposure: 0 });
     expect(holdLevel(1.08, 0.6)).toEqual({ contrast: 1.08, exposure: 0 });
     expect(holdLevel(0.95, null)).toEqual({ contrast: 0.95, exposure: 0 });
   });
   it("the plan carries the hold", () => {
     const step = lookPlan({ contrast: 1.08, saturation: 1, warmth: 0, vignette: 0, grain: 0, chroma: 0, scanlines: 0, letterbox: 0 }, 0, 1080, 0.22)[0];
     expect(step.kind === "color" && step.params.exposure).toBeGreaterThan(0);
+  });
+});
+
+describe("the lift is capped and the Player shows the same hold (sentinel, 2026-12-13)", () => {
+  it("at most 0.6 stops, so highlights aren't blown out", () => {
+    expect(holdLevel(1.3, 0.03).exposure).toBeLessThanOrEqual(0.6);
+  });
+  it("the Player's filter lifts a dark measured clip before the contrast, and is unchanged unmeasured", () => {
+    const g = { contrast: 1.08, saturation: 1, warmth: 0, vignette: 0, grain: 0, chroma: 0, scanlines: 0, letterbox: 0 };
+    expect(lookCssFilter(g, 0.22)).toMatch(/^brightness\(1\.\d+\) contrast\(1\.08\)$/);
+    expect(lookCssFilter(g)).toBe("contrast(1.08)");
+    // brightness then contrast keeps 0.22 where it is.
+    const b = Number(/brightness\(([\d.]+)\)/.exec(lookCssFilter(g, 0.22)!)![1]);
+    expect(Math.abs((0.22 * b - 0.5) * 1.08 + 0.5 - 0.22)).toBeLessThan(0.005);
   });
 });

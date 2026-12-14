@@ -25,7 +25,7 @@ export function clearOfLines(pages: CaptionPageSpan[], edl: Pick<Edl, "text">, f
   });
 }
 
-const wordsOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}%$'’ ]/gu, " ").split(/\s+/).filter(Boolean);
+const wordsOf = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}%$'’ ]/gu, " ").split(/\s+/).filter(Boolean);
 
 /**
  * A caption page whose words a graphic on screen already shows is left out, so the same words are never stacked

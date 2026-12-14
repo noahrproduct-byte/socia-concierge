@@ -597,7 +597,7 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, level, 
   // the look's darkened corners and its scanlines (grain and the colour split are export only).
   const grade = preview ? theme?.color.grade : undefined;
   // The Player's video element takes no WebGL effects: the grade and a join's blur become a CSS filter there.
-  const cssFilter = [lookCssFilter(theme?.color.grade), look.blur > 0.5 ? `blur(${Math.round(look.blur / 4)}px)` : undefined, look.zoomBlur > 0.5 ? `blur(${Math.round(look.zoomBlur / 8)}px)` : undefined].filter(Boolean).join(" ") || undefined;
+  const cssFilter = [lookCssFilter(theme?.color.grade, level), look.blur > 0.5 ? `blur(${Math.round(look.blur / 4)}px)` : undefined, look.zoomBlur > 0.5 ? `blur(${Math.round(look.zoomBlur / 8)}px)` : undefined].filter(Boolean).join(" ") || undefined;
   // Behind the ending the picture stays sharp (its last shot is the payoff); only the bottom darkens for the words.
   // A paper tear (lib/studioClips/transitions.ts): the incoming shot is revealed behind a torn edge that crosses the frame,
   // with a strip of paper showing along the tear.
