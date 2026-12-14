@@ -71,6 +71,11 @@ describe("a caption a graphic already shows is left out (founder ad, 2026-12-13:
     const out = clearOfShown([p(110, " AGENCIES,"), p(120, " no complicated"), p(130, " we're"), p(210, " agencies")], [g]);
     expect(out.map((x) => x.from)).toEqual([130, 210]);
   });
+  it("small words said under a graphic that has them are never a repeat (sentinel, 2026-12-13)", () => {
+    const built = { from: 0, to: 300, text: "Built for you" };
+    const out = clearOfShown([p(10, " YOU"), p(20, " GET"), p(30, " FOR"), p(40, " to the"), p(50, " BUILT")], [built]);
+    expect(out.map((x) => x.from)).toEqual([10, 20, 30, 40]);
+  });
   it("nothing on screen: every caption stays", () => {
     const pages = [p(0, " hi")];
     expect(clearOfShown(pages, [])).toBe(pages);

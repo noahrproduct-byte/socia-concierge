@@ -6,7 +6,7 @@
 // here), unit-tested.
 import type { ThemeGrade } from "./themes/schema";
 import type { GradeParams } from "./types";
-import { NEUTRAL } from "./grade";
+import { gradePixel, NEUTRAL } from "./grade";
 
 export type LookStep =
   | { kind: "color"; params: GradeParams }
@@ -19,16 +19,33 @@ export type LookStep =
 const GRAIN_STEP = 2;
 
 /** The effects for a grade at a frame of a frame `width` px wide. Neutral values add nothing. */
-export function lookPlan(g: ThemeGrade | null | undefined, frame: number, width: number): LookStep[] {
+export function lookPlan(g: ThemeGrade | null | undefined, frame: number, width: number, baseLuma?: number | null): LookStep[] {
   if (!g) return [];
   const out: LookStep[] = [];
-  const params: GradeParams = { ...NEUTRAL, contrast: g.contrast, saturation: g.saturation, temperature: g.warmth * 0.75 };
+  const params: GradeParams = { ...NEUTRAL, ...holdLevel(g.contrast, baseLuma), saturation: g.saturation, temperature: g.warmth * 0.75 };
   if (params.contrast !== 1 || params.saturation !== 1 || params.temperature !== 0) out.push({ kind: "color", params });
   if (g.vignette > 0) out.push({ kind: "vignette", amount: Math.min(1, g.vignette * 0.9), radius: 0.7 - g.vignette * 0.15, feather: 0.45 });
   if (g.grain > 0) out.push({ kind: "grain", amount: Math.min(1, g.grain * 0.35), seed: Math.floor(frame / GRAIN_STEP) });
   if (g.chroma > 0) out.push({ kind: "chroma", amount: (g.chroma * width) / 1080 });
   if (g.scanlines > 0) out.push({ kind: "scanlines", amount: Math.min(1, g.scanlines * 0.6), spacing: Math.max(2, Math.round((4 * width) / 1080)) });
   return out;
+}
+
+/**
+ * A theme's contrast without darkening the footage. The renderer's contrast turns about mid grey (0.5), so on footage
+ * darker than that a boost pulls the whole picture down (founder ad, 2026-12-13: mean luma 53 against 58 raw). With
+ * the clip's measured level, exposure is added so that level stays where it was and only the spread grows; unmeasured,
+ * a boost is left out rather than risk a darker picture. A softening (contrast under 1) is kept as it is.
+ */
+export function holdLevel(contrast: number, baseLuma?: number | null): Pick<GradeParams, "contrast" | "exposure"> {
+  if (!(contrast > 1)) return { contrast, exposure: 0 };
+  if (baseLuma == null || !Number.isFinite(baseLuma)) return { contrast: 1, exposure: 0 };
+  const m = Math.min(0.95, Math.max(0.02, baseLuma));
+  if (m >= 0.5) return { contrast, exposure: 0 };
+  const at = (e: number) => gradePixel(m, m, m, { ...NEUTRAL, contrast, exposure: e })[1];
+  let lo = 0, hi = 1.5;
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (at(mid) < m) lo = mid; else hi = mid; }
+  return { contrast, exposure: Math.round(hi * 1000) / 1000 };
 }
 
 /** Letterbox bar height in px for a frame, 0 when the grade has none. */

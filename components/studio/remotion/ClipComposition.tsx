@@ -568,7 +568,9 @@ function lookEffects(plan: LookStep[]): Effects {
   }) as Effects;
 }
 
-function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, children }: {
+function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, level, children }: {
+  /** the clip's measured level after its own correction (0..1): the theme's contrast keeps it where it is (look.ts holdLevel) */
+  level?: number;
   s: TimelineSegment; index: number; into: TransitionKind | undefined; out: TransitionKind | undefined; effects: Effects | undefined;
   theme: Theme | null;
   /** The frame of this cut where it softens behind the ending, when it is the last one and the cut has an ending card. */
@@ -587,7 +589,7 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
   const css = transformCss({ ...mo, scale: mo.scale * look.scale * punch, x: mo.x + look.x / 100, y: mo.y + look.y / 100 });
   // The Player's video element takes no WebGL effects, so none are built there (they were made and thrown away on every frame of every shot).
   const preview = useContext(PreviewCtx);
-  const fx: Effects = preview ? [] : [...(effects ?? []), ...lookEffects(lookPlan(theme?.color.grade, s.startFrame + f, width))];
+  const fx: Effects = preview ? [] : [...(effects ?? []), ...lookEffects(lookPlan(theme?.color.grade, s.startFrame + f, width, level))];
   if (!preview && look.zoomBlur > 0.5) fx.push(zoomBlur({ amount: look.zoomBlur, samples: 16 }));
   if (!preview && look.blur > 0.5) fx.push(blur({ radius: look.blur, horizontal: look.blurAxis !== "y", vertical: look.blurAxis !== "x" }));
   if (!preview && look.noise > 0) fx.push(noise({ amount: 0.6 * look.noise, seed: f }));
@@ -978,7 +980,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         return (
           <React.Fragment key={s.id}>
             <Sequence from={s.startFrame} durationInFrames={s.durationFrames} premountFor={PREMOUNT_FRAMES} name={`${s.role} · clip ${src.position + 1}`}>
-              <SegmentLayer s={s} index={i} into={i ? s.transition : undefined} out={next?.transition} effects={effects[s.clipId]} theme={theme} softenFrom={card && !next ? Math.max(0, s.durationFrames - END_FRAMES) : undefined}>
+              <SegmentLayer s={s} index={i} into={i ? s.transition : undefined} out={next?.transition} effects={effects[s.clipId]} theme={theme} level={finish && finish.look !== "off" ? finish.grades[s.clipId]?.after.luma : undefined} softenFrom={card && !next ? Math.max(0, s.durationFrames - END_FRAMES) : undefined}>
                 {({ effects: fx, frame: local, cssFilter }) => (
                   <SegmentVideo
                     s={s}
@@ -1145,7 +1147,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       ))}
       {cards.map((sp) => (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from < b)} /></StillCtx.Provider>
+          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} /></StillCtx.Provider>
         </Sequence>
       ))}
       {cutouts.map((c) => {

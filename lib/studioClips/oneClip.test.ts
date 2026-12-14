@@ -111,3 +111,16 @@ describe("kept by the editor's save, bounded", () => {
     expect(r.edl?.spellings).toEqual(["SOCIA"]);
   });
 });
+
+describe("a cover takes in the pause before it, never a word being said (sentinel, 2026-12-13)", () => {
+  const moment = card([{ start: 10, end: 14, label: "pointed at the floor", strength: "weak" }]);
+  const w = (a: number, b: number) => ({ text: "word", startMs: a * 1000, endMs: b * 1000, confidence: 1 });
+  const talk = [w(9, 9.5), ...Array.from({ length: 8 }, (_, i) => w(10.2 + i * 0.45, 10.55 + i * 0.45))];
+  it("back to the end of the last word, 1.5 s at most", () => {
+    expect(unusableSpans(moment, [], talk)[0].start).toBe(9.5);
+  });
+  it("a word said across the start, or no words at all: it starts where it was read", () => {
+    expect(unusableSpans(moment, [], [w(9.6, 10.3), ...talk.slice(1)])[0].start).toBe(10);
+    expect(unusableSpans(card([{ start: 10, end: 14, label: "the notebook", strength: "good" }]), ["notebook"], [])[0].start).toBe(10);
+  });
+});

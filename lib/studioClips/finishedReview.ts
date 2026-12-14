@@ -238,7 +238,7 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
     if (beats.length) { out = { ...out, scenes: [...(out.scenes ?? []), ...beats] }; fixed.push(`${beats.length} graphic${beats.length === 1 ? "" : "s"} made from your words over the covered footage${out.captions ? ", with the captions carrying the rest" : ""}`); }
     // What the stage still leaves bare, the words said there fill, large in the middle of the frame.
     const staged = stageCaptions(out, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec })));
-    if (staged) { out = staged; fixed.push("the words said between those graphics are set large in the middle of the frame"); }
+    if (staged) { out = staged; fixed.push("over the covered footage, the words said where no graphic fits are set large in the middle of the frame"); }
   }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);

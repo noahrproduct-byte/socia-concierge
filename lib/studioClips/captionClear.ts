@@ -1,3 +1,4 @@
+import { SMALL } from "./coverStage";
 import type { CaptionPageSpan } from "./timeline";
 import type { Edl } from "./types";
 
@@ -36,7 +37,8 @@ export function clearOfShown(pages: CaptionPageSpan[], shown: { from: number; to
   const on = shown.map((g) => ({ ...g, words: new Set(wordsOf(g.text)) })).filter((g) => g.words.size);
   return pages.filter((p) => {
     const ws = wordsOf(p.page.text);
-    if (!ws.length) return true;
+    // Only a page that says something of its own: small words ("you", "to the") are said everywhere, never a repeat.
+    if (!ws.some((w) => !SMALL.has(w))) return true;
     return !on.some((g) => p.from >= g.from && p.from < g.to && ws.every((w) => g.words.has(w)));
   });
 }

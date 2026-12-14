@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { letterboxPx, lookCssFilter, lookPlan } from "./look";
+import { holdLevel, letterboxPx, lookCssFilter, lookPlan } from "./look";
+import { gradePixel, NEUTRAL } from "./grade";
 import { THEMES } from "./themes";
 
 describe("lookPlan", () => {
@@ -22,5 +23,26 @@ describe("lookPlan", () => {
     const color = lookPlan(g, 0, 1080).find((s) => s.kind === "color") as { params: { temperature: number } };
     expect(color.params.temperature).toBeGreaterThan(0);
     expect(lookCssFilter(g)).toContain("sepia");
+  });
+});
+
+describe("a theme's contrast never darkens the footage (founder ad, 2026-12-13: mean luma 53 against 58 raw)", () => {
+  const level = (m: number, p: { contrast: number; exposure: number }) => gradePixel(m, m, m, { ...NEUTRAL, ...p })[1];
+  it("on dark footage the measured level stays where it was and only the spread grows", () => {
+    const p = holdLevel(1.08, 0.22);
+    expect(p.contrast).toBe(1.08);
+    expect(p.exposure).toBeGreaterThan(0);
+    expect(Math.abs(level(0.22, p) - 0.22)).toBeLessThan(0.003);
+    // Without the hold, the same boost pulls it down.
+    expect(level(0.22, { contrast: 1.08, exposure: 0 })).toBeLessThan(0.21);
+  });
+  it("unmeasured footage gets no boost; bright footage and a softening are left as they were", () => {
+    expect(holdLevel(1.08, null)).toEqual({ contrast: 1, exposure: 0 });
+    expect(holdLevel(1.08, 0.6)).toEqual({ contrast: 1.08, exposure: 0 });
+    expect(holdLevel(0.95, null)).toEqual({ contrast: 0.95, exposure: 0 });
+  });
+  it("the plan carries the hold", () => {
+    const step = lookPlan({ contrast: 1.08, saturation: 1, warmth: 0, vignette: 0, grain: 0, chroma: 0, scanlines: 0, letterbox: 0 }, 0, 1080, 0.22)[0];
+    expect(step.kind === "color" && step.params.exposure).toBeGreaterThan(0);
   });
 });

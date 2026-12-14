@@ -5,7 +5,7 @@
 // for the whole video. These pin the fix: covered footage is never looked at, every shot is, and each caption on a
 // shot where it would still cross the face sits below the chin, or at the top when the face is low.
 import { describe, expect, it } from "vitest";
-import { captionBand, placeClear, placeOf, samplesFor, type Look } from "./placement";
+import { captionBand, headFromRows, headOf, placeClear, placeOf, samplesFor, type Look } from "./placement";
 import { captionPages } from "./timeline";
 import { captionStyle } from "./style";
 import type { Edl, TranscriptWord } from "./types";
@@ -69,5 +69,21 @@ describe("captions keep off the face", () => {
   it("no face found: nothing moves", () => {
     const e = edl();
     expect(placeClear(e, [{ sec: 2, head: null }], words).edl).toBe(e);
+  });
+});
+
+describe("the head read from the person's outline (founder ad, 2026-12-13: captions on his mouth)", () => {
+  it("a close framing: the head is the narrow part above the shoulders, not the top third", () => {
+    // 100 rows: nothing to row 20, a head 25% wide to row 58, shoulders 80% wide to the bottom.
+    const widths = Array.from({ length: 100 }, (_, y) => (y < 20 ? 0 : y < 58 ? 0.25 : 0.8));
+    const head = headFromRows(widths)!;
+    expect(head.top).toBeCloseTo(0.19, 2);
+    expect(head.bottom).toBeCloseTo(0.6, 2);
+    // The top third of the outline would have ended at about 0.47, above his chin.
+    expect(headOf({ top: 0.2, bottom: 1 }).bottom).toBeLessThan(0.5);
+  });
+  it("no shoulders in the outline: nothing read (the top third is used)", () => {
+    expect(headFromRows(Array.from({ length: 100 }, (_, y) => (y < 20 ? 0 : 0.3)))).toBeNull();
+    expect(headFromRows(new Array(100).fill(0))).toBeNull();
   });
 });
