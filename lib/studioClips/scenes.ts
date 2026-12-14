@@ -62,6 +62,8 @@ export type EdlScene = {
   items?: SceneItem[];
   /** a small line drawing that says what the card is about (lib/studioClips/sceneIcons.ts); not on a list */
   icon?: SceneIconId; /** A beat SOCIA put over covered footage from the words said there (keepWords.ts coverBeats): not counted against MAX_SCENES. */ beat?: true;
+  /** A designed moment SOCIA put on camera (keepWords.ts cameraMoments): MAX_MOMENTS of them, not counted against MAX_SCENES. */
+  camera?: true;
   /** effect: which one (lib/studioClips/sceneFx.ts) */
   fx?: SceneFxId;
   /** effect: its extra lines (headlines on a news wall, lines on a phone) */
@@ -87,6 +89,11 @@ export type EdlScene = {
 };
 
 export const MAX_SCENES = 6; /** Beats over covered footage, on top of those (keepWords.ts). */ export const MAX_BEATS = 30;
+/** Designed moments on camera, on top of those too (keepWords.ts cameraMoments). Until 2026-12-14 they counted against
+ *  MAX_SCENES, so a cut with six graphics of its own lost them on the save (founder ad rerun: nothing in its first 35 s). */
+export const MAX_MOMENTS = 3;
+/** Graphics counted against MAX_SCENES: neither a beat nor a moment on camera. */
+export const ownGraphic = (s: { beat?: boolean; camera?: boolean }): boolean => !s.beat && !s.camera;
 export const SCENE_TEXT_MAX = 60;
 export const SCENE_LABEL_MAX = 40;
 export const SCENE_ITEMS_MAX = 5;
@@ -330,17 +337,18 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
   if (!Array.isArray(v)) return undefined;
   const okKey = (k: unknown): k is string => typeof k === "string" && KEY.test(k) && clipIds.has(k.slice(0, k.lastIndexOf("@")));
   const out: EdlScene[] = [];
-  let beats = 0;
-  for (const raw of v.slice(0, 24 + MAX_BEATS)) {
+  let beats = 0, moments = 0;
+  for (const raw of v.slice(0, 24 + MAX_BEATS + MAX_MOMENTS)) {
     const o = raw as Record<string, unknown>;
     const isBeat = Boolean(o && typeof o === "object" && o.beat === true && (o.kind === "line" || o.kind === "counter" || o.kind === "sequence"));
-    if (!raw || typeof raw !== "object" || (isBeat ? beats >= MAX_BEATS : out.length - beats >= MAX_SCENES)) continue;
+    const isMoment = !isBeat && Boolean(o && typeof o === "object" && o.camera === true && (o.kind === "line" || o.kind === "counter" || o.kind === "sequence"));
+    if (!raw || typeof raw !== "object" || (isBeat ? beats >= MAX_BEATS : isMoment ? moments >= MAX_MOMENTS : out.length - beats - moments >= MAX_SCENES)) continue;
     const kind = KINDS.find((k) => k === o.kind);
     // A scene on a word of the cut, or placed by time (atSec, with no word: never a list, whose rows come on their words).
     const atSec = o.key === "" && typeof o.atSec === "number" && Number.isFinite(o.atSec) && o.atSec >= 0 && o.atSec <= AT_SEC_MAX && kind !== "steps" && kind !== "sequence" ? r2(o.atSec) : null;
     if (!kind || (atSec == null && !okKey(o.key)) || typeof o.dur !== "number" || !Number.isFinite(o.dur)) continue;
     const scene: EdlScene = { id: `g${out.length + 1}`, kind, key: atSec == null ? (o.key as string) : "", ...(atSec == null ? {} : { atSec }), dur: r2(Math.min(STEPS_MAX_SEC, Math.max(0.8, o.dur))), text: str(o.text, SCENE_TEXT_MAX) };
-    if (isCardKind(kind)) { const c = sanitizeCard(kind, o, scene, okKey); if (c) { if (isBeat) { c.beat = true; beats++; } out.push(c); } continue; }
+    if (isCardKind(kind)) { const c = sanitizeCard(kind, o, scene, okKey); if (c) { if (isBeat) { c.beat = true; beats++; } if (isMoment) { c.camera = true; moments++; } out.push(c); } continue; }
     if (kind === "stat" || kind === "change") { const label = str(o.label, SCENE_LABEL_MAX); if (label) scene.label = label; }
     if (kind === "change") { const was = str(o.was, SCENE_TEXT_MAX); if (!was) continue; scene.was = was; }
     if (kind !== "steps" && kind !== "picture" && isSceneIcon(o.icon)) scene.icon = o.icon;
@@ -363,6 +371,7 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
       scene.items = items;
     } else if (!scene.text) continue;
     if (isBeat) { scene.beat = true; beats++; }
+    if (isMoment) { scene.camera = true; moments++; }
     out.push(scene);
   }
   return out.length ? out : undefined;
@@ -438,9 +447,9 @@ export function withPictures(edl: Edl, pictures: EdlScene[], words: Record<strin
   const pics = sceneSpans({ ...edl, scenes: pictures.slice(0, MAX_SCENES) }, words);
   const gap = Math.round(GAP_SEC * FPS);
   const clear = (o: SceneSpan) => !pics.some((p) => o.from < p.from + p.durationInFrames + gap && p.from < o.from + o.durationInFrames + gap);
-  const others = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => s.kind !== "picture" && s.kind !== "effect" && !s.beat) }, words).filter(clear);
+  const others = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => s.kind !== "picture" && s.kind !== "effect" && ownGraphic(s)) }, words).filter(clear);
   // Beats over covered footage (keepWords.ts) are outside the cap: kept where no picture lands on them.
-  const beats = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => s.beat) }, words).filter(clear);
+  const beats = sceneSpans({ ...edl, scenes: (edl.scenes ?? []).filter((s) => !ownGraphic(s)) }, words).filter(clear);
   return [...pics, ...others.slice(0, Math.max(0, MAX_SCENES - pics.length)), ...beats].sort((a, b) => a.from - b.from).map((x, i) => ({ ...x.scene, id: x.scene.beat ? `beat-${i + 1}` : `g${i + 1}` }));
 }
 
@@ -484,8 +493,8 @@ export function addScene(edl: Edl, words: Record<string, TranscriptWord[] | null
   const gap = Math.round(GAP_SEC * FPS);
   const kept = sceneSpans(edl, words).filter((o) => !(o.from < mine.from + mine.durationInFrames + gap && mine.from < o.from + o.durationInFrames + gap));
   // The cap counts the graphics, not the beats over covered footage (keepWords.ts), which stay unless this one lands on them.
-  const graphics = [...kept.filter((x) => !x.scene.beat).slice(0, MAX_SCENES - 1), mine];
-  return [...graphics, ...kept.filter((x) => x.scene.beat)].sort((a, b) => a.from - b.from).map((x, k) => ({ ...x.scene, id: x.scene.beat ? `beat-${k + 1}` : `g${k + 1}` }));
+  const graphics = [...kept.filter((x) => ownGraphic(x.scene)).slice(0, MAX_SCENES - 1), mine];
+  return [...graphics, ...kept.filter((x) => !ownGraphic(x.scene))].sort((a, b) => a.from - b.from).map((x, k) => ({ ...x.scene, id: x.scene.beat ? `beat-${k + 1}` : `g${k + 1}` }));
 }
 
 /**

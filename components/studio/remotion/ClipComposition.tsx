@@ -22,7 +22,7 @@ import { noise } from "@remotion/effects/noise";
 import { chromaticAberration } from "@remotion/effects/chromatic-aberration";
 import { scanlines } from "@remotion/effects/scanlines";
 import { clipSecAt, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
-import { letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studioClips/look";
+import { clipLevel, letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studioClips/look";
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
@@ -48,7 +48,7 @@ import { RankingLayer } from "./RankingLayer";
 import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { MotionLayer } from "./MotionLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
-import { clearOfLines, clearOfShown } from "@/lib/studioClips/captionClear";
+import { clearOfLines, clearOfShown, shownWords } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -126,6 +126,8 @@ const SFX_FRAMES = 15, SFX_LEAD_FRAMES = 6, SFX_LEVEL = 0.5;
 const SFX_POP = "/editor-sfx/pop.m4a";
 const POP_FRAMES = 8, POP_LEVEL = 0.5;
 const SCENE_SOUND_LEVEL = 0.42;
+/** Effects that type or spell their words out letter by letter (lib/studioClips/sceneFx.ts). */
+const TYPED_FX = new Set(["search", "code", "keys", "comment", "name"]);
 /** Frames a cover wipes up over before its start (founder ad, 2026-12-13: a hard cut into the black). */
 const COVER_WIPE = 6;
 /** Two graphics this many frames apart or closer hand off: one pushes up and out as the next comes up under it. */
@@ -877,6 +879,15 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   }, [style.font]);
   // A caption styled on its own may be set in another face: those load with the cut too.
   const overrideFonts = useMemo(() => Array.from(new Set([capFont, ...Object.values(edl.captionOverrides ?? {}).flatMap((o) => (o.preset ? [captionFontOf(withCaptionStyle(style, o.preset))] : []))])).filter((f) => f !== style.font).join(","), [edl.captionOverrides, style, capFont]);
+  // The first frame waits for every face the cut opens with, from the first render: an effect runs only after it, so
+  // the export could draw frame 0 before the font was even asked for (founder ad rerun, 2026-12-14: the first caption,
+  // "IF", in the browser's default serif and every later one in the cut's sans). The effects keep later changes.
+  useState(() => {
+    const handle = delayRender("fonts for the first frame", { timeoutInMilliseconds: 30_000 });
+    const faces = Array.from(new Set([style.font, capFont, ...(scriptFont ? [scriptFont] : []), ...(overrideFonts ? overrideFonts.split(",") : [])]));
+    Promise.all(faces.map((f) => loadEditorFont(f as FontId).catch(() => null))).finally(() => continueRender(handle));
+    return handle;
+  });
   useEffect(() => {
     if (!overrideFonts) return;
     const handle = delayRender(`caption fonts ${overrideFonts}`, { timeoutInMilliseconds: 30_000 });
@@ -910,6 +921,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const endFace = card ? endCardFace(card, style, theme?.layout.outro === "lockup") : null;
   useEffect(() => { if (endFace) void loadEditorFont(endFace).catch(() => null); }, [endFace]);
   // One effect instance per graded clip, so the WebGL program isn't rebuilt every frame.
+  // The level each clip sits at before the theme's contrast (look.ts clipLevel).
+  const levelOf = (clipId: string): number | undefined => clipLevel(finish, sources[clipId], clipId);
   const effects = useMemo(() => {
     if (!finish || finish.look === "off") return {} as Record<string, ReturnType<typeof colorCorrection>[]>;
     return Object.fromEntries(Object.entries(finish.grades).map(([id, g]) => [id, [colorCorrection(g.params)]]));
@@ -941,7 +954,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
   // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
-  const unshown = clearOfShown(shown, cards.map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: [sp.scene.text, sp.scene.label, ...(sp.scene.items ?? []).map((x) => x.text), ...(sp.scene.motion?.layers ?? []).map((l) => (l.type === "text" ? l.text : ""))].filter(Boolean).join(" ") })));
+  // Effects count too (founder ad rerun, 2026-12-14: "Expensive agencies" on a card pair and again in the captions),
+  // except those that type or spell their words out: the caption carries them until they are written.
+  const unshown = clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) })));
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
@@ -988,7 +1003,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         return (
           <React.Fragment key={s.id}>
             <Sequence from={s.startFrame} durationInFrames={s.durationFrames} premountFor={PREMOUNT_FRAMES} name={`${s.role} · clip ${src.position + 1}`}>
-              <SegmentLayer s={s} index={i} into={i ? s.transition : undefined} out={next?.transition} effects={effects[s.clipId]} theme={theme} level={finish && finish.look !== "off" ? finish.grades[s.clipId]?.after.luma : undefined} softenFrom={card && !next ? Math.max(0, s.durationFrames - END_FRAMES) : undefined}>
+              <SegmentLayer s={s} index={i} into={i ? s.transition : undefined} out={next?.transition} effects={effects[s.clipId]} theme={theme} level={levelOf(s.clipId)} softenFrom={card && !next ? Math.max(0, s.durationFrames - END_FRAMES) : undefined}>
                 {({ effects: fx, frame: local, cssFilter }) => (
                   <SegmentVideo
                     s={s}
@@ -1145,7 +1160,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
               {(share) => (
                 // Dolly zoom: the person grows from their feet.
                 <CutoutFrame s={s} index={c.seg} offset={c.offset} low={false} full grow={fx === "dolly" ? 1 + 0.16 * share : 1}>
-                  <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade)} edge={fx === "paper" ? { width: 0.012, color: "#ffffff" } : fx === "sketch" ? { width: 0.006, color: "#ffffff", wobble: true } : undefined} />
+                  <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade, levelOf(s.clipId))} edge={fx === "paper" ? { width: 0.012, color: "#ffffff" } : fx === "sketch" ? { width: 0.006, color: "#ffffff", wobble: true } : undefined} />
                 </CutoutFrame>
               )}
             </FxPerson>
@@ -1179,7 +1194,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         return (
           <Sequence key={c.id} from={c.from} durationInFrames={c.frames} premountFor={PREMOUNT_FRAMES} name="person in front">
             <CutoutFrame s={s} index={c.seg} offset={c.offset} low={style.captions.position === "top"}>
-              <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade)} />
+              <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade, levelOf(s.clipId))} />
             </CutoutFrame>
           </Sequence>
         );

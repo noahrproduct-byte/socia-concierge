@@ -206,7 +206,26 @@ describe("explore's and execute's answers", () => {
 });
 
 describe("the switch", () => {
-  afterEach(() => { delete process.env.STUDIO_MOTION_SPEC; });
+  afterEach(() => { delete process.env.STUDIO_MOTION_SPEC; delete process.env.STUDIO_MOTION_SPEC_ACCOUNTS; });
+  it("for listed accounts only: everyone else, and a call with no account, pays nothing", async () => {
+    const create = vi.fn(async () => { throw new Error("no model in tests"); });
+    vi.doMock("@/lib/anthropic", () => ({ anthropic: { messages: { create } } }));
+    vi.resetModules();
+    const { explore, motionSpecOn } = await import("./server");
+    process.env.STUDIO_MOTION_SPEC = "accounts";
+    process.env.STUDIO_MOTION_SPEC_ACCOUNTS = " noah , u2";
+    expect([motionSpecOn("noah"), motionSpecOn("u2"), motionSpecOn("u3"), motionSpecOn(), motionSpecOn(null)]).toEqual([true, true, false, false, false]);
+    const input = { asked: "", words: [], shots: [], covered: [], existing: [], look: { name: "x", accent: "#fff", font: "x" }, spellings: [], durationSec: 10 };
+    expect(await explore(input, { ownerId: "u3" })).toEqual([]);
+    expect(await explore(input, { ownerId: null })).toEqual([]);
+    expect(create).not.toHaveBeenCalled();
+    delete process.env.STUDIO_MOTION_SPEC_ACCOUNTS;
+    expect(motionSpecOn("noah")).toBe(false);
+    process.env.STUDIO_MOTION_SPEC = "1";
+    expect(motionSpecOn("u3")).toBe(true);
+    vi.doUnmock("@/lib/anthropic");
+    vi.resetModules();
+  });
   it("off unless STUDIO_MOTION_SPEC is exactly 1: no model is called", async () => {
     const { explore, execute, motionSpecOn } = await import("./server");
     expect(motionSpecOn()).toBe(false);

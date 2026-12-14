@@ -13,7 +13,7 @@ import { captionKey } from "./captionMotion";
 import { patternPicks, stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
-import { sceneSpans, type EdlScene } from "./scenes";
+import { MAX_MOMENTS, sceneSpans, type EdlScene } from "./scenes";
 import { captionPages, timeline } from "./timeline";
 import { captionStyle, LEGACY_STYLE } from "./style";
 import type { Edl, EdlSegment, TranscriptWord } from "./types";
@@ -204,7 +204,7 @@ export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
 }
 
 /** An on-camera stretch this long with nothing on screen gets designed moments; at most this many in a video. */
-export const CAMERA_BARE = 8, CAMERA_MAX = 3;
+export const CAMERA_BARE = 8, CAMERA_MAX = MAX_MOMENTS;
 
 /**
  * Designed moments over the person on camera (founder ad, 2026-12-13: 35 s of one take with nothing on it). In each
@@ -220,8 +220,10 @@ export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
   const covers = coverSpans(edl);
   // Graphics are in use: the cut has graphics of its own (the model's or the person's), not only what SOCIA put over
   // covered footage. With graphics off there are none, and none are added on camera.
-  if (!scenes.some((x) => !x.beat && !x.id.startsWith("moment-"))) return [];
-  const room = CAMERA_MAX - scenes.filter((x) => x.id.startsWith("moment-")).length;
+  const isMoment = (x: EdlScene) => Boolean(x.camera) || x.id.startsWith("moment-");
+  if (!scenes.some((x) => !x.beat && !isMoment(x))) return [];
+  // Their own allowance (scenes.ts MAX_MOMENTS), outside the cut's six graphics: the save keeps them by the camera flag.
+  const room = CAMERA_MAX - scenes.filter(isMoment).length;
   if (room <= 0) return [];
   const fps = edl.fps;
   const total = timeline(edl).durationFrames / fps;
@@ -265,7 +267,7 @@ export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
     for (const x of placed.slice(0, n)) { out.push({ ...x.scene, id: "" } as EdlScene); if (x.scene.kind === "line") nameSaid = true; }
   }
   const last = Math.max(0, ...scenes.map((x) => Number(/^moment-(\d+)$/.exec(x.id)?.[1] ?? 0)));
-  return out.slice(0, room).map((x, i) => ({ ...x, id: `moment-${last + i + 1}` }));
+  return out.slice(0, room).map((x, i) => ({ ...x, id: `moment-${last + i + 1}`, camera: true as const }));
 }
 
 /**

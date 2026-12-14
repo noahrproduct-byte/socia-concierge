@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { clearOfLines, clearOfShown } from "./captionClear";
+import { clearOfLines, clearOfShown, shownWords } from "./captionClear";
 import { captionPages, clearOfText, type CaptionPageSpan } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -75,6 +75,13 @@ describe("a caption a graphic already shows is left out (founder ad, 2026-12-13:
     const built = { from: 0, to: 300, text: "Built for you" };
     const out = clearOfShown([p(10, " YOU"), p(20, " GET"), p(30, " FOR"), p(40, " to the"), p(50, " BUILT")], [built]);
     expect(out.map((x) => x.from)).toEqual([10, 20, 30, 40]);
+  });
+  it("an effect's words count: its text and its lines (founder ad rerun, 2026-12-14: the card pair at 37 s)", () => {
+    const pair = { kind: "effect", fx: "cards", text: "Expensive agencies", lines: ["SOCIA"] };
+    expect(shownWords(pair)).toBe("Expensive agencies SOCIA");
+    const out = clearOfShown([p(110, " EXPENSIVE"), p(120, " AGENCIES,"), p(130, " COMPLICATED")], [{ from: 100, to: 200, text: shownWords(pair) }]);
+    expect(out.map((x) => x.from)).toEqual([130]);
+    expect(shownWords({ text: "", label: "Saved", items: [{ text: "Time" }], motion: { layers: [{ type: "text", text: "Faster" }, { type: "shape" }] } })).toBe("Saved Time Faster");
   });
   it("nothing on screen: every caption stays", () => {
     const pages = [p(0, " hi")];

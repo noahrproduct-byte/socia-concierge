@@ -99,10 +99,10 @@ job and from a click.
 | studio_instruct | standard | Sonnet | low | 1,500 | ANTHROPIC_MODEL_STUDIO_INSTRUCT | 1 per message | no | yes (system) | none yet |
 | clipper_pick (model only) | advanced | Opus | high (in its file) | 6,000 (in its file) | ANTHROPIC_MODEL_CLIPPER_PICK | 1 per attempt | yes | no: one call | effort medium; batch |
 | clipper_frame | light | Sonnet | medium | 3,000 | ANTHROPIC_MODEL_CLIPPER_FRAME | 1 per reframe | no | no: system varies with the clip's share | effort low |
-| motion_explore | advanced | Opus | high | 8,000 | ANTHROPIC_MODEL_MOTION_EXPLORE | 1 per cut, only with STUDIO_MOTION_SPEC=1 (unset in production) | no | yes (system) | none until the evaluation |
-| motion_pick | advanced | Opus | medium | 4,000 | ANTHROPIC_MODEL_MOTION_PICK | 1 per designed cut (scores explore's concepts blind), only with STUDIO_MOTION_SPEC=1 | no | yes (system) | none until the evaluation |
-| motion_execute | advanced | Opus | high | 12,000 | ANTHROPIC_MODEL_MOTION_EXECUTE | up to 2 per designed moment (one retry on a rejected spec), only with STUDIO_MOTION_SPEC=1 | no | yes (system) | none until the evaluation |
-| motion_review | advanced | Opus | medium | 3,000 | ANTHROPIC_MODEL_MOTION_REVIEW | 1 per designed cut (frames of each moment), only with STUDIO_MOTION_SPEC=1 | no | yes (system) | none until the evaluation |
+| motion_explore | advanced | Opus | high | 8,000 | ANTHROPIC_MODEL_MOTION_EXPLORE | 1 per cut, only with STUDIO_MOTION_SPEC=1 or a listed account (unset in production) | no | yes (system) | none until the evaluation |
+| motion_pick | advanced | Opus | medium | 4,000 | ANTHROPIC_MODEL_MOTION_PICK | 1 per designed cut (scores explore's concepts blind), only with STUDIO_MOTION_SPEC=1 or a listed account | no | yes (system) | none until the evaluation |
+| motion_execute | advanced | Opus | high | 12,000 | ANTHROPIC_MODEL_MOTION_EXECUTE | up to 2 per designed moment (one retry on a rejected spec), only with STUDIO_MOTION_SPEC=1 or a listed account | no | yes (system) | none until the evaluation |
+| motion_review | advanced | Opus | medium | 3,000 | ANTHROPIC_MODEL_MOTION_REVIEW | 1 per designed cut (frames of each moment), only with STUDIO_MOTION_SPEC=1 or a listed account | no | yes (system) | none until the evaluation |
 
 **clipper_pick** is wired for its model only: `lib/clipper/socia.ts` is pinned byte for byte by
 `lib/studioClips/keyWordIdentity.test.ts`, so its effort (the default, high) and its 6,000 stay in that file. Both
