@@ -1224,10 +1224,13 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const j = res?.ok ? ((await res.json().catch(() => null)) as { edl?: Edl } | null) : null;
       return j?.edl ?? null;
     };
+    // The saved copy comes back (the server's own, its ids renumbered as every save does): the next step starts from
+    // what is stored, so the review's frames, and the automatic check after it, match the stored cut.
     const take = async (sent: Edl, next: Edl | null): Promise<Edl | null> => {
       if (!next || edlRef.current !== sent) return null;
       commit(next); motionSteps.current++;
-      return (await save(next, { own: false })) ? next : null;
+      const saved = await save(next, { own: false });
+      return saved && edlRef.current === saved ? saved : null;
     };
     void (async () => {
       try {

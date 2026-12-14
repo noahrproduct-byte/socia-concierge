@@ -51,7 +51,7 @@ async function main() {
   const { anthropic, modelFor, wellFormed } = await import("../../lib/anthropic");
   const { TASKS } = await import("../../lib/ai/tasks");
   const { EXPLORE_SYSTEM, EXECUTE_SYSTEM, PICK_SYSTEM, exploreMessage, MAX_MOMENTS } = await import("../../lib/motionSpec/prompts");
-  const { exploreInput, explore, execute, motionScenes, reviewMoments, revise } = await import("../../lib/motionSpec/server");
+  const { exploreInput, explore, execute, motionScenes, placeMotion, reviewMoments, revise } = await import("../../lib/motionSpec/server");
   const { priceOf, sizeOf, worstCaseUsd, SpendGuard } = await import("../../lib/studioClips/evals/spendGuard");
   const x = exploreInput(edl, clips, { asked });
 
@@ -113,7 +113,7 @@ async function main() {
         next.push(v?.verdict === "revise" ? (await revise(sc, v.note, x, call)) ?? sc : sc);
       }
     } catch (e) { result.error = e instanceof Error ? e.message : String(e); }
-    if (next.length || result.verdicts) writeFileSync(out.replace(/\.json$/, ".case.json"), JSON.stringify({ ...kase, edl: { ...kase.edl, scenes: [...(kase.edl.scenes ?? []).filter((sc) => !sc.motion), ...next] } }, null, 2));
+    if (next.length || result.verdicts) writeFileSync(out.replace(/\.json$/, ".case.json"), JSON.stringify({ ...kase, edl: { ...kase.edl, scenes: placeMotion(edl, next, clips) } }, null, 2));
     result.calls = calls; result.spentUsd = guard.spentUsd;
     writeFileSync(out, JSON.stringify(result, null, 2));
     console.log(`${calls.length} call${calls.length === 1 ? "" : "s"}, ${money(guard.spentUsd)} spent. Results: ${out}${result.error ? `. Stopped: ${result.error}` : ""}`);
@@ -132,7 +132,7 @@ async function main() {
     const scenes = motionScenes(done);
     result.scenes = scenes;
     // The case with the designed moments added, for the studio lab to play.
-    writeFileSync(out.replace(/\.json$/, ".case.json"), JSON.stringify({ ...kase, edl: { ...kase.edl, scenes: [...(kase.edl.scenes ?? []), ...scenes] } }, null, 2));
+    writeFileSync(out.replace(/\.json$/, ".case.json"), JSON.stringify({ ...kase, edl: { ...kase.edl, scenes: placeMotion(edl, scenes, clips) } }, null, 2));
   }
   result.calls = calls;
   result.spentUsd = guard.spentUsd;

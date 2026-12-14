@@ -10,8 +10,9 @@ import { TASKS } from "@/lib/ai/tasks";
 import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { coverSpans } from "@/lib/studioClips/oneClip";
-import { heard, type WordsClip } from "@/lib/studioClips/keepWords";
-import { sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
+import { bareCovers, heard, type WordsClip } from "@/lib/studioClips/keepWords";
+import { stageBeats } from "@/lib/studioClips/coverStage";
+import { MAX_BEATS, sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl } from "@/lib/studioClips/types";
 import type { Band } from "@/lib/studioClips/placement";
@@ -43,18 +44,61 @@ async function ask(task: Task, system: string, message: Content, call: Call): Pr
   return jsonOf(block && "text" in block ? block.text : "");
 }
 
+/** A stretch over covered footage: it starts inside a cover and ends with it. */
+const overCover = (at: number, end: number, covers: { at: number; end: number }[]) => covers.some((c) => at >= c.at - 0.05 && at < c.end && end <= c.end + 0.1);
+
+/**
+ * The cut's scenes with its designed moments in place (Noah, 2026-12-14: "yes replace them"). Over covered footage a
+ * designed moment replaces SOCIA's older cards it overlaps; designed moments from before are replaced by `motion`.
+ * Then the never-empty guarantee from #608: covered stretches the replacement left bare get the stage (coverStage.ts
+ * stageBeats); stretches already bare before stay for the automatic check, which fills them as before.
+ * Only for a cut SOCIA made and the person has not touched (the motion route's condition), so every card is SOCIA's.
+ */
+export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[]): EdlScene[] {
+  const covers = coverSpans(edl);
+  const fps = edl.fps;
+  const base = (edl.scenes ?? []).filter((s) => !s.motion);
+  const spans = sceneSpans({ ...edl, scenes: base }, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps);
+  const at = new Map(spans.map((x) => [x.scene.id, { at: x.from / fps, end: (x.from + x.durationInFrames) / fps }]));
+  const designed = motion.filter((m) => m.atSec != null).map((m) => ({ at: m.atSec!, end: m.atSec! + m.dur }));
+  const kept = base.filter((s) => {
+    const sp = at.get(s.id);
+    if (!sp || !overCover(sp.at, sp.end, covers)) return true;
+    return !designed.some((d) => d.at < sp.end && sp.at < d.end);
+  });
+  const placed = [...kept, ...motion];
+  const have = new Set(placed.map((s) => s.id));
+  // Only what this placement left bare: a stretch bare before it stays the automatic check's (#608), as it always was.
+  // "Before" is the cut as it stands, designed moments and all: a moment the review removes opens its stretch too.
+  const before = bareCovers(edl, clips);
+  const opened = bareCovers({ ...edl, scenes: placed }, clips).flatMap((g) => minus(g, before));
+  const beats = stageBeats(heard(edl, clips), opened, edl.spellings ?? [])
+    .slice(0, Math.max(0, MAX_BEATS - placed.filter((s) => s.beat && !s.motion).length))
+    .map((b) => { let n = 1; while (have.has(`beat-${n}`)) n++; have.add(`beat-${n}`); return { ...b, id: `beat-${n}` }; });
+  return [...placed, ...beats];
+}
+
+/** The parts of `g` outside every stretch in `cut` (each part longer than a cover gap is worth filling). */
+function minus(g: { at: number; end: number }, cut: { at: number; end: number }[]): { at: number; end: number }[] {
+  let parts = [g];
+  for (const c of cut) parts = parts.flatMap((p) => (c.end <= p.at || c.at >= p.end ? [p] : [{ at: p.at, end: c.at }, { at: c.end, end: p.end }].filter((q) => q.end - q.at > 0.8)));
+  return parts;
+}
+
 /** What explore is given, from the cut itself. */
 export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: string; heads?: ExploreInput["heads"]; look?: ExploreInput["look"] } = {}): ExploreInput {
   const tl = timeline(edl);
   const words = heard(edl, clips);
   const spans = sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), edl.fps);
+  const covers = coverSpans(edl);
   return {
     asked: extra.asked ?? "",
     words,
     shots: tl.segments.map((s, i) => ({ at: s.startSec, end: s.startSec + s.durationFrames / edl.fps, purpose: edl.segments[i]?.purpose, note: edl.segments[i]?.note })),
-    covered: coverSpans(edl).map((c) => ({ at: c.at, end: c.end })),
+    covered: covers.map((c) => ({ at: c.at, end: c.end })),
     heads: extra.heads,
-    existing: spans.filter((x) => !x.scene.motion).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
+    // SOCIA's older cards over covered footage don't count: designed moments replace them there (placeMotion).
+    existing: spans.filter((x) => !x.scene.motion && !overCover(x.from / edl.fps, (x.from + x.durationInFrames) / edl.fps, covers)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
     look: extra.look ?? { name: edl.theme?.id ?? "the cut's own", accent: edl.style?.accent ?? "#ffffff", font: edl.style?.font ?? "the cut's own" },
     spellings: edl.spellings ?? [],
     durationSec: tl.durationSec,
@@ -80,8 +124,9 @@ export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<E
   const covered = x.covered.some((c) => m.at >= c.at - 0.05 && m.end <= c.end + 0.05);
   // Where the head was not measured, the band the prompt keeps designs out of (the middle of the frame) is checked as
   // the face: on camera nothing is let through unchecked.
-  const head: Band | null = covered ? null : x.heads?.find((h) => m.at < h.end && h.at < m.end)?.head ?? UNMEASURED_HEAD;
-  const input = { concept: concept.idea, why: m.why, at: m.at, end: m.end, words: x.words.filter((w) => w.at >= m.at - 0.1 && w.at < m.end), covered, head, look: x.look, spellings: x.spellings };
+  const measured = covered ? null : x.heads?.find((h) => m.at < h.end && h.at < m.end)?.head ?? null;
+  const head: Band | null = covered ? null : measured ?? UNMEASURED_HEAD;
+  const input = { concept: concept.idea, why: m.why, at: m.at, end: m.end, words: x.words.filter((w) => w.at >= m.at - 0.1 && w.at < m.end), covered, head, headAssumed: !covered && !measured, look: x.look, spellings: x.spellings };
   let errors: string[] = [];
   for (let tries = 1; tries <= 2; tries++) {
     const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, tries > 1 ? errors : undefined), call));
@@ -100,7 +145,7 @@ export function motionScenes(done: Executed[]): EdlScene[] {
     if (!spec || !d.text) return [];
     // Over covered footage exactly when execute was told so (the spec runs no longer than its moment).
     const beat = Boolean(d.covered);
-    return [{ id: `motion-${i + 1}`, kind: "line" as const, key: "", atSec: d.moment.at, dur: spec.dur, text: d.text, motion: spec, ...(beat ? { beat: true as const } : {}) }];
+    return [{ id: `motion-${i + 1}`, kind: "line" as const, key: "", atSec: d.moment.at, dur: spec.dur, text: d.text, motion: { ...spec, ...(d.moment.why ? { why: d.moment.why } : {}) }, ...(beat ? { beat: true as const } : {}) }];
   });
 }
 
@@ -130,11 +175,12 @@ export async function revise(scene: EdlScene, note: string, x: ExploreInput, cal
   if (!motionSpecOn() || !scene.motion || scene.atSec == null) return null;
   const at = scene.atSec, end = Math.round((at + scene.dur) * 100) / 100;
   const covered = Boolean(scene.beat);
-  const head: Band | null = covered ? null : x.heads?.find((h) => at < h.end && h.at < end)?.head ?? UNMEASURED_HEAD;
-  const input = { concept: "the same moment, revised", why: "", at, end, words: x.words.filter((w) => w.at >= at - 0.1 && w.at < end), covered, head, look: x.look, spellings: x.spellings };
+  const measured = covered ? null : x.heads?.find((h) => at < h.end && h.at < end)?.head ?? null;
+  const head: Band | null = covered ? null : measured ?? UNMEASURED_HEAD;
+  const input = { concept: "the same moment, revised", why: scene.motion.why ?? "", at, end, words: x.words.filter((w) => w.at >= at - 0.1 && w.at < end), covered, head, headAssumed: !covered && !measured, look: x.look, spellings: x.spellings };
   const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, undefined, { spec: scene.motion, note }), call));
   if (!got) return null;
   const v = validateSpec(got.spec, contextFor(input));
   const text = v.ok ? specText(v.spec) : "";
-  return v.ok && text ? { ...scene, motion: v.spec, dur: v.spec.dur, text } : null;
+  return v.ok && text ? { ...scene, motion: { ...v.spec, ...(scene.motion.why ? { why: scene.motion.why } : {}) }, dur: v.spec.dur, text } : null;
 }

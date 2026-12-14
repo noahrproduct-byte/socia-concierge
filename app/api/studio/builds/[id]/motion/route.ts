@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
+import { rateHit } from "@/lib/oauth/runtime";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
-import { buildPlayerData, loadBuildRow, writeMotionScenes } from "@/lib/studioClips/server";
+import { buildPlayerData, isOwnCutIdx, loadBuildRow, writeMotionScenes } from "@/lib/studioClips/server";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
-import { explore, execute, exploreInput, motionScenes, motionSpecOn, reviewMoments, revise, type Executed, type MotionFrame } from "@/lib/motionSpec/server";
+import { explore, execute, exploreInput, motionScenes, motionSpecOn, placeMotion, reviewMoments, revise, type Executed, type MotionFrame } from "@/lib/motionSpec/server";
 import { picked } from "@/lib/motionSpec/prompts";
 import { FRAMES_PER_MOMENT, REVIEW_MOMENTS } from "@/lib/motionSpec/review";
 import type { EdlScene } from "@/lib/studioClips/scenes";
@@ -15,7 +16,8 @@ export const maxDuration = 300;
 
 // POST { step: "design" } -> { edl, made, moments } | { off: true } | { done: true }
 //   SOCIA designs the cut's moments (lib/motionSpec: explore, then execute; every spec through the validator) and
-//   writes them to the stored cut as its own step, only while the stored cut is unchanged. Once, on a cut SOCIA made,
+//   writes them to the stored cut as its own step (over covered footage they replace SOCIA's older cards, and the stage
+//   still fills what they leave bare: placeMotion), only while the stored cut is unchanged. Once, on a cut SOCIA made,
 //   as the editor first opens it, before the automatic check (so the check sees them).
 // POST { step: "review", frames: [{ t, why, data, seq? }] } -> { edl, verdicts } | { off: true } | { done: true }
 //   Frames of each designed moment, drawn from the composition in the editor: one review, keep, remove or one
@@ -25,8 +27,8 @@ export const maxDuration = 300;
 /** Designs and reviews in one hour per person, on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
 const PER_HOUR = 6;
 const MAX_FRAME_CHARS = 200_000;
-/** One step at a time per cut in this server: a second tab never pays for the same design. */
-const running = new Set<string>();
+/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): longer than a step runs. */
+const CLAIM_SECONDS = 1800;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,9 +43,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!step) return NextResponse.json({ error: "Say which step: design or review." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   const wsId = ctx.workspace?.id ?? null;
-  const claim = `${ctx.ownerId}:${id}`;
-  if (running.has(claim)) return NextResponse.json({ done: true });
-  running.add(claim);
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, wsId, id, true);
     if (!data) return buildMissing(ctx, id);
@@ -51,6 +50,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const edl = row?.edl;
     if (!edl) return buildMissing(ctx, id);
     const designed = (edl.scenes ?? []).filter((s) => s.motion);
+    // SOCIA's own cut only (the person's own cuts are never designed over), for both steps.
+    if (isOwnCutIdx(row.opportunity_idx)) return NextResponse.json({ done: true });
     // Design once, on a cut SOCIA made that is still due its first check; review once, what was designed.
     if (step === "design" && (!data.motionDesign || designed.length)) return NextResponse.json({ done: true });
     if (step === "review" && !designed.some((s) => !s.motion!.reviewed)) return NextResponse.json({ done: true });
@@ -58,6 +59,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (step === "review" && !frames.length) return NextResponse.json({ error: "No frames of the designed moments were sent." }, { status: 400 });
     const limited = await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
     if (limited) return limited;
+    // Claimed once per cut and step before any paid call, in the database: a second tab, a reload or another server
+    // process gets { done } and pays nothing. A step that fails is not retried by itself within the claim's time.
+    const claim = await rateHit(`build:${id}:motion_${step}`, CLAIM_SECONDS, 1);
+    if (claim === "unavailable") return NextResponse.json({ error: "SOCIA can't check this video's design step just now. Try again in a minute.", code: "rate_unavailable" }, { status: 503 });
+    if (claim === "limited") return NextResponse.json({ done: true });
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
     const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "" });
@@ -65,18 +71,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     if (step === "design") {
       const moments = await explore(x, call);
-      const done: Executed[] = [];
-      for (const m of moments) if (picked(m)) done.push(await execute(m, x, call));
+      // In parallel: each picked moment is its own one or two calls, so the step stays well inside maxDuration.
+      const done: Executed[] = await Promise.all(moments.filter((m) => picked(m)).map((m) => execute(m, x, call)));
       const scenes = motionScenes(done);
-      // Numbered as motionScenes numbers them: by place among the executed moments.
-      const why = Object.fromEntries(done.map((d, i) => [`motion-${i + 1}`, d.moment.why]).filter((_, i) => done[i].spec));
-      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, scenes) : null;
-      return NextResponse.json({ ...(out ? { edl: out } : {}), made: out ? scenes.length : 0, why, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
+      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips)) : null;
+      return NextResponse.json({ ...(out ? { edl: out } : {}), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
     }
 
     // Review: what the frames show of each moment not reviewed yet; one revision where asked, the validator deciding.
     const due = designed.filter((s) => !s.motion!.reviewed).slice(0, REVIEW_MOMENTS);
-    const verdicts = await reviewMoments(due, frames.filter((f) => !f.seq || due.some((s) => s.id === f.seq)), {}, call);
+    // Frames are matched to moments by time (ids are the stored cut's, and a save renumbers them).
+    const inMoment = (f: MotionFrame) => due.find((s) => f.t >= s.atSec! - 0.05 && f.t <= s.atSec! + s.dur + 0.05);
+    const seen = frames.flatMap((f) => { const s = inMoment(f); return s ? [{ ...f, seq: s.id }] : []; });
+    if (!seen.length) return NextResponse.json({ error: "None of the frames sent fall inside a designed moment." }, { status: 400 });
+    const verdicts = await reviewMoments(due, seen, Object.fromEntries(due.map((s) => [s.id, s.motion!.why ?? ""])), call);
     const next: EdlScene[] = [];
     for (const s of designed) {
       const v = verdicts.find((y) => y.id === s.id);
@@ -86,16 +94,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const kept = revised ?? s;
       next.push({ ...kept, motion: { ...kept.motion!, reviewed: true } });
     }
-    const out = await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, next);
+    // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill).
+    const out = await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips));
     return NextResponse.json({ ...(out ? { edl: out } : {}), verdicts });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/motion", e);
     if (kind !== "failed") return NextResponse.json({ error: AI_UNAVAILABLE_COPY[kind], kind }, { status: 503 });
     console.error("[studio] motion spec:", e instanceof Error ? e.message : e);
-    return NextResponse.json({ error: "SOCIA couldn't design the moments this time." }, { status: 500 });
-  } finally {
-    running.delete(claim);
+    return NextResponse.json({ error: step === "review" ? "SOCIA couldn't review the designed moments this time." : "SOCIA couldn't design the moments this time." }, { status: 500 });
   }
 }
 

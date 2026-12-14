@@ -64,7 +64,7 @@ export function exploreMessage(x: ExploreInput): string {
     `The video is ${t1(x.durationSec)} s long. The look: ${x.look.name}, accent ${x.look.accent}, type ${x.look.font}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,
     `The shots (video seconds, and what each is for):\n${x.shots.map((s) => `${t1(s.at)} to ${t1(s.end)}${s.purpose ? ` ${s.purpose}` : ""}${s.note ? `: ${s.note}` : ""}`).join("\n")}`,
     x.covered.length ? `Covered footage (a dark field, the voice plays on): ${x.covered.map((c) => `${t1(c.at)} to ${t1(c.end)}`).join(", ")}` : "No footage is covered.",
-    x.heads?.length ? `Where the person's head is, as shares of the frame's height: ${x.heads.map((h) => `${t1(h.at)} to ${t1(h.end)}: ${h.head.top.toFixed(2)} to ${h.head.bottom.toFixed(2)}`).join("; ")}` : "The head's position was not measured: on camera, keep designs to the top or bottom fifth.",
+    x.heads?.length ? `Where the person's head is, as shares of the frame's height: ${x.heads.map((h) => `${t1(h.at)} to ${t1(h.end)}: ${h.head.top.toFixed(2)} to ${h.head.bottom.toFixed(2)}`).join("; ")}` : "The head's position was not measured: on camera, keep designs above 0.30 or below 0.66 of the frame's height (the top or bottom of the frame).",
     x.existing.length ? `Graphics already in the cut: ${x.existing.map((e) => `${t1(e.at)} to ${t1(e.end)} ${e.what}`).join("; ")}` : "No graphics are in the cut yet.",
     `What is said, in video seconds:\n${transcriptLines(x.words).join("\n")}`,
   ].join("\n\n");
@@ -153,7 +153,7 @@ export function parsePick(raw: unknown, moments: Moment[], labels: Record<string
     const concepts = m.concepts.map((c) => {
       const label = Object.entries(labels[i] ?? {}).find(([, id]) => id === c.id)?.[0];
       const sc = (label ? got[label] : null) as Record<string, unknown> | null;
-      const scores = Object.fromEntries(SCORES.flatMap((k) => { const v = sc?.[k]; return num(v) && v >= 1 && v <= 5 ? [[k, v]] : []; })) as Concept["scores"];
+      const scores = Object.fromEntries(SCORES.flatMap((k) => { const v = sc?.[k]; return Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5 ? [[k, v]] : []; })) as Concept["scores"];
       return { ...c, scores };
     });
     const total = (c: Concept) => (SCORES.every((k) => c.scores[k] != null) ? SCORES.reduce((a, k) => a + (c.scores[k] ?? 0), 0) : null);
@@ -192,14 +192,14 @@ Design like a senior motion designer: one idea, clear hierarchy, motion that car
 Answer with JSON only: {"spec":{...}}`;
 
 /** What execute is given for one moment. */
-export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; look: ExploreInput["look"]; spellings: string[] };
+export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; /** the head band is the assumed middle, not a measurement */ headAssumed?: boolean; look: ExploreInput["look"]; spellings: string[] };
 
 export function executeMessage(x: ExecuteInput, errors?: string[], revision?: { spec: unknown; note: string }): string {
   return [
     `The concept: ${x.concept}`,
     x.why ? `Why this moment: ${x.why}` : "",
     `The moment runs ${t1(x.at)} to ${t1(x.end)} s in the video: dur is at most ${(x.end - x.at).toFixed(2)} s. ${x.covered ? "It is over covered footage: the dark field, no picture." : "The person is on camera."}`,
-    !x.covered ? (x.head ? `The head is ${x.head.top.toFixed(2)} to ${x.head.bottom.toFixed(2)} of the frame's height: keep every layer above or below it.` : "The head's position was not measured: keep layers to y 0.1 to 0.3 or 0.66 to 0.8.") : "",
+    !x.covered ? (x.head && x.headAssumed ? `The head's position was not measured: keep every layer above ${x.head.top.toFixed(2)} or below ${x.head.bottom.toFixed(2)} of the frame's height.` : x.head ? `The head is ${x.head.top.toFixed(2)} to ${x.head.bottom.toFixed(2)} of the frame's height: keep every layer above or below it.` : "The head's position was not measured: keep layers to y 0.1 to 0.3 or 0.66 to 0.8.") : "",
     `The look: ${x.look.name}, accent ${x.look.accent}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,
     `The words said in this moment, with seconds from its start:\n${x.words.map((w) => `${(w.at - x.at).toFixed(2)} ${w.text}`).join("\n")}`,
     revision ? `This spec was drawn and reviewed from frames of the finished video:\n${JSON.stringify(revision.spec)}\nThe review: ${revision.note}\nWrite it again with that change, within the rules. Keep what works.` : "",

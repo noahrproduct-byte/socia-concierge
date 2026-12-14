@@ -320,3 +320,39 @@ describe("review: frames of each designed moment, keep, remove or one revision",
     expect(validateSpec(pair(), { ...ctx, head: UNMEASURED_HEAD }).ok).toBe(true);
   });
 });
+
+describe("over covered footage, designed moments replace SOCIA's older cards (Noah 2026-12-14: \"yes replace them\")", () => {
+  const W = Array.from({ length: 16 }, (_, p) => Array.from({ length: 6 }, (_, k) => ({ text: `w${p}x${k}${k === 2 || k === 5 ? "." : ""}`, startMs: p * 4000 + k * 400, endMs: p * 4000 + k * 400 + 350, confidence: 1 }))).flat();
+  const clips = [{ id: "c1", words: W, durationSec: 67.6 }];
+  const card = (id: string, atSec: number, dur: number) => ({ id, kind: "line" as const, key: "", atSec, dur, text: `Card ${id}` });
+  const edl = {
+    version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 30, max: 60 }, text: [], enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
+    segments: [{ id: "s1", clipId: "c1", in: 0, out: 64, role: "opener" as const, note: "" }],
+    covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 64, why: "x" }],
+    scenes: [card("cam", 10, 3), card("old", 40, 6), card("later", 52, 3)],
+  } as never;
+  const designed = { id: "motion-1", kind: "line" as const, key: "", atSec: 39, dur: 2.5, text: "Time to create content", motion: pair(), beat: true as const };
+  it("explore sees covered stretches as open: only the card on camera is a graphic already there", async () => {
+    const { exploreInput } = await import("./server");
+    expect(exploreInput(edl, clips).existing.map((e) => Math.round(e.at))).toEqual([10]);
+  });
+  it("a card the moment overlaps goes; others stay; only the stretch it opened gets the stage, never one bare before", async () => {
+    const { placeMotion } = await import("./server");
+    const out = placeMotion(edl, [designed], clips);
+    expect(out.map((s) => s.id).filter((id) => !id.startsWith("beat-"))).toEqual(["cam", "later", "motion-1"]);
+    const beats = out.filter((s) => s.id.startsWith("beat-"));
+    expect(beats.length).toBeGreaterThan(0);
+    // The card ran 40 to 46; the moment ends at 41.5: only 41.5 to 46 was opened (36 to 40 and 46 to 52 were bare before).
+    for (const b of beats) { expect(b.atSec!).toBeGreaterThanOrEqual(41.5); expect(b.atSec! + b.dur).toBeLessThanOrEqual(46.05); expect(b.beat).toBe(true); }
+    // Ids stay unique, and nothing designed is lost on a second placement (the review's).
+    expect(new Set(out.map((s) => s.id)).size).toBe(out.length);
+    expect(placeMotion({ ...(edl as object), scenes: out } as never, [designed], clips).filter((s) => s.motion)).toHaveLength(1);
+  });
+  it("a moment the review removes leaves its stretch to the stage, not bare", async () => {
+    const { placeMotion } = await import("./server");
+    const out = placeMotion(edl, [designed], clips);
+    const removed = placeMotion({ ...(edl as object), scenes: out } as never, [], clips);
+    expect(removed.some((s) => s.motion)).toBe(false);
+    expect(removed.filter((s) => s.id.startsWith("beat-")).some((b) => b.atSec! < 41.5 && b.atSec! + b.dur > 39)).toBe(true);
+  });
+});

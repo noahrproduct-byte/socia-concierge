@@ -1434,24 +1434,30 @@ const STOPWATCH_DENIAL = /\b(stop ?watch|timer|clock)\b[^.]*\b(not|no|n't|cannot
 export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words ?? null, card: r.card, brightness: r.facts?.visual?.brightness ?? null }));
 
 /**
+ * Designed moments (lib/motionSpec) written to the stored cut as SOCIA's own step: `scenes` is the cut's whole scene
+ * list with them in place (lib/motionSpec/server.ts placeMotion), written only if the stored cut is still the one they
+ * were made on (the person changed nothing meanwhile), the cut before kept in history so it can be undone. Returns the
+ * new cut, or null when the stored cut has changed.
+ */
+export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[]): Promise<Edl | null> {
+  // The automatic check's record (qc) may have been claimed meanwhile (a second tab): it is not an edit, and it is kept.
+  const noQc = (e: Edl) => JSON.stringify({ ...e, qc: undefined });
+  for (let attempt = 1; ; attempt++) {
+    const row = await loadBuildRow(client, ownerId, wsId, buildId);
+    if (!row?.edl || noQc(row.edl) !== noQc(madeOn)) return null;
+    const edl: Edl = { ...row.edl, scenes };
+    const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
+    const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
+    // One retry: the design behind this write has been paid for.
+    if (!error) return edl;
+    if (attempt >= 2) throw error;
+  }
+}
+
+/**
  * The finished-video review's one repair pass (finishedReview.ts repairCut), with what it did and what it could not as
  * notes; null when it found nothing. Off with STUDIO_FINISHED_REVIEW=0.
  */
-/**
- * Designed moments (lib/motionSpec) written to the stored cut as SOCIA's own step: only if the stored cut is still the
- * one they were made on (the person changed nothing meanwhile), replacing any designed before, the cut before them
- * kept in history so they can be undone. Returns the new cut, or null when the stored cut has changed.
- */
-export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[]): Promise<Edl | null> {
-  const row = await loadBuildRow(client, ownerId, wsId, buildId);
-  if (!row?.edl || JSON.stringify(row.edl) !== JSON.stringify(madeOn)) return null;
-  const edl: Edl = { ...row.edl, scenes: [...(row.edl.scenes ?? []).filter((s) => !s.motion), ...scenes] };
-  const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
-  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
-  if (error) throw error;
-  return edl;
-}
-
 /** Keep the automatic check's record on the build's stored cut, changing nothing else (no history entry: it is a record, not an edit). */
 export async function markQc(client: Supa, ownerId: string, wsId: string | null, buildId: string, qc: import("./autoQc").QcRecord): Promise<void> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);

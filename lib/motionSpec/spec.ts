@@ -54,6 +54,8 @@ export type MotionSpec = {
   sound?: Cue[];
   /** set by SOCIA once the moment has been reviewed from frames (lib/motionSpec/review.ts): it is never reviewed twice */
   reviewed?: true;
+  /** what the moment is for, as explore put it (shown to the review); set by SOCIA, never by the model's spec */
+  why?: string;
 };
 
 /** What a spec is checked against: the words said over its moment, the brand's spellings, the head, covered or not. */
