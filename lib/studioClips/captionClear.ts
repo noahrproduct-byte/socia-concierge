@@ -23,3 +23,20 @@ export function clearOfLines(pages: CaptionPageSpan[], edl: Pick<Edl, "text">, f
     return [end === own ? p : { ...p, durationInFrames: end - p.from }];
   });
 }
+
+const wordsOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}%$'’ ]/gu, " ").split(/\s+/).filter(Boolean);
+
+/**
+ * A caption page whose words a graphic on screen already shows is left out, so the same words are never stacked
+ * twice ("AGENCIES," under "Expensive agencies"; founder ad, 2026-12-13). `shown`: the graphics, in frames, with the
+ * text each puts on screen (its text, label and rows). Pure.
+ */
+export function clearOfShown(pages: CaptionPageSpan[], shown: { from: number; to: number; text: string }[]): CaptionPageSpan[] {
+  if (!shown.length) return pages;
+  const on = shown.map((g) => ({ ...g, words: new Set(wordsOf(g.text)) })).filter((g) => g.words.size);
+  return pages.filter((p) => {
+    const ws = wordsOf(p.page.text);
+    if (!ws.length) return true;
+    return !on.some((g) => p.from >= g.from && p.from < g.to && ws.every((w) => g.words.has(w)));
+  });
+}

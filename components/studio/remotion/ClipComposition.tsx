@@ -46,7 +46,7 @@ import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
-import { clearOfLines } from "@/lib/studioClips/captionClear";
+import { clearOfLines, clearOfShown } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -930,6 +930,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
+  // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
+  const unshown = clearOfShown(shown, cards.map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: [sp.scene.text, sp.scene.label, ...(sp.scene.items ?? []).map((x) => x.text)].filter(Boolean).join(" ") })));
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
@@ -1143,7 +1145,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       ))}
       {cards.map((sp) => (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} /></StillCtx.Provider>
+          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from < b)} /></StillCtx.Provider>
         </Sequence>
       ))}
       {cutouts.map((c) => {
@@ -1161,7 +1163,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           </Sequence>
         );
       })}
-      {shown.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
+      {unshown.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
           <CaptionPlaced style={style} place={placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (

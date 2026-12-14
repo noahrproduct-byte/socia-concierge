@@ -14,7 +14,8 @@ import { stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
 import { sceneSpans, type EdlScene } from "./scenes";
-import { timeline } from "./timeline";
+import { captionPages, timeline } from "./timeline";
+import { captionStyle, LEGACY_STYLE } from "./style";
 import type { Edl, EdlSegment, TranscriptWord } from "./types";
 
 type WordsClip = { id: string; words: TranscriptWord[] | null | undefined; durationSec: number };
@@ -138,8 +139,11 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
 
 // ------------------------------------------------------------------ beats over covered stretches ----
 
-/** A covered stretch with nothing new on screen for longer than this gets beats. */
+/** A stretch with nothing said for longer than this is bare even with the captions on. */
 export const BEAT_GAP = 3;
+/** Covered footage with nothing designed on screen for longer than this gets the stage (founder ad, 2026-12-13: the
+ *  3 s that suits footage left 10 s of a single caption word on black). */
+export const COVER_GAP = 1;
 
 /** The words heard in the finished video, in output seconds. */
 function heard(edl: Edl, clips: WordsClip[]): HeardWord[] {
@@ -148,8 +152,8 @@ function heard(edl: Edl, clips: WordsClip[]): HeardWord[] {
   return edl.segments.flatMap((s, i) => (s.volume === 0 ? [] : spoken(byId.get(s.clipId)?.words).filter((w) => w.startMs / 1000 >= s.in && w.startMs / 1000 < s.out).map((w) => ({ text: w.text.trim(), at: outputSecAt(edl, i, w.startMs / 1000, tl), key: captionKey(s.clipId, w.startMs) }))));
 }
 
-/** Stretches of covered footage (output seconds) where no graphic or line is on screen for longer than BEAT_GAP. */
-export function bareCovers(edl: Edl, clips: WordsClip[]): { at: number; end: number }[] {
+/** Stretches of covered footage (output seconds) where no graphic or line is on screen for longer than `gap`. */
+export function bareCovers(edl: Edl, clips: WordsClip[], gap: number = COVER_GAP): { at: number; end: number }[] {
   const covers = coverSpans(edl);
   if (!covers.length) return [];
   const fps = edl.fps;
@@ -163,10 +167,10 @@ export function bareCovers(edl: Edl, clips: WordsClip[]): { at: number; end: num
     let t = c.at;
     for (const b of busy) {
       if (b.end <= t || b.at >= c.end) continue;
-      if (b.at - t > BEAT_GAP) out.push({ at: r2(t), end: r2(b.at) });
+      if (b.at - t > gap) out.push({ at: r2(t), end: r2(b.at) });
       t = Math.max(t, b.end);
     }
-    if (c.end - t > BEAT_GAP) out.push({ at: r2(t), end: r2(c.end) });
+    if (c.end - t > gap) out.push({ at: r2(t), end: r2(c.end) });
   }
   return out;
 }
@@ -197,6 +201,30 @@ export function uncarried(edl: Edl, clips: WordsClip[]): { at: number; end: numb
 export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
   // The stage over the covered stretches, in Noah's own patterns (coverStage.ts), spelled the brand's way.
   return stageBeats(heard(edl, clips), bareCovers(edl, clips), edl.spellings ?? []).map((b, i) => ({ ...b, id: `beat-${i + 1}` }));
+}
+
+/**
+ * What the stage leaves bare over covered footage, the words carry as the design: each caption that comes on there is
+ * set large in the middle of the frame ("Word pop", for that caption alone; the pages stay as they are). Captions
+ * already styled by the person keep their style. Null when there is nothing to set.
+ */
+export function stageCaptions(edl: Edl, clips: WordsClip[]): Edl | null {
+  if (!edl.captions) return null;
+  const bare = bareCovers(edl, clips, 0.5);
+  if (!bare.length) return null;
+  // The style the renderer draws with (ClipComposition: edl.style ?? LEGACY_STYLE), for the same pages.
+  const spec = captionStyle((edl.style ?? LEGACY_STYLE).captions.preset);
+  const words = Object.fromEntries(clips.map((c) => [c.id, (c.words ?? null) as TranscriptWord[] | null]));
+  const pages = captionPages(edl, words, edl.fps, spec.pageMs, spec.maxWords);
+  const overrides = { ...(edl.captionOverrides ?? {}) };
+  let n = 0;
+  for (const p of pages) {
+    const at = p.from / edl.fps;
+    if (!bare.some((g) => at >= g.at - 0.05 && at < g.end) || overrides[p.key]?.preset) continue;
+    overrides[p.key] = { ...overrides[p.key], preset: "pop" };
+    n++;
+  }
+  return n ? { ...edl, captionOverrides: overrides } : null;
 }
 
 // ------------------------------------------------------------------ one clean look ----

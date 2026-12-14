@@ -2,7 +2,7 @@
 // speech cut ("It's called SOCIA…"); the covered half had stretches of a small caption on black; a rubber stamp and a
 // script ending broke "clean black and white"; a cover's start read as a frozen shot. These pin the fixes.
 import { describe, expect, it } from "vitest";
-import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, keepEveryWord, lookDrift, uncarried, withCommentEnding, wordsCut } from "./keepWords";
+import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { renderPlan } from "./renderCheck";
 import { addScene, sanitizeScenes, withPictures, MAX_SCENES } from "./scenes";
@@ -233,5 +233,28 @@ describe("once the stage is made, a covered stretch still bare is still found (s
     expect(uncarried({ ...covered(), scenes: [beat], captions: null }, [CLIP]).length).toBeGreaterThan(0);
     const two = { ...covered(), covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 44, why: "x" }, { id: "cover-2", clipId: "c1", start: 50, end: 64, why: "x" }], scenes: [beat] };
     expect(uncarried(two, [CLIP]).some((g) => g.at >= 50)).toBe(true);
+  });
+});
+
+describe("what the stage leaves bare over covered footage, the words fill large in the middle (founder ad, 2026-12-13)", () => {
+  const covered = () => cut({ segments: [{ ...seg("s1", 0, 64), role: "opener" }], covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 64, why: "x" }], text: [] });
+  it("captions that come on in a bare covered stretch are set as Word pop, for that caption alone", () => {
+    const e = stageCaptions(covered(), [CLIP])!;
+    const keys = Object.keys(e.captionOverrides ?? {});
+    expect(keys.length).toBeGreaterThan(5);
+    expect(Object.values(e.captionOverrides!).every((o) => o.preset === "pop")).toBe(true);
+    // Never on the picture: every one starts inside the cover.
+    expect(keys.every((k) => Number(k.split("@")[1]) / 1000 >= 35.9)).toBe(true);
+    expect(e.style).toEqual(covered().style);
+  });
+  it("where a graphic is up, the caption keeps its own look; one the person styled is left alone", () => {
+    const beat = { id: "b1", kind: "line" as const, key: "", atSec: 36, dur: 28, text: "Something", beat: true as const };
+    expect(stageCaptions({ ...covered(), scenes: [beat] }, [CLIP])).toBeNull();
+    const first = Object.keys(stageCaptions(covered(), [CLIP])!.captionOverrides!)[0];
+    const mine = stageCaptions({ ...covered(), captionOverrides: { [first]: { preset: "karaoke" } } }, [CLIP])!;
+    expect(mine.captionOverrides![first]).toEqual({ preset: "karaoke" });
+  });
+  it("nothing with the captions off", () => {
+    expect(stageCaptions({ ...covered(), captions: null }, [CLIP])).toBeNull();
   });
 });
