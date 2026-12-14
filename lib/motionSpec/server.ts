@@ -61,26 +61,25 @@ export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[], op
   const spans = sceneSpans({ ...edl, scenes: base }, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps);
   const at = new Map(spans.map((x) => [x.scene.id, { at: x.from / fps, end: (x.from + x.durationInFrames) / fps }]));
   // Only the design step replaces: a card over a moment at review time was put there since, so it stays.
-  const keepWith = (moments: EdlScene[]) => base.filter((s) => {
+  const replacedBy = (m: EdlScene) => (!opts.replace || m.atSec == null ? [] : base.filter((s) => {
     const sp = at.get(s.id);
-    if (!opts.replace || !sp || !overCover(sp.at, sp.end, covers)) return true;
-    return !moments.some((m) => m.atSec != null && m.atSec < sp.end && sp.at < m.atSec + m.dur);
-  });
+    return Boolean(sp && overCover(sp.at, sp.end, covers) && m.atSec! < sp.end && sp.at < m.atSec! + m.dur);
+  }));
   // Within the cut's limits (sanitizeScenes keeps the first MAX_SCENES cards and MAX_BEATS beats, so anything past
-  // them would be lost on the next save): designed moments in time order while there is room. Cards are replaced
-  // only by a moment that is admitted (a second pass, in case room ran out).
-  const admit = (kept: EdlScene[]) => {
-    let cards = kept.filter((s) => !s.beat).length, beatsN = kept.filter((s) => s.beat).length;
-    const admitted = [...motion].sort((a, b) => (a.atSec ?? 0) - (b.atSec ?? 0)).filter((m) => {
-      if (m.beat ? beatsN >= MAX_BEATS : cards >= MAX_SCENES) return false;
-      if (m.beat) beatsN++; else cards++;
-      return true;
-    });
-    return { admitted };
-  };
-  let kept = keepWith(motion);
-  let { admitted } = admit(kept);
-  if (admitted.length < motion.length) { kept = keepWith(admitted); ({ admitted } = admit(kept)); kept = keepWith(admitted); }
+  // them would be lost on the next save). Greedy, in time order: a moment is taken only if the cut, with the cards it
+  // replaces gone and it added, is still within both; otherwise it is left out and replaces nothing. Nothing taken out
+  // ever comes back, so the counts only ever hold.
+  let kept = base;
+  const admitted: EdlScene[] = [];
+  const count = (list: EdlScene[]) => ({ cards: list.filter((s) => !s.beat).length, beats: list.filter((s) => s.beat).length });
+  for (const m of [...motion].sort((a, b) => (a.atSec ?? 0) - (b.atSec ?? 0))) {
+    const gone = new Set(replacedBy(m).map((s) => s.id));
+    const trial = [...kept.filter((s) => !gone.has(s.id)), ...admitted, m];
+    const n = count(trial);
+    if (n.cards > MAX_SCENES || n.beats > MAX_BEATS) continue;
+    kept = kept.filter((s) => !gone.has(s.id));
+    admitted.push(m);
+  }
   const placed = [...kept, ...admitted];
   const have = new Set(placed.map((s) => s.id));
   // Only what this placement left bare: a stretch bare before it stays the automatic check's (#608), as it always was.

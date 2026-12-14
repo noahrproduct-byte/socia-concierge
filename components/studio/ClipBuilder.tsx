@@ -44,6 +44,7 @@ import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/s
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { sampleComposition } from "./sampleComposition";
 import { reviewPicks } from "@/lib/motionSpec/review";
+import { designBasis } from "@/lib/motionSpec/run";
 import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
 import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
@@ -1227,9 +1228,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     // The saved copy comes back (the server's own, its ids renumbered as every save does): the next step starts from
     // what is stored, so the review's frames, and the automatic check after it, match the stored cut.
     const take = async (sent: Edl, next: Edl | null): Promise<Edl | null> => {
-      if (!next || edlRef.current !== sent) return null;
-      commit(next); motionSteps.current++;
-      const saved = await save(next, { own: false });
+      const cur = edlRef.current;
+      // Taken only while nothing the designs rest on has changed here: the voice or music SOCIA added meanwhile is
+      // kept (only the scenes are taken), an edit of the person's is never overwritten.
+      if (!next || !cur || dirtyRef.current || designBasis(cur) !== designBasis(sent)) return null;
+      // Already the cut here (a reload after the design): nothing to take, go on from it.
+      if (JSON.stringify(cur.scenes ?? []) === JSON.stringify(next.scenes ?? [])) return cur;
+      const merged = { ...cur, scenes: next.scenes };
+      commit(merged); motionSteps.current++;
+      const saved = await save(merged, { own: false });
       return saved && edlRef.current === saved ? saved : null;
     };
     void (async () => {
@@ -1237,7 +1244,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         const sent = edl;
         const designed = await take(sent, await step({ step: "design" }));
         if (!designed) return;
-        const picks = reviewPicks(designed.scenes ?? []);
+        const picks = reviewPicks((designed.scenes ?? []).filter((sc) => sc.motion && !sc.motion.reviewed));
         const frames = picks.length ? await sampleComposition(designed, { ...exportProps({ edl: designed, sources, musicUrl, voiceUrls, cleanAudio, watermarkUrl, beat }), trackUrls }, picks).catch(() => []) : [];
         if (frames.length) await take(designed, await step({ step: "review", frames }));
       } finally { setMotionDone(true); }

@@ -377,11 +377,44 @@ describe("over covered footage, designed moments replace SOCIA's older cards (No
     expect(out2.filter((s) => s.beat).length).toBeLessThanOrEqual(MAX_BEATS);
     expect(out2.some((s) => s.id === "motion-1")).toBe(true);
   });
+  it("never past MAX_BEATS, even where leaving one moment out brings its cards back (sentinel's case)", async () => {
+    const { placeMotion } = await import("./server");
+    const { MAX_BEATS } = await import("@/lib/studioClips/scenes");
+    const beats30 = { ...(edl as object), scenes: Array.from({ length: MAX_BEATS }, (_, i) => ({ ...card(`b${i}`, 40 + i * 0.8, 0.8), beat: true as const })) } as never;
+    const D = (id: string, atSec: number) => ({ ...designed, id, atSec, dur: 0.8 });
+    const out = placeMotion(beats30, [D("D1", 36.5), D("D2", 40), D("D3", 41.6)], clips);
+    expect(out.filter((s) => s.beat).length).toBeLessThanOrEqual(MAX_BEATS);
+    // Whatever is taken survives a save: it is inside the cap, so sanitizeScenes keeps it.
+    const { sanitizeScenes } = await import("@/lib/studioClips/scenes");
+    const kept = sanitizeScenes(out, new Set(["c1"]))!;
+    expect(kept.length).toBe(out.length);
+  });
   it("a moment the review removes leaves its stretch to the stage, not bare", async () => {
     const { placeMotion } = await import("./server");
     const out = placeMotion(edl, [designed], clips);
     const removed = placeMotion({ ...(edl as object), scenes: out } as never, [], clips);
     expect(removed.some((s) => s.motion)).toBe(false);
     expect(removed.filter((s) => s.id.startsWith("beat-")).some((b) => b.atSec! < 41.5 && b.atSec! + b.dur > 39)).toBe(true);
+  });
+});
+
+describe("the cut's motion record: designed once, waited for, reviewed after a reload", () => {
+  it("what is due from the record", async () => {
+    const { motionDue, withRun, RUN_STALE_MS } = await import("./run");
+    const e = { segments: [] } as never;
+    const t = Date.parse("2026-12-14T10:00:00Z");
+    expect(motionDue(e, t)).toBe("design");
+    expect(motionDue(withRun(e, { state: "running", at: "2026-12-14T10:00:00Z" }), t + 1000)).toBe("wait");
+    // Cut off mid-run: over, never started again.
+    expect(motionDue(withRun(e, { state: "running", at: "2026-12-14T10:00:00Z" }), t + RUN_STALE_MS + 1)).toBeNull();
+    expect(motionDue(withRun(e, { state: "designed", at: "2026-12-14T10:00:00Z" }), t)).toBe("review");
+    expect(motionDue(withRun(e, { state: "done", at: "2026-12-14T10:00:00Z" }), t)).toBeNull();
+  });
+  it("the basis the designs rest on ignores the voice, music, the check's record and scene ids", async () => {
+    const { designBasis, withRun } = await import("./run");
+    const a = { segments: [{ id: "s1" }], covers: [], text: [], scenes: [{ id: "motion-1", kind: "line", text: "x" }] } as never;
+    const b = withRun({ ...(a as object), voiceAuto: { at: "x" }, voiceover: { on: true }, captions: { source: "voice" }, qc: { state: "pending" }, scenes: [{ id: "g1", kind: "line", text: "x" }] } as never, { state: "running", at: "x" });
+    expect(designBasis(b)).toBe(designBasis(a));
+    expect(designBasis({ ...(a as object), segments: [{ id: "s2" }] } as never)).not.toBe(designBasis(a));
   });
 });
