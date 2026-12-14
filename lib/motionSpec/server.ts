@@ -15,7 +15,7 @@ import { sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl } from "@/lib/studioClips/types";
 import type { Band } from "@/lib/studioClips/placement";
-import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMessage, jsonOf, parseExecute, parseExplore, picked, specText, type ExploreInput, type Moment } from "./prompts";
+import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMessage, jsonOf, parseExecute, parseExplore, parsePick, PICK_SYSTEM, pickMessage, picked, specText, type ExploreInput, type Moment } from "./prompts";
 import { validateSpec, type MotionSpec } from "./spec";
 import { parseReview, REVIEW_SYSTEM, reviewMessage, type Verdict } from "./review";
 
@@ -25,9 +25,9 @@ export const motionSpecOn = (): boolean => process.env.STUDIO_MOTION_SPEC === "1
 export const UNMEASURED_HEAD: Band = { top: 0.3, bottom: 0.66 };
 
 /** Who the call is for (its usage row), and for the evaluation runner, `quiet`: no usage row (it keeps its own ledger). */
-export type Call = { ownerId: string | null; quiet?: boolean; onUsage?: (task: "motion_explore" | "motion_execute" | "motion_review", res: unknown) => void };
+export type Call = { ownerId: string | null; quiet?: boolean; onUsage?: (task: Task, res: unknown) => void };
 
-type Task = "motion_explore" | "motion_execute" | "motion_review";
+export type Task = "motion_explore" | "motion_pick" | "motion_execute" | "motion_review";
 type Content = string | ({ type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } })[];
 
 async function ask(task: Task, system: string, message: Content, call: Call): Promise<unknown> {
@@ -64,7 +64,11 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
 /** Explore: the moments and their concepts. One model call. */
 export async function explore(x: ExploreInput, call: Call): Promise<Moment[]> {
   if (!motionSpecOn()) return [];
-  return parseExplore(await ask("motion_explore", EXPLORE_SYSTEM, exploreMessage(x), call), x);
+  const moments = parseExplore(await ask("motion_explore", EXPLORE_SYSTEM, exploreMessage(x), call), x);
+  if (!moments.length) return [];
+  // The blind pick: a second call scores the concepts shuffled and relabelled; code picks (prompts.ts parsePick).
+  const { message, labels } = pickMessage(moments, x);
+  return parsePick(await ask("motion_pick", PICK_SYSTEM, message, call), moments, labels, x.covered);
 }
 
 export type Executed = { moment: Moment; spec: MotionSpec | null; text: string; errors: string[]; tries: number; covered?: boolean };

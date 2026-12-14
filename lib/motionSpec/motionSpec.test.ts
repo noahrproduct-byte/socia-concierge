@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { validateSpec, MOTION_LIMITS, type MotionSpec } from "./spec";
 import { eased, landedAt, pose, staggerPieces, valueAt } from "./play";
-import { jsonOf, parseExecute, parseExplore, picked, specText, transcriptLines } from "./prompts";
+import { jsonOf, parseExecute, parseExplore, parsePick, pickMessage, picked, SCORES, specText, transcriptLines } from "./prompts";
 import { keepMotion, sanitizeScenes } from "@/lib/studioClips/scenes";
 
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(() => { throw new Error("no model call in a test"); }) } }, effortFor: () => ({}), modelFor: () => "claude-opus-5-5" }));
@@ -134,20 +134,60 @@ describe("explore's and execute's answers", () => {
     ] }, { durationSec: 60, existing: [], covered: [{ at: 6, end: 36 }] });
     expect(m.map((y) => [y.at, y.end])).toEqual([[4, 6], [33, 36]]);
   });
-  it("a moment is kept with a clean concept among its concepts and a pick that is one of them", () => {
+  it("a moment is kept with a clean concept among distinct concepts; it starts clean, the writer's own scores and pick ignored", () => {
     const m = parseExplore({ moments: [
       { at: 4, end: 8, why: "the problem", concepts: [c("a"), c("b", true)], pick: "a" },
       { at: 12, end: 14, concepts: [c("a"), c("b")], pick: "a" },
-      { at: 20, end: 22, concepts: [c("a"), c("b", true)], pick: "z" },
-      { at: 6, end: 9, concepts: [c("a"), c("b", true)], pick: "a" },
-      { at: 41, end: 43, concepts: [c("a"), c("b", true)], pick: "a" },
-      { at: 50, end: 59, concepts: [c("a"), c("b", true)], pick: "b" },
+      { at: 20, end: 22, concepts: [c("a"), c("a", true)] },
+      { at: 6, end: 9, concepts: [c("a"), c("b", true)] },
+      { at: 41, end: 43, concepts: [c("a"), c("b", true)] },
+      { at: 50, end: 59, concepts: [c("a"), c("b", true)] },
     ] }, x);
     expect(m.map((y) => [y.at, y.end])).toEqual([[4, 8], [50, 56]]);
-    // Scores outside 1 to 5 are dropped; a clean pick designs nothing.
-    expect(m[0].concepts[0].scores).toEqual({ relevance: 4 });
-    expect(picked(m[0])?.idea).toBe("Idea a");
-    expect(picked(m[1])).toBeNull();
+    expect(m[0].concepts[0].scores).toEqual({});
+    expect(m.every((y) => picked(y) === null)).toBe(true);
+  });
+  describe("the blind pick (explore finding: the writer always picked its first concept)", () => {
+    const S = (n: number) => Object.fromEntries(SCORES.map((k) => [k, n]));
+    const moments = parseExplore({ moments: [
+      { at: 2, end: 5, concepts: [c("a"), c("b"), c("c", true)] },
+      { at: 33, end: 37, concepts: [c("a"), c("b", true)] },
+    ] }, { durationSec: 60, existing: [], covered: [{ at: 32, end: 60 }] });
+    const x2 = { words: [{ at: 2.1, text: "Hello" }], covered: [{ at: 32, end: 60 }], asked: "", durationSec: 60 } as never;
+    it("shows the concepts shuffled under new labels, with no writer's order, scores or pick", () => {
+      const { message, labels } = pickMessage(moments, x2);
+      expect(Object.values(labels[0]).sort()).toEqual(["a", "b", "c"]);
+      expect(Object.keys(labels[0])).toEqual(["1", "2", "3"]);
+      expect(message).not.toMatch(/"a"|pick|score/i);
+      expect(message).toContain("on camera");
+      expect(message).toContain("over covered footage");
+      // The same cut always shows the same order.
+      expect(pickMessage(moments, x2).labels).toEqual(labels);
+    });
+    it("picks the highest total; on camera a design must beat clean by the margin, a tie stays clean", () => {
+      const { labels } = pickMessage(moments, x2);
+      const lab = (i: number, id: string) => Object.entries(labels[i]).find(([, v]) => v === id)![0];
+      const answer = (m0: Record<string, number>, m1: Record<string, number>) => ({ moments: [
+        { m: 1, scores: Object.fromEntries(Object.entries(m0).map(([id, n]) => [lab(0, id), S(n)])) },
+        { m: 2, scores: Object.fromEntries(Object.entries(m1).map(([id, n]) => [lab(1, id), S(n)])) },
+      ] });
+      // On camera b (32) beats clean (24) by more than the margin; covered, a and clean tie at 32, so it stays clean.
+      let got = parsePick(answer({ a: 3, b: 4, c: 3 }, { a: 4, b: 4 }), moments, labels, [{ at: 32, end: 60 }]);
+      expect(got.map((m) => m.pick)).toEqual(["b", "b"]);
+      expect(picked(got[1])).toBeNull();
+      // Over covered footage no margin: a design ahead by any amount wins.
+      got = parsePick(answer({ a: 3, b: 3, c: 3 }, { a: 4, b: 3 }), moments, labels, [{ at: 32, end: 60 }]);
+      expect(got.map((m) => m.pick)).toEqual(["c", "a"]);
+      // On camera a design ahead of clean by less than the margin (26 against 24) stays clean.
+      const near = { moments: [{ m: 1, scores: { [lab(0, "a")]: { ...S(3), appeal: 5 }, [lab(0, "b")]: S(3), [lab(0, "c")]: S(3) } }] };
+      expect(parsePick(near, moments, labels, [{ at: 32, end: 60 }])[0].pick).toBe("c");
+    });
+    it("a moment the pick did not score, or a clean it did not weigh, stays clean", () => {
+      const { labels } = pickMessage(moments, x2);
+      expect(parsePick(null, moments, labels, []).map((m) => m.pick)).toEqual(["c", "b"]);
+      const noClean = { moments: [{ m: 1, scores: Object.fromEntries(Object.entries(labels[0]).filter(([, id]) => id !== "c").map(([l]) => [l, S(5)])) }] };
+      expect(parsePick(noClean, moments, labels, [])[0].pick).toBe("c");
+    });
   });
   it("JSON out of fences and prose; execute needs a spec object", () => {
     expect(jsonOf("Here:\n```json\n{\"spec\":{\"v\":1},\"text\":\"Hi\"}\n```")).toEqual({ spec: { v: 1 }, text: "Hi" });

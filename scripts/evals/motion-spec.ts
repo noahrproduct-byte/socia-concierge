@@ -1,5 +1,5 @@
 // The motion spec's test arms on one case (lib/motionSpec; docs/finance/creative-freedom-investigation-2026-12-13.md):
-//   --arm explore   explore only: the moments, the concepts, their scores and the picks (one Opus call)
+//   --arm explore   explore only: the moments and concepts (one Opus call), then the blind pick scoring them (one more)
 //   --arm full      explore, then execute every picked concept, each spec through the validator (one retry each)
 //   --arm review    the case's designed moments (the full arm's .case.json) reviewed from --frames <frames.json>
 //                   ([{t, why, data (JPEG base64), seq (the moment's id)}], drawn from the composition, e.g. in the
@@ -50,13 +50,15 @@ async function main() {
 
   const { anthropic, modelFor, wellFormed } = await import("../../lib/anthropic");
   const { TASKS } = await import("../../lib/ai/tasks");
-  const { EXPLORE_SYSTEM, EXECUTE_SYSTEM, exploreMessage, MAX_MOMENTS } = await import("../../lib/motionSpec/prompts");
+  const { EXPLORE_SYSTEM, EXECUTE_SYSTEM, PICK_SYSTEM, exploreMessage, MAX_MOMENTS } = await import("../../lib/motionSpec/prompts");
   const { exploreInput, explore, execute, motionScenes, reviewMoments, revise } = await import("../../lib/motionSpec/server");
   const { priceOf, sizeOf, worstCaseUsd, SpendGuard } = await import("../../lib/studioClips/evals/spendGuard");
   const x = exploreInput(edl, clips, { asked });
 
   // The worst case before anything is sent: explore once, and for the full arm two execute calls per moment.
   const exploreSize = sizeOf({ max_tokens: TASKS.motion_explore.maxTokens, system: EXPLORE_SYSTEM, messages: [{ content: exploreMessage(x) }] });
+  // The blind pick sees at most the whole transcript again and three 200-character concepts per moment.
+  const pickSize = { chars: PICK_SYSTEM.length + exploreMessage(x).length + MAX_MOMENTS * 3 * 220, maxTokens: TASKS.motion_pick.maxTokens, images: 0 };
   const executeSize = sizeOf({ max_tokens: TASKS.motion_execute.maxTokens, system: EXECUTE_SYSTEM, messages: [{ content: "x".repeat(4000) }] });
   // The review arm: one review (frames counted at their size) and at most one revision per designed moment.
   const designedN = (edl.scenes ?? []).filter((sc) => sc.motion).length;
@@ -64,8 +66,8 @@ async function main() {
   const reviewSize = withImages({ chars: 20000, maxTokens: TASKS.motion_review.maxTokens, images: frameCount });
   const worst = arm === "review"
     ? worstCaseUsd(reviewSize, priceOf(modelFor("motion_review"))) + designedN * worstCaseUsd(executeSize, priceOf(modelFor("motion_execute")))
-    : worstCaseUsd(exploreSize, priceOf(modelFor("motion_explore"))) + (arm === "full" ? MAX_MOMENTS * 2 * worstCaseUsd(executeSize, priceOf(modelFor("motion_execute"))) : 0);
-  console.log(arm === "review" ? `Arm review: a review on ${modelFor("motion_review")} of ${designedN} designed moment${designedN === 1 ? "" : "s"}, then at most one revision each on ${modelFor("motion_execute")}. Worst case ${money(worst)}.` : `Arm ${arm}: explore on ${modelFor("motion_explore")}${arm === "full" ? `, then up to ${MAX_MOMENTS * 2} execute calls on ${modelFor("motion_execute")}` : ""}. Worst case ${money(worst)}.`);
+    : worstCaseUsd(exploreSize, priceOf(modelFor("motion_explore"))) + worstCaseUsd(pickSize, priceOf(modelFor("motion_pick"))) + (arm === "full" ? MAX_MOMENTS * 2 * worstCaseUsd(executeSize, priceOf(modelFor("motion_execute"))) : 0);
+  console.log(arm === "review" ? `Arm review: a review on ${modelFor("motion_review")} of ${designedN} designed moment${designedN === 1 ? "" : "s"}, then at most one revision each on ${modelFor("motion_execute")}. Worst case ${money(worst)}.` : `Arm ${arm}: explore on ${modelFor("motion_explore")}, the blind pick on ${modelFor("motion_pick")}${arm === "full" ? `, then up to ${MAX_MOMENTS * 2} execute calls on ${modelFor("motion_execute")}` : ""}. Worst case ${money(worst)}.`);
   if (flag("--estimate")) return;
 
   // The budget is for the ledger as a whole (every runner writes the same one next to the results), so a second run
@@ -89,7 +91,7 @@ async function main() {
     // Made well-formed exactly as SOCIA's client would before sending (guarded.ts's recorder does the same).
     const res = (await send(client as unknown as Client, { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) })) as { usage?: Record<string, number>; stop_reason?: string };
     const cost = guard.record(String(params.model), res.usage ?? null, size);
-    const task = params.max_tokens === TASKS.motion_explore.maxTokens ? "motion_explore" : params.max_tokens === TASKS.motion_review.maxTokens ? "motion_review" : "motion_execute";
+    const task = params.max_tokens === TASKS.motion_explore.maxTokens ? "motion_explore" : params.max_tokens === TASKS.motion_pick.maxTokens ? "motion_pick" : params.max_tokens === TASKS.motion_review.maxTokens ? "motion_review" : "motion_execute";
     calls.push({ task, usd: cost.usd, basis: cost.basis, stop: res.stop_reason ?? null });
     appendFileSync(ledger, `${JSON.stringify({ at: new Date().toISOString(), runner: "motion-spec", task, model: params.model, usd: cost.usd, basis: cost.basis })}\n`);
     return res;
