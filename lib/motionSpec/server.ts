@@ -60,7 +60,7 @@ export async function explore(x: ExploreInput, call: Call): Promise<Moment[]> {
   return parseExplore(await ask("motion_explore", EXPLORE_SYSTEM, exploreMessage(x), call), x);
 }
 
-export type Executed = { moment: Moment; spec: MotionSpec | null; text: string; errors: string[]; tries: number };
+export type Executed = { moment: Moment; spec: MotionSpec | null; text: string; errors: string[]; tries: number; covered?: boolean };
 
 /** Execute: one picked concept as a valid spec, or null with why. At most two model calls. */
 export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<Executed> {
@@ -74,18 +74,19 @@ export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<E
     const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, tries > 1 ? errors : undefined), call));
     if (!got) { errors = ["no spec in the answer"]; continue; }
     const v = validateSpec(got.spec, contextFor(input));
-    if (v.ok) return { moment: m, spec: v.spec, text: fallbackText(v.spec, got.text), errors: [], tries };
+    if (v.ok) return { moment: m, spec: v.spec, text: fallbackText(v.spec, got.text), errors: [], tries, covered };
     errors = v.errors;
   }
-  return { moment: m, spec: null, text: "", errors, tries: 2 };
+  return { moment: m, spec: null, text: "", errors, tries: 2, covered };
 }
 
-/** The scenes a set of executed moments becomes: a line carrying its spec, placed by time; over covered footage, a beat. */
-export function motionScenes(done: Executed[], x: Pick<ExploreInput, "covered">): EdlScene[] {
+/** The scenes a set of executed moments becomes: a line carrying its spec, placed by time; over covered footage, a beat (not counted against MAX_SCENES). */
+export function motionScenes(done: Executed[]): EdlScene[] {
   return done.flatMap((d, i) => {
     const spec = d.spec;
     if (!spec || !d.text) return [];
-    const beat = x.covered.some((c) => d.moment.at >= c.at - 0.05 && d.moment.at + spec.dur <= c.end + 0.05);
+    // Over covered footage exactly when execute was told so (the spec runs no longer than its moment).
+    const beat = Boolean(d.covered);
     return [{ id: `motion-${i + 1}`, kind: "line" as const, key: "", atSec: d.moment.at, dur: spec.dur, text: d.text, motion: spec, ...(beat ? { beat: true as const } : {}) }];
   });
 }

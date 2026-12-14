@@ -11,7 +11,7 @@
 // word's time in it), not to a time in the output, so it stays on its words
 // through trims and moves, and goes when its words are cut out. Pure,
 // unit-tested (scenes.test.ts). Drawn by components/studio/remotion/SceneLayer.tsx.
-import { validateSpec, type MotionSpec } from "@/lib/motionSpec/spec";
+import type { MotionSpec } from "@/lib/motionSpec/spec";
 import { captionKey } from "./captionMotion";
 import { iconFor, isSceneIcon, type SceneIconId } from "./sceneIcons";
 import { sanitizeArt, type SceneArt } from "./sceneArt";
@@ -81,7 +81,8 @@ export type EdlScene = {
   /** counter: the number on its own, big over the picture, with no card behind it (Noah, 2026-12-11: "just the number itself") */
   plain?: true;
   /** line: a designed moment played from its motion spec (lib/motionSpec/spec.ts) by MotionLayer; the line's own text is
-   *  what it falls back to and what the editor shows */
+   *  what the editor shows. Always the server's: written only where it was made and checked (lib/motionSpec/server.ts),
+   *  never taken from the browser (sanitizeScenes drops it; the save keeps the stored one, keepMotion) */
   motion?: MotionSpec;
 };
 
@@ -361,9 +362,6 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
       if (items.length < 2) continue;
       scene.items = items;
     } else if (!scene.text) continue;
-    // A designed moment keeps its spec only while it is a valid one; its words were checked against the speech when it was
-    // made (lib/motionSpec/server.ts), and a person may change them as they change a line's.
-    if (kind === "line" && o.motion) { const v = validateSpec(o.motion, { heard: [], anyWords: true, covered: true }); if (v.ok) scene.motion = v.spec; }
     if (isBeat) { scene.beat = true; beats++; }
     out.push(scene);
   }
@@ -488,4 +486,19 @@ export function addScene(edl: Edl, words: Record<string, TranscriptWord[] | null
   // The cap counts the graphics, not the beats over covered footage (keepWords.ts), which stay unless this one lands on them.
   const graphics = [...kept.filter((x) => !x.scene.beat).slice(0, MAX_SCENES - 1), mine];
   return [...graphics, ...kept.filter((x) => x.scene.beat)].sort((a, b) => a.from - b.from).map((x, k) => ({ ...x.scene, id: x.scene.beat ? `beat-${k + 1}` : `g${k + 1}` }));
+}
+
+/**
+ * The designed moments a save keeps: a spec is never taken from the browser. A line still where the stored one was
+ * (same second, same words) keeps the stored scene's spec, checked when it was made; moved or reworded, it is a plain
+ * line. Scene ids are renumbered by sanitizeScenes, so the match is by place and words.
+ */
+export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | undefined): EdlScene[] | undefined {
+  const made = (stored ?? []).filter((s) => s.motion && s.kind === "line" && s.atSec != null);
+  if (!scenes) return scenes;
+  return scenes.map((sc) => {
+    const { motion: _sent, ...rest } = sc;
+    const was = sc.kind === "line" && sc.atSec != null ? made.find((m) => Math.abs(m.atSec! - sc.atSec!) < 0.01 && m.text === sc.text) : undefined;
+    return was?.motion ? { ...rest, motion: was.motion, dur: was.dur } : rest;
+  });
 }

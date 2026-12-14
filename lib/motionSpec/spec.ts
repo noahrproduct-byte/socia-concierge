@@ -10,8 +10,9 @@
 import { isSceneIcon, type SceneIconId } from "@/lib/studioClips/sceneIcons";
 import { isSfxId, type SfxId } from "@/lib/studioClips/sfxLibrary";
 import type { Band } from "@/lib/studioClips/placement";
+import { pose } from "./play";
 
-export const MOTION_LIMITS = { layers: 24, durSec: 6, minDurSec: 0.6, cues: 4, keys: 12, textChars: 60, staggerStep: 0.5 } as const;
+export const MOTION_LIMITS = { layers: 24, durSec: 6, minDurSec: 0.8, cues: 4, keys: 12, textChars: 60, staggerStep: 0.5 } as const;
 /** Where layers may sit: clear of the frame's edges and of the apps' own buttons at the bottom and right. */
 export const SAFE = { left: 0.06, right: 0.94, top: 0.1, bottom: 0.8 } as const;
 
@@ -61,8 +62,8 @@ export type SpecContext = {
   head?: Band | null;
   /** the moment is over covered footage: the dark field, no face to keep clear of */
   covered?: boolean;
-  /** the shape only, not the words: a spec already checked against the speech, kept as a person edits it */
-  anyWords?: boolean;
+  /** the moment's own length: a spec runs no longer than the words it was checked against */
+  maxDur?: number;
 };
 
 const SMALL = new Set("a an the and or but so of to in on at for with from by is are was were be it its it's this that these those i you your we our they them he she his her my me us not no yes just".split(" "));
@@ -102,6 +103,35 @@ function checkAnim(anim: Anim | undefined, dur: number, where: string, errors: s
   }
 }
 
+/** How often placement is checked through a moment, seconds. */
+const STEP = 0.05;
+
+function placementError(l: Layer, s: MotionSpec, ctx: SpecContext): string | null {
+  const at = layerBox(l);
+  const w0 = at.right - at.left, h0 = at.bottom - at.top;
+  // A stagger's pieces start up to |from.y| off their line, and up to from.scale their size.
+  const st = l.type === "text" ? l.stagger : undefined;
+  const dy = Math.abs(st?.from?.y ?? 0), grow = Math.max(1, st?.from?.scale ?? 1);
+  const full = (l.type === "shape" || l.type === "window") && l.w >= 0.98 && l.h >= 0.98;
+  const face = ctx.head && !ctx.covered && s.backdrop !== "solid" && l.type !== "window" ? ctx.head : null;
+  for (let t = 0; t <= s.dur + 1e-6; t += STEP) {
+    const p = pose(l.anim, t), cam = pose(s.camera, t);
+    if (p.opacity <= 0.02 || p.scale <= 0.01 || cam.scale <= 0.01) continue;
+    const k = p.scale * cam.scale * grow;
+    // Worked in the frame's own proportions (height 16/9 of the width), where a turn is a turn.
+    const A = 16 / 9, rad = (cam.rotate * Math.PI) / 180;
+    const ox = (l.x + p.x - 0.5) * cam.scale, oy = (l.y + p.y - 0.5) * cam.scale * A;
+    const cx = 0.5 + ox * Math.cos(rad) - oy * Math.sin(rad) + cam.x, cy = 0.5 + (ox * Math.sin(rad) + oy * Math.cos(rad)) / A + cam.y;
+    let hw = (w0 * k) / 2, hh = (h0 * k) / 2 + dy * cam.scale;
+    // Turned at all: the box's whole reach, its half diagonal, every way.
+    if (Math.abs(((p.rotate + cam.rotate) % 180 + 180) % 180) > 0.5) { const r = Math.hypot(hw, hh * A); hw = r; hh = r / A; }
+    const b = { left: cx - hw, right: cx + hw, top: cy - hh, bottom: cy + hh };
+    if (!full && (b.left < SAFE.left - 0.005 || b.right > SAFE.right + 0.005 || b.top < SAFE.top - 0.005 || b.bottom > SAFE.bottom + 0.005)) return `outside the safe zone at ${t.toFixed(2)} s`;
+    if (face && Math.min(b.bottom, face.bottom) - Math.max(b.top, face.top) > 0.02) return `over the face (${face.top.toFixed(2)} to ${face.bottom.toFixed(2)} of the height) at ${t.toFixed(2)} s`;
+  }
+  return null;
+}
+
 /**
  * Whether a spec may be played, and why not. Errors are plain sentences for the log and for the model's one retry;
  * a spec with any error is rejected whole.
@@ -112,6 +142,7 @@ export function validateSpec(raw: unknown, ctx: SpecContext): { ok: true; spec: 
   if (!s || typeof s !== "object" || s.v !== 1) return { ok: false, errors: ["not a motion spec (v 1)"] };
   if (!num(s.dur) || s.dur < MOTION_LIMITS.minDurSec || s.dur > MOTION_LIMITS.durSec) errors.push(`dur: ${MOTION_LIMITS.minDurSec} to ${MOTION_LIMITS.durSec} seconds`);
   const dur = num(s.dur) ? s.dur : 0;
+  if (ctx.maxDur != null && dur > ctx.maxDur + 0.05) errors.push(`dur: at most ${ctx.maxDur.toFixed(2)} s, the moment's length`);
   if (!["none", "dim", "solid"].includes(s.backdrop)) errors.push("backdrop: none, dim or solid");
   if (!ctx.covered && s.backdrop === "solid") errors.push("backdrop: solid only over covered footage");
   if (!Array.isArray(s.layers) || !s.layers.length) errors.push("layers: at least one");
@@ -120,6 +151,7 @@ export function validateSpec(raw: unknown, ctx: SpecContext): { ok: true; spec: 
   const said = new Set(ctx.heard.flatMap((t) => t.split(/\s+/)).map(norm).filter(Boolean));
   const spelled = new Set((ctx.spellings ?? []).flatMap((t) => t.split(/\s+/)).map(norm));
   const ids = new Set<string>();
+  const shaped: { l: Layer; where: string }[] = [];
   layers.forEach((l, i) => {
     const where = `layer ${i + 1}${l && typeof l.id === "string" ? ` (${l.id})` : ""}`;
     if (!l || typeof l !== "object" || typeof l.id !== "string" || !l.id) { errors.push(`${where}: needs an id`); return; }
@@ -128,20 +160,33 @@ export function validateSpec(raw: unknown, ctx: SpecContext): { ok: true; spec: 
     if (!num(l.x) || !num(l.y)) { errors.push(`${where}: x and y`); return; }
     if (l.type === "text") {
       if (typeof l.text !== "string" || !l.text.trim() || l.text.length > MOTION_LIMITS.textChars) errors.push(`${where}: text of 1 to ${MOTION_LIMITS.textChars} characters`);
+      if (typeof l.text === "string" && /[\u2013\u2014]/.test(l.text)) errors.push(`${where}: no dashes as punctuation in the text`);
+      if (l.maxWidth != null && (!num(l.maxWidth) || l.maxWidth < 0.1 || l.maxWidth > SAFE.right - SAFE.left)) errors.push(`${where}: maxWidth 0.1 to ${(SAFE.right - SAFE.left).toFixed(2)}`);
+      if (l.weight != null && ![400, 500, 600, 700, 800].includes(l.weight)) errors.push(`${where}: weight 400, 500, 600, 700 or 800`);
+      if (l.italic != null && typeof l.italic !== "boolean") errors.push(`${where}: italic true or false`);
       if (!num(l.size) || l.size < 0.025 || l.size > 0.3) errors.push(`${where}: size 0.025 to 0.3`);
       if (!(TOKENS as readonly string[]).includes(l.color)) errors.push(`${where}: colour is one of ${TOKENS.join(", ")}`);
       // Every word on screen was said, or is the brand's own spelling; every figure was said as it is shown.
-      if (!ctx.anyWords) for (const w of (l.text ?? "").split(/\s+/).map(norm).filter(Boolean)) {
+      for (const w of (l.text ?? "").split(/\s+/).map(norm).filter(Boolean)) {
         if (SMALL.has(w) && !/\d/.test(w)) continue;
         if (!said.has(w) && !spelled.has(w)) errors.push(`${where}: "${w}" was not said here`);
       }
       if (l.stagger) {
         if (!["word", "letter"].includes(l.stagger.by) || !num(l.stagger.step) || l.stagger.step < 0 || l.stagger.step > MOTION_LIMITS.staggerStep) errors.push(`${where}: stagger by word or letter, step 0 to ${MOTION_LIMITS.staggerStep} s`);
+        const st = l.stagger as { dur?: unknown; from?: Record<string, unknown> };
+        if (st.dur != null && (!num(st.dur) || st.dur < 0.05 || st.dur > 1.5)) errors.push(`${where}: stagger dur 0.05 to 1.5 s`);
+        const f = st.from;
+        if (!f || typeof f !== "object") errors.push(`${where}: stagger needs from (where each piece comes from)`);
+        else {
+          const bad = (k: string, lo: number, hi: number) => f[k] != null && (!num(f[k]) || (f[k] as number) < lo || (f[k] as number) > hi);
+          if (bad("y", -0.1, 0.1) || bad("opacity", 0, 1) || bad("scale", 0, 2) || bad("blur", 0, 40)) errors.push(`${where}: stagger from y -0.1 to 0.1, opacity 0 to 1, scale 0 to 2, blur 0 to 40`);
+        }
       }
     } else if (l.type === "shape") {
       if (!["rect", "circle", "line"].includes(l.shape)) errors.push(`${where}: shape is rect, circle or line`);
       if (!num(l.w) || !num(l.h) || l.w <= 0 || l.h <= 0 || l.w > 1 || l.h > 1) errors.push(`${where}: w and h within the frame`);
       if (!(TOKENS as readonly string[]).includes(l.color)) errors.push(`${where}: colour is one of ${TOKENS.join(", ")}`);
+      if (l.radius != null && (!num(l.radius) || l.radius < 0 || l.radius > 0.5)) errors.push(`${where}: radius 0 to 0.5`);
     } else if (l.type === "icon") {
       if (!isSceneIcon(l.icon)) errors.push(`${where}: icon from SOCIA's set`);
       if (!num(l.size) || l.size <= 0 || l.size > 0.4) errors.push(`${where}: size up to 0.4`);
@@ -149,22 +194,23 @@ export function validateSpec(raw: unknown, ctx: SpecContext): { ok: true; spec: 
     } else if (l.type === "window") {
       if (s.backdrop === "solid") errors.push(`${where}: no window onto the video over the dark field (the footage there is covered)`);
       if (!num(l.w) || !num(l.h) || l.w <= 0 || l.h <= 0 || l.w > 1 || l.h > 1) errors.push(`${where}: w and h within the frame`);
+      if (l.radius != null && (!num(l.radius) || l.radius < 0 || l.radius > 0.5)) errors.push(`${where}: radius 0 to 0.5`);
     } else {
       errors.push(`${where}: type is text, shape, icon or window`);
       return;
     }
     checkAnim(l.anim, dur, where, errors);
-    // Where it rests: inside the safe zone, and off the face when the person is seen.
-    const b = layerBox(l);
-    const full = l.type !== "text" && l.type !== "icon" && l.w >= 0.98 && l.h >= 0.98;
-    if (!full && (b.left < SAFE.left - 0.005 || b.right > SAFE.right + 0.005 || b.top < SAFE.top - 0.005 || b.bottom > SAFE.bottom + 0.005)) errors.push(`${where}: outside the safe zone`);
-    if (ctx.head && !ctx.covered && s.backdrop !== "solid" && l.type !== "window" && !full) {
-      const over = Math.min(b.bottom, ctx.head.bottom) - Math.max(b.top, ctx.head.top);
-      if (over > 0.02) errors.push(`${where}: over the face (${ctx.head.top.toFixed(2)} to ${ctx.head.bottom.toFixed(2)} of the height)`);
-    }
+    shaped.push({ l, where });
   });
   checkAnim(s.camera, dur, "camera", errors);
   if (s.camera && Object.keys(s.camera).some((p) => p === "opacity" || p === "blur")) errors.push("camera: x, y, scale or rotate only");
+  // Where each layer is drawn, all through the moment (its own moves, the stage camera and a stagger's offsets, as the
+  // player draws them): inside the safe zone, and off the face when the person is seen. Checked only once everything
+  // above holds, so the numbers are sound. A full-frame shape may pass the safe zone (a wash), never the face.
+  if (!errors.length) for (const { l, where } of shaped) {
+    const err = placementError(l, s, ctx);
+    if (err) errors.push(`${where}: ${err}`);
+  }
   const cues = s.sound ?? [];
   if (!Array.isArray(cues) || cues.length > MOTION_LIMITS.cues) errors.push(`sound: at most ${MOTION_LIMITS.cues} cues`);
   else for (const c of cues) if (!num(c?.t) || c.t < 0 || c.t > dur || !isSfxId(c.sfx)) errors.push("sound: each cue a library sound within the moment");

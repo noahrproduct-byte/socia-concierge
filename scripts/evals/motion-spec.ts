@@ -11,9 +11,9 @@
 //
 //   STUDIO_MOTION_SPEC=1 npx tsx scripts/evals/motion-spec.ts --case founder-case.json --asked-file prompt.txt \
 //     --spell SOCIA --arm explore --run-model --budget 2 --out out/motion-explore.json
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fail, flag, ledgerPath, money, refusal, value } from "./guarded";
+import { fail, flag, ledgerPath, money, priorSpendArg, refusal, value } from "./guarded";
 
 type Client = { messages: { create: (p: unknown) => Promise<unknown> } };
 /** The one send: the request exactly as lib/motionSpec/server.ts built it (its model, limit and effort from the registry). */
@@ -22,9 +22,10 @@ const send = (client: Client, params: Record<string, unknown>) => client.message
 async function main() {
   const arm = value("--arm") ?? "explore";
   if (arm !== "explore" && arm !== "full") fail("--arm is explore or full. Nothing was run.");
+  // The switch first: with it off nothing else is read.
+  if (!flag("--estimate") && process.env.STUDIO_MOTION_SPEC !== "1") fail("STUDIO_MOTION_SPEC is not 1, so the motion spec is off. Nothing was run.");
   const stop = refusal("The motion spec run calls Opus.");
   if (stop) fail(stop);
-  if (!flag("--estimate") && process.env.STUDIO_MOTION_SPEC !== "1") fail("STUDIO_MOTION_SPEC is not 1, so the motion spec is off. Nothing was run.");
   const casePath = value("--case");
   if (!casePath) fail("Give the case: --case <file.json> with {edl, words}. Nothing was run.");
   const kase = JSON.parse(readFileSync(resolve(casePath!), "utf8")) as { edl: import("../../lib/studioClips/types").Edl; words: import("../../lib/studioClips/types").TranscriptWord[] };
@@ -36,7 +37,7 @@ async function main() {
   const clipId = edl.segments[0]?.clipId;
   const clips = [{ id: clipId, words: kase.words, durationSec: Math.max(...kase.words.map((w) => w.endMs)) / 1000 }];
 
-  const { anthropic, modelFor } = await import("../../lib/anthropic");
+  const { anthropic, modelFor, wellFormed } = await import("../../lib/anthropic");
   const { TASKS } = await import("../../lib/ai/tasks");
   const { EXPLORE_SYSTEM, EXECUTE_SYSTEM, exploreMessage, MAX_MOMENTS } = await import("../../lib/motionSpec/prompts");
   const { exploreInput, explore, execute, motionScenes } = await import("../../lib/motionSpec/server");
@@ -50,10 +51,14 @@ async function main() {
   console.log(`Arm ${arm}: explore on ${modelFor("motion_explore")}${arm === "full" ? `, then up to ${MAX_MOMENTS * 2} execute calls on ${modelFor("motion_execute")}` : ""}. Worst case ${money(worst)}.`);
   if (flag("--estimate")) return;
 
+  // The budget is for the ledger as a whole (every runner writes the same one next to the results), so a second run
+  // after a partial one spends only what is left, never the budget again. --prior-spend adds spend made elsewhere.
   const budget = Number(value("--budget") ?? 3);
-  const guard = new SpendGuard(budget, priceOf(modelFor("motion_explore")));
   const out = resolve(value("--out")!);
   const ledger = ledgerPath(out);
+  const before = (existsSync(ledger) ? readFileSync(ledger, "utf8").split("\n").filter(Boolean).map((l) => { try { return Number(JSON.parse(l).usd) || 0; } catch { return 0; } }) : []).reduce((a, b) => a + b, 0) + (priorSpendArg() ?? 0);
+  const guard = new SpendGuard(budget, priceOf(modelFor("motion_explore")), before);
+  console.log(`Already spent on this ledger: ${money(before)} of ${money(budget)}.`);
   const Anthropic = (await import("@anthropic-ai/sdk")).default;
   const client = new Anthropic({ maxRetries: 0 });
   const calls: { task: string; usd: number; basis: string; stop: string | null }[] = [];
@@ -64,7 +69,8 @@ async function main() {
     const size = sizeOf(params);
     const ok = guard.allows([size], [priceOf(String(params.model))]);
     if (!ok.ok) throw new Error(`Not sent: ${ok.reason}`);
-    const res = (await send(client as unknown as Client, params)) as { usage?: Record<string, number>; stop_reason?: string };
+    // Made well-formed exactly as SOCIA's client would before sending (guarded.ts's recorder does the same).
+    const res = (await send(client as unknown as Client, { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) })) as { usage?: Record<string, number>; stop_reason?: string };
     const cost = guard.record(String(params.model), res.usage ?? null, size);
     const task = params.max_tokens === TASKS.motion_explore.maxTokens ? "motion_explore" : "motion_execute";
     calls.push({ task, usd: cost.usd, basis: cost.basis, stop: res.stop_reason ?? null });
@@ -74,20 +80,21 @@ async function main() {
 
   const call = { ownerId: null, quiet: true };
   const result: Record<string, unknown> = { arm, case: casePath, at: new Date().toISOString() };
+  const done: Awaited<ReturnType<typeof execute>>[] = [];
   try {
     const moments = await explore(x, call);
     result.moments = moments;
-    if (arm === "full") {
-      const done = [];
-      for (const m of moments) done.push(await execute(m, x, call));
-      result.executed = done.map((d) => ({ at: d.moment.at, pick: d.moment.pick, ok: Boolean(d.spec), tries: d.tries, errors: d.errors, text: d.text }));
-      const scenes = motionScenes(done, x);
-      result.scenes = scenes;
-      // The case with the designed moments added, for the studio lab to play.
-      writeFileSync(out.replace(/\.json$/, ".case.json"), JSON.stringify({ ...kase, edl: { ...kase.edl, scenes: [...(kase.edl.scenes ?? []), ...scenes] } }, null, 2));
-    }
+    if (arm === "full") for (const m of moments) done.push(await execute(m, x, call));
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
+  }
+  // What was made is written even when the run stopped part way: those calls are paid for.
+  if (done.length) {
+    result.executed = done.map((d) => ({ at: d.moment.at, pick: d.moment.pick, ok: Boolean(d.spec), tries: d.tries, errors: d.errors, text: d.text }));
+    const scenes = motionScenes(done);
+    result.scenes = scenes;
+    // The case with the designed moments added, for the studio lab to play.
+    writeFileSync(out.replace(/\.json$/, ".case.json"), JSON.stringify({ ...kase, edl: { ...kase.edl, scenes: [...(kase.edl.scenes ?? []), ...scenes] } }, null, 2));
   }
   result.calls = calls;
   result.spentUsd = guard.spentUsd;

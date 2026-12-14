@@ -1,6 +1,6 @@
 // Playing a motion spec (spec.ts): a property's value at a moment in time, and each word of a staggered line. Pure,
 // so the player (components/studio/remotion/MotionLayer.tsx), the editor and the tests agree on every frame.
-import type { Anim, Ease, Key, Prop, TextLayer } from "./spec";
+import type { Anim, Ease, Key, MotionSpec, Prop, TextLayer } from "./spec";
 
 /** Each property's value when it has no keys: in place, full size, upright, seen, sharp. */
 export const REST: Record<Prop, number> = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 };
@@ -41,7 +41,8 @@ export function pose(anim: Anim | undefined, t: number): Record<Prop, number> {
 export function staggerPieces(l: TextLayer, t: number): { text: string; y: number; opacity: number; scale: number; blur: number }[] {
   const pieces = l.stagger?.by === "letter" ? [...l.text] : l.text.split(/(\s+)/).filter((x) => x.length);
   if (!l.stagger) return [{ text: l.text, y: 0, opacity: 1, scale: 1, blur: 0 }];
-  const { step, dur = 0.4, from } = l.stagger;
+  const { step, dur = 0.4 } = l.stagger;
+  const from = l.stagger.from ?? {};
   let n = 0;
   return pieces.map((text) => {
     if (!text.trim()) return { text, y: 0, opacity: 1, scale: 1, blur: 0 };
@@ -49,4 +50,23 @@ export function staggerPieces(l: TextLayer, t: number): { text: string; y: numbe
     const mix = (a: number | undefined, rest: number) => (a == null ? rest : a + (rest - a) * p);
     return { text, y: mix(from.y, 0), opacity: mix(from.opacity, 1), scale: mix(from.scale, 1), blur: mix(from.blur, 0) };
   });
+}
+
+/**
+ * The moment drawn under reduced motion: the time when the most layers are on and still (each staggered line whole),
+ * the earliest such. Every layer that is ever shown at once is shown; nothing moves.
+ */
+export function landedAt(spec: MotionSpec): number {
+  let best = 0, bestOn = -1;
+  for (let t = 0; t <= spec.dur + 1e-6; t += 0.05) {
+    const cam = pose(spec.camera, t);
+    if (cam.scale <= 0.01) continue;
+    const on = spec.layers.filter((l) => {
+      const p = pose(l.anim, t);
+      if (p.opacity < 0.95 || p.scale <= 0.01) return false;
+      return l.type !== "text" || staggerPieces(l, t).every((w) => w.opacity >= 0.95);
+    }).length;
+    if (on > bestOn) { bestOn = on; best = t; }
+  }
+  return best;
 }

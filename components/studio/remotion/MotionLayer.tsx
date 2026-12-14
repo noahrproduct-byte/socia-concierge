@@ -4,7 +4,7 @@
 import React from "react";
 import { AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import { Audio } from "@remotion/media";
-import { pose, staggerPieces } from "@/lib/motionSpec/play";
+import { landedAt, pose, staggerPieces } from "@/lib/motionSpec/play";
 import type { Layer, MotionSpec, Token } from "@/lib/motionSpec/spec";
 import { SCENE_ICONS } from "@/lib/studioClips/sceneIcons";
 import { sfxOf } from "@/lib/studioClips/sfxLibrary";
@@ -17,7 +17,9 @@ export function MotionLayer({ spec, accent, fontFamily, sound }: { spec: MotionS
   const { fps, width, height } = useVideoConfig();
   const still = React.useContext(StillCtx);
   // With motion reduced, every layer is drawn as it stands once it has come on.
-  const t = still ? Math.min(spec.dur, Math.max(1.2, spec.dur * 0.6)) : frame / fps;
+  const t = still ? landedAt(spec) : frame / fps;
+  // Its own mask: two specs on screen at once (a hand-off, two players on a page) never share one.
+  const maskId = `motion-holes-${React.useId().replace(/[^\w-]/g, "")}`;
   const colour = (c: Token) => (c === "ink" ? "#ffffff" : c === "paper" ? "#0b0b0b" : c === "accent" ? accent : "rgba(255,255,255,0.62)");
   const cam = pose(spec.camera, t);
   const windows = spec.layers.filter((l): l is Extract<Layer, { type: "window" }> => l.type === "window");
@@ -27,16 +29,20 @@ export function MotionLayer({ spec, accent, fontFamily, sound }: { spec: MotionS
         // The darkened picture or the dark field, with a hole for each window onto the video.
         <svg width={width} height={height} style={{ position: "absolute", inset: 0 }}>
           <defs>
-            <mask id="motion-holes">
+            <mask id={maskId}>
               <rect width={width} height={height} fill="#fff" />
+              {/* The holes move with the stage camera, as the layers do. */}
+              <g transform={`translate(${cam.x * width} ${cam.y * height}) translate(${width / 2} ${height / 2}) scale(${cam.scale}) rotate(${cam.rotate}) translate(${-width / 2} ${-height / 2})`}>
               {windows.map((w) => {
                 const p = pose(w.anim, t);
                 const ww = w.w * width * p.scale, hh = w.h * height * p.scale;
-                return <rect key={w.id} x={(w.x + p.x) * width - ww / 2} y={(w.y + p.y) * height - hh / 2} width={ww} height={hh} rx={(w.radius ?? 0) * width} fill="#000" opacity={p.opacity} />;
+                const cx = (w.x + p.x) * width, cy = (w.y + p.y) * height;
+                return <rect key={w.id} x={cx - ww / 2} y={cy - hh / 2} width={ww} height={hh} rx={(w.radius ?? 0) * width} fill="#000" opacity={p.opacity} transform={p.rotate ? `rotate(${p.rotate} ${cx} ${cy})` : undefined} />;
               })}
+              </g>
             </mask>
           </defs>
-          <rect width={width} height={height} fill={spec.backdrop === "solid" ? "#0b0b0b" : "rgba(0,0,0,0.55)"} mask="url(#motion-holes)" />
+          <rect width={width} height={height} fill={spec.backdrop === "solid" ? "#0b0b0b" : "rgba(0,0,0,0.55)"} mask={`url(#${maskId})`} />
         </svg>
       ) : null}
       <AbsoluteFill style={{ transform: `translate(${cam.x * width}px, ${cam.y * height}px) scale(${cam.scale}) rotate(${cam.rotate}deg)`, transformOrigin: "50% 50%" }}>

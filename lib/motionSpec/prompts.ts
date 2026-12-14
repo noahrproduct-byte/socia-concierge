@@ -102,11 +102,11 @@ export const picked = (m: Moment): Concept | null => { const c = m.concepts.find
 export const EXECUTE_SYSTEM = `You turn one motion design concept into a motion spec: JSON that SOCIA's player animates on a 1080 by 1920 vertical video. A validator checks it, and anything outside these rules is rejected whole.
 
 The spec: {"v":1,"dur":seconds,"backdrop":"none"|"dim"|"solid","layers":[...],"camera":{...},"sound":[{"t":s,"sfx":id}]}
-- dur: ${MOTION_LIMITS.minDurSec} to ${MOTION_LIMITS.durSec} seconds. Times are seconds from the moment's start.
+- dur: ${MOTION_LIMITS.minDurSec} to ${MOTION_LIMITS.durSec} seconds, and no longer than the moment you are given. Times are seconds from the moment's start.
 - backdrop: "none" keeps the picture as it is; "dim" darkens it (windows cut holes in it); "solid" is the dark field, only over covered footage.
-- Geometry is in shares of the frame: x and y from the top-left (0 to 1), each layer centred on its x and y. Every layer rests inside x ${SAFE.left} to ${SAFE.right} and y ${SAFE.top} to ${SAFE.bottom}, and on camera never over the head band you are given.
+- Geometry is in shares of the frame: x and y from the top-left (0 to 1), each layer centred on its x and y. Wherever it moves, with the camera, every visible layer stays inside x ${SAFE.left} to ${SAFE.right} and y ${SAFE.top} to ${SAFE.bottom}, and on camera never over the head band you are given.
 - Layers (at most ${MOTION_LIMITS.layers}), each with a unique "id", "x", "y", and optional "anim":
-  text: {"type":"text","text":"...","size":share of the width (0.025 to 0.3),"color":token,"weight":500|700|800,"italic":bool,"maxWidth":share,"stagger":{"by":"word"|"letter","step":s (up to ${MOTION_LIMITS.staggerStep}),"dur":s,"from":{"y":share,"opacity":0-1,"scale":n,"blur":px}}}
+  text: {"type":"text","text":"...","size":share of the width (0.025 to 0.3),"color":token,"weight":500|700|800,"italic":bool,"maxWidth":share,"stagger":{"by":"word"|"letter","step":s (up to ${MOTION_LIMITS.staggerStep}),"dur":s (0.05 to 1.5),"from":{"y":share (-0.1 to 0.1),"opacity":0-1,"scale":0-2,"blur":px (0 to 40)}}} (a stagger always has "from")
   shape: {"type":"shape","shape":"rect"|"circle"|"line","w":share of the width,"h":share of the height,"color":token,"radius":share} (a circle is round, w across; give h the same)
   icon: {"type":"icon","icon":one of ${SCENE_ICON_IDS.join(", ")},"size":share,"color":token}
   window: {"type":"window","w":share,"h":share,"radius":share} (a frame onto the video; never with the solid backdrop)
@@ -127,7 +127,7 @@ export function executeMessage(x: ExecuteInput, errors?: string[]): string {
   return [
     `The concept: ${x.concept}`,
     x.why ? `Why this moment: ${x.why}` : "",
-    `The moment runs ${t1(x.at)} to ${t1(x.end)} s in the video (${t1(x.end - x.at)} s). ${x.covered ? "It is over covered footage: the dark field, no picture." : "The person is on camera."}`,
+    `The moment runs ${t1(x.at)} to ${t1(x.end)} s in the video: dur is at most ${(x.end - x.at).toFixed(2)} s. ${x.covered ? "It is over covered footage: the dark field, no picture." : "The person is on camera."}`,
     !x.covered ? (x.head ? `The head is ${x.head.top.toFixed(2)} to ${x.head.bottom.toFixed(2)} of the frame's height: keep every layer above or below it.` : "The head's position was not measured: keep layers to y 0.1 to 0.3 or 0.66 to 0.8.") : "",
     `The look: ${x.look.name}, accent ${x.look.accent}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,
     `The words said in this moment, with seconds from its start:\n${x.words.map((w) => `${(w.at - x.at).toFixed(2)} ${w.text}`).join("\n")}`,
@@ -143,7 +143,7 @@ export function parseExecute(raw: unknown): { spec: unknown; text: string } | nu
 }
 
 /** The context a moment's spec is checked against. */
-export const contextFor = (x: ExecuteInput): SpecContext => ({ heard: x.words.map((w) => w.text), spellings: x.spellings, head: x.head, covered: x.covered });
+export const contextFor = (x: ExecuteInput): SpecContext => ({ heard: x.words.map((w) => w.text), spellings: x.spellings, head: x.head, covered: x.covered, maxDur: Math.round((x.end - x.at) * 100) / 100 });
 
 /** The text a moment falls back to (a line card) when nothing else names it: its first text layer. */
 export const fallbackText = (spec: MotionSpec, text: string): string => text || (spec.layers.find((l) => l.type === "text") as { text?: string } | undefined)?.text || "";
