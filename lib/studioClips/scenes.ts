@@ -11,6 +11,7 @@
 // word's time in it), not to a time in the output, so it stays on its words
 // through trims and moves, and goes when its words are cut out. Pure,
 // unit-tested (scenes.test.ts). Drawn by components/studio/remotion/SceneLayer.tsx.
+import { validateSpec, type MotionSpec } from "@/lib/motionSpec/spec";
 import { captionKey } from "./captionMotion";
 import { iconFor, isSceneIcon, type SceneIconId } from "./sceneIcons";
 import { sanitizeArt, type SceneArt } from "./sceneArt";
@@ -79,6 +80,9 @@ export type EdlScene = {
   still?: true;
   /** counter: the number on its own, big over the picture, with no card behind it (Noah, 2026-12-11: "just the number itself") */
   plain?: true;
+  /** line: a designed moment played from its motion spec (lib/motionSpec/spec.ts) by MotionLayer; the line's own text is
+   *  what it falls back to and what the editor shows */
+  motion?: MotionSpec;
 };
 
 export const MAX_SCENES = 6; /** Beats over covered footage, on top of those (keepWords.ts). */ export const MAX_BEATS = 30;
@@ -357,6 +361,9 @@ export function sanitizeScenes(v: unknown, clipIds: Set<string>): EdlScene[] | u
       if (items.length < 2) continue;
       scene.items = items;
     } else if (!scene.text) continue;
+    // A designed moment keeps its spec only while it is a valid one; its words were checked against the speech when it was
+    // made (lib/motionSpec/server.ts), and a person may change them as they change a line's.
+    if (kind === "line" && o.motion) { const v = validateSpec(o.motion, { heard: [], anyWords: true, covered: true }); if (v.ok) scene.motion = v.spec; }
     if (isBeat) { scene.beat = true; beats++; }
     out.push(scene);
   }

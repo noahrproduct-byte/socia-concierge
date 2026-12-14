@@ -1,0 +1,157 @@
+// Explore, then execute (docs/finance/creative-freedom-investigation-2026-12-13.md, "Proposed design"): what the model
+// is told and how its answers are read. Explore finds the meaningful moments in a finished rough cut and writes two or
+// three one-line concepts for each, always with "leave the footage clean" among them, scores them and picks one.
+// Execute turns a picked concept into a motion spec (spec.ts), which validateSpec then accepts or rejects. Pure: no
+// SDK (lib/motionSpec/server.ts makes the calls).
+import { EASES, MOTION_LIMITS, PROPS, SAFE, TOKENS, type MotionSpec, type SpecContext } from "./spec";
+import { SCENE_ICON_IDS } from "@/lib/studioClips/sceneIcons";
+import { SFX } from "@/lib/studioClips/sfxLibrary";
+import type { HeardWord } from "@/lib/studioClips/coverStage";
+import type { Band } from "@/lib/studioClips/placement";
+
+export const SCORES = ["relevance", "appeal", "originality", "professionalism", "attention", "brand", "clarity", "feasibility"] as const;
+export type Score = (typeof SCORES)[number];
+export type Concept = { id: string; idea: string; clean: boolean; scores: Partial<Record<Score, number>> };
+export type Moment = { at: number; end: number; why: string; concepts: Concept[]; pick: string };
+/** Most moments one video gets designed. */
+export const MAX_MOMENTS = 6;
+
+/** What explore is given about the cut: the words in video time, each shot and why it is there, the covered stretches, the look. */
+export type ExploreInput = {
+  asked: string;
+  words: HeardWord[];
+  shots: { at: number; end: number; purpose?: string; note?: string }[];
+  covered: { at: number; end: number }[];
+  /** the person's head per stretch, when it was looked at */
+  heads?: { at: number; end: number; head: Band }[];
+  /** graphics already in the cut (the model's own cards), so a moment is not designed twice */
+  existing: { at: number; end: number; what: string }[];
+  look: { name: string; accent: string; font: string };
+  spellings: string[];
+  durationSec: number;
+};
+
+const t1 = (n: number) => n.toFixed(1);
+
+/** The transcript in video time, a line per sentence, pause or twenty words, each with its start. */
+export function transcriptLines(words: HeardWord[]): string[] {
+  const out: string[] = [];
+  let line: HeardWord[] = [];
+  const flush = () => { if (line.length) out.push(`[${t1(line[0].at)}] ${line.map((w) => w.text).join(" ")}`); line = []; };
+  words.forEach((w, i) => {
+    const prev = words[i - 1];
+    if (prev && (w.at - prev.at > 0.9 || /[.!?]$/.test(prev.text) || line.length >= 20 || (line.length >= 12 && /,$/.test(prev.text)))) flush();
+    line.push(w);
+  });
+  flush();
+  return out;
+}
+
+export const EXPLORE_SYSTEM = `You are the motion designer on a short vertical social video (1080 by 1920). The cut is finished: the shots, the words and their order are settled. Your job is to decide where designed motion graphics would make the video better, and where the footage should be left clean.
+
+For each meaningful moment (a hook, a problem named, a turn, a name reveal, a list, a figure, a step, the offer, the ending), write two or three different one-line concepts for what the screen does there. One of them is always "leave the footage clean" (clean: true). Then score every concept from 1 to 5 on: relevance to the story, appeal, originality, professionalism, attention, brand fit, clarity, and feasibility with the tools below. Pick the best. Pick "clean" when a graphic would distract, repeat what is obvious, or sit on a face for no reason.
+
+Tools you can design with: text set from the words said there (never words that weren't said, except the brand's own name), simple shapes (bars, rules, circles, frames), a line icon from SOCIA's set, a window onto the video (a frame within the frame), keyframed position, scale, rotation, opacity and blur with easings and springs, words or letters coming on one after another, a stage camera (push, pan, tilt), and short sounds from SOCIA's library. Moments are at most ${MOTION_LIMITS.durSec} seconds. Over covered footage the screen is a dark field with no picture.
+
+Rules: at most ${MAX_MOMENTS} moments in the video, never two overlapping, none where a graphic is already on screen. Never over a face: on camera, a design sits above or below the head. Nothing invented: no figure, claim, name or promise that wasn't said. Plain words in the concepts, no dashes as punctuation.
+
+Answer with JSON only: {"moments":[{"at":S,"end":S,"why":"what happens here in the story","concepts":[{"id":"a","idea":"...","clean":false,"scores":{"relevance":n,"appeal":n,"originality":n,"professionalism":n,"attention":n,"brand":n,"clarity":n,"feasibility":n}}],"pick":"a"}]}`;
+
+export function exploreMessage(x: ExploreInput): string {
+  return [
+    x.asked.trim() ? `What the person asked for: """${x.asked.trim().slice(0, 1500)}"""` : "The person gave no request beyond the footage.",
+    `The video is ${t1(x.durationSec)} s long. The look: ${x.look.name}, accent ${x.look.accent}, type ${x.look.font}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,
+    `The shots (video seconds, and what each is for):\n${x.shots.map((s) => `${t1(s.at)} to ${t1(s.end)}${s.purpose ? ` ${s.purpose}` : ""}${s.note ? `: ${s.note}` : ""}`).join("\n")}`,
+    x.covered.length ? `Covered footage (a dark field, the voice plays on): ${x.covered.map((c) => `${t1(c.at)} to ${t1(c.end)}`).join(", ")}` : "No footage is covered.",
+    x.heads?.length ? `Where the person's head is, as shares of the frame's height: ${x.heads.map((h) => `${t1(h.at)} to ${t1(h.end)}: ${h.head.top.toFixed(2)} to ${h.head.bottom.toFixed(2)}`).join("; ")}` : "The head's position was not measured: on camera, keep designs to the top or bottom fifth.",
+    x.existing.length ? `Graphics already in the cut: ${x.existing.map((e) => `${t1(e.at)} to ${t1(e.end)} ${e.what}`).join("; ")}` : "No graphics are in the cut yet.",
+    `What is said, in video seconds:\n${transcriptLines(x.words).join("\n")}`,
+  ].join("\n\n");
+}
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * The moments explore answered with, kept only where they hold: inside the video, at most MAX_MOMENTS seconds apart
+ * from nothing, not overlapping one another or a graphic already there, with a "clean" concept among the concepts and a
+ * pick that is one of them. A moment whose pick is "clean" is kept (it is a decision) but designs nothing.
+ */
+export function parseExplore(raw: unknown, x: Pick<ExploreInput, "durationSec" | "existing">): Moment[] {
+  const list = (raw as { moments?: unknown })?.moments;
+  if (!Array.isArray(list)) return [];
+  const out: Moment[] = [];
+  for (const m of list as Record<string, unknown>[]) {
+    if (!m || !num(m.at) || !num(m.end) || m.at < 0 || m.end > x.durationSec + 0.05 || m.end - m.at < 0.6) continue;
+    const at = Math.round(m.at * 100) / 100, end = Math.round(Math.min(m.end, m.at + MOTION_LIMITS.durSec, x.durationSec) * 100) / 100;
+    const concepts: Concept[] = (Array.isArray(m.concepts) ? m.concepts : []).flatMap((c: Record<string, unknown>) => {
+      if (!c || typeof c.id !== "string" || typeof c.idea !== "string" || !c.idea.trim()) return [];
+      const scores = Object.fromEntries(SCORES.flatMap((k) => { const v = (c.scores as Record<string, unknown> | undefined)?.[k]; return num(v) && v >= 1 && v <= 5 ? [[k, v]] : []; })) as Concept["scores"];
+      return [{ id: c.id, idea: c.idea.trim().slice(0, 200), clean: c.clean === true, scores }];
+    }).slice(0, 3);
+    if (!concepts.some((c) => c.clean) || !concepts.some((c) => c.id === m.pick)) continue;
+    if (out.some((o) => at < o.end && o.at < end) || x.existing.some((e) => at < e.end && e.at < end)) continue;
+    out.push({ at, end, why: typeof m.why === "string" ? m.why.slice(0, 200) : "", concepts, pick: m.pick as string });
+    if (out.length >= MAX_MOMENTS) break;
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** The concept a moment picked, or null when it picked leaving the footage clean. */
+export const picked = (m: Moment): Concept | null => { const c = m.concepts.find((x) => x.id === m.pick); return c && !c.clean ? c : null; };
+
+export const EXECUTE_SYSTEM = `You turn one motion design concept into a motion spec: JSON that SOCIA's player animates on a 1080 by 1920 vertical video. A validator checks it, and anything outside these rules is rejected whole.
+
+The spec: {"v":1,"dur":seconds,"backdrop":"none"|"dim"|"solid","layers":[...],"camera":{...},"sound":[{"t":s,"sfx":id}]}
+- dur: ${MOTION_LIMITS.minDurSec} to ${MOTION_LIMITS.durSec} seconds. Times are seconds from the moment's start.
+- backdrop: "none" keeps the picture as it is; "dim" darkens it (windows cut holes in it); "solid" is the dark field, only over covered footage.
+- Geometry is in shares of the frame: x and y from the top-left (0 to 1), each layer centred on its x and y. Every layer rests inside x ${SAFE.left} to ${SAFE.right} and y ${SAFE.top} to ${SAFE.bottom}, and on camera never over the head band you are given.
+- Layers (at most ${MOTION_LIMITS.layers}), each with a unique "id", "x", "y", and optional "anim":
+  text: {"type":"text","text":"...","size":share of the width (0.025 to 0.3),"color":token,"weight":500|700|800,"italic":bool,"maxWidth":share,"stagger":{"by":"word"|"letter","step":s (up to ${MOTION_LIMITS.staggerStep}),"dur":s,"from":{"y":share,"opacity":0-1,"scale":n,"blur":px}}}
+  shape: {"type":"shape","shape":"rect"|"circle"|"line","w":share of the width,"h":share of the height,"color":token,"radius":share} (a circle is round, w across; give h the same)
+  icon: {"type":"icon","icon":one of ${SCENE_ICON_IDS.join(", ")},"size":share,"color":token}
+  window: {"type":"window","w":share,"h":share,"radius":share} (a frame onto the video; never with the solid backdrop)
+- Colours are tokens only: ${TOKENS.join(", ")} (ink is the text colour, paper the dark field, accent the brand's colour, muted a quieter grey).
+- anim: keyframes per property (${PROPS.join(", ")}), each a list of {"t":s,"v":n,"ease":${EASES.map((e) => `"${e}"`).join("|")}} in time order, at most ${MOTION_LIMITS.keys} keys. x and y move the layer by shares of the frame, scale 0 to 4, rotate in degrees, opacity 0 to 1, blur 0 to 40 px. The ease is for the move into that key.
+- camera: keyframes for x, y, scale or rotate over every layer (a push, a pan, a tilt).
+- sound: at most ${MOTION_LIMITS.cues} cues from SOCIA's library: ${SFX.map((s) => `${s.id} (${s.label.toLowerCase()})`).join(", ")}.
+- Every word of text was said in this moment (you are given the words), except the brand's own name. Figures exactly as said. No dashes as punctuation.
+
+Design like a senior motion designer: one idea, clear hierarchy, motion that carries the eye in the order the words are said, layers coming on as their words are said, a clean exit in the last 0.3 s. Fewer layers done well beat many.
+
+Answer with JSON only: {"spec":{...},"text":"the moment's main words, as shown"}`;
+
+/** What execute is given for one moment. */
+export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; look: ExploreInput["look"]; spellings: string[] };
+
+export function executeMessage(x: ExecuteInput, errors?: string[]): string {
+  return [
+    `The concept: ${x.concept}`,
+    x.why ? `Why this moment: ${x.why}` : "",
+    `The moment runs ${t1(x.at)} to ${t1(x.end)} s in the video (${t1(x.end - x.at)} s). ${x.covered ? "It is over covered footage: the dark field, no picture." : "The person is on camera."}`,
+    !x.covered ? (x.head ? `The head is ${x.head.top.toFixed(2)} to ${x.head.bottom.toFixed(2)} of the frame's height: keep every layer above or below it.` : "The head's position was not measured: keep layers to y 0.1 to 0.3 or 0.66 to 0.8.") : "",
+    `The look: ${x.look.name}, accent ${x.look.accent}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,
+    `The words said in this moment, with seconds from its start:\n${x.words.map((w) => `${(w.at - x.at).toFixed(2)} ${w.text}`).join("\n")}`,
+    errors?.length ? `Your last spec was rejected:\n${errors.slice(0, 12).join("\n")}\nWrite it again within the rules.` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** The spec and its main words from execute's answer, or null when it gave none. */
+export function parseExecute(raw: unknown): { spec: unknown; text: string } | null {
+  const r = raw as { spec?: unknown; text?: unknown };
+  if (!r || typeof r !== "object" || !r.spec || typeof r.spec !== "object") return null;
+  return { spec: r.spec, text: typeof r.text === "string" ? r.text.trim().slice(0, 60) : "" };
+}
+
+/** The context a moment's spec is checked against. */
+export const contextFor = (x: ExecuteInput): SpecContext => ({ heard: x.words.map((w) => w.text), spellings: x.spellings, head: x.head, covered: x.covered });
+
+/** The text a moment falls back to (a line card) when nothing else names it: its first text layer. */
+export const fallbackText = (spec: MotionSpec, text: string): string => text || (spec.layers.find((l) => l.type === "text") as { text?: string } | undefined)?.text || "";
+
+/** A JSON object out of a model's answer (fences and prose around it dropped), or null. */
+export function jsonOf(text: string): unknown {
+  const t = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; }
+}

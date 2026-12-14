@@ -18,7 +18,7 @@ import { captionPages, timeline } from "./timeline";
 import { captionStyle, LEGACY_STYLE } from "./style";
 import type { Edl, EdlSegment, TranscriptWord } from "./types";
 
-type WordsClip = { id: string; words: TranscriptWord[] | null | undefined; durationSec: number };
+export type WordsClip = { id: string; words: TranscriptWord[] | null | undefined; durationSec: number };
 
 // ------------------------------------------------------------------ keep everything ----
 
@@ -146,7 +146,7 @@ export const BEAT_GAP = 3;
 export const COVER_GAP = 1;
 
 /** The words heard in the finished video, in output seconds. */
-function heard(edl: Edl, clips: WordsClip[]): HeardWord[] {
+export function heard(edl: Edl, clips: WordsClip[]): HeardWord[] {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const tl = timeline(edl);
   return edl.segments.flatMap((s, i) => (s.volume === 0 ? [] : spoken(byId.get(s.clipId)?.words).filter((w) => w.startMs / 1000 >= s.in && w.startMs / 1000 < s.out).map((w) => ({ text: w.text.trim(), at: outputSecAt(edl, i, w.startMs / 1000, tl), key: captionKey(s.clipId, w.startMs) }))));

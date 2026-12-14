@@ -46,6 +46,7 @@ import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
+import { MotionLayer } from "./MotionLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
 import { clearOfLines, clearOfShown } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
@@ -940,7 +941,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
   // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
-  const unshown = clearOfShown(shown, cards.map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: [sp.scene.text, sp.scene.label, ...(sp.scene.items ?? []).map((x) => x.text)].filter(Boolean).join(" ") })));
+  const unshown = clearOfShown(shown, cards.map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: [sp.scene.text, sp.scene.label, ...(sp.scene.items ?? []).map((x) => x.text), ...(sp.scene.motion?.layers ?? []).map((l) => (l.type === "text" ? l.text : ""))].filter(Boolean).join(" ") })));
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
@@ -1120,7 +1121,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         </Sequence>
       ))}
       {ranking && <RankingLayer ranking={ranking} fontFamily={fontFamily} />}
-      {edl.scenesSound && [...fxSpans, ...cards].map((sp) => {
+      {edl.scenesSound && [...fxSpans, ...cards].filter((sp) => !sp.scene.motion).map((sp) => {
         // A short sound as each one lands (synthesised originals from Motus's style packs).
         const snd = sceneSound(sp.scene.kind, sp.scene.fx);
         if (snd.delay + snd.frames > sp.durationInFrames) return null;
@@ -1164,7 +1165,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         const span = next ? { ...sp, durationInFrames: next.from - sp.from + HAND_OVERLAP } : sp;
         return (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={span.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <StillCtx.Provider value={still}><SceneLayer span={span} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} handIn={!still && staged(sp) && cards.some((q) => q !== sp && Math.abs(q.from + q.durationInFrames - sp.from) <= HAND_GAP && staged(q))} handOut={Boolean(next)} /></StillCtx.Provider>
+          <StillCtx.Provider value={still}>{sp.scene.motion ? <MotionLayer spec={sp.scene.motion} accent={theme?.color.accent ?? style.accent} fontFamily={fontFamily} sound={Boolean(edl.scenesSound)} /> : <SceneLayer span={span} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} handIn={!still && staged(sp) && cards.some((q) => q !== sp && Math.abs(q.from + q.durationInFrames - sp.from) <= HAND_GAP && staged(q))} handOut={Boolean(next)} />}</StillCtx.Provider>
         </Sequence>
         );
       })}
