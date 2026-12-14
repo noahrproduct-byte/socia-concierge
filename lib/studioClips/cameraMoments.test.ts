@@ -89,12 +89,16 @@ describe("the pair pattern", () => {
 
 describe("the finished check", () => {
   it("adds the moments and says so without claiming where they sit; the person's sound setting is left as it is", () => {
-    const r = repairCut(cut(), [{ id: "c1", position: 0, durationSec: 67.6, words: WORDS }]);
+    const r = repairCut(cut(), [{ id: "c1", position: 0, durationSec: 67.6, words: WORDS }], { moments: true });
     expect((r.edl.scenes ?? []).filter((x) => x.id.startsWith("moment-")).length).toBe(3);
     expect(r.edl.scenesSound).toBeUndefined();
     expect(r.fixed).toContain("3 graphics on camera where a list, a figure or the name is said");
     expect(r.fixed.join(" ")).not.toMatch(/face|sound/);
     expect(r.left.some((f) => f.id === "camera-bare")).toBe(false);
+  });
+  it("only where the caller places the result afterwards: the brief and rendered-review paths make none (sentinel, 2026-12-13)", () => {
+    const r = repairCut(cut(), [{ id: "c1", position: 0, durationSec: 67.6, words: WORDS }]);
+    expect((r.edl.scenes ?? []).some((x) => x.id.startsWith("moment-"))).toBe(false);
   });
   it("with graphic sound on, a figure ticks", () => {
     expect(sceneSound("counter", undefined).src).toBe("/editor-sfx/tick.m4a");

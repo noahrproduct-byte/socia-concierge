@@ -6,7 +6,7 @@ import { coverAndSpell } from "./oneClip";
 import { asksKeepAll, keepEveryWord } from "./keepWords";
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { mixForNewCut, mixTrackIds, sanitizeAudioMix } from "./audioMix";
-import { repairCut, reviewCut, type ReviewClip } from "./finishedReview";
+import { repairCut, reviewCut, type RepairOpts, type ReviewClip } from "./finishedReview";
 import { renderedReviewOn } from "./renderedReview";
 import { trustedTranscripts, trustedWords } from "./speechTrust";
 import { briefRequest, checkStory, cutText, remakeAsk, storyCheckOn, suggestionRequest, type StoryReview } from "./storyCheck";
@@ -1440,9 +1440,9 @@ export async function markQc(client: Supa, ownerId: string, wsId: string | null,
   if (error) throw error;
 }
 
-export function finishedRepair(edl: Edl, rows: ClipRow[]): { edl: Edl; notes: string[] } | null {
+export function finishedRepair(edl: Edl, rows: ClipRow[], opts: RepairOpts = {}): { edl: Edl; notes: string[] } | null {
   if (process.env.STUDIO_FINISHED_REVIEW === "0") return null;
-  const r = repairCut(edl, reviewClips(rows));
+  const r = repairCut(edl, reviewClips(rows), opts);
   if (!r.fixed.length && !r.left.length) return null;
   return { edl: r.edl, notes: [...(r.fixed.length ? [`SOCIA checked the finished video and fixed: ${r.fixed.join("; ")}.`] : []), ...(r.left.length ? [`Still worth a look: ${r.left.map((f) => f.text.toLowerCase()).join("; ")}.`] : [])] };
 }
