@@ -10,7 +10,7 @@
 // Pure.
 
 import { captionKey } from "./captionMotion";
-import { stageBeats, type HeardWord } from "./coverStage";
+import { patternPicks, stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
 import { sceneSpans, type EdlScene } from "./scenes";
@@ -201,6 +201,71 @@ export function uncarried(edl: Edl, clips: WordsClip[]): { at: number; end: numb
 export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
   // The stage over the covered stretches, in Noah's own patterns (coverStage.ts), spelled the brand's way.
   return stageBeats(heard(edl, clips), bareCovers(edl, clips), edl.spellings ?? []).map((b, i) => ({ ...b, id: `beat-${i + 1}` }));
+}
+
+/** An on-camera stretch this long with nothing on screen gets designed moments; at most this many in a video. */
+export const CAMERA_BARE = 8, CAMERA_MAX = 3;
+
+/**
+ * Designed moments over the person on camera (founder ad, 2026-12-13: 35 s of one take with nothing on it). In each
+ * stretch of at least CAMERA_BARE seconds with no graphic, line or b-roll, the moments where what is said has a shape of
+ * its own: a list or a pair (each row on its word), a figure, the brand's name the first time it is said
+ * (coverStage.ts patternPicks; every word on screen was said there). One for every CAMERA_BARE seconds of the stretch,
+ * CAMERA_MAX in the video, each two seconds clear of the last; two too close together, the one carrying more of what is
+ * said stays. They are cards, not the stage: the face check afterwards (placement.ts placeClear) keeps them off the face.
+ * Only in a cut that has graphics of its own: with graphics off (only SOCIA's cover graphics), none.
+ */
+export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
+  const scenes = edl.scenes ?? [];
+  const covers = coverSpans(edl);
+  // Graphics are in use: the cut has graphics of its own (the model's or the person's), not only what SOCIA put over
+  // covered footage. With graphics off there are none, and none are added on camera.
+  if (!scenes.some((x) => !x.beat && !x.id.startsWith("moment-"))) return [];
+  const room = CAMERA_MAX - scenes.filter((x) => x.id.startsWith("moment-")).length;
+  if (room <= 0) return [];
+  const fps = edl.fps;
+  const total = timeline(edl).durationFrames / fps;
+  const busy = [
+    ...covers,
+    ...sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps).map((x) => ({ at: x.from / fps, end: (x.from + x.durationInFrames) / fps })),
+    ...edl.text.filter((t) => t.text.trim()).map((t) => ({ at: t.at, end: t.end })),
+    ...(edl.broll ?? []).map((b) => ({ at: b.at, end: b.at + (b.out - b.in) })),
+  ].sort((a, b) => a.at - b.at);
+  const stretches: { at: number; end: number }[] = [];
+  let t = 0;
+  for (const b of busy) { if (b.at - t >= CAMERA_BARE) stretches.push({ at: t, end: b.at }); t = Math.max(t, b.end); }
+  if (total - t >= CAMERA_BARE) stretches.push({ at: t, end: total });
+  const words = heard(edl, clips);
+  const spellings = edl.spellings ?? [];
+  const named = new Set(spellings.map((x) => x.toLowerCase()));
+  // The brand's name already on screen before a moment (a graphic or a line) makes it no reveal.
+  const spansAll = sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps);
+  const shownBefore = (at: number) =>
+    spansAll.some((x) => x.from / fps < at && named.has((x.scene.text ?? "").toLowerCase())) || edl.text.some((t) => t.at < at && named.has(t.text.trim().toLowerCase()));
+  let nameSaid = false;
+  const out: EdlScene[] = [];
+  for (const g of stretches) {
+    const ws = words.filter((w) => w.at >= g.at && w.at < g.end);
+    const picks = patternPicks(ws, spellings).sort((a, b) => ws[a.from].at - ws[b.from].at);
+    const placed: { at: number; end: number; size: number; scene: Omit<EdlScene, "id"> }[] = [];
+    for (const p of picks) {
+      const at = r2(ws[p.from].at);
+      const { beat: _b, plain: _p, ...base } = p.scene;
+      const wordmark = base.kind === "line";
+      if (wordmark && (nameSaid || shownBefore(at) || placed.some((y) => y.scene.kind === "line"))) continue;
+      const want = wordmark ? 1.8 : base.kind === "counter" ? 2.4 : Math.min(6, base.dur);
+      const end = Math.min(g.end - 0.07, at + want);
+      if (at < g.at + 0.3 || end - at < 1.4) continue;
+      const x = { at, end, size: p.to - p.from, scene: { ...base, dur: r2(end - at), ...(base.atSec != null ? { atSec: at } : {}) } };
+      const prev = placed.at(-1);
+      if (prev && at < prev.end + 2) { if (x.size > prev.size) placed[placed.length - 1] = x; continue; }
+      placed.push(x);
+    }
+    const n = Math.max(1, Math.floor((g.end - g.at) / CAMERA_BARE));
+    for (const x of placed.slice(0, n)) { out.push({ ...x.scene, id: "" } as EdlScene); if (x.scene.kind === "line") nameSaid = true; }
+  }
+  const last = Math.max(0, ...scenes.map((x) => Number(/^moment-(\d+)$/.exec(x.id)?.[1] ?? 0)));
+  return out.slice(0, room).map((x, i) => ({ ...x, id: `moment-${last + i + 1}` }));
 }
 
 /**

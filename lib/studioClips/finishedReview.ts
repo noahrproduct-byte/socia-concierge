@@ -19,7 +19,7 @@ import { sfxOf } from "./sfxLibrary";
 import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { storedAskedOf } from "./briefParts";
 import { boxUnreadable, readableBox } from "./captionContrast";
-import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
+import { asksCleanLook, asksKeepAll, bareCovers, cameraMoments, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { askedSeconds } from "./profiles";
 import { MAX_BEATS } from "./scenes";
 import { resolveTheme } from "./themes/apply";
@@ -166,21 +166,29 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
 
 /** One targeted fix per finding; the rest of the cut is left exactly as it was. Words the person asked to keep go back
  *  in first (it moves the shots), and the other fixes are made on that cut. */
-export function repairCut(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[]; left: Finding[] } {
+export function repairCut(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
   if (technicalFindings(edl, clips).some((f) => f.id === "words-cut")) {
     const asked = edl.brief ? storedAskedOf(edl.brief) : null;
     const kept = keepEveryWord(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec })), askedSeconds(asked));
     if (kept) {
-      const rest = repairRest(kept.edl, clips);
+      const rest = repairRest(kept.edl, clips, opts);
       return { edl: rest.edl, fixed: [`every word you asked to keep is back in (${kept.restored} word${kept.restored === 1 ? "" : "s"}), only the pauses shortened${kept.longer ? `; ${kept.longer}` : ""}`, ...rest.fixed], left: rest.left };
     }
   }
-  return repairRest(edl, clips);
+  return repairRest(edl, clips, opts);
 }
 
-function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[]; left: Finding[] } {
+/**
+ * What a caller lets the repair make beyond fixes. `moments`: designed moments on camera (keepWords.ts cameraMoments),
+ * only where the face check runs on the result before anyone sees it (QuickEdit's make flow: /check, then lookAtCut and
+ * placeClear), so a new card never sits on the face.
+ */
+export type RepairOpts = { moments?: boolean };
+
+function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
   const findings = technicalFindings(edl, clips);
-  if (!findings.length) return { edl, fixed: [], left: [] };
+  // Designed moments on camera are made here without being a finding (below), so a cut with only those to make goes on.
+  if (!findings.length && !(opts.moments && cameraMoments(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).length)) return { edl, fixed: [], left: [] };
   let out: Edl = { ...edl, text: [...edl.text] };
   const total = edl.segments.length ? timeline(edl).durationSec : 0;
   const fixed: string[] = [];
@@ -239,6 +247,15 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
     // What the stage still leaves bare, the words said there fill, large in the middle of the frame.
     const staged = stageCaptions(out, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec })));
     if (staged) { out = staged; fixed.push("over the covered footage, the words said where no graphic fits are set large in the middle of the frame"); }
+  }
+  // Designed moments on camera (keepWords.ts cameraMoments), once the covered stretches are settled (they count as
+  // taken there). Made, not a finding: a stretch the person leaves plain is never an open check. Where they sit on the
+  // picture is the face check's job afterwards (placement.ts placeClear), so the note doesn't claim it.
+  if (opts.moments) {
+    const sp = out.spellings ?? [];
+    const moments = cameraMoments(out, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec })))
+      .map((b) => (sp.length ? { ...b, text: respell(b.text, sp), ...(b.label ? { label: respell(b.label, sp) } : {}), ...(b.items ? { items: b.items.map((x) => ({ ...x, text: respell(x.text, sp) })) } : {}) } : b));
+    if (moments.length) { out = { ...out, scenes: [...(out.scenes ?? []), ...moments] }; fixed.push(`${moments.length} graphic${moments.length === 1 ? "" : "s"} on camera where a list, a figure or the name is said`); }
   }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);

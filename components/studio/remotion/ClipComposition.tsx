@@ -10,7 +10,8 @@
 // corrections use @remotion/effects' colorCorrection(), a WebGL pass that
 // the Player, the browser render and Safari all support.
 import React, { useEffect, useMemo, useState } from "react";
-import { AbsoluteFill, Img, Sequence, Video as Html5Video, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Easing, Img, Sequence, Video as Html5Video, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { sfxOf } from "@/lib/studioClips/sfxLibrary";
 import { Audio, Video } from "@remotion/media";
 import { createContext, useContext } from "react";
 import { colorCorrection } from "@remotion/effects/color-correction";
@@ -44,7 +45,7 @@ import type { CaptionAnimation } from "@/lib/studioClips/style";
 import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
-import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
+import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
 import { clearOfLines, clearOfShown } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
@@ -124,6 +125,12 @@ const SFX_FRAMES = 15, SFX_LEAD_FRAMES = 6, SFX_LEVEL = 0.5;
 const SFX_POP = "/editor-sfx/pop.m4a";
 const POP_FRAMES = 8, POP_LEVEL = 0.5;
 const SCENE_SOUND_LEVEL = 0.42;
+/** Frames a cover wipes up over before its start (founder ad, 2026-12-13: a hard cut into the black). */
+const COVER_WIPE = 6;
+/** Two graphics this many frames apart or closer hand off: one pushes up and out as the next comes up under it. */
+const HAND_GAP = 3;
+/** Frames the one going overlaps the next one's entrance when they hand off. */
+const HAND_OVERLAP = 4;
 
 /** How long before a shot appears the Player starts loading it. */
 const PREMOUNT_FRAMES = 45;
@@ -1027,9 +1034,13 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           voice plays on, directly over the shots, under b-roll (which replaces the picture there), every text line, graphic and caption (oneClip.ts). */}
       {coverSpans(edl, tl).map((c) => {
         const from = Math.max(0, Math.floor(c.at * fps)), frames = Math.ceil(c.end * fps) - from;
+        // The cover wipes up over the frames before it (footage that may be seen), so it is whole from its first
+        // covered frame; none where the picture before it is a cover too, at the cut's start, or with motion reduced.
+        const wipe = !still && from >= COVER_WIPE && !coverFrames.some(([a, b]) => a < from - 1 && b > from - COVER_WIPE) ? COVER_WIPE : 0;
         return frames > 0 ? (
-          <Sequence key={c.id} from={from} durationInFrames={frames} name="cover over unusable footage">
-            <CoverLayer accent={theme?.color.accent ?? style.accent} />
+          <Sequence key={c.id} from={from - wipe} durationInFrames={frames + wipe} name="cover over unusable footage">
+            <CoverLayer accent={theme?.color.accent ?? style.accent} wipe={wipe} />
+            {wipe > 0 && edl.scenesSound ? <Sequence durationInFrames={Math.ceil(sfxOf("whoosh").dur * fps) + 2} name="cover sound"><Audio src={sfxOf("whoosh").file} volume={SCENE_SOUND_LEVEL} /></Sequence> : null}
           </Sequence>
         ) : null;
       })}
@@ -1145,11 +1156,18 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <EffectFront span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} />
         </Sequence>
       ))}
-      {cards.map((sp) => (
-        <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <StillCtx.Provider value={still}><SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} /></StillCtx.Provider>
+      {cards.map((sp) => {
+        // Handing off, the one going keeps leaving a few frames over the next one's entrance, so the two move as one.
+        // Only on the stage (SceneLayer onStage), to the nearest one; never with motion reduced.
+        const staged = (q: typeof sp) => onStage(q.scene, coverFrames.some(([a, b]) => q.from >= a - 1 && q.from + q.durationInFrames <= b + 1), Boolean(split));
+        const next = still || !staged(sp) ? undefined : cards.filter((q) => q !== sp && Math.abs(sp.from + sp.durationInFrames - q.from) <= HAND_GAP && staged(q)).sort((a, b) => a.from - b.from)[0];
+        const span = next ? { ...sp, durationInFrames: next.from - sp.from + HAND_OVERLAP } : sp;
+        return (
+        <Sequence key={sp.scene.id} from={sp.from} durationInFrames={span.durationInFrames} name={`scene · ${sp.scene.kind}`}>
+          <StillCtx.Provider value={still}><SceneLayer span={span} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} handIn={!still && staged(sp) && cards.some((q) => q !== sp && Math.abs(q.from + q.durationInFrames - sp.from) <= HAND_GAP && staged(q))} handOut={Boolean(next)} /></StillCtx.Provider>
         </Sequence>
-      ))}
+        );
+      })}
       {cutouts.map((c) => {
         const s = tl.segments[c.seg];
         const src = s ? sources[s.clipId] : undefined;
@@ -1204,13 +1222,16 @@ export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCo
 
 /** A full-frame cover with a slow moving grid, so a stretch with no usable picture reads as a designed graphic moment
  *  rather than a black hole; the captions and graphics on top carry the words. */
-function CoverLayer({ accent }: { accent: string }) {
-  const f = useCurrentFrame();
-  // Opaque from its first frame: the footage under it is never seen, not even for a fade. Only the grid eases in.
+function CoverLayer({ accent, wipe = 0 }: { accent: string; /** frames before the cover's start it wipes up over */ wipe?: number }) {
+  const f0 = useCurrentFrame();
+  const f = Math.max(0, f0 - wipe);
+  // Opaque from its first covered frame: the footage under it is never seen, not even for a fade. Before that it
+  // pushes up from the bottom edge over the picture that may be seen; only the grid eases in.
+  const up = wipe > 0 && f0 < wipe ? 1 - Easing.out(Easing.cubic)(f0 / wipe) : 0;
   const grid = Math.min(1, f / 8);
   const drift = (f * 0.6) % 120;
   return (
-    <AbsoluteFill style={{ background: "#0b0b0b" }}>
+    <AbsoluteFill style={{ background: "#0b0b0b", transform: up ? `translateY(${(up * 100).toFixed(2)}%)` : undefined }}>
       <AbsoluteFill style={{ opacity: grid, backgroundImage: "linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)", backgroundSize: "120px 120px", backgroundPosition: `0 ${drift}px` }} />
       <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% ${40 + 10 * Math.sin(f / 40)}%, ${accent}22 0%, transparent 60%)` }} />
     </AbsoluteFill>
