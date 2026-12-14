@@ -129,6 +129,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 }
 
 /** The whole cut but the server's own record and decision line: any other difference means it has changed. */
-const comparable = (e: Edl) => { const { qc: _q, decision: _d, ...rest } = e as Edl & { qc?: unknown; decision?: unknown }; void _q; void _d; return rest; };
+// The server's own records (the check's, how SOCIA decided, where the motion design has got to) are never edits.
+const comparable = (e: Edl) => { const { qc: _q, decision: _d, motionRun: _m, ...rest } = e as Edl & { qc?: unknown; decision?: unknown; motionRun?: unknown }; void _q; void _d; void _m; return rest; };
 /** JSON with keys in order and nothing undefined, so the same cut always reads the same. */
 const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));

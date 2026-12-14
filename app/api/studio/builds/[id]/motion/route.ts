@@ -31,12 +31,14 @@ export const maxDuration = 300;
 /** Designs and reviews in one hour per person, on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
 const PER_HOUR = 6;
 const MAX_FRAME_CHARS = 200_000;
-/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): longer than a step runs. */
-const CLAIM_SECONDS = 1800;
-/** How long a request that finds the step under way waits for its result (inside maxDuration). */
-const WAIT_MS = 270_000;
+/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): 30 days, so even if the
+ *  cut's record were lost to a write racing it, the step is never paid for twice. */
+const CLAIM_SECONDS = 30 * 24 * 3600;
+/** The latest a waiting request stops waiting, from the request's own start: a clean answer well inside maxDuration. */
+const WAIT_UNTIL_MS = 280_000;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const begun = Date.now();
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -52,7 +54,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const now = () => new Date().toISOString();
   // Another request has the step: wait for the cut to move on (lib/motionSpec/run.ts), then hand back what it is.
   const waitPast = async (state: "wait" | "review") => {
-    for (const started = Date.now(); Date.now() - started < WAIT_MS; ) {
+    const started = Date.now();
+    while (Date.now() - begun < WAIT_UNTIL_MS - 6000) {
       await new Promise((res) => setTimeout(res, 4000));
       const cur = await loadBuildRow(ctx.client, ctx.ownerId, wsId, id);
       if (!cur?.edl) break;
@@ -86,13 +89,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     } else if (due !== "review") return NextResponse.json({ done: true });
     const frames: MotionFrame[] = step === "review" ? framesOf(body?.frames) : [];
     if (step === "review" && !frames.length) return NextResponse.json({ error: "No frames of the designed moments were sent." }, { status: 400 });
+    // The hourly limit first: a request it turns away must not use up the cut's one claim.
+    const limited = await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
+    if (limited) return limited;
     // Claimed once per cut and step before any paid call, in the database: a second tab, a reload or another server
     // process pays nothing and waits for the first one's result instead.
     const claim = await rateHit(`build:${id}:motion_${step}`, CLAIM_SECONDS, 1);
     if (claim === "unavailable") return NextResponse.json({ error: "SOCIA can't check this video's design step just now. Try again in a minute.", code: "rate_unavailable" }, { status: 503 });
     if (claim === "limited") return await waitPast(step === "design" ? "wait" : "review");
-    const limited = await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
-    if (limited) return limited;
     // From here the step is paid for and recorded on the cut: it ends designed or done, never started again.
     paying = true;
     if (step === "design") await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "running", at: now() });

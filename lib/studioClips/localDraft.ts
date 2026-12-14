@@ -2,6 +2,7 @@
 // loses work: the editor mirrors its unsaved cut here and offers it back the
 // next time the same build opens, when it differs from what the server has.
 // Pure apart from localStorage; fail-safe (private windows, full storage).
+import { withoutRun } from "@/lib/motionSpec/run";
 import type { Edl } from "./types";
 
 const KEY = (buildId: string) => `socia.editor.draft.${buildId}`;
@@ -25,7 +26,8 @@ export function readLocalDraft(buildId: string, current: Edl, now = Date.now()):
     if (!raw) return null;
     const j = JSON.parse(raw) as { at?: number; edl?: Edl };
     if (!j?.edl || typeof j.at !== "number" || now - j.at > MAX_AGE_MS || !Array.isArray(j.edl.segments) || !j.edl.segments.length) { clearLocalDraft(buildId); return null; }
-    if (JSON.stringify(j.edl) === JSON.stringify(current)) { clearLocalDraft(buildId); return null; }
+    // The motion design's record is the server's (lib/motionSpec/run.ts): a draft differing only in it is no edit.
+    if (JSON.stringify(withoutRun(j.edl)) === JSON.stringify(withoutRun(current))) { clearLocalDraft(buildId); return null; }
     return j.edl;
   } catch {
     return null;
