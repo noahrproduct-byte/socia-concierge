@@ -18,6 +18,7 @@ import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
 import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { storedAskedOf } from "./briefParts";
+import { boxUnreadable, readableBox } from "./captionContrast";
 import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { askedSeconds } from "./profiles";
 import { MAX_BEATS } from "./scenes";
@@ -86,6 +87,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   // A clip whose words were never read (null) is unknown, not silent: nothing is said until every shot has been read.
   const allRead = edl.segments.length > 0 && edl.segments.every((s) => Array.isArray(byId.get(s.clipId)?.words));
   if (edl.captions && !edl.captionsOff && allRead && spoken < 0.5) out.push({ id: "captions-no-speech", area: "captions", text: "Captions were on with no one talking in the cut" });
+  if (boxUnreadable(edl)) out.push({ id: "caption-box-unreadable", area: "captions", text: "The spoken word's box was the same light colour as its text, so it showed as a blank box" });
   edl.text.forEach((t, i) => {
     if (t.end > total + 0.05) out.push({ id: `text-late-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} ran past the end of the video`, at: t.at });
     if (t.end - t.at < 0.6 && t.text.trim()) out.push({ id: `text-short-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} was on screen too briefly to read`, at: t.at });
@@ -203,6 +205,7 @@ function repairRest(edl: Edl, clips: ReviewClip[]): { edl: Edl; fixed: string[];
   }
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }
+    if (f.id === "caption-box-unreadable") { const r = readableBox(out); if (r) { out = r; fixed.push(r.style?.captions.preset === "classic" ? "captions: the spoken word brightens instead of a blank white box" : "captions: the spoken word is set in your colour instead of a box it can't be read on"); } continue; }
     if (f.id.startsWith("text-late-")) { const id = f.target; out.text = out.text.map((t) => { if (t.id !== id) return t; const at = Math.min(t.at, Math.max(0, r1(total - 0.6))); return { ...t, at, end: r1(total) }; }); fixed.push(`${f.text.toLowerCase().replace(/ ran past.*/, "")} now ends with the video`); continue; }
     if (f.id.startsWith("text-short-")) { const id = f.target; out.text = out.text.map((t) => (t.id === id ? { ...t, end: Math.min(r1(total), Math.max(t.end, r1(t.at + 1.2))) } : t)); fixed.push(`${f.text.toLowerCase().replace(/ was on screen.*/, "")} stays up long enough to read`); continue; }
     if (f.id.startsWith("text-overlap-")) {
