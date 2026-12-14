@@ -31,7 +31,7 @@ export type Token = (typeof TOKENS)[number];
 type Base = { id: string; x: number; y: number; anim?: Anim };
 /** Text, centred on (x, y): size is the type's height as a share of the frame's width. */
 export type TextLayer = Base & {
-  type: "text"; text: string; size: number; color: Token; weight?: 500 | 700 | 800; italic?: boolean; maxWidth?: number;
+  type: "text"; text: string; size: number; color: Token; weight?: 400 | 500 | 600 | 700 | 800; italic?: boolean; maxWidth?: number;
   /** each word (or letter) comes on `step` seconds after the last, from these offsets, over `dur` seconds */
   stagger?: { by: "word" | "letter"; step: number; dur?: number; from: { y?: number; opacity?: number; scale?: number; blur?: number } };
 };
@@ -112,8 +112,9 @@ function placementError(l: Layer, s: MotionSpec, ctx: SpecContext): string | nul
   // A stagger's pieces start up to |from.y| off their line, and up to from.scale their size.
   const st = l.type === "text" ? l.stagger : undefined;
   const dy = Math.abs(st?.from?.y ?? 0), grow = Math.max(1, st?.from?.scale ?? 1);
-  const full = (l.type === "shape" || l.type === "window") && l.w >= 0.98 && l.h >= 0.98;
-  const face = ctx.head && !ctx.covered && s.backdrop !== "solid" && l.type !== "window" ? ctx.head : null;
+  // A window is a hole onto the picture: over the face it shows the face, unless it is drawn as a frame (no backdrop).
+  const face = ctx.head && !ctx.covered && s.backdrop !== "solid" && !(l.type === "window" && s.backdrop !== "none") ? ctx.head : null;
+  const fillable = l.type === "window" || (l.type === "shape" && l.shape === "rect");
   for (let t = 0; t <= s.dur + 1e-6; t += STEP) {
     const p = pose(l.anim, t), cam = pose(s.camera, t);
     if (p.opacity <= 0.02 || p.scale <= 0.01 || cam.scale <= 0.01) continue;
@@ -122,10 +123,13 @@ function placementError(l: Layer, s: MotionSpec, ctx: SpecContext): string | nul
     const A = 16 / 9, rad = (cam.rotate * Math.PI) / 180;
     const ox = (l.x + p.x - 0.5) * cam.scale, oy = (l.y + p.y - 0.5) * cam.scale * A;
     const cx = 0.5 + ox * Math.cos(rad) - oy * Math.sin(rad) + cam.x, cy = 0.5 + (ox * Math.sin(rad) + oy * Math.cos(rad)) / A + cam.y;
-    let hw = (w0 * k) / 2, hh = (h0 * k) / 2 + dy * cam.scale;
+    // A stagger's piece offset is drawn inside the layer, so it grows with the layer's scale; blur spreads past the edge.
+    let hw = (w0 * k) / 2 + p.blur / 1080, hh = (h0 * k) / 2 + dy * p.scale * cam.scale + p.blur / 1920;
     // Turned at all: the box's whole reach, its half diagonal, every way.
     if (Math.abs(((p.rotate + cam.rotate) % 180 + 180) % 180) > 0.5) { const r = Math.hypot(hw, hh * A); hw = r; hh = r / A; }
     const b = { left: cx - hw, right: cx + hw, top: cy - hh, bottom: cy + hh };
+    // A wash: a rectangle or window filling the frame as it is drawn right now (not one shrunk or moved off it).
+    const full = fillable && b.left <= 0.01 && b.right >= 0.99 && b.top <= 0.01 && b.bottom >= 0.99;
     if (!full && (b.left < SAFE.left - 0.005 || b.right > SAFE.right + 0.005 || b.top < SAFE.top - 0.005 || b.bottom > SAFE.bottom + 0.005)) return `outside the safe zone at ${t.toFixed(2)} s`;
     if (face && Math.min(b.bottom, face.bottom) - Math.max(b.top, face.top) > 0.02) return `over the face (${face.top.toFixed(2)} to ${face.bottom.toFixed(2)} of the height) at ${t.toFixed(2)} s`;
   }
@@ -167,7 +171,7 @@ export function validateSpec(raw: unknown, ctx: SpecContext): { ok: true; spec: 
       if (!num(l.size) || l.size < 0.025 || l.size > 0.3) errors.push(`${where}: size 0.025 to 0.3`);
       if (!(TOKENS as readonly string[]).includes(l.color)) errors.push(`${where}: colour is one of ${TOKENS.join(", ")}`);
       // Every word on screen was said, or is the brand's own spelling; every figure was said as it is shown.
-      for (const w of (l.text ?? "").split(/\s+/).map(norm).filter(Boolean)) {
+      for (const w of (typeof l.text === "string" ? l.text : "").split(/\s+/).map(norm).filter(Boolean)) {
         if (SMALL.has(w) && !/\d/.test(w)) continue;
         if (!said.has(w) && !spelled.has(w)) errors.push(`${where}: "${w}" was not said here`);
       }

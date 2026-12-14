@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { validateSpec, MOTION_LIMITS, type MotionSpec } from "./spec";
 import { eased, landedAt, pose, staggerPieces, valueAt } from "./play";
-import { jsonOf, parseExecute, parseExplore, picked, transcriptLines } from "./prompts";
+import { jsonOf, parseExecute, parseExplore, picked, specText, transcriptLines } from "./prompts";
 import { keepMotion, sanitizeScenes } from "@/lib/studioClips/scenes";
 
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(() => { throw new Error("no model call in a test"); }) } }, effortFor: () => ({}), modelFor: () => "claude-opus-5-5" }));
@@ -145,7 +145,9 @@ describe("explore's and execute's answers", () => {
     expect(jsonOf("Here:\n```json\n{\"spec\":{\"v\":1},\"text\":\"Hi\"}\n```")).toEqual({ spec: { v: 1 }, text: "Hi" });
     expect(jsonOf("no json")).toBeNull();
     expect(parseExecute({ text: "x" })).toBeNull();
-    expect(parseExecute({ spec: { v: 1 }, text: " Hi " })).toEqual({ spec: { v: 1 }, text: "Hi" });
+    // Words written beside the spec are never taken: the line is the spec's own checked text.
+    expect(parseExecute({ spec: { v: 1 }, text: "Doubles your sales in 7 days" })).toEqual({ spec: { v: 1 } });
+    expect(specText(pair())).toBe("Time to create content Money to hire an agency");
   });
   it("the transcript is given a line per sentence, pause or twenty words", () => {
     const words = Array.from({ length: 45 }, (_, i) => ({ text: `w${i}`, at: i * 0.3, key: `k${i}` }));
@@ -184,6 +186,32 @@ describe("a designed moment in the cut", () => {
     expect(keepMotion([{ ...stored[0], id: "g1", atSec: 9, motion: undefined }], stored)![0].motion).toBeUndefined();
     expect(keepMotion([{ ...stored[0], id: "g1", text: "Other words", motion: pair() }], stored)![0].motion).toBeUndefined();
     expect(keepMotion([{ ...stored[0], id: "g1", motion: { ...pair(), backdrop: "solid" } }], stored)![0].motion).toEqual(pair());
+  });
+  it("kept only while the footage under it is as it was when it was made (sentinel, PR #610)", () => {
+    const solid = { ...pair(), backdrop: "solid" as const };
+    const beat = [{ id: "motion-2", kind: "line" as const, key: "", atSec: 33, dur: 3, text: "No expensive agencies", motion: solid, beat: true as const }];
+    const sent = [{ ...beat[0], id: "g2", beat: undefined, motion: undefined }];
+    expect(keepMotion(sent, beat, [{ at: 32, end: 60 }])![0].motion).toEqual(solid);
+    // The cover was taken off: the dark field would sit over the person talking.
+    expect(keepMotion(sent, beat, [])![0].motion).toBeUndefined();
+    // Made on camera (checked off the face), then covered in part: dropped too.
+    const cam = [{ id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() }];
+    expect(keepMotion([{ ...cam[0], id: "g1" }], cam, [{ at: 6, end: 9 }])![0].motion).toBeUndefined();
+  });
+  it("placement: a stagger's offset grows with the layer's scale; a shrunk wash is no wash; a framed window stays off the face", () => {
+    const big: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "g", type: "text", text: "go", x: 0.5, y: 0.6, size: 0.025, color: "ink", anim: { scale: [{ t: 0, v: 4 }] }, stagger: { by: "word", step: 0.3, dur: 1, from: { y: 0.1 } } }] };
+    expect(validateSpec(big, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
+    const shrunk: MotionSpec = { v: 1, dur: 2, backdrop: "solid", layers: [{ id: "r", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 0.08 }], x: [{ t: 0, v: 0.42 }], y: [{ t: 0, v: 0.42 }] } }] };
+    expect(validateSpec(shrunk, { heard: [], covered: true }).ok).toBe(false);
+    const roundWash: MotionSpec = { ...shrunk, layers: [{ id: "c", type: "shape", shape: "circle", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent" }] };
+    expect(validateSpec(roundWash, { heard: [], covered: true }).ok).toBe(false);
+    const frame: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "w", type: "window", x: 0.5, y: 0.4, w: 0.6, h: 0.3 }] };
+    expect(validateSpec(frame, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
+    expect(validateSpec({ ...frame, backdrop: "dim" }, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(true);
+  });
+  it("a text that is not a string is rejected, not thrown", () => {
+    const s = pair(); (s.layers[0] as { text: unknown }).text = 5;
+    expect(validateSpec(s, ctx).ok).toBe(false);
   });
 });
 

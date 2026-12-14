@@ -118,7 +118,7 @@ The spec: {"v":1,"dur":seconds,"backdrop":"none"|"dim"|"solid","layers":[...],"c
 
 Design like a senior motion designer: one idea, clear hierarchy, motion that carries the eye in the order the words are said, layers coming on as their words are said, a clean exit in the last 0.3 s. Fewer layers done well beat many.
 
-Answer with JSON only: {"spec":{...},"text":"the moment's main words, as shown"}`;
+Answer with JSON only: {"spec":{...}}`;
 
 /** What execute is given for one moment. */
 export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; look: ExploreInput["look"]; spellings: string[] };
@@ -135,18 +135,27 @@ export function executeMessage(x: ExecuteInput, errors?: string[]): string {
   ].filter(Boolean).join("\n\n");
 }
 
-/** The spec and its main words from execute's answer, or null when it gave none. */
-export function parseExecute(raw: unknown): { spec: unknown; text: string } | null {
-  const r = raw as { spec?: unknown; text?: unknown };
+/** The spec from execute's answer, or null when it gave none. */
+export function parseExecute(raw: unknown): { spec: unknown } | null {
+  const r = raw as { spec?: unknown };
   if (!r || typeof r !== "object" || !r.spec || typeof r.spec !== "object") return null;
-  return { spec: r.spec, text: typeof r.text === "string" ? r.text.trim().slice(0, 60) : "" };
+  return { spec: r.spec };
 }
 
 /** The context a moment's spec is checked against. */
 export const contextFor = (x: ExecuteInput): SpecContext => ({ heard: x.words.map((w) => w.text), spellings: x.spellings, head: x.head, covered: x.covered, maxDur: Math.round((x.end - x.at) * 100) / 100 });
 
-/** The text a moment falls back to (a line card) when nothing else names it: its first text layer. */
-export const fallbackText = (spec: MotionSpec, text: string): string => text || (spec.layers.find((l) => l.type === "text") as { text?: string } | undefined)?.text || "";
+/**
+ * The line a designed moment is in the editor (and what it becomes if its spec is ever dropped): only the spec's own
+ * text layers, which the validator checked against the words said there; never words the model wrote beside the spec.
+ * Empty when the spec shows no words.
+ */
+export function specText(spec: MotionSpec): string {
+  const all = spec.layers.flatMap((l) => (l.type === "text" ? [l.text.trim()] : [])).join(" ");
+  if (all.length <= 60) return all;
+  const cut = all.slice(0, 60);
+  return cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).trim();
+}
 
 /** A JSON object out of a model's answer (fences and prose around it dropped), or null. */
 export function jsonOf(text: string): unknown {

@@ -490,15 +490,22 @@ export function addScene(edl: Edl, words: Record<string, TranscriptWord[] | null
 
 /**
  * The designed moments a save keeps: a spec is never taken from the browser. A line still where the stored one was
- * (same second, same words) keeps the stored scene's spec, checked when it was made; moved or reworded, it is a plain
- * line. Scene ids are renumbered by sanitizeScenes, so the match is by place and words.
+ * (same second, same words) keeps the stored scene's spec, checked when it was made, while the footage under it is
+ * as it was then: a moment made over covered footage (a beat: the dark field, no face check) stays only while it is
+ * still all covered, and one made on camera only while none of it is. Otherwise it is a plain line. Scene ids are
+ * renumbered by sanitizeScenes, so the match is by place and words. `covered` is the cut's covered stretches, seconds.
  */
-export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | undefined): EdlScene[] | undefined {
+export function keepMotion(scenes: EdlScene[] | undefined, stored: EdlScene[] | undefined, covered: { at: number; end: number }[] = []): EdlScene[] | undefined {
   const made = (stored ?? []).filter((s) => s.motion && s.kind === "line" && s.atSec != null);
   if (!scenes) return scenes;
+  const all = (a: number, b: number) => covered.some((c) => a >= c.at - 0.05 && b <= c.end + 0.05);
+  const any = (a: number, b: number) => covered.some((c) => a < c.end && c.at < b);
   return scenes.map((sc) => {
     const { motion: _sent, ...rest } = sc;
     const was = sc.kind === "line" && sc.atSec != null ? made.find((m) => Math.abs(m.atSec! - sc.atSec!) < 0.01 && m.text === sc.text) : undefined;
-    return was?.motion ? { ...rest, motion: was.motion, dur: was.dur } : rest;
+    if (!was?.motion) return rest;
+    const end = was.atSec! + was.dur;
+    const still = was.beat ? all(was.atSec!, end) : !any(was.atSec!, end);
+    return still ? { ...rest, motion: was.motion, dur: was.dur, ...(was.beat ? { beat: true as const } : {}) } : rest;
   });
 }

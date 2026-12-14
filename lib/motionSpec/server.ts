@@ -15,7 +15,7 @@ import { sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl } from "@/lib/studioClips/types";
 import type { Band } from "@/lib/studioClips/placement";
-import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMessage, fallbackText, jsonOf, parseExecute, parseExplore, picked, type ExploreInput, type Moment } from "./prompts";
+import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMessage, jsonOf, parseExecute, parseExplore, picked, specText, type ExploreInput, type Moment } from "./prompts";
 import { validateSpec, type MotionSpec } from "./spec";
 
 export const motionSpecOn = (): boolean => process.env.STUDIO_MOTION_SPEC === "1";
@@ -74,7 +74,7 @@ export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<E
     const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, tries > 1 ? errors : undefined), call));
     if (!got) { errors = ["no spec in the answer"]; continue; }
     const v = validateSpec(got.spec, contextFor(input));
-    if (v.ok) return { moment: m, spec: v.spec, text: fallbackText(v.spec, got.text), errors: [], tries, covered };
+    if (v.ok) return { moment: m, spec: v.spec, text: specText(v.spec), errors: [], tries, covered };
     errors = v.errors;
   }
   return { moment: m, spec: null, text: "", errors, tries: 2, covered };

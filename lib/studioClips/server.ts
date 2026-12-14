@@ -82,6 +82,7 @@ import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
 import { keepMotion } from "./scenes";
+import { coverSpans } from "./oneClip";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -614,7 +615,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   delete edl.qc;
   if (row.edl?.qc) edl.qc = row.edl.qc;
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
-  if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes);
+  if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl));
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
