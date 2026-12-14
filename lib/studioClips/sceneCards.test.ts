@@ -245,3 +245,37 @@ describe("asked cards, review fixes", () => {
     expect(timeline(edl).durationSec).toBeGreaterThan(7);
   });
 });
+
+describe("a discount is a figure, never a bar filling up (2026-12-13 founder run)", () => {
+  const offer = say("So right now we're offering 25% off their first month for early users.", 1);
+  const e: Edl = { ...edl, segments: [{ id: "s1", clipId: "o", in: 0, out: 8, role: "opener", note: "" }] };
+  const heard = tokens(e, { o: offer }).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
+  const at = heard.findIndex((w) => w.text === "25%") + 1;
+  it("a percentage said with \"off\" after it becomes a plain counter with what it is", () => {
+    const [c] = cardsFrom({ cards: [{ word: at, kind: "progress", text: "25%", label: "off first month" }] }, heard);
+    expect(c.kind).toBe("counter");
+    expect(c.plain).toBe(true);
+    expect(c.text).toBe("25%");
+    expect(c.label).toBe("off their first month");
+  });
+  it("the same when the number is written out (\"twenty five percent off\")", () => {
+    const spoken = say("So right now we're offering twenty five percent off their first month.", 1);
+    const h = tokens(e, { o: spoken }).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
+    const [c] = cardsFrom({ cards: [{ word: h.findIndex((w) => w.text === "percent") + 1, kind: "progress", text: "25%", label: "off" }] }, h);
+    expect(c?.kind).toBe("counter"); expect(c?.label).toBe("off their first month");
+  });
+  it("another percentage nearby never makes a figure a discount, nor hides one (sentinel, 2026-12-13)", () => {
+    const a = say("Get 20 percent off today. And 90% of our users finish setup.", 1);
+    const ha = tokens(e, { o: a }).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
+    const [pa] = cardsFrom({ cards: [{ word: ha.findIndex((w) => w.text.startsWith("90")) + 1, kind: "progress", text: "90%" }] }, ha);
+    expect(pa?.kind).toBe("progress");
+    const b = say("We grew 90 percent this year. Now 25% off for you.", 1);
+    const hb = tokens(e, { o: b }).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
+    const [pb] = cardsFrom({ cards: [{ word: hb.findIndex((w) => w.text.startsWith("25")) + 1, kind: "progress", text: "25%" }] }, hb);
+    expect(pb?.kind).toBe("counter");
+  });
+  it("a share of the way to a goal stays a progress bar", () => {
+    const [c] = cardsFrom({ cards: [{ word: said.findIndex((w) => w.text === "75%") + 1, kind: "progress", text: "75%", label: "of the way" }] }, said);
+    expect(c.kind).toBe("progress");
+  });
+});

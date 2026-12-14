@@ -2,7 +2,7 @@
 // speech cut ("It's called SOCIA…"); the covered half had stretches of a small caption on black; a rubber stamp and a
 // script ending broke "clean black and white"; a cover's start read as a frozen shot. These pin the fixes.
 import { describe, expect, it } from "vitest";
-import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, coverBeats, keepEveryWord, lookDrift, wordsCut } from "./keepWords";
+import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, keepEveryWord, lookDrift, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { renderPlan } from "./renderCheck";
 import { addScene, sanitizeScenes, withPictures, MAX_SCENES } from "./scenes";
@@ -11,8 +11,8 @@ import type { Edl, TranscriptWord } from "./types";
 
 const NOAH = "Make a 60 second ad for my app SOCIA from this clip. I'm talking to local business owners about why they should use it. Keep everything I say. Halfway through the camera points at my notebook, so don't show that part, use animated text and graphics over my voice instead. Clean black and white look, bold captions, modern motion graphics like a tech ad. End on the 25% off offer and telling people to comment SOCIA.";
 
-// 67 s of talking: a phrase of 6 words every 4 s (0.4 s a word), with a 1.6 s pause between phrases.
-const W: TranscriptWord[] = Array.from({ length: 16 }, (_, p) => Array.from({ length: 6 }, (_, k) => ({ text: k === 0 && p === 5 ? "SOCIA" : `w${p}x${k}`, startMs: p * 4000 + k * 400, endMs: p * 4000 + k * 400 + 350, confidence: 1 }))).flat();
+// 67 s of talking: a phrase of 6 words every 4 s (0.4 s a word, two short sentences), with a 1.6 s pause between phrases.
+const W: TranscriptWord[] = Array.from({ length: 16 }, (_, p) => Array.from({ length: 6 }, (_, k) => ({ text: k === 0 && p === 5 ? "SOCIA" : `w${p}x${k}${k === 2 || k === 5 ? "." : ""}`, startMs: p * 4000 + k * 400, endMs: p * 4000 + k * 400 + 350, confidence: 1 }))).flat();
 const CLIP = { id: "c1", words: W, durationSec: 67.6 };
 const seg = (id: string, a: number, b: number) => ({ id, clipId: "c1", in: a, out: b, role: "body" as const, note: "" });
 // The model's cut: two stretches of the talk, about 14 s of it gone (20 to 34 s).
@@ -99,12 +99,12 @@ describe("covered footage gets a new beat every couple of seconds", () => {
   it("a covered stretch with nothing on screen for over 3 s is found", () => {
     expect(bareCovers(covered(), [CLIP])).toEqual([{ at: 36, end: 64 }]);
   });
-  it("beats are made from the words said there, never longer than 2 s apart, and don't count against the graphics cap", () => {
+  it("beats are whole short sentences said there, and don't count against the graphics cap", () => {
     const beats = coverBeats(covered(), [CLIP]);
-    expect(beats.length).toBeGreaterThan(8);
+    expect(beats.length).toBeGreaterThan(5);
     for (const b of beats) { expect(b.kind).toBe("line"); expect(b.beat).toBe(true); expect(b.text).toMatch(/^W\d+x\d/); expect(b.text.split(" ").length).toBeLessThanOrEqual(3); }
     const starts = beats.map((b) => b.atSec!);
-    starts.slice(1).forEach((t, i) => expect(t - starts[i]).toBeLessThanOrEqual(2.01));
+    starts.slice(1).forEach((t, i) => expect(t - starts[i]).toBeLessThanOrEqual(4.01));
     const six = Array.from({ length: MAX_SCENES }, (_, i) => ({ id: `g${i}`, kind: "line", key: "", atSec: i, dur: 1, text: "x" }));
     expect(sanitizeScenes([...six, ...beats], new Set(["c1"]))?.length).toBe(MAX_SCENES + beats.length);
     expect(sanitizeScenes([...six, ...six], new Set(["c1"]))?.length).toBe(MAX_SCENES);
@@ -138,7 +138,7 @@ describe("covered footage gets a new beat every couple of seconds", () => {
   });
   it("the finished-video check adds them and nothing bare is left", () => {
     const r = repairCut(covered(), review);
-    expect((r.edl.scenes ?? []).filter((c) => c.beat).length).toBeGreaterThan(8);
+    expect((r.edl.scenes ?? []).filter((c) => c.beat).length).toBeGreaterThan(5);
     expect(r.left.filter((f) => f.id.startsWith("cover-bare"))).toEqual([]);
   });
   it("a join under a cover is not probed for a frozen shot", () => {
@@ -162,5 +162,76 @@ describe("a clean look stays one look", () => {
     expect(c.endCard?.look).toBe("bold");
     expect(lookDrift(c, false)).toEqual([]);
     expect(technicalFindings(e, review).map((f) => f.id)).toContain("look-drift");
+  });
+});
+
+describe("the comment the person asked for is how the video ends (2026-12-13 founder run)", () => {
+  it("reads the word to comment, and nothing when there is none or it is turned down", () => {
+    expect(commentWord(NOAH)).toBe("SOCIA");
+    expect(commentWord("Make an ad. Comment SOCIA for the link")).toBe("SOCIA");
+    expect(commentWord("ask viewers to COMMENT socia", ["SOCIA"])).toBe("socia");
+    expect(commentWord("tell people to comment 'menu' for the full list")).toBe("menu");
+    expect(commentWord("ask them to comment below")).toBeNull();
+    expect(commentWord("don't ask people to comment SOCIA")).toBeNull();
+    expect(commentWord("a calm video of the shop")).toBeNull();
+    // "Comment" that isn't an ask for a word (sentinel, 2026-12-13): nothing, so no finding and no card rewritten.
+    for (const p of ["Ask people to COMMENT BELOW", "MAKE PEOPLE COMMENT ABOUT THE FOOD", "Reply to every comment in the video", "make people comment about their favourite dish", "ask them to comment what they think", "show a comment from a customer", "pin the top comment under the post", "comment '25%' for the deal", "make people comment socia"]) {
+      expect(commentWord(p), p).toBeNull();
+    }
+  });
+  it("a cut with no comment ending gets the bold one, kept to the last frame, in the brand's spelling", () => {
+    const e = withCommentEnding(cut({ text: [], endCard: undefined, spellings: ["SOCIA"] }), "make people comment socia")!;
+    // A person's own ending is kept when they didn't ask for a comment.
+    expect(withCommentEnding(cut({ text: [], endCard: { location: "", site: "", cta: "Book a table" } }), "Reply to every comment in the video")).toBeNull();
+    expect(e.endCard).toMatchObject({ cta: "Comment SOCIA", look: "bold" });
+    // One already there is left alone, on the card or as the closing line.
+    expect(withCommentEnding({ ...e }, NOAH)).toBeNull();
+    expect(withCommentEnding(cut(), NOAH)).toBeNull();
+  });
+  it("the finished-video check finds it missing and puts it back", () => {
+    const r = repairCut(cut({ text: [], endCard: undefined }), review);
+    expect(r.edl.endCard).toMatchObject({ cta: "Comment SOCIA", look: "bold" });
+    expect(r.left.some((f) => f.id === "comment-ending")).toBe(false);
+  });
+});
+
+describe("in the clean look the model's short lines are bold headlines, not small captions", () => {
+  it("a short caption-look line becomes a headline; a long one and the ask stay as they are", () => {
+    const e = cut({ text: [
+      { id: "a", at: 1, end: 3, text: "Your entire social media team", role: "mid", presetId: "caption_bar" },
+      { id: "b", at: 4, end: 6, text: "A sentence that is far too long to set as one big bold headline here", role: "mid", presetId: "caption_bar" },
+      { id: "c", at: 46, end: 50, text: "Comment SOCIA", role: "cta", presetId: "caption_bar" },
+    ] });
+    expect(lookDrift(e)).toContain("small text lines");
+    const out = cleanLook(e).text;
+    expect(out.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar", "caption_bar"]);
+    // No slot is written (live type places it above the captions); a line on screen with another stays as it was.
+    expect(out[0].slot).toBeUndefined();
+  });
+  it("a short line on screen with another is neither flagged nor changed, so the check clears (sentinel, 2026-12-13)", () => {
+    const e = cut({ text: [
+      { id: "t1", role: "opener", at: 0, end: 3, text: "Wait for it", presetId: "hook_title" },
+      { id: "t2", role: "mid", at: 2, end: 4, text: "Your entire social media team", presetId: "caption_bar" },
+    ] as Edl["text"] });
+    expect(lookDrift(e)).toEqual([]);
+    expect(cleanLook(e).text.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar"]);
+    expect(lookDrift(cleanLook(e))).toEqual([]);
+  });
+});
+
+describe("once the stage is made, a covered stretch still bare is still found (sentinel, 2026-12-13)", () => {
+  const covered = () => cut({ segments: [{ ...seg("s1", 0, 64), role: "opener" }], covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 64, why: "x" }], text: [] });
+  const beat = { id: "b1", kind: "line" as const, key: "", atSec: 36, dur: 1.5, text: "Something", beat: true as const };
+  it("where words are said under captions, the captions carry it", () => {
+    expect(uncarried({ ...covered(), scenes: [beat] }, [CLIP])).toEqual([]);
+  });
+  it("a stretch with nothing said for over 3 s is bare", () => {
+    const quiet = { ...CLIP, words: W.filter((w) => w.startMs < 44000 || w.startMs > 52000) };
+    expect(uncarried({ ...covered(), scenes: [beat] }, [quiet]).length).toBeGreaterThan(0);
+  });
+  it("with captions off, or on a cover the stage never reached, it is bare", () => {
+    expect(uncarried({ ...covered(), scenes: [beat], captions: null }, [CLIP]).length).toBeGreaterThan(0);
+    const two = { ...covered(), covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 44, why: "x" }, { id: "cover-2", clipId: "c1", start: 50, end: 64, why: "x" }], scenes: [beat] };
+    expect(uncarried(two, [CLIP]).some((g) => g.at >= 50)).toBe(true);
   });
 });

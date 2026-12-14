@@ -193,7 +193,10 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   const zone = useSafeZone(width, height);
   const { scene } = span;
   // A split-screen panel has the whole top of the frame to itself, so its type is set larger than a card's.
-  const s = (Math.min(width, height) / 1080) * (split ? (scene.kind === "steps" ? 1.2 : 1.25) : 1);
+  // A beat over covered footage (lib/studioClips/coverStage.ts) is the stage itself: the frame is the panel, so it is set
+  // large and centred in the space above the captions, with no card of its own (Noah's black stage).
+  const stage = Boolean(scene.beat) && !split;
+  const s = (Math.min(width, height) / 1080) * (split ? (scene.kind === "steps" ? 1.2 : 1.25) : stage ? 1.3 : 1);
   const land = spring({ frame: f, fps, config: { damping: 15, stiffness: 160 }, durationInFrames: 14 });
   const leave = interpolate(frame, [span.durationInFrames - OUT_FRAMES, span.durationInFrames], [0, 1], CLAMP);
   const on = readableOn(accent);
@@ -204,6 +207,13 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
     padding: `${zone.y * 0.55}px ${zone.x + 24 * s}px ${30 * s}px`, display: "flex", flexDirection: "column", justifyContent: "center",
     backgroundColor: skin.bg, ...(skin.seam ? { borderBottom: `${Math.max(4, Math.round(12 * s))}px solid ${accent}` } : {}), color: ink, fontFamily, overflow: "hidden",
     transform: `translateY(${-(1 - share) * 100}%)`,
+  } : stage ? {
+    // Above the captions wherever they sit: the middle and lower captions start at 44% and 52% of the height, so the
+    // stage ends at 42%; with captions at the top it takes the middle of the frame under them.
+    position: "absolute", left: zone.x, top: low ? Math.round(height * 0.3) : zone.y, width: width - zone.x * 2, height: low ? Math.round(height * 0.45) : Math.round(height * 0.42) - zone.y, boxSizing: "border-box",
+    display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center",
+    color: "#fff", fontFamily,
+    opacity: Math.min(1, f / 3) * (1 - leave), transform: `translateY(${((1 - land) * 24 - leave * 16) * s}px) scale(${0.96 + 0.04 * land})`,
   } : {
     // Centred in the frame: the top of the picture is clear of the apps' buttons, which sit lower on the right.
     position: "absolute", left: zone.x, top: scene.place === "lower" ? Math.round(height * 0.5) : zone.y + ((scene.place ? scene.place === "upper" : low) ? zone.height * 0.3 : 0), width: width - zone.x * 2, boxSizing: "border-box",
@@ -223,7 +233,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
       <rect width="100%" height="100%" fill={`url(#sk-${scene.id})`} />
     </svg>
   ) : null;
-  const bar = split ? pattern : <div style={{ position: "absolute", left: 0, top: 0, width: 14 * s, height: `${interpolate(f, [2, 14], [0, 100], EASE)}%`, backgroundColor: accent }} />;
+  const bar = split ? pattern : stage ? null : <div style={{ position: "absolute", left: 0, top: 0, width: 14 * s, height: `${interpolate(f, [2, 14], [0, 100], EASE)}%`, backgroundColor: accent }} />;
 
   // The icon over a figure, centred.
   const icon = scene.icon && scene.kind !== "steps" ? <SceneIcon id={scene.icon} size={112 * s} accent={accent} on={on} style={{ margin: `0 auto ${22 * s}px` }} /> : null;
@@ -400,8 +410,9 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
           const land = scene.beat ? 3 + Math.max(i * 5, r.at) : 3 + i * 5;
           const pop = spring({ frame: f - land, fps, config: { damping: 12, stiffness: 200 }, durationInFrames: 12 });
           return (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 22 * s, opacity: Math.min(1, Math.max(0, (f - land) / 3)), transform: `translateY(${(1 - pop) * 26 * s}px)` }}>
-              <span style={{ flex: "none", width: 22 * s, height: 22 * s, borderRadius: 999, backgroundColor: accent }} />
+            // On the stage each row is a centred line of its own, with no bullet.
+            <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: stage ? "center" : undefined, textAlign: stage ? "center" : undefined, gap: 22 * s, opacity: Math.min(1, Math.max(0, (f - land) / 3)), transform: `translateY(${(1 - pop) * 26 * s}px)` }}>
+              {!stage && <span style={{ flex: "none", width: 22 * s, height: 22 * s, borderRadius: 999, backgroundColor: accent }} />}
               <span style={{ fontSize: 66 * s, lineHeight: 1.15, fontWeight: 800 }}>{r.text}</span>
             </div>
           );
@@ -475,15 +486,18 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
     <div style={card}>
       {bar}
       {scene.icon && <SceneIcon id={scene.icon} size={104 * s} accent={accent} on={on} style={{ margin: split ? `0 auto ${24 * s}px` : `0 0 ${24 * s}px` }} />}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: split ? "center" : undefined, columnGap: 18 * s, rowGap: 10 * s, fontSize: size * s, lineHeight: 1.16, fontWeight: 800, letterSpacing: `${-0.01 * size * s}px` }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: split || stage ? "center" : undefined, columnGap: 18 * s, rowGap: 10 * s, fontSize: size * s, lineHeight: 1.16, fontWeight: 800, letterSpacing: `${-0.01 * size * s}px` }}>
         {parts.map((w, i) => {
           const p = interpolate(f, [i * 3, i * 3 + 6], [0, 1], EASE);
           const style: React.CSSProperties = { position: "relative", opacity: p, transform: `translateY(${(1 - p) * 22 * s}px)` };
           if (i !== key) return <span key={i} style={style}>{w}</span>;
           return (
-            <span key={i} style={{ ...style, padding: `0 ${12 * s}px`, margin: `0 ${-12 * s}px`, color: box > 0.5 ? on : ink }}>
+            // The word stays in its own ink; only the part the box has reached turns to the box's ink, so no frame of
+            // the wipe shows a word half lost against the background.
+            <span key={i} style={{ ...style, padding: `0 ${12 * s}px`, margin: `0 ${-12 * s}px`, color: ink }}>
               <span style={{ position: "absolute", left: 0, top: "6%", height: "88%", width: `${box * 100}%`, borderRadius: 12 * s, backgroundColor: accent }} />
               <span style={{ position: "relative" }}>{w}</span>
+              <span aria-hidden style={{ position: "absolute", left: 0, top: 0, padding: `0 ${12 * s}px`, color: on, clipPath: `inset(0 ${(1 - box) * 100}% 0 0)` }}>{w}</span>
             </span>
           );
         })}

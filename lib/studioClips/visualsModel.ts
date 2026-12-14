@@ -264,6 +264,22 @@ export function cardsFrom(data: unknown, said: SaidWord[], hasLogo = false, ctx:
       if (!figureSaid(text, near)) continue;
       if (kind === "progress" && !/%$/.test(text) && !near.some((w) => /^(percent|%)$/i.test(wordOf(w.text)))) continue;
       if (kind === "timer") base.unit = o.unit === "min" || o.unit === "hr" ? o.unit : "sec";
+      // A percentage said with "off" after it is a discount, never something filling up: the figure big on its own,
+      // with what it is ("25% off their first month"), as a plain counter.
+      if (kind === "progress") {
+        // Where the percentage was said: the figure written with "%", or the word "percent" (however the number was written).
+        // The figure itself first; only when it isn't written as digits, the word "percent" right after that same number
+        // said out loud (never another percentage nearby).
+        const own = near.findIndex((w) => { const x = wordOf(w.text); return x === text || x === text.replace(/%$/, ""); });
+        const i = own >= 0 ? own : near.findIndex((w, k) => wordOf(w.text) === "percent" && !/\d/.test(wordOf(near[k - 1]?.text ?? "")) && figureSaid(text, near.slice(Math.max(0, k - 4), k + 1)));
+        const after = i < 0 ? [] : near.slice(i + 1).map((w) => wordOf(w.text)).filter(Boolean);
+        const rest = after[0] === "percent" ? after.slice(1) : after;
+        if (rest[0] === "off") {
+          base.kind = "counter";
+          base.plain = true;
+          base.label = near.slice(i + 1 + (after[0] === "percent" ? 1 : 0)).slice(0, 4).map((w) => w.text.replace(/[^\p{L}\p{N}'’%$-]/gu, "")).filter(Boolean).join(" ").slice(0, SCENE_LABEL_MAX);
+        }
+      }
     } else if (kind === "chart") {
       const points = (Array.isArray(o.points) ? o.points : []).flatMap((p) => {
         const r = p as Record<string, unknown> | null;

@@ -3,7 +3,7 @@
 //
 // - Keep everything: every word heard in the clips the cut uses stays in, in the order it was said; only the pauses
 //   between phrases are shortened. It beats a length the person or a style asked for, and the cut says so.
-// - Covered stretches (oneClip.ts) carry a new visual beat every couple of seconds, made from the words said there,
+// - Covered stretches (oneClip.ts) carry a new visual beat where something is said, made from the words said there,
 //   where no graphic or line is already on screen ("modern motion graphics like a tech ad").
 // - A clean look the person named (black and white, minimal, a tech ad) stays one look: no rubber stamp, no script
 //   font on the ending.
@@ -171,8 +171,29 @@ export function bareCovers(edl: Edl, clips: WordsClip[]): { at: number; end: num
   return out;
 }
 
-/** Beats for those stretches: a line every BEAT_SEC, made from the words said under it. Marked `beat`, so they don't
- *  count against the graphics the cut is allowed. */
+/**
+ * The bare stretches the captions don't carry once the stage has been made: one under a cover with no stage beat at
+ * all (a cover added since), or one where nothing is said for more than BEAT_GAP (no caption, no graphic), or any
+ * when the captions are off. Output seconds.
+ */
+export function uncarried(edl: Edl, clips: WordsClip[]): { at: number; end: number }[] {
+  const bare = bareCovers(edl, clips);
+  if (!bare.length) return [];
+  if (!edl.captions) return bare;
+  const fps = edl.fps;
+  const beats = sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps).filter((s) => s.scene.beat).map((s) => ({ at: s.from / fps, end: (s.from + s.durationInFrames) / fps }));
+  const covers = coverSpans(edl);
+  const said = heard(edl, clips).map((w) => w.at);
+  return bare.filter((g) => {
+    const cover = covers.find((c) => g.at >= c.at - 0.05 && g.end <= c.end + 0.05);
+    if (!cover || !beats.some((b) => b.at < cover.end && b.end > cover.at)) return true;
+    const times = [g.at, ...said.filter((t) => t > g.at && t < g.end), g.end];
+    return times.slice(1).some((t, k) => t - times[k] > BEAT_GAP);
+  });
+}
+
+/** Beats for those stretches: the stage (coverStage.ts), made from the words said under it. Marked `beat`, so they
+ *  don't count against the graphics the cut is allowed. */
 export function coverBeats(edl: Edl, clips: WordsClip[]): EdlScene[] {
   // The stage over the covered stretches, in Noah's own patterns (coverStage.ts), spelled the brand's way.
   return stageBeats(heard(edl, clips), bareCovers(edl, clips), edl.spellings ?? []).map((b, i) => ({ ...b, id: `beat-${i + 1}` }));
@@ -194,11 +215,17 @@ export function lookDrift(edl: Edl, lockup = false): string[] {
   if ((edl.scenes ?? []).some((c) => c.kind === "effect" && c.fx === "stamp")) out.push("a rubber stamp graphic");
   if (SCRIPT_FONTS.has(edl.style?.font ?? "") || edl.style?.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((c) => c.preset === "script")) out.push("a script font");
   if (lockup) out.push("a script ending");
+  if (edl.text.some((t) => smallLine(t, edl.text))) out.push("small text lines");
   return out;
 }
 
+/** A short line set in the small caption look: in the clean look it is a bold headline, big enough to read. One on
+ *  screen at the same time as another line stays as it is (the headline could land on the other line's place), and
+ *  is not counted, so the check and the repair agree. */
+const smallLine = (t: Edl["text"][number], all: Edl["text"]) => t.presetId === "caption_bar" && t.role !== "cta" && t.text.length <= 40 && !all.some((u) => u !== t && u.at < t.end && u.end > t.at);
+
 /** The cut held to one bold sans look: stamps become plain lines, a script face becomes Montserrat, script key words
- *  become plain captions, and the ending is the plain bold one (the theme's script lockup set aside by override). */
+ *  become plain captions, short small lines become bold headlines, and the ending is the plain bold one (the theme's script lockup set aside by override). */
 export function cleanLook(edl: Edl, lockup = false): Edl {
   const scenes = edl.scenes?.map((c) => (c.kind === "effect" && c.fx === "stamp" ? ({ id: c.id, kind: "line", key: c.key, ...(c.atSec != null ? { atSec: c.atSec } : {}), dur: c.dur, text: [c.text, ...(c.lines ?? [])].filter(Boolean).join(" ") } as EdlScene) : c));
   const style = edl.style ? { ...edl.style, ...(SCRIPT_FONTS.has(edl.style.font) ? { font: "montserrat" as typeof edl.style.font } : {}), captions: { ...edl.style.captions, ...(edl.style.captions.preset === "script" ? { preset: "classic" as typeof edl.style.captions.preset } : {}) } } : undefined;
@@ -207,8 +234,55 @@ export function cleanLook(edl: Edl, lockup = false): Edl {
     ...edl,
     ...(scenes ? { scenes } : {}),
     ...(style ? { style } : {}),
+    text: edl.text.map((t) => (smallLine(t, edl.text) ? { ...t, presetId: "hook_title" as const } : t)),
     ...(edl.captionOverrides ? { captionOverrides: Object.fromEntries(Object.entries(edl.captionOverrides).map(([k, c]) => { if (c.preset !== "script") return [k, c]; const { preset: _p, ...rest } = c; return [k, rest]; })) } : {}),
     ...(edl.endCard ? { endCard: { ...edl.endCard, look: "bold" as const } } : {}),
     ...(lockup && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
+  };
+}
+
+// ------------------------------------------------------------------ the comment ending ----
+
+/**
+ * The word the person asked viewers to comment ("comment SOCIA", "tell people to comment 'menu'"); null when none.
+ * Only an ask: "comment" used as a verb (not "every comment", "the top comment"), followed by a word that is plainly
+ * the one to type: in quotes, in capitals, or the brand's own spelling. "Comment about", "comment what they think"
+ * and "comment in the video" are not asks for a word.
+ */
+export function commentWord(prompt: string | null | undefined, spellings: string[] = []): string | null {
+  const text = prompt ?? "";
+  if (/\b(don'?t|do not|no|never)\s+(ask\s+\w+\s+to\s+)?comment\b/i.test(text)) return null;
+  for (const m of text.matchAll(/(^|[^\p{L}])comment\s+(["'“‘])?(\p{L}[\p{L}\p{N}]{1,23})(["'”’])?(?![\p{L}\p{N}%])/giu)) {
+    const before = text.slice(0, m.index! + m[1].length).toLowerCase().trimEnd();
+    if (/\b(a|an|the|every|each|top|first|last|my|your|our|their|his|her|this|that|one|any|no)$/.test(before)) continue;
+    const word = m[3];
+    const quoted = Boolean(m[2] && m[4]);
+    const capitals = word.length >= 2 && word === word.toUpperCase();
+    const brand = spellings.some((x) => x.toLowerCase() === word.toLowerCase());
+    // A small word typed in capitals ("COMMENT BELOW") is still not a word to type.
+    if (!brand && /^(below|above|on|in|with|about|what|how|why|from|under|for|to|and|or|if|it|this|that|down|here|now|please|something|anything|section|box|they|you|them)$/i.test(word)) continue;
+    if (quoted || capitals || brand) return word;
+  }
+  return null;
+}
+
+/** Whether the cut's ending already asks for that comment: its end card, its closing lines, its post. */
+export function endsOnComment(edl: Edl, word: string): boolean {
+  const asks = (t: string | undefined) => Boolean(t && /\bcomment/i.test(t) && t.toLowerCase().includes(word.toLowerCase()));
+  return asks(edl.endCard?.cta) || edl.text.some((t) => t.role === "cta" && asks(t.text));
+}
+
+/** The cut ending on the comment the person asked for: the bold end card, its ask "Comment <word>" in the brand's
+ *  spelling, shown to the end (the theme's "no ending" or script lockup set aside by override). Null when nothing was asked or it is there. */
+export function withCommentEnding(edl: Edl, prompt: string | null | undefined, outro: string | undefined = undefined): Edl | null {
+  const word = commentWord(prompt, edl.spellings ?? []);
+  if (!word || endsOnComment(edl, word)) return null;
+  const spelled = edl.spellings?.find((x) => x.toLowerCase() === word.toLowerCase()) ?? word;
+  const overrides = (edl.theme?.overrides ?? {}) as { layout?: Record<string, unknown> };
+  return {
+    ...edl,
+    endCard: { location: edl.endCard?.location ?? "", site: edl.endCard?.site ?? "", ...edl.endCard, cta: `Comment ${spelled}`, look: "bold" },
+    // The bold card, not the theme's "no ending" nor its script lockup.
+    ...((outro === "none" || outro === "lockup") && edl.theme ? { theme: { ...edl.theme, overrides: { ...overrides, layout: { ...(overrides.layout ?? {}), outro: "cta" } } } } : {}),
   };
 }
