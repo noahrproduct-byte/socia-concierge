@@ -81,7 +81,9 @@ import { brandContext } from "@/lib/prompt";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
-import { keepMotion } from "./scenes";
+import { keepMotion, sameCutUntil, type EdlScene } from "./scenes";
+import { motionSpecOn } from "@/lib/motionSpec/server";
+import { designBasis, motionDue, runOf, withRun, withoutRun, type MotionRun } from "@/lib/motionSpec/run";
 import { coverSpans } from "./oneClip";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -435,7 +437,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
   const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
   const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}) };
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn() && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && motionWanted(build.edl, row.edl_history) ? { motionDesign: true as const } : {}) };
 }
 
 /**
@@ -614,8 +616,12 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The automatic check's record is the server's too (lib/studioClips/autoQc.ts): kept through saves, never taken from the browser.
   delete edl.qc;
   if (row.edl?.qc) edl.qc = row.edl.qc;
+  // The motion design's record, like the check's, is the server's own: never taken from the browser.
+  delete (edl as Edl & { motionRun?: MotionRun }).motionRun;
+  const storedRun = runOf(row.edl);
+  if (storedRun) (edl as Edl & { motionRun?: MotionRun }).motionRun = storedRun;
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
-  if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl));
+  if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
@@ -1431,6 +1437,46 @@ const STOPWATCH_DENIAL = /\b(stop ?watch|timer|clock)\b[^.]*\b(not|no|n't|cannot
 
 /** The clips as the finished-video review reads them (finishedReview.ts): trusted words, the card, the measured light. */
 export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words ?? null, card: r.card, brightness: r.facts?.visual?.brightness ?? null }));
+
+/**
+ * Designed moments (lib/motionSpec) written to the stored cut as SOCIA's own step: `scenes` is the cut's whole scene
+ * list with them in place (lib/motionSpec/server.ts placeMotion), written only if the stored cut is still the one they
+ * were made on (the person changed nothing meanwhile), the cut before kept in history so it can be undone. Returns the
+ * new cut, or null when the stored cut has changed.
+ */
+export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun): Promise<Edl | null> {
+  for (let attempt = 1; ; attempt++) {
+    const row = await loadBuildRow(client, ownerId, wsId, buildId);
+    // Only what the designs rest on must be unchanged (designBasis): the voice, music or the check's record arriving
+    // meanwhile is kept, not a reason to drop a paid design.
+    if (!row?.edl || designBasis(row.edl) !== designBasis(madeOn)) return null;
+    const edl: Edl = withRun({ ...row.edl, scenes }, run);
+    const history = [...(row.edl_history ?? []), withoutRun(row.edl)].slice(-HISTORY_MAX);
+    const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
+    // One retry: the design behind this write has been paid for.
+    if (!error) return edl;
+    if (attempt >= 2) throw error;
+  }
+}
+
+/**
+ * The editor runs the motion steps on this cut: a design never started on a cut SOCIA made and nobody has saved since
+ * (no history: every card on it is SOCIA's, so replacing cards over covers never touches one the person made), one
+ * running elsewhere (the editor waits for it), or a design whose review is due (a reload between the two).
+ */
+function motionWanted(edl: Edl, history: Edl[] | null | undefined): boolean {
+  const due = motionDue(edl);
+  if (due === "design") return !edl.qc && !history?.length && !(edl.scenes ?? []).some((s) => s.motion);
+  return due === "wait" || due === "review";
+}
+
+/** Where the motion design has got to (lib/motionSpec/run.ts), on the stored cut, changing nothing else (no history). */
+export async function markMotionRun(client: Supa, ownerId: string, wsId: string | null, buildId: string, run: MotionRun): Promise<void> {
+  const row = await loadBuildRow(client, ownerId, wsId, buildId);
+  if (!row?.edl) return;
+  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: withRun(row.edl, run) }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  if (error) throw error;
+}
 
 /**
  * The finished-video review's one repair pass (finishedReview.ts repairCut), with what it did and what it could not as

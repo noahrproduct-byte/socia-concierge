@@ -78,7 +78,9 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   clipper_frame: [SONNET, "medium", 3000, "ANTHROPIC_MODEL_CLIPPER_FRAME"],
   // New with the motion spec (2026-12-14), not a change: explore and execute, off unless STUDIO_MOTION_SPEC is "1".
   motion_explore: [OPUS, "high", 8000, "ANTHROPIC_MODEL_MOTION_EXPLORE"],
+  motion_pick: [OPUS, "medium", 4000, "ANTHROPIC_MODEL_MOTION_PICK"],
   motion_execute: [OPUS, "high", 12000, "ANTHROPIC_MODEL_MOTION_EXECUTE"],
+  motion_review: [OPUS, "medium", 3000, "ANTHROPIC_MODEL_MOTION_REVIEW"],
 };
 
 describe("the task registry", () => {

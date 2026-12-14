@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { validateSpec, MOTION_LIMITS, type MotionSpec } from "./spec";
 import { eased, landedAt, pose, staggerPieces, valueAt } from "./play";
-import { jsonOf, parseExecute, parseExplore, picked, specText, transcriptLines } from "./prompts";
+import { jsonOf, parseExecute, parseExplore, parsePick, pickMessage, picked, SCORES, specText, transcriptLines } from "./prompts";
 import { keepMotion, sanitizeScenes } from "@/lib/studioClips/scenes";
 
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(() => { throw new Error("no model call in a test"); }) } }, effortFor: () => ({}), modelFor: () => "claude-opus-5-5" }));
@@ -80,7 +80,7 @@ describe("the validator: anything invalid is rejected whole", () => {
     expect(validateSpec(turned, ctx).ok).toBe(false);
   });
   it("a full-frame shape may fill the dark field, never cover the face on camera", () => {
-    const wash: MotionSpec = { ...pair(), layers: [{ id: "w", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { opacity: [{ t: 0, v: 0.3 }] } }] };
+    const wash: MotionSpec = { ...pair(), layers: [{ id: "w", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { opacity: [{ t: 0, v: 0.3 }] } }, { id: "t", type: "text", text: "content", x: 0.5, y: 0.7, size: 0.05, color: "ink" }] };
     expect(validateSpec(wash, ctx).ok).toBe(false);
     expect(validateSpec({ ...wash, backdrop: "solid" }, { ...ctx, covered: true }).ok).toBe(true);
   });
@@ -126,20 +126,68 @@ describe("playing a spec", () => {
 describe("explore's and execute's answers", () => {
   const x = { durationSec: 60, existing: [{ at: 40, end: 44, what: "line" }] };
   const c = (id: string, clean = false) => ({ id, idea: clean ? "Leave the footage clean" : `Idea ${id}`, clean, scores: { relevance: 4, appeal: 9 } });
-  it("a moment is kept with a clean concept among its concepts and a pick that is one of them", () => {
+  it("a moment crossing a cover's edge ends at it, so it is all covered or all on camera (sentinel note 1)", () => {
+    const m = parseExplore({ moments: [
+      { at: 4, end: 7.4, concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 33, end: 37, concepts: [c("a"), c("b", true)], pick: "a" },
+      { at: 5.6, end: 9, concepts: [c("a"), c("b", true)], pick: "a" },
+    ] }, { durationSec: 60, existing: [], covered: [{ at: 6, end: 36 }] });
+    expect(m.map((y) => [y.at, y.end])).toEqual([[4, 6], [33, 36]]);
+  });
+  it("a moment is kept with a clean concept among distinct concepts; it starts clean, the writer's own scores and pick ignored", () => {
     const m = parseExplore({ moments: [
       { at: 4, end: 8, why: "the problem", concepts: [c("a"), c("b", true)], pick: "a" },
       { at: 12, end: 14, concepts: [c("a"), c("b")], pick: "a" },
-      { at: 20, end: 22, concepts: [c("a"), c("b", true)], pick: "z" },
-      { at: 6, end: 9, concepts: [c("a"), c("b", true)], pick: "a" },
-      { at: 41, end: 43, concepts: [c("a"), c("b", true)], pick: "a" },
-      { at: 50, end: 59, concepts: [c("a"), c("b", true)], pick: "b" },
+      { at: 20, end: 22, concepts: [c("a"), c("a", true)] },
+      { at: 6, end: 9, concepts: [c("a"), c("b", true)] },
+      { at: 41, end: 43, concepts: [c("a"), c("b", true)] },
+      { at: 50, end: 59, concepts: [c("a"), c("b", true)] },
     ] }, x);
     expect(m.map((y) => [y.at, y.end])).toEqual([[4, 8], [50, 56]]);
-    // Scores outside 1 to 5 are dropped; a clean pick designs nothing.
-    expect(m[0].concepts[0].scores).toEqual({ relevance: 4 });
-    expect(picked(m[0])?.idea).toBe("Idea a");
-    expect(picked(m[1])).toBeNull();
+    expect(m[0].concepts[0].scores).toEqual({});
+    expect(m.every((y) => picked(y) === null)).toBe(true);
+  });
+  describe("the blind pick (explore finding: the writer always picked its first concept)", () => {
+    const S = (n: number) => Object.fromEntries(SCORES.map((k) => [k, n]));
+    const moments = parseExplore({ moments: [
+      { at: 2, end: 5, concepts: [c("a"), c("b"), c("c", true)] },
+      { at: 33, end: 37, concepts: [c("a"), c("b", true)] },
+    ] }, { durationSec: 60, existing: [], covered: [{ at: 32, end: 60 }] });
+    const x2 = { words: [{ at: 2.1, text: "Hello" }], covered: [{ at: 32, end: 60 }], asked: "", durationSec: 60 } as never;
+    it("shows the concepts shuffled under new labels, with no writer's order, scores or pick", () => {
+      const { message, labels } = pickMessage(moments, x2);
+      expect(Object.values(labels[0]).sort()).toEqual(["a", "b", "c"]);
+      expect(Object.keys(labels[0])).toEqual(["1", "2", "3"]);
+      expect(message).not.toMatch(/"a"|pick|score/i);
+      expect(message).toContain("on camera");
+      expect(message).toContain("over covered footage");
+      // The same cut always shows the same order.
+      expect(pickMessage(moments, x2).labels).toEqual(labels);
+    });
+    it("picks the highest total; on camera a design must beat clean by the margin, a tie stays clean", () => {
+      const { labels } = pickMessage(moments, x2);
+      const lab = (i: number, id: string) => Object.entries(labels[i]).find(([, v]) => v === id)![0];
+      const answer = (m0: Record<string, number>, m1: Record<string, number>) => ({ moments: [
+        { m: 1, scores: Object.fromEntries(Object.entries(m0).map(([id, n]) => [lab(0, id), S(n)])) },
+        { m: 2, scores: Object.fromEntries(Object.entries(m1).map(([id, n]) => [lab(1, id), S(n)])) },
+      ] });
+      // On camera b (32) beats clean (24) by more than the margin; covered, a and clean tie at 32, so it stays clean.
+      let got = parsePick(answer({ a: 3, b: 4, c: 3 }, { a: 4, b: 4 }), moments, labels, [{ at: 32, end: 60 }]);
+      expect(got.map((m) => m.pick)).toEqual(["b", "b"]);
+      expect(picked(got[1])).toBeNull();
+      // Over covered footage no margin: a design ahead by any amount wins.
+      got = parsePick(answer({ a: 3, b: 3, c: 3 }, { a: 4, b: 3 }), moments, labels, [{ at: 32, end: 60 }]);
+      expect(got.map((m) => m.pick)).toEqual(["c", "a"]);
+      // On camera a design ahead of clean by less than the margin (26 against 24) stays clean.
+      const near = { moments: [{ m: 1, scores: { [lab(0, "a")]: { ...S(3), appeal: 5 }, [lab(0, "b")]: S(3), [lab(0, "c")]: S(3) } }] };
+      expect(parsePick(near, moments, labels, [{ at: 32, end: 60 }])[0].pick).toBe("c");
+    });
+    it("a moment the pick did not score, or a clean it did not weigh, stays clean", () => {
+      const { labels } = pickMessage(moments, x2);
+      expect(parsePick(null, moments, labels, []).map((m) => m.pick)).toEqual(["c", "b"]);
+      const noClean = { moments: [{ m: 1, scores: Object.fromEntries(Object.entries(labels[0]).filter(([, id]) => id !== "c").map(([l]) => [l, S(5)])) }] };
+      expect(parsePick(noClean, moments, labels, [])[0].pick).toBe("c");
+    });
   });
   it("JSON out of fences and prose; execute needs a spec object", () => {
     expect(jsonOf("Here:\n```json\n{\"spec\":{\"v\":1},\"text\":\"Hi\"}\n```")).toEqual({ spec: { v: 1 }, text: "Hi" });
@@ -147,6 +195,8 @@ describe("explore's and execute's answers", () => {
     expect(parseExecute({ text: "x" })).toBeNull();
     // Words written beside the spec are never taken: the line is the spec's own checked text.
     expect(parseExecute({ spec: { v: 1 }, text: "Doubles your sales in 7 days" })).toEqual({ spec: { v: 1 } });
+    // why and reviewed are SOCIA's marks: a model that writes them is ignored (a spec would skip its review).
+    expect(parseExecute({ spec: { v: 1, why: "x", reviewed: true } })).toEqual({ spec: { v: 1 } });
     expect(specText(pair())).toBe("Time to create content Money to hire an agency");
   });
   it("the transcript is given a line per sentence, pause or twenty words", () => {
@@ -201,13 +251,28 @@ describe("a designed moment in the cut", () => {
   it("placement: a stagger's offset grows with the layer's scale; a shrunk wash is no wash; a framed window stays off the face", () => {
     const big: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "g", type: "text", text: "go", x: 0.5, y: 0.6, size: 0.025, color: "ink", anim: { scale: [{ t: 0, v: 4 }] }, stagger: { by: "word", step: 0.3, dur: 1, from: { y: 0.1 } } }] };
     expect(validateSpec(big, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
-    const shrunk: MotionSpec = { v: 1, dur: 2, backdrop: "solid", layers: [{ id: "r", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 0.08 }], x: [{ t: 0, v: 0.42 }], y: [{ t: 0, v: 0.42 }] } }] };
-    expect(validateSpec(shrunk, { heard: [], covered: true }).ok).toBe(false);
-    const roundWash: MotionSpec = { ...shrunk, layers: [{ id: "c", type: "shape", shape: "circle", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent" }] };
-    expect(validateSpec(roundWash, { heard: [], covered: true }).ok).toBe(false);
-    const frame: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "w", type: "window", x: 0.5, y: 0.4, w: 0.6, h: 0.3 }] };
-    expect(validateSpec(frame, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
-    expect(validateSpec({ ...frame, backdrop: "dim" }, { heard: [], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(true);
+    const shrunk: MotionSpec = { v: 1, dur: 2, backdrop: "solid", layers: [{ id: "r", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 0.08 }], x: [{ t: 0, v: 0.42 }], y: [{ t: 0, v: 0.42 }] } }, { id: "t", type: "text", text: "go", x: 0.5, y: 0.5, size: 0.05, color: "ink" }] };
+    expect(validateSpec(shrunk, { heard: ["go"], covered: true })).toMatchObject({ ok: false, errors: [expect.stringMatching(/layer 1 \(r\): outside the safe zone/)] });
+    const upright = { ...shrunk, layers: [{ ...shrunk.layers[0], anim: undefined }, shrunk.layers[1]] } as MotionSpec;
+    expect(validateSpec(upright, { heard: ["go"], covered: true }).ok).toBe(true);
+    // A thin bar scaled and turned is drawn across the frame, not over all of it: no wash.
+    const bar = { ...shrunk, layers: [{ id: "b", type: "shape", shape: "rect", x: 0.5, y: 0.5, w: 0.05, h: 1, color: "accent", anim: { scale: [{ t: 0, v: 4 }], rotate: [{ t: 0, v: 45 }] } }, shrunk.layers[1]] } as MotionSpec;
+    expect(validateSpec(bar, { heard: ["go"], covered: true }).ok).toBe(false);
+    const roundWash: MotionSpec = { ...shrunk, layers: [{ id: "c", type: "shape", shape: "circle", x: 0.5, y: 0.5, w: 1, h: 1, color: "accent" }, shrunk.layers[1]] };
+    expect(validateSpec(roundWash, { heard: ["go"], covered: true }).ok).toBe(false);
+    expect(validateSpec({ ...shrunk, layers: [shrunk.layers[0]] }, { heard: [], covered: true })).toMatchObject({ ok: false, errors: expect.arrayContaining([expect.stringMatching(/at least one text layer/)]) });
+    const frame: MotionSpec = { v: 1, dur: 2, backdrop: "none", layers: [{ id: "w", type: "window", x: 0.5, y: 0.4, w: 0.6, h: 0.3 }, { id: "t", type: "text", text: "go", x: 0.5, y: 0.7, size: 0.05, color: "ink" }] };
+    expect(validateSpec(frame, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(false);
+    expect(validateSpec({ ...frame, backdrop: "dim" }, { heard: ["go"], head: { top: 0.2, bottom: 0.45 } }).ok).toBe(true);
+  });
+  it("the stored line is spaced as the save cleans it, so the spec survives a save (sentinel note 2)", () => {
+    const s = pair(); (s.layers[0] as { text: string }).text = "Time  to\ncreate content";
+    expect(specText(s)).toBe("Time to create content Money to hire an agency");
+  });
+  it("a spec is dropped once the cut under or before it changes (sentinel note 5)", () => {
+    const stored = [{ id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() }];
+    expect(keepMotion([{ ...stored[0], id: "g1" }], stored, [], () => false)![0].motion).toBeUndefined();
+    expect(keepMotion([{ ...stored[0], id: "g1" }], stored, [], () => true)![0].motion).toEqual(pair());
   });
   it("a text that is not a string is rejected, not thrown", () => {
     const s = pair(); (s.layers[0] as { text: unknown }).text = 5;
@@ -221,5 +286,135 @@ describe("reduced motion", () => {
     const t = landedAt(s);
     expect(t).toBeGreaterThanOrEqual(1.75);
     expect(t).toBeLessThan(3);
+  });
+});
+
+describe("review: frames of each designed moment, keep, remove or one revision", () => {
+  it("two frames a moment, as it comes on and landed, in video seconds; only designed moments", async () => {
+    const { reviewPicks } = await import("./review");
+    const scenes = [
+      { id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() },
+      { id: "g1", kind: "line" as const, key: "c1@100", dur: 2, text: "A card" },
+    ];
+    const picks = reviewPicks(scenes);
+    expect(picks.map((p) => p.seq)).toEqual(["motion-1", "motion-1"]);
+    expect(picks[0].t).toBeGreaterThan(4);
+    expect(picks[1].t).toBeCloseTo(4 + landedAt(pair()), 2);
+    expect(picks[0].t).toBeLessThan(picks[1].t);
+  });
+  it("verdicts: one per moment, unknown ids ignored, a moment left out is kept", async () => {
+    const { parseReview } = await import("./review");
+    const v = parseReview({ moments: [{ id: "motion-1", verdict: "remove", note: "covers the product" }, { id: "x", verdict: "remove" }, { id: "motion-2", verdict: "odd" }] }, ["motion-1", "motion-2", "motion-3"]);
+    expect(v.map((y) => [y.id, y.verdict])).toEqual([["motion-1", "remove"], ["motion-2", "keep"], ["motion-3", "keep"]]);
+    expect(parseReview(null, ["motion-1"])).toEqual([{ id: "motion-1", verdict: "keep", note: "" }]);
+  });
+  it("off unless STUDIO_MOTION_SPEC is 1: no review and no revision call", async () => {
+    const { reviewMoments, revise } = await import("./server");
+    const scene = { id: "motion-1", kind: "line" as const, key: "", atSec: 4, dur: 3.4, text: "Time to create content", motion: pair() };
+    expect(await reviewMoments([scene], [{ t: 5, why: "x", data: "/9j/" }], {}, { ownerId: null })).toEqual([]);
+    const x = { asked: "", words: [], shots: [], covered: [], existing: [], look: { name: "x", accent: "#fff", font: "x" }, spellings: [], durationSec: 10 };
+    expect(await revise(scene, "smaller", x, { ownerId: null })).toBeNull();
+  });
+  it("on camera with the head not measured, the middle of the frame is checked as the face", async () => {
+    const { UNMEASURED_HEAD } = await import("./server");
+    const mid = pair(); mid.layers[0].y = 0.5;
+    expect(validateSpec(mid, { ...ctx, head: UNMEASURED_HEAD }).ok).toBe(false);
+    expect(validateSpec(pair(), { ...ctx, head: UNMEASURED_HEAD }).ok).toBe(true);
+  });
+});
+
+describe("over covered footage, designed moments replace SOCIA's older cards (Noah 2026-12-14: \"yes replace them\")", () => {
+  const W = Array.from({ length: 16 }, (_, p) => Array.from({ length: 6 }, (_, k) => ({ text: `w${p}x${k}${k === 2 || k === 5 ? "." : ""}`, startMs: p * 4000 + k * 400, endMs: p * 4000 + k * 400 + 350, confidence: 1 }))).flat();
+  const clips = [{ id: "c1", words: W, durationSec: 67.6 }];
+  const card = (id: string, atSec: number, dur: number) => ({ id, kind: "line" as const, key: "", atSec, dur, text: `Card ${id}` });
+  const edl = {
+    version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 30, max: 60 }, text: [], enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
+    segments: [{ id: "s1", clipId: "c1", in: 0, out: 64, role: "opener" as const, note: "" }],
+    covers: [{ id: "cover-1", clipId: "c1", start: 36, end: 64, why: "x" }],
+    scenes: [card("cam", 10, 3), card("old", 40, 6), card("later", 52, 3)],
+  } as never;
+  const designed = { id: "motion-1", kind: "line" as const, key: "", atSec: 39, dur: 2.5, text: "Time to create content", motion: pair(), beat: true as const };
+  it("explore sees covered stretches as open: only the card on camera is a graphic already there", async () => {
+    const { exploreInput } = await import("./server");
+    expect(exploreInput(edl, clips).existing.map((e) => Math.round(e.at))).toEqual([10]);
+  });
+  it("a card the moment overlaps goes; others stay; only the stretch it opened gets the stage, never one bare before", async () => {
+    const { placeMotion } = await import("./server");
+    const out = placeMotion(edl, [designed], clips);
+    expect(out.map((s) => s.id).filter((id) => !id.startsWith("beat-"))).toEqual(["cam", "later", "motion-1"]);
+    const beats = out.filter((s) => s.id.startsWith("beat-"));
+    expect(beats.length).toBeGreaterThan(0);
+    // The card ran 40 to 46; the moment ends at 41.5: only 41.5 to 46 was opened (36 to 40 and 46 to 52 were bare before).
+    for (const b of beats) { expect(b.atSec!).toBeGreaterThanOrEqual(41.5); expect(b.atSec! + b.dur).toBeLessThanOrEqual(46.05); expect(b.beat).toBe(true); }
+    // Ids stay unique, and nothing designed is lost on a second placement (the review's).
+    expect(new Set(out.map((s) => s.id)).size).toBe(out.length);
+    expect(placeMotion({ ...(edl as object), scenes: out } as never, [designed], clips).filter((s) => s.motion)).toHaveLength(1);
+  });
+  it("explore is told the older cards over covers, as ones a moment replaces", async () => {
+    const { exploreInput } = await import("./server");
+    const { exploreMessage } = await import("./prompts");
+    const x = exploreInput(edl, clips);
+    expect(x.replaceable!.map((e) => Math.round(e.at))).toEqual([40, 52]);
+    expect(exploreMessage(x)).toMatch(/older cards over the covered footage .*replaces any it overlaps/);
+  });
+  it("at review a card over a moment stays (it was put there since): only the design step replaces", async () => {
+    const { placeMotion } = await import("./server");
+    const out = placeMotion(edl, [designed], clips, { replace: false });
+    expect(out.map((s) => s.id)).toContain("old");
+  });
+  it("within the cut's limits: designed moments and new beats never pass MAX_SCENES or MAX_BEATS, so a save keeps them", async () => {
+    const { placeMotion } = await import("./server");
+    const { MAX_BEATS, MAX_SCENES } = await import("@/lib/studioClips/scenes");
+    // Six cards on camera already: a seventh, designed on camera, has no room and replaces nothing.
+    const full = { ...(edl as object), scenes: [...Array.from({ length: MAX_SCENES }, (_, i) => card(`c${i}`, i * 5, 2)), card("old", 40, 6)] } as never;
+    const onCam = { ...designed, id: "motion-cam", atSec: 31, beat: undefined };
+    const out = placeMotion(full, [onCam, designed], clips);
+    expect(out.some((s) => s.id === "motion-cam")).toBe(false);
+    expect(out.some((s) => s.id === "motion-1")).toBe(true);
+    // Beats near the cap: the designed beat counts, and the stage adds only up to the cap.
+    const beatsFull = { ...(edl as object), scenes: [card("old", 40, 6), ...Array.from({ length: MAX_BEATS - 1 }, (_, i) => ({ ...card(`b${i}`, 56 + i * 0.01, 0.8), beat: true as const }))] } as never;
+    const out2 = placeMotion(beatsFull, [designed], clips);
+    expect(out2.filter((s) => s.beat).length).toBeLessThanOrEqual(MAX_BEATS);
+    expect(out2.some((s) => s.id === "motion-1")).toBe(true);
+  });
+  it("never past MAX_BEATS, even where leaving one moment out brings its cards back (sentinel's case)", async () => {
+    const { placeMotion } = await import("./server");
+    const { MAX_BEATS } = await import("@/lib/studioClips/scenes");
+    const beats30 = { ...(edl as object), scenes: Array.from({ length: MAX_BEATS }, (_, i) => ({ ...card(`b${i}`, 40 + i * 0.8, 0.8), beat: true as const })) } as never;
+    const D = (id: string, atSec: number) => ({ ...designed, id, atSec, dur: 0.8 });
+    const out = placeMotion(beats30, [D("D1", 36.5), D("D2", 40), D("D3", 41.6)], clips);
+    expect(out.filter((s) => s.beat).length).toBeLessThanOrEqual(MAX_BEATS);
+    // Whatever is taken survives a save: it is inside the cap, so sanitizeScenes keeps it.
+    const { sanitizeScenes } = await import("@/lib/studioClips/scenes");
+    const kept = sanitizeScenes(out, new Set(["c1"]))!;
+    expect(kept.length).toBe(out.length);
+  });
+  it("a moment the review removes leaves its stretch to the stage, not bare", async () => {
+    const { placeMotion } = await import("./server");
+    const out = placeMotion(edl, [designed], clips);
+    const removed = placeMotion({ ...(edl as object), scenes: out } as never, [], clips);
+    expect(removed.some((s) => s.motion)).toBe(false);
+    expect(removed.filter((s) => s.id.startsWith("beat-")).some((b) => b.atSec! < 41.5 && b.atSec! + b.dur > 39)).toBe(true);
+  });
+});
+
+describe("the cut's motion record: designed once, waited for, reviewed after a reload", () => {
+  it("what is due from the record", async () => {
+    const { motionDue, withRun, RUN_STALE_MS } = await import("./run");
+    const e = { segments: [] } as never;
+    const t = Date.parse("2026-12-14T10:00:00Z");
+    expect(motionDue(e, t)).toBe("design");
+    expect(motionDue(withRun(e, { state: "running", at: "2026-12-14T10:00:00Z" }), t + 1000)).toBe("wait");
+    // Cut off mid-run: over, never started again.
+    expect(motionDue(withRun(e, { state: "running", at: "2026-12-14T10:00:00Z" }), t + RUN_STALE_MS + 1)).toBeNull();
+    expect(motionDue(withRun(e, { state: "designed", at: "2026-12-14T10:00:00Z" }), t)).toBe("review");
+    expect(motionDue(withRun(e, { state: "done", at: "2026-12-14T10:00:00Z" }), t)).toBeNull();
+  });
+  it("the basis the designs rest on ignores the voice, music, the check's record and scene ids", async () => {
+    const { designBasis, withRun } = await import("./run");
+    const a = { segments: [{ id: "s1" }], covers: [], text: [], scenes: [{ id: "motion-1", kind: "line", text: "x" }] } as never;
+    const b = withRun({ ...(a as object), voiceAuto: { at: "x" }, voiceover: { on: true }, captions: { source: "voice" }, qc: { state: "pending" }, scenes: [{ id: "g1", kind: "line", text: "x" }] } as never, { state: "running", at: "x" });
+    expect(designBasis(b)).toBe(designBasis(a));
+    expect(designBasis({ ...(a as object), segments: [{ id: "s2" }] } as never)).not.toBe(designBasis(a));
   });
 });

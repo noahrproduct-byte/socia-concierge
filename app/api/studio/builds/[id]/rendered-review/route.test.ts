@@ -151,6 +151,12 @@ describe("SOCIA's automatic check", () => {
     s.build!.edl = { qc: { v: 1 }, ...Object.fromEntries(Object.entries(cut()).reverse()) } as never;
     expect((await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json()).qc.skippedForEdits).toBeUndefined();
   });
+  it("the motion design's record written since the editor loaded (a design that left the cut clean) is no edit", async () => {
+    s.build!.autoQc = true;
+    s.notes = [{ area: "hook", verdict: "good", note: "Strong." }];
+    s.build!.edl = { ...cut(), motionRun: { state: "done", at: "2026-12-14T10:00:00Z" } } as never;
+    expect((await (await call({ edl: cut(), frames: frames(2), mode: "auto" })).json()).qc.skippedForEdits).toBeUndefined();
+  });
   it("on the unchanged cut: safe fixes sent back (not saved here), a change of words held with the whole request", async () => {
     s.build!.autoQc = true;
     s.ops = [opSchema.parse({ op: "text_edit", index: 1, slot: "top" }), opSchema.parse({ op: "text_edit", index: 1, text: "Hotter" })];

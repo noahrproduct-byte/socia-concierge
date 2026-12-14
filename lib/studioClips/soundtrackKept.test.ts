@@ -83,3 +83,17 @@ describe("a cut's stored soundtrack", () => {
     expect(JSON.stringify(state.saved.at(-1))).not.toContain(`${VICTIM}/x.mp3`);
   });
 });
+
+describe("the motion design's record on a cut (lib/motionSpec/run.ts)", () => {
+  it("a save keeps the stored record and never takes one from the browser", async () => {
+    setBuild(null);
+    state.build!.edl = { ...(state.build!.edl as object), motionRun: { state: "designed", at: "2026-12-14T10:00:00Z" } };
+    const view = await buildPlayerData(db() as never, OWNER, null, "b-1", true);
+    await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...(view!.build.edl as object), motionRun: { state: "done", at: "x" } } as never);
+    expect((state.saved.at(-1)!.edl as { motionRun: unknown }).motionRun).toEqual({ state: "designed", at: "2026-12-14T10:00:00Z" });
+    // None stored: none taken.
+    setBuild(null);
+    await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...(state.build!.edl as object), motionRun: { state: "done", at: "x" } } as never);
+    expect((state.saved.at(-1)!.edl as { motionRun?: unknown }).motionRun).toBeUndefined();
+  });
+});
