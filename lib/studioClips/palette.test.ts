@@ -14,7 +14,7 @@ const ids = (e: Edl) => technicalFindings(e, review).map((f) => f.id);
 describe("a black and white request is drawn without a colour (founder ad rerun, 2026-12-14)", () => {
   it("reads the look asked for, not something filmed in black and white (sentinel, 2026-12-14)", () => {
     for (const p of [ASKED, "black & white look please", "make it B&W", "monochrome style", "greyscale captions", "Black-and-white captions", "shoot it in black and white", "a black and white, minimal design"]) expect(asksMonochrome(p), p).toBe(true);
-    for (const p of ["Show our black and white cookies", "the black & white floor tiles", "my black-and-white cat", "a clean look", "white text on black", "bold and bright", "", null]) expect(asksMonochrome(p), String(p)).toBe(false);
+    for (const p of ["Show our black and white cookies", "the black & white floor tiles", "my black-and-white cat", "don't make it black and white", "no black and white look", "black and white grade but keep my yellow accent", "a clean look", "white text on black", "bold and bright", "", null]) expect(asksMonochrome(p), String(p)).toBe(false);
   });
   it("white, black and greys are neutral; yellow, the old purple and a non-colour are not", () => {
     expect([neutral("#ffffff"), neutral("#000"), neutral("#8a8a8a"), neutral("#f2c25b"), neutral("#5b4bd6"), neutral("yellow")]).toEqual([true, true, true, false, false, false]);
@@ -39,7 +39,7 @@ describe("a black and white request is drawn without a colour (founder ad rerun,
   });
   it("the note says only what the video has: no graphics, no ending, captions off (sentinel, 2026-12-14)", () => {
     expect(monochromeNote(cut({ captions: null, style: style("#5b4bd6", "#ffffff") }), ["accent"])).toBe("the accent colour is white, for the black and white look you asked for");
-    expect(monochromeNote(cut({ captions: null }), ["highlight"])).toBe("its colour settings are white, for the black and white look you asked for");
+    expect(monochromeNote(cut({ captions: null }), ["highlight"])).toBe("its colour settings are black and white, for the black and white look you asked for");
     expect(monochromeNote(cut(), ["highlight", "box"])).toBe("the highlighted words are white and the caption box is black, for the black and white look you asked for");
     // The finding names no colour code.
     expect(technicalFindings(cut({ style: style("#5b4bd6", "#ffffff") }), review).find((f) => f.id === "look-colour")?.text).not.toMatch(/#/);

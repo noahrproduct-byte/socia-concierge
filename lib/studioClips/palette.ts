@@ -12,7 +12,10 @@ const LOOK = String.raw`(?:look|style|feel|aesthetic|vibe|theme|design|edit|edit
  * something filmed ("our black and white cookies", "black & white floor tiles"), which never changes a colour.
  */
 export function asksMonochrome(prompt: string | null | undefined): boolean {
-  const p = prompt ?? "";
+  // A refusal ("don't make it black and white", "no black and white look") or a colour kept ("keep my yellow accent",
+  // "keep the colours") is never read as the look asked for (sentinel, 2026-12-14).
+  const p = (prompt ?? "").replace(new RegExp(String.raw`\b(?:no|not|never|without|don'?t|do not|avoid)\b[^.,;!?]{0,30}?${BW}[^.,;!?]*`, "gi"), " ");
+  if (/\bkeep(?:ing)? (?:my|our|the|its|their)? ?(?:\w+ )?(?:colou?rs?|accent)\b/i.test(p)) return false;
   if (new RegExp(String.raw`\b${BW}(?:,? (?:and |with )?(?:a |an )?(?:clean |minimal |modern |bold |simple |sleek |high[- ]contrast )*)${LOOK}\b`, "i").test(p)) return true;
   if (new RegExp(String.raw`\b(?:in|make (?:it|this|the video|everything)|keep (?:it|everything)|go|all|fully|only|just)( all)? ${BW}\b`, "i").test(p)) return true;
   return false;
@@ -72,5 +75,5 @@ export function monochromeNote(edl: Edl, parts: ColourPart[]): string {
   const box = has.has("box") && edl.captions ? "the caption box is black" : "";
   const parts2 = [what ? `${what} ${said.length > 1 || what.endsWith("s") ? "are" : "is"} white` : "", box].filter(Boolean);
   // Coloured settings with nothing in this video drawn in them (a highlight with the captions off): said plainly.
-  return `${parts2.length ? parts2.join(" and ") : "its colour settings are white"}, for the black and white look you asked for`;
+  return `${parts2.length ? parts2.join(" and ") : "its colour settings are black and white"}, for the black and white look you asked for`;
 }
