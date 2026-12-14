@@ -16,12 +16,16 @@ import { getWorkspace } from "@/lib/workspaces";
 import { markCutCounted } from "@/lib/studioClips/cutMeter";
 import { withCostContext } from "@/lib/costLedger/guard";
 import { buildCostRef } from "./cost";
-import { accountContext, buildFromBrief, copyClipsInto, createProject, clipRows } from "@/lib/studioClips/server";
+import { accountContext, buildFromBrief, copyClipsInto, createProject, clipRows, saveBuildEdl } from "@/lib/studioClips/server";
+import { loadTrack, playlistForEdit } from "@/lib/music/tracks";
+import { pickByMood, trackMoods } from "@/lib/music/mood";
+import { autopilotPlan, finishAutopilotCut, isMontage, makingLines } from "./montage";
 import { monthKey } from "@/lib/aiSpend";
 import { budgetNotice, failedNotice, notifyBrand, readyNotice } from "./notify";
 import { brandKey, creditRefId, linkPlanItem, spentThisMonth, startedThisWeek, weekStart, noteLibraryChanged } from "./server";
 import { oppFromRow, typeLabel, type AutopilotSettings, type Beat, type Opportunity } from "./types";
 import type { Observation } from "./observations";
+import type { Edl } from "@/lib/studioClips/types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -168,6 +172,13 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
 
   const o = await claim(svc, ownerId, oppId, Boolean(c.manual));
   if (!o) return { status: "held", why: "busy" };
+  // A clip with text from an earlier edit on its picture belongs to another video: it is never copied in. Checked
+  // before anything is spent or made; with no beat left the idea can't be made from this footage, said plainly.
+  const beats = o.beats.filter((b) => !c.observations.get(b.clipId)?.burnedText);
+  if (!beats.length) {
+    await release(svc, ownerId, o.id, { status: "failed", last_error: BURNED_ONLY });
+    return { status: "failed", error: BURNED_ONLY };
+  }
   const ref = { kind: "autopilot" as const, id: creditRefId(wsId, o.id, o.startedAt ?? now.toISOString(), Boolean(c.manual)) };
   try {
     await spendCredits(ownerId, cost, ref, `Autopilot video: ${o.title}`.slice(0, 120));
@@ -182,19 +193,26 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     const project = await createProject(svc, ownerId, wsId, createdBy, o.title);
     await svc.from("studio_projects").update({ autopilot: "video" }).eq("id", project.id).eq("user_id", ownerId);
     await release(svc, ownerId, o.id, { project_id: project.id });
-    const copied = await copyClipsInto(svc, { ownerId, viewerId: createdBy, wsId, ent, project, clipIds: o.clipIds });
+    const clipIds = o.clipIds.filter((id) => beats.some((b) => b.clipId === id));
+    const copied = await copyClipsInto(svc, { ownerId, viewerId: createdBy, wsId, ent, project, clipIds });
     if (!copied.added) throw new Error(copied.skipped[0] ?? "The clips couldn't be copied into the new video.");
     // The beats name the library's clips; the cut works on the copies, which keep each clip's name.
+    const montage = isMontage({ beats });
+    // A montage has no one talking to the viewer: whatever the clips' sound holds (a radio, a song, the kitchen) is not
+    // speech for this video, so the cut reads it as none (buildFromBrief noSpeech) and is never captioned from it.
     const copies = await clipRows(svc, project.id, ownerId);
     const names = new Map<string, string>();
     for (const b of o.beats) names.set(b.clipId, c.observations.get(b.clipId)?.name ?? "");
     const ws = wsId ? await getWorkspace(svc, ownerId, wsId).catch(() => null) : null;
     const acct = await accountContext(svc, ownerId, ws && !ws.isDefault ? ws : null, wsId);
-    const guide = guideFor(o, names, settings.platforms);
+    const guide = [guideFor({ ...o, beats }, names, settings.platforms), ...makingLines({ ...o, beats }, acct.goals)].join("\n").slice(0, 2400);
+    const seconds = beats.reduce((a, b) => a + Math.max(0, b.end - b.start), 0);
+    const plan = autopilotPlan({ ...o, beats }, acct.goals, seconds);
     // The build's paid calls go into the cost ledger under the attempt's own reference (lib/autopilot/cost.ts), so
     // what one Autopilot video really costs can be read back by provider.
     const build = await withCostContext({ ownerId, workspaceId: wsId, source: c.manual ? "user" : "background", creditsPaid: true, ref: buildCostRef(ref.id) },
-      () => buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, reference: null }));
+      () => buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, plan, reference: null, noSpeech: montage }));
+    await finishCut(svc, ownerId, wsId, build.id, beats, copies, c.observations, montage, o.kind).catch((e) => console.error("[autopilot] finishing the cut failed:", (e as Error)?.message));
     // The video was paid for here: opening it in the editor must not count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(svc, ownerId, wsId, build.id);
     const notes = afterNotes(o, c.observations);
@@ -213,6 +231,9 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     return { status: "failed", error: friendly(msg, refunded) };
   }
 }
+
+/** Why an idea can't be made when every take of it carries text from an earlier edit. */
+export const BURNED_ONLY = "Every take for this video has text from an earlier edit on it. Film it again without text and Autopilot will use that.";
 
 /** A failure the customer can read: plan and storage messages as they are, anything technical as a plain sentence. */
 export function friendly(msg: string, refunded: boolean): string {
@@ -265,3 +286,29 @@ export async function readyQueue(svc: Supa, limit = 10): Promise<{ id: string; o
 }
 
 export { brandKey };
+
+/**
+ * The cut finished in code (montage.ts finishAutopilotCut): the plan's order, a montage's sound and music, one call to
+ * action. Saved as a SOCIA step, not as the person's edit (no lesson is drawn from it).
+ */
+async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildId: string, beats: Beat[], copies: { id: string; fingerprint: string }[], obs: Map<string, Observation>, montage: boolean, kind: Opportunity["kind"]): Promise<void> {
+  const copyOf = new Map(copies.map((r) => [r.fingerprint, r.id]));
+  const onCopy = beats.flatMap((b) => { const id = copyOf.get(obs.get(b.clipId)?.fingerprint ?? ""); return id ? [{ ...b, clipId: id }] : []; });
+  let track: { trackId: string; name: string; path: string; known: boolean } | null = null;
+  let unread = false, noFit = false;
+  if (montage) {
+    const tracks = await playlistForEdit(svc, ownerId, wsId).catch(() => null);
+    const pick = tracks ? pickByMood(tracks, "upbeat warm playful") : null;
+    const t = pick?.track ?? tracks?.find((x) => !trackMoods(x).some((m) => m === "dark" || m === "dramatic" || m === "romantic"));
+    // Checked the way saving checks it (saveBuildEdl), so the note never names music the cut doesn't have.
+    const ok = t ? await loadTrack(svc, ownerId, wsId, t.id).then((x) => Boolean(x?.ready)).catch(() => false) : false;
+    if (t && ok) track = { trackId: t.id, name: t.name, path: t.path, known: Boolean(pick) };
+    else if (tracks === null || (t && !ok)) unread = true;
+    else if (tracks.length) noFit = true;
+  }
+  const { data } = await svc.from("studio_builds").select("edl").eq("id", buildId).eq("user_id", ownerId).maybeSingle();
+  const edl = (data as { edl: Edl | null } | null)?.edl;
+  if (!edl) return;
+  const done = finishAutopilotCut(edl, { montage, beats: onCopy, track, musicUnread: unread, noFit, process: kind === "process" });
+  await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) });
+}

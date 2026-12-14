@@ -21,6 +21,9 @@ How to work:
 - Think like a producer, not a librarian. Relate clips by what happens in them: dough, sauce, toppings, the oven and a cheese pull are one process video even if they were uploaded weeks apart. A person talking to camera plus close-ups of what they talk about is one talking video with B-roll.
 - A video needs a complete story: an opening that grabs attention (hook), what happens (steps, talk or details), and an ending that pays it off (payoff: the result, the reveal, the finished product, the answer). There is no fixed number of clips: one strong clip can be a video; ten unrelated clips may be none.
 - Pick beats from the clips' listed moments and their seconds. Never invent a clip, a moment or seconds a clip doesn't have.
+- Never use a clip marked as having text from an earlier edit on the picture: that text belongs to another video. Use other footage of the same thing, or list the shot as missing.
+- Speech counts only when someone talks to the viewer, in the business's language, about the subject. Music, song lyrics, a radio and background chatter are not speech, even when the line lists words. A process, product or behind-the-scenes video without such speech is a montage: it has no "talk" beats.
+- A process video: the hook is the most striking moment (often a short tease of the result); after it, the steps in the real order they happen, each step the title names with its own beat, ending on the payoff the title promises (if the title promises a cheese pull, the last beat is the cheese pull, or the shot is listed as missing).
 - When an important shot is missing, name it precisely and physically (what, how close, how long), in a way a busy owner can film in under a minute. Mark it essential only when the video doesn't work without it. Never ask for a shot the library already has.
 - Prefer variety and the business's goals. Don't propose a video that repeats one already made (list given); reuse a clip only for a genuinely different concept.
 - Don't propose videos from footage the customer marked weak when better footage of the same thing exists. Note real quality problems.
@@ -88,7 +91,18 @@ export function parseDiscovery(raw: unknown, clips: Observation[], planIndexes: 
     const title = str(p.title, 80);
     if (!key || !title || seen.has(key)) continue;
     seen.add(key);
-    const beatsRaw = Array.isArray(p.beats) ? p.beats : [];
+    // A beat on a clip with text from an earlier edit is never kept: the shot is listed as missing instead.
+    const tainted: { label: string; essential: boolean }[] = [];
+    const beatsRaw = (Array.isArray(p.beats) ? p.beats : []).filter((b) => {
+      const r = b && typeof b === "object" ? (b as Record<string, unknown>) : {};
+      const clip = typeof r.clip === "string" ? byAlias.get(r.clip.trim()) : undefined;
+      if (clip?.burnedText) {
+        const label = typeof r.label === "string" && r.label.trim() ? r.label.trim() : "that shot";
+        if (!tainted.some((t) => t.label === label)) tainted.push({ label, essential: r.role === "payoff" || r.role === "hook" });
+        return false;
+      }
+      return true;
+    });
     const beats = cleanBeats(beatsRaw.map((b) => {
       const r = b && typeof b === "object" ? (b as Record<string, unknown>) : {};
       const clip = typeof r.clip === "string" ? byAlias.get(r.clip.trim()) : undefined;
@@ -99,7 +113,7 @@ export function parseDiscovery(raw: unknown, clips: Observation[], planIndexes: 
     const plan = typeof p.plan === "number" && planIndexes.has(p.plan) ? p.plan : null;
     proposals.push({
       key, title, kind: isContentType(p.kind) ? p.kind : null, hook: str(p.hook, 200), story: str(p.story, 300),
-      beats, missing: cleanMissing(p.missing), have: str(p.have, 60), sameAs: conceptKey(p.same_as) || null,
+      beats, missing: cleanMissing(withTainted(Array.isArray(p.missing) ? p.missing : [], tainted)), have: str(p.have, 60), sameAs: conceptKey(p.same_as) || null,
       qualityIssue: str(p.quality_issue, 200), planIndex: plan,
     });
   }
@@ -148,4 +162,14 @@ export function readDiscoveryAnswer(text: string, stopReason: string | null): un
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a < 0 || b <= a) throw new Error(`Autopilot discovery answer had no JSON (${text.length} characters, stop ${stopReason ?? "unknown"})`);
   try { return JSON.parse(t.slice(a, b + 1)); } catch { throw new Error(`Autopilot discovery answer wasn't valid JSON (${text.length} characters)`); }
+}
+
+/**
+ * The model's missing shots with the shots left out for text from an earlier edit: its essential ones first, then
+ * these, then the rest, so none of its essential shots is pushed out of the four kept. Pure.
+ */
+export function withTainted(missing: unknown[], tainted: { label: string; essential: boolean }[]): unknown[] {
+  const isEssential = (m: unknown) => Boolean(m && typeof m === "object" && (m as Record<string, unknown>).essential === true);
+  const ours = tainted.map((t) => ({ shot: `${t.label}, filmed without text on the picture`, seconds: 4, why: "the take used had text from an earlier edit on it", essential: t.essential }));
+  return [...missing.filter(isEssential), ...ours, ...missing.filter((m) => !isEssential(m))];
 }
