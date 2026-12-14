@@ -48,6 +48,13 @@ describe("a theme's contrast never darkens the footage (founder ad, 2026-12-13: 
 });
 
 describe("the lift is capped and the Player shows the same hold (sentinel, 2026-12-13)", () => {
+  it("on very dark footage the Player lands where the capped render does", () => {
+    const g = { contrast: 1.12, saturation: 1, warmth: 0, vignette: 0, grain: 0, chroma: 0, scanlines: 0, letterbox: 0 };
+    const held = holdLevel(1.12, 0.08);
+    const render = gradePixel(0.08, 0.08, 0.08, { ...NEUTRAL, ...held })[1];
+    const b = Number(/brightness\(([\d.]+)\)/.exec(lookCssFilter(g, 0.08)!)![1]);
+    expect(Math.abs((0.08 * b - 0.5) * 1.12 + 0.5 - render)).toBeLessThan(0.003);
+  });
   it("at most 0.6 stops, so highlights aren't blown out", () => {
     expect(holdLevel(1.3, 0.03).exposure).toBeLessThanOrEqual(0.6);
   });

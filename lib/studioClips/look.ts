@@ -59,7 +59,11 @@ export function lookCssFilter(g: ThemeGrade | null | undefined, baseLuma?: numbe
   // The same hold as the render (holdLevel): a dark measured clip is lifted first, so the boost keeps its level.
   const held = holdLevel(g.contrast, baseLuma);
   const m = baseLuma ?? 0.5;
-  if (held.exposure > 0 && m > 0) parts.push(`brightness(${Math.min(Math.pow(2, held.exposure), ((m - 0.5) / g.contrast + 0.5) / m).toFixed(3)})`);
+  if (held.exposure > 0 && m > 0) {
+    // brightness() then contrast() lands on the level the render reaches (the lift capped as there).
+    const target = gradePixel(m, m, m, { ...NEUTRAL, ...held })[1];
+    parts.push(`brightness(${(((target - 0.5) / g.contrast + 0.5) / m).toFixed(3)})`);
+  }
   if (g.contrast !== 1) parts.push(`contrast(${g.contrast.toFixed(2)})`);
   if (g.saturation !== 1) parts.push(`saturate(${g.saturation.toFixed(2)})`);
   if (g.warmth > 0) parts.push(`sepia(${(g.warmth * 0.25).toFixed(2)})`);
