@@ -26,7 +26,8 @@ export const maxDuration = 300;
 // Where the cut has got to is on it (lib/motionSpec/run.ts): a design runs once, a reload or second tab waits for it
 // and takes its result, and a design whose review is due is reviewed even after a reload. A step that fails is over:
 // the cut is never designed (or paid for) twice; the automatic check then runs as it would without designs.
-// Off unless STUDIO_MOTION_SPEC is "1" (unset in production): every step is a paid Opus call.
+// Off unless STUDIO_MOTION_SPEC is "1", or "accounts" with this owner listed in STUDIO_MOTION_SPEC_ACCOUNTS (lib/motionSpec/
+// server.ts motionSpecOn; unset in production): every step is a paid Opus call.
 
 /** Designs and reviews in one hour per person, on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
 const PER_HOUR = 6;

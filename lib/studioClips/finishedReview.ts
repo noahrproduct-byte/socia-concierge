@@ -23,7 +23,7 @@ import { asksCleanLook, asksKeepAll, bareCovers, cameraMoments, cleanLook, comme
 import { askedSeconds } from "./profiles";
 import { MAX_BEATS } from "./scenes";
 import { resolveTheme } from "./themes/apply";
-import { asksMonochrome, colourAccents, monochrome } from "./palette";
+import { asksMonochrome, colourParts, monochrome, monochromeNote } from "./palette";
 import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
 import { setClip, removeClip, moveClip } from "./audioMix";
@@ -155,8 +155,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   }
   // A black and white look drawn in a colour (founder ad rerun, 2026-12-14: yellow cards, counter and highlights).
   if (asksMonochrome(asked)) {
-    const colours = colourAccents(edl);
-    if (colours.length) out.push({ id: "look-colour", area: "text", text: `The black and white look you asked for has a colour accent (${colours.join(", ")})` });
+    if (colourParts(edl).length) out.push({ id: "look-colour", area: "text", text: "The black and white look you asked for has colour in it" });
   }
   // A line that comes in while a soft transition is still moving is hard to read: it waits for the join to settle,
   // when the line still fits before the video ends and doesn't land on another line in its place on screen.
@@ -218,8 +217,8 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
     fixed.push(`held to the one clean look you asked for: ${done.join(", ")}`);
   }
   if (findings.some((f) => f.id === "look-colour")) {
+    fixed.push(monochromeNote(out, colourParts(out)));
     out = monochrome(out);
-    fixed.push("the graphics, the highlighted words and the ending are white, for the black and white look you asked for");
   }
   for (const f of findings) {
     if (f.id === "captions-no-speech") { out = { ...out, captions: null }; fixed.push("captions off: no one talks in this video"); continue; }

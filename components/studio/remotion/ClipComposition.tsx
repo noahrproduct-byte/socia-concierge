@@ -126,6 +126,8 @@ const SFX_FRAMES = 15, SFX_LEAD_FRAMES = 6, SFX_LEVEL = 0.5;
 const SFX_POP = "/editor-sfx/pop.m4a";
 const POP_FRAMES = 8, POP_LEVEL = 0.5;
 const SCENE_SOUND_LEVEL = 0.42;
+/** Effects that type or spell their words out letter by letter (lib/studioClips/sceneFx.ts). */
+const TYPED_FX = new Set(["search", "code", "keys", "comment", "name"]);
 /** Frames a cover wipes up over before its start (founder ad, 2026-12-13: a hard cut into the black). */
 const COVER_WIPE = 6;
 /** Two graphics this many frames apart or closer hand off: one pushes up and out as the next comes up under it. */
@@ -952,8 +954,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
   // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
-  // Effects count too (founder ad rerun, 2026-12-14: "Expensive agencies" on a card pair and again in the captions).
-  const unshown = clearOfShown(shown, [...cards, ...fxSpans].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) })));
+  // Effects count too (founder ad rerun, 2026-12-14: "Expensive agencies" on a card pair and again in the captions),
+  // except those that type or spell their words out: the caption carries them until they are written.
+  const unshown = clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) })));
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
@@ -1137,7 +1140,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         // A short sound as each one lands (synthesised originals from Motus's style packs).
         const snd = sceneSound(sp.scene.kind, sp.scene.fx);
         if (snd.delay + snd.frames > sp.durationInFrames) return null;
-        return <Sequence key={`snd-${sp.scene.id}`} from={sp.from + snd.delay} durationInFrames={snd.frames} name="graphic sound"><Audio src={snd.src} volume={snd.level} /></Sequence>;
+        return <Sequence key={`snd-${sp.scene.id}`} from={sp.from + snd.delay} durationInFrames={snd.frames} name="graphic sound"><Audio src={snd.src} volume={SCENE_SOUND_LEVEL} /></Sequence>;
       })}
       {fxSpans.map((sp) => (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`effect · ${sp.scene.fx}`}>

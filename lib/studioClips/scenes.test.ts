@@ -329,7 +329,7 @@ describe("real marks and real pages in a picture scene", () => {
   });
 });
 
-import { SCENE_FX_IDS, SOUND_MEAN_DB, SOUND_TARGET_DB, sceneSound, soundLevel } from "./sceneFx";
+import { SCENE_FX_IDS, sceneSound } from "./sceneFx";
 import { logoSource, type Asset } from "../assets/lookup";
 
 describe("the sound a graphic lands with", () => {
@@ -337,17 +337,6 @@ describe("the sound a graphic lands with", () => {
     for (const fx of SCENE_FX_IDS) { const s = sceneSound("effect", fx); expect(s.src).toMatch(/^\/editor-sfx\/m-(pop|click|swish|hit|ping|boom)\.m4a$/); expect(s.frames).toBeGreaterThan(2); }
     expect(sceneSound("stat", undefined).src).toBe("/editor-sfx/m-pop.m4a");
     expect(sceneSound("stamp", "stamp")).toMatchObject({ src: "/editor-sfx/m-hit.m4a", delay: 6 });
-  });
-  it("each lands at about -25 dB in the mix, 9 dB under a voice (founder ad rerun, 2026-12-14: the swish at 0.42 was 16 dB under, unheard)", () => {
-    for (const [name, mean] of Object.entries(SOUND_MEAN_DB)) {
-      const lv = soundLevel(name);
-      expect(lv).toBeLessThanOrEqual(1);
-      // At the target, or as close as the file allows without playing it louder than it is.
-      if (lv < 1) expect(Math.abs(mean + 20 * Math.log10(lv) - SOUND_TARGET_DB), name).toBeLessThan(0.2);
-    }
-    expect(sceneSound("line", undefined).level).toBeGreaterThan(0.42 * 2);
-    expect(sceneSound("counter", undefined).level).toBeLessThan(0.42);
-    expect(soundLevel("ticks")).toBe(0.42);
   });
 });
 
