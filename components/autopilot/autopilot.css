@@ -67,3 +67,10 @@
 .ap-video--empty { padding: var(--sp-3); border: 1px dashed var(--border); border-radius: var(--r-card); }
 .ap-video-status { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ap-video-progress { width: 100%; max-width: 320px; height: 6px; accent-color: var(--ink); }
+
+/* Simplified page (2026-12-14): one top card for mode and upload, storyline behind Details, preferences at the foot. */
+.ap-add-row { margin-top: var(--sp-3); }
+.ap-details { margin-top: var(--sp-1); }
+.ap-details summary { cursor: pointer; font-size: var(--fs-meta); color: var(--ink-2); width: max-content; }
+.ap-details[open] summary { margin-bottom: var(--sp-2); }
+.ap-foot { display: flex; justify-content: flex-start; }

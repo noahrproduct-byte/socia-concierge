@@ -47,9 +47,9 @@ const MODE_OPTIONS: { value: AutopilotMode; label: string }[] = [
 ];
 
 const MODE_LINE: Record<AutopilotMode, string> = {
-  off: "Autopilot is off. Your footage stays in your library and nothing happens on its own.",
-  suggest: "SOCIA looks at new footage, finds videos and tells you what to film. It makes nothing until you ask.",
-  auto_create: "SOCIA makes editable drafts when a video is ready, within your limits. Nothing is ever posted for you.",
+  off: "Off. Your footage stays in your library.",
+  suggest: "SOCIA finds videos in your footage. It makes nothing until you ask.",
+  auto_create: "SOCIA makes editable drafts within your limits. Nothing is posted for you.",
 };
 
 const TONE: Partial<Record<OppStatus, PillTone>> = { ready: "positive", almost: "accent", needs_footage: "outline", low_quality: "warning", creating: "accent", created: "positive", failed: "negative" };
@@ -230,7 +230,6 @@ export default function AutopilotPage() {
       {notice && <p className="ap-notice" role="status">{notice}</p>}
 
       <Card className="ap-control">
-        <CardHeader title="Autopilot" actions={data.canManage ? <Button size="sm" variant="ghost" onClick={() => setPrefsOpen(true)}><SlidersHorizontal size={14} /> Limits and preferences</Button> : null} />
         {data.canManage
           ? <SegmentedControl label="Autopilot mode" options={MODE_OPTIONS} value={s.mode} onChange={chooseMode} />
           : <p className="ap-meta">Mode: {MODE_OPTIONS.find((o) => o.value === s.mode)?.label}. The workspace owner or an admin can change it.</p>}
@@ -243,18 +242,13 @@ export default function AutopilotPage() {
             {data.usage?.balance != null ? ` Credit balance: ${n(data.usage.balance)}.` : ""}
           </p>
         )}
-      </Card>
-
-      <Card className="ap-add">
-        <CardHeader title="Add footage" />
-        <p className="ap-line">Add clips whenever you film: one or many, on different days. You don&apos;t need a plan or a prompt. SOCIA connects them.</p>
-        <div className="ap-row">
-          <Button variant="primary" onClick={() => fileInput.current?.click()} disabled={!data.canDraft || uploading}><Upload size={15} /> Add clips</Button>
+        <div className="ap-row ap-add-row">
+          <Button size="lg" variant="primary" onClick={() => fileInput.current?.click()} disabled={!data.canDraft || uploading}><Upload size={16} /> Add footage</Button>
           {touch && <Button onClick={() => cameraInput.current?.click()} disabled={!data.canDraft || uploading}><Camera size={15} /> Record a clip</Button>}
           <input ref={fileInput} type="file" accept="video/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
           <input ref={cameraInput} type="file" accept="video/*" capture="environment" hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
         </div>
-        <p className="ap-meta">Reading new clips uses {n(data.costs.analysis)} credits per upload, the same as in Content Studio. Clips you already uploaded are recognised and not read again.</p>
+        <p className="ap-meta">Add clips whenever you film. Reading new clips costs {n(data.costs.analysis)} credits per upload; clips already uploaded aren&apos;t read again.</p>
         {uploads.length > 0 && (
           <ul className="ap-uploads">
             {uploads.map((u) => (
@@ -272,11 +266,11 @@ export default function AutopilotPage() {
       </Card>
 
       <section className="ap-section" aria-labelledby="ap-progress">
-        <h2 id="ap-progress" className="ap-h">Videos in progress</h2>
+        <h2 id="ap-progress" className="ap-h">Creating</h2>
         {off && !inProgress.length ? (
-          <Empty>Turn on Suggest or Auto create and SOCIA will start finding videos in your footage.</Empty>
+          <Empty>Turn on Suggest or Auto create to start finding videos in your footage.</Empty>
         ) : !inProgress.length ? (
-          <Empty>{lib.total ? "SOCIA hasn't found a video in your footage yet. Add a few more clips of the same thing, from start to finish." : "Add footage and SOCIA will find the videos in it."}</Empty>
+          <Empty>{lib.total ? "No video found yet. Add a few more clips of the same thing, start to finish." : "Add footage and SOCIA will find the videos in it."}</Empty>
         ) : (
           <ul className="ap-list">
             {inProgress.map((o) => (
@@ -305,7 +299,7 @@ export default function AutopilotPage() {
       <section className="ap-section" aria-labelledby="ap-ready">
         <h2 id="ap-ready" className="ap-h">Ready for you</h2>
         {!ready.length ? (
-          <Empty>{s.mode === "auto_create" ? "Videos SOCIA makes appear here as editable drafts, and you get a notice in SOCIA." : "Videos made from your footage appear here as editable drafts."}</Empty>
+          <Empty>{s.mode === "auto_create" ? "Videos SOCIA makes appear here as editable drafts." : "Videos made from your footage appear here as editable drafts."}</Empty>
         ) : (
           <ul className="ap-list">
             {ready.map((o) => (
@@ -350,7 +344,7 @@ export default function AutopilotPage() {
           {query && <Button size="sm" variant="ghost" onClick={() => { setQuery(""); void load(""); }}>Clear</Button>}
         </form>
         {!lib.clips.length ? (
-          <Empty>{lib.query ? "No clip matches that. Try another word." : "No footage yet. Add clips above, or use the clips you uploaded in Content Studio: they appear here once SOCIA has read them."}</Empty>
+          <Empty>{lib.query ? "No clip matches that. Try another word." : "No footage yet. Add clips above. Clips from Content Studio appear here once SOCIA has read them."}</Empty>
         ) : (
           <ul className="ap-clips">
             {lib.clips.map((c) => (
@@ -439,6 +433,12 @@ export default function AutopilotPage() {
         )}
       />
 
+      {data.canManage && (
+        <div className="ap-foot">
+          <Button size="sm" variant="ghost" onClick={() => setPrefsOpen(true)}><SlidersHorizontal size={14} /> Limits and preferences</Button>
+        </div>
+      )}
+
       <Drawer open={prefsOpen} onOpenChange={setPrefsOpen} title="Limits and preferences">
         <Prefs s={s} costs={data.costs} emailOn={Boolean(data.emailOn)} onSave={async (body) => { if (await patchSettings(body, "prefs")) { setPrefsOpen(false); void load(); } }} busy={busy === "prefs"} />
       </Drawer>
@@ -459,16 +459,22 @@ function OppRow({ o, clips, mode, canDraft, busy, costs, onAction }: { o: Opport
   return (
     <li className="ap-item">
       <div className="ap-item-head"><b>{o.title}</b><StatusPill tone={TONE[o.status] ?? "neutral"}>{STATUS_LABEL[o.status]}</StatusPill></div>
-      <p className="ap-meta">{typeLabel(o.kind)} · {o.clipIds.length} clip{o.clipIds.length === 1 ? "" : "s"}{o.planRef ? ` · matches your plan: ${o.planRef.title}` : ""}</p>
+      <p className="ap-meta">{o.clipIds.length} clip{o.clipIds.length === 1 ? "" : "s"}</p>
       {o.summary && <p className="ap-line">{o.summary}</p>}
       {o.recommendation && (o.status === "almost" || o.status === "needs_footage" || o.status === "low_quality") && <p className="ap-tip">{o.recommendation}</p>}
       {o.status === "ready" && mode === "auto_create" && <p className="ap-meta">Next in line. SOCIA makes it within your weekly and monthly limits.</p>}
       {o.status === "failed" && <p className="ap-err">{o.lastError ?? "It didn't come out."}</p>}
       {o.status === "ready" && o.lastError && <p className="ap-err">{o.lastError}</p>}
-      {shots.length > 0 && (
-        <ol className="ap-beats" aria-label="The shots it uses">
-          {shots.map((b, i) => <li key={i}><span className="ap-beat-role">{b.role === "hook" ? "Opening" : b.role === "payoff" ? "Ending" : b.role === "talk" ? "Talking" : b.role === "broll" ? "Cutaway" : "Step"}</span> {b.label || b.clip!.subject} <span className="ap-meta">({b.clip!.subject}, {Math.round(b.start)} to {Math.round(b.end)} sec)</span></li>)}
-        </ol>
+      {(shots.length > 0 || o.planRef) && (
+        <details className="ap-details">
+          <summary>Details</summary>
+          <p className="ap-meta">{typeLabel(o.kind)}{o.planRef ? ` · matches your plan: ${o.planRef.title}` : ""}</p>
+          {shots.length > 0 && (
+            <ol className="ap-beats" aria-label="The shots it uses">
+              {shots.map((b, i) => <li key={i}><span className="ap-beat-role">{b.role === "hook" ? "Opening" : b.role === "payoff" ? "Ending" : b.role === "talk" ? "Talking" : b.role === "broll" ? "Cutaway" : "Step"}</span> {b.label || b.clip!.subject} <span className="ap-meta">({b.clip!.subject}, {Math.round(b.start)} to {Math.round(b.end)} sec)</span></li>)}
+            </ol>
+          )}
+        </details>
       )}
       {canDraft && o.status !== "creating" && (
         <div className="ap-row">

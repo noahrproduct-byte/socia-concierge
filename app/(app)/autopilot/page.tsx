@@ -11,7 +11,7 @@ import "@/components/autopilot/autopilot.css";
 
 export const metadata = { title: "Autopilot | SOCIA" };
 
-const SUB = "Keep adding footage. SOCIA finds the videos in it, tells you the one shot to film next, and can make drafts for you.";
+const SUB = "Your footage. Your next videos. Automatically.";
 
 // SOCIA Autopilot (Growth, Pro and Scale; every API call checks the plan again): lib/autopilot.
 export default async function Autopilot() {
@@ -26,7 +26,7 @@ export default async function Autopilot() {
         <PageHeader title="Autopilot" sub={SUB} />
         <div className="ap-gate">
           <h2>Autopilot is on {PLANS[plan].name} and up</h2>
-          <p>Upload clips whenever you film. SOCIA reads them, connects clips from different days into one video, asks only for the shot that&apos;s missing, and can make editable drafts within the budget you set.</p>
+          <p>Upload clips whenever you film. SOCIA finds the videos in them and can make editable drafts for you.</p>
           <Link href={pricingHref(plan)} className="s-btn s-btn--primary">See {PLANS[plan].name} <ArrowRight size={15} /></Link>
         </div>
       </>
