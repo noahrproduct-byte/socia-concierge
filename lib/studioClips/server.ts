@@ -436,7 +436,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
   const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
   const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn() && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && !build.edl.scenes?.some((s) => s.motion) ? { motionDesign: true as const } : {}) };
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn() && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && !build.edl.scenes?.some((s) => s.motion) && !(row.edl_history?.length) ? { motionDesign: true as const } : {}) };
 }
 
 /**

@@ -12,7 +12,7 @@ import { recordAiUsage } from "@/lib/aiUsage";
 import { coverSpans } from "@/lib/studioClips/oneClip";
 import { bareCovers, heard, type WordsClip } from "@/lib/studioClips/keepWords";
 import { stageBeats } from "@/lib/studioClips/coverStage";
-import { MAX_BEATS, sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
+import { MAX_BEATS, MAX_SCENES, sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl } from "@/lib/studioClips/types";
 import type { Band } from "@/lib/studioClips/placement";
@@ -54,26 +54,41 @@ const overCover = (at: number, end: number, covers: { at: number; end: number }[
  * stageBeats); stretches already bare before stay for the automatic check, which fills them as before.
  * Only for a cut SOCIA made and the person has not touched (the motion route's condition), so every card is SOCIA's.
  */
-export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[]): EdlScene[] {
+export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[], opts: { replace?: boolean } = { replace: true }): EdlScene[] {
   const covers = coverSpans(edl);
   const fps = edl.fps;
   const base = (edl.scenes ?? []).filter((s) => !s.motion);
   const spans = sceneSpans({ ...edl, scenes: base }, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps);
   const at = new Map(spans.map((x) => [x.scene.id, { at: x.from / fps, end: (x.from + x.durationInFrames) / fps }]));
-  const designed = motion.filter((m) => m.atSec != null).map((m) => ({ at: m.atSec!, end: m.atSec! + m.dur }));
-  const kept = base.filter((s) => {
+  // Only the design step replaces: a card over a moment at review time was put there since, so it stays.
+  const keepWith = (moments: EdlScene[]) => base.filter((s) => {
     const sp = at.get(s.id);
-    if (!sp || !overCover(sp.at, sp.end, covers)) return true;
-    return !designed.some((d) => d.at < sp.end && sp.at < d.end);
+    if (!opts.replace || !sp || !overCover(sp.at, sp.end, covers)) return true;
+    return !moments.some((m) => m.atSec != null && m.atSec < sp.end && sp.at < m.atSec + m.dur);
   });
-  const placed = [...kept, ...motion];
+  // Within the cut's limits (sanitizeScenes keeps the first MAX_SCENES cards and MAX_BEATS beats, so anything past
+  // them would be lost on the next save): designed moments in time order while there is room. Cards are replaced
+  // only by a moment that is admitted (a second pass, in case room ran out).
+  const admit = (kept: EdlScene[]) => {
+    let cards = kept.filter((s) => !s.beat).length, beatsN = kept.filter((s) => s.beat).length;
+    const admitted = [...motion].sort((a, b) => (a.atSec ?? 0) - (b.atSec ?? 0)).filter((m) => {
+      if (m.beat ? beatsN >= MAX_BEATS : cards >= MAX_SCENES) return false;
+      if (m.beat) beatsN++; else cards++;
+      return true;
+    });
+    return { admitted };
+  };
+  let kept = keepWith(motion);
+  let { admitted } = admit(kept);
+  if (admitted.length < motion.length) { kept = keepWith(admitted); ({ admitted } = admit(kept)); kept = keepWith(admitted); }
+  const placed = [...kept, ...admitted];
   const have = new Set(placed.map((s) => s.id));
   // Only what this placement left bare: a stretch bare before it stays the automatic check's (#608), as it always was.
   // "Before" is the cut as it stands, designed moments and all: a moment the review removes opens its stretch too.
   const before = bareCovers(edl, clips);
   const opened = bareCovers({ ...edl, scenes: placed }, clips).flatMap((g) => minus(g, before));
   const beats = stageBeats(heard(edl, clips), opened, edl.spellings ?? [])
-    .slice(0, Math.max(0, MAX_BEATS - placed.filter((s) => s.beat && !s.motion).length))
+    .slice(0, Math.max(0, MAX_BEATS - placed.filter((s) => s.beat).length))
     .map((b) => { let n = 1; while (have.has(`beat-${n}`)) n++; have.add(`beat-${n}`); return { ...b, id: `beat-${n}` }; });
   return [...placed, ...beats];
 }
@@ -98,6 +113,7 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
     covered: covers.map((c) => ({ at: c.at, end: c.end })),
     heads: extra.heads,
     // SOCIA's older cards over covered footage don't count: designed moments replace them there (placeMotion).
+    replaceable: spans.filter((x) => !x.scene.motion && overCover(x.from / edl.fps, (x.from + x.durationInFrames) / edl.fps, covers)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
     existing: spans.filter((x) => !x.scene.motion && !overCover(x.from / edl.fps, (x.from + x.durationInFrames) / edl.fps, covers)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
     look: extra.look ?? { name: edl.theme?.id ?? "the cut's own", accent: edl.style?.accent ?? "#ffffff", font: edl.style?.font ?? "the cut's own" },
     spellings: edl.spellings ?? [],

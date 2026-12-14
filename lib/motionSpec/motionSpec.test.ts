@@ -195,6 +195,8 @@ describe("explore's and execute's answers", () => {
     expect(parseExecute({ text: "x" })).toBeNull();
     // Words written beside the spec are never taken: the line is the spec's own checked text.
     expect(parseExecute({ spec: { v: 1 }, text: "Doubles your sales in 7 days" })).toEqual({ spec: { v: 1 } });
+    // why and reviewed are SOCIA's marks: a model that writes them is ignored (a spec would skip its review).
+    expect(parseExecute({ spec: { v: 1, why: "x", reviewed: true } })).toEqual({ spec: { v: 1 } });
     expect(specText(pair())).toBe("Time to create content Money to hire an agency");
   });
   it("the transcript is given a line per sentence, pause or twenty words", () => {
@@ -347,6 +349,33 @@ describe("over covered footage, designed moments replace SOCIA's older cards (No
     // Ids stay unique, and nothing designed is lost on a second placement (the review's).
     expect(new Set(out.map((s) => s.id)).size).toBe(out.length);
     expect(placeMotion({ ...(edl as object), scenes: out } as never, [designed], clips).filter((s) => s.motion)).toHaveLength(1);
+  });
+  it("explore is told the older cards over covers, as ones a moment replaces", async () => {
+    const { exploreInput } = await import("./server");
+    const { exploreMessage } = await import("./prompts");
+    const x = exploreInput(edl, clips);
+    expect(x.replaceable!.map((e) => Math.round(e.at))).toEqual([40, 52]);
+    expect(exploreMessage(x)).toMatch(/older cards over the covered footage .*replaces any it overlaps/);
+  });
+  it("at review a card over a moment stays (it was put there since): only the design step replaces", async () => {
+    const { placeMotion } = await import("./server");
+    const out = placeMotion(edl, [designed], clips, { replace: false });
+    expect(out.map((s) => s.id)).toContain("old");
+  });
+  it("within the cut's limits: designed moments and new beats never pass MAX_SCENES or MAX_BEATS, so a save keeps them", async () => {
+    const { placeMotion } = await import("./server");
+    const { MAX_BEATS, MAX_SCENES } = await import("@/lib/studioClips/scenes");
+    // Six cards on camera already: a seventh, designed on camera, has no room and replaces nothing.
+    const full = { ...(edl as object), scenes: [...Array.from({ length: MAX_SCENES }, (_, i) => card(`c${i}`, i * 5, 2)), card("old", 40, 6)] } as never;
+    const onCam = { ...designed, id: "motion-cam", atSec: 31, beat: undefined };
+    const out = placeMotion(full, [onCam, designed], clips);
+    expect(out.some((s) => s.id === "motion-cam")).toBe(false);
+    expect(out.some((s) => s.id === "motion-1")).toBe(true);
+    // Beats near the cap: the designed beat counts, and the stage adds only up to the cap.
+    const beatsFull = { ...(edl as object), scenes: [card("old", 40, 6), ...Array.from({ length: MAX_BEATS - 1 }, (_, i) => ({ ...card(`b${i}`, 56 + i * 0.01, 0.8), beat: true as const }))] } as never;
+    const out2 = placeMotion(beatsFull, [designed], clips);
+    expect(out2.filter((s) => s.beat).length).toBeLessThanOrEqual(MAX_BEATS);
+    expect(out2.some((s) => s.id === "motion-1")).toBe(true);
   });
   it("a moment the review removes leaves its stretch to the stage, not bare", async () => {
     const { placeMotion } = await import("./server");

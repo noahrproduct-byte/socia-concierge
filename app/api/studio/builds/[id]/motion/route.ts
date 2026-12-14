@@ -10,6 +10,7 @@ import { explore, execute, exploreInput, motionScenes, motionSpecOn, placeMotion
 import { picked } from "@/lib/motionSpec/prompts";
 import { FRAMES_PER_MOMENT, REVIEW_MOMENTS } from "@/lib/motionSpec/review";
 import type { EdlScene } from "@/lib/studioClips/scenes";
+import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -29,6 +30,8 @@ const PER_HOUR = 6;
 const MAX_FRAME_CHARS = 200_000;
 /** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): longer than a step runs. */
 const CLAIM_SECONDS = 1800;
+/** How long a request that finds the step claimed waits for the first one's result (inside maxDuration). */
+const WAIT_MS = 200_000;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -52,18 +55,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const designed = (edl.scenes ?? []).filter((s) => s.motion);
     // SOCIA's own cut only (the person's own cuts are never designed over), for both steps.
     if (isOwnCutIdx(row.opportunity_idx)) return NextResponse.json({ done: true });
-    // Design once, on a cut SOCIA made that is still due its first check; review once, what was designed.
-    if (step === "design" && (!data.motionDesign || designed.length)) return NextResponse.json({ done: true });
+    // Design once, on a cut SOCIA made that is still due its first check and never saved since (no history: every
+    // card on it is SOCIA's, so replacing cards over covers never touches one the person made); review once.
+    if (step === "design" && (!data.motionDesign || designed.length || row.edl_history?.length)) return NextResponse.json({ done: true });
     if (step === "review" && !designed.some((s) => !s.motion!.reviewed)) return NextResponse.json({ done: true });
     const frames: MotionFrame[] = step === "review" ? framesOf(body?.frames) : [];
     if (step === "review" && !frames.length) return NextResponse.json({ error: "No frames of the designed moments were sent." }, { status: 400 });
-    const limited = await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
-    if (limited) return limited;
     // Claimed once per cut and step before any paid call, in the database: a second tab, a reload or another server
-    // process gets { done } and pays nothing. A step that fails is not retried by itself within the claim's time.
+    // process pays nothing. It waits for the first one's result instead and takes it, so its editor neither starts the
+    // automatic check on the cut without the designs nor saves over them. A failed step is not retried (it never
+    // pays twice); the automatic check then runs as it would without designs.
     const claim = await rateHit(`build:${id}:motion_${step}`, CLAIM_SECONDS, 1);
     if (claim === "unavailable") return NextResponse.json({ error: "SOCIA can't check this video's design step just now. Try again in a minute.", code: "rate_unavailable" }, { status: 503 });
-    if (claim === "limited") return NextResponse.json({ done: true });
+    if (claim === "limited") {
+      const settled = (e: Edl) => (step === "design" ? (e.scenes ?? []).some((s) => s.motion) : !(e.scenes ?? []).some((s) => s.motion && !s.motion.reviewed));
+      for (const started = Date.now(); Date.now() - started < WAIT_MS; ) {
+        await new Promise((r) => setTimeout(r, 4000));
+        const now = await loadBuildRow(ctx.client, ctx.ownerId, wsId, id);
+        if (now?.edl && settled(now.edl)) return NextResponse.json({ edl: now.edl });
+      }
+      return NextResponse.json({ done: true });
+    }
+    const limited = await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
+    if (limited) return limited;
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
     const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "" });
@@ -72,7 +86,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (step === "design") {
       const moments = await explore(x, call);
       // In parallel: each picked moment is its own one or two calls, so the step stays well inside maxDuration.
-      const done: Executed[] = await Promise.all(moments.filter((m) => picked(m)).map((m) => execute(m, x, call)));
+      // One that fails (an overloaded call) costs only itself: the others, paid for, still count.
+      const tried = await Promise.allSettled(moments.filter((m) => picked(m)).map((m) => execute(m, x, call)));
+      const done: Executed[] = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
+      if (!done.length && tried.length) throw (tried[0] as PromiseRejectedResult).reason;
       const scenes = motionScenes(done);
       const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips)) : null;
       return NextResponse.json({ ...(out ? { edl: out } : {}), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
@@ -85,17 +102,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const seen = frames.flatMap((f) => { const s = inMoment(f); return s ? [{ ...f, seq: s.id }] : []; });
     if (!seen.length) return NextResponse.json({ error: "None of the frames sent fall inside a designed moment." }, { status: 400 });
     const verdicts = await reviewMoments(due, seen, Object.fromEntries(due.map((s) => [s.id, s.motion!.why ?? ""])), call);
-    const next: EdlScene[] = [];
-    for (const s of designed) {
+    // Revisions in parallel; one that fails leaves its moment as it was.
+    const next = (await Promise.all(designed.map(async (s): Promise<EdlScene | null> => {
       const v = verdicts.find((y) => y.id === s.id);
-      if (!v || s.motion!.reviewed) { next.push(s); continue; }
-      if (v.verdict === "remove") continue;
-      const revised = v.verdict === "revise" ? await revise(s, v.note, x, call) : null;
+      if (!v || s.motion!.reviewed) return s;
+      if (v.verdict === "remove") return null;
+      const revised = v.verdict === "revise" ? await revise(s, v.note, x, call).catch(() => null) : null;
       const kept = revised ?? s;
-      next.push({ ...kept, motion: { ...kept.motion!, reviewed: true } });
-    }
-    // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill).
-    const out = await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips));
+      return { ...kept, motion: { ...kept.motion!, reviewed: true } };
+    }))).filter((s): s is EdlScene => s != null);
+    // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill); the review replaces
+    // no card (one over a moment now was put there since the design).
+    const out = await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }));
     return NextResponse.json({ ...(out ? { edl: out } : {}), verdicts });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

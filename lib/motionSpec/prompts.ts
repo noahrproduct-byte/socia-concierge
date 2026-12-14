@@ -27,6 +27,8 @@ export type ExploreInput = {
   heads?: { at: number; end: number; head: Band }[];
   /** graphics already in the cut (the model's own cards), so a moment is not designed twice */
   existing: { at: number; end: number; what: string }[];
+  /** SOCIA's older cards over covered footage: a designed moment replaces any it overlaps */
+  replaceable?: { at: number; end: number; what: string }[];
   look: { name: string; accent: string; font: string };
   spellings: string[];
   durationSec: number;
@@ -65,9 +67,10 @@ export function exploreMessage(x: ExploreInput): string {
     `The shots (video seconds, and what each is for):\n${x.shots.map((s) => `${t1(s.at)} to ${t1(s.end)}${s.purpose ? ` ${s.purpose}` : ""}${s.note ? `: ${s.note}` : ""}`).join("\n")}`,
     x.covered.length ? `Covered footage (a dark field, the voice plays on): ${x.covered.map((c) => `${t1(c.at)} to ${t1(c.end)}`).join(", ")}` : "No footage is covered.",
     x.heads?.length ? `Where the person's head is, as shares of the frame's height: ${x.heads.map((h) => `${t1(h.at)} to ${t1(h.end)}: ${h.head.top.toFixed(2)} to ${h.head.bottom.toFixed(2)}`).join("; ")}` : "The head's position was not measured: on camera, keep designs above 0.30 or below 0.66 of the frame's height (the top or bottom of the frame).",
+    x.replaceable?.length ? `SOCIA's older cards over the covered footage (a moment you design replaces any it overlaps; one you leave stays): ${x.replaceable.map((e) => `${t1(e.at)} to ${t1(e.end)} ${e.what}`).join("; ")}` : "",
     x.existing.length ? `Graphics already in the cut: ${x.existing.map((e) => `${t1(e.at)} to ${t1(e.end)} ${e.what}`).join("; ")}` : "No graphics are in the cut yet.",
     `What is said, in video seconds:\n${transcriptLines(x.words).join("\n")}`,
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -209,7 +212,9 @@ export function executeMessage(x: ExecuteInput, errors?: string[], revision?: { 
 
 /** The spec from execute's answer, or null when it gave none. */
 export function parseExecute(raw: unknown): { spec: unknown } | null {
-  const r = raw as { spec?: unknown };
+  const r0 = raw as { spec?: unknown };
+  // why and reviewed are SOCIA's own marks on a spec, never the model's.
+  const r = r0?.spec && typeof r0.spec === "object" && !Array.isArray(r0.spec) ? { ...r0, spec: (({ why: _w, reviewed: _r, ...rest }) => rest)(r0.spec as Record<string, unknown>) } : r0;
   if (!r || typeof r !== "object" || !r.spec || typeof r.spec !== "object") return null;
   return { spec: r.spec };
 }
