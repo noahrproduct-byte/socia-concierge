@@ -112,7 +112,8 @@ function parallels(ws: HeardWord[]): Pick[] {
 /**
  * Two things said as a pair, "the time to create content, nor the money to hire an agency": a phrase ending on a mark,
  * "nor" (or "or"), and a second phrase that opens on the same word as the first. Each row is the phrase as said, its
- * opening article dropped ("Time to create content"). Two to eight words each.
+ * opening article dropped ("Time to create content"). Three to eight words each once the article is dropped; never a
+ * question.
  */
 function pairs(ws: HeardWord[]): Pick[] {
   const out: Pick[] = [];
@@ -132,7 +133,9 @@ function pairs(ws: HeardWord[]): Pick[] {
       return cap((/^(the|a|an)$/.test(said[0]?.toLowerCase() ?? "") ? said.slice(1) : said).join(" "));
     };
     const rows = [{ key: ws[b].key, text: row(b, n - 1), from: b, to: n - 1 }, { key: ws[n + 1].key, text: row(n + 1, e), from: n + 1, to: e }];
-    if (rows.some((r) => r.to - r.from < 1 || r.text.length > ITEM_MAX)) return;
+    // Things named with what they are for ("time to create content"), never a plain either/or ("the train, or the bus")
+    // or a question ("the red one, or the blue one?").
+    if (/\?$/.test(ws[e].text.trim()) || rows.some((r) => r.text.split(" ").length < 3 || r.text.length > ITEM_MAX)) return;
     out.push({ from: b, to: e, scene: { kind: "sequence", key: rows[0].key, dur: r2(Math.min(8, ws[n + 1].at - ws[b].at + LIST_HOLD)), text: "", items: rows.map((r) => ({ key: r.key, text: r.text })), beat: true } });
   });
   return out;

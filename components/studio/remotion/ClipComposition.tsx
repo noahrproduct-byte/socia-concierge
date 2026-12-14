@@ -45,7 +45,7 @@ import type { CaptionAnimation } from "@/lib/studioClips/style";
 import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
-import { SceneLayer, StillCtx, splitShare } from "./SceneLayer";
+import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
 import { clearOfLines, clearOfShown } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
@@ -1035,8 +1035,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {coverSpans(edl, tl).map((c) => {
         const from = Math.max(0, Math.floor(c.at * fps)), frames = Math.ceil(c.end * fps) - from;
         // The cover wipes up over the frames before it (footage that may be seen), so it is whole from its first
-        // covered frame; none where the picture before it is a cover too or the cut's start.
-        const wipe = from >= COVER_WIPE && !coverFrames.some(([a, b]) => a < from - 1 && b > from - COVER_WIPE) ? COVER_WIPE : 0;
+        // covered frame; none where the picture before it is a cover too, at the cut's start, or with motion reduced.
+        const wipe = !still && from >= COVER_WIPE && !coverFrames.some(([a, b]) => a < from - 1 && b > from - COVER_WIPE) ? COVER_WIPE : 0;
         return frames > 0 ? (
           <Sequence key={c.id} from={from - wipe} durationInFrames={frames + wipe} name="cover over unusable footage">
             <CoverLayer accent={theme?.color.accent ?? style.accent} wipe={wipe} />
@@ -1158,11 +1158,13 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       ))}
       {cards.map((sp) => {
         // Handing off, the one going keeps leaving a few frames over the next one's entrance, so the two move as one.
-        const next = cards.find((q) => q !== sp && Math.abs(sp.from + sp.durationInFrames - q.from) <= HAND_GAP);
+        // Only on the stage (SceneLayer onStage), to the nearest one; never with motion reduced.
+        const staged = (q: typeof sp) => onStage(q.scene, coverFrames.some(([a, b]) => q.from >= a - 1 && q.from + q.durationInFrames <= b + 1), Boolean(split));
+        const next = still || !staged(sp) ? undefined : cards.filter((q) => q !== sp && Math.abs(sp.from + sp.durationInFrames - q.from) <= HAND_GAP && staged(q)).sort((a, b) => a.from - b.from)[0];
         const span = next ? { ...sp, durationInFrames: next.from - sp.from + HAND_OVERLAP } : sp;
         return (
         <Sequence key={sp.scene.id} from={sp.from} durationInFrames={span.durationInFrames} name={`scene · ${sp.scene.kind}`}>
-          <StillCtx.Provider value={still}><SceneLayer span={span} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} handIn={cards.some((q) => q !== sp && Math.abs(q.from + q.durationInFrames - sp.from) <= HAND_GAP)} handOut={Boolean(next)} /></StillCtx.Provider>
+          <StillCtx.Provider value={still}><SceneLayer span={span} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} logo={edl.logo?.src} covered={coverFrames.some(([a, b]) => sp.from >= a - 1 && sp.from + sp.durationInFrames <= b + 1)} handIn={!still && staged(sp) && cards.some((q) => q !== sp && Math.abs(q.from + q.durationInFrames - sp.from) <= HAND_GAP && staged(q))} handOut={Boolean(next)} /></StillCtx.Provider>
         </Sequence>
         );
       })}

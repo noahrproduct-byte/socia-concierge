@@ -213,12 +213,14 @@ export const CAMERA_BARE = 8, CAMERA_MAX = 3;
  * (coverStage.ts patternPicks; every word on screen was said there). One for every CAMERA_BARE seconds of the stretch,
  * CAMERA_MAX in the video, each two seconds clear of the last; two too close together, the one carrying more of what is
  * said stays. They are cards, not the stage: the face check afterwards (placement.ts placeClear) keeps them off the face.
- * Only in a cut that already uses graphics: a cut the person keeps clean gets none.
+ * Only in a cut that has graphics of its own: with graphics off (only SOCIA's cover graphics), none.
  */
 export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
   const scenes = edl.scenes ?? [];
   const covers = coverSpans(edl);
-  if (!scenes.length && !covers.length) return [];
+  // Graphics are in use: the cut has graphics of its own (the model's or the person's), not only what SOCIA put over
+  // covered footage. With graphics off there are none, and none are added on camera.
+  if (!scenes.some((x) => !x.beat && !x.id.startsWith("moment-"))) return [];
   const room = CAMERA_MAX - scenes.filter((x) => x.id.startsWith("moment-")).length;
   if (room <= 0) return [];
   const fps = edl.fps;
@@ -236,8 +238,11 @@ export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
   const words = heard(edl, clips);
   const spellings = edl.spellings ?? [];
   const named = new Set(spellings.map((x) => x.toLowerCase()));
-  // The brand's name earlier in the video (said or shown) is no reveal the second time.
-  let nameSaid = scenes.some((x) => named.has((x.text ?? "").toLowerCase()));
+  // The brand's name already on screen before a moment (a graphic or a line) makes it no reveal.
+  const spansAll = sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps);
+  const shownBefore = (at: number) =>
+    spansAll.some((x) => x.from / fps < at && named.has((x.scene.text ?? "").toLowerCase())) || edl.text.some((t) => t.at < at && named.has(t.text.trim().toLowerCase()));
+  let nameSaid = false;
   const out: EdlScene[] = [];
   for (const g of stretches) {
     const ws = words.filter((w) => w.at >= g.at && w.at < g.end);
@@ -247,7 +252,7 @@ export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
       const at = r2(ws[p.from].at);
       const { beat: _b, plain: _p, ...base } = p.scene;
       const wordmark = base.kind === "line";
-      if (wordmark && (nameSaid || placed.some((y) => y.scene.kind === "line"))) continue;
+      if (wordmark && (nameSaid || shownBefore(at) || placed.some((y) => y.scene.kind === "line"))) continue;
       const want = wordmark ? 1.8 : base.kind === "counter" ? 2.4 : Math.min(6, base.dur);
       const end = Math.min(g.end - 0.07, at + want);
       if (at < g.at + 0.3 || end - at < 1.4) continue;
@@ -259,7 +264,8 @@ export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
     const n = Math.max(1, Math.floor((g.end - g.at) / CAMERA_BARE));
     for (const x of placed.slice(0, n)) { out.push({ ...x.scene, id: "" } as EdlScene); if (x.scene.kind === "line") nameSaid = true; }
   }
-  return out.slice(0, room).map((x, i) => ({ ...x, id: `moment-${CAMERA_MAX - room + i + 1}` }));
+  const last = Math.max(0, ...scenes.map((x) => Number(/^moment-(\d+)$/.exec(x.id)?.[1] ?? 0)));
+  return out.slice(0, room).map((x, i) => ({ ...x, id: `moment-${last + i + 1}` }));
 }
 
 /**

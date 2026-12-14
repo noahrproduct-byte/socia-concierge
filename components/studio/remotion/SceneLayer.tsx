@@ -170,6 +170,8 @@ export function countTo(text: string, share: number): string {
 
 /** The card kinds that read as type on the empty frame, with no card behind them. */
 const STAGE_KINDS = new Set(["line", "sequence", "counter"]);
+/** Whether a card is drawn as the stage (a beat, or a line, list or figure wholly over covered footage), never on a split screen. */
+export const onStage = (scene: { beat?: boolean; kind: string }, covered: boolean, split: boolean): boolean => (Boolean(scene.beat) || (covered && STAGE_KINDS.has(scene.kind))) && !split;
 
 export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId, logo, covered, handIn, handOut }: {
   /** on the stage, a graphic right before this one: it comes up from below as that one goes, one movement */
@@ -206,7 +208,9 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   // large and centred in the space above the captions, with no card of its own (Noah's black stage).
   // A card of the cut's own over covered footage is set the same way (founder ad, 2026-12-13: small cards in the top
   // third of an empty black frame): the kinds the stage is drawn for (a line, a list, a figure); the rest keep their card.
-  const stage = (Boolean(scene.beat) || (Boolean(covered) && STAGE_KINDS.has(scene.kind))) && !split;
+  const stage = onStage(scene, Boolean(covered), Boolean(split));
+  // With reduced motion the hand-off is a plain exit, as every other card's.
+  const handing = Boolean(handOut) && f !== LANDED;
   const s = (Math.min(width, height) / 1080) * (split ? (scene.kind === "steps" ? 1.2 : 1.25) : stage ? 1.3 : 1);
   const land = spring({ frame: f, fps, config: { damping: 15, stiffness: 160 }, durationInFrames: 14 });
   const leave = interpolate(frame, [span.durationInFrames - OUT_FRAMES, span.durationInFrames], [0, 1], CLAMP);
@@ -225,7 +229,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
     display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center",
     color: "#fff", fontFamily,
     // Back to back on the stage, the graphics move as one column: the one going pushes up, the next rises under it.
-    opacity: Math.min(1, f / 3) * (1 - leave), transform: `translateY(${((1 - land) * (handIn ? 90 : 24) - leave * (handOut ? 90 : 16)) * s}px) scale(${handIn ? 1 : 0.96 + 0.04 * land})`,
+    opacity: Math.min(1, f / 3) * (1 - leave), transform: `translateY(${((1 - land) * (handIn ? 90 : 24) - leave * (handing ? 90 : 16)) * s}px) scale(${handIn ? 1 : 0.96 + 0.04 * land})`,
   } : {
     // Centred in the frame: the top of the picture is clear of the apps' buttons, which sit lower on the right.
     position: "absolute", left: zone.x, top: scene.place === "lower" ? Math.round(height * 0.5) : zone.y + ((scene.place ? scene.place === "upper" : low) ? zone.height * 0.3 : 0), width: width - zone.x * 2, boxSizing: "border-box",
