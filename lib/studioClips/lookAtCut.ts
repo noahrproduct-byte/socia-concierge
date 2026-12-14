@@ -6,7 +6,7 @@
 // Nothing leaves the computer. Browser only; any failure means "not looked
 // at", never an error.
 import { loadSegmenter, MATTE_WIDTH } from "./matte";
-import { headOf, type Band, type Look, type Sample } from "./placement";
+import { headFromRows, headOf, type Band, type Look, type Sample } from "./placement";
 
 const ROW_SHARE = 0.06; // a row counts as "person" when this share of it is
 const MIN_ROWS = 0.08;  // a person fills at least this share of the frame's height
@@ -51,19 +51,23 @@ export async function lookAtCut(samples: Sample[], sources: { clipId: string; ur
           await seek(v, Math.min(s.clipSec, Math.max(0, v.duration - 0.05)));
           ctx.drawImage(v, 0, 0, W, H);
           let body: Band | null = null;
+          let head: Band | null = null;
           seg.segment(canvas, (res) => {
             const m = res.confidenceMasks?.[0];
             if (!m) return;
             const conf = m.getAsFloat32Array();
             let first = -1, last = -1, rows = 0;
+            const widths: number[] = [];
             for (let y = 0; y < m.height; y++) {
               let on = 0;
               for (let x = 0; x < m.width; x++) if (conf[y * m.width + x] > 0.6) on += 1;
+              widths.push(on / m.width);
               if (on / m.width >= ROW_SHARE) { if (first < 0) first = y; last = y; rows += 1; }
             }
-            if (first >= 0 && rows / m.height >= MIN_ROWS) body = { top: first / m.height, bottom: (last + 1) / m.height };
+            if (first >= 0 && rows / m.height >= MIN_ROWS) { body = { top: first / m.height, bottom: (last + 1) / m.height }; head = headFromRows(widths, ROW_SHARE); }
           });
-          looks.push({ sec: s.sec, head: body ? headOf(toOutput(body, v.videoWidth, v.videoHeight, out.width, out.height)) : null });
+          // The head read from the outline (shoulders found), else the top third of the body.
+          looks.push({ sec: s.sec, head: head ? toOutput(head, v.videoWidth, v.videoHeight, out.width, out.height) : body ? headOf(toOutput(body, v.videoWidth, v.videoHeight, out.width, out.height)) : null });
         }
       } catch { /* this clip could not be read here: not looked at */ } finally { v.removeAttribute("src"); v.load(); }
     }

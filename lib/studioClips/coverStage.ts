@@ -168,7 +168,7 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
     let t = g.at;
     for (const x of placed) { if (x.at - t > 0.8) gaps.push({ at: t, end: x.at - FRAME_GAP }); t = Math.max(t, x.at + x.scene.dur + FRAME_GAP); }
     if (g.end - t > 0.8) gaps.push({ at: t, end: g.end });
-    // Headlines over the time left: a whole short clause as it is said (two to five words between pauses or marks), never
+    // Headlines over the time left: a whole short clause as it is said (two to seven words between pauses or marks), never
     // a piece of a sentence. Where no clause that short is said, nothing: the captions carry it.
     const lines: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
     const free = ws.filter((w) => !used.some((t) => w.at >= ws[t.from].at && w.at <= ws[t.to].at));
@@ -180,7 +180,9 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
     });
     for (const gap of gaps) {
       for (const c of clauses) {
-        if (c.length < 2 || c.length > 5 || c[0].at < gap.at - 0.2 || c[0].at >= gap.end - 0.8) continue;
+        // Up to seven words (two or three lines on the stage), never longer than a stage line holds.
+        if (c.length < 2 || c.length > 7 || c[0].at < gap.at - 0.2 || c[0].at >= gap.end - 0.8) continue;
+        if (c.map((w) => clean(w.text)).join(" ").length > ITEM_MAX) continue;
         if (!c.some((w) => !SMALL.has(low(w.text)))) continue;
         // Whole on both sides: it starts after a mark (or the stretch's first word) and ends on one, and doesn't lean on
         // what came before ("and right now", "because ...").
@@ -200,6 +202,9 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
       if (last && x.scene.kind === "line" && last.scene.kind === "line" && last.scene.text === x.scene.text && x.at - (last.at + last.scene.dur) < 0.3 && x.at + x.scene.dur - last.at <= BEAT_MAX) { last.scene.dur = r2(x.at + x.scene.dur - last.at); continue; }
       merged.push(x);
     }
+    // Covered footage is never left empty between two beats: each stays up until the next one comes on (or the cover
+    // ends), up to BEAT_MAX, so the stage hands over instead of going black between them.
+    merged.forEach((x, k) => { const next = merged[k + 1]?.at ?? g.end; x.scene.dur = r2(Math.max(x.scene.dur, Math.min(BEAT_MAX, next - x.at - FRAME_GAP, g.end - x.at))); });
     out.push(...merged.map((x) => ({ at: x.at, scene: x.scene })));
   }
   return out.sort((a, b) => a.at - b.at).map((x) => x.scene);

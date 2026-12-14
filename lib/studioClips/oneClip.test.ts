@@ -15,7 +15,7 @@ const cut = (extra: Partial<Edl> = {}): Edl => ({ version: 1, fps: 30, width: 10
 
 // Someone talking the whole way: a word every half second.
 const TALK: TranscriptWord[] = Array.from({ length: 135 }, (_, i) => ({ text: "word", startMs: i * 500, endMs: i * 500 + 400, confidence: 1 }));
-const COVER = { id: "cover-1", clipId: "c1", start: 36, end: 67.6, why: "you asked not to show the notebook" };
+const COVER = { id: "cover-1", clipId: "c1", start: 35.9, end: 67.6, why: "you asked not to show the notebook" };
 
 describe("one clip: which prompts the free word cut can carry out", () => {
   it("Noah's prompt goes to the full editor, for graphics, a length, a look, hiding part of the picture and an ending", () => {
@@ -36,7 +36,8 @@ describe("one clip: which prompts the free word cut can carry out", () => {
 describe("footage that must not be seen", () => {
   it("what the prompt says not to show is matched against the moment's own label", () => {
     expect(hideTerms(NOAH)).toEqual(["notebook"]);
-    expect(unusableSpans(NOTEBOOK, hideTerms(NOAH), TALK)).toEqual([{ start: 36, end: 67.6, why: "you asked not to show the notebook" }]);
+    // It takes in the pause before it, back to the end of the last word (the camera turns there).
+    expect(unusableSpans(NOTEBOOK, hideTerms(NOAH), TALK)).toEqual([{ start: 35.9, end: 67.6, why: "you asked not to show the notebook" }]);
     expect(unusableSpans(NOTEBOOK, [], TALK)).toEqual([]);
   });
   it("ordinary prompts name nothing to hide, so no usable footage is covered", () => {
@@ -47,14 +48,14 @@ describe("footage that must not be seen", () => {
   });
   it("a weak moment is covered only while someone talks over it; the analysis's fallback never counts", () => {
     const c = card([{ start: 2, end: 5, label: "lens covered", strength: "weak" }, { start: 5, end: 5.5, label: "blip", strength: "weak" }, { start: 6, end: 9, label: "talking", strength: "good" }]);
-    expect(unusableSpans(c, [], TALK)).toEqual([{ start: 2, end: 5, why: "the picture there can't be used while you talk" }]);
+    expect(unusableSpans(c, [], TALK)).toEqual([{ start: 1.9, end: 5, why: "the picture there can't be used while you talk" }]);
     expect(unusableSpans(c, [], [])).toEqual([]);
     expect(unusableSpans(card([{ start: 0, end: 67.6, label: "whole clip", strength: "weak" }]), [], TALK)).toEqual([]);
   });
   it("is kept in clip time and played in output time, merged, and nothing of it is shown once covered", () => {
     const spans = new Map([["c1", unusableSpans(NOTEBOOK, hideTerms(NOAH), TALK)]]);
     expect(coversFor(cut(), spans)).toEqual([COVER]);
-    expect(coverSpans(cut({ covers: [COVER] }))).toEqual([{ id: "cover-out-1", at: 36, end: 60, why: COVER.why }]);
+    expect(coverSpans(cut({ covers: [COVER] }))).toEqual([{ id: "cover-out-1", at: 35.9, end: 60, why: COVER.why }]);
     expect(uncoveredShown(cut(), spans)).toHaveLength(1);
     expect(uncoveredShown(cut({ covers: [COVER] }), spans)).toEqual([]);
   });
@@ -74,14 +75,14 @@ describe("footage that must not be seen", () => {
   it("the finished-video check flags any shown frame of it and covers it, every cut", () => {
     const e = cut({ brief: { asked: NOAH } as never });
     const clips = [{ id: "c1", position: 0, durationSec: 67.6, words: TALK, card: NOTEBOOK }];
-    expect(technicalFindings(e, clips).filter((f) => f.id.startsWith("footage-shown")).map((f) => f.text)).toEqual(["Footage you asked not to show plays from 36s to 60s"]);
+    expect(technicalFindings(e, clips).filter((f) => f.id.startsWith("footage-shown")).map((f) => f.text)).toEqual(["Footage you asked not to show plays from 35.9s to 60s"]);
     const r = repairCut(e, clips);
     expect(r.edl.covers).toEqual([COVER]);
     expect(r.left.filter((f) => f.id.startsWith("footage-shown"))).toEqual([]);
     expect(technicalFindings(cut(), clips).filter((f) => f.id.startsWith("footage-shown"))).toEqual([]);
     const weak = [{ id: "c1", position: 0, durationSec: 67.6, words: TALK, card: card([{ start: 10, end: 14, label: "pointed at the floor", strength: "weak" }]) }];
     expect(technicalFindings(cut(), weak).map((x) => x.id)).toContain("footage-shown-1");
-    expect(repairCut(cut(), weak).edl.covers).toEqual([expect.objectContaining({ clipId: "c1", start: 10, end: 14 })]);
+    expect(repairCut(cut(), weak).edl.covers).toEqual([expect.objectContaining({ clipId: "c1", start: 9.9, end: 14 })]);
   });
 });
 
@@ -108,5 +109,18 @@ describe("kept by the editor's save, bounded", () => {
     const r = revalidateEdl({ ...cut(), covers: [COVER], spellings: ["SOCIA", "<b>"] }, clips as never);
     expect(r.edl?.covers).toEqual([COVER]);
     expect(r.edl?.spellings).toEqual(["SOCIA"]);
+  });
+});
+
+describe("a cover takes in the pause before it, never a word being said (sentinel, 2026-12-13)", () => {
+  const moment = card([{ start: 10, end: 14, label: "pointed at the floor", strength: "weak" }]);
+  const w = (a: number, b: number) => ({ text: "word", startMs: a * 1000, endMs: b * 1000, confidence: 1 });
+  const talk = [w(9, 9.5), ...Array.from({ length: 8 }, (_, i) => w(10.2 + i * 0.45, 10.55 + i * 0.45))];
+  it("back to the end of the last word, 1.5 s at most", () => {
+    expect(unusableSpans(moment, [], talk)[0].start).toBe(9.5);
+  });
+  it("a word said across the start, or no words at all: it starts where it was read", () => {
+    expect(unusableSpans(moment, [], [w(9.6, 10.3), ...talk.slice(1)])[0].start).toBe(10);
+    expect(unusableSpans(card([{ start: 10, end: 14, label: "the notebook", strength: "good" }]), ["notebook"], [])[0].start).toBe(10);
   });
 });

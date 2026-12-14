@@ -86,10 +86,21 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
     const label = m.label.toLowerCase();
     if (/\b(no|not|without)\b/.test(label)) continue;
     const hit = terms.map((t) => new RegExp(`\\b${t}s?\\b`).exec(label)?.[0]).find(Boolean);
-    if (hit) out.push({ start: m.start, end: m.end, why: `you asked not to show the ${hit}` });
-    else if (m.strength === "weak" && m.end - m.start >= 1 && spoken(words, m.start, m.end) >= 3) out.push({ start: m.start, end: m.end, why: "the picture there can't be used while you talk" });
+    if (hit) out.push({ start: lead(m.start), end: m.end, why: `you asked not to show the ${hit}` });
+    else if (m.strength === "weak" && m.end - m.start >= 1 && spoken(words, m.start, m.end) >= 3) out.push({ start: lead(m.start), end: m.end, why: "the picture there can't be used while you talk" });
   }
   return out;
+  // A stretch read from the words starts on its first word, but the camera usually turns in the pause before it
+  // (founder ad, 2026-12-13: the notebook showed for 1.2 s after "place."). The cover takes in that pause, back to
+  // the end of the last word said, 1.5 s at most; the clip has no shot changes measured to start it on instead.
+  function lead(start: number): number {
+    const said = (words ?? []).filter((w) => w.text.trim());
+    // No words to go by, or a word being said across the start: the stretch starts where it was read.
+    if (!said.length || said.some((w) => w.startMs / 1000 < start - 0.01 && w.endMs / 1000 > start + 0.01)) return start;
+    const before = said.filter((w) => w.endMs / 1000 <= start + 0.01).map((w) => w.endMs / 1000);
+    const last = before.length ? Math.max(...before) : 0;
+    return r2(Math.max(last, start - 1.5, 0));
+  }
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

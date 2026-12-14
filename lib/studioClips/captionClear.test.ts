@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { clearOfLines } from "./captionClear";
+import { clearOfLines, clearOfShown } from "./captionClear";
 import { captionPages, clearOfText, type CaptionPageSpan } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -61,5 +61,23 @@ describe("the founder ad keeps its captions to the end (2026-12-13 run: none fro
   });
   it("the ask to comment is captioned as it is said", () => {
     expect(shown.some((p) => /comment/i.test(p.page.text))).toBe(true);
+  });
+});
+
+describe("a caption a graphic already shows is left out (founder ad, 2026-12-13: \"AGENCIES,\" under \"Expensive agencies\")", () => {
+  const p = (from: number, text: string): CaptionPageSpan => ({ page: { text, startMs: (from / 30) * 1000, durationMs: 300, tokens: [] }, from, durationInFrames: 9, key: `k${from}` });
+  const g = { from: 100, to: 200, text: "No expensive agencies No complicated editing software" };
+  it("hidden while the graphic shows every one of its words; kept when it says something else or the graphic is gone", () => {
+    const out = clearOfShown([p(110, " AGENCIES,"), p(120, " no complicated"), p(130, " we're"), p(210, " agencies")], [g]);
+    expect(out.map((x) => x.from)).toEqual([130, 210]);
+  });
+  it("small words said under a graphic that has them are never a repeat (sentinel, 2026-12-13)", () => {
+    const built = { from: 0, to: 300, text: "Built for you" };
+    const out = clearOfShown([p(10, " YOU"), p(20, " GET"), p(30, " FOR"), p(40, " to the"), p(50, " BUILT")], [built]);
+    expect(out.map((x) => x.from)).toEqual([10, 20, 30, 40]);
+  });
+  it("nothing on screen: every caption stays", () => {
+    const pages = [p(0, " hi")];
+    expect(clearOfShown(pages, [])).toBe(pages);
   });
 });

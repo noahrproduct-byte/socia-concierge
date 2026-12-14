@@ -168,7 +168,10 @@ export function countTo(text: string, share: number): string {
   return `${pre}${grouped}${d ? `.${d}` : ""}${post}`;
 }
 
-export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId, logo }: {
+/** The card kinds that read as type on the empty frame, with no card behind them. */
+const STAGE_KINDS = new Set(["line", "sequence", "counter"]);
+
+export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId, logo, covered }: {
   span: SceneSpan; fontFamily: string;
   /** the cut's accent: the figure, the bar, the row numbers, the boxed word */
   accent: string;
@@ -180,6 +183,8 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   skin?: SplitSkinId;
   /** the logo kept with the cut (edl.logo.src), for a logo card */
   logo?: string;
+  /** the card comes on over covered footage, where the frame is empty: it is set as the stage */
+  covered?: boolean;
 }) {
   const skin = skinOf(split ? skinId : undefined);
   const accent = (split && skin.accent) || cutAccent;
@@ -195,7 +200,9 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
   // A split-screen panel has the whole top of the frame to itself, so its type is set larger than a card's.
   // A beat over covered footage (lib/studioClips/coverStage.ts) is the stage itself: the frame is the panel, so it is set
   // large and centred in the space above the captions, with no card of its own (Noah's black stage).
-  const stage = Boolean(scene.beat) && !split;
+  // A card of the cut's own over covered footage is set the same way (founder ad, 2026-12-13: small cards in the top
+  // third of an empty black frame): the kinds the stage is drawn for (a line, a list, a figure); the rest keep their card.
+  const stage = (Boolean(scene.beat) || (Boolean(covered) && STAGE_KINDS.has(scene.kind))) && !split;
   const s = (Math.min(width, height) / 1080) * (split ? (scene.kind === "steps" ? 1.2 : 1.25) : stage ? 1.3 : 1);
   const land = spring({ frame: f, fps, config: { damping: 15, stiffness: 160 }, durationInFrames: 14 });
   const leave = interpolate(frame, [span.durationInFrames - OUT_FRAMES, span.durationInFrames], [0, 1], CLAMP);

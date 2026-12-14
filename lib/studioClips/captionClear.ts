@@ -1,3 +1,4 @@
+import { SMALL } from "./coverStage";
 import type { CaptionPageSpan } from "./timeline";
 import type { Edl } from "./types";
 
@@ -21,5 +22,23 @@ export function clearOfLines(pages: CaptionPageSpan[], edl: Pick<Edl, "text">, f
     const end = Math.min(own, ...busy.filter((b) => b.from > p.from).map((b) => b.from));
     if (end <= p.from || (end < own && end - p.from < sliver)) return [];
     return [end === own ? p : { ...p, durationInFrames: end - p.from }];
+  });
+}
+
+const wordsOf = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}%$'’ ]/gu, " ").split(/\s+/).filter(Boolean);
+
+/**
+ * A caption page whose words a graphic on screen already shows is left out, so the same words are never stacked
+ * twice ("AGENCIES," under "Expensive agencies"; founder ad, 2026-12-13). `shown`: the graphics, in frames, with the
+ * text each puts on screen (its text, label and rows). Pure.
+ */
+export function clearOfShown(pages: CaptionPageSpan[], shown: { from: number; to: number; text: string }[]): CaptionPageSpan[] {
+  if (!shown.length) return pages;
+  const on = shown.map((g) => ({ ...g, words: new Set(wordsOf(g.text)) })).filter((g) => g.words.size);
+  return pages.filter((p) => {
+    const ws = wordsOf(p.page.text);
+    // Only a page that says something of its own: small words ("you", "to the") are said everywhere, never a repeat.
+    if (!ws.some((w) => !SMALL.has(w))) return true;
+    return !on.some((g) => p.from >= g.from && p.from < g.to && ws.every((w) => g.words.has(w)));
   });
 }

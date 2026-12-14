@@ -111,3 +111,20 @@ describe("ordinary speech is not a pattern", () => {
     expect(out.filter((b) => b.kind === "line").some((b) => /off/i.test(b.text))).toBe(false);
   });
 });
+
+describe("covered footage is never left empty between beats (founder ad, 2026-12-13: 10 s of one word on black)", () => {
+  const keyed = heard.map((w, i) => ({ ...w, key: `k${i}` }));
+  const span = { at: 37.2, end: 67 };
+  const bs = stageBeats(keyed, [span], ["SOCIA"]);
+  const startOf = (b: (typeof bs)[number]) => b.atSec ?? keyed.find((w) => w.key === (b.key || b.items?.[0]?.key))!.at;
+  it("each beat stays up until the next one comes on, up to 5 s", () => {
+    const sorted = [...bs].sort((a, b) => startOf(a) - startOf(b));
+    sorted.forEach((b, k) => {
+      const next = sorted[k + 1] ? startOf(sorted[k + 1]) : span.end;
+      expect(startOf(b) + b.dur >= Math.min(next - 0.08, startOf(b) + 5 - 0.01) - 0.01, b.text).toBe(true);
+    });
+  });
+  it("the stage holds at least three quarters of the covered time (it held 12.5 of 29.8 s)", () => {
+    expect(bs.reduce((n, b) => n + b.dur, 0)).toBeGreaterThan(0.75 * (span.end - span.at));
+  });
+});

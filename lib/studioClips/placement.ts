@@ -33,6 +33,27 @@ export function headOf(body: Band): Band {
   return { top: Math.max(0, body.top - 0.01), bottom: Math.min(1, body.top + h) };
 }
 
+/**
+ * The head from the person's outline, row by row (`widths`: the share of each row the person fills, top to bottom):
+ * from the first row down to where the shoulders start, the first row at least 0.7 of the widest (the narrow part
+ * above it is the head and neck), plus a little for the chin. Read from the outline, so a close framing, where the head
+ * is half of what is seen, is not taken for the top third of a whole body (founder ad, 2026-12-13: captions on his
+ * mouth and chin). Null when the outline shows no shoulders (headOf then).
+ */
+export function headFromRows(widths: number[], on = 0.02): Band | null {
+  const first = widths.findIndex((w) => w >= on);
+  if (first < 0) return null;
+  const widest = Math.max(...widths);
+  const shoulders = widths.findIndex((w, y) => y > first && w >= 0.7 * widest);
+  if (shoulders < 0 || shoulders - first < widths.length * 0.12) return null;
+  // Shoulders are clearly wider than the head; a close-up with none in frame (the face the widest part) reads nothing.
+  // (the face, the head's upper four fifths, against the shoulders: about 3x in a head-and-shoulders framing)
+  const face = Math.max(...widths.slice(first, first + Math.max(1, Math.floor((shoulders - first) * 0.8))));
+  if (widest < 1.8 * face || face > 0.45) return null;
+  const n = widths.length;
+  return { top: Math.max(0, first / n - 0.01), bottom: Math.min(1, shoulders / n + 0.02) };
+}
+
 /** The first of `order` that clears the head; if none does, the one that covers least of it. */
 export function clearest<K extends string>(bands: Record<K, Band>, order: K[], head: Band): K {
   let best = order[0], least = Infinity;
