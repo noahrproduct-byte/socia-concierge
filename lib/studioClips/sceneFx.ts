@@ -56,6 +56,8 @@ export function sceneSound(kind: string, fx: SceneFxId | undefined): { src: stri
   if (fx === "notify" || fx === "chat" || fx === "link" || fx === "filedrop") return at("ping", 0.25, 6);
   if (fx === "frame" || fx === "reveal" || fx === "canvas" || fx === "dolly") return at("boom", 0.6);
   if (!fx && kind === "stat") return at("pop", 0.09, 2);
+  // A figure said on its own lands on a single tick (founder ad, 2026-12-13: "ticks on the counter").
+  if (!fx && kind === "counter") return { src: "/editor-sfx/tick.m4a", frames: Math.ceil(0.25 * 30) + 2, delay: 2 };
   return at("swish", 0.34);
 }
 

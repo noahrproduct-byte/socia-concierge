@@ -4,6 +4,7 @@
 //   "no X, no Y, no Z"                      the rows, each on its word         (sequence)
 //   "what to post, what to say, how to..."  the parallel things, in order      (sequence)
 //   "simpler, faster, more affordable"      the qualities, stacking            (sequence)
+//   "the time to X, nor the money to Y"     the pair, side by side             (sequence)
 //   "25% off"                               the figure, big, on its own        (counter, plain)
 //   the brand's own name                    its wordmark, spelled the brand's way (line)
 //   anything else                           a headline of its content words    (line)
@@ -27,7 +28,7 @@ const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** Where a spoken phrase ends: a sentence or clause mark after the word. */
 const stops = (t: string) => /[.,!?;:]$/.test(t.trim());
 
-type Pick = { from: number; to: number; scene: Omit<EdlScene, "id"> };
+export type Pick = { from: number; to: number; scene: Omit<EdlScene, "id"> };
 
 /** "no X" rows: each "no"/"without" and the words after it, up to a comma, the next "no", or four words. */
 function noRows(ws: HeardWord[]): Pick[] {
@@ -108,6 +109,35 @@ function parallels(ws: HeardWord[]): Pick[] {
   return out;
 }
 
+/**
+ * Two things said as a pair, "the time to create content, nor the money to hire an agency": a phrase ending on a mark,
+ * "nor" (or "or"), and a second phrase that opens on the same word as the first. Each row is the phrase as said, its
+ * opening article dropped ("Time to create content"). Two to eight words each.
+ */
+function pairs(ws: HeardWord[]): Pick[] {
+  const out: Pick[] = [];
+  ws.forEach((w, n) => {
+    if (!/^(nor|or)$/.test(low(w.text)) || n < 2 || n + 2 >= ws.length || !stops(ws[n - 1].text)) return;
+    const lead = low(ws[n + 1].text);
+    // The shared opening is a determiner ("the", "your", "no", "more"): two things named, not two clauses ("we had..., or we could...").
+    if (!/^(the|a|an|your|my|our|their|his|her|its|no|more|less)$/.test(lead)) return;
+    let b = -1;
+    for (let k = n - 2; k >= Math.max(0, n - 8); k--) { if (k < n - 1 && stops(ws[k].text)) break; if (low(ws[k].text) === lead) { b = k; break; } }
+    if (b < 0) return;
+    let e = n + 1;
+    while (e < ws.length - 1 && e - n < 8 && !stops(ws[e].text)) e++;
+    if (!stops(ws[e].text)) return;
+    const row = (a: number, z: number) => {
+      const said = ws.slice(a, z + 1).map((x) => clean(x.text)).filter(Boolean);
+      return cap((/^(the|a|an)$/.test(said[0]?.toLowerCase() ?? "") ? said.slice(1) : said).join(" "));
+    };
+    const rows = [{ key: ws[b].key, text: row(b, n - 1), from: b, to: n - 1 }, { key: ws[n + 1].key, text: row(n + 1, e), from: n + 1, to: e }];
+    if (rows.some((r) => r.to - r.from < 1 || r.text.length > ITEM_MAX)) return;
+    out.push({ from: b, to: e, scene: { kind: "sequence", key: rows[0].key, dur: r2(Math.min(8, ws[n + 1].at - ws[b].at + LIST_HOLD)), text: "", items: rows.map((r) => ({ key: r.key, text: r.text })), beat: true } });
+  });
+  return out;
+}
+
 /** A percentage said ("25%", "25 percent"), big on its own, with the words right after it ("off your first month"). */
 function percents(ws: HeardWord[]): Pick[] {
   const out: Pick[] = [];
@@ -134,6 +164,16 @@ function wordmarks(ws: HeardWord[], spellings: string[]): Pick[] {
   });
 }
 
+/** The patterns found in `ws`, in the order above, none overlapping another (word indices into `ws`). */
+export function patternPicks(ws: HeardWord[], spellings: string[] = []): Pick[] {
+  const taken: Pick[] = [];
+  for (const p of [...noRows(ws), ...parallels(ws), ...pairs(ws), ...percents(ws), ...wordmarks(ws, spellings)]) {
+    if (taken.some((t) => p.from <= t.to && t.from <= p.to)) continue;
+    taken.push(p);
+  }
+  return taken;
+}
+
 /**
  * The beats for the covered stretches `spans` from the words heard there (output seconds). Patterns first, in the
  * order above, never overlapping; the time left between them gets a headline where a whole short clause is said there.
@@ -142,11 +182,7 @@ export function stageBeats(heard: HeardWord[], spans: Span[], spellings: string[
   const out: { at: number; scene: Omit<EdlScene, "id"> }[] = [];
   for (const g of spans) {
     const ws = heard.filter((w) => w.at >= g.at - 0.2 && w.at < g.end);
-    const taken: Pick[] = [];
-    for (const p of [...noRows(ws), ...parallels(ws), ...percents(ws), ...wordmarks(ws, spellings)]) {
-      if (taken.some((t) => p.from <= t.to && t.from <= p.to)) continue;
-      taken.push(p);
-    }
+    const taken = patternPicks(ws, spellings);
     // Each pattern beat comes on with its first word and lasts no further than the next one or the stretch's end.
     // Only patterns whose first word is inside the cover (never a beat over the face), each at least 0.8 s clear of the
     // last one; each then ends a frame before the next starts.

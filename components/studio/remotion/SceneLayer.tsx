@@ -171,7 +171,11 @@ export function countTo(text: string, share: number): string {
 /** The card kinds that read as type on the empty frame, with no card behind them. */
 const STAGE_KINDS = new Set(["line", "sequence", "counter"]);
 
-export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId, logo, covered }: {
+export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, skin: skinId, logo, covered, handIn, handOut }: {
+  /** on the stage, a graphic right before this one: it comes up from below as that one goes, one movement */
+  handIn?: boolean;
+  /** on the stage, a graphic right after this one: it pushes up and out as the next comes up under it */
+  handOut?: boolean;
   span: SceneSpan; fontFamily: string;
   /** the cut's accent: the figure, the bar, the row numbers, the boxed word */
   accent: string;
@@ -220,7 +224,8 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
     position: "absolute", left: zone.x, top: low ? Math.round(height * 0.3) : zone.y, width: width - zone.x * 2, height: low ? Math.round(height * 0.45) : Math.round(height * 0.42) - zone.y, boxSizing: "border-box",
     display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center",
     color: "#fff", fontFamily,
-    opacity: Math.min(1, f / 3) * (1 - leave), transform: `translateY(${((1 - land) * 24 - leave * 16) * s}px) scale(${0.96 + 0.04 * land})`,
+    // Back to back on the stage, the graphics move as one column: the one going pushes up, the next rises under it.
+    opacity: Math.min(1, f / 3) * (1 - leave), transform: `translateY(${((1 - land) * (handIn ? 90 : 24) - leave * (handOut ? 90 : 16)) * s}px) scale(${handIn ? 1 : 0.96 + 0.04 * land})`,
   } : {
     // Centred in the frame: the top of the picture is clear of the apps' buttons, which sit lower on the right.
     position: "absolute", left: zone.x, top: scene.place === "lower" ? Math.round(height * 0.5) : zone.y + ((scene.place ? scene.place === "upper" : low) ? zone.height * 0.3 : 0), width: width - zone.x * 2, boxSizing: "border-box",
