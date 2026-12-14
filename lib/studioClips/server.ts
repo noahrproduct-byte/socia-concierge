@@ -425,6 +425,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
         // Transcription runs before the card is built (lib/studioClips/job.ts): a clip with a card and no transcript is not getting one.
         transcribing: Boolean((r.facts?.audio?.hasAudio ?? Boolean(r.audio_path)) && !r.transcript && !r.card && r.status !== "failed" && r.status !== "expired"),
         ...(r.card ? { story: { subject: r.card.subject, setting: r.card.setting, action: r.card.action, tags: r.card.tags ?? [], people: r.card.people } } : {}),
+        ...(Number.isFinite(r.facts?.visual?.medianLuma) ? { level: r.facts!.visual!.medianLuma } : {}),
       };
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));
@@ -437,7 +438,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
   const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
   const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn() && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && motionWanted(build.edl, row.edl_history) ? { motionDesign: true as const } : {}) };
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && motionWanted(build.edl, row.edl_history) ? { motionDesign: true as const } : {}) };
 }
 
 /**

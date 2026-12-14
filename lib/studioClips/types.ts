@@ -671,6 +671,8 @@ export type BuildSource = {
   transcribing?: boolean;
   /** what the clip shows, from its card (for the two-act auto-edit): the subject, where, the action, and the tags */
   story?: ClipStory;
+  /** the clip's measured median level (0..1, from its upload facts): a theme's contrast keeps it where it is (look.ts holdLevel) */
+  level?: number;
 };
 /** What a clip shows, in a few words each, from its card. */
 export type ClipStory = { subject: string; setting: string; action: string; tags: string[]; people: ClipCard["people"] };

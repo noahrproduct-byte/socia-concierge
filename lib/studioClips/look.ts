@@ -5,7 +5,7 @@
 // Player and the browser render agree. Pure (no @remotion/effects import
 // here), unit-tested.
 import type { ThemeGrade } from "./themes/schema";
-import type { GradeParams } from "./types";
+import type { BuildSource, EdlFinish, GradeParams } from "./types";
 import { gradePixel, NEUTRAL } from "./grade";
 
 export type LookStep =
@@ -47,6 +47,17 @@ export function holdLevel(contrast: number, baseLuma?: number | null): Pick<Grad
   if (at(hi) < m) return { contrast, exposure: hi };
   for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (at(mid) < m) lo = mid; else hi = mid; }
   return { contrast, exposure: Math.round(hi * 1000) / 1000 };
+}
+
+/**
+ * The level a clip's picture sits at before the theme's contrast (0..1): after its own correction when Auto enhance
+ * graded it, else as measured at upload. Without either the theme's contrast turned about mid grey and darkened dark
+ * footage (founder ad rerun, 2026-12-14: Auto enhance on with no grade for the clip, so the level was unknown and the
+ * footage came out darker than the raw clip). Undefined only for a clip never measured.
+ */
+export function clipLevel(finish: Pick<EdlFinish, "look" | "grades"> | undefined, source: Pick<BuildSource, "level"> | undefined, clipId: string): number | undefined {
+  const graded = finish && finish.look !== "off" ? finish.grades?.[clipId]?.after.luma : undefined;
+  return graded ?? source?.level;
 }
 
 /** Letterbox bar height in px for a frame, 0 when the grade has none. */

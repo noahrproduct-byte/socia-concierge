@@ -45,7 +45,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  if (!motionSpecOn()) return NextResponse.json({ off: true });
+  if (!motionSpecOn(ctx.ownerId)) return NextResponse.json({ off: true });
   const body = (await req.json().catch(() => null)) as { step?: unknown; frames?: unknown } | null;
   const step = body?.step === "review" ? "review" : body?.step === "design" ? "design" : null;
   if (!step) return NextResponse.json({ error: "Say which step: design or review." }, { status: 400 });

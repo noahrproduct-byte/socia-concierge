@@ -8,9 +8,8 @@ import { landedAt, pose, staggerPieces } from "@/lib/motionSpec/play";
 import type { Layer, MotionSpec, Token } from "@/lib/motionSpec/spec";
 import { SCENE_ICONS } from "@/lib/studioClips/sceneIcons";
 import { sfxOf } from "@/lib/studioClips/sfxLibrary";
+import { soundLevel } from "@/lib/studioClips/sceneFx";
 import { StillCtx } from "./SceneLayer";
-
-const SOUND_LEVEL = 0.42;
 
 export function MotionLayer({ spec, accent, fontFamily, sound }: { spec: MotionSpec; accent: string; fontFamily: string; /** the cut has sound on its graphics */ sound?: boolean }) {
   const frame = useCurrentFrame();
@@ -81,7 +80,7 @@ export function MotionLayer({ spec, accent, fontFamily, sound }: { spec: MotionS
       </AbsoluteFill>
       {sound && !still ? (spec.sound ?? []).map((c, i) => (
         <Sequence key={i} from={Math.round(c.t * fps)} durationInFrames={Math.ceil(Math.min(sfxOf(c.sfx).dur, 2) * fps) + 2} name="motion sound">
-          <Audio src={sfxOf(c.sfx).file} volume={SOUND_LEVEL} />
+          <Audio src={sfxOf(c.sfx).file} volume={soundLevel(c.sfx)} />
         </Sequence>
       )) : null}
     </AbsoluteFill>

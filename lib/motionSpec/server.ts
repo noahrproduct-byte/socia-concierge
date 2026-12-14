@@ -20,7 +20,17 @@ import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMess
 import { validateSpec, type MotionSpec } from "./spec";
 import { parseReview, REVIEW_SYSTEM, reviewMessage, type Verdict } from "./review";
 
-export const motionSpecOn = (): boolean => process.env.STUDIO_MOTION_SPEC === "1";
+/**
+ * Whether SOCIA designs its own moments for this account. STUDIO_MOTION_SPEC "1": everyone. "accounts": only the owner
+ * ids listed in STUDIO_MOTION_SPEC_ACCOUNTS (comma separated), the same pattern as STUDIO_RENDERED_REVIEW. Anything
+ * else, unset included: no one. Every paid step checks it for the account it is paid for (Call.ownerId).
+ */
+export function motionSpecOn(ownerId?: string | null): boolean {
+  const mode = process.env.STUDIO_MOTION_SPEC;
+  if (mode === "1") return true;
+  if (mode !== "accounts" || !ownerId) return false;
+  return (process.env.STUDIO_MOTION_SPEC_ACCOUNTS ?? "").split(",").map((s) => s.trim()).filter(Boolean).includes(ownerId);
+}
 
 /** The face band assumed on camera when the head was not measured (prompts.ts says: designs to y 0.1 to 0.3 or 0.66 to 0.8). */
 export const UNMEASURED_HEAD: Band = { top: 0.3, bottom: 0.66 };
@@ -122,7 +132,7 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
 
 /** Explore: the moments and their concepts. One model call. */
 export async function explore(x: ExploreInput, call: Call): Promise<Moment[]> {
-  if (!motionSpecOn()) return [];
+  if (!motionSpecOn(call.ownerId)) return [];
   const moments = parseExplore(await ask("motion_explore", EXPLORE_SYSTEM, exploreMessage(x), call), x);
   if (!moments.length) return [];
   // The blind pick: a second call scores the concepts shuffled and relabelled; code picks (prompts.ts parsePick).
@@ -135,7 +145,7 @@ export type Executed = { moment: Moment; spec: MotionSpec | null; text: string; 
 /** Execute: one picked concept as a valid spec, or null with why. At most two model calls. */
 export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<Executed> {
   const concept = picked(m);
-  if (!concept || !motionSpecOn()) return { moment: m, spec: null, text: "", errors: concept ? ["off"] : [], tries: 0 };
+  if (!concept || !motionSpecOn(call.ownerId)) return { moment: m, spec: null, text: "", errors: concept ? ["off"] : [], tries: 0 };
   const covered = x.covered.some((c) => m.at >= c.at - 0.05 && m.end <= c.end + 0.05);
   // Where the head was not measured, the band the prompt keeps designs out of (the middle of the frame) is checked as
   // the face: on camera nothing is let through unchecked.
@@ -170,7 +180,7 @@ export type MotionFrame = { t: number; why: string; data: string; seq?: string }
 /** Review: the designed moments seen in frames of the finished composition, one model call. Off with the switch. */
 export async function reviewMoments(scenes: EdlScene[], frames: MotionFrame[], why: Record<string, string>, call: Call): Promise<Verdict[]> {
   const ids = scenes.filter((s) => s.motion).map((s) => s.id);
-  if (!motionSpecOn() || !ids.length || !frames.length) return [];
+  if (!motionSpecOn(call.ownerId) || !ids.length || !frames.length) return [];
   const content: Content = [
     { type: "text", text: reviewMessage(scenes, why) },
     { type: "text", text: `${frames.length} frames drawn from the composition follow.` },
@@ -187,7 +197,7 @@ export async function reviewMoments(scenes: EdlScene[], frames: MotionFrame[], w
  * decides: a revision it rejects leaves the moment as it was (null).
  */
 export async function revise(scene: EdlScene, note: string, x: ExploreInput, call: Call): Promise<EdlScene | null> {
-  if (!motionSpecOn() || !scene.motion || scene.atSec == null) return null;
+  if (!motionSpecOn(call.ownerId) || !scene.motion || scene.atSec == null) return null;
   const at = scene.atSec, end = Math.round((at + scene.dur) * 100) / 100;
   const covered = Boolean(scene.beat);
   const measured = covered ? null : x.heads?.find((h) => at < h.end && h.at < end)?.head ?? null;

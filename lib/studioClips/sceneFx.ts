@@ -47,9 +47,24 @@ export const FX_TEXT_MAX = 28;
 export const FX_LINE_MAX = 48;
 export const MAX_EFFECTS = 4;
 
-/** The sound a scene lands with, when the cut has sound on its graphics: which file, how long it runs, and how many frames after the scene starts. Synthesised originals from Motus's style packs (MIT). */
-export function sceneSound(kind: string, fx: SceneFxId | undefined): { src: string; frames: number; delay: number } {
-  const at = (name: string, sec: number, delay = 0) => ({ src: `/editor-sfx/m-${name}.m4a`, frames: Math.ceil(sec * 30) + 2, delay });
+/**
+ * The level each landing sound plays at, from its file's measured mean (ffmpeg volumedetect, 2026-12-14), so every one
+ * sits at about -25 dB in the mix: some 9 dB under a voice at -16 dB, where the cover's whoosh already sits and is heard.
+ * One level for all (0.42 until 2026-12-14) put the soft swish at about -32 dB, 16 dB under the voice: the founder ad
+ * rerun had sound on its graphics and none could be heard as they landed. Never above 1 (the file as it is).
+ */
+export const SOUND_MEAN_DB = { pop: -23.4, click: -24.8, swish: -25.0, hit: -26.1, ping: -26.3, boom: -27.5, tick: -14.9, whoosh: -24.2, ding: -35.9 } as const;
+export const SOUND_TARGET_DB = -25;
+/** The one level all graphic sounds played at before 2026-12-14; a sound never measured keeps it. */
+export const UNMEASURED_SOUND_LEVEL = 0.42;
+export const soundLevel = (name: string): number => {
+  const mean = (SOUND_MEAN_DB as Record<string, number>)[name];
+  return mean == null ? UNMEASURED_SOUND_LEVEL : Math.min(1, Math.round(10 ** ((SOUND_TARGET_DB - mean) / 20) * 100) / 100);
+};
+
+/** The sound a scene lands with, when the cut has sound on its graphics: which file, how long it runs, how many frames after the scene starts, and its level. Synthesised originals from Motus's style packs (MIT). */
+export function sceneSound(kind: string, fx: SceneFxId | undefined): { src: string; frames: number; delay: number; level: number } {
+  const at = (name: "pop" | "click" | "swish" | "hit" | "ping" | "boom", sec: number, delay = 0) => ({ src: `/editor-sfx/m-${name}.m4a`, frames: Math.ceil(sec * 30) + 2, delay, level: soundLevel(name) });
   if (fx === "stamp") return at("hit", 0.37, 6);
   if (fx === "button") return at("click", 0.18, 36);
   if (fx === "keys" || fx === "search" || fx === "code" || fx === "comment") return at("click", 0.18, 8);
@@ -57,7 +72,7 @@ export function sceneSound(kind: string, fx: SceneFxId | undefined): { src: stri
   if (fx === "frame" || fx === "reveal" || fx === "canvas" || fx === "dolly") return at("boom", 0.6);
   if (!fx && kind === "stat") return at("pop", 0.09, 2);
   // A figure said on its own lands on a single tick (founder ad, 2026-12-13: "ticks on the counter").
-  if (!fx && kind === "counter") return { src: "/editor-sfx/tick.m4a", frames: Math.ceil(0.25 * 30) + 2, delay: 2 };
+  if (!fx && kind === "counter") return { src: "/editor-sfx/tick.m4a", frames: Math.ceil(0.25 * 30) + 2, delay: 2, level: soundLevel("tick") };
   return at("swish", 0.34);
 }
 

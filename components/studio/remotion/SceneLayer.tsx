@@ -153,6 +153,10 @@ function ArtPiece({ art, size, accent, at, s, ink = "#fff", ground = PANEL }: { 
   );
 }
 
+/** Digits a counted figure is set in: proportional, so "11%" sits as tight as "25%". Fixed-width digits padded a narrow
+ *  1, and the founder ad rerun (2026-12-14) showed "11 %" and "22 %" with a gap before the sign while it counted. */
+const FIGURE_NUMS = "proportional-nums";
+
 /** A figure as it was said, counted up to: "$1,500" at 40% is "$600". A figure that is not a plain number is shown as it is. */
 export function countTo(text: string, share: number): string {
   const m = text.match(/^([^\d]*)(\d[\d,]*)(\.\d+)?(.*)$/);
@@ -305,7 +309,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
       const { backgroundColor: _b, border: _e, padding: _p, borderRadius: _r, overflow: _o, ...bare } = card; void _b; void _e; void _p; void _r; void _o;
       return (
         <div style={{ ...bare, textAlign: "center" }}>
-          <div style={{ fontSize: size * 1.25 * s, lineHeight: 1, WebkitTextStroke: `${Math.max(1, Math.round(3 * s))}px rgba(0,0,0,0.35)`, paintOrder: "stroke fill", fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, fontVariantNumeric: "tabular-nums", textShadow: `0 ${6 * s}px ${28 * s}px rgba(0,0,0,0.55)` }}>{countTo(scene.text, counted)}</div>
+          <div style={{ fontSize: size * 1.25 * s, lineHeight: 1, WebkitTextStroke: `${Math.max(1, Math.round(3 * s))}px rgba(0,0,0,0.35)`, paintOrder: "stroke fill", fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, fontVariantNumeric: FIGURE_NUMS, textShadow: `0 ${6 * s}px ${28 * s}px rgba(0,0,0,0.55)` }}>{countTo(scene.text, counted)}</div>
           {scene.label && <div style={{ ...caps(50, 8), textShadow: `0 ${3 * s}px ${14 * s}px rgba(0,0,0,0.55)` }}>{scene.label}</div>}
         </div>
       );
@@ -314,7 +318,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
       <div style={{ ...card, textAlign: "center" }}>
         {bar}
         {icon}
-        <div style={{ fontSize: size * s, lineHeight: 1, fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, fontVariantNumeric: "tabular-nums" }}>{countTo(scene.text, counted)}</div>
+        <div style={{ fontSize: size * s, lineHeight: 1, fontWeight: 800, letterSpacing: `${-0.03 * size * s}px`, color: accent, fontVariantNumeric: FIGURE_NUMS }}>{countTo(scene.text, counted)}</div>
         {scene.label && <div style={caps(50, 8)}>{scene.label}</div>}
       </div>
     );
@@ -348,7 +352,7 @@ export function SceneLayer({ span, fontFamily, accent: cutAccent, low, split, sk
         {bar}
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 20 * s }}>
           <span style={{ fontSize: 50 * s, lineHeight: 1.15, fontWeight: 800 }}>{scene.label ?? ""}</span>
-          <span style={{ fontSize: 96 * s, lineHeight: 1, fontWeight: 800, color: accent, fontVariantNumeric: "tabular-nums" }}>{countTo(scene.text, pct ? fill / pct : 1)}</span>
+          <span style={{ fontSize: 96 * s, lineHeight: 1, fontWeight: 800, color: accent, fontVariantNumeric: FIGURE_NUMS }}>{countTo(scene.text, pct ? fill / pct : 1)}</span>
         </div>
         <div style={{ marginTop: 26 * s, height: 34 * s, borderRadius: 999, backgroundColor: track, overflow: "hidden" }}>
           <div style={{ width: `${fill}%`, height: "100%", borderRadius: 999, backgroundColor: accent }} />

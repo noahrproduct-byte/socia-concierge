@@ -6,6 +6,7 @@ import { cameraMoments, CAMERA_MAX } from "./keepWords";
 import { patternPicks } from "./coverStage";
 import { repairCut } from "./finishedReview";
 import { sceneSound } from "./sceneFx";
+import { MAX_SCENES, sanitizeScenes } from "./scenes";
 import type { Edl, TranscriptWord } from "./types";
 
 const SRT = readFileSync(new URL("./__fixtures__/founder-transcript.srt", import.meta.url), "utf8");
@@ -68,6 +69,20 @@ describe("designed moments on camera (founder ad, 2026-12-13)", () => {
     const one = cameraMoments(cut({ scenes: [beat, own, { ...m[0], id: "moment-3" }, { ...m[1], id: "moment-1" }] }), [CLIP]);
     expect(one.length).toBe(1);
     expect(one[0].id).toBe("moment-4");
+  });
+});
+
+describe("the cut's graphics cap (founder ad rerun, 2026-12-14: nothing before 35 s)", () => {
+  // Moments past scenes.ts MAX_SCENES were made, then dropped by the save while the note said they were added.
+  const later = (i: number) => ({ id: `g${i}`, kind: "line" as const, key: "", atSec: 40 + i * 3, dur: 2, text: `Later ${i}` });
+  it("made only where the cut has room for them, and every one made survives the save", () => {
+    for (const n of [1, 3, 4, 5, 6]) {
+      const own = Array.from({ length: n }, (_, i) => later(i));
+      const made = cameraMoments(cut({ scenes: [beat, ...own] }), [CLIP]);
+      expect(made.length, String(n)).toBe(Math.min(3, MAX_SCENES - n));
+      const saved = sanitizeScenes([beat, ...own, ...made], new Set(["c1"])) ?? [];
+      expect(saved.filter((x) => !x.beat).length, String(n)).toBe(n + made.length);
+    }
   });
 });
 

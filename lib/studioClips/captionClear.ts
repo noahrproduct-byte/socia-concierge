@@ -32,6 +32,11 @@ const wordsOf = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace
  * twice ("AGENCIES," under "Expensive agencies"; founder ad, 2026-12-13). `shown`: the graphics, in frames, with the
  * text each puts on screen (its text, label and rows). Pure.
  */
+/** Every word a graphic puts on screen: its text, label, rows, lines and a designed moment's text layers. */
+export function shownWords(scene: { text?: string; label?: string; items?: { text: string }[]; lines?: string[]; motion?: { layers?: { type: string; text?: string }[] } }): string {
+  return [scene.text, scene.label, ...(scene.items ?? []).map((x) => x.text), ...(scene.lines ?? []), ...(scene.motion?.layers ?? []).map((l) => (l.type === "text" ? l.text ?? "" : ""))].filter(Boolean).join(" ");
+}
+
 export function clearOfShown(pages: CaptionPageSpan[], shown: { from: number; to: number; text: string }[]): CaptionPageSpan[] {
   if (!shown.length) return pages;
   const on = shown.map((g) => ({ ...g, words: new Set(wordsOf(g.text)) })).filter((g) => g.words.size);

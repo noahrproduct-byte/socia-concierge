@@ -13,7 +13,7 @@ import { captionKey } from "./captionMotion";
 import { patternPicks, stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
-import { sceneSpans, type EdlScene } from "./scenes";
+import { MAX_SCENES, sceneSpans, type EdlScene } from "./scenes";
 import { captionPages, timeline } from "./timeline";
 import { captionStyle, LEGACY_STYLE } from "./style";
 import type { Edl, EdlSegment, TranscriptWord } from "./types";
@@ -221,7 +221,9 @@ export function cameraMoments(edl: Edl, clips: WordsClip[]): EdlScene[] {
   // Graphics are in use: the cut has graphics of its own (the model's or the person's), not only what SOCIA put over
   // covered footage. With graphics off there are none, and none are added on camera.
   if (!scenes.some((x) => !x.beat && !x.id.startsWith("moment-"))) return [];
-  const room = CAMERA_MAX - scenes.filter((x) => x.id.startsWith("moment-")).length;
+  // Within the cut's graphics (scenes.ts MAX_SCENES, beats not counted) as well as CAMERA_MAX: a moment past it was
+  // made here, then dropped by the save's cap while the note still said it was added.
+  const room = Math.min(CAMERA_MAX - scenes.filter((x) => x.id.startsWith("moment-")).length, MAX_SCENES - scenes.filter((x) => !x.beat).length);
   if (room <= 0) return [];
   const fps = edl.fps;
   const total = timeline(edl).durationFrames / fps;
