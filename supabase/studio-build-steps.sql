@@ -62,7 +62,7 @@ grant select, insert, update, delete on public.youtube_accounts to service_role;
 
 -- Marked by the database itself as a channel is connected, whichever code connects it.
 create or replace function public.mark_youtube_account() returns trigger
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   insert into public.youtube_accounts (user_id) values (new.user_id) on conflict do nothing;
   return new;
