@@ -1,8 +1,9 @@
-// When an on-screen line is up, from the words it belongs to. The cut model used to give every line's time itself, as
-// seconds of the finished cut, while the transcript it reads is in seconds of the clip: in the founder ad (build
-// 0f98c75c, 2026-12-14) five lines came on 5 to 10 s after their words, on top of the graphics said there. Now it names
-// the words (RawEdl text `said`) and the time is worked out here from where they play in the cut. Pure.
-import { remap } from "./keepWords";
+// When an on-screen line is up, from the words it belongs to. In the founder ad (build 0f98c75c, 2026-12-14) five lines
+// came on 5 to 10 s after their words. Most of that was SOCIA's own steps: the pacing shortened shots and left the lines
+// at their old seconds, then "keep everything I say" put the words back and moved the lines on by as much again. Those
+// steps now carry the lines (linesAfterCut). The model also names the words a line goes with (RawEdl text `said`), so
+// its place is found in the cut instead of resting on a time the model worked out. Pure.
+import { nextMoment } from "./keepWords";
 import { outputSecAt } from "./outputTime";
 import { timeline } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
@@ -102,10 +103,9 @@ export function linesToWords(edl: Edl, raw: { text: string; said?: string }[] | 
  */
 export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
   if (!before.text.length || !before.segments.length || !after.segments.length) return before.text;
-  const oldEnd = timeline(before).durationSec, total = timeline(after).durationSec;
+  const total = timeline(after).durationSec;
   return before.text.map((t) => {
-    let at: number | null = null;
-    for (let s = t.at; at == null && s < oldEnd; s += 0.05) at = remap(before, after, s);
+    const at = nextMoment(before, after, t.at);
     if (at == null || Math.abs(at - t.at) < 0.02) return t;
     return { ...t, at, end: r2(Math.min(total, at + (t.end - t.at))) };
   });

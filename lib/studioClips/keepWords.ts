@@ -77,7 +77,7 @@ function phrases(c: WordsClip): { in: number; out: number }[] {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Where an output second of the old cut is in the new one: through the clip moment it shows; null when that moment is gone. */
-export function remap(before: Edl, after: Edl, t: number): number | null {
+function remap(before: Edl, after: Edl, t: number): number | null {
   const tl = timeline(before);
   const i = tl.segments.findIndex((s) => t >= s.startSec && t < s.startSec + s.durationFrames / before.fps);
   if (i < 0) return null;
@@ -85,6 +85,13 @@ export function remap(before: Edl, after: Edl, t: number): number | null {
   const clipSec = s.in + (t - s.startSec) * (s.motion?.speed?.rate ?? 1);
   const j = after.segments.findIndex((x) => x.clipId === s.clipId && clipSec >= x.in && clipSec < x.out);
   return j < 0 ? null : r2(outputSecAt(after, j, clipSec));
+}
+
+/** As remap; a moment that is gone goes to the next one that stayed. Null when nothing after it did. */
+export function nextMoment(before: Edl, after: Edl, t: number): number | null {
+  const end = timeline(before).durationSec;
+  for (let s = t; s < end; s += 0.05) { const at = remap(before, after, s); if (at != null) return at; }
+  return null;
 }
 
 /**
@@ -126,8 +133,10 @@ export function keepEveryWord(edl: Edl, clips: WordsClip[], askedSec?: number | 
   const next: Edl = { ...edl, segments, targetSec: { min: Math.min(edl.targetSec.min, Math.floor(total)), max: Math.max(edl.targetSec.max, Math.ceil(total) + 1) } };
   const oldEnd = edl.segments.length ? timeline(edl).durationSec : 0;
   const newEnd = timeline(next).durationSec;
-  const move = (t: number, ending: boolean) => (ending || t >= oldEnd - 3 ? r2(Math.max(0, newEnd - (oldEnd - t))) : remap(edl, next, t) ?? r2(t * (newEnd / Math.max(0.1, oldEnd))));
-  next.text = edl.text.map((x) => { const at = move(x.at, x.role === "cta"); return { ...x, at, end: r2(Math.min(newEnd, at + (x.end - x.at))) }; });
+  const move = (t: number, ending: boolean) => (ending || t >= oldEnd - 3 ? r2(Math.max(0, newEnd - (oldEnd - t))) : nextMoment(edl, next, t) ?? r2(t * (newEnd / Math.max(0.1, oldEnd))));
+  // Only the ending's own line is held to the end: any other line near it follows its moment. Until 2026-12-15 every line
+  // in the last 3 s was held, so one on its words went 13 s late when the words after it came back (build 0f98c75c).
+  next.text = edl.text.map((x) => { const at = (x.role === "cta" ? null : nextMoment(edl, next, x.at)) ?? move(x.at, x.role === "cta"); return { ...x, at, end: r2(Math.min(newEnd, at + (x.end - x.at))) }; });
   if (edl.scenes) next.scenes = edl.scenes.map((c) => (c.atSec != null ? { ...c, atSec: move(c.atSec, false) } : c));
   if (edl.broll) next.broll = edl.broll.map((b) => ({ ...b, at: move(b.at, false) }));
   // Running past the length asked for, or past the length the cut was aiming at: said, never hidden.

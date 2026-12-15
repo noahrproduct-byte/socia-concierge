@@ -4,13 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: () => { throw new Error("no model calls in tests"); } } }, modelFor: () => "claude-opus-5-5", effortFor: () => ({}) }));
 
 import type { ClipForEdl, RawEdl } from "./edl";
+import { keepEveryWord } from "./keepWords";
 import { linesAfterCut, linesToWords, timeToWords } from "./lineTiming";
 import { outputSecAt } from "./outputTime";
+import { applyPacing } from "./pacing";
 import { shaped } from "./server";
 import type { Edl, TranscriptWord } from "./types";
 
 // The founder ad, build 0f98c75c (2026-12-14): the words of the clip from 37 s as they were heard, the cut's segments,
-// and the lines with the times the model gave them.
+// and the lines with the times they were stored with.
 const HEARD = "37150:No 37324:expensive 37816:agencies, 38784:no 39009:complicated 39622:editing 40064:software, 41140:no 41328:spending 41870:hours 42239:trying 42544:to 42604:figure 42800:out 42926:what 43140:to 43270:post. 44030:Just 44250:a 44298:simpler, 45280:faster, 45862:and 46213:more 46469:affordable 47009:way 47230:to 47375:grow 47600:your 47733:business 48050:on 48160:social 48575:media. 49640:Because 49982:you 50132:should 50341:be 50411:spending 50720:your 50920:time 51156:running 51513:your 51680:business, 52480:not 52705:figuring 53056:out 53238:how 53409:to 53504:market 53800:it. 54340:And 54410:right 54660:now, 54823:we're 55104:giving 55330:the 55470:first 55760:100 56027:people 56367:to 56486:sign 56747:up 57380:25% 57902:off 58519:their 58790:first 59060:month.";
 const WORDS: TranscriptWord[] = HEARD.split(" ").map((x) => { const i = x.indexOf(":"); const startMs = Number(x.slice(0, i)); return { text: x.slice(i + 1), startMs, endMs: startMs + 180 }; }) as TranscriptWord[];
 const words = { c1: WORDS };
@@ -27,7 +29,7 @@ const playsAt = (e: Edl, ms: number) => outputSecAt(e, e.segments.findIndex((s) 
 
 describe("a line comes on with the words it belongs to (founder ad, build 0f98c75c)", () => {
   const e = cut(SEGMENTS);
-  it("the build's five lines, 5 to 10 s late as the model timed them, start on their words in the cut", () => {
+  it("the build's five lines, stored 5 to 10 s late, start on their words in the cut", () => {
     for (const t of LINES) expect(t.at - playsAt(e, t.word), t.text).toBeGreaterThan(5);
     const timed = timeToWords(LINES, e, words);
     timed.forEach((t) => expect(Math.abs(t.at - playsAt(e, t.word)), t.text).toBeLessThan(0.05));
@@ -73,5 +75,39 @@ describe("the whole build step (shaped), no model call", () => {
     expect(out.segments.reduce((a, s) => a + s.out - s.in, 0)).toBeLessThan(22.3);
     expect(out.text).toHaveLength(1);
     expect(Math.abs(out.text[0].at - playsAt(out, 44298))).toBeLessThan(0.35);
+  });
+});
+
+// What made the build's lines late (traced 2026-12-15): correct times went in and came out 5 to 13 s late.
+describe("SOCIA's own steps carry the lines: correct times in, correct times out (build 0f98c75c)", () => {
+  const talk = Array.from({ length: 90 }, (_, i) => ({ text: `talk${i}`, startMs: i * 390 + 100, endMs: i * 390 + 400 })) as TranscriptWord[];
+  const all = [...talk, ...WORDS];
+  const clips = [{ id: "c1", position: 0, durationSec: 67.63, hasSpeech: true, words: all, pauses: [], facts: null }] as unknown as ClipForEdl[];
+  const model = [[0, 10.4], [10.4, 18.8], [18.8, 35.2], [37, 49.2], [49.2, 67.63]];
+  const lines = LINES.map((l, i) => { const at = playsAt(cut(model), l.word); return { id: `t${i + 1}`, at, end: at + 1.5, text: l.text, role: "mid" as const }; });
+  const onWords = (e: Edl, near = 0.35) => e.text.forEach((t, i) => expect(Math.abs(t.at - playsAt(e, LINES[i].word)), t.text).toBeLessThan(near));
+  it("the pacing shortens long shots and the lines stay on their words", () => {
+    const paced = applyPacing(cut(model, lines), clips).edl;
+    expect(paced.segments.reduce((a, s) => a + s.out - s.in, 0)).toBeLessThan(58);
+    onWords(paced);
+  });
+  it("then every word is put back and they still do, the one near the end too", () => {
+    const paced = applyPacing(cut(model, lines), clips).edl;
+    const kept = keepEveryWord(paced, [{ id: "c1", words: all, durationSec: 67.63 }], 60)!;
+    expect(kept.restored).toBeGreaterThan(5);
+    onWords(kept.edl);
+  });
+  it("the whole build step, then every word put back: no line is early or late", () => {
+    const raw = { targetSec: { min: 60, max: 64 }, genre: "talking_head_reel", segments: model.map(([a, b], i) => ({ clipId: "c1", in: a, out: b, role: i ? "body" : "opener", note: "" })), text: lines.map((t) => ({ ...t, said: "" })) } as unknown as RawEdl;
+    const out = shaped(raw, clips, {} as never, null, "talking", null, true);
+    expect(out.text).toHaveLength(5);
+    const kept = keepEveryWord(out, [{ id: "c1", words: all, durationSec: 67.63 }], 60)?.edl ?? out;
+    for (const e of [out, kept]) onWords(e, 0.5);
+  });
+  it("the ending's own line is still held to the end", () => {
+    const e = applyPacing(cut(model, [{ id: "t1", at: 60, end: 62, text: "Comment SOCIA", role: "cta" }]), clips).edl;
+    const kept = keepEveryWord(e, [{ id: "c1", words: all, durationSec: 67.63 }], 60)!.edl;
+    const len = (x: Edl) => x.segments.reduce((a, s) => a + s.out - s.in, 0);
+    expect(len(kept) - kept.text[0].at).toBeCloseTo(len(e) - e.text[0].at, 0);
   });
 });

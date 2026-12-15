@@ -15,6 +15,7 @@
 import { punchPieces } from "./punch";
 import type { ClipForEdl } from "./edl";
 import { snapTime, EDL_DEFAULTS } from "./edl";
+import { linesAfterCut } from "./lineTiming";
 import { timeline } from "./timeline";
 import { charCount } from "@/lib/textPresets";
 import type { Edl, EdlSegment, EdlText } from "./types";
@@ -138,7 +139,10 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
 
   // Text lines: readable, and the opening line up from the start.
   const total = timeline({ ...edl, segments }).durationSec;
-  const text: EdlText[] = edl.text.map((t) => {
+  // Each line stays with the moment it was on when a shot before it is shortened. Until 2026-12-15 the lines kept their
+  // old seconds and so came on late: 5 s by the fourth shot of the founder ad (build 0f98c75c).
+  const moved = changes.length ? linesAfterCut(edl, { ...edl, segments }) : edl.text;
+  const text: EdlText[] = moved.map((t) => {
     const need = minReadSec(t.text);
     let at = t.at, end = t.end;
     if (t.role === "opening" && at > PACING.openingTextBySec) at = 0.2;

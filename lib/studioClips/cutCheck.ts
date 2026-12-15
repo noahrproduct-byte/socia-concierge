@@ -26,6 +26,7 @@ import { timeline } from "./timeline";
 import { joinContinuous, CONTINUOUS_GAP_SEC, END_CARD_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
+import { linesAfterCut } from "./lineTiming";
 import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
 import { presetOf, charCount } from "@/lib/textPresets";
 import type { Edl, EdlSegment } from "./types";
@@ -449,7 +450,8 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   // Roles follow the order that is left.
   const segments = cur.segments.map((s, i, all) => ({ ...s, role: i === 0 ? ("opener" as const) : all.length >= 3 && i === all.length - 1 ? ("ending" as const) : s.role === "opener" || s.role === "ending" ? ("body" as const) : s.role }));
   // Every line on its own shot, now the shots are final.
-  const lines = fitTextToShots({ ...cur, segments });
+  // A repair that moved or shortened a shot takes the lines on it along (lineTiming.ts).
+  const lines = fitTextToShots({ ...cur, segments, text: linesAfterCut({ ...edl, text: cur.text }, { ...cur, segments }) });
   fixed.push(...lines.fixed);
   if (lines.fixed.length) left = checkCut(lines.edl, clips).findings;
   return { edl: lines.edl, fixed: [...new Set(fixed)], left };
