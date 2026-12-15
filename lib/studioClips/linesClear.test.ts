@@ -110,6 +110,36 @@ describe("the check and the renderer agree: a line the check keeps is drawn, who
     expect(repairCut(e, review).edl.text.map((t) => t.text)).toEqual(["Comment SOCIA"]);
     expect(drawnLines(e, [])).toHaveLength(1);
   });
+  it("the check and the renderer use one card time: every start near the end is drawn as it was kept", () => {
+    for (let at = 58; at < 61.9; at += 0.05) {
+      const e = cut({ scenes: [], text: [L("a", at, 62)], endCard: { location: "", cta: "Try it today", site: "" } });
+      const r = repairCut(e, review);
+      expect(drawnLines(r.edl, [])).toEqual(r.edl.text);
+      expect(r.edl.text, String(at)).toHaveLength(1);
+      if (r.edl.text[0].end !== 62) expect(r.fixed.length).toBeGreaterThan(0);
+    }
+  });
+  describe("a line the person asked for is never lost", () => {
+    const brief = { prompt: 'Put "Made by hand" on screen', asked: 'Put "Made by hand" on screen', guide: null, reference: null, referenceName: null } as unknown as Edl["brief"];
+    const card = (id: string, atSec: number, dur: number) => ({ id, kind: "line", key: "", atSec, dur, text: "Fresh daily" });
+    const own = (scenes: object[]) => cut({ brief, scenes: scenes as Edl["scenes"], text: [L("a", 3.2, 5.5, { text: "Made by hand" })] });
+    const clear = (e: Edl) => graphicTimes(e, { c1: [] }).every((g) => e.text.every((t) => t.end <= g.at + 0.001 || t.at >= g.end - 0.001));
+    it("under a graphic, it moves to the nearest free moment and the note says so", () => {
+      const r = clearLines(own([card("g1", 3, 3)]), { c1: [] });
+      expect(r.edl.text[0]).toMatchObject({ at: 0.7, end: 3, text: "Made by hand" }); // its whole 2.3 s, just before the graphic
+      expect(r.edl.scenes).toHaveLength(1);
+      expect(clear(r.edl)).toBe(true);
+      expect(r.note).toContain("which you asked for, moved to when nothing else is on screen");
+    });
+    it("with no free moment in the video, the graphic gives way", () => {
+      const e = own(Array.from({ length: 16 }, (_, i) => card(`g${i}`, i * 4, 4)));
+      const r = clearLines(e, { c1: [] });
+      expect(r.edl.text[0].text).toBe("Made by hand");
+      expect(clear(r.edl)).toBe(true);
+      expect(r.edl.scenes!.length).toBeLessThan(16);
+      expect(r.note).toContain("because you asked for that line");
+    });
+  });
   it("no frame holds both a shortened line and the graphic after it", () => {
     for (let at = 40; at < 49; at += 0.01) {
       const e = cut({ text: [L("a", at, 53)] });

@@ -49,7 +49,7 @@ import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { MotionLayer } from "./MotionLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
 import { clearOfLines, clearOfShown, linesClearOfGraphics, shownWords } from "@/lib/studioClips/captionClear";
-import { endBeforeCard, linePlace } from "@/lib/studioClips/lineClear";
+import { cardTime, endBeforeCard, linePlace } from "@/lib/studioClips/lineClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -955,7 +955,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // check repairs the saved cut; this holds for a cut saved before it or changed since. Only what is drawn here counts.
   const livePages = pages.length > 0;
   const busyKey = JSON.stringify([...cards, ...fxSpans].map((sp) => ({ at: sp.from / fps, end: (sp.from + sp.durationInFrames) / fps })));
-  const lines = useMemo(() => linesClearOfGraphics(endBeforeCard(edl.text, cardFrom / fps), JSON.parse(busyKey) as { at: number; end: number }[], linePlace(edl, livePages), true), [edl, busyKey, livePages, cardFrom, fps]);
+  const lines = useMemo(() => linesClearOfGraphics(endBeforeCard(edl.text, cardTime(edl)), JSON.parse(busyKey) as { at: number; end: number }[], linePlace(edl, livePages), true), [edl, busyKey, livePages]);
   const lined = useMemo(() => ({ ...edl, text: lines }), [edl, lines]);
   // What is drawn: the same pages, but a quickly said word keeps its caption (captionClear.ts; the line above is pinned).
   const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? lined : { text: [] }, fps, cardFrom) : []), [edl, lined, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
