@@ -48,7 +48,7 @@ import { RankingLayer } from "./RankingLayer";
 import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { MotionLayer } from "./MotionLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
-import { clearOfLines, clearOfShown, shownWords } from "@/lib/studioClips/captionClear";
+import { clearOfLines, clearOfShown, linesClearOfGraphics, shownWords } from "@/lib/studioClips/captionClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -939,8 +939,15 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
   const pages = useMemo(() => (captionsOn ? clearOfText(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   void pages; // kept as it is for the key-word parity check (lib/studioClips/__mainSnapshot__/sourceFacts.ts)
+  // Title lines are never drawn over a graphic (captionClear.ts linesClearOfGraphics): the finished check repairs the
+  // saved cut; this keeps the preview and the export from drawing both for a cut saved before it or changed since.
+  // Lines in one place never overlap either; the place is where TextLayer draws the line (live type goes to the top
+  // under captions).
+  const lineAnim = theme?.typography.titleAnimation;
+  const lines = useMemo(() => linesClearOfGraphics(edl.text, sceneSpans(edl, words, fps).map((sp) => ({ at: sp.from / fps, end: (sp.from + sp.durationInFrames) / fps })), (t) => t.slot ?? (lineAnim === "letters" && captionsOn ? "top" : presetOf(t).slot)), [edl, words, fps, lineAnim, captionsOn]);
+  const lined = useMemo(() => ({ ...edl, text: lines }), [edl, lines]);
   // What is drawn: the same pages, but a quickly said word keeps its caption (captionClear.ts; the line above is pinned).
-  const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
+  const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? lined : { text: [] }, fps, cardFrom) : []), [edl, lined, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
   // With the scenes behind the person: the stretch of each cut a scene runs over, where the person is drawn again on top.
@@ -1040,7 +1047,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <Audio src={SFX_WHOOSH} volume={SFX_LEVEL} />
         </Sequence>
       ))}
-      {theme?.audio.pops && [...edl.text.filter((t) => t.text.trim()).map((t) => ({ id: t.id, at: secToFrames(t.at) })), ...(card ? [{ id: "ending", at: Math.max(0, tl.durationFrames - END_FRAMES + END_SOFTEN_FRAMES + 4) }] : [])].map((p) => (
+      {theme?.audio.pops && [...lines.filter((t) => t.text.trim()).map((t) => ({ id: t.id, at: secToFrames(t.at) })), ...(card ? [{ id: "ending", at: Math.max(0, tl.durationFrames - END_FRAMES + END_SOFTEN_FRAMES + 4) }] : [])].map((p) => (
         // A soft pop as a line or the ending lands (the hand-cut rug reels): a short sine, made with ffmpeg.
         <Sequence key={`pop-${p.id}`} from={p.at} durationInFrames={POP_FRAMES} name="pop">
           <Audio src={SFX_POP} volume={POP_LEVEL} />
@@ -1103,7 +1110,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <LowerThird name={edl.lowerThird.name} line={edl.lowerThird.line} theme={theme} fontFamily={fontFamily} />
         </Sequence>
       )}
-      {theme?.layout.dateStamp && <Sequence from={0} durationInFrames={tl.durationFrames} name="rec"><DateStamp fontFamily={fontFamily} color={theme.color.text} hideFrames={edl.text.filter((t) => t.text.trim()).map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
+      {theme?.layout.dateStamp && <Sequence from={0} durationInFrames={tl.durationFrames} name="rec"><DateStamp fontFamily={fontFamily} color={theme.color.text} hideFrames={lines.filter((t) => t.text.trim()).map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
       {logo?.corner
         ? <Sequence from={0} durationInFrames={tl.durationFrames} name="logo"><LogoCorner src={logo.src} until={logo.ending ? Math.max(8, tl.durationFrames - LOGO_END_FRAMES) : tl.durationFrames + 99} /></Sequence>
         : theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
@@ -1128,7 +1135,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         );
       })}
       <AudioLayers mix={edl.audioMix} fps={fps} cutFrames={tl.durationFrames} speech={spoken} base={(t) => (music ? music.musicVolume * Math.min(music.duck && spoken.length ? duckLevel(t, spoken) : 1, underVoiceover(t)) : 0) + (voice && voiceSp.some((v) => t >= v.start && t < v.end) ? voice.volume : 0)} />
-      {edl.text.filter((t) => t.text.trim()).map((t) => (
+      {lines.filter((t) => t.text.trim()).map((t) => (
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
         <Sequence key={t.id} from={secToFrames(t.at)} durationInFrames={Math.max(1, secToFrames(t.end - t.at))} premountFor={PREMOUNT_FRAMES} name={`text · ${presetOf(t).label}`}>

@@ -21,7 +21,8 @@ import { storedAskedOf } from "./briefParts";
 import { boxUnreadable, readableBox } from "./captionContrast";
 import { asksCleanLook, asksKeepAll, bareCovers, cameraMoments, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { askedSeconds } from "./profiles";
-import { MAX_BEATS } from "./scenes";
+import { MAX_BEATS, sceneSpans } from "./scenes";
+import { linesClearOfGraphics } from "./captionClear";
 import { resolveTheme } from "./themes/apply";
 import { asksMonochrome, colourParts, monochrome, monochromeNote } from "./palette";
 import { outputSpans } from "./outputTime";
@@ -93,6 +94,8 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     if (t.end > total + 0.05) out.push({ id: `text-late-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} ran past the end of the video`, at: t.at });
     if (t.end - t.at < 0.6 && t.text.trim()) out.push({ id: `text-short-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} was on screen too briefly to read`, at: t.at });
   });
+  const clear = linesUnderGraphics(edl, clips);
+  edl.text.forEach((t, i) => { if (t.text.trim() && clear.get(t.id) !== "same") out.push({ id: `text-over-graphic-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} sat on top of a graphic or another line`, at: t.at }); });
   for (let i = 0; i < edl.text.length; i++) for (let j = i + 1; j < edl.text.length; j++) {
     const a = edl.text[i], b = edl.text[j];
     if (a.text.trim() && b.text.trim() && lineSlot(a) === lineSlot(b) && overlap(a, b) > 0.2) out.push({ id: `text-overlap-${a.id}-${b.id}`, target: b.id, area: "text", text: `Lines ${i + 1} and ${j + 1} sat on top of each other`, at: b.at });
@@ -266,9 +269,31 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
       .map((b) => (sp.length ? { ...b, text: respell(b.text, sp), ...(b.label ? { label: respell(b.label, sp) } : {}), ...(b.items ? { items: b.items.map((x) => ({ ...x, text: respell(x.text, sp) })) } : {}) } : b));
     if (moments.length) { out = { ...out, scenes: [...(out.scenes ?? []), ...moments] }; fixed.push(`${moments.length} graphic${moments.length === 1 ? "" : "s"} on camera where a list, a figure or the name is said`); }
   }
+  // Title lines clear of every graphic, last, once all of them are placed (founder ad, 2026-12-14): the graphic stays,
+  // the line keeps the stretch no graphic is on, or goes.
+  const clear = linesUnderGraphics(out, clips);
+  const moved = out.text.filter((t) => t.text.trim() && clear.get(t.id) !== "same");
+  if (moved.length) {
+    const kept = new Map(linesClearOfGraphics(out.text, graphicSecs(out, clips), lineSlot).map((t) => [t.id, t]));
+    out = { ...out, text: out.text.flatMap((t) => { const k = kept.get(t.id); return !k ? [] : k === t ? [t] : [{ ...k, at: Math.ceil(k.at * 100) / 100, end: Math.floor(k.end * 100) / 100 }]; }) };
+    const gone = moved.filter((t) => !kept.has(t.id)).length, shorter = moved.length - gone;
+    fixed.push([gone ? `${gone} text line${gone === 1 ? "" : "s"} that sat on top of a graphic or another line taken out` : "", shorter ? `${shorter} text line${shorter === 1 ? "" : "s"} shortened so ${shorter === 1 ? "it is" : "they are"} never on top of a graphic or another line` : ""].filter(Boolean).join(", and "));
+  }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);
   return { edl: fixed.length ? out : edl, fixed, left: after };
+}
+
+/** Where the graphics are on screen, in output seconds (the same spans the renderer draws). */
+function graphicSecs(edl: Edl, clips: ReviewClip[]): { at: number; end: number }[] {
+  const fps = edl.fps;
+  return sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps).map((sp) => ({ at: sp.from / fps, end: (sp.from + sp.durationInFrames) / fps }));
+}
+
+/** Each title line against the graphics: "same" when no graphic is on while it is, else "moved" (shortened or left out). */
+function linesUnderGraphics(edl: Edl, clips: ReviewClip[]): Map<string, "same" | "moved"> {
+  const kept = new Map(linesClearOfGraphics(edl.text, graphicSecs(edl, clips), lineSlot).map((t) => [t.id, t]));
+  return new Map(edl.text.map((t) => [t.id, kept.get(t.id) === t ? "same" : "moved"] as const));
 }
 
 /** A grade that really lifted the picture, not one that only corrected a colour cast. */
