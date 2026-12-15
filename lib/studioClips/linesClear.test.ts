@@ -131,13 +131,41 @@ describe("the check and the renderer agree: a line the check keeps is drawn, who
       expect(clear(r.edl)).toBe(true);
       expect(r.note).toContain("which you asked for, moved to when nothing else is on screen");
     });
+    const two = (text: Edl["text"], scenes: object[] = []) => cut({ brief: { ...brief, prompt: 'Keep "Made by hand" on screen the whole time and show "Order today" near the end', asked: 'Keep "Made by hand" on screen the whole time and show "Order today" near the end' } as Edl["brief"], scenes: scenes as Edl["scenes"], text });
+    const apart = (e: Edl) => e.text.every((a, i) => e.text.every((b, j) => i === j || a.end <= b.at + 0.001 || b.end <= a.at + 0.001 || linePlace(e, false)(a) !== linePlace(e, false)(b)));
+    it.each([["no graphics", []], ["a graphic the whole way", Array.from({ length: 16 }, (_, i) => card(`g${i}`, i * 4, 4))]] as [string, object[]][])("two of the person's lines in one place, %s: both stay, each in its own place", (_, scenes) => {
+      const r = clearLines(two([L("a", 0, 62, { text: "Made by hand", slot: "bottom" }), L("b", 50, 54, { text: "Order today", slot: "bottom", role: "cta" })], scenes), { c1: [] });
+      expect(r.edl.text.map((t) => t.text).sort()).toEqual(["Made by hand", "Order today"]);
+      expect(apart(r.edl)).toBe(true);
+      expect(clear(r.edl)).toBe(true);
+      expect(r.note).not.toContain("“Order today” taken out");
+      expect(drawnLines(r.edl, [])).toHaveLength(2);
+    });
+    it("over many random cuts, no line the person asked for is lost, by the check or the renderer", () => {
+      let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let n = 0; n < 1500; n++) {
+        const at = rnd() * 55, at2 = rnd() * 55, slots = ["top", "middle", "bottom"] as const;
+        const slot = () => slots[Math.floor(rnd() * 3)];
+        const e = two([L("a", at, at + 1 + rnd() * 20, { text: "Made by hand", slot: slot() }), L("b", at2, at2 + 1 + rnd() * 5, { text: "Order today", slot: slot() }), L("c", rnd() * 55, 60, { slot: slot() })],
+          Array.from({ length: Math.floor(rnd() * 16) }, (_, i) => card(`g${i}`, rnd() * 58, 1 + rnd() * 4)));
+        const r = clearLines(e, { c1: [] });
+        const mine = (l: { text: string }[]) => l.map((t) => t.text).filter((t) => !t.startsWith("Line")).sort();
+        expect(mine(r.edl.text), String(n)).toEqual(["Made by hand", "Order today"]);
+        expect(mine(drawnLines(r.edl, [])), String(n)).toEqual(["Made by hand", "Order today"]);
+      }
+    });
+    it("a line shortened to fit its look is still the person's", () => {
+      const long = { prompt: 'Show "Made by hand every single morning" on screen', asked: 'Show "Made by hand every single morning" on screen' };
+      const e = cut({ brief: { ...brief, ...long } as Edl["brief"], scenes: [card("g1", 3, 3)] as Edl["scenes"], text: [L("a", 3.2, 5.5, { text: "Made by hand every", shortened: true })] });
+      expect(clearLines(e, { c1: [] }).edl.text).toHaveLength(1);
+    });
     it("with no free moment in the video, the graphic gives way", () => {
       const e = own(Array.from({ length: 16 }, (_, i) => card(`g${i}`, i * 4, 4)));
       const r = clearLines(e, { c1: [] });
       expect(r.edl.text[0].text).toBe("Made by hand");
       expect(clear(r.edl)).toBe(true);
       expect(r.edl.scenes!.length).toBeLessThan(16);
-      expect(r.note).toContain("because you asked for that line");
+      expect(r.note).toContain("to make room for “Made by hand”, which you asked for");
     });
   });
   it("no frame holds both a shortened line and the graphic after it", () => {

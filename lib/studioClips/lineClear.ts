@@ -72,31 +72,46 @@ function freeStretch(t: EdlText, busy: Busy[], end: number): Busy | null {
 }
 
 /**
- * The person's own lines (in quotes in their brief) are always kept (Noah, 2026-11-29; newCut.ts): one that would have
- * to go moves to the nearest moment nothing else is on. Where the video has none, what SOCIA put there gives way to it.
+ * The person's own lines (in quotes in their brief) are always kept (Noah, 2026-11-29; newCut.ts). One that would have to
+ * go: where only lines are in its way, it moves to a free place on the frame; else to the nearest moment nothing else is
+ * on; and where the video has none, what SOCIA put there gives way to it. Two of them never push each other out.
  */
-function keepOwn(edl: Edl, words: Words): { edl: Edl; notes: string[] } {
-  const quoted = new Set(briefQuotedLines(edl.brief ? storedAskedOf(edl.brief) : null).map(bare).filter(Boolean));
-  const own = (t: EdlText) => quoted.has(bare(t.text));
+function keepOwn(edl: Edl, words: Words): { edl: Edl; notes: string[]; own: (t: EdlText) => boolean } {
+  const quoted = briefQuotedLines(edl.brief ? storedAskedOf(edl.brief) : null).map(bare).filter(Boolean);
+  // A long one may have been shortened at a whole word to fit its look.
+  const own = (t: EdlText) => { const m = bare(t.text); return Boolean(m) && quoted.some((q) => q === m || (t.shortened === true && q.startsWith(`${m} `))); };
   const notes: string[] = [];
   let cur = edl;
-  if (!quoted.size) return { edl, notes };
-  for (const { id } of edl.text.filter(own)) {
+  for (const { id } of quoted.length ? edl.text.filter(own) : []) {
     const place = linePlace(cur, captionsDrawn(cur, words)), cardAt = cardTime(cur), on = graphicTimes(cur, words);
     const kept = linesClearOfGraphics(endBeforeCard(cur.text, cardAt), on, place, true);
     if (kept.some((k) => k.id === id)) continue;
     const t = cur.text.find((x) => x.id === id)!;
+    const name = `“${t.text.replace(/\n/g, " ")}”`;
+    const meets = (b: Busy) => b.at < t.end && b.end > t.at;
+    const others = cur.text.filter((x) => x.id !== id && x.text.trim() && meets(x));
+    const put = (next: Partial<EdlText>) => { cur = { ...cur, text: cur.text.map((x) => (x.id === id ? { ...x, ...next } : x)) }; };
+    const freePlace = (lines: EdlText[]) => (["bottom", "middle", "top"] as const).find((s) => !lines.some((x) => place(x) === s));
+    const slot = on.some(meets) ? undefined : freePlace(others);
+    if (slot) { put({ slot }); notes.push(`${name}, which you asked for, moved to the ${slot} of the frame, clear of the other text`); continue; }
     const free = freeStretch(t, [...on, ...kept.filter((k) => k.text.trim() && place(k) === place(t))], Math.min(cardAt, timeline(cur).durationSec));
     if (free) {
-      cur = { ...cur, text: cur.text.map((x) => (x.id === id ? { ...x, at: Math.ceil(free.at * 100 - 1e-6) / 100, end: Math.floor(free.end * 100 + 1e-6) / 100 } : x)) };
-      notes.push(`“${t.text}”, which you asked for, moved to when nothing else is on screen`);
+      put({ at: Math.ceil(free.at * 100 - 1e-6) / 100, end: Math.floor(free.end * 100 + 1e-6) / 100 });
+      notes.push(`${name}, which you asked for, moved to when nothing else is on screen`);
       continue;
     }
-    const under = new Set(sceneSpans(cur, words, cur.fps).filter((sp) => sp.from / cur.fps < t.end && (sp.from + sp.durationInFrames) / cur.fps > t.at).map((sp) => sp.scene.id));
-    cur = { ...cur, ...(cur.scenes ? { scenes: cur.scenes.filter((s) => !under.has(s.id)) } : {}), text: cur.text.filter((x) => x.id === id || own(x) || place(x) !== place(t) || x.end <= t.at || x.at >= t.end) };
-    notes.push(`what was on screen with “${t.text}” taken out, because you asked for that line`);
+    const under = new Set(sceneSpans(cur, words, cur.fps).filter((sp) => meets({ at: sp.from / cur.fps, end: (sp.from + sp.durationInFrames) / cur.fps })).map((sp) => sp.scene.id));
+    const designed = (cur.scenes ?? []).some((s) => under.has(s.id) && s.motion);
+    const gone = new Set(others.filter((x) => !own(x) && place(x) === place(t)).map((x) => x.id));
+    cur = { ...cur, ...(cur.scenes ? { scenes: cur.scenes.filter((s) => !under.has(s.id)) } : {}), text: cur.text.filter((x) => !gone.has(x.id)) };
+    const out = [under.size ? `${under.size} graphic${under.size === 1 ? "" : "s"}${designed ? " SOCIA designed" : ""}` : "", gone.size ? `${gone.size} other text line${gone.size === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    if (out) notes.push(`${out} taken out to make room for ${name}, which you asked for`);
+    // Another line of the person's own in its place: each gets its own.
+    const mine = others.filter(own);
+    const beside = mine.some((x) => place(x) === place(t)) ? freePlace(others.filter((x) => !gone.has(x.id))) : undefined;
+    if (beside) { put({ slot: beside }); notes.push(`${name} moved to the ${beside} of the frame, clear of the other text`); }
   }
-  return { edl: cur, notes };
+  return { edl: cur, notes, own };
 }
 
 /**
@@ -104,8 +119,10 @@ function keepOwn(edl: Edl, words: Words): { edl: Edl; notes: string[] } {
  * (null, and the same object, when nothing did).
  */
 export function clearLines(given: Edl, words: Words): { edl: Edl; note: string | null } {
-  const { edl, notes } = keepOwn(given, words);
+  const { edl, notes, own } = keepOwn(given, words);
   const kept = new Map(linesClearOfGraphics(endBeforeCard(edl.text, cardTime(edl)), graphicTimes(edl, words), linePlace(edl, captionsDrawn(edl, words)), true).map((t) => [t.id, t]));
+  // Whatever is left to decide, a line of the person's own stays as it was rather than go.
+  edl.text.forEach((t) => { if (!kept.has(t.id) && own(t)) kept.set(t.id, t); });
   const out = edl.text.filter((t) => !kept.has(t.id)), short = edl.text.filter((t) => kept.has(t.id) && kept.get(t.id) !== t);
   if (!out.length && !short.length) return { edl, note: notes.join("; ") || null };
   const named = (l: EdlText[]) => l.map((t) => `“${t.text.replace(/\n/g, " ")}”`).join(", ");
