@@ -10,7 +10,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Minus, Pause } from "lucide-react";
 import { Card, CardHeader } from "@/components/system";
-import Sio from "@/components/sio/Sio";
 import { weekDayCells } from "@/lib/postingStreak";
 
 type Step = { id: string; label: string; href: string; done: boolean };
@@ -60,7 +59,6 @@ function PostingStreakCard({ p, perk, onChange }: { p: Posting; perk: { words: s
     <Card className="dash-lift">
       <CardHeader title="Posting streak" />
       <div className="mom-sio">
-        <Sio size={48} shadow={false} expression={t.qualified ? "happy" : "neutral"} />
         <p>{p.line}</p>
       </div>
       <div className="pst">

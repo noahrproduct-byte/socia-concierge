@@ -340,7 +340,7 @@ export default function OnboardingFlow({
           <div className="ob-stage" key={step}>
             {step === "connect" && intro && (
               <>
-                <SioSays large expression="happy" speakAs="happy" title="Hey, I'm SIO." headRef={headRef}>
+                <SioSays large expression="happy" speakAs="happy" title="Welcome to SOCIA." headRef={headRef}>
                   I&apos;ll build a content plan around your goals and your schedule. First, a few quick questions.
                 </SioSays>
                 <div className="ob-actions">
