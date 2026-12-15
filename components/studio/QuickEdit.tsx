@@ -680,7 +680,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // earlier videos, and does what is missing before they see it (lib/studioClips/requestCheck.ts).
       {
         setStep("Checking it against your request");
-        const res = await call(`/api/studio/builds/${id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, asked: choice.helper ? "" : ask, reference: Boolean(choice.ref) }) });
+        const res = await call(`/api/studio/builds/${id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, asked: choice.helper ? "" : ask, typed: choice.helper ? choice.helper.before : ask, reference: Boolean(choice.ref) }) });
         const j = await json(res);
         if (res?.ok && j) {
           if (j.changed && j.edl) {

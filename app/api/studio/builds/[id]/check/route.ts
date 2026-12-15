@@ -23,8 +23,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; asked?: string; reference?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; asked?: string; /** what the person typed themselves, when the box holds SOCIA's text (asked is then empty) */ typed?: string; reference?: boolean } | null;
   const asked = typeof body?.asked === "string" ? body.asked.trim().slice(0, 1200) : "";
+  const typed = typeof body?.typed === "string" ? body.typed.trim().slice(0, 1200) : typeof body?.asked === "string" ? asked : null;
   if (!body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "No cut to check." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   const limited = await perUserLimit(ctx.ownerId, "studio_instruct", 60, "edit instructions");
@@ -43,7 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true, plan: cleanPlan(data.build.edl?.brief?.plan, known) });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
-    const repaired = rows.length ? finishedRepair(checked.edl, rows, { moments: true }) : null;
+    const repaired = rows.length ? finishedRepair(checked.edl, rows, { moments: true, ...(typed != null ? { asked: typed } : {}) }) : null;
     return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] } : checked);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

@@ -1085,6 +1085,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         const g = edl.grid;
         const frames = Math.min(tl.durationFrames, Math.max(1, secToFrames(g.sec)));
         const gap = Math.round(edl.width * 0.008);
+        // Black and white footage is black and white here too: the export draws no CSS filter. (Other looks have never
+        // been drawn on the export's tiles.)
+        const tileFx = theme?.color.grade.saturation === 0 ? lookEffects(lookPlan(theme.color.grade, 0, edl.width).filter((x) => x.kind === "color")) : undefined;
         return (
           <Sequence from={0} durationInFrames={frames} name={`grid · ${g.cols} by ${g.rows}`}>
             <AbsoluteFill style={{ background: "#000", display: "grid", gridTemplateColumns: `repeat(${g.cols}, 1fr)`, gridTemplateRows: `repeat(${g.rows}, 1fr)`, gap, padding: gap }}>
@@ -1094,7 +1097,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
                 const tileFrames = src ? Math.max(1, Math.min(frames, secToFrames(Math.max(0.2, src.durationSec - t.in)))) : 0;
                 return (
                   <div key={k} style={{ position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0 }}>
-                    {src && <ShotVideo preview={Boolean(preview)} src={src.url} trimBefore={secToFrames(t.in)} frames={tileFrames} effects={undefined} cssFilter={lookCssFilter(theme?.color.grade)} muted volume={0} objectFit="cover" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+                    {src && <ShotVideo preview={Boolean(preview)} src={src.url} trimBefore={secToFrames(t.in)} frames={tileFrames} effects={tileFx} cssFilter={lookCssFilter(theme?.color.grade)} muted volume={0} objectFit="cover" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
                   </div>
                 );
               })}
