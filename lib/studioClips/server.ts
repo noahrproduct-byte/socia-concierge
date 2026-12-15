@@ -29,7 +29,7 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
-import { linesAfterCut } from "./lineTiming";
+import { linesAfterCut, timeToWords } from "./lineTiming";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1191,13 +1191,19 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // is that range, in place of the model's own, so a longer cut is trimmed to its top here, before the pacing and the
   // joins; and the usual length for the kind of video does not trim it again (paced). With no such length the cut is
   // made exactly as before.
-  const valid = validateEdl(raw, forEdl, { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) }).edl;
+  const opts = { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) };
+  let valid = validateEdl(raw, forEdl, opts).edl;
+  // A line comes on with the words the model named for it (lineTiming.ts), timed once, on the cut as validated and
+  // before anything moves a shot: every later step takes the lines along, so none of them is timed again.
+  const heardIn = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
+  const named = raw.text && timeToWords(raw.text, valid, heardIn, person);
+  if (named !== raw.text) valid = validateEdl({ ...raw, text: named }, forEdl, opts).edl;
   // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
   const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  const edl = keepPersonLines(shapedEdl, raw.text, person);
+  const edl = keepPersonLines(shapedEdl, raw.text && timeToWords(raw.text, shapedEdl, heardIn, person), person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
