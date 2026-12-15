@@ -5,7 +5,7 @@ vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: () => { thr
 
 import type { ClipForEdl, RawEdl } from "./edl";
 import { keepEveryWord } from "./keepWords";
-import { linesAfterCut } from "./lineTiming";
+import { linesAfterCut, timedByPerson, timeToWords } from "./lineTiming";
 import { outputSecAt } from "./outputTime";
 import { applyPacing } from "./pacing";
 import { shaped } from "./server";
@@ -102,5 +102,119 @@ describe("SOCIA's own steps carry the lines: correct times in, correct times out
     const kept = keepEveryWord(e, [{ id: "c1", words: all, durationSec: 67.63 }], 60)!.edl;
     const len = (x: Edl) => x.segments.reduce((a, s) => a + s.out - s.in, 0);
     expect(len(kept) - kept.text[0].at).toBeCloseTo(len(e) - e.text[0].at, 0);
+  });
+});
+
+// The model names the words a line goes with (RawEdl text `said`); no model has answered with it yet (2026-12-15).
+describe("a line that names its words comes on with them", () => {
+  const SAID = ["no expensive agencies", "no complicated editing software", "no spending hours trying to figure out", "it's simpler, faster, and", "running your business, not figuring out how to market"];
+  const named = LINES.map((l, i) => ({ ...l, said: SAID[i] }));
+  const words = { c1: WORDS };
+  const one = (said: string, over: object = {}) => ({ at: 5, end: 7, text: "Line", role: "mid", said, ...over });
+  /** "word word ..." heard one every half second from 0. */
+  const say = (t: string) => ({ c1: t.split(" ").map((text, i) => ({ text, startMs: i * 500, endMs: i * 500 + 300 })) as TranscriptWord[] });
+
+  it("the build's five lines, seconds late, start on their words, each gone before the next", () => {
+    const e = cut(SEGMENTS), timed = timeToWords(named, e, words);
+    timed.forEach((t) => expect(Math.abs(t.at - playsAt(e, t.word)), t.text).toBeLessThan(0.05));
+    for (let i = 1; i < timed.length; i++) expect(timed[i].at).toBeGreaterThanOrEqual(timed[i - 1].end);
+  });
+  it("nothing named, words not in the cut, and the opening line keep the time they had", () => {
+    const keep = [one(""), one("free delivery on every order"), one("no expensive agencies", { role: "opening" }), { at: 5, end: 7, text: "Line", role: "mid" }];
+    expect(timeToWords(keep, cut(SEGMENTS), words)).toEqual(keep);
+  });
+  it("a phrase said twice: the one nearest the line's own time (sentinel)", () => {
+    const heard = say("book your table now a b c d e f g h i j k l m n o p book your table now");
+    const e = cut([[0, 12]]);
+    expect(timeToWords([one("book your table", { at: 9.5 })], e, heard)[0].at).toBeCloseTo(10, 1);
+    expect(timeToWords([one("book your table", { at: 1 })], e, heard)[0].at).toBeCloseTo(0, 1);
+  });
+  it("one or two words place a line only when they are said once (sentinel)", () => {
+    const heard = say("so we open at noon so come by today");
+    const e = cut([[0, 5]]);
+    expect(timeToWords([one("so")], e, heard)[0].at).toBe(5);
+    expect(timeToWords([one("at noon")], e, heard)[0].at).toBeCloseTo(1.5, 1);
+  });
+  it("a time the person gave the line is theirs, whatever the model named (sentinel)", () => {
+    const asked = 'Put "No expensive agencies" at 5 seconds, and show "No hours guessing" when I say it';
+    expect(timedByPerson({ text: "No expensive agencies", at: 5 }, 22, asked)).toBe(true);
+    expect(timedByPerson({ text: "No hours guessing", at: 5 }, 22, asked)).toBe(false);
+    expect(timedByPerson({ text: "No hours guessing", at: 12 }, 22, "Make a 60 second ad")).toBe(false);
+    const given = [{ ...named[0], at: 5, end: 7 }];
+    expect(timeToWords(given, cut(SEGMENTS), words, asked)).toEqual(given);
+  });
+  it("a phrase said twice, once with a word the model left out: still the nearest (sentinel)", () => {
+    const heard = say("book your table today a b c d e f g h i j k l m n o p book your um table today");
+    expect(timeToWords([one("book your table today", { at: 10.2 })], cut([[0, 13]]), heard)[0].at).toBeCloseTo(10, 1);
+  });
+  it.each([
+    [5, 'Put "No expensive agencies" on at five seconds'],
+    [5, 'Put "No expensive agencies" on from 5 to 7'],
+    [5, '5-7s:\n"No expensive agencies"'],
+    [5, 'Scene 2 (5-7s)\nText: "No expensive agencies"'],
+    [5, '0:05 "No expensive agencies"'],
+    [65, '1:05 "No expensive agencies"'],
+    [5, 'At 5s show "No expensive agencies"'],
+    [5, 'Show "No expensive agencies" at 5s'],
+    [5, 'Show "No expensive agencies" from 5s to 7s'],
+    [5, '5 seconds in, show "No expensive agencies"'],
+    [5, 'Show "No expensive agencies", at 5 seconds'],
+    [5, 'Show "No expensive agencies" on screen, from 5 to 7 seconds'],
+    [5, '"No expensive agencies" - 5s'],
+    [5, 'Start "No expensive agencies" at second 5'],
+    [5.4, 'At 5 seconds show "No expensive\nagencies"'],
+    [5, 'At 5 seconds, in big white letters at the top of the frame above my head, show "No expensive agencies"'],
+    [40, '"No expensive agencies" halfway through'],
+    [41, 'Show "No expensive agencies" in the middle'],
+    [78, 'Show "No expensive agencies" for the last 2 seconds'],
+    [0, 'Show "No expensive agencies" at the start'],
+  ] as [number, string][])("the person's own time, at %s: %s", (at, asked) => expect(timedByPerson({ text: "No expensive agencies", at }, 80, asked)).toBe(true));
+  it.each([
+    'Make a 30 second ad. Show "No expensive agencies" when I say it',
+    'Show "No expensive agencies" when I say it. Keep it under 30 seconds.',
+    'A 30 second ad with "No expensive agencies" on screen',
+    'Make a 20-30 second ad with the line "No expensive agencies"',
+    'Make a 15 to 30 second reel and show "No expensive agencies"',
+    'Keep it between 20 and 30 seconds and show "No expensive agencies"',
+    'Make an ad from 3 clips with "No expensive agencies"',
+    'Make one video from two clips, with "No expensive agencies" on screen',
+    'Remove the pauses at the beginning and show "No expensive agencies"',
+    'Start with the first clip and show "No expensive agencies"',
+    'Cut the part at the end where I laugh and add "No expensive agencies"',
+    'Show "No expensive agencies" then end on the logo for the last 2 seconds',
+    'Show "No expensive agencies". Use the first clip as the opener.',
+    '"No expensive agencies" and "9% off at the end"',
+    '"No expensive agencies" and "9 days free"',
+    'Show "No expensive agencies" when I say it, 9 seconds in or so',
+    'Show "No expensive agencies"',
+  ])("not a time for a line at 9 s: %s", (asked) => expect(timedByPerson({ text: "No expensive agencies", at: 9 }, 80, asked)).toBe(false));
+  it("the person's line a step dropped comes back on the saying it was on, not a later one (sentinel)", () => {
+    const talk = (from: number, t: string) => t.split(" ").map((text, i) => ({ text, startMs: (from + i * 0.4) * 1000, endMs: (from + i * 0.4) * 1000 + 350 })) as TranscriptWord[];
+    const heard = [
+      ...talk(0, "so here we go"), ...talk(5, "and this is it"), ...talk(10, "book your table now"),
+      ...talk(12.5, "we make fresh pasta every single day here in town and people love it so much that they come back"), ...talk(21, "book your table now"), ...talk(23, "see you"),
+    ];
+    const clips = [{ id: "c1", position: 0, durationSec: 25, hasSpeech: true, words: heard, pauses: [], facts: null }] as unknown as ClipForEdl[];
+    const asked = 'Show "Book a table today" when I say it';
+    const acct = { location: "Nashville, Tennessee", brand: { website: "x.com" } } as never;
+    for (const role of ["cta", "mid"]) for (const at of [10, 21]) {
+      const raw = {
+        targetSec: { min: 15, max: 40 }, endCard: { location: "Nashville, Tennessee", cta: "Book today" },
+        segments: [[0, 5], [5, 10], [10, 15], [15, 20.5], [20.5, 25]].map(([a, b], i) => ({ clipId: "c1", in: a, out: b, role: i ? "body" : "opener", note: "", sound: true })),
+        text: [{ at, end: at + 2, text: "Book a table today", said: "book your table now", role }],
+      } as unknown as RawEdl;
+      const out = shaped(raw, clips, acct, asked, "talking", null, true, asked);
+      const line = out.text.find((t) => t.text === "Book a table today")!;
+      expect(Math.abs(line.at - playsAt(out, at * 1000)), `${role} at ${at}`).toBeLessThan(0.5);
+    }
+  });
+  it("the whole build step: wrong times from the model, lines on their words once the pauses are out, two lines alike each on its own", () => {
+    const clips = [{ id: "c1", position: 0, durationSec: 67.6, hasSpeech: true, words: WORDS, pauses: [], facts: null }] as unknown as ClipForEdl[];
+    const raw = { targetSec: { min: 20, max: 30 }, segments: [{ clipId: "c1", in: 37, out: 59.4, role: "opener", note: "" }], text: [{ ...named[3], at: 14, end: 17 }] } as unknown as RawEdl;
+    const out = shaped(raw, clips, {} as never, null, "talking", null, true);
+    expect(Math.abs(out.text[0].at - playsAt(out, 44298))).toBeLessThan(0.35);
+    const twins = [{ ...named[0], text: "No more", at: 12, end: 13 }, { ...named[3], text: "No more", at: 13, end: 14 }];
+    const two = timeToWords(twins, cut(SEGMENTS), words);
+    expect(two.map((t) => t.at)).toEqual([LINES[0], LINES[3]].map((l) => expect.closeTo(playsAt(cut(SEGMENTS), l.word), 1)));
   });
 });
