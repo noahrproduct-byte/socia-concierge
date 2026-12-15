@@ -109,7 +109,8 @@ describe("an account that uses YouTube: people are not to read what its channel 
     expect(db.rows.find((r) => r.name === "studio_edl")).toMatchObject({ instructions: null, input: null, output: null, reasoning: null, detail: { withheld: "youtube" }, input_tokens: 1000 });
     expect(db.rows.find((r) => r.name === "Saved the cut")).toMatchObject({ detail: null, cut: { sec: 4, shots: [{ clip: "c1" }], lines: [{ at: 0, end: 1 }] } });
   });
-  it("with no channel, the words are kept, and it is asked once a run", async () => {
+  it("with no channel, the words are kept, and it is asked once a run; a column not made yet holds none", async () => {
+    db.yt = { autopilot_opportunities: { error: { code: "42703" } } };
     await everyWay();
     expect(db.rows.filter((r) => JSON.stringify(r).includes(SAID))).toHaveLength(7);
     expect(db.asked).toBe(3 * 4);

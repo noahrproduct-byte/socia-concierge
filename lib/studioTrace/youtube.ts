@@ -13,6 +13,8 @@ type Supa = SupabaseClient<any, any, any>;
 /** In a step's detail, in place of its words. */
 export const WITHHELD = "youtube";
 const GONE = "not kept";
+/** A table or column not made yet: nothing can be linked there. */
+const NOT_MADE = new Set(["42P01", "PGRST205", "42703"]);
 
 /**
  * Whether this account has a YouTube channel connected, or had one: a post sent to YouTube, or one linked to a video,
@@ -26,7 +28,9 @@ export async function usesYouTube(svc: Supa, ownerId: string): Promise<boolean> 
       svc.from("autopilot_opportunities").select("id").eq("user_id", ownerId).eq("posted->>platform", "youtube").limit(1),
       svc.from("plans").select("id").eq("user_id", ownerId).contains("data", { weeklyPlan: [{ posted: { platform: "youtube" } }] }).limit(1),
     ]);
-    return found.some((r) => r.error || !Array.isArray(r.data) || r.data.length > 0);
+    const broken = found.find((r) => r.error && !NOT_MADE.has(r.error.code ?? ""))?.error;
+    if (broken) console.error("[studio-steps] YouTube use not read, words left out:", broken.code ?? "", broken.message ?? "");
+    return Boolean(broken) || found.some((r) => !r.error && (!Array.isArray(r.data) || r.data.length > 0));
   } catch { return true; }
 }
 
