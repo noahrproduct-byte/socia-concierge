@@ -169,6 +169,7 @@
 .cr-status-actions .btn-secondary:disabled { opacity: 0.6; cursor: not-allowed; }
 .cr-permalink { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--primary-text); text-decoration: none; }
 .cr-permalink:hover { text-decoration: underline; }
+.cr-permalink + .cr-permalink { margin-left: var(--sp-3); }
 /* closed loop: what happens after publishing */
 .cr-lifecycle { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); animation: cr-fade var(--dur) var(--ease-out); }
 .cr-life-track { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
