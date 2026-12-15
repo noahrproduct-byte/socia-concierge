@@ -1193,8 +1193,8 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // made exactly as before.
   const opts = { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) };
   let valid = validateEdl(raw, forEdl, opts).edl;
-  // A line comes on with the words the model named for it (lineTiming.ts), timed once, on the cut as validated and
-  // before anything moves a shot: every later step takes the lines along, so none of them is timed again.
+  // A line comes on with the words the model named for it (lineTiming.ts), found once, on the cut as validated and
+  // before anything moves a shot: every later step takes the lines along, so the words are never looked for again.
   const heardIn = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   const named = raw.text && timeToWords(raw.text, valid, heardIn, person);
   if (named !== raw.text) valid = validateEdl({ ...raw, text: named }, forEdl, opts).edl;
@@ -1203,7 +1203,13 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
   const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  const edl = keepPersonLines(shapedEdl, raw.text && timeToWords(raw.text, shapedEdl, heardIn, person), person);
+  // One a step dropped comes back where its moment now is, carried from the same first timing (a line naming no words
+  // comes back at the model's own time, as it always did).
+  const moved = named?.some((t) => t.said)
+    ? linesAfterCut({ ...valid, text: named.map((t) => ({ ...t, end: t.end ?? t.at + 2.5 })) as Edl["text"] }, shapedEdl)
+    : null;
+  const carried = moved ? named!.map((t, i) => (t.said ? moved[i] : raw.text![i])) : raw.text;
+  const edl = keepPersonLines(shapedEdl, carried, person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);

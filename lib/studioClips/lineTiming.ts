@@ -45,9 +45,14 @@ function heard(edl: Edl, words: Words): { w: string; at: number }[] {
     .filter((x) => x.w)));
 }
 
-/** Where `said` is heard: the best match, and of equal ones (a phrase said twice) the one nearest the line's own time. */
+/**
+ * Where `said` is heard: of the places that have the most of its words in order, the one nearest the line's own time (a
+ * phrase said twice). A place with another word in between ("book your um table") is as good as one without.
+ */
 function findSaid(said: string[], list: { w: string; at: number }[], near: number): number | null {
-  const found: { at: number; score: number }[] = [];
+  // One place can be read from several starts ("no" is said three times before "no spending hours"): by the word it
+  // ends on, the reading with the fewest other words in it.
+  const places = new Map<number, { at: number; hits: number; extra: number }>();
   for (let i = 0; i < list.length; i++) {
     if (!said.includes(list[i].w)) continue;
     // The named words in order from here, letting a word or two the model left out pass between them.
@@ -59,32 +64,43 @@ function findSaid(said: string[], list: { w: string; at: number }[], near: numbe
       if (k < last) { hits++; j = k + 1; }
     }
     if (hits / said.length < (said.length < ENOUGH_WORDS ? 1 : HEARD_SHARE)) continue;
-    // Fewer other words in it is the better match ("no" is said three times before "no spending hours").
-    found.push({ at: list[i].at, score: hits / said.length - (j - i - hits) * 0.001 });
+    const here = { at: list[i].at, hits, extra: j - i - hits }, was = places.get(j);
+    if (!was || here.hits > was.hits || (here.hits === was.hits && here.extra < was.extra)) places.set(j, here);
   }
-  if (!found.length) return null;
-  const top = Math.max(...found.map((f) => f.score));
-  const best = found.filter((f) => f.score > top - 1e-9);
-  if (said.length < ENOUGH_WORDS && best.length > 1) return null;
+  const top = Math.max(0, ...[...places.values()].map((f) => f.hits));
+  const best = [...places.values()].filter((f) => f.hits === top);
+  if (!best.length || (said.length < ENOUGH_WORDS && best.length > 1)) return null;
   return best.reduce((b, f) => (Math.abs(f.at - near) < Math.abs(b.at - near) ? f : b)).at;
 }
 
-const TIME = /\b\d+(?:[.:]\d+)?\s*(?:s|secs?|seconds?|min|minutes?)\b|\b\d+:\d\d\b|\bat (?:the )?(?:\d|start|beginning|end|very)|\b(?:first|last|opening|final) (?:\d|few|second|frame|shot|clip)/i;
-/** How far from a line's words in the request a time still reads as that line's. */
-const NEAR_CHARS = 60;
+const NUM = String.raw`(?:\d+(?:[.:]\d+)?(?! ?(?:%|am\b|pm\b|o'clock))|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty)`;
+/** A point in the video: "at five seconds", "from 5 to 7", "0:05", "halfway", "at the end", "the last 2 seconds". Not a length ("a 30 second ad", "under 30 seconds"). */
+const POINT = new RegExp(String.raw`\b(?:at|from|after|until|till|around|between|by) (?:about |around |the )*(?:${NUM}\b|start|beginning|middle|very|halfway|end\b)|\b\d+:\d\d\b|\b\d+(?:\.\d+)? ?(?:-|–|to) ?\d+(?:\.\d+)? ?(?:s|secs?|seconds?)\b|\bhalf ?way\b|\b(?:first|last|final|opening) (?:few |couple of |${NUM} )?(?:s|secs?|seconds?|frames?|shot|clip)\b`, "i");
+/** A line of a script that is only a time: "5-7s:", "0:05", "[5 to 7]". */
+const TIME_HEADING = /^[\s[(*-]*\d+(?:[.:]\d+)?\s*(?:s|secs?|seconds?)?(?:\s*(?:-|–|to)\s*\d+(?:[.:]\d+)?\s*(?:s|secs?|seconds?)?)?[\s\])*:.-]*$/i;
 
-/** Whether the person gave this line a time themselves, beside its words in the request: that time is theirs. */
+/**
+ * Whether the person gave this line a time themselves, in the same sentence of the request or in a time written above it
+ * (a script's layout): that time is theirs. "When I say it" is the words' time, so it isn't one.
+ */
 export function timedByPerson(text: string, asked: string | null | undefined): boolean {
   const flat = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[ \t]+/g, " ");
-  const p = flat(asked ?? ""), line = flat(text).trim();
+  const line = flat(text.replace(/\s+/g, " ")).trim();
   if (!line) return false;
+  // A quoted line broken over two lines of the request is one line.
+  const p = flat(asked ?? "").replace(/"[^"]*"/g, (q) => q.replace(/\s+/g, " "));
   for (let i = p.indexOf(line); i >= 0; i = p.indexOf(line, i + 1)) {
-    // The same line of the request, and no further than the next quoted line.
-    const lead = p.slice(Math.max(0, i - NEAR_CHARS), i).replace(/["']$/, "").split("\n").at(-1)!.split('"');
+    const ahead = p.slice(0, i).replace(/["']$/, ""), behind = p.slice(i + line.length).replace(/^[.!?]?["']/, "");
+    const rows = ahead.split("\n");
+    const lead = rows.at(-1)!.split(/[.!?](?=\s)/).at(-1)!.split('"');
     // After another quoted line, the words up to a comma or "and" are still about that one.
     const before = lead.length > 1 ? lead.at(-1)!.split(/[,;]|\band\b|\bthen\b/).at(-1)! : lead[0];
-    const after = p.slice(i + line.length, i + line.length + NEAR_CHARS).replace(/^["']/, "").split(/[\n"]/)[0];
-    if (TIME.test(before) || TIME.test(after)) return true;
+    const after = behind.split(/\n|"|[.!?](?=\s|$)|[,;]|\band\b|\bthen\b/)[0];
+    if (/\b(?:when|as|while) (?:i|i'm|he|she|they|we) (?:say|saying|says|talk|mention)/.test(`${before} ${after}`)) continue;
+    if (POINT.test(before) || POINT.test(after)) return true;
+    const above = rows.slice(0, -1).filter((r) => r.trim()).at(-1);
+    if (/^[\s>*•-]*$/.test(rows.at(-1)!) && above && TIME_HEADING.test(above)) return true;
+    if (TIME_HEADING.test(rows.at(-1)!) && /\d/.test(rows.at(-1)!)) return true;
   }
   return false;
 }
