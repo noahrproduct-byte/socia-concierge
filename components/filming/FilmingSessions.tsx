@@ -8,7 +8,6 @@
 // is nothing to film.
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Sio from "@/components/sio/Sio";
 import { FILM_MINUTES } from "@/lib/filmingPlan";
 import { filmTime } from "@/lib/routine";
 import type { FilmingView } from "@/lib/filmingLoad";
@@ -30,7 +29,7 @@ export default function FilmingSessions({ where }: { where: "plan" | "dashboard"
     if (where !== "plan" || !v.planId || v.total === 0) return null;
     return (
       <section className="film is-ask">
-        <p className="film-note">Tell SIO which days you can film and it lays these posts out around them. <Link href="/settings#growth" className="s-link">Set your routine</Link></p>
+        <p className="film-note">Tell SOCIA which days you can film and it plans these posts around them. <Link href="/settings#growth" className="s-link">Set your routine</Link></p>
       </section>
     );
   }
@@ -46,7 +45,6 @@ export default function FilmingSessions({ where }: { where: "plan" | "dashboard"
       {where === "dashboard" && <h2 className="film-title">Filming</h2>}
       {v.line && (
         <div className="film-head">
-          <Sio size={48} shadow={false} expression={today ? "happy" : "neutral"} />
           <p>{v.line}</p>
         </div>
       )}

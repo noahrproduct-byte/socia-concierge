@@ -15,8 +15,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
-import SioCorner from "@/components/sio/SioCorner";
-import Sio from "@/components/sio/Sio";
 import { usePathname, useRouter } from "next/navigation";
 import { editorPrompt, isFilmedScript } from "@/lib/assistant/editorBrief";
 import { referenceOf, sourceOfLink, type ReelSource } from "@/lib/studioClips/referenceSource";
@@ -402,10 +400,10 @@ export function AskDrawer({ open, onClose, context, contextLabel, suggestions, i
           )}
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ask-msg user"><p>{m.content}</p></div>
-            : <div key={i} className="ask-msg assistant"><span className="ask-avatar is-sio"><Sio size={28} shadow={false} /></span>{m.answer ? <AnswerView a={m.answer} onProposal={onProposal} applied={applied} setApplied={setApplied} onPlaceScanned={i === messages.length - 1 && !busy ? () => void send("Rewrite this script using the photos of my place, with every shot at a real spot.") : undefined} onAddClips={footage && i === scriptAt && !saving ? () => pickRef.current?.click() : undefined} onAsk={i === messages.length - 1 && !busy ? (t, o) => void send(t, undefined, { moreRefs: o?.moreRefs }) : undefined} onChoose={i === messages.length - 1 && !busy ? (d, label) => void send(label, undefined, { direction: d }) : undefined} chosen={messages.slice(i + 1).find((x) => x.role === "user" && x.direction)?.direction?.refs.map((r) => r.letter) ?? []} editorRef={i === scriptAt ? scriptRef : null} /> : <p>{m.content}</p>}</div>)}
+            : <div key={i} className="ask-msg assistant"><span className="ask-avatar"><BrandMark size={20} /></span>{m.answer ? <AnswerView a={m.answer} onProposal={onProposal} applied={applied} setApplied={setApplied} onPlaceScanned={i === messages.length - 1 && !busy ? () => void send("Rewrite this script using the photos of my place, with every shot at a real spot.") : undefined} onAddClips={footage && i === scriptAt && !saving ? () => pickRef.current?.click() : undefined} onAsk={i === messages.length - 1 && !busy ? (t, o) => void send(t, undefined, { moreRefs: o?.moreRefs }) : undefined} onChoose={i === messages.length - 1 && !busy ? (d, label) => void send(label, undefined, { direction: d }) : undefined} chosen={messages.slice(i + 1).find((x) => x.role === "user" && x.direction)?.direction?.refs.map((r) => r.letter) ?? []} editorRef={i === scriptAt ? scriptRef : null} /> : <p>{m.content}</p>}</div>)}
           {busy && (
             <div className="ask-msg assistant" aria-live="polite">
-              <span className="ask-avatar is-sio"><Sio size={28} shadow={false} expression="thinking" /></span>
+              <span className="ask-avatar"><BrandMark size={20} /></span>
               {live ? <div className="ask-answer"><p className="ask-text">{live}</p></div> : <div className="ask-typing"><span /><span /><span /></div>}
             </div>
           )}
@@ -519,12 +517,10 @@ export function AskHost({ workspaceId = null }: { workspaceId?: string | null })
   return (
     <>
       <button type="button" className="s-btn s-btn--secondary s-ask" onClick={() => openWith({})} aria-label="Ask SOCIA"><BrandMark size={16} /> <span>Ask SOCIA</span></button>
-      {/* The corner bubble and the drawer render on <body>: the top bar's blur makes it the containing
+      {/* The drawer renders on <body>: the top bar's blur makes it the containing
           block for anything fixed inside it, which pinned them to the bar instead of the window. */}
       {mounted && createPortal(
         <>
-          {/* SIO is the assistant's face in the corner, and on the Dashboard it asks the routine questions onboarding left for later. */}
-          {!open && <SioCorner workspaceId={workspaceId} onDashboard={pathname === "/dashboard"} onAsk={() => openWith({})} />}
           <AskDrawer open={open} onClose={() => setOpen(false)} context={req.context} contextLabel={req.label} initialQuestion={req.question} autoSend={req.autoSend} persist={`socia-ask-thread:${workspaceId ?? "default"}`} footage suggestions={req.context.page === "global" ? [...ASK_SUGGESTIONS.global.slice(0, 2), "Schedule my drafts one a day at 6 PM.", "Space my new videos 2 hours apart from 9 AM tomorrow."] : undefined} />
         </>,
         document.body,
