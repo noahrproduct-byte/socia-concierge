@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { asksGreyFootage, asksMonochrome, colourParts, GREY_NOTE, greyFootage, monochrome, monochromeNote, neutral } from "./palette";
 import { lookCssFilter, lookPlan } from "./look";
@@ -5,6 +6,7 @@ import { gradePixel } from "./grade";
 import { technicalFindings, repairCut } from "./finishedReview";
 import { resolveTheme, setThemeOverride } from "./themes/apply";
 import type { Edl } from "./types";
+import phrases from "./palette.phrases.json";
 
 // The founder ad's request (rerun 2026-12-14: yellow cards, counter, highlights and ending against it).
 const ASKED = "Clean black and white look, bold captions, modern motion graphics like a tech ad.";
@@ -70,6 +72,11 @@ describe("a black and white look turns the footage grey too (founder ad, 2026-12
     "a man dressed in black and white", "cookies in black and white packaging", "the intro in black and white", "first 3 seconds black and white", "a warm look", "", null,
   ])("leaves the footage alone: %s", (p) => expect(asksGreyFootage(p)).toBe(false));
 
+  it("the review's phrase lists, both ways (palette.phrases.json)", () => {
+    expect(phrases.grey.filter((p) => !asksGreyFootage(p))).toEqual([]);
+    expect(phrases.leave.filter((p) => asksGreyFootage(p))).toEqual([]);
+  });
+
   const warm = (prompt: string, extra: Partial<Edl> = {}) => setThemeOverride(cut({ theme: { id: "mograph" } as Edl["theme"], notes: [], brief: { prompt, reference: null, referenceName: null } as Edl["brief"], ...extra }), { color: { grade: { warmth: 0.4, chroma: 2 } } });
   const grade = (e: Edl) => resolveTheme(e)!.color.grade;
   const make = (e: Edl, asked?: string) => repairCut(e, review, { grey: true, ...(asked ? { asked } : {}) });
@@ -99,6 +106,12 @@ describe("a black and white look turns the footage grey too (founder ad, 2026-12
     expect(grade(repairCut(warm(ASKED), review, { grey: true, asked: "" }).edl).saturation).not.toBe(0);
     expect(grade(repairCut(warm(ASKED), review, { grey: true, asked: "bright look" }).edl).saturation).not.toBe(0);
     expect(grade(repairCut(warm(ASKED), review, { grey: true }).edl).saturation).toBe(0);
+  });
+  it("the prompt helper's text in the box: what the person typed before it is what is read (sentinel)", () => {
+    const src = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
+    expect(src("../../components/studio/QuickEdit.tsx")).toContain('asked: choice.helper ? "" : ask, typed: choice.helper ? choice.helper.before : ask');
+    expect(src("../../app/api/studio/builds/[id]/check/route.ts")).toContain("{ asked: typed }");
+    expect(grade(repairCut(warm("an older request"), review, { grey: true, asked: ASKED }).edl).saturation).toBe(0);
   });
   it("the Colour slider undoes it, and no later check takes the colour away again or calls it a problem", () => {
     const back = setThemeOverride(make(warm(ASKED)).edl, { color: { grade: { saturation: 1 } } });
