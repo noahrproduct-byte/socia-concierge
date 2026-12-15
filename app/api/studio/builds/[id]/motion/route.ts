@@ -85,7 +85,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // Designed already (a reload between the steps): the editor goes on to the review. Under way: wait for it.
       if (due === "review") return NextResponse.json({ edl });
       if (due === "wait") return await waitPast("wait");
-      // Never started, on a cut SOCIA made, unchecked and never saved since (lib/studioClips/server.ts motionWanted).
+      // Never started, on a cut SOCIA made, unchecked and changed by nobody since (lib/studioClips/server.ts motionWanted).
       if (due !== "design" || !data.motionDesign) return NextResponse.json({ done: true });
     } else if (due !== "review") return NextResponse.json({ done: true });
     const frames: MotionFrame[] = step === "review" ? framesOf(body?.frames) : [];

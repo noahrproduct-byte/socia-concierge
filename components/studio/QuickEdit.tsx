@@ -706,7 +706,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         if (clear.note) aiNotes.push(clear.note);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
-      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made }) });
+      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make" }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.

@@ -759,7 +759,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(byHand.length ? { edl: body, byHand } : { edl: body }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }

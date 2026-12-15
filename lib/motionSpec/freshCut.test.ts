@@ -1,0 +1,106 @@
+// A video fresh from Make gets its designs the first time it opens in the editor (build 0f98c75c, 2026-12-15: the make
+// screen's own save counted as a change, so no video made there was ever designed). The real save and player data over
+// an in-memory row; no model is called.
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { validateEdl } from "@/lib/studioClips/edl";
+import type { Edl } from "@/lib/studioClips/types";
+import { motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
+
+const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
+const clip = { id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 8, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, card: null, transcript: null, facts: null, created_at: "2026-12-01" };
+let row: Record<string, unknown>;
+
+function db() {
+  return {
+    from(table: string) {
+      let upd: Record<string, unknown> | null = null;
+      const q: Record<string, unknown> = {};
+      for (const op of ["select", "eq", "in", "order", "limit", "is", "maybeSingle", "single"]) q[op] = () => q;
+      q.update = (v: Record<string, unknown>) => { upd = v; return q; };
+      q.then = (res: (v: unknown) => unknown) => {
+        if (upd && table === "studio_builds") row = { ...row, ...upd };
+        return Promise.resolve({ data: table === "studio_builds" ? [row] : table === "studio_clips" ? [clip] : [], error: null }).then(res);
+      };
+      return q;
+    },
+    storage: { from: () => ({ list: async () => ({ data: [], error: null }), createSignedUrls: async (p: string[]) => ({ data: p.map((x) => ({ path: x, signedUrl: `https://signed/${x}` })), error: null }) }) },
+  };
+}
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db() }));
+const { buildPlayerData, saveBuildEdl, markMotionRun } = await import("@/lib/studioClips/server");
+
+const made = () => validateEdl({ segments: [{ clipId: "clip-a", in: 0, out: 4 }] }, [{ id: "clip-a", position: 0, durationSec: 8, words: null, silences: null }] as never).edl;
+const stored = (extra: Record<string, unknown> = {}) => { row = { id: "b-1", project_id: "proj-1", user_id: OWNER, workspace_id: null, opportunity_idx: 1000, edl: made(), edl_history: [], guide: {}, caption: null, render_path: null, created_at: "2026-12-15", updated_at: "2026-12-15", ...extra }; };
+const open = async () => (await buildPlayerData(db() as never, OWNER, null, "b-1", true))!;
+const save = async (by?: SavedBy, change: Partial<Edl> = {}) => { const d = await open(); await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...d.build.edl!, ...change }, undefined, by); };
+
+beforeEach(() => { vi.stubEnv("STUDIO_RENDERED_REVIEW", "1"); vi.stubEnv("STUDIO_MOTION_SPEC", "1"); stored(); });
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the designs on a video fresh from Make", () => {
+  it("SOCIA's own save after making it leaves the design due", async () => {
+    await save("make");
+    const d = await open();
+    expect(d.build.historyLength).toBe(1);
+    expect(d.motionDesign).toBe(true);
+  });
+  it("made again before it was opened, and SOCIA's own colour step in the editor: still due", async () => {
+    await save("make"); await save("make"); await save("socia");
+    expect((await open()).motionDesign).toBe(true);
+  });
+  it("any save of the person's ends it, for good", async () => {
+    await save("make"); await save(undefined, { caption: "Mine" });
+    expect((await open()).motionDesign).toBeUndefined();
+    await save("socia"); await save("make");
+    expect((await open()).motionDesign).toBeUndefined();
+  });
+  it("a video made before this (one save in its history, nothing recorded) never starts, whoever saves it now", async () => {
+    stored({ edl_history: [made()] });
+    expect((await open()).motionDesign).toBeUndefined();
+    await save("socia"); await save("make");
+    expect((await open()).motionDesign).toBeUndefined();
+  });
+  it("once: started, finished or failed, no later save makes it due again", async () => {
+    await save("make");
+    await markMotionRun(db() as never, OWNER, null, "b-1", { state: "done", at: "2026-12-15T10:00:00Z" });
+    await save("make");
+    expect((await open()).motionDesign).toBeUndefined();
+    expect(runOf(row.edl as Edl)?.state).toBe("done");
+  });
+  it("not on a video the automatic check has seen, nor on the person's own cut", async () => {
+    stored({ edl: { ...made(), qc: { v: 1, at: "x", looked: { frames: 1, sound: false }, safe: [], held: [] } } });
+    await save("make");
+    expect((await open()).motionDesign).toBeUndefined();
+    stored({ opportunity_idx: -1 });
+    await save("make");
+    expect(runOf(row.edl as Edl)).toBeUndefined();
+    expect((await open()).motionDesign).toBeUndefined();
+  });
+  it("with the designs off nothing is recorded, so turning them on later starts nothing", async () => {
+    vi.stubEnv("STUDIO_MOTION_SPEC", "");
+    await save("make");
+    expect(runOf(row.edl as Edl)).toBeUndefined();
+    vi.stubEnv("STUDIO_MOTION_SPEC", "1");
+    expect((await open()).motionDesign).toBeUndefined();
+  });
+  it("a record in the cut the browser sends is never taken", async () => {
+    stored({ edl_history: [made()] });
+    await save(undefined, { motionRun: { state: "fresh", at: "x" } } as never);
+    expect(runOf(row.edl as Edl)).toBeUndefined();
+  });
+});
+
+describe("who saved (run.ts)", () => {
+  it("anything unnamed is the person's", () => {
+    expect([savedBy("make"), savedBy("socia"), savedBy("person"), savedBy(undefined), savedBy({})]).toEqual(["make", "socia", undefined, undefined, undefined]);
+    expect(runAfterSave({ state: "running", at: "x" }, undefined, false, "y")).toEqual({ state: "running", at: "x" });
+    expect(motionDue({ motionRun: { state: "fresh", at: "x" } } as never)).toBe("design");
+  });
+  it("only the make screen says \"make\", and the editor names only its own steps", () => {
+    const at = (f: string) => readFileSync(new URL(`../../components/studio/${f}`, import.meta.url), "utf8");
+    expect(at("QuickEdit.tsx").match(/by: "make"/g)).toHaveLength(1);
+    expect(at("ClipBuilder.tsx")).not.toContain('by: "make"');
+    expect(at("ClipBuilder.tsx")).toContain('...(opts.own === false ? { by: "socia" } : {})');
+  });
+});

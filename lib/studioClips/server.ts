@@ -85,7 +85,7 @@ import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
 import { keepMotion, sameCutUntil, type EdlScene } from "./scenes";
 import { motionSpecOn } from "@/lib/motionSpec/server";
-import { designBasis, motionDue, runOf, withRun, withoutRun, type MotionRun } from "@/lib/motionSpec/run";
+import { designBasis, motionDue, runAfterSave, runOf, withRun, withoutRun, type MotionRun, type SavedBy } from "@/lib/motionSpec/run";
 import { coverSpans } from "./oneClip";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -581,7 +581,7 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   const rows = await clipRows(client, row.project_id, ownerId);
@@ -619,9 +619,12 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The automatic check's record is the server's too (lib/studioClips/autoQc.ts): kept through saves, never taken from the browser.
   delete edl.qc;
   if (row.edl?.qc) edl.qc = row.edl.qc;
-  // The motion design's record, like the check's, is the server's own: never taken from the browser.
+  // The motion design's record, like the check's, is the server's own: never taken from the browser. The make screen's
+  // save of a cut nobody has touched leaves it waiting for its design; a save of the person's ends that (run.ts
+  // runAfterSave). Only where the designs are on, so nothing is left waiting for a switch turned on later.
   delete (edl as Edl & { motionRun?: MotionRun }).motionRun;
-  const storedRun = runOf(row.edl);
+  const untouched = !isOwnCutIdx(row.opportunity_idx) && !row.edl?.qc && !row.edl_history?.length && motionSpecOn(ownerId);
+  const storedRun = runAfterSave(runOf(row.edl), by, untouched, now());
   if (storedRun) (edl as Edl & { motionRun?: MotionRun }).motionRun = storedRun;
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
   if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
@@ -1471,13 +1474,13 @@ export async function writeMotionScenes(client: Supa, ownerId: string, wsId: str
 }
 
 /**
- * The editor runs the motion steps on this cut: a design never started on a cut SOCIA made and nobody has saved since
- * (no history: every card on it is SOCIA's, so replacing cards over covers never touches one the person made), one
+ * The editor runs the motion steps on this cut: a design never started on a cut SOCIA made and nobody has changed since
+ * (no history, or only SOCIA's own saves of it, run.ts "fresh": every card on it is SOCIA's), one
  * running elsewhere (the editor waits for it), or a design whose review is due (a reload between the two).
  */
 function motionWanted(edl: Edl, history: Edl[] | null | undefined): boolean {
   const due = motionDue(edl);
-  if (due === "design") return !edl.qc && !history?.length && !(edl.scenes ?? []).some((s) => s.motion);
+  if (due === "design") return !edl.qc && (runOf(edl)?.state === "fresh" || !history?.length) && !(edl.scenes ?? []).some((s) => s.motion);
   return due === "wait" || due === "review";
 }
 
