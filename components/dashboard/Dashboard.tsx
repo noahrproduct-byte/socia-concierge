@@ -45,6 +45,7 @@ import { Bar, CountUp, Details, Reveal, Ring, useMotionOk } from "./motion";
 import YourTasks from "./YourTasks";
 import type { MyTask } from "@/lib/teamWork";
 import { standout } from "@/lib/postVerdicts";
+import { POST_PARAM } from "@/lib/resultsLink";
 import type { PlanRow } from "@/lib/planStage";
 import PlanRows from "./PlanRows";
 import StyleAutoRead from "@/components/StyleAutoRead";
@@ -192,6 +193,20 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const [metric, setMetric] = useState<Metric>(d.series?.views.provenance === "unavailable" ? "engagement" : "views");
   const [compMetric, setCompMetric] = useState<CompetitorMetric>("engagement");
   const [open, setOpen] = useState<PostCard | null>(null);
+  // A published post in Plan links here (lib/resultsLink.ts): open its breakdown, or say why there isn't one.
+  const [postMissing, setPostMissing] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get(POST_PARAM);
+    if (!id) return;
+    const hit = d.posts.find((p) => p.id === id);
+    if (hit) setOpen(hit);
+    else setPostMissing(true);
+    url.searchParams.delete(POST_PARAM);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [more, toggleMore] = useMoreOpen();
   // The chart draws in once; a metric switch shows the new series at once.
   const [chartStill, setChartStill] = useState(true);
@@ -205,7 +220,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
 
   // ---- greeting ----------------------------------------------------------------
   const part = partOfDay(clock);
-  const greeting = d.firstName ? `${part ?? "Welcome back"}, ${d.firstName}` : "Dashboard";
+  const greeting = d.firstName ? `${part ?? "Welcome back"}, ${d.firstName}` : "Home";
 
   // ---- today's one sentence: the account's real schedule and recommendations ---
   const priority = (() => {
@@ -308,6 +323,11 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
 
       {/* The account's video style is read in the background once it is connected (components/StyleAutoRead.tsx). */}
       {d.live && <StyleAutoRead />}
+      {postMissing && (
+        <p className="dash-notice" role="status">
+          SOCIA has no results for that post yet. They show here after the next sync, if it was posted from {d.handle ? `@${d.handle}` : "the connected account"}.
+        </p>
+      )}
       {d.justConnected && (
         <p className="dash-notice" role="status">
           <CheckCircle2 aria-hidden />

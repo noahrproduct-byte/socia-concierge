@@ -55,7 +55,7 @@ const postLine = (p: PostCard) =>
 
 const PAGE_RULES: Record<AskPage, string> = {
   global: "The user asked from the top bar. Answer from the account evidence and point them to the right area with actions.",
-  dashboard: "The user is on the Dashboard. Say what matters most right now, backed by the evidence.",
+  dashboard: "The user is on Home. Say what matters most right now, backed by the evidence.",
   analytics: "The user is on Analytics with the range and metric shown. Explain what happened and why, using the series, KPIs, insights and gaps given.",
   post: "The user is looking at one of their posts. Explain its performance against the account's own medians.",
   competitors: "The user is on Competitors looking at a selected account. Compare only with the measured numbers given; never invent competitor metrics.",

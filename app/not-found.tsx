@@ -26,7 +26,7 @@ export default function NotFound() {
         <h1>This page doesn&apos;t exist</h1>
         <p>The link may be old, or the page moved. Everything you need is still one click away.</p>
         <div className="nf-actions">
-          <Link href="/dashboard" className="s-btn s-btn--primary">Go to Dashboard</Link>
+          <Link href="/dashboard" className="s-btn s-btn--primary">Go to Home</Link>
           <Link href="/" className="s-btn s-btn--ghost">SOCIA home</Link>
         </div>
       </div>

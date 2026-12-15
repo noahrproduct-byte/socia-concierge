@@ -1,94 +1,82 @@
-// The app's main sections, shared by the headbar (a client component that
-// highlights the current group), the phone sheet and the command menu.
-// Pages are user jobs, not technologies, grouped by what the person is doing:
-// reviewing how things went, reading the market, planning, making, and
-// running the account. SOCIA AI is not a destination: it lives inside each of
-// these pages (Ask SOCIA in the headbar and in context).
-export type NavGroup = "overview" | "intelligence" | "plan" | "create" | "manage";
-export type NavEntry = { href: string; label: string; key: string; group: NavGroup };
+// The app's five destinations (Noah, 2026-12-15): Home, Create, Plan, Inbox
+// and Grow. SOCIA is one product, not a list of tools, so the top bar and the
+// phone tab bar link only these five, and each one's pages are tabs inside it
+// (components/HubTabs.tsx). Every page keeps its own address. Settings and
+// Help are in the account menu. Ask SOCIA is a button, not a destination.
+//
+// The order is the loop: see how it's going (Home), make something (Create),
+// line it up (Plan), answer people (Inbox), find the next idea (Grow).
+export type HubKey = "home" | "create" | "plan" | "inbox" | "grow";
+/** `path` decides which page is open; `href` is where the link goes, when that needs a query. */
+export type NavEntry = { path: string; href: string; label: string; key: string; hub: HubKey | null };
 
-export const NAV_GROUPS: { key: NavGroup; label: string }[] = [
-  { key: "overview", label: "Overview" },
-  { key: "intelligence", label: "Intelligence" },
-  { key: "plan", label: "Plan" },
+export const HUBS: { key: HubKey; label: string }[] = [
+  { key: "home", label: "Home" },
   { key: "create", label: "Create" },
-  { key: "manage", label: "Manage" },
+  { key: "plan", label: "Plan" },
+  { key: "inbox", label: "Inbox" },
+  { key: "grow", label: "Grow" },
 ];
 
+const page = (key: string, hub: HubKey | null, label: string, path: string, href = path): NavEntry => ({ key, hub, label, path, href });
+
+/** Every page in the menu order. A hub opens on its first page. */
 export const NAV: NavEntry[] = [
-  { href: "/dashboard", label: "Dashboard", key: "dashboard", group: "overview" },
-  { href: "/roundup", label: "Weekly roundup", key: "roundup", group: "overview" },
-  { href: "/reports", label: "Reports", key: "reports", group: "overview" },
-  { href: "/analytics", label: "Analytics", key: "analytics", group: "intelligence" },
-  // Discover: competitors, trending accounts and Reels in the niche.
-  { href: "/discover", label: "Discover", key: "discover", group: "intelligence" },
-  // Plan: the weekly Content Plan, with the Calendar under it.
-  { href: "/plan", label: "Planner", key: "plan", group: "plan" },
-  { href: "/plan/calendar", label: "Calendar", key: "calendar", group: "plan" },
-  // Autopilot (Growth+): footage uploaded over time turned into video ideas and drafts. In Plan so the More panel shows it.
-  { href: "/autopilot", label: "Autopilot", key: "autopilot", group: "plan" },
-  // The multi-platform composer.
-  { href: "/create", label: "Create post", key: "create", group: "create" },
-  { href: "/studio", label: "Content Studio", key: "studio", group: "create" },
-  { href: "/clipper", label: "AI Clipper", key: "clipper", group: "create" },
-  // AI comment replies (Growth+): drafts a reply to every new comment for approval.
-  { href: "/comments", label: "Comments", key: "comments", group: "manage" },
-  // Contacts (Starter+): commenters and sign-ups, with tags, notes and a sign-up page.
-  { href: "/contacts", label: "Contacts", key: "contacts", group: "manage" },
-  { href: "/settings", label: "Settings", key: "settings", group: "manage" },
+  page("dashboard", "home", "Overview", "/dashboard"),
+  page("analytics", "home", "Analytics", "/analytics"),
+  page("roundup", "home", "Weekly roundup", "/roundup"),
+  page("reports", "home", "Reports", "/reports"),
+  // Content Studio opens on "animate or edit"; rating and the AI Clipper are tiles inside it (components/studio/StudioMode.tsx).
+  page("studio", "create", "Content Studio", "/studio", "/studio?mode=make"),
+  page("create", "create", "Create post", "/create"),
+  page("plan", "plan", "Planner", "/plan"),
+  page("calendar", "plan", "Calendar", "/plan/calendar"),
+  page("autopilot", "plan", "Autopilot", "/autopilot"),
+  page("comments", "inbox", "Comments", "/comments"),
+  page("contacts", "inbox", "Contacts", "/contacts"),
+  page("discover", "grow", "Discover", "/discover"),
+  // The strategy and the growth opportunities it is built from. Its address stays under /plan.
+  page("strategy", "grow", "Strategy", "/plan/strategy"),
+  page("settings", null, "Settings", "/settings"),
 ];
 
-/**
- * The dock: the four daily destinations, linked directly from the floating
- * headbar on desktop and from the bottom tab bar on phones (redesign brief,
- * 2026-11-03; order by Noah, 2026-11-05: how it went before what's next):
- * Dashboard (Analytics folded into it, 2026-11-20), Planner, Content Studio and Inbox. Discover, Studio,
- * Reports, the weekly roundup and Settings sit one click deeper, in the More
- * panel and the command menu. `also` lists sections that light up the same
- * dock item.
- */
-export const DOCK: { key: string; label: string; also?: string[] }[] = [
-  { key: "dashboard", label: "Dashboard", also: ["analytics"] },
-  // Planner: the plan, the Calendar and the post builder are one flow (Umar, 2026-11-21).
-  { key: "plan", label: "Planner", also: ["calendar", "create"] },
-  // Content Studio holds the AI Clipper too (its tile), so it lights it.
-  { key: "studio", label: "Content Studio", also: ["clipper"] },
-  { key: "comments", label: "Inbox" },
-];
+/** Pages that belong to another page's tab: the AI Clipper is one of Content Studio's tools. */
+const PART_OF: Record<string, string> = { "/clipper": "studio", "/ai-studio": "studio" };
 
-/** Groups the More panel leaves out: every section in them is one press from the dock (Planner, Content Studio). */
-export const MORE_HIDDEN: NavGroup[] = ["create"];
-
-/** The dock item a section lights up ("calendar" → "plan"), or null when it isn't on the dock. */
-export function dockKeyFor(key: string | null): string | null {
-  if (!key) return null;
-  return DOCK.find((d) => d.key === key || d.also?.includes(key))?.key ?? null;
-}
-
-/** Help is a link in the Manage group, not a section: it opens the FAQ on the public site. */
+/** Help is in the account menu: it opens the FAQ on the public site. */
 export const HELP = { href: "/#faq", label: "Help" } as const;
 
-/** Which section a path belongs to ("/analytics", "/analytics/x" → "analytics"). The longest match wins, so "/plan/calendar" is the Calendar, not the plan. */
+const under = (pathname: string, path: string) => pathname === path || pathname.startsWith(`${path}/`);
+
+/** Which page a path belongs to ("/analytics/x" → "analytics"). The longest match wins, so "/plan/calendar" is the Calendar. */
 export function activeNavKey(pathname: string | null): string | null {
   if (!pathname) return null;
-  const hits = NAV.filter((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
-  return hits.sort((a, b) => b.href.length - a.href.length)[0]?.key ?? null;
+  const part = Object.keys(PART_OF).find((p) => under(pathname, p));
+  if (part) return PART_OF[part];
+  const hits = NAV.filter((n) => under(pathname, n.path));
+  return hits.sort((a, b) => b.path.length - a.path.length)[0]?.key ?? null;
 }
 
-/** Which group a path belongs to, for the headbar's indicator. */
-export function activeNavGroup(pathname: string | null): NavGroup | null {
+/** Which of the five a path belongs to, or null (Settings, admin pages). */
+export function activeHub(pathname: string | null): HubKey | null {
   const key = activeNavKey(pathname);
-  return NAV.find((n) => n.key === key)?.group ?? null;
+  return NAV.find((n) => n.key === key)?.hub ?? null;
 }
 
-/** A section's place in the menu order (-1 off the menu), so page transitions know which way to move. */
+/** A hub's pages, in tab order. */
+export const hubPages = (hub: HubKey): NavEntry[] => NAV.filter((n) => n.hub === hub);
+
+/** Where a hub's link goes: its first page. */
+export const hubHref = (hub: HubKey): string => hubPages(hub)[0].href;
+
+/** A page's place in the menu order (-1 off the menu), so page transitions know which way to move. */
 export function navIndex(pathname: string | null): number {
   const key = activeNavKey(pathname);
   return NAV.findIndex((n) => n.key === key);
 }
 
-/** The section's label for the phone headbar: the dock's short name when it has one. */
+/** The name the phone's top bar shows: the destination, or the page when it is outside the five. */
 export function activeNavLabel(pathname: string | null): string {
-  const key = activeNavKey(pathname);
-  return (key === "calendar" ? "Calendar" : DOCK.find((d) => d.key === key)?.label) ?? NAV.find((n) => n.key === key)?.label ?? "SOCIA";
+  const hub = activeHub(pathname);
+  return HUBS.find((h) => h.key === hub)?.label ?? NAV.find((n) => n.key === activeNavKey(pathname))?.label ?? "SOCIA";
 }

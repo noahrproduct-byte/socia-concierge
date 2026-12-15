@@ -1,8 +1,8 @@
 "use client";
 
-// The All sections panel: the workspace switcher, every section grouped, Help
-// and the account row. A panel at the right edge on desktops (opened from the
-// dock's All sections button), the full screen on phones (the menu button).
+// The phone's account sheet: the workspace switcher, search, Settings, Help
+// and the account row, opened from the menu button in the top bar. The five
+// destinations are in the tab bar, not here.
 // It closes itself when the route changes.
 
 import { useEffect, type ReactNode } from "react";
@@ -24,13 +24,13 @@ export default function MobileSheet({ open, onOpenChange, children }: { open: bo
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className="s-sheet-backdrop" />
-        <DialogPrimitive.Popup className="s-sheet s-scroll" aria-label="All sections">
+        <DialogPrimitive.Popup className="s-sheet s-scroll" aria-label="Account and brands">
           <div className="s-sheet-head">
             <Link href="/dashboard" className="s-brand" onClick={() => onOpenChange(false)}>
               <BrandMark size={22} />
               SOCIA
             </Link>
-            <DialogPrimitive.Close render={<IconButton label="Close all sections" />}>
+            <DialogPrimitive.Close render={<IconButton label="Close" />}>
               <X />
             </DialogPrimitive.Close>
           </div>
