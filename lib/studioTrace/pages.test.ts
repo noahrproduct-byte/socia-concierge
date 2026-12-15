@@ -90,14 +90,16 @@ describe("an account that uses YouTube", () => {
   it("an admin is shown no words of somebody else's, also when the lookup fails", async () => {
     expect(await one("1")).toContain(SAID); // no channel: shown
     for (const yt of [{ data: [{}] }, { error: { code: "500" } }]) {
-      h.tables.youtube_connections = yt;
+      h.tables.youtube_accounts = yt;
       const o = await one("1");
       expect(o).not.toContain("3.1x");
       expect(o).toContain("The words of this step are left out");
+      for (const html of [o, await list()]) expect(html).not.toMatch(/Bakery|Say the time first|Couldn&#x27;t load/);
+      expect(await list()).toContain("Title left out");
     }
   });
   it("an admin is shown their own", async () => {
-    h.tables.youtube_connections = { data: [{}] };
+    h.tables.youtube_accounts = { data: [{}] };
     h.user = { id: "u", email: "admin@x.test" };
     expect(await one("1")).toContain(SAID);
   });

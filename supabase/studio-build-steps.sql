@@ -47,3 +47,38 @@ create index if not exists studio_build_steps_workspace on public.studio_build_s
 alter table public.studio_build_steps enable row level security;
 revoke all on public.studio_build_steps from anon, authenticated;
 grant select, insert, update, delete on public.studio_build_steps to service_role;
+
+-- Accounts that have, or ever had, a YouTube channel connected. SOCIA promises that people don't read what it gets from
+-- one, and what SOCIA wrote while it knew a channel's results outlives the connection, so the mark stays after the
+-- channel is disconnected, until the account is deleted. The step record keeps no words for these accounts
+-- (lib/studioTrace/youtube.ts). It holds the account's id and a date, nothing about the channel.
+create table if not exists public.youtube_accounts (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  since timestamptz not null default now()
+);
+alter table public.youtube_accounts enable row level security;
+revoke all on public.youtube_accounts from anon, authenticated;
+grant select, insert, update, delete on public.youtube_accounts to service_role;
+
+-- Marked by the database itself as a channel is connected, whichever code connects it.
+create or replace function public.mark_youtube_account() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.youtube_accounts (user_id) values (new.user_id) on conflict do nothing;
+  return new;
+end $$;
+revoke all on function public.mark_youtube_account() from public, anon, authenticated;
+drop trigger if exists mark_youtube_account on public.youtube_connections;
+create trigger mark_youtube_account after insert on public.youtube_connections for each row execute function public.mark_youtube_account();
+
+-- Those from before this file: connected now, posted to YouTube, or a YouTube video linked to a plan or to Autopilot.
+insert into public.youtube_accounts (user_id)
+  select user_id from public.youtube_connections
+  union select user_id from public.post_destinations where platform = 'youtube'
+  union select user_id from public.plans where data @> '{"weeklyPlan":[{"posted":{"platform":"youtube"}}]}'
+on conflict do nothing;
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'autopilot_opportunities' and column_name = 'posted') then
+    execute $q$insert into public.youtube_accounts (user_id) select distinct user_id from public.autopilot_opportunities where posted->>'platform' = 'youtube' on conflict do nothing$q$;
+  end if;
+end $$;

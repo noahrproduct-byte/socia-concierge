@@ -11,6 +11,8 @@ export type CutGraphic = { kind: string; text: string; at: number | null; dur: n
 export type CutSummary = {
   sec: number; shots: CutShot[]; lines: CutLine[]; graphics: CutGraphic[];
   captions: boolean; theme: string | null; ending: string | null; music: string | null; voiceover: boolean;
+  /** Its words were left out (./youtube.ts): texts are empty, and the ending, music and theme say nothing. */
+  wordless?: boolean;
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -63,6 +65,8 @@ function pairs<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): { kept: [T, T]
   return { kept, gone, came: left };
 }
 
+const capped = (out: string[]) => (out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX), `${out.length - CHANGES_MAX} more changes not listed.`] : out);
+
 /** What changed from one cut to the next, one plain sentence each; empty when nothing did. `clipName` names a clip. */
 export function cutChanges(a: CutSummary, b: CutSummary, clipName: (id: string) => string = () => "a clip"): string[] {
   const out: string[] = [];
@@ -75,6 +79,14 @@ export function cutChanges(a: CutSummary, b: CutSummary, clipName: (id: string) 
     if (Math.abs(x.in - y.in) >= SAME || Math.abs(x.out - y.out) >= SAME) out.push(`The shot at ${s1(x.at)} (${clipName(x.clip)}) now uses ${s1(y.in)} to ${s1(y.out)} of the clip, was ${s1(x.in)} to ${s1(x.out)}.`);
     if ((x.join ?? "cut") !== (y.join ?? "cut")) out.push(`The join into the shot at ${s1(y.at)} is now ${y.join ?? "a plain cut"}, was ${x.join ?? "a plain cut"}.`);
   }
+  if (a.captions !== b.captions) out.push(`Captions are now ${b.captions ? "on" : "off"}.`);
+  if (a.voiceover !== b.voiceover) out.push(`The voiceover is now ${b.voiceover ? "on" : "off"}.`);
+  // Without their words, texts can't be told apart: only how many there are is known.
+  if (a.wordless || b.wordless) {
+    if (a.lines.length !== b.lines.length) out.push(`Text lines went from ${a.lines.length} to ${b.lines.length}.`);
+    if (a.graphics.length !== b.graphics.length) out.push(`Graphics went from ${a.graphics.length} to ${b.graphics.length}.`);
+    return capped(out);
+  }
   const lines = pairs(a.lines, b.lines, (x, y) => x.text === y.text);
   for (const l of lines.gone) out.push(`Took out the text "${l.text}" at ${s1(l.at)}.`);
   for (const l of lines.came) out.push(`Added the text "${l.text}" at ${s1(l.at)}.`);
@@ -84,10 +96,8 @@ export function cutChanges(a: CutSummary, b: CutSummary, clipName: (id: string) 
   for (const g of cards.gone) out.push(`Took out the ${named(g)} at ${at(g.at)}.`);
   for (const g of cards.came) out.push(`Added the ${named(g)} at ${at(g.at)}.`);
   for (const [x, y] of cards.kept) if (x.at !== y.at && (x.at == null || y.at == null || Math.abs(x.at - y.at) >= SAME)) out.push(`Moved the ${named(x)} from ${at(x.at)} to ${at(y.at)}.`);
-  if (a.captions !== b.captions) out.push(`Captions are now ${b.captions ? "on" : "off"}.`);
   if (a.theme !== b.theme) out.push(`The theme is now ${b.theme ?? "none"}, was ${a.theme ?? "none"}.`);
   if (a.ending !== b.ending) out.push(b.ending ? `The ending now says "${b.ending}".` : "Took out the ending.");
   if (a.music !== b.music) out.push(b.music ? `The music is now "${b.music}".` : "Took out the music.");
-  if (a.voiceover !== b.voiceover) out.push(`The voiceover is now ${b.voiceover ? "on" : "off"}.`);
-  return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX), `${out.length - CHANGES_MAX} more changes not listed.`] : out;
+  return capped(out);
 }

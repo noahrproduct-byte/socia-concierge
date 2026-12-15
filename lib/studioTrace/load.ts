@@ -12,8 +12,8 @@ const LINE = "id, run_id, stage, seq, kind, name, model, reasoning, cut, input_t
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
-/** `title` and `email`: null when they couldn't be read. An account with no email has "". */
-export type VideoLine = { id: string; title: string | null; email: string | null; startedAt: string; outcome: Outcome; cost: Cost; errors: number };
+/** `title` and `email`: null when they couldn't be read. An account with no email has "". `hidden`: the account's words are not for this viewer (./youtube.ts). */
+export type VideoLine = { id: string; hidden: boolean; title: string | null; email: string | null; startedAt: string; outcome: Outcome; cost: Cost; errors: number };
 const titled = (t: string | null | undefined): string => t?.trim() || "Untitled project";
 
 const emailOf = async (svc: Svc, id: string): Promise<string | null> => {
@@ -22,7 +22,7 @@ const emailOf = async (svc: Svc, id: string): Promise<string | null> => {
 };
 
 /** The last videos SOCIA started making, newest first, each with its AI cost so far. `before`: the older ones. */
-export async function recentVideos(before?: string | null, now = new Date()): Promise<{ videos: VideoLine[]; older: string | null } | null> {
+export async function recentVideos(before: string | null | undefined, viewerId: string, now = new Date()): Promise<{ videos: VideoLine[]; older: string | null } | null> {
   const svc = createServiceClient();
   if (!svc) return null;
   // One row for each cut: its run's first step, written before its first Claude call.
@@ -35,22 +35,24 @@ export async function recentVideos(before?: string | null, now = new Date()): Pr
   if (!cuts.length) return { videos: [], older: null };
   const builds = cuts.flatMap((c) => (c.build_id ? [c.build_id] : [])), runs = cuts.map((c) => c.run_id);
   const facts = "run_id, build_id, kind, name, cost_micros, error";
-  const [byBuild, byRun, projects, emails] = await Promise.all([
+  const owners = [...new Set(cuts.map((c) => c.user_id))];
+  const [byBuild, byRun, projects, emails, hiding] = await Promise.all([
     builds.length ? svc.from(STEPS_TABLE).select(facts).in("build_id", builds).or("kind.eq.ai,error.not.is.null") : { data: [], error: null },
     svc.from(STEPS_TABLE).select(facts).in("run_id", runs).is("build_id", null).or("kind.eq.ai,error.not.is.null"),
     svc.from("studio_projects").select("id, title").in("id", cuts.flatMap((c) => (c.project_id ? [c.project_id] : []))),
-    Promise.all([...new Set(cuts.map((c) => c.user_id))].map(async (id) => [id, await emailOf(svc, id)] as const)),
+    Promise.all(owners.map(async (id) => [id, await emailOf(svc, id)] as const)),
+    Promise.all(owners.map(async (id) => (id !== viewerId && (await usesYouTube(svc, id)) ? [id] : []))),
   ]);
   if (byBuild.error || byRun.error) return null;
   type Fact = { run_id: string; build_id: string | null; kind: string; name: string; cost_micros: number | null; error: string | null };
   const rows = [...(byBuild.data ?? []), ...(byRun.data ?? [])] as Fact[];
   const titles = new Map(((projects.data ?? []) as { id: string; title: string | null }[]).map((p) => [p.id, p.title]));
-  const mail = new Map(emails);
+  const mail = new Map(emails), hidden = new Set(hiding.flat());
   return {
     videos: cuts.map((c) => {
       const mine = rows.filter((r) => (c.build_id ? r.build_id === c.build_id : r.run_id === c.run_id));
       return {
-        id: c.build_id ?? c.run_id, title: projects.error || !c.project_id || !titles.has(c.project_id) ? null : titled(titles.get(c.project_id)), email: mail.get(c.user_id) ?? null, startedAt: c.created_at,
+        id: c.build_id ?? c.run_id, hidden: hidden.has(c.user_id), title: hidden.has(c.user_id) || projects.error || !c.project_id || !titles.has(c.project_id) ? null : titled(titles.get(c.project_id)), email: mail.get(c.user_id) ?? null, startedAt: c.created_at,
         outcome: outcomeOf({ buildId: c.build_id, startedAt: c.created_at, stopped: mine.some((r) => r.name === "Stopped") }, now),
         cost: costOf(mine), errors: mine.filter((r) => r.error).length,
       };
@@ -60,6 +62,7 @@ export async function recentVideos(before?: string | null, now = new Date()): Pr
 }
 
 export type VideoSteps = {
+  /** The account's words are not for this viewer: no title, prompt or words of a step (./youtube.ts). */ hidden: boolean;
   title: string | null; email: string | null; prompt: string | null; /** What couldn't be read, in words. */ unread: string[];
   projectId: string | null; buildId: string | null; rows: StepLine[]; clips: Record<string, string> | null; /** The steps of SOCIA's code and of the browser that kept something more to read. */ more: number[]; open: StepTexts | null };
 
@@ -101,11 +104,11 @@ export async function videoSteps(id: string, stepId: number | null, viewerId: st
   const all = [...((earlier?.data ?? []) as unknown as StepLine[]), ...rows];
   const more = await svc.from(STEPS_TABLE).select("id").in("run_id", [...new Set(all.map((r) => r.run_id))]).neq("kind", "ai").not("detail", "is", null).limit(1000);
   const unread = [
-    project?.error || !project?.data ? "the project's title" : null, email == null ? "the account's email" : null, build?.error ? "what the customer typed" : null,
+    !hidden && (project?.error || !project?.data) ? "the project's title" : null, email == null ? "the account's email" : null, !hidden && build?.error ? "what the customer typed" : null,
     !clips || clips.error ? "the clips' names" : null, more.error ? "which steps have details" : null, stepId && !open?.data ? "the words of the step you opened" : null,
   ].filter((x): x is string => x != null);
   return {
-    unread, title: project?.error || !project?.data ? null : titled((project.data as { title?: string | null }).title), email, prompt: made?.prompt ?? null, projectId, buildId,
+    hidden, unread, title: hidden || project?.error || !project?.data ? null : titled((project.data as { title?: string | null }).title), email, prompt: hidden ? null : made?.prompt ?? null, projectId, buildId,
     rows: hidden ? all.map(withoutWords) : all, more: hidden ? [] : ((more.data ?? []) as { id: number }[]).map((r) => r.id),
     clips: !clips || clips.error ? null : Object.fromEntries(((clips.data ?? []) as { id: string; position: number }[]).map((c) => [c.id, clipLabel(c.position)])),
     open: !open?.data ? null : hidden ? { id: (open.data as StepTexts).id, instructions: null, input: null, output: null, detail: { withheld: WITHHELD } } : (open.data as StepTexts),

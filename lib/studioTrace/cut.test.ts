@@ -1,3 +1,6 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { VideoStepsView } from "@/components/admin/VideoStepsView";
+import { withoutWords } from "./youtube";
 import { describe, expect, it } from "vitest";
 import { cutChanges, cutSummary, type CutSummary } from "./cut";
 import { costOf, costWords, dollars, outcomeOf, shownRuns, type StepLine } from "./view";
@@ -65,6 +68,15 @@ describe("the page's steps", () => {
   });
   it("leaves the cut's notes out: a model may have written results into them", () => {
     expect(JSON.stringify(cutSummary(edl({ notes: ["your last Short did 3.1x"] })))).not.toContain("3.1x");
+  });
+  it("with its words left out, never says nothing changed or quotes a text: only the shots and counts are told", () => {
+    const a = withoutWords({ kind: "code", cut: cutSummary(edl({ text: [{ id: "t", at: 0, end: 1, role: "mid", text: "One" }] })) }).cut!;
+    const b = withoutWords({ kind: "code", cut: cutSummary(edl({ text: [{ id: "t", at: 0, end: 1, role: "mid", text: "Two" }, { id: "u", at: 1, end: 2, role: "mid", text: "Three" }] })) }).cut!;
+    expect(cutChanges(a, b)).toEqual(["Text lines went from 1 to 2."]);
+    const step = (id: number, cut: typeof a) => ({ id, run_id: "r", stage: "cut", seq: id, kind: "code", name: "Step", model: null, reasoning: null, cut, input_tokens: null, output_tokens: null, thinking_tokens: null, cost_micros: null, ms: null, error: null, created_at: "2026-12-15T10:00:00Z" }) as const;
+    const html = renderToStaticMarkup(VideoStepsView({ href: "/x", v: { hidden: false, unread: [], title: "T", email: "", prompt: null, projectId: null, buildId: null, clips: {}, more: [], open: null, rows: [step(1, a), step(2, a)] } }));
+    expect(html).toContain("A change to the words would not show here.");
+    expect(html).not.toContain("No change to the cut.");
   });
   it("never shows a small cost as nothing", () => { expect(dollars(300)).toBe("$0.0003"); expect(dollars(0)).toBe("$0"); expect(dollars(231_000)).toBe("$0.23"); });
 });

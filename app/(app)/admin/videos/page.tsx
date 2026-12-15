@@ -15,7 +15,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
   const { user } = await getViewer();
   if (!user) redirect("/login");
   if (!isAdminEmail(user.email)) notFound();
-  const got = await recentVideos((await searchParams).before);
+  const got = await recentVideos((await searchParams).before, user.id);
   return (
     <>
       <PageHeader title="How videos were made" sub="Open a video to see each step SOCIA took, why, what it changed and what it cost. Steps are kept for 30 days. Only admins see this page." />

@@ -98,25 +98,22 @@ describe("an account that uses YouTube: people are not to read what its channel 
   };
 
   it.each([
-    ["connected", { youtube_connections: { data: [{}] } }], ["posted to before, since disconnected", { post_destinations: { data: [{}] } }],
-    ["linked to an Autopilot video", { autopilot_opportunities: { data: [{}] } }], ["linked to a planned video", { plans: { data: [{}] } }],
-    ["that can't be looked up", { youtube_connections: { error: { code: "500" } } }],
+    ["connected now or before", { youtube_accounts: { data: [{}] } }], ["that can't be looked up", { youtube_accounts: { error: { code: "500" } } }], ["nobody can mark yet", { youtube_accounts: { error: { code: "PGRST205" } } }],
   ])("a channel %s: no words are kept in any step of any run; the time, cost and shape of the cut are", async (_w, yt) => {
     db.yt = yt;
     await everyWay();
     expect(db.rows).toHaveLength(7);
     expect(JSON.stringify(db.rows)).not.toMatch(/3\.1|median/);
     expect(db.rows.find((r) => r.name === "studio_edl")).toMatchObject({ instructions: null, input: null, output: null, reasoning: null, detail: { withheld: "youtube" }, input_tokens: 1000 });
-    expect(db.rows.find((r) => r.name === "Saved the cut")).toMatchObject({ detail: null, cut: { sec: 4, shots: [{ clip: "c1" }], lines: [{ at: 0, end: 1 }] } });
+    expect(db.rows.find((r) => r.name === "Saved the cut")).toMatchObject({ detail: null, cut: { wordless: true, sec: 4, shots: [{ clip: "c1" }], lines: [{ at: 0, end: 1, text: "" }] } });
   });
-  it("with no channel, the words are kept, and it is asked once a run; a column not made yet holds none", async () => {
-    db.yt = { autopilot_opportunities: { error: { code: "42703" } } };
+  it("with no channel, the words are kept, and it is asked once a run", async () => {
     await everyWay();
     expect(db.rows.filter((r) => JSON.stringify(r).includes(SAID))).toHaveLength(7);
-    expect(db.asked).toBe(3 * 4);
+    expect(db.asked).toBe(3);
   });
   it("an admin's own account is kept whole; nobody else's is, also where no admin is listed", async () => {
-    db.yt = { youtube_connections: { data: [{}] } };
+    db.yt = { youtube_accounts: { data: [{}] } };
     await everyWay();
     vi.stubEnv("ADMIN_EMAILS", "boss@x.test");
     await everyWay();

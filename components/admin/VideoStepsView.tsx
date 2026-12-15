@@ -9,6 +9,7 @@ import { costOf, costWords, dollars, KIND_NAME, OUTCOME_NAME, seconds, shownRuns
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago", timeZoneName: "short" });
 export const emailWords = (email: string | null) => (email == null ? "Email couldn't be read" : email || "No email on this account");
 const listed = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const LEFT_OUT = "They may draw on results from a YouTube channel, which SOCIA promises people don't read.";
 /** The changes shown before the rest are folded. */
 const SHOWN = 6;
 
@@ -22,7 +23,7 @@ export function VideoListView({ videos, older, base = "/admin/videos" }: { video
           <tbody>
             {videos.map((v) => (
               <tr key={v.id}>
-                <td className="id"><Link className="s-link" href={`${base}/${v.id}`}>{v.title ?? "Title couldn't be read"}</Link><span className="sub">{emailWords(v.email)}, {when(v.startedAt)}</span></td>
+                <td className="id"><Link className="s-link" href={`${base}/${v.id}`}>{v.hidden ? "Title left out" : v.title ?? "Title couldn't be read"}</Link><span className="sub">{emailWords(v.email)}, {when(v.startedAt)}</span></td>
                 <td className="key">{OUTCOME_NAME[v.outcome]}</td>
                 <td className="num" data-label="AI calls">{v.cost.calls}</td>
                 <td className="num" data-label="AI cost">{costWords(v.cost) ?? <Unavailable compact reason={UNKNOWN_COST} />}</td>
@@ -46,6 +47,7 @@ export function VideoStepsView({ v, href }: { v: VideoSteps; href: string }) {
   return (
     <div style={{ display: "grid", gap: "var(--gap)" }}>
       {v.unread.length > 0 && <ErrorBlock what={listed(v.unread)} />}
+      {(v.hidden || v.rows.some((r) => r.cut?.wordless)) && <Card><p>The words are left out of this page: what was typed, what SOCIA&apos;s AI was given and answered, and the text on screen. {LEFT_OUT}</p></Card>}
       <KpiStrip cols={4}>
         <KpiCell label="AI calls" value={String(ai.length)} />
         <KpiCell label="AI cost" value={costWords(cost)} reason={UNKNOWN_COST} note={cost.unknown && cost.unknown < cost.calls ? `${cost.unknown} of ${cost.calls} calls gave no cost` : "Watching the clips included"} />
@@ -62,7 +64,7 @@ export function VideoStepsView({ v, href }: { v: VideoSteps; href: string }) {
               <tbody>
                 {run.steps.map((s) => (
                   <tr key={s.id} id={`step-${s.id}`} style={{ scrollMarginTop: 120 }}>
-                    <td style={{ verticalAlign: "top" }}><StepCell s={s} href={href} more={s.kind === "ai" || v.more.includes(s.id)} open={v.open?.id === s.id ? v.open : null} /></td>
+                    <td style={{ verticalAlign: "top" }}><StepCell s={s} href={href} more={!v.hidden && (s.kind === "ai" || v.more.includes(s.id))} open={v.open?.id === s.id ? v.open : null} /></td>
                     <td className="key" style={{ verticalAlign: "top" }}><Chip>{KIND_NAME[s.kind] ?? s.kind}</Chip></td>
                     <td className="num" data-label="Time" style={{ verticalAlign: "top", whiteSpace: "nowrap" }}>{s.ms != null ? seconds(s.ms) : <Unavailable compact reason="Only AI calls are timed." />}</td>
                     <td className="num" data-label="AI cost" style={{ verticalAlign: "top", whiteSpace: "nowrap" }}>{s.cost_micros != null ? dollars(Number(s.cost_micros)) : <Unavailable compact reason={s.kind === "ai" ? "The call gave no usage numbers." : "Not an AI call."} />}</td>
@@ -85,12 +87,12 @@ function StepCell({ s, href, more, open }: { s: ShownStep; href: string; more: b
       <div><b style={{ fontWeight: "var(--fw-medium)" }}>{stepName(s)}</b>{s.kind === "ai" && <span className="sub">{[s.model, s.input_tokens != null ? `${s.input_tokens.toLocaleString("en-US")} tokens in` : null, s.output_tokens != null ? `${s.output_tokens.toLocaleString("en-US")} out` : null, s.thinking_tokens ? `${s.thinking_tokens.toLocaleString("en-US")} of them reasoning` : null].filter(Boolean).join(", ")}</span>}</div>
       {s.error && <p style={{ color: "var(--negative-ink)", overflowWrap: "anywhere" }}>{s.error}</p>}
       {s.start && s.cut && <p>The first cut: {s.cut.shots.length} {s.cut.shots.length === 1 ? "shot" : "shots"}, {s.cut.sec.toFixed(1)} s, {s.cut.lines.length} text {s.cut.lines.length === 1 ? "line" : "lines"}.</p>}
-      {c && !c.length && <p style={{ color: "var(--ink-3)" }}>No change to the cut.</p>}
+      {c && !c.length && <p style={{ color: "var(--ink-3)" }}>{s.cut?.wordless ? "No change to the shots. A change to the words would not show here." : "No change to the cut."}</p>}
       {c && c.length > 0 && <Changes items={c.slice(0, SHOWN)} />}
       {c && c.length > SHOWN && <details><summary>{c.length - SHOWN} more {c.length - SHOWN === 1 ? "change" : "changes"}</summary><Changes items={c.slice(SHOWN)} /></details>}
       {s.reasoning && <details><summary>Its reasoning, summed up by the model</summary><Text label="Reasoning" value={s.reasoning} /></details>}
       {open && withheld(open) ? (
-        <p style={{ color: "var(--ink-3)" }}>The words of this step are left out. This account uses a YouTube channel, SOCIA&apos;s AI may have been told its results, and SOCIA promises that people don&apos;t read those.</p>
+        <p style={{ color: "var(--ink-3)" }}>The words of this step are left out. {LEFT_OUT}</p>
       ) : open ? (
         <>
           <Text label={s.kind === "ai" ? "What it answered" : "Details"} title value={s.kind === "ai" ? pretty(open.output) : open.detail == null ? null : JSON.stringify(open.detail, null, 2)} />
