@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { recordBuild, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY, aiFailureKind } from "@/lib/aiStatus";
 import { requireFeature, requireUsage } from "@/lib/planGuard";
 import { markCutCounted } from "@/lib/studioClips/cutMeter";
@@ -56,7 +57,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 }
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("cut", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -104,6 +105,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (u.denied) return u.denied;
     release = u.release;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: project.id });
     let ref: { name: string; breakdown: NonNullable<ReturnType<typeof cleanBreakdown>>; brief: string } | null = null;
     if (reference) {
       const { raw } = await breakDownOnce(reference, acct, { workspaceId: ctx.workspace?.id ?? null });
@@ -162,6 +164,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // check false: the make screen checks the cut against the request at the end of its own steps.
     const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge, check: body?.check !== false, plan: body?.creativePlan });
     release = null;
+    recordBuild(build.id);
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);
     // "Make a video like this" from a public Reel: the Reel's link as the brand's reference video, only for an account
@@ -181,4 +184,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const kind = aiFailureKind(e);
     return NextResponse.json({ error: kind === "failed" ? publicMessage("studio/projects/[id]/brief", e, "SOCIA couldn't make that cut. Try again.") : AI_UNAVAILABLE_COPY[kind] }, { status: 500 });
   }
-}
+});

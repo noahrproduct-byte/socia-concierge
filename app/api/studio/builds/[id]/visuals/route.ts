@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { coverNote } from "@/lib/studioClips/oneClip";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
@@ -20,7 +21,7 @@ export const maxDuration = 120;
 // the moments worth a picture and draws them (lib/studioClips/visualsModel.ts).
 // The answer is the cut's scenes with the pictures in; nothing is written
 // here, the editor saves it with the cut. Capped per user per hour.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("visuals", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -38,6 +39,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!data) return buildMissing(ctx, id);
     const known = new Set(data.sources.map((s) => s.clipId));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: data.build.projectId, buildId: id });
+    cutReceived(body.edl, { prompt, wanted: body.wanted ?? null });
     const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));
     const said = tokens(body.edl, words).map((t) => ({ text: t.text, key: t.key, sec: t.startMs / 1000 }));
     // No talking, or every shot already has the number the person asked for: no pictures over it.
@@ -61,6 +64,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         break;
       }
     }
+    cutAfter("Placed the graphics", { ...body.edl, scenes });
     return NextResponse.json({ scenes, pictures: scenes.filter((s) => s.kind === "picture").length, effects: scenes.filter((s) => s.kind === "effect").length });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
@@ -69,4 +73,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     console.error("[studio] visuals:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "The pictures couldn't be made this time." }, { status: 500 });
   }
-}
+});

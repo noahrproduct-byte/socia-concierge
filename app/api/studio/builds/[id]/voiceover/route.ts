@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { noteStep, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { requireFeature, requireUsage } from "@/lib/planGuard";
@@ -34,7 +35,7 @@ function voiceErr(e: VoiceError) {
   return NextResponse.json({ error: e.message, kind: e.kind, notConfigured: e.kind === "not_configured" }, { status: e.kind === "busy" ? 429 : e.kind === "not_configured" ? 503 : e.kind === "rejected" ? 400 : 502 });
 }
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("voiceover", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -75,12 +76,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (u.denied) return u.denied;
     try {
       const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx));
+      recordFor({ ownerId: ctx.ownerId, wsId, projectId: row.project_id, buildId: id });
       const out = await makeVoiceover(ctx.client, {
         ownerId: ctx.ownerId, wsId, buildId: id, acct, auto, why,
         voiceId: typeof body.voiceId === "string" ? body.voiceId.slice(0, 64) : null,
         rewrite: body.rewrite === true, edits,
         notes: typeof body.notes === "string" ? body.notes.replace(/\u2014/g, ",").trim().slice(0, VOICE_NOTES_MAX) || null : null,
       });
+      noteStep("Voiced the script", { made: out.made, voiceover: out.voiceover, overrunSec: out.overrunSec });
       if (!out.made) await u.release();
       return NextResponse.json({ state: auto ? "added" : "voiced", ...out, usage: out.made ? u.usage : null });
     } catch (e) {
@@ -101,7 +104,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const kind = aiFailure("studio/builds/voiceover", e);
     return NextResponse.json({ error: kind === "failed" ? publicMessage("studio/builds/[id]/voiceover", e, "SOCIA couldn't make the voiceover. Try again.") : AI_UNAVAILABLE_COPY[kind] }, { status: 500 });
   }
-}
+});
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

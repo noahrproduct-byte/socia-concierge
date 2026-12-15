@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cutAfter, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -38,7 +39,7 @@ const CLAIM_SECONDS = 30 * 24 * 3600;
 /** The latest a waiting request stops waiting, from the request's own start: a clean answer well inside maxDuration. */
 const WAIT_UNTIL_MS = 280_000;
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("motion_design", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const begun = Date.now();
   const { id } = await params;
   const r = await studioRequest();
@@ -100,6 +101,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (claim === "limited") return await waitPast(step === "design" ? "wait" : "review");
     // From here the step is paid for and recorded on the cut: it ends designed or done, never started again.
     paying = true;
+    recordFor({ ownerId: ctx.ownerId, wsId, projectId: data.build.projectId, buildId: id }, step === "review" ? "motion_review" : "motion_design");
+    cutAfter("Cut to design for", edl);
     if (step === "design") await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "running", at: now() });
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
@@ -116,6 +119,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }) : null;
       if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
       paying = false;
+      cutAfter("Placed the designed moments", out ?? edl, done.map((d) => ({ at: d.moment.at, why: d.moment.why, made: Boolean(d.spec), tries: d.tries, errors: d.errors })));
       return NextResponse.json({ ...(out ? { edl: out } : { done: true }), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
     }
 
@@ -140,6 +144,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }) : null;
     if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
     paying = false;
+    cutAfter("Designed moments after their review", out ?? edl, { verdicts });
     return NextResponse.json({ ...(out ? { edl: out } : { done: true }), verdicts });
   } catch (e) {
     // A step that failed after it started is over: it is never started (or paid for) again.
@@ -150,7 +155,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     console.error("[studio] motion spec:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: step === "review" ? "SOCIA couldn't review the designed moments this time." : "SOCIA couldn't design the moments this time." }, { status: 500 });
   }
-}
+});
 
 /** The frames sent, checked as the rendered review's are: JPEG base64 only, bounded. */
 function framesOf(v: unknown): MotionFrame[] {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { recordFor, withSteps } from "@/lib/studioTrace/record";
 import { isEditStyle } from "@/lib/studioClips/profiles";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
@@ -18,7 +19,7 @@ export const maxDuration = 300;
 // (faster, more energetic, more professional, shorter, different hook, use
 // different clips). Capped per build (MAX_REGENERATIONS); the previous cut
 // goes to history, so Undo gets it back.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("remake", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -44,6 +45,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const limited = await perUserLimit(ctx.ownerId, "clip_edl", 40, "video edits");
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id });
     const build = await regenerateBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, directive, acct, style, ...(directive === "asked" ? { ask } : {}) });
     return NextResponse.json(build);
   } catch (e) {
@@ -53,4 +55,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const kind = aiFailure("studio/builds/regenerate", e);
     return NextResponse.json({ error: kind === "failed" ? (msg || "Regenerating failed. Try again.") : AI_UNAVAILABLE_COPY[kind] }, { status: 500 });
   }
-}
+});

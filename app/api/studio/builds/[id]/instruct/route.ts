@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -19,7 +20,7 @@ export const maxDuration = 120;
 // sent is the editor's working copy, so unsaved trims are respected; the
 // result goes back to the editor as an undoable change and is saved when the
 // person saves. Nothing is written here. Capped per user per hour.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("instruct", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -48,7 +49,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // The playlist for Tell SOCIA's "add a second song", read on every request (a song can be asked for by its name alone):
     // ids, names and stored paths, never signed here and never sent to the model. A failed read is undefined, not empty.
     const playlist = await playlistForEdit(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null).catch(() => undefined);
+    // Only SOCIA's own step while the video is being made ("first"): what a person asks for later is their edit.
+    if (body.noRemake === "first") recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: data.build.projectId, buildId: id });
+    cutReceived(body.edl, { instruction });
     const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist });
+    cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
     if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);
     return NextResponse.json(run);
@@ -60,4 +65,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     console.error("[studio] instruct:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "Couldn't apply that change this time. Say it another way, or make the change in the sections below." }, { status: 500 });
   }
-}
+});

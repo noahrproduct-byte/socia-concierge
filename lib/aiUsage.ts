@@ -8,6 +8,7 @@ import { cacheWriteSplit, usageEntry, type CostUnits } from "./costLedger/core";
 import { attributeCost, recordCost } from "./costLedger/store";
 import { later, takeClaim } from "./costLedger/guard";
 import { reservationFor } from "./costLedger/claude";
+import { nameCall } from "./studioTrace/record";
 
 // What each AI call actually cost, from the response's own usage numbers, so
 // plan allowances can be set from real data instead of estimates. One
@@ -110,6 +111,7 @@ function write(ownerId: string | null | undefined, props: Record<string, unknown
 
 /** Record one Claude response's token usage for the owner who pays for it. */
 export function recordAiUsage(ownerId: string | null | undefined, feature: AiFeature, res: unknown, meta?: UsageMeta): void {
+  nameCall(res, meta?.task ?? feature);
   const props = usageProps(feature, res, meta);
   const r = res as { model?: string; usage?: Parameters<typeof claudeMicros>[1] } | null;
   // The ledger also keeps the cache write's 5-minute / 1-hour split (product_events props stay as they are).

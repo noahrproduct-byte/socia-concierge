@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { recordBuild, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { brandWorkspace, nicheScopeId } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
@@ -47,7 +48,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 }
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string; idx: string }> }) {
+export const POST = withSteps("cut", async (_req: Request, { params }: { params: Promise<{ id: string; idx: string }> }) => {
   const { id, idx } = await params;
   try {
     const l = await load(id, idx);
@@ -63,11 +64,13 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const limited = await perUserLimit(ctx.ownerId, "clip_edl", 40, "video edits");
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: l.project.id });
     const build = await buildOpportunity(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project: l.project, idx: l.idx, acct, knowledge: { patternScope: nicheScopeId(ctx) } });
+    recordBuild(build.id);
     return NextResponse.json(guideOnly(build));
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const msg = e instanceof AnalysisError ? `${e.message} Try again.` : publicMessage("studio/projects/[id]/opportunities/[idx]", e);
     return NextResponse.json({ error: msg }, { status: 500 });
   }
-}
+});

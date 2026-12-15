@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 5, 2026</p>
+      <p className="legal-date">Last updated: December 15, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -254,7 +254,13 @@ export default function PrivacyPage() {
           save a video you analyzed to your Calendar, SOCIA keeps a short
           record with that brand: the changes it recommended, which ones you
           applied and the opening and ending lines you chose, so it can show
-          how the post did afterwards. It keeps the most recent twelve.
+          how the post did afterwards. It keeps the most recent twelve. When SOCIA
+          makes a video for you, it also keeps a record of how it was made: your
+          prompt, what was said in your clips, what SOCIA&apos;s AI was given and
+          answered at each step, and how the cut changed. SOCIA&apos;s
+          administrators can read that record to find and fix problems with
+          videos. It holds no pictures, video or sound, and no results from a
+          connected YouTube channel.
         </li>
         <li>
           <b>Brand and profile details you provide</b>: your niche, goals,
@@ -451,6 +457,11 @@ export default function PrivacyPage() {
           you delete the brand or your account. SOCIA checks the brand&apos;s next videos against it so
           you don&apos;t have to ask again, and says so in the video&apos;s notes.
           The suggestion buttons are not kept.
+        </li>
+        <li>
+          The record of how SOCIA made a video, for 30 days (older ones are
+          deleted nightly), or until you delete the video&apos;s project or your
+          account.
         </li>
         <li>
           The written description SOCIA makes of a reference video, and the

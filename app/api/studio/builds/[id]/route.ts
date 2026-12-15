@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cutAfter, cutReceived, runSteps } from "@/lib/studioTrace/record";
 import { getEntitlements, checkFeature } from "@/lib/entitlements";
 import { requireFeature } from "@/lib/planGuard";
 import { can } from "@/lib/context";
@@ -102,6 +103,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         if (on) offers = found;
       }
       : undefined);
+    // The save that ends SOCIA's making of the video: its first one, with nothing changed by hand. Later saves are the person's edits.
+    if (!manual && !kinds.length && build.historyLength === 1) {
+      const sent = body.edl;
+      await runSteps("save", { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: build.projectId, buildId: id }, async () => { cutReceived(sent); cutAfter("Checked and saved", build.edl); });
+    }
     return NextResponse.json(offers.length ? { ...build, rememberOffers: offers } : build);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

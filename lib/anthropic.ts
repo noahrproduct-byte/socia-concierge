@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { watchedAnthropicFetch } from "./providerAlarm";
 import { markCall } from "./ai/callMeta";
+import { watchCall } from "./studioTrace/record";
 import { guardClaudeCall, guardedFetch } from "./costLedger/claude";
 import { timerOf } from "./ai/callTimeout";
 import { DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, effortFor as taskEffortFor, isTask, taskModel, type Effort as TaskEffort, type TaskId } from "./ai/tasks";
@@ -47,7 +48,9 @@ export function retryOnMaxTokens(client: Anthropic): void {
     const clean = params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params;
     if (clean?.stream) return raw(clean, options);
     // One reservation for the call, sized for the worst case including the cut-off retry below.
-    return guardClaudeCall(clean, { allowRetry: true, signal: options?.signal ?? null }, () => retried(clean, options));
+    // While a video's steps are being recorded, the call is written down with them (lib/studioTrace/record.ts); otherwise untouched.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return watchCall(clean ?? {}, (sent: any) => guardClaudeCall(sent, { allowRetry: true, signal: options?.signal ?? null }, () => retried(sent, options)));
   };
   // The same call with no second try, for a caller that has a hard time limit and a cost ceiling and would rather
   // have a cut-off answer than a second, larger, streamed call (createOnce, below).

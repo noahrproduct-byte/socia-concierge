@@ -85,6 +85,7 @@ import { keepMotion, sameCutUntil, type EdlScene } from "./scenes";
 import { motionSpecOn } from "@/lib/motionSpec/server";
 import { designBasis, motionDue, runOf, withRun, withoutRun, type MotionRun } from "@/lib/motionSpec/run";
 import { coverSpans } from "./oneClip";
+import { cutAfter, noteStep, pauseSteps } from "@/lib/studioTrace/record";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -699,6 +700,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
   Object.assign(edl, numberEachShot(edl, person));
   withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
+  cutAfter("Saved the cut", edl, { directive, ask: args.ask ?? null });
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -953,6 +955,7 @@ export async function buildFromBrief(client: Supa, args: {
   const forEdl = rows.map(toClipForEdl);
   const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, prompt, said);
+  noteStep("Picked the editing style", pick);
   // The brand's editing knowledge, only with EDITING_KNOWLEDGE=1 and the brand's owner on the account list (lib/editingKnowledge/flag.ts, cut.ts); off, the cut is made exactly as before.
   // The same parts: `prompt` and `chosen` are the person's; `expanded` and `guide` go as SOCIA's guidance (cut.ts cutBrief).
   // Which style system governs the personal side of this cut: decided once, by the route that started it, else here
@@ -1037,6 +1040,7 @@ export async function buildFromBrief(client: Supa, args: {
     edl.notes = [...edl.notes.filter((n) => !SPEECH_NOTE.test(n) && !n.startsWith("You asked to keep everything you say")), kept.note];
   };
   keepWords();
+  cutAfter("Fitted every clip in", edl);
   edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   if (preset) { edl.width = preset.width; edl.height = preset.height; }
   edl.style = preset?.style ?? CLEAN_STYLE;
@@ -1073,6 +1077,7 @@ export async function buildFromBrief(client: Supa, args: {
     const looked = safely(() => withBrandLook(edl, { preferences: prefsRead, scope: { kindKey: kind, format: (requested as FilledInputs | null)?.format ?? null, platform: (requested as FilledInputs | null)?.platform ?? null }, projectSetsLook: lookKept || Boolean(executed?.asked?.length) }));
     if (looked?.applied) replaceCut(edl, looked.edl);
   }
+  cutAfter("Set the look", edl);
   // The text safe zone of where the video is going (lib/safeZones.ts), only with the decision step and a plan post's
   // platform. No destination says whether a post is an ad (no such field exists), so `ad` is false: the editor's zone,
   // which is never stamped, so the cut is unchanged until a destination can say so.
@@ -1091,6 +1096,7 @@ export async function buildFromBrief(client: Supa, args: {
   // Any step since that took words out again (a length band, a style's pace): they go back in.
   keepWords();
   replaceCut(edl, coverAndSpell(edl, usable, prompt, acct.brandName));
+  cutAfter("Covered footage, numbers and spellings", edl);
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
   // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
   // more steps of its own, checks at its end instead (args.check false).
@@ -1099,12 +1105,13 @@ export async function buildFromBrief(client: Supa, args: {
     const checked = await requestChecked({ ownerId, wsId, edl, clips: checkClips, asked: prompt ?? "", reference: Boolean(reference), plan: edl.brief?.plan ?? null });
     if (checked.changed) replaceCut(edl, checked.edl);
     if (checked.notes.length) edl.notes = [...edl.notes, ...checked.notes];
+    cutAfter("Request check", edl, { items: checked.items });
   }
   // The finished-video review (finishedReview.ts): the layers checked together, measured problems fixed once and
   // checked again; no model call. The make screen runs it in its check route instead (args.check false).
   if (args.check !== false) {
     const repaired = finishedRepair(edl, usable);
-    if (repaired) { replaceCut(edl, repaired.edl); edl.notes = [...edl.notes, ...repaired.notes]; }
+    if (repaired) { replaceCut(edl, repaired.edl); edl.notes = [...edl.notes, ...repaired.notes]; cutAfter("Finished-video repairs", edl); }
   }
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
@@ -1118,6 +1125,7 @@ export async function buildFromBrief(client: Supa, args: {
     // Not yet the cost here: with the step off this saved row is pinned byte for byte (__snapshots__/cutFunctions.flag-off.json),
     // and filling it changes that file, which is the owner's to approve (COST_ON_SWITCH_OFF below).
     : failedStep(withPlan(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
+  cutAfter("Saved the cut", edl, edl.decision);
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -1190,7 +1198,9 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
-  const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
+  // Each step hands its cut on; cutAfter writes it down when the video's steps are being recorded (lib/studioTrace/record.ts).
+  const pacedEdl = cutAfter("Set the pace", paced(textForStyle({ ...cutAfter("Fitted to the real clips", valid), editStyle: style }), forEdl, briefed || Boolean(aim)));
+  const shapedEdl = cutAfter("Joined the shots and checked the cut", finishCut(cutAfter("Applied SOCIA's editing rules", taught(pacedEdl, raw, acct, forEdl)), forEdl, asked));
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
   const edl = keepPersonLines(shapedEdl, raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
@@ -1563,7 +1573,9 @@ async function decidedFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   const first = await make(null);
   let edl = shape(first.raw, true);
   let model = first.model, raw = first.raw;
+  pauseSteps(true); // a cut shaped only to be measured is not a step of this video
   const len = edlDurationSec(aim ? shape(first.raw, false) : edl);
+  pauseSteps(false);
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
   const floor = Math.min(10, genreMin, footageSec * 0.5);
   if (footageSec >= 6 && len < floor) {
@@ -1584,7 +1596,9 @@ async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   // Whether the model is asked again is decided exactly as it is with no confirmed length: from the cut as it would
   // be shaped with none. A cut that is short only because it was trimmed to the customer's own range is not "far too
   // short", and a confirmed length never causes a model call that would not have been made without it.
+  pauseSteps(true); // a cut shaped only to be measured is not a step of this video
   const len = edlDurationSec(aim ? shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person) : edl);
+  pauseSteps(false);
   // A genre with a short band (a 7 s one-take skit, a 7–14 s food reel) is not "too short".
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
   const floor = Math.min(10, genreMin, footageSec * 0.5);
@@ -1621,6 +1635,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const forEdl = picked.map(toClipForEdl);
   const footageSec = used.reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(used, acct, null);
+  noteStep("Picked the editing style", pick);
   // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval, and it names no
   // kind of video (its `knowledge` takes the pattern scope only). The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
@@ -1690,6 +1705,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   withRecord(edl, () => decided
     ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)), request: requestRecordOf(knowledge || emptyPkg ? requested as FilledInputs | null : null), ...plannedRecord(planned, edl, forEdl, done) })
     : failedStep(withPlan(decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
+  cutAfter("Saved the cut", edl, edl.decision);
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
