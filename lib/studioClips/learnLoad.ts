@@ -6,14 +6,14 @@
 // loadStudioPostsOfCuts reads the same posts and results with each cut's
 // stored decision record beside them, unread (lib/editingLearning/fromResults.ts
 // reads it with readDecision and joins the two). loadStudioOutcomes, and so
-// what the cut prompts are given (studioLearnedLine), is unchanged by it.
+// what the cut prompts are given (studioLearned), is unchanged by it.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScheduledPost } from "@/lib/scheduling";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { loadDestinationsLite, loadMeasureSources, resultsForPosts } from "@/lib/planOutcomesLoad";
 import { PLATFORM_NAME } from "@/lib/postResults";
 import type { Edl, YieldResult } from "./types";
-import { cutFeatures, learnedBlock, type StudioOutcome } from "./learn";
+import { cutFeatures, learnedBlock, learnedFrom, type StudioOutcome } from "./learn";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -76,9 +76,11 @@ async function outcomeRows(client: Supa, ownerId: string, wsId: string | null, o
 }
 
 /** The "what worked" block for Content Studio's prompts; null when nothing has settled or anything fails. */
-export async function studioLearnedLine(client: Supa, ownerId: string, wsId: string | null): Promise<string | null> {
+export async function studioLearned(client: Supa, ownerId: string, wsId: string | null): Promise<{ text: string; from: "youtube" | "other" } | null> {
   try {
-    return learnedBlock(await loadStudioOutcomes(client, ownerId, wsId));
+    const outcomes = await loadStudioOutcomes(client, ownerId, wsId);
+    const text = learnedBlock(outcomes);
+    return text ? { text, from: learnedFrom(outcomes) } : null;
   } catch {
     return null;
   }

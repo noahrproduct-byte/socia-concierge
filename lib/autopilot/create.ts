@@ -15,7 +15,7 @@ import { creditBalance, refundCredits, spendCredits, CreditsError } from "@/lib/
 import { getWorkspace } from "@/lib/workspaces";
 import { markCutCounted } from "@/lib/studioClips/cutMeter";
 import { withCostContext } from "@/lib/costLedger/guard";
-import { runSteps } from "@/lib/studioTrace/record";
+import { cutAfter, runSteps } from "@/lib/studioTrace/record";
 import { buildCostRef } from "./cost";
 import { accountContext, buildFromBrief, copyClipsInto, createProject, clipRows, saveBuildEdl } from "@/lib/studioClips/server";
 import { loadTrack, playlistForEdit } from "@/lib/music/tracks";
@@ -211,10 +211,12 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     const plan = autopilotPlan({ ...o, beats }, acct.goals, seconds);
     // The build's paid calls go into the cost ledger under the attempt's own reference (lib/autopilot/cost.ts), so
     // what one Autopilot video really costs can be read back by provider.
-    const build = await withCostContext({ ownerId, workspaceId: wsId, source: c.manual ? "user" : "background", creditsPaid: true, ref: buildCostRef(ref.id) },
-      () => runSteps("cut", { ownerId, wsId, projectId: project.id },
-        () => buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, plan, reference: null, noSpeech: montage }), (b) => b.id));
-    await finishCut(svc, ownerId, wsId, build.id, beats, copies, c.observations, montage, o.kind).catch((e) => console.error("[autopilot] finishing the cut failed:", (e as Error)?.message));
+    const build = await runSteps("cut", { ownerId, wsId, projectId: project.id, learnedFrom: acct.learnedFrom }, async () => {
+      const b = await withCostContext({ ownerId, workspaceId: wsId, source: c.manual ? "user" : "background", creditsPaid: true, ref: buildCostRef(ref.id) },
+        () => buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, plan, reference: null, noSpeech: montage }));
+      await finishCut(svc, ownerId, wsId, b.id, beats, copies, c.observations, montage, o.kind).catch((e) => console.error("[autopilot] finishing the cut failed:", (e as Error)?.message));
+      return b;
+    }, (b) => b.id);
     // The video was paid for here: opening it in the editor must not count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(svc, ownerId, wsId, build.id);
     const notes = afterNotes(o, c.observations);
@@ -312,5 +314,6 @@ async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildI
   const edl = (data as { edl: Edl | null } | null)?.edl;
   if (!edl) return;
   const done = finishAutopilotCut(edl, { montage, beats: onCopy, track, musicUnread: unread, noFit, process: kind === "process" });
-  await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) });
+  const saved = await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) });
+  cutAfter("Put in the plan's order and finished", saved.edl);
 }

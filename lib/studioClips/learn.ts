@@ -110,6 +110,12 @@ export function studioLessons(outcomes: StudioOutcome[]): StudioLessons {
 /** How the block starts, wherever it is put in a prompt: the step record looks for it (lib/studioTrace/record.ts). */
 export const LEARNED_START = "Posts this account made with Content Studio, measured against its own median";
 
+/**
+ * Whether any result behind the block is from YouTube, named in it or not: its patterns draw on every settled post.
+ * The step record then keeps none of the words of a call given it (lib/studioTrace/record.ts).
+ */
+export const learnedFrom = (outcomes: StudioOutcome[]): "youtube" | "other" => (outcomes.some((o) => o.result?.platform === "YouTube") ? "youtube" : "other");
+
 /** For the post-idea and cut prompts: what this account's own Studio posts did. null when nothing has settled. */
 export function learnedBlock(outcomes: StudioOutcome[]): string | null {
   const l = studioLessons(outcomes);

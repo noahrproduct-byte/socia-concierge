@@ -64,7 +64,7 @@ export const POST = withSteps("cut", async (_req: Request, { params }: { params:
     const limited = await perUserLimit(ctx.ownerId, "clip_edl", 40, "video edits");
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: l.project.id });
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, learnedFrom: acct.learnedFrom, projectId: l.project.id });
     const build = await buildOpportunity(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project: l.project, idx: l.idx, acct, knowledge: { patternScope: nicheScopeId(ctx) } });
     recordBuild(build.id);
     return NextResponse.json(guideOnly(build));

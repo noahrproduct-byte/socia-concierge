@@ -1,18 +1,24 @@
 // Reads the step record for the admins' pages. Service role, so only after the page has checked the viewer is an admin.
-// Null where the record can't be read (the table not made yet, the database not answering): never an empty list.
+// Null where the record can't be read (the table not made yet, the database not answering): never an empty list. What
+// else can't be read is null or named in `unread`, so the page says so and never shows it as a fact.
 import { createServiceClient } from "../supabase/service";
 import { clipLabel } from "../studioClips/types";
 import { STEPS_TABLE } from "./record";
-import { outcomeOf, type Outcome, type StepLine, type StepTexts } from "./view";
+import { costOf, outcomeOf, type Cost, type Outcome, type StepLine, type StepTexts } from "./view";
 
 const PAGE = 20;
 const LINE = "id, run_id, stage, seq, kind, name, model, reasoning, cut, input_tokens, output_tokens, thinking_tokens, cost_micros, ms, error, created_at";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
-export type VideoLine = { id: string; title: string; email: string | null; startedAt: string; outcome: Outcome; calls: number; micros: number; errors: number };
+/** `title` and `email`: null when they couldn't be read. An account with no email has "". */
+export type VideoLine = { id: string; title: string | null; email: string | null; startedAt: string; outcome: Outcome; cost: Cost; errors: number };
+const titled = (t: string | null | undefined): string => t?.trim() || "Untitled project";
 
-const emailOf = async (svc: Svc, id: string): Promise<string | null> => (await svc.auth.admin.getUserById(id).catch(() => ({ data: null }))).data?.user?.email ?? null;
+const emailOf = async (svc: Svc, id: string): Promise<string | null> => {
+  const { data, error } = await svc.auth.admin.getUserById(id).catch((e: unknown) => ({ data: null, error: e }));
+  return error || !data?.user ? null : data.user.email ?? "";
+};
 
 /** The last videos SOCIA started making, newest first, each with its AI cost so far. `before`: the older ones. */
 export async function recentVideos(before?: string | null, now = new Date()): Promise<{ videos: VideoLine[]; older: string | null } | null> {
@@ -42,18 +48,19 @@ export async function recentVideos(before?: string | null, now = new Date()): Pr
   return {
     videos: cuts.map((c) => {
       const mine = rows.filter((r) => (c.build_id ? r.build_id === c.build_id : r.run_id === c.run_id));
-      const ai = mine.filter((r) => r.kind === "ai");
       return {
-        id: c.build_id ?? c.run_id, title: (c.project_id && titles.get(c.project_id)) || "Untitled project", email: mail.get(c.user_id) ?? null, startedAt: c.created_at,
+        id: c.build_id ?? c.run_id, title: projects.error || !c.project_id || !titles.has(c.project_id) ? null : titled(titles.get(c.project_id)), email: mail.get(c.user_id) ?? null, startedAt: c.created_at,
         outcome: outcomeOf({ buildId: c.build_id, startedAt: c.created_at, stopped: mine.some((r) => r.name === "Stopped") }, now),
-        calls: ai.length, micros: ai.reduce((n, r) => n + Number(r.cost_micros ?? 0), 0), errors: mine.filter((r) => r.error).length,
+        cost: costOf(mine), errors: mine.filter((r) => r.error).length,
       };
     }),
     older: all.length > PAGE ? cuts[cuts.length - 1].created_at : null,
   };
 }
 
-export type VideoSteps = { title: string; email: string | null; prompt: string | null; projectId: string | null; buildId: string | null; rows: StepLine[]; clips: Record<string, string>; /** The steps of SOCIA's code and of the browser that kept something more to read. */ more: number[]; open: StepTexts | null };
+export type VideoSteps = {
+  title: string | null; email: string | null; prompt: string | null; /** What couldn't be read, in words. */ unread: string[];
+  projectId: string | null; buildId: string | null; rows: StepLine[]; clips: Record<string, string> | null; /** The steps of SOCIA's code and of the browser that kept something more to read. */ more: number[]; open: StepTexts | null };
 
 /**
  * One video's steps, by the video's id or, for one that was never made, its run's. With them, what came before it in
@@ -87,10 +94,14 @@ export async function videoSteps(id: string, stepId?: number | null): Promise<Vi
   if (earlier?.error) return null;
   const all = [...((earlier?.data ?? []) as unknown as StepLine[]), ...rows];
   const more = await svc.from(STEPS_TABLE).select("id").in("run_id", [...new Set(all.map((r) => r.run_id))]).neq("kind", "ai").not("detail", "is", null).limit(1000);
+  const unread = [
+    project?.error || !project?.data ? "the project's title" : null, email == null ? "the account's email" : null, build?.error ? "what the customer typed" : null,
+    clips?.error ? "the clips' names" : null, more.error ? "which steps have details" : null, stepId && !open?.data ? "the words of the step you opened" : null,
+  ].filter((x): x is string => x != null);
   return {
-    title: (project?.data as { title?: string | null } | null)?.title || "Untitled project", email, prompt: (build?.data as { prompt?: string | null } | null)?.prompt ?? null, projectId, buildId,
+    unread, title: project?.error || !project?.data ? null : titled((project.data as { title?: string | null }).title), email, prompt: (build?.data as { prompt?: string | null } | null)?.prompt ?? null, projectId, buildId,
     rows: all, more: ((more.data ?? []) as { id: number }[]).map((r) => r.id),
-    clips: Object.fromEntries(((clips?.data ?? []) as { id: string; position: number }[]).map((c) => [c.id, clipLabel(c.position)])),
+    clips: clips?.error ? null : Object.fromEntries(((clips?.data ?? []) as { id: string; position: number }[]).map((c) => [c.id, clipLabel(c.position)])),
     open: (open?.data as StepTexts | null) ?? null,
   };
 }

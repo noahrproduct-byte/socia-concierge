@@ -45,7 +45,7 @@ export const POST = withSteps("remake", async (req: Request, { params }: { param
     const limited = await perUserLimit(ctx.ownerId, "clip_edl", 40, "video edits");
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id });
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, learnedFrom: acct.learnedFrom, buildId: id });
     const build = await regenerateBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, directive, acct, style, ...(directive === "asked" ? { ask } : {}) });
     return NextResponse.json(build);
   } catch (e) {

@@ -1,5 +1,6 @@
 // A cut, summed up for the step record (lib/studioTrace/record.ts): what is on screen and when, small enough to keep
-// after every step, and what changed between two of them in plain words. Pure.
+// after every step, and what changed between two of them in plain words. The cut's notes are left out: the model writes
+// some of them, and may repeat results it was told that people are not to read (record.ts held). Pure.
 import { timeline } from "../studioClips/timeline";
 import type { Edl } from "../studioClips/types";
 
@@ -9,7 +10,7 @@ export type CutLine = { text: string; at: number; end: number };
 export type CutGraphic = { kind: string; text: string; at: number | null; dur: number };
 export type CutSummary = {
   sec: number; shots: CutShot[]; lines: CutLine[]; graphics: CutGraphic[];
-  captions: boolean; theme: string | null; ending: string | null; music: string | null; voiceover: boolean; notes: string[];
+  captions: boolean; theme: string | null; ending: string | null; music: string | null; voiceover: boolean;
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -43,7 +44,7 @@ export function cutSummary(edl: Edl | null | undefined): CutSummary | null {
         at: s.atSec != null ? r2(s.atSec) : wordAt(s.key || s.items?.[0]?.key || "", shots), dur: r2(s.dur),
       })),
       captions: Boolean(edl.captions), theme: edl.theme?.id ?? null, ending: end ? one(end) : null,
-      music: edl.soundtrack?.name ?? null, voiceover: Boolean(edl.voiceover?.on), notes: (edl.notes ?? []).slice(0, 40).map((n) => n.slice(0, 400)),
+      music: edl.soundtrack?.name ?? null, voiceover: Boolean(edl.voiceover?.on),
     };
   } catch { return null; }
 }
@@ -88,7 +89,5 @@ export function cutChanges(a: CutSummary, b: CutSummary, clipName: (id: string) 
   if (a.ending !== b.ending) out.push(b.ending ? `The ending now says "${b.ending}".` : "Took out the ending.");
   if (a.music !== b.music) out.push(b.music ? `The music is now "${b.music}".` : "Took out the music.");
   if (a.voiceover !== b.voiceover) out.push(`The voiceover is now ${b.voiceover ? "on" : "off"}.`);
-  const had = new Set(a.notes);
-  for (const n of b.notes) if (!had.has(n)) out.push(`Note added: ${n}`);
   return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX), `${out.length - CHANGES_MAX} more changes not listed.`] : out;
 }

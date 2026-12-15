@@ -16,6 +16,7 @@ import { claudeMicros } from "../aiSpend";
 import { callMeta } from "../ai/callMeta";
 import { LEARNED_START } from "../studioClips/learn";
 import type { Edl } from "../studioClips/types";
+import { wellFormed } from "../wellFormed";
 import { cutSummary, type CutSummary } from "./cut";
 
 export const STEPS_TABLE = "studio_build_steps";
@@ -27,7 +28,9 @@ export const TEXT_MAX = 60_000;
 export type Stage = "watch" | "prompt" | "cut" | "visuals" | "instruct" | "check" | "save" | "voiceover" | "auto_check" | "motion_design" | "motion_review" | "remake";
 /** ai: a Claude call. code: SOCIA's own code. browser: the cut as the person's browser sent it. */
 export type StepKind = "ai" | "code" | "browser";
-export type Who = { ownerId: string; wsId: string | null; projectId?: string | null; buildId?: string | null };
+export type Who = { ownerId: string; wsId: string | null; projectId?: string | null; buildId?: string | null;
+  /** Where the past results these calls are given came from (AccountContext.learnedFrom). */
+  learnedFrom?: "youtube" | "other" };
 
 export type StepRow = {
   run_id: string; stage: Stage; seq: number; kind: StepKind; name: string;
@@ -38,7 +41,7 @@ export type StepRow = {
   ms: number | null; error: string | null; created_at: string;
 };
 type Step = Omit<StepRow, "run_id" | "stage" | "user_id" | "workspace_id" | "project_id" | "build_id">;
-type Run = { id: string; stage: Stage; who: Who | null; seq: number; ready: Step[]; writes: Promise<unknown>[]; wroteWithoutBuild: boolean; paused: boolean };
+type Run = { id: string; stage: Stage; who: Who | null; seq: number; ready: Step[]; writes: Promise<unknown>[]; calls: Promise<unknown>[]; wroteWithoutBuild: boolean; paused: boolean };
 
 const store = new AsyncLocalStorage<Run | undefined>();
 const byAnswer = new WeakMap<object, { run: Run; step: Step }>();
@@ -52,11 +55,13 @@ export const recordingOn = (): boolean => { try { return process.env.STUDIO_STEP
 const active = (): Run | null => { const r = store.getStore(); return r?.who ? r : null; };
 /** Nothing about the record may reach the work it describes. */
 const quietly = (fn: () => void): void => { try { fn(); } catch (e) { console.error("[studio-steps]", (e as Error)?.message ?? e); } };
+/** The key in a signed link, should an error or a prompt ever hold one. */
+const SIGNED = /([?&](?:token|signature|sig|key|access_token|x-amz-[a-z-]+)=)[^&\s"'<>]+/gi;
 /** Postgres keeps no NUL characters in text or jsonb. */
-const text = (s: string | null | undefined): string | null => { const t = (s ?? "").replace(/\u0000/g, ""); return !t ? null : t.length > TEXT_MAX ? `${t.slice(0, TEXT_MAX)}\n[${t.length - TEXT_MAX} more characters not kept]` : t; };
+const text = (s: string | null | undefined): string | null => { const t = (s ?? "").replace(/\u0000/g, "").replace(SIGNED, "$1[left out]"); return !t ? null : t.length > TEXT_MAX ? `${t.slice(0, TEXT_MAX)}\n[${t.length - TEXT_MAX} more characters not kept]` : t; };
 const json = (v: unknown): unknown => { if (v == null) return null; const s = JSON.stringify(v)?.replace(/\\u0000/g, ""); return !s ? null : s.length > TEXT_MAX ? { tooLong: s.length } : JSON.parse(s); };
 
-const newRun = (stage: Stage, who: Who | null): Run => ({ id: randomUUID(), stage, who, seq: 0, ready: [], writes: [], wroteWithoutBuild: false, paused: false });
+const newRun = (stage: Stage, who: Who | null): Run => ({ id: randomUUID(), stage, who, seq: 0, ready: [], writes: [], calls: [], wroteWithoutBuild: false, paused: false });
 const blank = (run: Run, kind: StepKind, name: string): Step => ({
   seq: ++run.seq, kind, name, model: null, instructions: null, input: null, output: null, reasoning: null, cut: null, detail: null,
   input_tokens: null, output_tokens: null, thinking_tokens: null, cost_micros: null, ms: null, error: null, created_at: new Date().toISOString(),
@@ -67,7 +72,7 @@ function send(run: Run): void {
   const who = run.who;
   const svc = who && run.ready.length ? createServiceClient() : null;
   if (!who || !svc) return;
-  const rows: StepRow[] = run.ready.splice(0).map((s) => ({ ...s, run_id: run.id, stage: run.stage, user_id: who.ownerId, workspace_id: who.wsId, project_id: who.projectId ?? null, build_id: who.buildId ?? null }));
+  const rows: StepRow[] = wellFormed(run.ready.splice(0)).map((s) => ({ ...s, run_id: run.id, stage: run.stage, user_id: who.ownerId, workspace_id: who.wsId, project_id: who.projectId ?? null, build_id: who.buildId ?? null }));
   if (!who.buildId) run.wroteWithoutBuild = true;
   run.writes.push((async () => {
     try {
@@ -82,6 +87,9 @@ function failed(e: unknown): void {
   console.error("[studio-steps] not kept:", code ?? "", message ?? "");
 }
 
+/** The longest a finished run waits for a call still going. */
+const LATE_CALL_MS = 90_000;
+
 /** The end of a run: the last steps are sent, and steps kept before the video existed are given its id. */
 function finish(run: Run): void {
   quietly(() => {
@@ -90,9 +98,17 @@ function finish(run: Run): void {
     const { buildId } = run.who;
     const end = async () => {
       await Promise.all(run.writes);
-      if (!buildId || !run.wroteWithoutBuild) return;
-      const { error } = (await createServiceClient()?.from(STEPS_TABLE).update({ build_id: buildId }).eq("run_id", run.id)) ?? { error: null };
-      if (error) failed(error);
+      if (buildId && run.wroteWithoutBuild) {
+        const { error } = (await createServiceClient()?.from(STEPS_TABLE).update({ build_id: buildId }).eq("run_id", run.id)) ?? { error: null };
+        if (error) failed(error);
+      }
+      // A call the video stopped waiting for (a check past its time) was still paid for: its answer is waited for here.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.allSettled(run.calls), new Promise((r) => { timer = setTimeout(r, LATE_CALL_MS); })]);
+      clearTimeout(timer);
+      await new Promise((r) => setTimeout(r, 0)); // whoever asked names it first (nameCall)
+      quietly(() => send(run));
+      await Promise.all(run.writes);
     };
     // Outside a request there is nothing to attach to: the writes are already on their way.
     if (!scheduleBackground("studio steps", end)) void end().catch(failed);
@@ -152,19 +168,30 @@ export function pauseSteps(on: boolean): void { const run = store.getStore(); if
 /** The cut after a step of SOCIA's own code. Hands the same cut back, so it can wrap the step. */
 export function cutAfter(name: string, edl: Edl, detail?: unknown): Edl {
   const run = active();
-  if (run && !run.paused) quietly(() => { run.ready.push({ ...blank(run, "code", name), cut: cutSummary(edl), detail: json(detail) }); });
+  if (run && !run.paused) quietly(() => { run.ready.push({ ...blank(run, "code", name), cut: cutSummary(edl), detail: held(run) ? null : json(detail) }); });
   return edl;
 }
 /** The cut as the browser sent it: what differs from the step before was done there (the look, word graphics, placement). */
 export function cutReceived(edl: Edl, detail?: unknown): void {
   const run = active();
-  if (run) quietly(() => { run.ready.push({ ...blank(run, "browser", "Cut sent by the browser"), cut: cutSummary(edl), detail: json(detail) }); });
+  if (run) quietly(() => { run.ready.push({ ...blank(run, "browser", "Cut sent by the browser"), cut: cutSummary(edl), detail: held(run) ? null : json(detail) }); });
 }
 /** A decision SOCIA's code made that is not a cut. */
 export function noteStep(name: string, detail: unknown): void {
   const run = active();
-  if (run) quietly(() => { run.ready.push({ ...blank(run, "code", name), detail: json(detail) }); });
+  if (run) quietly(() => { run.ready.push({ ...blank(run, "code", name), detail: held(run) ? null : json(detail) }); });
 }
+
+/**
+ * Whether this video's calls may be given results from the account's own YouTube channel (lib/studioClips/learn.ts
+ * learnedBlock). SOCIA promises that people don't read those (app/privacy, "Google user data and Limited Use"), and an
+ * answer, its reasoning or the decision drawn from it can repeat what it was told: every call of the run is kept with
+ * its model, time and cost and none of its words, and code steps without their details. Decided by where the results
+ * came from, never by looking for the platform's name in the prompt, which a pattern drawn from them doesn't hold.
+ * A call that was given results nobody said the source of is held too.
+ */
+export const WITHHELD = "youtube_results";
+const held = (run: Run, given = ""): boolean => run.who?.learnedFrom === "youtube" || (run.who?.learnedFrom !== "other" && given.includes(LEARNED_START));
 
 // ---- Claude calls ---------------------------------------------------------------------------------
 
@@ -184,14 +211,6 @@ export function withReasoning<P extends Params>(params: P): P {
   return params.thinking !== undefined || !/^claude-(fable|opus|sonnet|haiku)-5(-|$)/.test(params.model ?? "") ? params : { ...params, thinking: { type: "adaptive", display: "summarized" } };
 }
 
-/**
- * Whether a call was given results from the account's own YouTube channel (lib/studioClips/learn.ts learnedBlock). SOCIA
- * promises that people don't read those (app/privacy, "Google user data and Limited Use"), so such a call is kept with
- * its model, time and cost and none of its words: an answer or its reasoning can repeat what it was told.
- */
-export const WITHHELD = "youtube_results";
-const withheld = (given: string): boolean => given.includes(LEARNED_START) && /\bYouTube\b/.test(given);
-
 /** One call of the shared client (lib/anthropic.ts). Outside a recorded run it is sent untouched. */
 export function watchCall<T>(params: Params, call: (params: Params) => Promise<T>): Promise<T> {
   const run = active();
@@ -204,10 +223,10 @@ export function watchCall<T>(params: Params, call: (params: Params) => Promise<T
     step.model = params.model ?? null;
     step.instructions = text(flat(params.system));
     const given = (params.messages ?? []).map((m) => flat(m.content)).join("\n\n");
-    if (withheld(`${flat(params.system)}\n${given}`)) Object.assign(step, { instructions: null, detail: { withheld: WITHHELD } });
+    if (held(run, `${flat(params.system)}\n${given}`)) Object.assign(step, { instructions: null, detail: { withheld: WITHHELD } });
     else step.input = text(given);
   });
-  return (async () => {
+  const asked = (async () => {
     try {
       const res = await call(withReasoning(params));
       quietly(() => {
@@ -231,6 +250,8 @@ export function watchCall<T>(params: Params, call: (params: Params) => Promise<T
       throw e;
     }
   })();
+  run.calls.push(asked);
+  return asked;
 }
 /** Which task an answer was for. */
 export function nameCall(res: unknown, name: string): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cutChanges, cutSummary, type CutSummary } from "./cut";
-import { dollars, outcomeOf, shownRuns, type StepLine } from "./view";
+import { costOf, costWords, dollars, outcomeOf, shownRuns, type StepLine } from "./view";
 import type { Edl } from "../studioClips/types";
 
 const edl = (over: Partial<Edl> = {}): Edl => ({
@@ -38,14 +38,14 @@ describe("what changed between two cuts", () => {
 });
 
 describe("the page's steps", () => {
-  const cut = (sec: number): CutSummary => ({ sec, shots: [], lines: [], graphics: [], captions: false, theme: null, ending: null, music: null, voiceover: false, notes: [] });
+  const cut = (sec: number): CutSummary => ({ sec, shots: [], lines: [], graphics: [], captions: false, theme: null, ending: null, music: null, voiceover: false });
   const row = (o: Partial<StepLine>): StepLine => ({ id: 1, run_id: "r", stage: "cut", seq: 1, kind: "code", name: "n", model: null, reasoning: null, cut: null, input_tokens: null, output_tokens: null, thinking_tokens: null, cost_micros: null, ms: null, error: null, created_at: "2026-12-15T10:00:00Z", ...o });
   it("compares each cut with the one before it, across requests, so the browser's work shows", () => {
     const runs = shownRuns([
       row({ id: 3, run_id: "r2", stage: "visuals", kind: "browser", cut: cut(12), created_at: "2026-12-15T10:02:00Z" }),
       row({ id: 2, seq: 2, kind: "ai", cost_micros: 500 }), row({ id: 1, cut: cut(20) }),
     ]);
-    expect(runs.map((r) => [r.stage, r.calls, r.micros, r.steps.map((s) => [s.id, s.start, s.changes])])).toEqual([
+    expect(runs.map((r) => [r.stage, r.calls, r.cost.micros, r.steps.map((s) => [s.id, s.start, s.changes])])).toEqual([
       ["cut", 1, 500, [[1, true, null], [2, false, null]]], ["visuals", 0, 0, [[3, false, ["Length went from 20.0 s to 12.0 s."]]]],
     ]);
   });
@@ -55,6 +55,16 @@ describe("the page's steps", () => {
     expect(outcomeOf(v, new Date("2026-12-15T10:10:00Z"))).toBe("cut_off");
     expect(outcomeOf({ ...v, stopped: true }, new Date("2026-12-15T10:02:00Z"))).toBe("stopped");
     expect(outcomeOf({ ...v, buildId: "b" }, new Date("2026-12-15T10:02:00Z"))).toBe("made");
+  });
+  it("never shows an unknown cost as $0, and says when a total is only part", () => {
+    const call = (cost_micros: number | null) => ({ kind: "ai", cost_micros });
+    expect(costWords(costOf([call(null)]))).toBeNull();
+    expect(costWords(costOf([call(98_000), call(null)]))).toBe("At least $0.10");
+    expect(costWords(costOf([call(98_000), { kind: "code", cost_micros: null }]))).toBe("$0.10");
+    expect(costWords(costOf([]))).toBe("$0");
+  });
+  it("leaves the cut's notes out: a model may have written results into them", () => {
+    expect(JSON.stringify(cutSummary(edl({ notes: ["your last Short did 3.1x"] })))).not.toContain("3.1x");
   });
   it("never shows a small cost as nothing", () => { expect(dollars(300)).toBe("$0.0003"); expect(dollars(0)).toBe("$0"); expect(dollars(231_000)).toBe("$0.23"); });
 });

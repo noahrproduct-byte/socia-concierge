@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getViewer } from "@/lib/supabase/server";
 import { isAdminEmail } from "@/lib/admin";
 import PageHeader from "@/components/PageHeader";
-import { VideoStepsView } from "@/components/admin/VideoStepsView";
+import { emailWords, VideoStepsView } from "@/components/admin/VideoStepsView";
 import { Empty, ErrorBlock } from "@/components/system";
 import { videoSteps } from "@/lib/studioTrace/load";
 
@@ -24,13 +24,13 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
     return (
       <>
         <PageHeader title="How a video was made" actions={all} />
-        {v ? <Empty full>Nothing was recorded for this video. It was made before the record began, or more than 30 days ago.</Empty> : <ErrorBlock what="this video's steps" />}
+        {v ? <Empty full>Nothing was recorded for this video. It may have been made before the record began or more than 30 days ago, or its steps could not be saved.</Empty> : <ErrorBlock what="this video's steps" />}
       </>
     );
   }
   return (
     <>
-      <PageHeader title={v.title} sub={`${v.email ?? "No email on this account"}. ${v.buildId ? "Each step SOCIA took to make this video, in order." : "This video was not made. These are the steps it got through."}`} actions={all} />
+      <PageHeader title={v.title ?? "How a video was made"} sub={`${emailWords(v.email)}. ${v.buildId ? "Each step SOCIA took to make this video, in order." : "This video was not made. These are the steps it got through."}`} actions={all} />
       <VideoStepsView v={v} href={`/admin/videos/${id}`} />
     </>
   );

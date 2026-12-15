@@ -1,7 +1,7 @@
 // The step record (lib/studioTrace/record.ts): what it keeps, and that it never changes, slows or fails a video.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { learnedBlock } from "../studioClips/learn";
+import { learnedBlock, learnedFrom } from "../studioClips/learn";
 
 const db = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], updates: [] as unknown[], error: null as { code?: string; message?: string } | null, configured: true, hang: false }));
 vi.mock("../supabase/service", () => ({
@@ -80,17 +80,37 @@ describe("a Claude call while a video is made", () => {
 });
 
 describe("results from the account's YouTube channel", () => {
-  const given = (platform: string) => ({ ...PARAMS, messages: [{ role: "user", content: [{ type: "text", text: learnedBlock([1, 2, 3].map((n) => ({ buildId: `b${n}`, projectId: "p", opportunityIdx: 0, projectTitle: "P", title: `Post ${n}`, postId: `${n}`, status: "published", features: { lengthSec: 12, cuts: 4, openingText: true, captions: true, look: "off" as const, sound: false, pausesCut: false, cta: false }, result: { short: "3.1x your median", text: "", multiplier: 3.1, early: false, measured: true, platform } })))! }] }] });
-  it("are never kept, nor an answer that could repeat them; the call's time and cost are", async () => {
-    await m.runSteps("cut", WHO, () => m.watchCall(given("YouTube"), async () => answer()));
+  const post = (n: number, platform: string, multiplier: number, lengthSec: number) => ({ buildId: `b${n}`, projectId: "p", opportunityIdx: 0, projectTitle: "P", title: `Post ${n}`, postId: `${n}`, status: "published", features: { lengthSec, cuts: 4, openingText: true, captions: true, look: "off" as const, sound: false, pausesCut: false, cta: false }, result: { short: `${multiplier}x your median`, text: "", multiplier, early: false, measured: true, platform } });
+  const given = (block: string) => ({ ...PARAMS, messages: [{ role: "user", content: [{ type: "text", text: block }] }] });
+  // Six Instagram posts are named; the two from YouTube are only in the pattern, which doesn't say YouTube.
+  const MIXED = [...[1, 2, 3, 4, 5, 6].map((n) => post(n, "Instagram", 4.8, 12)), post(7, "YouTube", 0.3, 40), post(8, "YouTube", 0.3, 40)];
+  const block = learnedBlock(MIXED)!;
+
+  it("are never kept, named or only in a pattern, nor any words that could repeat them; the time and cost are", async () => {
+    expect(block).toContain("0.3");
+    expect(block).not.toContain("YouTube");
+    expect(learnedFrom(MIXED)).toBe("youtube");
+    await m.runSteps("cut", { ...WHO, learnedFrom: "youtube" }, async () => {
+      await m.watchCall(given(block), async () => answer());
+      await m.watchCall(PARAMS, async () => answer()); // a later call of the same video may be told what this one said
+      m.cutAfter("Saved the cut", { ...(EDL as object), notes: ["Your last Short did 0.3x your median"] } as never, { why: "0.3x your median" });
+    });
     await settle();
-    expect(db.rows[0]).toMatchObject({ instructions: null, input: null, output: null, reasoning: null, detail: { withheld: "youtube_results" }, input_tokens: 1000 });
-    expect(JSON.stringify(db.rows)).not.toContain("3.1x");
+    for (const r of db.rows.slice(0, 2)) expect(r).toMatchObject({ instructions: null, input: null, output: null, reasoning: null, detail: { withheld: "youtube_results" }, input_tokens: 1000 });
+    expect(db.rows[2]).toMatchObject({ name: "Saved the cut", detail: null, cut: { sec: 4 } });
+    expect(JSON.stringify(db.rows)).not.toMatch(/0\.3/);
+  });
+  it("are taken to be there when nobody said where the results came from", async () => {
+    await m.runSteps("cut", WHO, () => m.watchCall(given(block.slice(0, 120)), async () => answer()));
+    await settle();
+    expect(db.rows[0]).toMatchObject({ input: null, output: null, detail: { withheld: "youtube_results" } });
   });
   it("another platform's results are kept as given", async () => {
-    await m.runSteps("cut", WHO, () => m.watchCall(given("Instagram"), async () => answer()));
+    const only = MIXED.slice(0, 6);
+    expect(learnedFrom(only)).toBe("other");
+    await m.runSteps("cut", { ...WHO, learnedFrom: "other" }, () => m.watchCall(given(learnedBlock(only)!), async () => answer()));
     await settle();
-    expect(db.rows[0].input).toContain("3.1x your median on Instagram");
+    expect(db.rows[0].input).toContain("4.8x your median on Instagram");
   });
 });
 
@@ -133,6 +153,32 @@ describe("the record never reaches the video", () => {
   });
 });
 
+describe("what could lose or spoil a record", () => {
+  it("half an emoji, left by cutting a long text short, never reaches the database", async () => {
+    await m.runSteps("cut", WHO, async () => { m.cutAfter("x", { ...(EDL as object), text: [{ id: "t", at: 0, end: 1, role: "mid", text: `${"a".repeat(159)}😀` }] } as never); await m.watchCall({ ...PARAMS, system: `${"x".repeat(m.TEXT_MAX - 1)}😀` }, async () => answer()); });
+    await settle();
+    expect(db.rows).toHaveLength(2);
+    expect(JSON.stringify(db.rows)).not.toMatch(/\\ud[89a-f]/i);
+  });
+  it("a call the video stopped waiting for is still kept, with its cost, and named", async () => {
+    let finishCall = () => {};
+    await m.runSteps("cut", WHO, async () => {
+      void m.watchCall(PARAMS, () => new Promise((r) => { finishCall = () => r(answer()); })).then((r) => m.nameCall(r, "studio_review"));
+      return "b";
+    }, (b) => b);
+    const ending = settle();
+    finishCall();
+    await ending;
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0]).toMatchObject({ name: "studio_review", build_id: "b", input_tokens: 1000 });
+  });
+  it("the key of a signed link is left out", async () => {
+    await m.runSteps("cut", WHO, () => m.watchCall(PARAMS, async () => { throw new Error("could not read https://x.test/a.jpg?token=SECRET123&w=2"); })).catch(() => {});
+    await settle();
+    expect(JSON.stringify(db.rows)).not.toContain("SECRET123");
+  });
+});
+
 describe("a route that takes part in making a video", () => {
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
   it("leaves nothing when it never said whose video it is", async () => {
@@ -152,6 +198,13 @@ describe("a route that takes part in making a video", () => {
       expect(at(p), p).toContain(`export const POST = withSteps("${stage}"`);
       expect(at(p), p).toMatch(/\brecordFor\(\{ ownerId: ctx\.ownerId/);
     }
+    // Autopilot finishes the cut (order, music, ending) after it is built: that is inside the run too.
+    const autopilot = readFileSync(`${process.cwd()}/lib/autopilot/create.ts`, "utf8");
+    expect(autopilot).toMatch(/runSteps\("cut", \{[^}]*learnedFrom: acct\.learnedFrom \}, async \(\) => \{[\s\S]*?buildFromBrief\([\s\S]*?await finishCut\([\s\S]*?\}, \(b\) => b\.id\);/);
+    expect(autopilot).toMatch(/const saved = await saveBuildEdl\([\s\S]*?cutAfter\([^;]*saved\.edl\);/);
+    // Every run whose calls read the account's past results says where they came from.
+    for (const p of ["projects/[id]/brief", "projects/[id]/opportunities/[idx]", "builds/[id]/regenerate"]) expect(at(p).match(/recordFor\(\{/g)!.length, p).toBe(at(p).match(/recordFor\(\{[^}]*learnedFrom: acct\??\.learnedFrom/g)?.length);
+    expect(at("projects/[id]/understand")).toContain("learnedFrom: acct.learnedFrom");
     expect(at("projects/[id]/understand")).toContain('runSteps("watch"');
     expect(at("builds/[id]")).toContain('runSteps("save"');
   });

@@ -26,8 +26,18 @@ const CALL_NAME: Record<string, string> = {
 };
 export const stepName = (s: Pick<StepLine, "kind" | "name">): string => (s.kind === "ai" ? CALL_NAME[s.name] ?? s.name : s.name);
 
+/** What some AI calls cost: the calls whose cost is known added up, and how many gave none (a failed call, no usage numbers). */
+export type Cost = { micros: number; calls: number; unknown: number };
+export const costOf = (steps: { kind: string; cost_micros: number | null }[]): Cost => {
+  const ai = steps.filter((s) => s.kind === "ai");
+  return { calls: ai.length, unknown: ai.filter((s) => s.cost_micros == null).length, micros: ai.reduce((n, s) => n + Number(s.cost_micros ?? 0), 0) };
+};
+/** In words, or null when no call gave its cost: never $0 for a cost nobody knows. */
+export const costWords = (c: Cost): string | null => (!c.unknown ? dollars(c.micros) : c.unknown === c.calls ? null : `At least ${dollars(c.micros)}`);
+export const UNKNOWN_COST = "No AI call gave its cost.";
+
 export type ShownStep = StepLine & { changes: string[] | null; start: boolean };
-export type ShownRun = { runId: string; stage: Stage; at: string; micros: number; calls: number; steps: ShownStep[] };
+export type ShownRun = { runId: string; stage: Stage; at: string; cost: Cost; calls: number; steps: ShownStep[] };
 
 /**
  * The runs in order, each step with what it changed against the cut before it, across runs: so what the browser did
@@ -41,7 +51,7 @@ export function shownRuns(rows: StepLine[], clipName?: (id: string) => string): 
   let last: CutSummary | null = null;
   return [...runs.values()].sort((a, b) => (began(a) < began(b) ? -1 : 1)).map((list) => ({
     runId: list[0].run_id, stage: list[0].stage, at: began(list),
-    micros: list.reduce((n, s) => n + Number(s.cost_micros ?? 0), 0), calls: list.filter((s) => s.kind === "ai").length,
+    cost: costOf(list), calls: list.filter((s) => s.kind === "ai").length,
     steps: [...list].sort((a, b) => a.seq - b.seq).map((s) => {
       const changes: string[] | null = s.cut && last ? cutChanges(last, s.cut, clipName) : null;
       const start = Boolean(s.cut && !last);

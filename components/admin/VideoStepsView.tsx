@@ -2,11 +2,13 @@
 // rendered, no script: a step's long texts open through the address (?step=), so one step at a time is loaded and a
 // step can be linked to. Also rendered on fixture steps at /dev/video-steps-lab.
 import Link from "next/link";
-import { Card, CardHeader, CardSource, Chip, Empty, KpiStrip, KpiCell, TableWrap, Unavailable } from "@/components/system";
+import { Card, CardHeader, CardSource, Chip, Empty, ErrorBlock, KpiStrip, KpiCell, TableWrap, Unavailable } from "@/components/system";
 import type { VideoLine, VideoSteps } from "@/lib/studioTrace/load";
-import { dollars, KIND_NAME, OUTCOME_NAME, seconds, shownRuns, STAGE_NAME, stepName, type ShownStep, type StepTexts } from "@/lib/studioTrace/view";
+import { costOf, costWords, dollars, KIND_NAME, OUTCOME_NAME, seconds, shownRuns, STAGE_NAME, stepName, UNKNOWN_COST, type ShownStep, type StepTexts } from "@/lib/studioTrace/view";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago", timeZoneName: "short" });
+export const emailWords = (email: string | null) => (email == null ? "Email couldn't be read" : email || "No email on this account");
+const listed = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 /** The changes shown before the rest are folded. */
 const SHOWN = 6;
 
@@ -20,10 +22,10 @@ export function VideoListView({ videos, older, base = "/admin/videos" }: { video
           <tbody>
             {videos.map((v) => (
               <tr key={v.id}>
-                <td className="id"><Link className="s-link" href={`${base}/${v.id}`}>{v.title}</Link><span className="sub">{v.email ?? "No email on this account"}, {when(v.startedAt)}</span></td>
+                <td className="id"><Link className="s-link" href={`${base}/${v.id}`}>{v.title ?? "Title couldn't be read"}</Link><span className="sub">{emailWords(v.email)}, {when(v.startedAt)}</span></td>
                 <td className="key">{OUTCOME_NAME[v.outcome]}</td>
-                <td className="num" data-label="AI calls">{v.calls}</td>
-                <td className="num" data-label="AI cost">{dollars(v.micros)}</td>
+                <td className="num" data-label="AI calls">{v.cost.calls}</td>
+                <td className="num" data-label="AI cost">{costWords(v.cost) ?? <Unavailable compact reason={UNKNOWN_COST} />}</td>
                 <td className="num" data-label="Problems">{v.errors}</td>
               </tr>
             ))}
@@ -37,21 +39,23 @@ export function VideoListView({ videos, older, base = "/admin/videos" }: { video
 }
 
 export function VideoStepsView({ v, href }: { v: VideoSteps; href: string }) {
-  const runs = shownRuns(v.rows, (id) => v.clips[id] ?? "a clip no longer in the project");
+  const runs = shownRuns(v.rows, (id) => (v.clips ? v.clips[id] ?? "a clip no longer in the project" : "a clip"));
   const ai = v.rows.filter((r) => r.kind === "ai");
+  const cost = costOf(v.rows);
   const problems = v.rows.filter((r) => r.error);
   return (
     <div style={{ display: "grid", gap: "var(--gap)" }}>
+      {v.unread.length > 0 && <ErrorBlock what={listed(v.unread)} />}
       <KpiStrip cols={4}>
         <KpiCell label="AI calls" value={String(ai.length)} />
-        <KpiCell label="AI cost" value={dollars(ai.reduce((n, r) => n + Number(r.cost_micros ?? 0), 0))} note="Watching the clips included" />
+        <KpiCell label="AI cost" value={costWords(cost)} reason={UNKNOWN_COST} note={cost.unknown && cost.unknown < cost.calls ? `${cost.unknown} of ${cost.calls} calls gave no cost` : "Watching the clips included"} />
         <KpiCell label="Time in AI calls" value={seconds(ai.reduce((n, r) => n + (r.ms ?? 0), 0))} note="Added up; some run at the same time" />
         <KpiCell label="Problems" value={String(problems.length)} note={problems.length ? "Steps that failed or stopped early" : "No step failed"} />
       </KpiStrip>
       {v.prompt && <Card><CardHeader title="What the customer typed" /><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.prompt}</p></Card>}
       {runs.map((run) => (
         <Card key={run.runId}>
-          <CardHeader title={STAGE_NAME[run.stage] ?? run.stage} period={`${when(run.at)}${run.calls ? `, ${dollars(run.micros)} of AI` : ""}`} />
+          <CardHeader title={STAGE_NAME[run.stage] ?? run.stage} period={`${when(run.at)}${run.calls ? `, ${costWords(run.cost) ? `${costWords(run.cost)} of AI` : "AI cost not known"}` : ""}`} />
           <TableWrap>
             <table className="s-table s-table--stack">
               <thead><tr><th>Step</th><th style={{ width: 104 }}>Done by</th><th className="num" style={{ width: 84 }}>Time</th><th className="num" style={{ width: 92 }}>AI cost</th></tr></thead>
@@ -86,7 +90,7 @@ function StepCell({ s, href, more, open }: { s: ShownStep; href: string; more: b
       {c && c.length > SHOWN && <details><summary>{c.length - SHOWN} more {c.length - SHOWN === 1 ? "change" : "changes"}</summary><Changes items={c.slice(SHOWN)} /></details>}
       {s.reasoning && <details><summary>Its reasoning, summed up by the model</summary><Text label="Reasoning" value={s.reasoning} /></details>}
       {open && withheld(open) ? (
-        <p style={{ color: "var(--ink-3)" }}>The words of this call were not kept. It was given results from the account&apos;s YouTube channel, which SOCIA promises people don&apos;t read.</p>
+        <p style={{ color: "var(--ink-3)" }}>The words of this call were not kept. This account has results from its YouTube channel that SOCIA&apos;s AI may have been told, and SOCIA promises that people don&apos;t read those.</p>
       ) : open ? (
         <>
           <Text label={s.kind === "ai" ? "What it answered" : "Details"} title value={s.kind === "ai" ? pretty(open.output) : open.detail == null ? null : JSON.stringify(open.detail, null, 2)} />
