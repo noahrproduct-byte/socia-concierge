@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -35,7 +36,7 @@ const MAX_WINDOWS = Math.ceil(300 / RENDER.windowSec);
 //   video (the record on the cut, lib/studioClips/autoQc.ts, claimed before any paid call), only on a cut SOCIA made,
 //   and fixes worked out only while the cut is still exactly as stored. Nothing is saved here: the corrected cut goes
 //   back to the editor, which takes it only if nothing changed meanwhile and saves it through its own save.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("auto_check", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -94,6 +95,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       events = timelineEvents(body.edl, song);
     } catch { return NextResponse.json({ error: "That cut couldn't be read. Reload the editor." }, { status: 400 }); }
     const ev = evidenceOf(frames, evidence.length > 0, Boolean(song));
+    // The automatic check is part of making the video; a review of an export the person asked for is not.
+    if (auto) recordFor({ ownerId: ctx.ownerId, wsId, projectId: data.build.projectId, buildId: id });
+    cutReceived(body.edl, { frames: frames.length, sound: evidence });
     // The video is claimed before the paid call: a second tab, a reopen or a failure never pays for it again.
     const started = new Date().toISOString();
     if (auto) await markQc(ctx.client, ctx.ownerId, wsId, id, { v: QC_VERSION, at: started, looked: { frames: 0, sound: false }, safe: [], held: [], pending: true });
@@ -115,6 +119,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const playlist = await playlistForEdit(ctx.client, ctx.ownerId, wsId).catch(() => undefined);
       const fixed = applySafeFixes(body.edl, ops, clips, reviewClips(rows), { playlist });
       qc = { ...qc, safe: fixed.applied.slice(0, 12), held: fixed.held.slice(0, 8) };
+      cutAfter("Automatic check fixes", fixed.edl, { applied: fixed.applied, held: fixed.held });
       if (fixed.applied.length) edl = fixed.edl;
     }
     await markQc(ctx.client, ctx.ownerId, wsId, id, qc);
@@ -126,7 +131,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     console.error("[studio] rendered review:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "SOCIA couldn't review the video this time." }, { status: 500 });
   }
-}
+});
 
 /** The whole cut but the server's own record and decision line: any other difference means it has changed. */
 // The server's own records (the check's, how SOCIA decided, where the motion design has got to) are never edits.

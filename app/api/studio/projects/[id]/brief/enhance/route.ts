@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { recordFor, withSteps } from "@/lib/studioTrace/record";
 import { anthropic, modelFor, effortFor, aiFailure, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
 import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
@@ -24,7 +25,7 @@ export const maxDuration = 60;
 // reads it, edits it, and only "Make the video" makes one. An hourly limit and
 // the owner's monthly AI ceiling cover the call.
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("prompt", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -61,6 +62,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       acct.playbook ? `# ${acct.playbook}` : null,
       body?.hasReference === true || refFacts ? `# Reference video\nA reference video is attached. The editor copies its length, pace and text style.${refFacts ? ` ${refFacts}` : ""}` : null,
     ].filter(Boolean).join("\n\n");
+    recordFor({ ownerId: ctx.ownerId, wsId, projectId: project.id });
     const model = modelFor("brief_enhance");
     const params2 = {
       model, max_tokens: TASKS.brief_enhance.maxTokens, system: ENHANCE_SYSTEM,
@@ -81,4 +83,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const kind = aiFailure("studio/brief/enhance", e);
     return NextResponse.json({ error: AI_UNAVAILABLE_COPY[kind], kind }, { status: kind === "rate_limited" ? 429 : 502 });
   }
-}
+});

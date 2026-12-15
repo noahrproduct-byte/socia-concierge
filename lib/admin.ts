@@ -7,11 +7,11 @@
 // endpoint reads as nonexistent rather than forbidden.
 //
 // Server only.
+/** The admins' emails from ADMIN_EMAILS, lowercased. Pure. */
+export const adminEmails = (raw = process.env.ADMIN_EMAILS ?? ""): string[] =>
+  raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+
 export function isAdminEmail(email: string | null | undefined): boolean {
   if (process.env.NODE_ENV !== "production") return true;
-  const allow = (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  return Boolean(email && allow.includes(email.toLowerCase()));
+  return Boolean(email && adminEmails().includes(email.toLowerCase()));
 }

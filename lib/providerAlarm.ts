@@ -10,6 +10,7 @@
 // Server only.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "./supabase/service";
+import { adminEmails } from "./admin";
 import { recordAlerts } from "./alerts";
 
 export type PaidProvider = "anthropic" | "higgsfield";
@@ -33,9 +34,7 @@ export function isAnthropicNoCredit(status: number, body: string): boolean {
 /** The alert's dedup key: one per service per day (UTC). Pure. */
 export const providerAlarmFingerprint = (p: PaidProvider, now: Date) => `provider-empty:${p}:${now.toISOString().slice(0, 10)}`;
 
-/** The admins' emails from ADMIN_EMAILS, lowercased. Pure. */
-export const adminEmails = (raw = process.env.ADMIN_EMAILS ?? ""): string[] =>
-  raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+export { adminEmails };
 
 const lastTry = new Map<string, number>();
 const WAIT_MS = 10 * 60 * 1000;

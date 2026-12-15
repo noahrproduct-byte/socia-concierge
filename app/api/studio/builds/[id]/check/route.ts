@@ -8,6 +8,7 @@ import type { InstructClip } from "@/lib/studioClips/instruct";
 import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import { cleanPlan } from "@/lib/studioClips/creativePlan";
 import type { Edl } from "@/lib/studioClips/types";
+import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -16,7 +17,7 @@ export const maxDuration = 120;
 // The request check (lib/studioClips/requestCheck.ts): the cut SOCIA has just made, checked against what the person
 // asked for (their own words, `asked`) and the corrections they gave on the brand's earlier videos; what is missing is
 // done with Tell SOCIA's engine before the person sees the cut. Nothing is written here: the make flow saves the cut.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withSteps("check", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const r = await studioRequest();
   if (!r.ok) return r.res;
@@ -40,10 +41,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
+    recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: data.build.projectId, buildId: id });
+    cutReceived(body.edl, { asked });
     const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true, plan: cleanPlan(data.build.edl?.brief?.plan, known) });
+    cutAfter("Request check", checked.edl, { items: checked.items, notes: checked.notes });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
     const repaired = rows.length ? finishedRepair(checked.edl, rows, { moments: true }) : null;
+    if (repaired) cutAfter("Finished-video repairs", repaired.edl, { notes: repaired.notes });
     return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] } : checked);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
@@ -52,4 +57,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     console.error("[studio] check:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "SOCIA couldn't check the cut this time." }, { status: 500 });
   }
-}
+});

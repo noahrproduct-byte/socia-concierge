@@ -13,6 +13,8 @@ import type { CutDecision } from "@/lib/creativeDecision/types";
 
 const h = vi.hoisted(() => ({ create: vi.fn(), rulesThrow: false }));
 vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
+const steps = vi.hoisted(() => [] as string[]);
+vi.mock("@/lib/studioTrace/record", async (orig) => ({ ...(await orig<Record<string, unknown>>()), cutAfter: (name: string, edl: unknown) => { steps.push(name); return edl; }, noteStep: (name: string) => { steps.push(name); } }));
 vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
 vi.mock("./storage", async (orig) => ({ ...(await orig<Record<string, unknown>>()), signUrls: vi.fn(async () => ({})) }));
 vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
@@ -161,5 +163,19 @@ describe("a suggested post with a destination", () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
     const strip = (d: unknown) => JSON.stringify(d).replace(/"(createdAt|at|ms)":("[^"]*"|\d+)/g, "");
     expect(strip(d1)).toBe(strip(d2));
+  });
+});
+
+describe("the step record (lib/studioTrace): each way of making a cut says what it did, in order, ending with the saved cut", () => {
+  const SHAPED = ["Fitted to the real clips", "Set the pace", "Applied SOCIA's editing rules", "Joined the shots and checked the cut"];
+  it.each([["off", {}], ["on", { EDITING_KNOWLEDGE: "1", CREATIVE_DECISION_ENGINE: "1" }]])("with the decision step %s", async (_s, env) => {
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    h.create.mockResolvedValue({ model: "claude-sonnet-5-5", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, decision: { style: "none", asks: [] } }) }], usage: { input_tokens: 1, output_tokens: 1 } });
+    const ran = async (make: () => Promise<unknown>) => { steps.length = 0; await make(); return [...steps]; };
+    const brief = await ran(() => buildFromBrief(fakeDb().client, { ownerId: OWNER, wsId: WS, project, acct: ACCT, prompt: PROMPT, reference: null }));
+    expect(brief).toEqual(["Picked the editing style", ...SHAPED, "Fitted every clip in", "Set the look", "Covered footage, numbers and spellings", ...brief.filter((s) => s === "Request check" || s === "Finished-video repairs"), "Saved the cut"]);
+    const post = await ran(() => buildOpportunity(fakeDb().client, { ownerId: OWNER, wsId: WS, project, idx: 0, acct: ACCT }));
+    expect(post).toEqual(["Picked the editing style", ...SHAPED, "Saved the cut"]);
+    expect(await ran(() => wholeFromBrief(fakeDb().client, { ownerId: OWNER, wsId: WS, project, prompt: "add captions", music: false }))).toEqual(["Kept the whole video and did only what was asked"]);
   });
 });

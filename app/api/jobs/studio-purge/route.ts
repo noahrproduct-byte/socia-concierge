@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { isCronRequest } from "@/lib/cronAuth";
 import { dbErrorResponse } from "@/lib/dbError";
 import { pruneAnalysisCache } from "@/lib/analysisCache";
+import { pruneSteps } from "@/lib/studioTrace/record";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -14,7 +15,8 @@ export const maxDuration = 60;
 // only clears the expiry dates clips were given before that, so nothing
 // uploaded earlier is deleted. It also deletes the analyses kept to avoid
 // paying twice (lib/analysisCache.ts) once they are 30 days old, so they are
-// gone on time whatever the traffic. Service role; CRON_SECRET.
+// gone on time whatever the traffic, and the step record of how videos were
+// made (lib/studioTrace/record.ts) after the same 30 days. Service role; CRON_SECRET.
 async function run(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   const svc = createServiceClient();
@@ -27,8 +29,9 @@ async function run(req: Request) {
     .select("id");
   // Before the clips' answer, so an error there does not keep old analyses.
   const notPruned = await pruneAnalysisCache(svc);
+  const stepsPruned = await pruneSteps(svc).catch(() => false);
   if (error) return dbErrorResponse("studio-purge", error);
-  const result = { kept: (data ?? []).length, analysesPruned: notPruned.length === 0 };
+  const result = { kept: (data ?? []).length, analysesPruned: notPruned.length === 0, stepsPruned };
   console.log("[studio-purge]", JSON.stringify(result));
   return NextResponse.json(result);
 }

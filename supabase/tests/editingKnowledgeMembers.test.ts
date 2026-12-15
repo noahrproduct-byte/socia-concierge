@@ -91,6 +91,9 @@ import { PATCH as workspacePATCH } from "@/app/api/workspaces/[id]/route";
 // The switch-off snapshot pins the model calls a cut made before the director's check (lib/studioClips/storyCheck.ts).
 process.env.STUDIO_STORY_CHECK = "0";
 process.env.STUDIO_REQUEST_CHECK = "0";
+// The step record (lib/studioTrace) writes in the background, as requests of its own. Here every request shares PGlite's
+// one connection with this file's own raw statements, so a write still open would take a `delete` below back with it.
+process.env.STUDIO_STEP_RECORD = "0";
 
 // ---------------------------------------------------------------------------
 // The world
