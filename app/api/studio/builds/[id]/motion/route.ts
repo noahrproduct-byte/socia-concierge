@@ -27,13 +27,14 @@ export const maxDuration = 300;
 // and takes its result, and a design whose review is due is reviewed even after a reload. A step that fails is over:
 // the cut is never designed (or paid for) twice; the automatic check then runs as it would without designs.
 // Off unless STUDIO_MOTION_SPEC is "1", or "accounts" with this owner listed in STUDIO_MOTION_SPEC_ACCOUNTS (lib/motionSpec/
-// server.ts motionSpecOn; unset in production): every step is a paid Opus call.
+// server.ts motionSpecOn): every step is a paid Opus call.
 
-/** Designs and reviews in one hour per person, on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
+/** Designs and reviews in one hour per account (a team shares them), on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
 const PER_HOUR = 6;
 const MAX_FRAME_CHARS = 200_000;
-/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): 30 days, so even if the
- *  cut's record were lost to a write racing it, the step is never paid for twice. */
+/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): it stops two
+ *  requests at once. The nightly clean-up of counters (supabase/ai-assistants.sql) can drop it after a day, so the cut's own
+ *  record is what keeps a step from being paid for again later. */
 const CLAIM_SECONDS = 30 * 24 * 3600;
 /** The latest a waiting request stops waiting, from the request's own start: a clean answer well inside maxDuration. */
 const WAIT_UNTIL_MS = 280_000;

@@ -379,6 +379,13 @@ describe("over covered footage, designed moments replace SOCIA's older cards (No
       expect((exploreInput(e, clips).replaceable ?? []).map((x) => Math.round(x.at))).not.toContain(40);
     }
   });
+  it("so does a card made of their words however it lays them out, and SOCIA's own card does not (sentinel)", async () => {
+    const { placeMotion } = await import("./server");
+    const kept = (prompt: string, over: object) => placeMotion({ ...(edl as object), brief: { prompt, reference: null, referenceName: null }, scenes: [{ ...card("old", 40, 6), ...over }] } as never, [designed], clips).some((s) => s.id === "old");
+    expect(kept('Put "3 days free" on screen', { kind: "stat", text: "3", label: "days free" })).toBe(true);
+    expect(kept("Show a checklist of plan, film, post", { kind: "steps", text: "", items: [{ text: "Plan" }, { text: "Film" }, { text: "Post" }] })).toBe(true);
+    expect(kept("Make a clean ad for my app", { kind: "stat", text: "20", label: "hours saved" })).toBe(false);
+  });
   it("explore is told the older cards over covers, as ones a moment replaces", async () => {
     const { exploreInput } = await import("./server");
     const { exploreMessage } = await import("./prompts");

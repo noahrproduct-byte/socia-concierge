@@ -1,3 +1,4 @@
+import { afterChange } from "@/lib/motionSpec/run";
 import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
@@ -28,7 +29,7 @@ export const maxDuration = 180;
 //   PATCH { on?, volume? } -> switch it on or off, set its level (nothing counted)
 //   DELETE                 -> take it out of the cut
 
-type Body = { auto?: unknown; rewrite?: unknown; voiceId?: unknown; edits?: unknown; notes?: unknown };
+type Body = { by?: unknown; auto?: unknown; rewrite?: unknown; voiceId?: unknown; edits?: unknown; notes?: unknown };
 
 function voiceErr(e: VoiceError) {
   return NextResponse.json({ error: e.message, kind: e.kind, notConfigured: e.kind === "not_configured" }, { status: e.kind === "busy" ? 429 : e.kind === "not_configured" ? 503 : e.kind === "rejected" ? 400 : 502 });
@@ -78,7 +79,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const out = await makeVoiceover(ctx.client, {
         ownerId: ctx.ownerId, wsId, buildId: id, acct, auto, why,
         voiceId: typeof body.voiceId === "string" ? body.voiceId.slice(0, 64) : null,
-        rewrite: body.rewrite === true, edits,
+        rewrite: body.rewrite === true, edits, by: auto ? "socia" : body.by,
         notes: typeof body.notes === "string" ? body.notes.replace(/\u2014/g, ",").trim().slice(0, VOICE_NOTES_MAX) || null : null,
       });
       if (!out.made) await u.release();
@@ -110,7 +111,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { on?: unknown; volume?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { on?: unknown; volume?: unknown; by?: unknown } | null;
   const wsId = ctx.workspace?.id ?? null;
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, wsId, id);
@@ -118,7 +119,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const stored = sanitizeVoiceover(row.edl.voiceover, ownsVoicePath(ctx.ownerId, row.project_id, id));
     const voiceover = mergeVoiceover(stored, body ?? {});
     if (!voiceover) return NextResponse.json({ error: "This cut has no voiceover." }, { status: 404 });
-    const { error } = await scopeToWorkspace(ctx.client.from("studio_builds").update({ edl: { ...row.edl, voiceover }, updated_at: new Date().toISOString() }).eq("id", id).eq("user_id", ctx.ownerId), wsId);
+    const { error } = await scopeToWorkspace(ctx.client.from("studio_builds").update({ edl: { ...afterChange(row.edl, body?.by), voiceover }, updated_at: new Date().toISOString() }).eq("id", id).eq("user_id", ctx.ownerId), wsId);
     if (error) throw error;
     return NextResponse.json({ voiceover });
   } catch (e) {
@@ -138,7 +139,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, wsId, id);
     if (!row?.edl) return NextResponse.json({ error: "That cut does not exist." }, { status: 404 });
-    const { voiceover: _drop, ...rest } = row.edl; void _drop;
+    const { voiceover: _drop, ...rest } = afterChange(row.edl, undefined); void _drop;
     const { error } = await scopeToWorkspace(ctx.client.from("studio_builds").update({ edl: rest, updated_at: new Date().toISOString() }).eq("id", id).eq("user_id", ctx.ownerId), wsId);
     if (error) throw error;
     return NextResponse.json({ ok: true });

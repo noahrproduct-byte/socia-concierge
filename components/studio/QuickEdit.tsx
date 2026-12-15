@@ -577,7 +577,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (wantTrack) {
         setStep("Putting the music in");
         const speaks = cutSpeaks(start.segments, wordsById);
-        const res = await call(`/api/studio/builds/${id}/music/${wantTrack}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...startLevels(speaks), ...(speaks ? { duck: true } : {}) }) });
+        const res = await call(`/api/studio/builds/${id}/music/${wantTrack}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...startLevels(speaks), ...(speaks ? { duck: true } : {}), by: "make" }) });
         const j = await json(res);
         const st = j?.soundtrack as Edl["soundtrack"] | undefined;
         if (res?.ok && st && typeof j?.url === "string") {
@@ -619,7 +619,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         }
       } else if (musicIn.current) {
         // No music asked for this time: the sound the last go put in comes out.
-        await call(`/api/studio/builds/${id}/music/${musicIn.current}`, { method: "DELETE" });
+        await call(`/api/studio/builds/${id}/music/${musicIn.current}?by=make`, { method: "DELETE" });
         musicIn.current = null;
       }
       setStep(null);
@@ -720,7 +720,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       let voiceNote: string | null = null;
       if (choice.voice && !kept.voiceover?.lines.some((l) => l.path)) {
         setStep("Voicing your script");
-        const res = await call(`/api/studio/builds/${id}/voiceover`, post(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}));
+        const res = await call(`/api/studio/builds/${id}/voiceover`, post({ by: "make", ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}) }));
         const j = await json(res);
         const vo = j?.voiceover as Edl["voiceover"] | undefined;
         if (res?.ok && vo?.lines.some((l) => l.path)) {
@@ -735,7 +735,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         setStep(null);
       } else if (!choice.voice && kept.voiceover?.on) {
         // Made again without a voiceover: the one this cut has is switched off (it stays with the cut, to switch back on in the editor).
-        const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false }) });
+        const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false, by: "make" }) });
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
       }
       const st = quickStats(viaPicture.current ? rawOf(kept, data.sources) : base.current, kept, wordsById);

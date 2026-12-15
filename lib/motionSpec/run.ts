@@ -44,6 +44,10 @@ export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefi
   return by === "socia" ? stored : undefined;
 }
 
+/** The cut after a change written outside a save (its music, its voiceover): the person's own change ends a design that
+ *  has not started, exactly as a save of theirs does; the make screen's keeps it due. */
+export const afterChange = (e: Edl, by: unknown): Edl => (runOf(e)?.state === "fresh" && !savedBy(by) ? withoutRun(e) : e);
+
 /** What the designs rest on: the cut's shots, covers, lines and scenes (ids aside: a save renumbers them). Music, the
  *  voice, captions and the check's record may change meanwhile without touching them. */
 export const designBasis = (e: Edl): string => JSON.stringify({ segments: e.segments, covers: e.covers ?? null, text: e.text ?? [], scenes: (e.scenes ?? []).map(({ id: _id, ...s }) => s) });

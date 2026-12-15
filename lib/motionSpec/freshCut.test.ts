@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateEdl } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
-import { motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
+import { afterChange, motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
 
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
 const clip = { id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 8, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, card: null, transcript: null, facts: null, created_at: "2026-12-01" };
@@ -55,6 +55,22 @@ describe("the designs on a video fresh from Make", () => {
     await save("socia"); await save("make");
     expect((await open()).motionDesign).toBeUndefined();
   });
+  it("music or a voiceover the person changes ends it too; Make's own and SOCIA's keep it due (sentinel)", async () => {
+    await save("make");
+    const kept = row.edl as Edl;
+    expect(runOf(afterChange(kept, "make"))?.state).toBe("fresh");
+    expect(runOf(afterChange(kept, "socia"))?.state).toBe("fresh");
+    row = { ...row, edl: { ...afterChange(kept, undefined), soundtrack: { trackId: "t", name: "Song", path: "p", musicVolume: 1, originalVolume: 1 } } };
+    expect((await open()).motionDesign).toBeUndefined();
+    const done = { ...kept, motionRun: { state: "done", at: "x" } } as Edl;
+    expect(afterChange(done, undefined)).toBe(done);
+  });
+  it("every route that writes those says whose change it is", () => {
+    const src = (f: string) => readFileSync(f, "utf8");
+    expect(src("app/api/studio/builds/[id]/music/[trackId]/route.ts").match(/afterChange\(row\.edl/g)).toHaveLength(2);
+    expect(src("app/api/studio/builds/[id]/voiceover/route.ts").match(/afterChange\(row\.edl/g)).toHaveLength(2);
+    expect(src("lib/voiceover/server.ts")).toContain("afterChange(fresh, args.by)");
+  });
   it("a video made before this (one save in its history, nothing recorded) never starts, whoever saves it now", async () => {
     stored({ edl_history: [made()] });
     expect((await open()).motionDesign).toBeUndefined();
@@ -99,7 +115,7 @@ describe("who saved (run.ts)", () => {
   });
   it("only the make screen says \"make\", and the editor names only its own steps", () => {
     const at = (f: string) => readFileSync(new URL(`../../components/studio/${f}`, import.meta.url), "utf8");
-    expect(at("QuickEdit.tsx").match(/by: "make"/g)).toHaveLength(1);
+    expect(at("QuickEdit.tsx").match(/by: "make"|by=make/g)).toHaveLength(5); // its save, its music in and out, its voiceover on and off
     expect(at("ClipBuilder.tsx")).not.toContain('by: "make"');
     expect(at("ClipBuilder.tsx")).toContain('...(opts.own === false ? { by: "socia" } : {})');
   });

@@ -59,13 +59,22 @@ async function ask(task: Task, system: string, message: Content, call: Call): Pr
 /** A stretch over covered footage: it starts inside a cover and ends with it. */
 const overCover = (at: number, end: number, covers: { at: number; end: number }[]) => covers.some((c) => at >= c.at - 0.05 && at < c.end && end <= c.end + 0.1);
 
-/** A card the person asked for when the video was made: a motion effect (picked on the make screen), or their own quoted
- *  words. A designed moment never takes its place. */
+/** A card the person asked for when the video was made: a motion effect (picked on the make screen), their own quoted
+ *  words, or one whose words are mostly from their request, however the card lays them out ("3 days free" as the number 3
+ *  over "days free"; "a checklist of plan, film, post"). A designed moment never takes its place. */
 function askedFor(edl: Edl): (s: EdlScene) => boolean {
   const bare = (t: string | undefined) => (t ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const quoted = new Set(briefQuotedLines(edl.brief ? storedAskedOf(edl.brief) : null).map(bare).filter(Boolean));
-  return (s) => s.kind === "effect" || [s.text, s.label, ...(s.items ?? []).map((i) => i.text)].some((t) => quoted.has(bare(t)));
+  const asked = edl.brief ? storedAskedOf(edl.brief) : null;
+  const quoted = new Set(briefQuotedLines(asked).map(bare).filter(Boolean));
+  const said = new Set(bare(asked ?? "").split(" "));
+  return (s) => {
+    if (s.kind === "effect") return true;
+    const parts = [s.text, s.label, ...(s.items ?? []).map((i) => i.text)].map(bare).filter(Boolean);
+    const words = parts.flatMap((t) => t.split(" ")).filter((w) => !SMALL.has(w));
+    return parts.some((t) => quoted.has(t)) || (words.length > 0 && words.filter((w) => said.has(w)).length / words.length >= 0.7);
+  };
 }
+const SMALL = new Set("a an the and or of to in on for with your my our is it this that".split(" "));
 
 /**
  * The cut's scenes with its designed moments in place (Noah, 2026-12-14: "yes replace them"). Over covered footage a
