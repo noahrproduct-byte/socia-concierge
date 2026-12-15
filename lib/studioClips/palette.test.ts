@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { asksMonochrome, colourParts, monochrome, monochromeNote, neutral } from "./palette";
+import { asksGreyFootage, asksMonochrome, colourParts, GREY_NOTE, greyFootage, monochrome, monochromeNote, neutral } from "./palette";
+import { lookCssFilter, lookPlan } from "./look";
+import { gradePixel } from "./grade";
 import { technicalFindings, repairCut } from "./finishedReview";
-import { resolveTheme } from "./themes/apply";
+import { resolveTheme, setThemeOverride } from "./themes/apply";
 import type { Edl } from "./types";
 
 // The founder ad's request (rerun 2026-12-14: yellow cards, counter, highlights and ending against it).
@@ -48,5 +50,61 @@ describe("a black and white request is drawn without a colour (founder ad rerun,
     expect(ids(cut({ style: style("#ffffff", "#ffffff") }))).not.toContain("look-colour");
     expect(ids(cut({ style: style("#f2c25b", "#f2c25b"), brief: { asked: "a clean modern look" } as never }))).not.toContain("look-colour");
     expect(ids(cut({ style: style("#f2c25b", "#f2c25b"), brief: { asked: "Show our black and white cookies" } as never }))).not.toContain("look-colour");
+  });
+});
+
+describe("a black and white look turns the footage grey too (founder ad, 2026-12-15: the footage stayed warm)", () => {
+  it.each([
+    ASKED, "Black and white look please", "make it black and white", "Make the video black and white", "B&W", "Fast cuts, black and white, bold captions",
+    "the whole reel in black and white", "greyscale footage with yellow captions", "bold captions and a black and white look", "Add captions and make it black and white",
+    "a black and white, minimal look", "monochrome style", "turn everything black & white", "Video in black and white, text in white", "I want a cinematic black and white film look",
+    "black and white footage, keep my yellow accent", "turn the footage from colour to black and white",
+  ])("asks for it: %s", (p) => expect(asksGreyFootage(p)).toBe(true));
+  it.each([
+    "black and white captions", "Captions in black and white", "black and white text and graphics", "make the text black and white", "monochrome motion graphics",
+    "captions with a black and white look", "a black and white look for the captions", "Add black and white text to my video", "black and white colour scheme", "black and white titles over my video",
+    "black and white look but keep the footage in colour", "Black and white graphics. Keep the video in full color", "black and white captions, leave the footage as it is", "a black and white look, keep my colours",
+    "black and white with only the product in colour", "don't make it black and white", "no black and white look", "our black and white cookies", "the black & white floor tiles",
+    "a man dressed in black and white", "cookies in black and white packaging", "the intro in black and white", "first 3 seconds black and white", "a warm look", "", null,
+  ])("leaves the footage alone: %s", (p) => expect(asksGreyFootage(p)).toBe(false));
+
+  const warm = (prompt: string, extra: Partial<Edl> = {}) => setThemeOverride(cut({ theme: { id: "mograph" } as Edl["theme"], notes: [], brief: { prompt, reference: null, referenceName: null } as Edl["brief"], ...extra }), { color: { grade: { warmth: 0.4, chroma: 2 } } });
+  const grade = (e: Edl) => resolveTheme(e)!.color.grade;
+  const make = (e: Edl, asked?: string) => repairCut(e, review, { grey: true, ...(asked ? { asked } : {}) });
+
+  it("the cut as it is made: grey in the export and the preview, and the notes say so and how to undo it", () => {
+    const r = make(warm(ASKED));
+    expect(r.fixed).toContain(GREY_NOTE);
+    const plan = lookPlan(grade(r.edl), 0, 1080, 0.3);
+    const colour = plan.find((s) => s.kind === "color") as Extract<(typeof plan)[number], { kind: "color" }>;
+    const [red, green, blue] = gradePixel(0.8, 0.5, 0.2, colour.params);
+    expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(0.01);
+    expect(plan.some((s) => s.kind === "chroma")).toBe(false);
+    expect(lookCssFilter(grade(r.edl))).toContain("saturate(0.00)");
+    expect(lookCssFilter(grade(r.edl))).not.toMatch(/sepia|hue-rotate/);
+  });
+  it("only the text or the graphics asked for, or the footage kept in colour: the footage keeps its grade", () => {
+    for (const p of ["black and white captions", "black and white look but keep the footage in colour"]) {
+      const e = warm(p), r = make(e);
+      expect(grade(r.edl)).toEqual(grade(e));
+      expect(r.fixed).not.toContain(GREY_NOTE);
+    }
+  });
+  it("the words sent with the make are read when the cut carries none", () => {
+    expect(grade(make(warm("", { brief: undefined }), ASKED).edl).saturation).toBe(0);
+  });
+  it("the Colour slider undoes it, and no later check takes the colour away again or calls it a problem", () => {
+    const back = setThemeOverride(make(warm(ASKED)).edl, { color: { grade: { saturation: 1 } } });
+    expect(grade(back).saturation).toBe(1);
+    expect(grade(repairCut(back, review).edl).saturation).toBe(1);
+    expect(ids(back).filter((x) => /grey|colour/.test(x))).toEqual([]);
+  });
+  it("the caption style the cut has stays; a model note that it can't be done goes, the rest of that note stays", () => {
+    const e = { ...warm(ASKED, { style: style("#ffffff", "#ffffff") }), notes: ["Lift brightness. Enhance has no desaturate option, so this is the editor's grade.", "The fan stays."] } as Edl;
+    const g = greyFootage(e)!;
+    expect(g.style).toEqual(e.style);
+    expect(g.notes).toEqual(["Lift brightness.", "The fan stays."]);
+    expect(greyFootage(g)).toBeNull();
+    expect(greyFootage(cut({ theme: undefined }))).toBeNull();
   });
 });

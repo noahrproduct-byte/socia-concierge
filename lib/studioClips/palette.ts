@@ -77,3 +77,81 @@ export function monochromeNote(edl: Edl, parts: ColourPart[]): string {
   // Coloured settings with nothing in this video drawn in them (a highlight with the captions off): said plainly.
   return `${parts2.length ? parts2.join(" and ") : "its colour settings are black and white"}, for the black and white look you asked for`;
 }
+
+// ------------------------------------------------------------------ the footage ----
+
+const FOOTAGE = String.raw`(?:video|reel|footage|film|movie|clips?|shots?|picture|scenes?|ad|edit|b-?roll|everything|whole thing)`;
+const LETTERING = String.raw`(?:captions?|subtitles?|text|titles?|graphics?|animations?|cards?|fonts?|letters|lettering|words|type|logo|icons?|overlays?|lower thirds?|stickers?|counter|backgrounds?)`;
+/** Looks that are about the picture. A palette, a colour scheme, a theme or a design can be the graphics' alone. */
+const PICTURE_LOOK = String.raw`(?:look|style|feel|aesthetic|vibe|mood|tone|treatment|grade|grading|colou?r grad(?:e|ing)|filter|effect|editing|version|${FOOTAGE})`;
+const ADJ = String.raw`(?:,? ?(?:and |with )?(?:a |an )?(?:clean|minimal|modern|bold|simple|sleek|high[- ]contrast|cinematic|vintage|retro|moody|classic|noir|film|timeless) )*`;
+/** "black and white" as the end of what is asked, not the start of a thing ("in black and white packaging"). */
+const ENDS = String.raw`(?=\s*$|\s+(?:please|with|and|for|throughout|like|so|but|too|the|from|to|all)\b)`;
+const re = (source: string) => new RegExp(source, "i");
+
+/**
+ * Whether the person asked for the FOOTAGE in black and white ("a clean black and white look", "make the video black
+ * and white"), read clause by clause from their words. Narrower than asksMonochrome, and not the same question: words
+ * that only name the text or the graphics ("black and white captions"), that keep any of the picture in colour, or
+ * that ask for it in one part of the video ("the intro in black and white") leave the footage as it was filmed. When
+ * the words could mean either, the footage is left alone.
+ */
+export function asksGreyFootage(prompt: string | null | undefined): boolean {
+  const p = (prompt ?? "").replace(new RegExp(String.raw`\b(?:no|not|never|without|don'?t|do not|avoid)\b[^.,;!?]{0,30}?${BW}[^.,;!?]*`, "gi"), " ");
+  if (!re(BW).test(p)) return false;
+  // Any of the picture kept in colour: "the footage in full colour", "keep my colours", "only the product in color".
+  if (/(?<!\b(?:not|never|isn'?t) )\bin (?:(?:full|its|their|natural|original|normal|real|true|the original) )*colou?rs?\b(?! (?:scheme|palette))/i.test(p)) return false;
+  if (/\b(?:keep|leave|keeping|leaving)\b(?: \w+)? (?:natural |original |real |full )?colou?rs?\b/i.test(p)) return false;
+  if (re(String.raw`\b(?:full|natural|original|true|real)[- ]colou?r(?:ed|s)?\b|\bcolou?r(?:ed|ful)? (?:video|footage|clips?|shots?|film)\b`).test(p)) return false;
+  if (re(String.raw`\b${FOOTAGE}(?: \w+)? colou?red\b|\b(?:keep|leave|don'?t (?:change|touch|edit|grade)|do not (?:change|touch|edit|grade)) (?:the |my |our )?${FOOTAGE}(?: \w+)?(?: (?:as (?:it|they) (?:is|are|was|were)|alone|natural|normal|untouched|unchanged)\b|\s*(?:$|[.,;!?]))`).test(p)) return false;
+  // "black and white, minimal look" is one thing asked for; other commas end a clause.
+  const joined = p.replace(re(String.raw`(${BW}),(?=${ADJ.replace(",? ?", " ?")}${PICTURE_LOOK}\b)`), "$1");
+  const clauses = joined.split(/[.,;:!?\n]+|\s[-–—]\s|\bbut\b|\b(?:and|then)\s+(?=(?:make|turn|keep|give|use|render|go|put|add|show|convert|set)\b)/i);
+  return clauses.some((c) => greyClause(c.trim()));
+}
+
+function greyClause(clause: string): boolean {
+  const at = re(BW).exec(clause);
+  if (!at) return false;
+  // Something filmed or worn, or only a part of the video.
+  if (/\b(?:dressed|wearing|worn|wears|painted|printed|wrapped|outfits?|clothes|shirts?|suits?|photos?|photographs?)\b/i.test(clause)) return false;
+  if (/\b(?:intro|opening|opener|hook|first|last|start|beginning|middle|end|ending|outro|flashbacks?|half|part|parts|some|one|(?:clip|scene|shot) \d+|\d+ ?(?:s|secs?|seconds?))\b/i.test(clause)) return false;
+  const asked = [
+    String.raw`\b${BW} ?${ADJ}${PICTURE_LOOK}\b`,
+    String.raw`\b(?:in|make (?:it|this|everything)|turn (?:it|this|everything)(?: to| into)?|convert (?:it|this|everything)?(?: to| into)?|go|going|all|fully|completely|entirely) (?:all |fully |completely |entirely )?${BW}${ENDS}`,
+    String.raw`\b${FOOTAGE}(?: from colou?r)?(?: (?:is|are|be|should be|to be|in|to|into|all|fully|completely|entirely))* ${BW}${ENDS}`,
+    String.raw`^(?:all |fully |completely |clean |just |only )?${BW}(?: (?:please|throughout))?$`,
+  ].some((s) => re(s).test(clause));
+  if (!asked) return false;
+  // "the text on my video" is about the text: where it sits is not what is asked to change.
+  const said = clause.replace(re(String.raw`\b(?:in|on|over|across|throughout|of|for|to) (?:the |my |our |this )?(?:whole |entire )?${FOOTAGE}\b`), " ");
+  const bw = re(BW).exec(said);
+  if (!bw) return true;
+  const before = said.slice(0, bw.index), after = said.slice(bw.index + bw[0].length);
+  // "a black and white look for the captions", "a black and white style text".
+  if (re(String.raw`^ ?${ADJ}(?:${PICTURE_LOOK} )?(?:(?:for|on|in|to) )?(?:the |my |our |all )*(?:the )?${LETTERING}\b`).test(after)) return false;
+  // "captions in black and white"; not "motion graphics and a black and white look", where the look is its own ask.
+  const named = [...before.matchAll(new RegExp(String.raw`\b${LETTERING}\b`, "gi"))].at(-1);
+  if (named && !re(String.raw`\b${FOOTAGE}\b`).test(before) && !/(?:\band\b|&|\+|\bplus\b)/i.test(before.slice(named.index! + named[0].length))) return false;
+  return true;
+}
+
+/** A model note saying the footage can't be made black and white, beside a cut whose footage is. */
+const NO_GREY = /\b(?:no|not|can'?t|cannot|without|isn'?t|doesn'?t)\b[^.]*\b(?:desaturat\w*|black[- ]and[- ]white|gr[ae]yscale)\b/i;
+
+/** The note for footage turned grey: what was done and where the person changes it. */
+export const GREY_NOTE = "the footage is black and white, as you asked. To bring its colour back, raise the Colour slider in the editor's effects";
+
+/**
+ * The footage in black and white, on the theme's own grade (so the preview and the export both draw it, and the
+ * editor's Colour slider undoes it): no colour, and no warmth or colour split, which would tint the grey. Nothing else
+ * of the look changes. Null when it already is, or the cut has no theme to carry a grade.
+ */
+export function greyFootage(edl: Edl): Edl | null {
+  const g = resolveTheme(edl)?.color.grade;
+  if (!g || (g.saturation === 0 && g.warmth === 0 && g.chroma === 0)) return null;
+  // Only the theme is taken: setThemeOverride also draws the caption style again from the theme.
+  const { theme } = setThemeOverride(edl, { color: { grade: { saturation: 0, warmth: 0, chroma: 0 } } });
+  const notes = edl.notes?.map((n) => (NO_GREY.test(n) ? n.split(/(?<=\.)\s+/).filter((s) => !NO_GREY.test(s)).join(" ") : n)).filter(Boolean);
+  return { ...edl, theme, ...(notes ? { notes } : {}) };
+}

@@ -1503,7 +1503,7 @@ export async function markQc(client: Supa, ownerId: string, wsId: string | null,
 
 export function finishedRepair(edl: Edl, rows: ClipRow[], opts: RepairOpts = {}): { edl: Edl; notes: string[] } | null {
   if (process.env.STUDIO_FINISHED_REVIEW === "0") return null;
-  const r = repairCut(edl, reviewClips(rows), opts);
+  const r = repairCut(edl, reviewClips(rows), { grey: true, ...opts });
   if (!r.fixed.length && !r.left.length) return null;
   return { edl: r.edl, notes: [...(r.fixed.length ? [`SOCIA checked the finished video and fixed: ${r.fixed.join("; ")}.`] : []), ...(r.left.length ? [`Still worth a look: ${r.left.map((f) => f.text.toLowerCase()).join("; ")}.`] : [])] };
 }

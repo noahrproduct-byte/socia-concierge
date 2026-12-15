@@ -24,7 +24,7 @@ import { askedSeconds } from "./profiles";
 import { MAX_BEATS } from "./scenes";
 import { captionsDrawn, clearLines, linePlace, linesUnderGraphics } from "./lineClear";
 import { resolveTheme } from "./themes/apply";
-import { asksMonochrome, colourParts, monochrome, monochromeNote } from "./palette";
+import { asksGreyFootage, asksMonochrome, colourParts, GREY_NOTE, greyFootage, monochrome, monochromeNote } from "./palette";
 import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
 import { setClip, removeClip, moveClip } from "./audioMix";
@@ -191,10 +191,20 @@ export function repairCut(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}):
  * What a caller lets the repair make beyond fixes. `moments`: designed moments on camera (keepWords.ts cameraMoments),
  * only where the face check runs on the result before anyone sees it (QuickEdit's make flow: /check, then lookAtCut and
  * placeClear), so a new card never sits on the face.
+ * `grey`: the footage itself turned black and white when the person's words ask for that (palette.ts asksGreyFootage),
+ * only as the cut is made, never as a finding: afterwards the Colour slider is the person's, and a later check neither
+ * takes their colour away again nor calls it a problem. `asked`: their words, when the cut doesn't carry them.
  */
-export type RepairOpts = { moments?: boolean };
+export type RepairOpts = { moments?: boolean; grey?: boolean; asked?: string };
 
-function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
+function repairRest(given: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
+  const grey = opts.grey && asksGreyFootage(opts.asked || (given.brief ? storedAskedOf(given.brief) : null)) ? greyFootage(given) : null;
+  if (!grey) return repairFindings(given, clips, opts);
+  const rest = repairFindings(grey, clips, opts);
+  return { ...rest, fixed: [GREY_NOTE, ...rest.fixed] };
+}
+
+function repairFindings(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
   const findings = technicalFindings(edl, clips);
   // Designed moments on camera are made here without being a finding (below), so a cut with only those to make goes on.
   if (!findings.length && !clearLines(edl, wordsOf(clips)).note && !(opts.moments && cameraMoments(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).length)) return { edl, fixed: [], left: [] };
