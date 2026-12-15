@@ -73,34 +73,42 @@ function findSaid(said: string[], list: { w: string; at: number }[], near: numbe
   return best.reduce((b, f) => (Math.abs(f.at - near) < Math.abs(b.at - near) ? f : b)).at;
 }
 
-const NUM = String.raw`(?:\d+(?:[.:]\d+)?(?! ?(?:%|am\b|pm\b|o'clock))|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty)`;
-/** A point in the video: "at five seconds", "from 5 to 7", "0:05", "halfway", "at the end", "the last 2 seconds". Not a length ("a 30 second ad", "under 30 seconds"). */
-const POINT = new RegExp(String.raw`\b(?:at|from|after|until|till|around|between|by) (?:about |around |the )*(?:${NUM}\b|start|beginning|middle|very|halfway|end\b)|\b\d+:\d\d\b|\b\d+(?:\.\d+)? ?(?:-|–|to) ?\d+(?:\.\d+)? ?(?:s|secs?|seconds?)\b|\bhalf ?way\b|\b(?:first|last|final|opening) (?:few |couple of |${NUM} )?(?:s|secs?|seconds?|frames?|shot|clip)\b`, "i");
-/** A line of a script that is only a time: "5-7s:", "0:05", "[5 to 7]". */
-const TIME_HEADING = /^[\s[(*-]*\d+(?:[.:]\d+)?\s*(?:s|secs?|seconds?)?(?:\s*(?:-|–|to)\s*\d+(?:[.:]\d+)?\s*(?:s|secs?|seconds?)?)?[\s\])*:.-]*$/i;
+const COUNT: Record<string, number> = Object.fromEntries("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split(" ").map((w, i) => [w, i + 1]).concat([["twenty", 20], ["thirty", 30], ["forty", 40], ["fifty", 50], ["sixty", 60]]));
+/** How far the model's time may be from the second the person named and still be that second. */
+const SAME_SEC = 0.75;
+
+/** The seconds a piece of the request names: "5s", "0:05", "five", "5-7". Not "25%". */
+function secondsIn(t: string): number[] {
+  const digits = [...t.matchAll(/(?<![\d.:$])(?:(\d+):(\d\d)|(\d+(?:\.\d+)?))(?![\d:]| ?%)/g)].map((m) => (m[1] ? Number(m[1]) * 60 + Number(m[2]) : Number(m[3])));
+  return [...digits, ...[...t.matchAll(/[a-z]+/g)].flatMap((m) => COUNT[m[0]] ?? [])];
+}
 
 /**
- * Whether the person gave this line a time themselves, in the same sentence of the request or in a time written above it
- * (a script's layout): that time is theirs. "When I say it" is the words' time, so it isn't one.
+ * Whether the line's time is one the person gave: the sentence of the request with the line in it (or the line above, in
+ * a script's layout) names the second the model put it at, or the start, middle or end where it is. A number that is not
+ * where the line is ("a 20-30 second ad", "3 clips") is about something else, so no wording has to be told apart. "When I
+ * say it" is the words' time, so it isn't one.
  */
-export function timedByPerson(text: string, asked: string | null | undefined): boolean {
+export function timedByPerson(line: { text: string; at: number }, total: number, asked: string | null | undefined): boolean {
   const flat = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[ \t]+/g, " ");
-  const line = flat(text.replace(/\s+/g, " ")).trim();
-  if (!line) return false;
+  const text = flat(line.text.replace(/\s+/g, " ")).trim();
+  if (!text) return false;
+  const named = (t: string) => secondsIn(t).some((n) => Math.abs(n - line.at) <= SAME_SEC)
+    || (/\b(?:start|beginning|opening|first)\b/.test(t) && line.at <= 1.5)
+    || (/\b(?:middle|half ?way)\b/.test(t) && Math.abs(line.at - total / 2) <= total * 0.15)
+    || (/\b(?:end|ending|last|final)\b/.test(t) && line.at >= total - 5);
   // A quoted line broken over two lines of the request is one line.
   const p = flat(asked ?? "").replace(/"[^"]*"/g, (q) => q.replace(/\s+/g, " "));
-  for (let i = p.indexOf(line); i >= 0; i = p.indexOf(line, i + 1)) {
-    const ahead = p.slice(0, i).replace(/["']$/, ""), behind = p.slice(i + line.length).replace(/^[.!?]?["']/, "");
-    const rows = ahead.split("\n");
-    const lead = rows.at(-1)!.split(/[.!?](?=\s)/).at(-1)!.split('"');
-    // After another quoted line, the words up to a comma or "and" are still about that one.
-    const before = lead.length > 1 ? lead.at(-1)!.split(/[,;]|\band\b|\bthen\b/).at(-1)! : lead[0];
-    const after = behind.split(/\n|"|[.!?](?=\s|$)|[,;]|\band\b|\bthen\b/)[0];
-    if (/\b(?:when|as|while) (?:i|i'm|he|she|they|we) (?:say|saying|says|talk|mention)/.test(`${before} ${after}`)) continue;
-    if (POINT.test(before) || POINT.test(after)) return true;
+  for (let i = p.indexOf(text); i >= 0; i = p.indexOf(text, i + 1)) {
+    const rows = p.slice(0, i).replace(/["']$/, "").split("\n");
+    const before = rows.at(-1)!.split(/[.!?](?=\s)/).at(-1)!;
+    const after = p.slice(i + text.length).replace(/^[.!?]?["']/, "").split(/\n|[.!?](?=\s|$)/)[0];
+    const beside = `${before.split(/[,;"]|\band\b|\bthen\b/).at(-1)} ${after.replace(/^[,; ]+/, "").split(/[,;"]|\band\b|\bthen\b/)[0]}`;
+    if (/\b(?:when|as|while) (?:i|i'm|he|she|they|we) (?:say|saying|says|talk|mention)/.test(beside)) continue;
+    // Other quoted words are what they are, not times.
+    if (named(`${before} | ${after}`.replace(/"[^"]*"/g, " "))) return true;
     const above = rows.slice(0, -1).filter((r) => r.trim()).at(-1);
-    if (/^[\s>*•-]*$/.test(rows.at(-1)!) && above && TIME_HEADING.test(above)) return true;
-    if (TIME_HEADING.test(rows.at(-1)!) && /\d/.test(rows.at(-1)!)) return true;
+    if (above && /^[^"]{0,16}$/.test(before.trim()) && !above.includes('"') && secondsIn(above).length && named(above)) return true;
   }
   return false;
 }
@@ -116,7 +124,7 @@ export function timeToWords<T extends Timed>(lines: T[], edl: Edl, words: Words,
   const total = timeline(edl).durationSec;
   const placed = lines.map((t) => {
     const said = tokens(t.said);
-    return !said.length || t.role === "opening" || timedByPerson(t.text, asked) ? null : findSaid(said, list, t.at);
+    return !said.length || t.role === "opening" || timedByPerson(t, total, asked) ? null : findSaid(said, list, t.at);
   });
   return lines.map((t, i) => {
     const at = placed[i];

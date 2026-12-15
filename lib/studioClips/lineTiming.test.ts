@@ -137,9 +137,9 @@ describe("a line that names its words comes on with them", () => {
   });
   it("a time the person gave the line is theirs, whatever the model named (sentinel)", () => {
     const asked = 'Put "No expensive agencies" at 5 seconds, and show "No hours guessing" when I say it';
-    expect(timedByPerson("No expensive agencies", asked)).toBe(true);
-    expect(timedByPerson("No hours guessing", asked)).toBe(false);
-    expect(timedByPerson("No hours guessing", "Make a 60 second ad")).toBe(false);
+    expect(timedByPerson({ text: "No expensive agencies", at: 5 }, 22, asked)).toBe(true);
+    expect(timedByPerson({ text: "No hours guessing", at: 5 }, 22, asked)).toBe(false);
+    expect(timedByPerson({ text: "No hours guessing", at: 12 }, 22, "Make a 60 second ad")).toBe(false);
     const given = [{ ...named[0], at: 5, end: 7 }];
     expect(timeToWords(given, cut(SEGMENTS), words, asked)).toEqual(given);
   });
@@ -148,14 +148,46 @@ describe("a line that names its words comes on with them", () => {
     expect(timeToWords([one("book your table today", { at: 10.2 })], cut([[0, 13]]), heard)[0].at).toBeCloseTo(10, 1);
   });
   it.each([
-    'Put "No expensive agencies" on at five seconds', 'Put "No expensive agencies" on from 5 to 7', '5-7s:\n"No expensive agencies"', '0:05 "No expensive agencies"',
-    '"No expensive agencies" halfway through', 'At 5 seconds show "No expensive\nagencies"', 'Show "No expensive agencies" for the last 2 seconds',
-    'At 5 seconds, in big white letters at the top of the frame above my head, show "No expensive agencies"',
-  ])("the person's own time: %s", (asked) => expect(timedByPerson("No expensive agencies", asked)).toBe(true));
+    [5, 'Put "No expensive agencies" on at five seconds'],
+    [5, 'Put "No expensive agencies" on from 5 to 7'],
+    [5, '5-7s:\n"No expensive agencies"'],
+    [5, 'Scene 2 (5-7s)\nText: "No expensive agencies"'],
+    [5, '0:05 "No expensive agencies"'],
+    [65, '1:05 "No expensive agencies"'],
+    [5, 'At 5s show "No expensive agencies"'],
+    [5, 'Show "No expensive agencies" at 5s'],
+    [5, 'Show "No expensive agencies" from 5s to 7s'],
+    [5, '5 seconds in, show "No expensive agencies"'],
+    [5, 'Show "No expensive agencies", at 5 seconds'],
+    [5, 'Show "No expensive agencies" on screen, from 5 to 7 seconds'],
+    [5, '"No expensive agencies" - 5s'],
+    [5, 'Start "No expensive agencies" at second 5'],
+    [5.4, 'At 5 seconds show "No expensive\nagencies"'],
+    [5, 'At 5 seconds, in big white letters at the top of the frame above my head, show "No expensive agencies"'],
+    [40, '"No expensive agencies" halfway through'],
+    [41, 'Show "No expensive agencies" in the middle'],
+    [78, 'Show "No expensive agencies" for the last 2 seconds'],
+    [0, 'Show "No expensive agencies" at the start'],
+  ] as [number, string][])("the person's own time, at %s: %s", (at, asked) => expect(timedByPerson({ text: "No expensive agencies", at }, 80, asked)).toBe(true));
   it.each([
-    'Make a 30 second ad. Show "No expensive agencies" when I say it', 'Show "No expensive agencies" when I say it. Keep it under 30 seconds.', 'A 30 second ad with "No expensive agencies" on screen',
-    'Show "No expensive agencies" then end on the logo for the last 2 seconds', 'Show "No expensive agencies". Use the first clip as the opener.', '"No expensive agencies" and "25% off at the end"', 'Show "No expensive agencies"',
-  ])("not a time for this line: %s", (asked) => expect(timedByPerson("No expensive agencies", asked)).toBe(false));
+    'Make a 30 second ad. Show "No expensive agencies" when I say it',
+    'Show "No expensive agencies" when I say it. Keep it under 30 seconds.',
+    'A 30 second ad with "No expensive agencies" on screen',
+    'Make a 20-30 second ad with the line "No expensive agencies"',
+    'Make a 15 to 30 second reel and show "No expensive agencies"',
+    'Keep it between 20 and 30 seconds and show "No expensive agencies"',
+    'Make an ad from 3 clips with "No expensive agencies"',
+    'Make one video from two clips, with "No expensive agencies" on screen',
+    'Remove the pauses at the beginning and show "No expensive agencies"',
+    'Start with the first clip and show "No expensive agencies"',
+    'Cut the part at the end where I laugh and add "No expensive agencies"',
+    'Show "No expensive agencies" then end on the logo for the last 2 seconds',
+    'Show "No expensive agencies". Use the first clip as the opener.',
+    '"No expensive agencies" and "9% off at the end"',
+    '"No expensive agencies" and "9 days free"',
+    'Show "No expensive agencies" when I say it, 9 seconds in or so',
+    'Show "No expensive agencies"',
+  ])("not a time for a line at 9 s: %s", (asked) => expect(timedByPerson({ text: "No expensive agencies", at: 9 }, 80, asked)).toBe(false));
   it("the person's line a step dropped comes back on the saying it was on, not a later one (sentinel)", () => {
     const talk = (from: number, t: string) => t.split(" ").map((text, i) => ({ text, startMs: (from + i * 0.4) * 1000, endMs: (from + i * 0.4) * 1000 + 350 })) as TranscriptWord[];
     const heard = [
