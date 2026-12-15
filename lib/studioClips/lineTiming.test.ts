@@ -53,7 +53,7 @@ describe("a moment shown twice, and joins (sentinel, PR #615)", () => {
   it("shots that dissolve into each other start sooner, and so do their lines", () => {
     const shots = Array.from({ length: 7 }, (_, i) => seg(`s${i + 1}`, `c${i}`, 0, 4));
     const before = { ...cut([]), segments: shots, text: [{ ...line, at: 24.2, end: 26 }] } as Edl;
-    const after = { ...before, segments: shots.map((s, i) => (i ? { ...s, transition: "dissolve" as const } : s)) };
+    const after = { ...before, segments: shots.map((s, i) => (i ? { ...s, transition: "fade" as const } : s)) } as Edl;
     const at = linesAfterCut(before, after)[0].at;
     expect(at).toBeLessThan(24);
     expect(at).toBeCloseTo(outputSecAt(after, 6, 0.2), 1);
