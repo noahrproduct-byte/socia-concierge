@@ -85,7 +85,7 @@ export async function videoSteps(id: string, stepId: number | null, viewerId: st
   if (!rows.length) return "none";
   const { user_id } = rows[0];
   const buildId = rows.find((r) => r.build_id)?.build_id ?? null;
-  const build = buildId ? await svc.from("studio_builds").select("project_id, prompt:edl->brief->>prompt").eq("id", buildId).maybeSingle() : null;
+  const build = buildId ? await svc.from("studio_builds").select("project_id, prompt:edl->brief->>prompt").eq("id", buildId).eq("user_id", user_id).maybeSingle() : null;
   const made = (build?.data ?? null) as { project_id?: string | null; prompt?: string | null } | null;
   // Making a cut again keeps its steps without the project: the video says which it is in.
   const projectId = rows.find((r) => r.project_id)?.project_id ?? made?.project_id ?? null;
