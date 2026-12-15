@@ -56,7 +56,9 @@ describe("a black and white request is drawn without a colour (founder ad rerun,
 describe("a black and white look turns the footage grey too (founder ad, 2026-12-15: the footage stayed warm)", () => {
   it.each([
     ASKED, "Black and white look please", "make it black and white", "Make the video black and white", "B&W", "Fast cuts, black and white, bold captions",
-    "the whole reel in black and white", "greyscale footage with yellow captions", "bold captions and a black and white look", "Add captions and make it black and white",
+    "the whole reel in black and white", "greyscale footage with yellow captions", "bold captions and a black and white look", "A 30 second ad with a clean black and white look", "Make a 20s video with a clean black and white look",
+    "I want it black and white", "I want this in black and white", "Make a reel with captions. Make it black and white", "a strong hook and a black and white look",
+    "black and white look and end on the 25% off offer", "Give it a black and white feel", "black and white from start to finish",
     "a black and white, minimal look", "monochrome style", "turn everything black & white", "Video in black and white, text in white", "I want a cinematic black and white film look",
     "black and white footage, keep my yellow accent", "turn the footage from colour to black and white",
   ])("asks for it: %s", (p) => expect(asksGreyFootage(p)).toBe(true));
@@ -92,6 +94,11 @@ describe("a black and white look turns the footage grey too (founder ad, 2026-12
   });
   it("the words sent with the make are read when the cut carries none", () => {
     expect(grade(make(warm("", { brief: undefined }), ASKED).edl).saturation).toBe(0);
+  });
+  it("made again with the prompt cleared: the old request is not read; with no words sent, the brief's are", () => {
+    expect(grade(repairCut(warm(ASKED), review, { grey: true, asked: "" }).edl).saturation).not.toBe(0);
+    expect(grade(repairCut(warm(ASKED), review, { grey: true, asked: "bright look" }).edl).saturation).not.toBe(0);
+    expect(grade(repairCut(warm(ASKED), review, { grey: true }).edl).saturation).toBe(0);
   });
   it("the Colour slider undoes it, and no later check takes the colour away again or calls it a problem", () => {
     const back = setThemeOverride(make(warm(ASKED)).edl, { color: { grade: { saturation: 1 } } });

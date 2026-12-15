@@ -193,12 +193,13 @@ export function repairCut(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}):
  * placeClear), so a new card never sits on the face.
  * `grey`: the footage itself turned black and white when the person's words ask for that (palette.ts asksGreyFootage),
  * only as the cut is made, never as a finding: afterwards the Colour slider is the person's, and a later check neither
- * takes their colour away again nor calls it a problem. `asked`: their words, when the cut doesn't carry them.
+ * takes their colour away again nor calls it a problem. `asked`: their words for this make, which
+ * stand even when empty (a video made again with the prompt cleared); left out, the ones its brief keeps.
  */
 export type RepairOpts = { moments?: boolean; grey?: boolean; asked?: string };
 
 function repairRest(given: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
-  const grey = opts.grey && asksGreyFootage(opts.asked || (given.brief ? storedAskedOf(given.brief) : null)) ? greyFootage(given) : null;
+  const grey = opts.grey && asksGreyFootage(opts.asked ?? (given.brief ? storedAskedOf(given.brief) : null)) ? greyFootage(given) : null;
   if (!grey) return repairFindings(given, clips, opts);
   const rest = repairFindings(grey, clips, opts);
   return { ...rest, fixed: [GREY_NOTE, ...rest.fixed] };

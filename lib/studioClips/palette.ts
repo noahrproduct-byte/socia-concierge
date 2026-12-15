@@ -86,53 +86,83 @@ const LETTERING = String.raw`(?:captions?|subtitles?|text|titles?|graphics?|anim
 const PICTURE_LOOK = String.raw`(?:look|style|feel|aesthetic|vibe|mood|tone|treatment|grade|grading|colou?r grad(?:e|ing)|filter|effect|editing|version|${FOOTAGE})`;
 const ADJ = String.raw`(?:,? ?(?:and |with )?(?:a |an )?(?:clean|minimal|modern|bold|simple|sleek|high[- ]contrast|cinematic|vintage|retro|moody|classic|noir|film|timeless) )*`;
 /** "black and white" as the end of what is asked, not the start of a thing ("in black and white packaging"). */
-const ENDS = String.raw`(?=\s*$|\s+(?:please|with|and|for|throughout|like|so|but|too|the|from|to|all)\b)`;
+const ENDS = String.raw`(?=\s*$|\s+(?:please|with|and|for|throughout|like|so|but|too|from|to|all)\b)`;
+const VERBS = "make|turn|keep|give|use|render|go|put|add|show|convert|set|end|start|finish|open|close";
 const re = (source: string) => new RegExp(source, "i");
+/** Where something sits or applies ("text on my video"): not what is asked to change. */
+const onFootage = (t: string) => t.replace(new RegExp(String.raw`\b(?:in|on|over|across|throughout|of|for|to) (?:the |my |our |this )?(?:whole |entire )?${FOOTAGE}\b`, "gi"), " ");
+const lettering = (t: string) => re(String.raw`\b${LETTERING}\b`).test(t);
+const footage = (t: string) => re(String.raw`\b${FOOTAGE}\b`).test(t);
 
 /**
  * Whether the person asked for the FOOTAGE in black and white ("a clean black and white look", "make the video black
  * and white"), read clause by clause from their words. Narrower than asksMonochrome, and not the same question: words
- * that only name the text or the graphics ("black and white captions"), that keep any of the picture in colour, or
- * that ask for it in one part of the video ("the intro in black and white") leave the footage as it was filmed. When
- * the words could mean either, the footage is left alone.
+ * that name only the text or the graphics, that want any colour in the picture, that ask for one part of the video, or
+ * that describe something already black and white leave the footage as it was filmed. Grey footage nobody asked for is
+ * the worse mistake, so words it can't place leave it alone too.
  */
 export function asksGreyFootage(prompt: string | null | undefined): boolean {
   const p = (prompt ?? "").replace(new RegExp(String.raw`\b(?:no|not|never|without|don'?t|do not|avoid)\b[^.,;!?]{0,30}?${BW}[^.,;!?]*`, "gi"), " ");
-  if (!re(BW).test(p)) return false;
-  // Any of the picture kept in colour: "the footage in full colour", "keep my colours", "only the product in color".
-  if (/(?<!\b(?:not|never|isn'?t) )\bin (?:(?:full|its|their|natural|original|normal|real|true|the original) )*colou?rs?\b(?! (?:scheme|palette))/i.test(p)) return false;
-  if (/\b(?:keep|leave|keeping|leaving)\b(?: \w+)? (?:natural |original |real |full )?colou?rs?\b/i.test(p)) return false;
-  if (re(String.raw`\b(?:full|natural|original|true|real)[- ]colou?r(?:ed|s)?\b|\bcolou?r(?:ed|ful)? (?:video|footage|clips?|shots?|film)\b`).test(p)) return false;
-  if (re(String.raw`\b${FOOTAGE}(?: \w+)? colou?red\b|\b(?:keep|leave|don'?t (?:change|touch|edit|grade)|do not (?:change|touch|edit|grade)) (?:the |my |our )?${FOOTAGE}(?: \w+)?(?: (?:as (?:it|they) (?:is|are|was|were)|alone|natural|normal|untouched|unchanged)\b|\s*(?:$|[.,;!?]))`).test(p)) return false;
+  if (!re(BW).test(p) || wantsColour(p)) return false;
   // "black and white, minimal look" is one thing asked for; other commas end a clause.
-  const joined = p.replace(re(String.raw`(${BW}),(?=${ADJ.replace(",? ?", " ?")}${PICTURE_LOOK}\b)`), "$1");
-  const clauses = joined.split(/[.,;:!?\n]+|\s[-–—]\s|\bbut\b|\b(?:and|then)\s+(?=(?:make|turn|keep|give|use|render|go|put|add|show|convert|set)\b)/i);
-  return clauses.some((c) => greyClause(c.trim()));
+  const joined = p.replace(new RegExp(String.raw`(${BW}),(?=${ADJ.replace(",? ?", " ?")}${PICTURE_LOOK}\b)`, "gi"), "$1");
+  const clauses = joined.split(new RegExp(String.raw`[.,;:!?\n]+|\s[-–—]\s|\bbut\b|\b(?:and|then)\s+(?=(?:${VERBS})\b)`, "i")).map((c) => c.trim()).filter(Boolean);
+  return clauses.some((c, i) => greyClause(c, onFootage(clauses[i - 1] ?? "")));
 }
 
-function greyClause(clause: string): boolean {
-  const at = re(BW).exec(clause);
-  if (!at) return false;
-  // Something filmed or worn, or only a part of the video.
-  if (/\b(?:dressed|wearing|worn|wears|painted|printed|wrapped|outfits?|clothes|shirts?|suits?|photos?|photographs?)\b/i.test(clause)) return false;
-  if (/\b(?:intro|opening|opener|hook|first|last|start|beginning|middle|end|ending|outro|flashbacks?|half|part|parts|some|one|(?:clip|scene|shot) \d+|\d+ ?(?:s|secs?|seconds?))\b/i.test(clause)) return false;
-  const asked = [
-    String.raw`\b${BW} ?${ADJ}${PICTURE_LOOK}\b`,
-    String.raw`\b(?:in|make (?:it|this|everything)|turn (?:it|this|everything)(?: to| into)?|convert (?:it|this|everything)?(?: to| into)?|go|going|all|fully|completely|entirely) (?:all |fully |completely |entirely )?${BW}${ENDS}`,
-    String.raw`\b${FOOTAGE}(?: from colou?r)?(?: (?:is|are|be|should be|to be|in|to|into|all|fully|completely|entirely))* ${BW}${ENDS}`,
-    String.raw`^(?:all |fully |completely |clean |just |only )?${BW}(?: (?:please|throughout))?$`,
-  ].some((s) => re(s).test(clause));
-  if (!asked) return false;
-  // "the text on my video" is about the text: where it sits is not what is asked to change.
-  const said = clause.replace(re(String.raw`\b(?:in|on|over|across|throughout|of|for|to) (?:the |my |our |this )?(?:whole |entire )?${FOOTAGE}\b`), " ");
+/** Any colour wanted in the picture: the footage in colour, warm or natural, one thing in colour, a pop of red. */
+function wantsColour(p: string): boolean {
+  const rest = p
+    .replace(/\b(?:no|not in|without|remove|removing|take out|taking out|drop|from)(?: (?:the|any|all))* colou?rs?\b/gi, " ")
+    .replace(/\bcolou?r (?:scheme|palette|grad(?:e|ing))\b/gi, " ");
+  return /\bcolou?r(?:s|ed|ful)?\b/i.test(rest)
+    || /\b(?:pop|splash|touch|hint|dash|flash) of (?:red|orange|yellow|green|blue|purple|pink|gold|teal|brown)\b/i.test(rest)
+    || /\bskin ?tones?\b/i.test(rest)
+    || re(String.raw`\b(?:natural|original|warm|vibrant|vivid|golden)(?: \w+)? (?:${FOOTAGE}|light(?:ing)?|tones?|look)\b`).test(rest)
+    || re(String.raw`\b${FOOTAGE}(?: \w+){0,2} (?:natural|normal|original|warm|vibrant|vivid|untouched|unchanged|alone|as (?:it|they) (?:is|are|was|were))\b`).test(rest)
+    || re(String.raw`\b(?:don'?t|do not|never) (?:change|touch|edit|grade) (?:the |my |our )?${FOOTAGE}\b`).test(rest)
+    || re(String.raw`${BW}[^.;!?\n]*\b(?:except|apart from|other than|besides)\b`).test(rest);
+}
+
+/** `before`: the clause ahead of this one, which says what "it" or a bare "black and white" is about. */
+function greyClause(given: string, before: string): boolean {
+  const clause = given.replace(/\b(?:from )?(?:the )?(?:start|beginning) to (?:the )?(?:finish|end)\b/gi, " ").trim();
+  if (!re(BW).test(clause)) return false;
+  // Something worn, printed, or that the video is about; something that is already so ("our black and white film").
+  if (/\b(?:dressed|wearing|worn|wears|painted|printed|wrapped|outfits?|clothes|shirts?|suits?|photos?|photographs?|about|how to|tutorial|explain\w*|reviews?|compar\w+|versus|vs|before|after)\b/i.test(clause)) return false;
+  if (re(String.raw`(?<!\bin )\b(?:the|our|my|your|their|his|her|its|this|that|these|those) (?:\w+ )?${BW} ?${ADJ}\w`).test(clause) && !re(String.raw`\b(?:make|turn|convert|want|need|render)\b`).test(clause)) return false;
+  // Only a part of the video. How long the whole video is ("a 30 second ad with ...") is not a part of it.
+  const own = clause.split(/\band (?=an? )/i).at(-1)!;
+  if (/\b(?:intro|opening|opener|hook|first|last|start|beginning|middle|end|ending|outro|flashbacks?|half|part|parts|some|one|(?:clip|scene|shot) \d+)\b/i.test(own)) return false;
+  if (/\b(?:for|from|at|after|until|till|between|by) (?:the )?\d|\b\d+ ?(?:s|secs?|seconds?) (?:of|in|into)\b/i.test(own)) return false;
+
+  const said = onFootage(clause).replace(/\s+/g, " ").trim();
   const bw = re(BW).exec(said);
-  if (!bw) return true;
-  const before = said.slice(0, bw.index), after = said.slice(bw.index + bw[0].length);
-  // "a black and white look for the captions", "a black and white style text".
-  if (re(String.raw`^ ?${ADJ}(?:${PICTURE_LOOK} )?(?:(?:for|on|in|to) )?(?:the |my |our |all )*(?:the )?${LETTERING}\b`).test(after)) return false;
-  // "captions in black and white"; not "motion graphics and a black and white look", where the look is its own ask.
-  const named = [...before.matchAll(new RegExp(String.raw`\b${LETTERING}\b`, "gi"))].at(-1);
-  if (named && !re(String.raw`\b${FOOTAGE}\b`).test(before) && !/(?:\band\b|&|\+|\bplus\b)/i.test(before.slice(named.index! + named[0].length))) return false;
+  if (!bw) return false;
+  const ahead = said.slice(0, bw.index), then = said.slice(bw.index + bw[0].length);
+  const it = "(?:it|this|everything)";
+  const all = "(?:all |fully |completely |entirely )?";
+  const look = re(String.raw`\b${BW} ?${ADJ}${PICTURE_LOOK}\b`).test(said);
+  const named = re(String.raw`\b${FOOTAGE}(?: from colou?r)?(?: (?:should be|must be|to be|in|to|into|all|fully|completely|entirely))* ${BW}${ENDS}`).test(said);
+  const open = [
+    String.raw`\b(?:in|go|going|all|fully|completely|entirely) ${all}${BW}${ENDS}`,
+    String.raw`\b(?:make|turn|convert|render|want|need|like|prefer) ${it}(?: (?:to be|to|into|in))? ?${all}${BW}${ENDS}`,
+    String.raw`\b(?:want|need) ${all}${BW}${ENDS}`,
+    String.raw`^(?:all |fully |completely |clean |just |only )?${BW}(?: (?:please|throughout))?$`,
+  ].some((x) => re(x).test(said));
+  if (!look && !named && !open) return false;
+
+  // "a black and white look for the captions", "a black and white look only on the graphics", "black and white style text".
+  if (re(String.raw`^ ?${ADJ}(?:${PICTURE_LOOK} )?(?:(?:only|just) )?(?:(?:for|on|in|to|across|over|throughout) )?(?:(?:the|my|our|all|any) )*(?:\w+ )?${LETTERING}\b`).test(then)) return false;
+  // Lettering ahead of it: theirs, unless the look is its own ask ("bold captions and a black and white look").
+  if (lettering(ahead) && !footage(ahead)) {
+    const last = [...ahead.matchAll(new RegExp(String.raw`\b${LETTERING}\b`, "gi"))].at(-1)!;
+    const apart = /(?:\band\b|&|\+|\bplus\b)/i.test(ahead.slice(last.index! + last[0].length));
+    if (!look || !apart || re(String.raw`\b(?:the|my|our|all) (?:\w+ )?${LETTERING}\b`).test(ahead)) return false;
+  }
+  // "Bold captions, black and white", "Add text and make it black and white": about the lettering just named, or not;
+  // and "Make the captions big, with a black and white look" is.
+  if (lettering(before) && !footage(before) && !named && (!look || /^(?:with|in|using)\b/i.test(said))) return false;
   return true;
 }
 
