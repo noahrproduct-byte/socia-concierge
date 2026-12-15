@@ -14,10 +14,10 @@ import { createServiceClient, serviceConfigured } from "../supabase/service";
 import { scheduleBackground } from "../background";
 import { claudeMicros } from "../aiSpend";
 import { callMeta } from "../ai/callMeta";
-import { LEARNED_START } from "../studioClips/learn";
 import type { Edl } from "../studioClips/types";
 import { wellFormed } from "../wellFormed";
 import { cutSummary, type CutSummary } from "./cut";
+import { keepsWords, withoutWords } from "./youtube";
 
 export const STEPS_TABLE = "studio_build_steps";
 export const KEEP_DAYS = 30;
@@ -28,9 +28,7 @@ export const TEXT_MAX = 60_000;
 export type Stage = "watch" | "prompt" | "cut" | "visuals" | "instruct" | "check" | "save" | "voiceover" | "auto_check" | "motion_design" | "motion_review" | "remake";
 /** ai: a Claude call. code: SOCIA's own code. browser: the cut as the person's browser sent it. */
 export type StepKind = "ai" | "code" | "browser";
-export type Who = { ownerId: string; wsId: string | null; projectId?: string | null; buildId?: string | null;
-  /** Where the past results these calls are given came from (AccountContext.learnedFrom). */
-  learnedFrom?: "youtube" | "other" };
+export type Who = { ownerId: string; wsId: string | null; projectId?: string | null; buildId?: string | null };
 
 export type StepRow = {
   run_id: string; stage: Stage; seq: number; kind: StepKind; name: string;
@@ -41,7 +39,7 @@ export type StepRow = {
   ms: number | null; error: string | null; created_at: string;
 };
 type Step = Omit<StepRow, "run_id" | "stage" | "user_id" | "workspace_id" | "project_id" | "build_id">;
-type Run = { id: string; stage: Stage; who: Who | null; seq: number; ready: Step[]; writes: Promise<unknown>[]; calls: Promise<unknown>[]; wroteWithoutBuild: boolean; paused: boolean };
+type Run = { id: string; stage: Stage; who: Who | null; seq: number; ready: Step[]; writes: Promise<unknown>[]; calls: Promise<unknown>[]; wroteWithoutBuild: boolean; paused: boolean; /** Asked once, before the first step is kept (./youtube.ts). */ words: Promise<boolean> | null };
 
 const store = new AsyncLocalStorage<Run | undefined>();
 const byAnswer = new WeakMap<object, { run: Run; step: Step }>();
@@ -61,7 +59,7 @@ const SIGNED = /([?&](?:token|signature|sig|key|access_token|x-amz-[a-z-]+)=)[^&
 const text = (s: string | null | undefined): string | null => { const t = (s ?? "").replace(/\u0000/g, "").replace(SIGNED, "$1[left out]"); return !t ? null : t.length > TEXT_MAX ? `${t.slice(0, TEXT_MAX)}\n[${t.length - TEXT_MAX} more characters not kept]` : t; };
 const json = (v: unknown): unknown => { if (v == null) return null; const s = JSON.stringify(v)?.replace(/\\u0000/g, ""); return !s ? null : s.length > TEXT_MAX ? { tooLong: s.length } : JSON.parse(s); };
 
-const newRun = (stage: Stage, who: Who | null): Run => ({ id: randomUUID(), stage, who, seq: 0, ready: [], writes: [], calls: [], wroteWithoutBuild: false, paused: false });
+const newRun = (stage: Stage, who: Who | null): Run => ({ id: randomUUID(), stage, who, seq: 0, ready: [], writes: [], calls: [], wroteWithoutBuild: false, paused: false, words: null });
 const blank = (run: Run, kind: StepKind, name: string): Step => ({
   seq: ++run.seq, kind, name, model: null, instructions: null, input: null, output: null, reasoning: null, cut: null, detail: null,
   input_tokens: null, output_tokens: null, thinking_tokens: null, cost_micros: null, ms: null, error: null, created_at: new Date().toISOString(),
@@ -76,7 +74,8 @@ function send(run: Run): void {
   if (!who.buildId) run.wroteWithoutBuild = true;
   run.writes.push((async () => {
     try {
-      const { error } = await svc.from(STEPS_TABLE).insert(rows);
+      const words = await (run.words ??= keepsWords(svc, who.ownerId));
+      const { error } = await svc.from(STEPS_TABLE).insert(words ? rows : rows.map(withoutWords));
       if (error) failed(error);
     } catch (e) { failed(e); }
   })());
@@ -168,30 +167,19 @@ export function pauseSteps(on: boolean): void { const run = store.getStore(); if
 /** The cut after a step of SOCIA's own code. Hands the same cut back, so it can wrap the step. */
 export function cutAfter(name: string, edl: Edl, detail?: unknown): Edl {
   const run = active();
-  if (run && !run.paused) quietly(() => { run.ready.push({ ...blank(run, "code", name), cut: cutSummary(edl), detail: held(run) ? null : json(detail) }); });
+  if (run && !run.paused) quietly(() => { run.ready.push({ ...blank(run, "code", name), cut: cutSummary(edl), detail: json(detail) }); });
   return edl;
 }
 /** The cut as the browser sent it: what differs from the step before was done there (the look, word graphics, placement). */
 export function cutReceived(edl: Edl, detail?: unknown): void {
   const run = active();
-  if (run) quietly(() => { run.ready.push({ ...blank(run, "browser", "Cut sent by the browser"), cut: cutSummary(edl), detail: held(run) ? null : json(detail) }); });
+  if (run) quietly(() => { run.ready.push({ ...blank(run, "browser", "Cut sent by the browser"), cut: cutSummary(edl), detail: json(detail) }); });
 }
 /** A decision SOCIA's code made that is not a cut. */
 export function noteStep(name: string, detail: unknown): void {
   const run = active();
-  if (run) quietly(() => { run.ready.push({ ...blank(run, "code", name), detail: held(run) ? null : json(detail) }); });
+  if (run) quietly(() => { run.ready.push({ ...blank(run, "code", name), detail: json(detail) }); });
 }
-
-/**
- * Whether this video's calls may be given results from the account's own YouTube channel (lib/studioClips/learn.ts
- * learnedBlock). SOCIA promises that people don't read those (app/privacy, "Google user data and Limited Use"), and an
- * answer, its reasoning or the decision drawn from it can repeat what it was told: every call of the run is kept with
- * its model, time and cost and none of its words, and code steps without their details. Decided by where the results
- * came from, never by looking for the platform's name in the prompt, which a pattern drawn from them doesn't hold.
- * A call that was given results nobody said the source of is held too.
- */
-export const WITHHELD = "youtube_results";
-const held = (run: Run, given = ""): boolean => run.who?.learnedFrom === "youtube" || (run.who?.learnedFrom !== "other" && given.includes(LEARNED_START));
 
 // ---- Claude calls ---------------------------------------------------------------------------------
 
@@ -223,8 +211,7 @@ export function watchCall<T>(params: Params, call: (params: Params) => Promise<T
     step.model = params.model ?? null;
     step.instructions = text(flat(params.system));
     const given = (params.messages ?? []).map((m) => flat(m.content)).join("\n\n");
-    if (held(run, `${flat(params.system)}\n${given}`)) Object.assign(step, { instructions: null, detail: { withheld: WITHHELD } });
-    else step.input = text(given);
+    step.input = text(given);
   });
   const asked = (async () => {
     try {
@@ -234,7 +221,7 @@ export function watchCall<T>(params: Params, call: (params: Params) => Promise<T
         const of = (type: string, key: "text" | "thinking") => text((r.content ?? []).filter((b) => b.type === type).map((b) => b[key] ?? "").join("\n\n"));
         const u = r.usage;
         Object.assign(step, {
-          model: r.model ?? step.model, ...(step.detail ? {} : { output: of("text", "text"), reasoning: of("thinking", "thinking") }), ms: callMeta(res)?.ms ?? Date.now() - began,
+          model: r.model ?? step.model, output: of("text", "text"), reasoning: of("thinking", "thinking"), ms: callMeta(res)?.ms ?? Date.now() - began,
           input_tokens: u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : null,
           output_tokens: u?.output_tokens ?? null, thinking_tokens: u?.output_tokens_details?.thinking_tokens ?? null,
           cost_micros: u ? Math.round(claudeMicros(r.model ?? params.model, u as Parameters<typeof claudeMicros>[1])) : null,

@@ -27,8 +27,6 @@ export type AccountContext = {
   audio?: string | null;
   /** how this account's earlier Content Studio posts did against its median (lib/studioClips/learn.ts) */
   learned?: string | null;
-  /** Where those results came from; only with `learned`. Never sent to a model: it tells the step record what it may keep (lib/studioTrace/record.ts). */
-  learnedFrom?: "youtube" | "other";
   /** The brand's name as stored (profiles or workspace brand_name): its spelling is kept in captions and text (oneClip.ts). Never sent to a model from here. */
   brandName?: string | null;
   /** The workspace owner whose plan pays for these calls (AI usage records). */

@@ -259,8 +259,11 @@ export default function PrivacyPage() {
           prompt, what was said in your clips, what SOCIA&apos;s AI was given and
           answered at each step, and how the cut changed. SOCIA&apos;s
           administrators can read that record to find and fix problems with
-          videos. It holds no pictures, video or sound, and no results from a
-          connected YouTube channel.
+          videos. It holds no pictures, video or sound. If you use a YouTube
+          channel with SOCIA, it also holds none of those words: only how long
+          each step took, what it cost and how the shots changed. The
+          exception is an administrator&apos;s own account, whose words only
+          that administrator can read.
         </li>
         <li>
           <b>Brand and profile details you provide</b>: your niche, goals,

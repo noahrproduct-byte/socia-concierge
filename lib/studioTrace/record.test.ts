@@ -1,13 +1,15 @@
 // The step record (lib/studioTrace/record.ts): what it keeps, and that it never changes, slows or fails a video.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { learnedBlock, learnedFrom } from "../studioClips/learn";
 
-const db = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], updates: [] as unknown[], error: null as { code?: string; message?: string } | null, configured: true, hang: false }));
+const db = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], updates: [] as unknown[], error: null as { code?: string; message?: string } | null, configured: true, hang: false, yt: {} as Record<string, { data?: unknown[]; error?: unknown }>, email: "owner@x.test", asked: 0 }));
 vi.mock("../supabase/service", () => ({
   serviceConfigured: () => db.configured,
   createServiceClient: () => ({
-    from: () => ({
+    auth: { admin: { getUserById: async () => ({ data: { user: { email: db.email } }, error: null }) } },
+    from: (t: string) => ({
+      // Only the questions of ./youtube.ts select: one table's answer each.
+      select: () => { const q: Record<string, unknown> = { limit: async () => { db.asked++; return { data: [], error: null, ...db.yt[t] }; } }; for (const k of ["eq", "contains"]) q[k] = () => q; return q; },
       insert: async (rows: Record<string, unknown>[]) => { if (db.hang) await new Promise(() => {}); if (!db.error) db.rows.push(...rows); return { error: db.error }; },
       update: (v: unknown) => ({ eq: async (_c: string, run: string) => { db.updates.push([v, run]); return { error: null }; } }),
     }),
@@ -25,7 +27,7 @@ const PARAMS = { model: "claude-opus-5-5", system: [{ type: "text", text: "You c
 const settle = async () => { for (const j of background.jobs.splice(0)) await j(); };
 
 beforeEach(async () => {
-  Object.assign(db, { rows: [], updates: [], error: null, configured: true, hang: false });
+  Object.assign(db, { rows: [], updates: [], error: null, configured: true, hang: false, yt: {}, email: "owner@x.test", asked: 0 });
   background.jobs = [];
   vi.unstubAllEnvs(); vi.resetModules();
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -79,45 +81,56 @@ describe("a Claude call while a video is made", () => {
   });
 });
 
-describe("results from the account's YouTube channel", () => {
-  const post = (n: number, platform: string, multiplier: number, lengthSec: number) => ({ buildId: `b${n}`, projectId: "p", opportunityIdx: 0, projectTitle: "P", title: `Post ${n}`, postId: `${n}`, status: "published", features: { lengthSec, cuts: 4, openingText: true, captions: true, look: "off" as const, sound: false, pausesCut: false, cta: false }, result: { short: `${multiplier}x your median`, text: "", multiplier, early: false, measured: true, platform } });
-  const given = (block: string) => ({ ...PARAMS, messages: [{ role: "user", content: [{ type: "text", text: block }] }] });
-  // Six Instagram posts are named; the two from YouTube are only in the pattern, which doesn't say YouTube.
-  const MIXED = [...[1, 2, 3, 4, 5, 6].map((n) => post(n, "Instagram", 4.8, 12)), post(7, "YouTube", 0.3, 40), post(8, "YouTube", 0.3, 40)];
-  const block = learnedBlock(MIXED)!;
-
-  it("are never kept, named or only in a pattern, nor any words that could repeat them; the time and cost are", async () => {
-    expect(block).toContain("0.3");
-    expect(block).not.toContain("YouTube");
-    expect(learnedFrom(MIXED)).toBe("youtube");
-    await m.runSteps("cut", { ...WHO, learnedFrom: "youtube" }, async () => {
-      await m.watchCall(given(block), async () => answer());
-      await m.watchCall(PARAMS, async () => answer()); // a later call of the same video may be told what this one said
-      m.cutAfter("Saved the cut", { ...(EDL as object), notes: ["Your last Short did 0.3x your median"] } as never, { why: "0.3x your median" });
+describe("an account that uses YouTube: people are not to read what its channel gave SOCIA", () => {
+  const SAID = "your last Short did 3.1x your median";
+  // Every way words get in: what a call is given and answers, a shot's note given to a later step, a decision, text on screen, an error.
+  const everyWay = async () => {
+    const edl = { ...(EDL as object), notes: [SAID], text: [{ id: "t", at: 0, end: 1, role: "mid", text: SAID }], endCard: { cta: SAID } } as never;
+    await m.runSteps("cut", WHO, async () => {
+      const r = await m.watchCall({ ...PARAMS, system: SAID, messages: [{ role: "user", content: SAID }] }, async () => ({ ...answer(), content: [{ type: "thinking", thinking: SAID }, { type: "text", text: SAID }] }));
+      m.nameCall(r, "studio_edl");
+      m.cutAfter("Saved the cut", edl, { why: SAID });
+      m.noteStep("Picked the editing style", { why: SAID });
     });
+    await m.runSteps("motion_design", { ...WHO, buildId: "b" }, () => m.watchCall({ ...PARAMS, messages: [{ role: "user", content: `Shot 1 note: ${SAID}` }] }, async () => { throw new Error(`Unexpected token in "${SAID}"`); })).catch(() => {});
+    await m.withSteps("check", async () => { m.recordFor({ ...WHO, buildId: "b" }); m.cutReceived(edl, { why: SAID }); return new Response(JSON.stringify({ error: SAID }), { status: 500 }); })();
     await settle();
-    for (const r of db.rows.slice(0, 2)) expect(r).toMatchObject({ instructions: null, input: null, output: null, reasoning: null, detail: { withheld: "youtube_results" }, input_tokens: 1000 });
-    expect(db.rows[2]).toMatchObject({ name: "Saved the cut", detail: null, cut: { sec: 4 } });
-    expect(JSON.stringify(db.rows)).not.toMatch(/0\.3/);
+  };
+
+  it.each([
+    ["connected", { youtube_connections: { data: [{}] } }], ["posted to before, since disconnected", { post_destinations: { data: [{}] } }],
+    ["linked to an Autopilot video", { autopilot_opportunities: { data: [{}] } }], ["linked to a planned video", { plans: { data: [{}] } }],
+    ["that can't be looked up", { youtube_connections: { error: { code: "500" } } }],
+  ])("a channel %s: no words are kept in any step of any run; the time, cost and shape of the cut are", async (_w, yt) => {
+    db.yt = yt;
+    await everyWay();
+    expect(db.rows).toHaveLength(7);
+    expect(JSON.stringify(db.rows)).not.toMatch(/3\.1|median/);
+    expect(db.rows.find((r) => r.name === "studio_edl")).toMatchObject({ instructions: null, input: null, output: null, reasoning: null, detail: { withheld: "youtube" }, input_tokens: 1000 });
+    expect(db.rows.find((r) => r.name === "Saved the cut")).toMatchObject({ detail: null, cut: { sec: 4, shots: [{ clip: "c1" }], lines: [{ at: 0, end: 1 }] } });
   });
-  it("are taken to be there when nobody said where the results came from", async () => {
-    await m.runSteps("cut", WHO, () => m.watchCall(given(block.slice(0, 120)), async () => answer()));
-    await settle();
-    expect(db.rows[0]).toMatchObject({ input: null, output: null, detail: { withheld: "youtube_results" } });
+  it("with no channel, the words are kept, and it is asked once a run", async () => {
+    await everyWay();
+    expect(db.rows.filter((r) => JSON.stringify(r).includes(SAID))).toHaveLength(7);
+    expect(db.asked).toBe(3 * 4);
   });
-  it("another platform's results are kept as given", async () => {
-    const only = MIXED.slice(0, 6);
-    expect(learnedFrom(only)).toBe("other");
-    await m.runSteps("cut", { ...WHO, learnedFrom: "other" }, () => m.watchCall(given(learnedBlock(only)!), async () => answer()));
-    await settle();
-    expect(db.rows[0].input).toContain("4.8x your median on Instagram");
+  it("an admin's own account is kept whole; nobody else's is, also where no admin is listed", async () => {
+    db.yt = { youtube_connections: { data: [{}] } };
+    await everyWay();
+    vi.stubEnv("ADMIN_EMAILS", "boss@x.test");
+    await everyWay();
+    expect(JSON.stringify(db.rows)).not.toContain(SAID);
+    db.rows = [];
+    vi.stubEnv("ADMIN_EMAILS", "Owner@x.test");
+    await everyWay();
+    expect(JSON.stringify(db.rows)).toContain(SAID);
   });
 });
 
 describe("the record never reaches the video", () => {
   it("what led up to a call is sent before it, so a run the server cuts off still shows it", async () => {
     let before = 0;
-    await m.runSteps("cut", WHO, async () => { m.noteStep("Picked the editing style", { id: "talking" }); await m.watchCall(PARAMS, async () => { await Promise.resolve(); before = db.rows.length; return answer(); }); });
+    await m.runSteps("cut", WHO, async () => { m.noteStep("Picked the editing style", { id: "talking" }); await m.watchCall(PARAMS, async () => { await new Promise((d) => setTimeout(d, 5)); before = db.rows.length; return answer(); }); });
     expect(before).toBe(1);
     expect(db.rows[0]).toMatchObject({ seq: 1, name: "Picked the editing style", detail: { id: "talking" } });
   });
@@ -200,11 +213,8 @@ describe("a route that takes part in making a video", () => {
     }
     // Autopilot finishes the cut (order, music, ending) after it is built: that is inside the run too.
     const autopilot = readFileSync(`${process.cwd()}/lib/autopilot/create.ts`, "utf8");
-    expect(autopilot).toMatch(/runSteps\("cut", \{[^}]*learnedFrom: acct\.learnedFrom \}, async \(\) => \{[\s\S]*?buildFromBrief\([\s\S]*?await finishCut\([\s\S]*?\}, \(b\) => b\.id\);/);
+    expect(autopilot).toMatch(/runSteps\("cut", \{[^}]*\}, async \(\) => \{[\s\S]*?buildFromBrief\([\s\S]*?await finishCut\([\s\S]*?\}, \(b\) => b\.id\);/);
     expect(autopilot).toMatch(/const saved = await saveBuildEdl\([\s\S]*?cutAfter\([^;]*saved\.edl\);/);
-    // Every run whose calls read the account's past results says where they came from.
-    for (const p of ["projects/[id]/brief", "projects/[id]/opportunities/[idx]", "builds/[id]/regenerate"]) expect(at(p).match(/recordFor\(\{/g)!.length, p).toBe(at(p).match(/recordFor\(\{[^}]*learnedFrom: acct\??\.learnedFrom/g)?.length);
-    expect(at("projects/[id]/understand")).toContain("learnedFrom: acct.learnedFrom");
     expect(at("projects/[id]/understand")).toContain('runSteps("watch"');
     expect(at("builds/[id]")).toContain('runSteps("save"');
   });

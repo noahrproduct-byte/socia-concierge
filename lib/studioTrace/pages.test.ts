@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 
-const h = vi.hoisted(() => ({ user: null as { email: string } | null, reads: [] as string[], svc: true, tables: {} as Record<string, { data?: unknown; error?: unknown }>, email: { data: { user: { email: "owner@x.test" } }, error: null } as unknown }));
+const h = vi.hoisted(() => ({ user: null as { id: string; email: string } | null, reads: [] as string[], svc: true, tables: {} as Record<string, { data?: unknown; error?: unknown }>, email: { data: { user: { email: "owner@x.test" } }, error: null } as unknown }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("404"); }, redirect: (to: string) => { throw new Error(`to ${to}`); } }));
 vi.mock("@/lib/supabase/server", () => ({ getViewer: async () => ({ user: h.user }) }));
-vi.mock("@/lib/admin", () => ({ isAdminEmail: (e: string) => e === "admin@x.test" }));
+vi.mock("@/lib/admin", () => ({ isAdminEmail: (e: string) => e === "admin@x.test", adminEmails: () => ["admin@x.test"] }));
 vi.mock("@/lib/supabase/service", () => ({
   serviceConfigured: () => h.svc,
   createServiceClient: () => (h.svc ? {
@@ -17,7 +17,7 @@ vi.mock("@/lib/supabase/service", () => ({
       const res = { data: null, error: null, ...(h.tables[t] ?? { data: [] }) };
       const one = { ...res, data: Array.isArray(res.data) ? res.data[0] ?? null : res.data };
       const q: Record<string, unknown> = { maybeSingle: async () => one, then: (ok: (v: unknown) => unknown) => Promise.resolve(res).then(ok) };
-      for (const k of ["select", "eq", "neq", "in", "is", "or", "not", "lt", "order", "limit"]) q[k] = () => q;
+      for (const k of ["select", "eq", "neq", "in", "is", "or", "not", "lt", "order", "limit", "contains"]) q[k] = () => q;
       return q;
     },
   } : null),
@@ -31,10 +31,10 @@ const list = async () => renderToStaticMarkup((await List({ searchParams: Promis
 const one = async (step?: string) => renderToStaticMarkup((await One({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({ step }) })) as ReactElement);
 const row = (o: object = {}) => ({ id: 1, run_id: ID, stage: "cut", seq: 1, kind: "ai", name: "studio_edl", model: "claude-opus-5-5", reasoning: null, cut: null, input_tokens: null, output_tokens: null, thinking_tokens: null, cost_micros: null, ms: 900, error: "Timed out", created_at: "2026-12-15T10:00:00Z", project_id: "p", user_id: "u", build_id: ID, ...o });
 
-beforeEach(() => { h.user = { email: "admin@x.test" }; h.reads = []; h.svc = true; h.email = { data: { user: { email: "owner@x.test" } }, error: null }; h.tables = { studio_build_steps: { data: [row()] }, studio_projects: { data: [{ id: "p", title: "Bakery" }] }, studio_builds: { data: [{ prompt: "Say the time first" }] }, studio_clips: { data: [] } }; });
+beforeEach(() => { h.user = { id: "admin", email: "admin@x.test" }; h.reads = []; h.svc = true; h.email = { data: { user: { email: "owner@x.test" } }, error: null }; h.tables = { studio_build_steps: { data: [row()] }, studio_projects: { data: [{ id: "p", title: "Bakery" }] }, studio_builds: { data: [{ prompt: "Say the time first" }] }, studio_clips: { data: [] } }; });
 
 describe("who may open them", () => {
-  it.each([["signed out", null, "to /login"], ["a customer", { email: "owner@x.test" }, "404"]])("%s: turned away before anything is read", async (_w, user, why) => {
+  it.each([["signed out", null, "to /login"], ["a customer", { id: "u", email: "owner@x.test" }, "404"]])("%s: turned away before anything is read", async (_w, user, why) => {
     h.user = user;
     await expect(list()).rejects.toThrow(why);
     await expect(one()).rejects.toThrow(why);
@@ -71,6 +71,34 @@ describe("what can't be read or isn't known", () => {
     expect(l).toContain("Title couldn&#x27;t be read");
     expect(o).toContain("what the customer typed");
     expect(o).toContain("the clips&#x27; names");
-    h.tables.studio_build_steps = { data: [row()] };
+  });
+  it("a video whose only steps are from making its cut again still gives its project and clips", async () => {
+    h.tables.studio_build_steps = { data: [row({ stage: "remake", project_id: null })] };
+    h.tables.studio_builds = { data: [{ project_id: "p", prompt: "Say the time first" }] };
+    const o = await one();
+    expect(o).toContain("Bakery");
+    expect(o).not.toContain("Couldn&#x27;t load");
+  });
+});
+
+describe("an account that uses YouTube", () => {
+  const SAID = "your last Short did 3.1x your median";
+  const cut = { sec: 4, shots: [], lines: [{ text: SAID, at: 0, end: 1 }], graphics: [], captions: false, theme: null, ending: SAID, music: null, voiceover: false };
+  beforeEach(() => {
+    h.tables.studio_build_steps = { data: [row({ error: null, reasoning: SAID, instructions: SAID, input: SAID, output: SAID, detail: null }), row({ id: 2, seq: 2, kind: "code", name: "Saved the cut", cut, detail: { why: SAID }, error: SAID })] };
+  });
+  it("an admin is shown no words of somebody else's, also when the lookup fails", async () => {
+    expect(await one("1")).toContain(SAID); // no channel: shown
+    for (const yt of [{ data: [{}] }, { error: { code: "500" } }]) {
+      h.tables.youtube_connections = yt;
+      const o = await one("1");
+      expect(o).not.toContain("3.1x");
+      expect(o).toContain("The words of this step are left out");
+    }
+  });
+  it("an admin is shown their own", async () => {
+    h.tables.youtube_connections = { data: [{}] };
+    h.user = { id: "u", email: "admin@x.test" };
+    expect(await one("1")).toContain(SAID);
   });
 });

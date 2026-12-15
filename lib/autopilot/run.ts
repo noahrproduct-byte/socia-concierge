@@ -237,7 +237,7 @@ export async function finishOrphanFootage(svc: Supa, deadlineAt: number, now = D
     }
     const ws = p.workspace_id ? await getWorkspace(svc, p.user_id, p.workspace_id).catch(() => null) : null;
     const acct = await accountContext(svc, p.user_id, ws && !ws.isDefault ? ws : null, p.workspace_id);
-    const r = await withCostContext({ ownerId: p.user_id, workspaceId: p.workspace_id, source: "background", creditsPaid: true, ref: { kind: "autopilot_footage", id: p.id } }, () => runSteps("watch", { ownerId: p.user_id, wsId: p.workspace_id, projectId: p.id, learnedFrom: acct.learnedFrom }, () => runUnderstand(svc, { projectId: p.id, ownerId: p.user_id, acct, deadlineAt })));
+    const r = await withCostContext({ ownerId: p.user_id, workspaceId: p.workspace_id, source: "background", creditsPaid: true, ref: { kind: "autopilot_footage", id: p.id } }, () => runSteps("watch", { ownerId: p.user_id, wsId: p.workspace_id, projectId: p.id }, () => runUnderstand(svc, { projectId: p.id, ownerId: p.user_id, acct, deadlineAt })));
     if (!r.ok) await usage.release();
     else await noteLibraryChanged(p.user_id, p.workspace_id);
     started++;

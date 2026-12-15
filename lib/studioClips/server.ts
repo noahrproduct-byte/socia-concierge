@@ -38,7 +38,7 @@ import { reuseForNewClip } from "./transcriptReuse";
 import { withoutSpeech } from "./noSpeech";
 import { noteReused } from "@/lib/analysisCache";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
-import { studioLearned } from "./learnLoad";
+import { studioLearnedLine } from "./learnLoad";
 import { createServiceClient } from "@/lib/supabase/service";
 import { playbookText as nichePlaybookText } from "@/lib/nicheScan/run";
 import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
@@ -321,11 +321,11 @@ export async function deleteClip(client: Supa, ownerId: string, wsId: string | n
 export async function accountContext(client: Supa, ownerId: string, brandWs: Workspace | null, wsId?: string | null): Promise<AccountContext> {
   const [p, learned, playbook] = await Promise.all([
     getProfile(client, ownerId, brandWs).catch(() => null) as Promise<{ niche?: string | null; goals?: string | null; brand_name?: string | null; brand_detail?: AccountContext["brand"] } | null>,
-    wsId === undefined ? Promise.resolve(null) : studioLearned(client, ownerId, wsId),
+    wsId === undefined ? Promise.resolve(null) : studioLearnedLine(client, ownerId, wsId),
     // What goes viral in the niche (lib/nicheScan), read with the service role so a team member's cut gets the owner's playbook.
     nichePlaybookText(createServiceClient() ?? client, brandWs ? `${ownerId}:${brandWs.id}` : ownerId).catch(() => ""),
   ]);
-  return { niche: p?.niche ?? null, location: p?.brand_detail?.location ?? null, goals: p?.goals ?? null, brand: p?.brand_detail ?? null, learned: learned?.text ?? null, ...(learned ? { learnedFrom: learned.from } : {}), ownerId, playbook: playbook || null, ...(p?.brand_name ? { brandName: p.brand_name } : {}) };
+  return { niche: p?.niche ?? null, location: p?.brand_detail?.location ?? null, goals: p?.goals ?? null, brand: p?.brand_detail ?? null, learned, ownerId, playbook: playbook || null, ...(p?.brand_name ? { brandName: p.brand_name } : {}) };
 }
 
 export function toClipInputs(rows: ClipRow[], urls: Record<string, string>): ClipInput[] {

@@ -18,7 +18,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
   if (!isAdminEmail(user.email)) notFound();
   const { id } = await params;
   const step = Number((await searchParams).step);
-  const v = await videoSteps(id, Number.isSafeInteger(step) && step > 0 ? step : null);
+  const v = await videoSteps(id, Number.isSafeInteger(step) && step > 0 ? step : null, user.id);
   const all = <Link className="s-link" href="/admin/videos">All videos</Link>;
   if (!v || v === "none") {
     return (

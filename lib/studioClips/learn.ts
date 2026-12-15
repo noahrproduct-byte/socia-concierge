@@ -107,15 +107,6 @@ export function studioLessons(outcomes: StudioOutcome[]): StudioLessons {
   return { published: published.length, settledCount: done.length, lessons, best, summary };
 }
 
-/** How the block starts, wherever it is put in a prompt: the step record looks for it (lib/studioTrace/record.ts). */
-export const LEARNED_START = "Posts this account made with Content Studio, measured against its own median";
-
-/**
- * Whether any result behind the block is from YouTube, named in it or not: its patterns draw on every settled post.
- * The step record then keeps none of the words of a call given it (lib/studioTrace/record.ts).
- */
-export const learnedFrom = (outcomes: StudioOutcome[]): "youtube" | "other" => (outcomes.some((o) => o.result?.platform === "YouTube") ? "youtube" : "other");
-
 /** For the post-idea and cut prompts: what this account's own Studio posts did. null when nothing has settled. */
 export function learnedBlock(outcomes: StudioOutcome[]): string | null {
   const l = studioLessons(outcomes);
@@ -123,7 +114,7 @@ export function learnedBlock(outcomes: StudioOutcome[]): string | null {
   if (!done.length) return null;
   const lines = done.map((o) => `- "${o.title}": ${o.result!.short} on ${o.result!.platform} (${Math.round(o.features.lengthSec)} s, ${o.features.cuts} cuts, captions ${o.features.captions ? "on" : "off"}, opening line ${o.features.openingText ? "yes" : "no"})`);
   return [
-    `${LEARNED_START}${l.settledCount < SMALL_SAMPLE ? ` (only ${plural(l.settledCount, "post")}: treat as hints, not rules)` : ""}:`,
+    `Posts this account made with Content Studio, measured against its own median${l.settledCount < SMALL_SAMPLE ? ` (only ${plural(l.settledCount, "post")}: treat as hints, not rules)` : ""}:`,
     ...lines,
     ...(l.lessons.length ? ["Patterns so far:", ...l.lessons.map((x) => `- ${x}`)] : []),
   ].join("\n");

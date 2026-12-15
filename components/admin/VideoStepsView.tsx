@@ -90,7 +90,7 @@ function StepCell({ s, href, more, open }: { s: ShownStep; href: string; more: b
       {c && c.length > SHOWN && <details><summary>{c.length - SHOWN} more {c.length - SHOWN === 1 ? "change" : "changes"}</summary><Changes items={c.slice(SHOWN)} /></details>}
       {s.reasoning && <details><summary>Its reasoning, summed up by the model</summary><Text label="Reasoning" value={s.reasoning} /></details>}
       {open && withheld(open) ? (
-        <p style={{ color: "var(--ink-3)" }}>The words of this call were not kept. This account has results from its YouTube channel that SOCIA&apos;s AI may have been told, and SOCIA promises that people don&apos;t read those.</p>
+        <p style={{ color: "var(--ink-3)" }}>The words of this step are left out. This account uses a YouTube channel, SOCIA&apos;s AI may have been told its results, and SOCIA promises that people don&apos;t read those.</p>
       ) : open ? (
         <>
           <Text label={s.kind === "ai" ? "What it answered" : "Details"} title value={s.kind === "ai" ? pretty(open.output) : open.detail == null ? null : JSON.stringify(open.detail, null, 2)} />

@@ -211,7 +211,7 @@ export async function createVideo(c: Ctx, oppId: string, now = new Date()): Prom
     const plan = autopilotPlan({ ...o, beats }, acct.goals, seconds);
     // The build's paid calls go into the cost ledger under the attempt's own reference (lib/autopilot/cost.ts), so
     // what one Autopilot video really costs can be read back by provider.
-    const build = await runSteps("cut", { ownerId, wsId, projectId: project.id, learnedFrom: acct.learnedFrom }, async () => {
+    const build = await runSteps("cut", { ownerId, wsId, projectId: project.id }, async () => {
       const b = await withCostContext({ ownerId, workspaceId: wsId, source: c.manual ? "user" : "background", creditsPaid: true, ref: buildCostRef(ref.id) },
         () => buildFromBrief(svc, { ownerId, wsId, project: { ...project, status: "ready" }, acct, prompt: null, guide, plan, reference: null, noSpeech: montage }));
       await finishCut(svc, ownerId, wsId, b.id, beats, copies, c.observations, montage, o.kind).catch((e) => console.error("[autopilot] finishing the cut failed:", (e as Error)?.message));

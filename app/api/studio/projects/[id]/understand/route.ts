@@ -50,7 +50,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // With the decision step on for this account, each new card also reads the clip's content format (the cut's
       // request may use it where nothing else gives one: lib/editingKnowledge/cutInputs.ts footageFormat). Off: as before.
       const format = await decisionStepFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null });
-      const result = await runSteps("watch", { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: id, learnedFrom: acct.learnedFrom },
+      const result = await runSteps("watch", { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: id },
         () => runUnderstand(ctx.client, { projectId: id, ownerId: ctx.ownerId, acct, deadlineAt, ...(format ? { format } : {}) }));
       if (!result.ok) await usage.release();
       // Autopilot (lib/autopilot): new understood footage is an event; the brand's library is looked at again. A no-op while Autopilot is off.

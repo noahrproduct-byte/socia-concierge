@@ -1,6 +1,6 @@
 // A cut, summed up for the step record (lib/studioTrace/record.ts): what is on screen and when, small enough to keep
 // after every step, and what changed between two of them in plain words. The cut's notes are left out: the model writes
-// some of them, and may repeat results it was told that people are not to read (record.ts held). Pure.
+// some of them, and they are no part of what is on screen. Pure.
 import { timeline } from "../studioClips/timeline";
 import type { Edl } from "../studioClips/types";
 
