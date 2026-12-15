@@ -11,6 +11,7 @@ import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { resultsHref } from "@/lib/resultsLink";
 import dynamic from "next/dynamic";
 import {
   Compass,
@@ -1125,7 +1126,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       <Check size={16} aria-hidden /> <b>Posted{post.posted.publishedAt ? ` ${new Date(post.posted.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}</b>
                       {post.posted.url && <a href={post.posted.url} target="_blank" rel="noopener noreferrer" className="s-link">View the post</a>}
                       {post.posted.source === "platform"
-                        ? <><small>Confirmed on {PLATFORM_WORD[post.posted.platform ?? "instagram"]}.</small> {itemOutcome(i)?.result?.measured ? <span className="pf-posted-result">{itemOutcome(i)!.result!.short}</span> : <small>Results show once {PLATFORM_WORD[post.posted.platform ?? "instagram"]} reports it.</small>} <Link href="/analytics" className="s-link">Analytics</Link></>
+                        ? <><small>Confirmed on {PLATFORM_WORD[post.posted.platform ?? "instagram"]}.</small> {itemOutcome(i)?.result?.measured ? <span className="pf-posted-result">{itemOutcome(i)!.result!.short}</span> : <small>Results show once {PLATFORM_WORD[post.posted.platform ?? "instagram"]} reports it.</small>} <Link href={resultsHref({ platform: post.posted.platform, mediaId: post.posted.mediaId })} className="s-link">See results</Link></>
                         : <small>{post.posted.url ? "Reported by you. Choose the post from your account to see its results." : "Reported by you, with no post linked, so there are no results for it."}</small>}
                     </p>
                   ) : post.decision?.status !== "rejected" && <PlanTrack stage={stage} status={planStatus(post, calState)} />}

@@ -43,7 +43,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
               re-rendering that code fails the same way (2026-11-25: the crash was already fixed on the live site,
               and "Try again" kept failing in the old tab). The reload fetches the page and its code fresh. */}
           <button type="button" className="er-btn" onClick={() => { try { window.location.reload(); } catch { reset(); } }}>Try again</button>
-          <Link href="/dashboard" className="er-btn ghost">Go to Dashboard</Link>
+          <Link href="/dashboard" className="er-btn ghost">Go to Home</Link>
         </div>
         {error?.digest && <p className="er-digest">If you contact us, give this reference: {error.digest}</p>}
       </div>

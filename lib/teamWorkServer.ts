@@ -192,7 +192,7 @@ export async function assignTask(svc: Supa, ctx: Ctx, input: { planId: unknown; 
       type: "team", platform: "", severity: "info", recipientId: task.assigneeId,
       fingerprint: `task:${task.id}:assigned:${task.assigneeId}:${now}`,
       title: `For you to film: “${task.title}”`,
-      body: `${actorName(people, ctx.viewerId)} gave you ${task.day ? `${task.day}'s video` : "a video"} from the plan.${task.note ? ` Their note: “${task.note.slice(0, 160)}”` : ""} It's on your Dashboard with where to film each shot.`,
+      body: `${actorName(people, ctx.viewerId)} gave you ${task.day ? `${task.day}'s video` : "a video"} from the plan.${task.note ? ` Their note: “${task.note.slice(0, 160)}”` : ""} It's on Home with where to film each shot.`,
       evidence: {}, entityRef: "/dashboard#your-tasks",
     }]);
   }

@@ -2,16 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
-import { LayoutGrid } from "lucide-react";
-import { NAV } from "@/lib/nav";
-import { navIcon } from "./SideNav";
+import { HUBS } from "@/lib/nav";
+import { HUB_ICONS } from "./SideNav";
 
-// The More panel crashed (React #130) when /autopilot was added to lib/nav.ts without an icon.
+// The menu crashed once (React #130) when an entry was added without an icon.
 describe("nav icons", () => {
-  it("gives every nav entry a real icon", () => {
-    for (const n of NAV) {
-      expect(navIcon(n.key), n.key).toBeTruthy();
-      expect(navIcon(n.key), `${n.key} has no icon of its own in SideNav ICONS`).not.toBe(LayoutGrid);
-    }
+  it("gives every destination a real icon of its own", () => {
+    for (const h of HUBS) expect(HUB_ICONS[h.key], h.key).toBeTruthy();
+    expect(new Set(Object.values(HUB_ICONS)).size).toBe(HUBS.length);
   });
 });

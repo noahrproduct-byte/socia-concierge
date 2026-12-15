@@ -5,7 +5,8 @@ import TopBar, { type SearchItem, type AlertItem } from "@/components/TopBar";
 import AccountMenu from "@/components/AccountMenu";
 import ThemeSync from "@/components/ThemeSync";
 import { isAppearance, type Appearance } from "@/lib/appearance";
-import { SideNav } from "@/components/SideNav";
+import { SheetNav } from "@/components/SideNav";
+import HubTabs from "@/components/HubTabs";
 import PageTransition from "@/components/PageTransition";
 import { ToastProvider, TooltipProvider } from "@/components/system";
 import { getViewer } from "@/lib/supabase/server";
@@ -44,6 +45,8 @@ function nextPlanLine(p: PlanId): string {
 
 const PAGES: SearchItem[] = [
   ...NAV.map((n) => ({ kind: "page" as const, label: n.label, href: n.href })),
+  { kind: "page", label: "AI Clipper", hint: "Content Studio", href: "/clipper" },
+  { kind: "page", label: "Rate a video", hint: "Content Studio", href: "/studio" },
   { kind: "page", label: "Connected accounts", hint: "Settings", href: "/settings#accounts" },
   { kind: "page", label: "Brand Workspaces", hint: "Settings", href: "/settings#workspaces" },
 ];
@@ -144,11 +147,11 @@ export default async function AppShell({ children }: { children: React.ReactNode
     { platform: "tiktok", label: ttName ?? "TikTok", connected: Boolean(ttName), offline: !ttName && Boolean(offlineFor("tiktok", userEmail)), href: "/settings#accounts" },
   ];
 
-  // The All sections panel: the Brand Workspace, every section, the plan and the account.
+  // The phone sheet: the Brand Workspace, search, Settings, Help, the plan and the account. The five destinations are in the tab bar.
   const sheetBody = (
     <>
       <WorkspaceSwitcher initial={activeWs} accounts={accounts} />
-      <SideNav />
+      <SheetNav />
       <div className="s-sheet-foot">
         {next && (
           <Link href={pricingHref(next)} className="s-upgrade">
@@ -182,6 +185,7 @@ export default async function AppShell({ children }: { children: React.ReactNode
             account={<AccountMenu email={userEmail} plan={viewerPlan} compact upgrade={next ? { href: pricingHref(next), name: PLANS[next].name } : null} />}
             sheet={sheetBody}
           />
+          <HubTabs />
           <PageTransition>{children}</PageTransition>
           <ThemeSync saved={savedAppearance} />
         </div>

@@ -6,6 +6,7 @@
 // Pure and browser-safe.
 
 import type { FeatureKey, PlanId } from "../plans";
+import { HUBS, hubPages } from "../nav";
 
 export type ProductFeature = {
   /** The name the app shows. */
@@ -19,7 +20,7 @@ export type ProductFeature = {
 };
 
 export const FEATURES: ProductFeature[] = [
-  { name: "Dashboard (Home)", route: "/dashboard", does: "What to do today and how each connected account is doing, from the account's own data; comments waiting; a competitor preview.", doesNot: "No sample numbers; no predictions." },
+  { name: "Home (Overview, once called the Dashboard)", route: "/dashboard", does: "What to do today and how each connected account is doing, from the account's own data; comments waiting; a competitor preview.", doesNot: "No sample numbers; no predictions." },
   { name: "Analytics", route: "/analytics", does: "Per-platform results: Overview, Content Performance (Top Content, Underperforming = below 70% of your median, By Format, Breakouts = 3x your median or more), Audience, Posting Times (Best Times to Post from your own past posts) and Growth.", doesNot: "It shows which posts did well or badly against your own median; it doesn't explain why, predict results or use industry-wide data.", gate: { key: "posting_time_analysis", plan: "starter" } },
   { name: "Reports", route: "/reports", does: "Performance summaries for this week, this month or 90 days, plus what SOCIA learned from experiments.", doesNot: "Not the niche news (that's the Weekly roundup)." },
   { name: "Weekly roundup", route: "/roundup", does: "Once a week: trending in your niche, competitor moves, your breakout posts, where you could win.", doesNot: "Takes no action; no audio.", gate: { key: "weekly_trend_roundup", plan: "starter" } },
@@ -33,7 +34,7 @@ export const FEATURES: ProductFeature[] = [
   { name: "Production guide (Plan a post)", route: "/studio", does: "Opened from a planned post: hooks, structure, script, shot list, filming and editing notes, caption.", doesNot: "Comes before filming; it doesn't edit video." },
   { name: "Animated videos (Make the video)", route: null, does: "SOCIA writes the scenes of an animated video (words on screen, counters, comparisons), you check them, and your browser renders it and saves it as a draft. A setting adds animated posts to every plan.", doesNot: "No filming, no AI footage, never posts by itself. Starter and up (animated videos allowance)." },
   { name: "AI Clipper", route: "/clipper", does: "Turns a long video into captioned vertical clips; Live streams clips the moments a Twitch chat spikes.", doesNot: "Live clipping is Twitch only.", gate: { key: "ai_clipper", plan: "starter" } },
-  { name: "Ask SOCIA (with SIO)", route: null, does: "The assistant in every page: answers from your data, writes scripts, captions and hooks, proposes plan changes and schedules (nothing changes until you confirm), and saves footage you add as drafts. SIO is its face and asks your routine questions on the Dashboard.", doesNot: "Never changes anything without a click." },
+  { name: "Ask SOCIA", route: null, does: "The assistant in every page: answers from your data, writes scripts, captions and hooks, proposes plan changes and schedules (nothing changes until you confirm), and saves footage you add as drafts. It opens only when the person presses Ask SOCIA.", doesNot: "Never changes anything without a click." },
   { name: "Comments (Inbox)", route: "/comments", does: "Drafts a reply to new Instagram and Facebook comments for you to approve; optional automatic replies to praise and to questions it can answer, every 30 minutes; complaints always wait for you.", doesNot: "No DMs, no YouTube or TikTok comments; it doesn't send links or anything privately.", gate: { key: "comment_replies", plan: "growth" } },
   { name: "Contacts", route: "/contacts", does: "People who commented or signed up on your page, with tags, notes and CSV export.", doesNot: "Doesn't send emails or messages.", gate: { key: "contacts", plan: "starter" } },
   { name: "Publishing", route: "/create", does: "Publishes and schedules Instagram (Reels, posts, carousels, Trial Reels) and YouTube, Facebook Pages and TikTok (on TikTok the person picks who can see each post, from the options TikTok gives their account).", doesNot: "No Instagram Stories." },
@@ -93,6 +94,8 @@ export function productBlock(): string {
     "# SOCIA's real features (the only source for anything said about SOCIA itself)",
     "When an answer or a script describes SOCIA, its features or plans, use only this list, by these names. Never invent a feature, integration, plan or result, and never mix two features up.",
     ...FEATURES.map((f) => `- ${f.name}${f.route ? ` (${f.route})` : ""}: ${f.does} Not: ${f.doesNot}`),
+    "# Where things are in the app",
+    `The top bar has five destinations, each with its pages as tabs: ${HUBS.map((h) => `${h.label} (${hubPages(h.key).map((p) => p.label).join(", ")})`).join("; ")}. Rating, the Video editor and the AI Clipper are tools inside Content Studio. Settings, Search and Help are in the account menu at the right end of the top bar.`,
     "Names people use:",
     ...ALIASES.map((a) => `- "${a.said}" means ${a.means}`),
   ].join("\n");

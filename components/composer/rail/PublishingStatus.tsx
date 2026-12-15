@@ -21,6 +21,7 @@ import type { ReadinessLevel } from "@/lib/publishing/validate";
 import { PlatformMark, useNow, useViewerZone } from "./ReadinessPanel";
 import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/DeleteOnPlatform";
 import ReuseVideo from "@/components/ReuseVideo";
+import { resultsHref } from "@/lib/resultsLink";
 
 type DeleteAnswer = { canDelete: boolean; targets: DeleteInfo[] };
 const pickDelete = (j: unknown): DeleteAnswer | null => {
@@ -130,6 +131,9 @@ export default function PublishingStatus({ accounts, submission, onRetry, onEdit
                         </a>
                       ) : (
                         <p>Published{d.publishedAt && tz && now ? ` ${formatWhen(d.publishedAt, now, tz)}` : ""}. {PLATFORM_LABEL[d.platform]} did not return a link.</p>
+                      )}
+                      {d.externalPostId && !d.deletedAt && !del.data?.targets.find((t) => t.destinationId === d.id)?.deletedAt && (
+                        <Link href={resultsHref({ platform: d.platform, mediaId: d.externalPostId })} className="cr-permalink">See results</Link>
                       )}
                       {d.errorMessage && <p className="cr-published-note">{d.errorMessage}</p>}
                       {(() => {

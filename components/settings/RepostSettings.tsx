@@ -55,7 +55,7 @@ export default function RepostSettings({ canEdit, planAllows }: { canEdit: boole
         <div className="anc-text">
           <b>Suggest posts to share again</b>
           <span>
-            {s?.enabled === true && "On. Your Dashboard suggests up to 3 past posts worth sharing again. Nothing is drafted or posted until you choose."}
+            {s?.enabled === true && "On. Home suggests up to 3 past posts worth sharing again. Nothing is drafted or posted until you choose."}
             {s?.enabled === false && "Off. SOCIA doesn't suggest reposts."}
             {s && " Promotions, events, dated posts and recent reposts are never suggested."}
             {s && !planAllows && " Reposting suggestions are on Growth and up."}
