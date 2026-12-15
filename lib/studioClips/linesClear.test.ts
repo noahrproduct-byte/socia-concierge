@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LINE_MIN_SEC, linesClearOfGraphics } from "./captionClear";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { checkCut } from "./cutCheck";
-import { captionsDrawn, clearLines, endingTime, graphicTimes, linePlace } from "./lineClear";
+import { captionsDrawn, clearLines, cardTime, endBeforeCard, graphicTimes, linePlace } from "./lineClear";
 import { sceneSpans } from "./scenes";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -79,7 +79,7 @@ describe("a title line is never drawn on top of a graphic (founder ad after PR #
 
 // What the renderer draws of a cut's lines: the same rule on the same places (ClipComposition.tsx `lines`).
 const WORDS = Array.from({ length: 60 }, (_, i) => ({ text: `word${i}`, startMs: i * 1000 + 100, endMs: i * 1000 + 600 })) as TranscriptWord[];
-const drawnLines = (e: Edl, w: TranscriptWord[]) => linesClearOfGraphics(e.text, [...graphicTimes(e, { c1: w }), ...endingTime(e)], linePlace(e, captionsDrawn(e, { c1: w })), true);
+const drawnLines = (e: Edl, w: TranscriptWord[]) => linesClearOfGraphics(endBeforeCard(e.text, cardTime(e)), graphicTimes(e, { c1: w }), linePlace(e, captionsDrawn(e, { c1: w })), true);
 const L = (id: string, at: number, end: number, over: object = {}) => ({ id, at, end, text: `Line ${id}`, role: "mid" as const, ...over });
 
 describe("the check and the renderer agree: a line the check keeps is drawn, whole (sentinel, PR #615)", () => {
@@ -104,6 +104,11 @@ describe("the check and the renderer agree: a line the check keeps is drawn, who
   it("the call to action is moved to a free place, not lost; the line alone in the middle stays", () => {
     expect(repairCut(cut({ scenes: [], ...cases[0][1] }), review).edl.text.map((t) => t.id)).toEqual(["a", "b"]);
     expect(repairCut(cut({ scenes: [], ...cases[3][1] }), review).edl.text.map((t) => t.id)).toContain("b");
+  });
+  it("the person's own closing line over the ending card is never taken out", () => {
+    const e = cut({ scenes: [], text: [L("a", 60.4, 61.9, { text: "Comment SOCIA", role: "cta" })], endCard: { location: "", cta: "Try it today", site: "" } });
+    expect(repairCut(e, review).edl.text.map((t) => t.text)).toEqual(["Comment SOCIA"]);
+    expect(drawnLines(e, [])).toHaveLength(1);
   });
   it("no frame holds both a shortened line and the graphic after it", () => {
     for (let at = 40; at < 49; at += 0.01) {

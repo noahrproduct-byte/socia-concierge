@@ -29,7 +29,7 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
-import { linesAfterCut, linesToWords, timeToWords } from "./lineTiming";
+import { linesAfterCut } from "./lineTiming";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1013,7 +1013,7 @@ export async function buildFromBrief(client: Supa, args: {
   // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
   const calls = usageList();
   const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add)) : null;
-  const { edl, model, raw: answer } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add));
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add));
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   let stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
@@ -1036,8 +1036,6 @@ export async function buildFromBrief(client: Supa, args: {
     if (!kept) return;
     // Joined and checked again, never tightened: tightening drops earlier takes and false starts, which are words said.
     Object.assign(edl, finishCut(kept.edl, forEdl, said, { tighten: false }), { targetSec: kept.edl.targetSec });
-    // A line whose words had been trimmed off finds them again now they are back.
-    Object.assign(edl, linesToWords(edl, answer.text, Object.fromEntries(forEdl.map((c) => [c.id, c.words]))));
     // The note of the tightening that took the words out no longer holds; this one says what the cut is now.
     edl.notes = [...edl.notes.filter((n) => !SPEECH_NOTE.test(n) && !n.startsWith("You asked to keep everything you say")), kept.note];
   };
@@ -1197,13 +1195,9 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
-  // Lines come on with the words the model named for them (lineTiming.ts): before the finishing, so its checks read the
-  // right times, and after it, on the cut as it now plays.
-  const heardIn = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
-  const cut = linesToWords(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), raw.text, heardIn);
-  const shapedEdl = linesToWords(finishCut(cut, forEdl, asked), raw.text, heardIn);
+  const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  const edl = keepPersonLines(shapedEdl, raw.text && timeToWords(raw.text, shapedEdl, heardIn), person);
+  const edl = keepPersonLines(shapedEdl, raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
@@ -1232,13 +1226,13 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
-  // Pauses taken out move everything after them: each line stays with the moment it was on (until 2026-12-15 the lines
-  // kept their old times, so they ran late by the length of the pauses).
-  const text = spoken.removed.length ? linesAfterCut(edl, { ...edl, segments: spoken.segments }) : edl.text;
+  // Pauses taken out and shots dissolving into each other move everything after them: each line stays with the moment it
+  // was on (until 2026-12-15 the lines kept their old times, so they ran late).
+  const text = linesAfterCut(edl, { ...edl, segments: first.segments });
   const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
-  let out: Edl = { ...repaired, segments };
+  let out: Edl = { ...repaired, segments, text: linesAfterCut(repaired, { ...repaired, segments }) };
   // In a cut with speech, the shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, words);
   out = quiet.edl;
@@ -1592,11 +1586,11 @@ async function decidedFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   return { edl, model, raw, failed };
 }
 
-async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null, aim: LengthAim | null = null, review?: Review): Promise<{ edl: Edl; model: string; raw: RawEdl }> {
+async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null, aim: LengthAim | null = null, review?: Review): Promise<{ edl: Edl; model: string }> {
   const startedAt = Date.now();
   const first = await make(null);
   let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
-  let model = first.model, raw = first.raw;
+  let model = first.model;
   // Whether the model is asked again is decided exactly as it is with no confirmed length: from the cut as it would
   // be shaped with none. A cut that is short only because it was trimmed to the customer's own range is not "far too
   // short", and a confirmed length never causes a model call that would not have been made without it.
@@ -1607,12 +1601,11 @@ async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   if (footageSec >= 6 && len < floor) {
     const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that uses all the clips.`);
     const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
-    if (edlDurationSec(second) > edlDurationSec(edl)) raw = again.raw;
     if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }
   }
   const fixed = await reviewed(edl, review, async (ask) => { const again = await make(ask); return { edl: shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim), model: again.model, raw: again.raw }; }, { startedAt, floorSec: footageSec >= 6 ? floor : 0 });
-  if (fixed) { edl = fixed.edl; model = fixed.model; raw = fixed.raw; }
-  return { edl, model, raw };
+  if (fixed) { edl = fixed.edl; model = fixed.model; }
+  return { edl, model };
 }
 
 /** The browser finished rendering and uploading; the draft post exists. */

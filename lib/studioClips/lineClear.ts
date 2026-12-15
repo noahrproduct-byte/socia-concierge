@@ -3,7 +3,7 @@
 // after the repair (QuickEdit's face check, the designed moments). Until 2026-12-15 the check and the renderer each
 // worked out a line's place their own way, so one could drop a line the other had kept. Pure.
 import { presetOf } from "@/lib/textPresets";
-import { linesClearOfGraphics } from "./captionClear";
+import { LINE_MIN_SEC, linesClearOfGraphics } from "./captionClear";
 import { fxNeedsPerson } from "./sceneFx";
 import { sceneSpans, type SceneSpan } from "./scenes";
 import { END_CARD_SEC } from "./teach";
@@ -36,11 +36,14 @@ export function graphicTimes(edl: Edl, words: Words): Busy[] {
   return sceneSpans(edl, words, edl.fps).filter((sp) => drawn(edl, sp)).map((sp) => ({ at: sp.from / edl.fps, end: (sp.from + sp.durationInFrames) / edl.fps }));
 }
 
-/** When the ending card is on: full-frame text, so no line shares it. Empty where the cut draws none. */
-export function endingTime(edl: Edl): Busy[] {
-  if (!edl.endCard || !edl.segments.length || resolveTheme(edl)?.layout.outro === "none") return [];
-  const total = timeline(edl).durationSec;
-  return total > END_CARD_SEC ? [{ at: total - END_CARD_SEC, end: total }] : [];
+/** The lines, each ending when the ending card comes on. One that would be left too short stays as it is: it is the person's own closing line (newCut.ts keepPersonLines), which is never taken out. */
+export function endBeforeCard(lines: EdlText[], cardAt: number): EdlText[] {
+  return lines.map((t) => (t.end > cardAt && cardAt - t.at >= LINE_MIN_SEC ? { ...t, end: cardAt } : t));
+}
+
+/** When the ending card comes on; Infinity where the cut draws none. */
+export function cardTime(edl: Edl): number {
+  return edl.endCard && edl.segments.length && resolveTheme(edl)?.layout.outro !== "none" ? timeline(edl).durationSec - END_CARD_SEC : Infinity;
 }
 
 /** The lines of `edl` that share a moment with a graphic. */
@@ -50,11 +53,11 @@ export function linesUnderGraphics(edl: Edl, words: Words): EdlText[] {
 }
 
 /**
- * The cut with no line on top of a graphic, the ending card or another line in its place, and a note of what changed
+ * The cut with no line on top of a graphic or another line in its place, and a note of what changed
  * (null, and the same object, when nothing did).
  */
 export function clearLines(edl: Edl, words: Words): { edl: Edl; note: string | null } {
-  const kept = new Map(linesClearOfGraphics(edl.text, [...graphicTimes(edl, words), ...endingTime(edl)], linePlace(edl, captionsDrawn(edl, words)), true).map((t) => [t.id, t]));
+  const kept = new Map(linesClearOfGraphics(endBeforeCard(edl.text, cardTime(edl)), graphicTimes(edl, words), linePlace(edl, captionsDrawn(edl, words)), true).map((t) => [t.id, t]));
   const out = edl.text.filter((t) => !kept.has(t.id)), short = edl.text.filter((t) => kept.has(t.id) && kept.get(t.id) !== t);
   if (!out.length && !short.length) return { edl, note: null };
   const named = (l: EdlText[]) => l.map((t) => `“${t.text.replace(/\n/g, " ")}”`).join(", ");

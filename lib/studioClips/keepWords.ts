@@ -83,8 +83,12 @@ function remap(before: Edl, after: Edl, t: number): number | null {
   if (i < 0) return null;
   const s = tl.segments[i];
   const clipSec = s.in + (t - s.startSec) * (s.motion?.speed?.rate ?? 1);
-  const j = after.segments.findIndex((x) => x.clipId === s.clipId && clipSec >= x.in && clipSec < x.out);
-  return j < 0 ? null : r2(outputSecAt(after, j, clipSec));
+  const showing = (e: Edl) => e.segments.flatMap((x, k) => (x.clipId === s.clipId && clipSec >= x.in && clipSec < x.out ? [k] : []));
+  const was = showing(before), now = showing(after);
+  // A moment shown twice (a teaser, then the ending): its own showing, never the other one. With one of them gone, only
+  // the same shot will do.
+  const j = now.length >= was.length ? now[Math.max(0, was.indexOf(i))] : now.find((k) => after.segments[k].id === before.segments[i].id);
+  return j == null ? null : r2(outputSecAt(after, j, clipSec));
 }
 
 /** As remap; a moment that is gone goes to the next one that stayed. Null when nothing after it did. */

@@ -49,7 +49,7 @@ import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { MotionLayer } from "./MotionLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
 import { clearOfLines, clearOfShown, linesClearOfGraphics, shownWords } from "@/lib/studioClips/captionClear";
-import { linePlace } from "@/lib/studioClips/lineClear";
+import { endBeforeCard, linePlace } from "@/lib/studioClips/lineClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -951,11 +951,11 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
-  // Title lines are never drawn over a graphic, the ending card or another line in their place (lineClear.ts): the
+  // Title lines are never drawn over a graphic or another line in their place, and end when the ending card comes on (lineClear.ts): the
   // check repairs the saved cut; this holds for a cut saved before it or changed since. Only what is drawn here counts.
   const livePages = pages.length > 0;
-  const busyKey = JSON.stringify([...cards, ...fxSpans].map((sp) => ({ at: sp.from / fps, end: (sp.from + sp.durationInFrames) / fps })).concat(Number.isFinite(cardFrom) ? [{ at: cardFrom / fps, end: tl.durationFrames / fps }] : []));
-  const lines = useMemo(() => linesClearOfGraphics(edl.text, JSON.parse(busyKey) as { at: number; end: number }[], linePlace(edl, livePages), true), [edl, busyKey, livePages]);
+  const busyKey = JSON.stringify([...cards, ...fxSpans].map((sp) => ({ at: sp.from / fps, end: (sp.from + sp.durationInFrames) / fps })));
+  const lines = useMemo(() => linesClearOfGraphics(endBeforeCard(edl.text, cardFrom / fps), JSON.parse(busyKey) as { at: number; end: number }[], linePlace(edl, livePages), true), [edl, busyKey, livePages, cardFrom, fps]);
   const lined = useMemo(() => ({ ...edl, text: lines }), [edl, lines]);
   // What is drawn: the same pages, but a quickly said word keeps its caption (captionClear.ts; the line above is pinned).
   const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? lined : { text: [] }, fps, cardFrom) : []), [edl, lined, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);

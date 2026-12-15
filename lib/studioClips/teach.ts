@@ -6,6 +6,7 @@
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
+import { linesAfterCut } from "./lineTiming";
 import { timeline } from "./timeline";
 import type { ClipCard, Edl, EndCard } from "./types";
 
@@ -124,7 +125,8 @@ export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationS
         last.out = Math.round(Math.min(src.durationSec, last.in + Math.min(room, ENDING_MIN_SEC)) * 100) / 100;
       }
     }
-    out.text = out.text.filter((t) => t.role !== "cta");
+    // Pieces joined and a last shot that starts sooner take the lines with them.
+    out.text = linesAfterCut(edl, out).filter((t) => t.role !== "cta");
     const cardAt = timeline(out).durationSec - END_CARD_SEC;
     out.text = out.text.filter((t) => t.at < cardAt - 0.5).map((t) => ({ ...t, end: Math.min(t.end, Math.round(cardAt * 100) / 100) }));
   }
