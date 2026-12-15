@@ -61,14 +61,16 @@ export const LINE_MIN_SEC = 1;
  * in its last frames), so its time is all that is compared. `busy`: the graphics, in seconds; `place`: where a line is
  * drawn (lines in different places may share a moment). The lines come back in their own order. Pure.
  */
-export function linesClearOfGraphics<T extends { at: number; end: number; text: string }>(lines: T[], busy: { at: number; end: number }[], place: (t: T) => string = () => "one"): T[] {
+export function linesClearOfGraphics<T extends { at: number; end: number; text: string }>(lines: T[], busy: { at: number; end: number }[], place: (t: T) => string = () => "one", exact = false): T[] {
+  // A touch under 0.05 s is let pass where it is only looked for; nothing is where the lines are cut or drawn (`exact`).
+  const slack = exact ? 1e-6 : 0.05;
   const on = busy.filter((b) => b.end > b.at);
   const kept = new Map<T, T>();
   const order = lines.map((t, i) => ({ t, i })).sort((a, b) => a.t.at - b.t.at || a.i - b.i);
   for (const { t } of order) {
     if (!t.text.trim()) { kept.set(t, t); continue; }
     const others = [...kept.values()].filter((o) => o.text.trim() && place(o) === place(t));
-    const hits = [...on, ...others].filter((b) => b.at < t.end - 0.05 && b.end > t.at + 0.05).sort((a, b) => a.at - b.at);
+    const hits = [...on, ...others].filter((b) => b.at < t.end - slack && b.end > t.at + slack).sort((a, b) => a.at - b.at);
     const c = clearPiece(t, hits);
     if (c) kept.set(t, c);
   }
@@ -85,5 +87,6 @@ function clearPiece<T extends { at: number; end: number }>(t: T, hits: { at: num
     from = Math.max(from, b.end);
   }
   if (t.end - from > best.end - best.at) best = { at: from, end: t.end };
-  return best.end - best.at < LINE_MIN_SEC ? null : { ...t, at: best.at, end: best.end };
+  // A line that was already short and only loses a moment stays.
+  return best.end - best.at < Math.min(LINE_MIN_SEC, t.end - t.at - 0.1) ? null : { ...t, at: best.at, end: best.end };
 }

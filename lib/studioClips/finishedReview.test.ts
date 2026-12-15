@@ -84,7 +84,7 @@ describe("finished review: the checks", () => {
     const e = edl([seg("s1", "a", 0, 6)], { text: [line("t1", 1, 4, { slot: "top" }), line("t2", 1, 4, { slot: "middle" }), line("t3", 1, 4, { slot: "bottom" }), line("t4", 1, 4, { slot: "bottom" })] });
     const r = repairCut(e, [clip("a", 1)]);
     expect(r.edl.text.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
-    expect(r.fixed).toContain("1 text line that sat on top of a graphic or another line taken out");
+    expect(r.fixed.join()).toContain("taken out, because something else was on screen in the same place");
     expect(r.left.map((f) => f.id).filter((x) => x.startsWith("text-"))).toEqual([]);
   });
 });

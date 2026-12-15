@@ -28,6 +28,8 @@ import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
+import { clearLines } from "./lineClear";
+import { linesAfterCut, linesToWords, timeToWords } from "./lineTiming";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1190,9 +1192,13 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
-  const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
+  // Lines come on with the words the model named for them (lineTiming.ts): before the finishing, so its checks read the
+  // right times, and after it, on the cut as it now plays.
+  const heardIn = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
+  const cut = linesToWords(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), raw.text, heardIn);
+  const shapedEdl = linesToWords(finishCut(cut, forEdl, asked), raw.text, heardIn);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  const edl = keepPersonLines(shapedEdl, raw.text, person);
+  const edl = keepPersonLines(shapedEdl, raw.text && timeToWords(raw.text, shapedEdl, heardIn), person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
@@ -1221,7 +1227,10 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
-  const settled = settleCut({ ...edl, segments: first.segments }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
+  // Pauses taken out move everything after them: each line stays with the moment it was on (until 2026-12-15 the lines
+  // kept their old times, so they ran late by the length of the pauses).
+  const text = spoken.removed.length ? linesAfterCut(edl, { ...edl, segments: spoken.segments }) : edl.text;
+  const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
   let out: Edl = { ...repaired, segments };
@@ -1445,13 +1454,15 @@ export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({
  * were made on (the person changed nothing meanwhile), the cut before kept in history so it can be undone. Returns the
  * new cut, or null when the stored cut has changed.
  */
-export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun): Promise<Edl | null> {
+export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun, words: Parameters<typeof clearLines>[1]): Promise<Edl | null> {
   for (let attempt = 1; ; attempt++) {
     const row = await loadBuildRow(client, ownerId, wsId, buildId);
     // Only what the designs rest on must be unchanged (designBasis): the voice, music or the check's record arriving
     // meanwhile is kept, not a reason to drop a paid design.
     if (!row?.edl || designBasis(row.edl) !== designBasis(madeOn)) return null;
-    const edl: Edl = withRun({ ...row.edl, scenes }, run);
+    // A line that a new design would sit on gives way to it here, in the stored cut, and the notes say so.
+    const clear = clearLines({ ...row.edl, scenes }, words);
+    const edl: Edl = withRun(clear.note ? { ...clear.edl, notes: [...clear.edl.notes, `For the designed moments: ${clear.note}.`] } : clear.edl, run);
     const history = [...(row.edl_history ?? []), withoutRun(row.edl)].slice(-HISTORY_MAX);
     const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
     // One retry: the design behind this write has been paid for.

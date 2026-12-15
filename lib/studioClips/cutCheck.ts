@@ -26,8 +26,9 @@ import { timeline } from "./timeline";
 import { joinContinuous, CONTINUOUS_GAP_SEC, END_CARD_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
-import { TEXT_PRESETS, presetForRole, presetOf, isTextPresetId, charCount } from "@/lib/textPresets";
-import type { Edl, EdlSegment, EdlText } from "./types";
+import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
+import { presetOf, charCount } from "@/lib/textPresets";
+import type { Edl, EdlSegment } from "./types";
 import { clipLabel, fmtClock } from "./types";
 
 export type CheckId = "stutter" | "jump" | "repeat" | "sentence" | "voice" | "ghost" | "short" | "black" | "text";
@@ -132,7 +133,6 @@ export function sentenceEnd(c: ClipForEdl | undefined, s: Pick<EdlSegment, "in" 
   return null;
 }
 
-const slotOf = (t: EdlText) => t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot);
 
 /** Where the first cut lands in the output, in seconds (the middle of a dissolve); Infinity with one shot. */
 export function firstCutSec(edl: Edl): number {
@@ -263,10 +263,14 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
     ran.push("text");
     const cardAt = edl.endCard ? tl.durationSec - END_CARD_SEC : Infinity;
     const firstCut = firstCutSec(edl);
+    const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
+    const slotOf = linePlace(edl, captionsDrawn(edl, words));
+    const under = new Set(linesUnderGraphics(edl, words));
     edl.text.forEach((t, i) => {
       const clash = edl.text.slice(0, i).find((o) => slotOf(o) === slotOf(t) && Math.min(o.end, t.end) - Math.max(o.at, t.at) > 0.1);
       const max = presetOf(t).maxChars;
       if (clash) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” and “${clash.text}” are on screen at the same time in the same place.` });
+      else if (under.has(t)) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” shares its time with a graphic, so it is hidden while the graphic is up. Move one of them.` });
       else if (t.end > cardAt + 0.1) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” is still up when the ending comes in at ${fmtClock(cardAt)}.` });
       else if (charCount(t.text) > max) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” is ${charCount(t.text)} characters; its look holds ${max}, so words fall off. Shorten it or pick a roomier look.` });
       else if (t.shortened) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” was shortened to fit. Read it, and rewrite it if it lost its point.` });

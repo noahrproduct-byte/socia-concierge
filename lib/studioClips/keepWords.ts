@@ -77,7 +77,7 @@ function phrases(c: WordsClip): { in: number; out: number }[] {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Where an output second of the old cut is in the new one: through the clip moment it shows; null when that moment is gone. */
-function remap(before: Edl, after: Edl, t: number): number | null {
+export function remap(before: Edl, after: Edl, t: number): number | null {
   const tl = timeline(before);
   const i = tl.segments.findIndex((s) => t >= s.startSec && t < s.startSec + s.durationFrames / before.fps);
   if (i < 0) return null;

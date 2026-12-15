@@ -72,6 +72,7 @@ import { HOUSE_PACING } from "../houseStyle";
 import { QUIET_ROOM_VOLUME } from "../teach";
 import { clipLabel } from "../types";
 import { editSpeech, paceAsked, speechNote } from "../speech";
+import { linesAfterCut } from "../lineTiming";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -560,7 +561,10 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
-  const settled = settleCut({ ...edl, segments: first.segments }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
+  // Pauses taken out move everything after them: each line stays with the moment it was on (until 2026-12-15 the lines
+  // kept their old times, so they ran late by the length of the pauses).
+  const text = spoken.removed.length ? linesAfterCut(edl, { ...edl, segments: spoken.segments }) : edl.text;
+  const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
   let out: Edl = { ...repaired, segments };
