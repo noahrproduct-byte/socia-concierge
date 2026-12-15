@@ -90,10 +90,10 @@
 }
 
 /* ---- the dock's links --------------------------------------------------------------
-   Six destinations linked directly, no menus. One selection surface moves to
+   Five destinations linked directly, no menus. One selection surface moves to
    the current link and takes its width (250ms, no overshoot), so it glides
-   between sections; a short blue rule under it is the only colour. Off the
-   dock, it rests on All sections. */
+   between sections; a short blue rule under it is the only colour. On Settings
+   and admin pages it isn't shown. */
 .s-hnav {
   position: relative;
   flex: none;
@@ -138,15 +138,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 0;
 }
-.s-hnav-more {
-  gap: var(--sp-1);
-  margin-left: var(--sp-1);
-}
-.s-hnav-more svg {
-  width: 16px;
-  height: 16px;
-}
-
 /* ---- the phone tab bar: the dock's five, pinned to the foot of the screen ------
    Hidden on desktop, where the dock links them. The current tab is ink with a
    short blue rule above it, the dock's own marker turned upright. */
@@ -188,35 +179,6 @@
 }
 
 /* ---- the dock's tools ---------------------------------------------------------- */
-.s-search {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-h);
-  height: var(--control-h);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--ink-2);
-  cursor: pointer;
-  flex: none;
-  transition: color var(--t-press) var(--ease-standard), background-color var(--t-press) var(--ease-standard);
-}
-.s-search svg {
-  width: 17px;
-  height: 17px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .s-search:hover {
-    background: var(--dock-active);
-    color: var(--ink);
-  }
-}
-.s-search:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 .s-headbar .s-bell-btn {
   border-color: transparent;
   border-radius: var(--r-pill);
@@ -292,6 +254,64 @@
   min-width: 0;
   margin: 0 auto;
   padding: var(--sp-10) var(--sp-8) var(--sp-12);
+}
+
+/* ---- the open destination's pages (components/HubTabs.tsx) ----------------------
+   One quiet row above every page: plain words, the open one in ink with the dock's
+   blue rule under it. It scrolls sideways when a phone is too narrow for it. */
+.s-hubtabs {
+  position: relative;
+  display: flex;
+  gap: var(--sp-5);
+  width: 100%;
+  max-width: 1376px;
+  margin: 0 auto;
+  padding: var(--sp-8) var(--sp-8) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.s-hubtabs::-webkit-scrollbar {
+  display: none;
+}
+.s-hubtabs + .s-content {
+  padding-top: var(--sp-6);
+}
+.s-hubtab {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h);
+  color: var(--ink-3);
+  font-size: var(--fs-nav);
+  line-height: var(--lh-nav);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--t-press) var(--ease-out);
+}
+.s-hubtab[data-current] {
+  color: var(--ink);
+}
+.s-hubtab[data-current]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--r-pill);
+  background: var(--chart-series);
+}
+.s-hubtab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--r-control);
+}
+@media (hover: hover) and (pointer: fine) {
+  .s-hubtab:hover {
+    color: var(--ink);
+  }
 }
 
 /* ---- the phone sheet's contents (workspace, sections, account) ------------------ */
@@ -373,6 +393,7 @@
 }
 .s-nav-item span {
   flex: 1;
+  text-align: left;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -802,15 +823,8 @@ html[data-ws-switching]::after {
   }
 }
 
-/* ---- narrower desktops: Ask SOCIA gives up its label first ---------------------- */
+/* ---- narrower desktops: the gaps and the brand's name give way; Ask SOCIA keeps its words ---- */
 @media (max-width: 1040px) {
-  .s-headbar .s-ask span {
-    display: none;
-  }
-  .s-headbar .s-ask {
-    width: var(--control-h);
-    padding: 0;
-  }
   .s-brand {
     margin-right: var(--sp-3);
   }
@@ -883,6 +897,13 @@ html[data-ws-switching]::after {
     margin: var(--sp-3) var(--sp-4) 0;
     padding: 0 var(--sp-1) 0 var(--sp-3);
   }
+  .s-headbar .s-ask span {
+    display: none;
+  }
+  .s-headbar .s-ask {
+    width: var(--control-h);
+    padding: 0;
+  }
   .s-hnav,
   .s-headbar-account,
   .s-headbar .s-ws--bar {
@@ -905,6 +926,12 @@ html[data-ws-switching]::after {
 @media (max-width: 860px) {
   .s-content {
     padding: var(--sp-4) var(--sp-4) var(--sp-10);
+  }
+  .s-hubtabs {
+    padding: var(--sp-3) var(--sp-4) 0;
+  }
+  .s-hubtabs + .s-content {
+    padding-top: var(--sp-4);
   }
   .s-bell-pop {
     width: calc(100vw - 32px);

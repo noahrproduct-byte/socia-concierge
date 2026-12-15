@@ -206,10 +206,6 @@
   color: var(--ink-2);
 }
 
-/* ---- Plan: the Content Plan | Calendar switch (components/PlanTabs.tsx) ------------- */
-.plan-tabs { margin-bottom: var(--sp-4); }
-.plan-tabs > a { display: inline-flex; align-items: center; text-decoration: none; }
-
 /* ---- Phones and touch screens --------------------------------------------------------
    Every control a thumb can reach is at least 40px tall; text links and small icons keep
    their look and get a larger invisible tap area; nothing a person needs to read drops

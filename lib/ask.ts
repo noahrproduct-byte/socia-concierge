@@ -152,7 +152,7 @@ export const ASK_SUGGESTIONS: Record<AskPage, string[]> = {
 };
 
 export const ASK_PAGE_LABEL: Record<AskPage, string> = {
-  global: "Your account", dashboard: "Dashboard", analytics: "Analytics", post: "Post", competitors: "Discover", plan: "Plan", studio: "Content Studio",
+  global: "Your account", dashboard: "Home", analytics: "Analytics", post: "Post", competitors: "Discover", plan: "Plan", studio: "Content Studio",
 };
 
 /** Which page an Ask belongs to, from the current path. */

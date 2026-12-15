@@ -1,14 +1,16 @@
 "use client";
 
-// The account control: who is signed in and on which plan, opening
-// Settings, the next plan (owners only) and Log out. In the
+// The account control: who is signed in and on which plan, opening Search,
+// Settings, Help, the next plan (owners only) and Log out. In the
 // headbar it is the avatar alone with the name and plan at the top of its
 // menu; in the phone sheet it is the full row.
 
-import { ArrowUpRight, ChevronsUpDown, LogOut, Settings } from "lucide-react";
+import { ArrowUpRight, ChevronsUpDown, LifeBuoy, LogOut, Search, Settings } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/system";
 import { PLANS, type PlanId } from "@/lib/plans";
 import { AppearanceMenuRow } from "@/components/AppearanceChoice";
+import { openSearch } from "@/components/SideNav";
+import { HELP } from "@/lib/nav";
 
 export default function AccountMenu({
   email,
@@ -51,17 +53,30 @@ export default function AccountMenu({
             <MenuSeparator />
           </>
         )}
-        <MenuItem href="/settings">
-          <Settings aria-hidden />
-          <span>Settings</span>
-        </MenuItem>
+        {/* The phone sheet lists Search, Settings and Help itself (SheetNav). */}
+        {compact && (
+          <>
+            <MenuItem onClick={openSearch}>
+              <Search aria-hidden />
+              <span>Search</span>
+            </MenuItem>
+            <MenuItem href="/settings">
+              <Settings aria-hidden />
+              <span>Settings</span>
+            </MenuItem>
+            <MenuItem href={HELP.href}>
+              <LifeBuoy aria-hidden />
+              <span>{HELP.label}</span>
+            </MenuItem>
+          </>
+        )}
         {compact && upgrade && (
           <MenuItem href={upgrade.href} end={<span className="s-link">See plans</span>}>
             <ArrowUpRight aria-hidden />
             <span>Upgrade to {upgrade.name}</span>
           </MenuItem>
         )}
-        <MenuSeparator />
+        {compact && <MenuSeparator />}
         <AppearanceMenuRow />
         <MenuSeparator />
         <form action="/auth/signout" method="post">

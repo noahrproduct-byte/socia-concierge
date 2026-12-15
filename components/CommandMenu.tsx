@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { useRouter } from "next/navigation";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Briefcase, FileText, Link2, MessageCircle, PenLine, Search, Settings } from "lucide-react";
-import { NAV } from "@/lib/nav";
+import { HUBS, NAV } from "@/lib/nav";
 import { fetchWorkspaces, markSwitching, requestSwitch, type WorkspaceRow } from "@/lib/workspaceSwitching";
 import { captureOutgoingPage } from "@/components/PageTransition";
 
@@ -85,7 +85,7 @@ export function CommandMenu({ open, onOpenChange, index }: { open: boolean; onOp
       },
     }));
     const pages: Command[] = [
-      ...NAV.map((n) => ({ id: `page-${n.key}`, group: "Pages" as const, label: n.label, run: () => go(n.href) })),
+      ...NAV.map((n) => ({ id: `page-${n.key}`, group: "Pages" as const, label: n.label, hint: HUBS.find((h) => h.key === n.hub)?.label, run: () => go(n.href) })),
       ...index.filter((i) => i.kind === "page" && !NAV.some((n) => n.href === i.href)).map((i) => ({ id: `page-${i.href}`, group: "Pages" as const, label: i.label, hint: i.hint, run: () => go(i.href) })),
     ];
     const posts: Command[] = index.filter((i) => i.kind === "post").map((i, k) => ({ id: `post-${k}`, group: "Posts", label: i.label, hint: i.hint, run: () => go(i.href) }));
@@ -96,7 +96,7 @@ export function CommandMenu({ open, onOpenChange, index }: { open: boolean; onOp
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     const hit = s
-      ? commands.filter((c) => c.label.toLowerCase().includes(s) || c.hint?.toLowerCase().includes(s))
+      ? commands.filter((c) => c.label.toLowerCase().includes(s) || c.hint?.toLowerCase().includes(s) || (c.group === "Pages" && c.id.includes(s)))
       : commands.filter((c) => c.group !== "Posts");
     const byGroup = new Map<Command["group"], Command[]>();
     for (const c of hit) byGroup.set(c.group, [...(byGroup.get(c.group) ?? []), c]);

@@ -122,7 +122,7 @@ export const COMPARISON: ComparisonCategory[] = [
       { label: "Ask SOCIA, per question", cells: creditCell("ask_socia") },
       { label: "Video ideas, per batch", note: "Each batch is 5 ideas following your own theme: every shot, what to say, the sound and the length.", cells: creditCell("content_ideas") },
       { label: "Full weekly Content Plan, per plan", cells: contentPlanCells() },
-      feature("daily_recommendations", "A Today card on your Dashboard: posts due or failed, comments waiting, gaps in your schedule, your best window and posts taking off."),
+      feature("daily_recommendations", "A Today card on Home: posts due or failed, comments waiting, gaps in your schedule, your best window and posts taking off."),
       feature("repurposing", "Your best recent posts that aren't on your other platforms yet, made into a draft for each with a caption written for that platform."),
     ],
   },
