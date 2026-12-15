@@ -30,7 +30,7 @@ beforeEach(async () => {
   Object.assign(db, { rows: [], updates: [], error: null, configured: true, hang: false, yt: {}, email: "owner@x.test", asked: 0 });
   background.jobs = [];
   vi.unstubAllEnvs(); vi.resetModules();
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockClear().mockImplementation(() => {});
   m = await import("./record");
 });
 
