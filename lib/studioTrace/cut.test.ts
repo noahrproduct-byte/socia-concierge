@@ -75,7 +75,7 @@ describe("the page's steps", () => {
     expect(cutChanges(a, b)).toEqual(["Text lines went from 1 to 2."]);
     const step = (id: number, cut: typeof a) => ({ id, run_id: "r", stage: "cut", seq: id, kind: "code", name: "Step", model: null, reasoning: null, cut, input_tokens: null, output_tokens: null, thinking_tokens: null, cost_micros: null, ms: null, error: null, created_at: "2026-12-15T10:00:00Z" }) as const;
     const html = renderToStaticMarkup(VideoStepsView({ href: "/x", v: { hidden: false, unread: [], title: "T", email: "", prompt: null, projectId: null, buildId: null, clips: {}, more: [], open: null, rows: [step(1, a), step(2, a)] } }));
-    expect(html).toContain("A change to the words would not show here.");
+    expect(html).toContain("A change to the words, the look, the music");
     expect(html).not.toContain("No change to the cut.");
   });
   it("never shows a small cost as nothing", () => { expect(dollars(300)).toBe("$0.0003"); expect(dollars(0)).toBe("$0"); expect(dollars(231_000)).toBe("$0.23"); });

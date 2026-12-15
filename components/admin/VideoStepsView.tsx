@@ -47,7 +47,7 @@ export function VideoStepsView({ v, href }: { v: VideoSteps; href: string }) {
   return (
     <div style={{ display: "grid", gap: "var(--gap)" }}>
       {v.unread.length > 0 && <ErrorBlock what={listed(v.unread)} />}
-      {(v.hidden || v.rows.some((r) => r.cut?.wordless)) && <Card><p>The words are left out of this page: what was typed, what SOCIA&apos;s AI was given and answered, and the text on screen. {LEFT_OUT}</p></Card>}
+      {(v.hidden || v.rows.some((r) => r.cut?.wordless)) && <Card><p>{v.hidden ? "The words are left out of this page: what was typed, what SOCIA's AI was given and answered, and the text on screen." : "The words of some steps were not kept: what SOCIA's AI was given and answered, and the text on screen."} {LEFT_OUT}</p></Card>}
       <KpiStrip cols={4}>
         <KpiCell label="AI calls" value={String(ai.length)} />
         <KpiCell label="AI cost" value={costWords(cost)} reason={UNKNOWN_COST} note={cost.unknown && cost.unknown < cost.calls ? `${cost.unknown} of ${cost.calls} calls gave no cost` : "Watching the clips included"} />
@@ -87,7 +87,7 @@ function StepCell({ s, href, more, open }: { s: ShownStep; href: string; more: b
       <div><b style={{ fontWeight: "var(--fw-medium)" }}>{stepName(s)}</b>{s.kind === "ai" && <span className="sub">{[s.model, s.input_tokens != null ? `${s.input_tokens.toLocaleString("en-US")} tokens in` : null, s.output_tokens != null ? `${s.output_tokens.toLocaleString("en-US")} out` : null, s.thinking_tokens ? `${s.thinking_tokens.toLocaleString("en-US")} of them reasoning` : null].filter(Boolean).join(", ")}</span>}</div>
       {s.error && <p style={{ color: "var(--negative-ink)", overflowWrap: "anywhere" }}>{s.error}</p>}
       {s.start && s.cut && <p>The first cut: {s.cut.shots.length} {s.cut.shots.length === 1 ? "shot" : "shots"}, {s.cut.sec.toFixed(1)} s, {s.cut.lines.length} text {s.cut.lines.length === 1 ? "line" : "lines"}.</p>}
-      {c && !c.length && <p style={{ color: "var(--ink-3)" }}>{s.cut?.wordless ? "No change to the shots. A change to the words would not show here." : "No change to the cut."}</p>}
+      {c && !c.length && <p style={{ color: "var(--ink-3)" }}>{s.cut?.wordless ? "No change to the shots. A change to the words, the look, the music or when text comes on would not show here." : "No change to the cut."}</p>}
       {c && c.length > 0 && <Changes items={c.slice(0, SHOWN)} />}
       {c && c.length > SHOWN && <details><summary>{c.length - SHOWN} more {c.length - SHOWN === 1 ? "change" : "changes"}</summary><Changes items={c.slice(SHOWN)} /></details>}
       {s.reasoning && <details><summary>Its reasoning, summed up by the model</summary><Text label="Reasoning" value={s.reasoning} /></details>}

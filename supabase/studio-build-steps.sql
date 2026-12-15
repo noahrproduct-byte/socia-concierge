@@ -71,7 +71,8 @@ revoke all on function public.mark_youtube_account() from public, anon, authenti
 drop trigger if exists mark_youtube_account on public.youtube_connections;
 create trigger mark_youtube_account after insert on public.youtube_connections for each row execute function public.mark_youtube_account();
 
--- Those from before this file: connected now, posted to YouTube, or a YouTube video linked to a plan or to Autopilot.
+-- Those from before this file: connected now, posted to YouTube or deleted from it, or a YouTube video linked to a plan
+-- or to Autopilot.
 insert into public.youtube_accounts (user_id)
   select user_id from public.youtube_connections
   union select user_id from public.post_destinations where platform = 'youtube'
@@ -81,4 +82,13 @@ do $$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'autopilot_opportunities' and column_name = 'posted') then
     execute $q$insert into public.youtube_accounts (user_id) select distinct user_id from public.autopilot_opportunities where posted->>'platform' = 'youtube' on conflict do nothing$q$;
   end if;
+  if to_regclass('public.platform_deletions') is not null then
+    execute $q$insert into public.youtube_accounts (user_id) select distinct user_id from public.platform_deletions where platform = 'youtube' on conflict do nothing$q$;
+  end if;
 end $$;
+
+-- Roll back, in this order: dropping youtube_accounts while its trigger is still there would stop people connecting YouTube.
+--   drop trigger if exists mark_youtube_account on public.youtube_connections;
+--   drop function if exists public.mark_youtube_account();
+--   drop table if exists public.youtube_accounts;
+--   drop table if exists public.studio_build_steps;
