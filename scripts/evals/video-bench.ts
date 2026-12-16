@@ -101,7 +101,7 @@ async function placed(page: Page, c: BenchCase, dir: string) {
   writeFileSync(join(dir, "build.json"), JSON.stringify({ edl: ran.c.edl }));
   writeFileSync(join(dir, "place.json"), JSON.stringify({ notes: ran.notes, heads: ran.c.sources.map((s) => ({ clipId: s.clipId, heads: s.heads ?? null })), faces, drawn, ...held }, null, 1));
   console.log(`${basename(dir)}: ${ran.notes.join(" ") || "nothing moved."} ${faces.length} of ${secs.length} frames looked at: a face in ${held.faced}, a caption in ${drawn.filter((d) => d.band).length}.`);
-  for (const s of held.shots) console.log(`  shot ${s.shot} ${s.from.toFixed(1)}-${s.to.toFixed(1)}s: captions ${s.places.join(" then ") || "none"}; face ${s.face ? `${Math.round(s.face.top * 100)}-${Math.round(s.face.bottom * 100)}%` : "none"}; on the face in ${s.crossing} of ${s.seen} frames${s.crossing ? ` (by up to ${(s.worst * 100).toFixed(1)}% of the frame)` : ""}`);
+  for (const s of held.shots) console.log(`  shot ${s.shot} ${s.from.toFixed(1)}-${s.to.toFixed(1)}s: captions ${s.places.join(" then ") || "none"}; face ${s.face ? `${Math.round(s.face.top * 100)}-${Math.round(s.face.bottom * 100)}%` : "none"}; on the face in ${s.crossing} of ${s.seen} frames (about ${s.expected} should have both)${s.crossing ? ` (by up to ${(s.worst * 100).toFixed(1)}% of the frame)` : ""}`);
   if (held.failed.length) { console.log(`  FAILED: ${held.failed.join("; ")}.`); process.exitCode = 1; } else console.log("  passed");
 }
 

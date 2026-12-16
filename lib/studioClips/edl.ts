@@ -14,7 +14,7 @@ import { sanitizeMotion, segmentFrames } from "./motion";
 import { isThemeId } from "./themes";
 import { resolveTheme } from "./themes/apply";
 import { finishSteps, sanitizeFinish } from "./finish";
-import { cleanVolume, isCaptionStyleId, sanitizeStyle, type CaptionPosition } from "./style";
+import { cleanVolume, isCaptionStyleId, keepOwn, sanitizeStyle, type CaptionPosition } from "./style";
 import { cutSpeaks } from "../music/taste";
 import { cleanEndCard } from "./teach";
 import { isEditStyle } from "./profiles";
@@ -556,6 +556,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     const places = Object.entries(cp.at as Record<string, unknown>).slice(0, 400).filter((e): e is [string, CaptionPosition] => /^[\w-]{1,64}@\d{1,9}$/.test(e[0]) && isPos(e[1]));
     const { held, own } = cp as { held?: unknown; own?: unknown };
     if (places.length || held === true || own === true) r.edl.captionPlaces = { from: cp.from, at: Object.fromEntries(places), ...(own === true ? { own: true as const } : held === true ? { held: true as const } : {}) };
+    if (own === true) r.edl = keepOwn(r.edl);
   }
   // Graphic scenes (lib/studioClips/scenes.ts), bounded, for the clips still in the cut.
   const scenes = sanitizeScenes(edited.scenes, new Set(r.edl.segments.map((s) => s.clipId)));

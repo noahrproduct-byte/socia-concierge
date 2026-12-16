@@ -25,6 +25,8 @@ const MAX_KEPT = 240;
 /** A reading speaks for this much of the clip either side of it. */
 const NEAR_SEC = 2.5;
 const STEP_SEC = 0.1;
+/** A shot is spoken for as a whole when this share of what it shows was measured. */
+const ENOUGH = 0.9;
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -32,13 +34,15 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 /** Readings as they may be stored: in time order, inside the clip and the frame. Anything else is left out. */
 export function cleanHeads(v: unknown, durationSec: number): ClipHead[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const out = v.slice(0, MAX_KEPT).flatMap((x): ClipHead[] => {
+  const out = v.flatMap((x): ClipHead[] => {
     const o = x as { t?: unknown; head?: { top?: unknown; bottom?: unknown } | null } | null;
     if (!o || !num(o.t) || o.t < 0 || o.t > durationSec + 1) return [];
     if (o.head === null) return [{ t: r3(o.t), head: null }];
     const top = o.head?.top, bottom = o.head?.bottom;
     return num(top) && num(bottom) && top >= 0 && bottom <= 1 && bottom - top >= 0.03 ? [{ t: r3(o.t), head: { top: r3(top), bottom: r3(bottom) } }] : [];
   }).sort((a, b) => a.t - b.t);
+  // More than are kept: thinned evenly, so every part of the clip still has some.
+  if (out.length > MAX_KEPT) return Array.from({ length: MAX_KEPT }, (_, i) => out[Math.round((i * (out.length - 1)) / (MAX_KEPT - 1))]);
   return out.length ? out : undefined;
 }
 
@@ -141,16 +145,28 @@ export function unmeasured(edl: Edl, clips: HeadClip[]): Map<string, number[]> {
   return out;
 }
 
-/** Where the head goes in each shot, all of it together, in the order of the cut. [] when the cut was not measured. */
+/** Where the head goes in each shot, all of it together, in the order of the cut: null for a shot nobody is in or that was not measured throughout. [] when nothing was. */
 export function headByShot(edl: Edl, clips: HeadClip[]): (Band | null)[] {
-  const looks = looksFrom(edl, clips);
-  return looks ? timeline(edl).segments.map((s) => looks.filter((l) => l.shot === s.id).reduce<Band | null>((b, l) => both(b, l.head), null)) : [];
+  const looks = looksFrom(edl, clips), shows = new Map<string, number>();
+  if (!looks) return [];
+  for (const x of shown(edl)) shows.set(x.s.id, (shows.get(x.s.id) ?? 0) + 1);
+  return edl.segments.map((s) => {
+    const own = looks.filter((l) => l.shot === s.id);
+    return own.length >= (shows.get(s.id) ?? 0) * ENOUGH ? own.reduce<Band | null>((b, l) => both(b, l.head), null) : null;
+  });
 }
 
-/** The same with each shot's times, for the designed moments (lib/motionSpec ExploreInput.heads). undefined when not measured. */
+/** The same with the times it was measured for, shot by shot, for the designed moments (lib/motionSpec ExploreInput.heads). undefined when not measured. */
 export function headSpans(edl: Edl, clips: HeadClip[]): { at: number; end: number; head: Band }[] | undefined {
-  const heads = headByShot(edl, clips);
-  return heads.length ? timeline(edl).segments.flatMap((s, i) => (heads[i] ? [{ at: r3(s.startSec), end: r3(s.startSec + s.durationFrames / FPS), head: heads[i]! }] : [])) : undefined;
+  const looks = looksFrom(edl, clips);
+  return looks ? timeline(edl).segments.flatMap((s) => {
+    const own = looks.filter((l) => l.shot === s.id), end = s.startSec + s.durationFrames / FPS, runs: ShotLook[][] = [];
+    for (const l of own) { const last = runs.at(-1); if (last && l.sec - last.at(-1)!.sec <= 2.5 * STEP_SEC) last.push(l); else runs.push([l]); }
+    return runs.flatMap((r) => {
+      const head = r.reduce<Band | null>((b, l) => both(b, l.head), null), a = r[0].sec, z = r.at(-1)!.sec;
+      return head ? [{ at: r3(a - s.startSec <= 2 * STEP_SEC ? s.startSec : a), end: r3(end - z <= 2 * STEP_SEC ? end : z), head }] : [];
+    });
+  }) : undefined;
 }
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -164,7 +180,7 @@ export function headsText(heads: ClipHead[] | undefined): string {
   for (const h of heads ?? []) {
     const last = runs.at(-1);
     if (!h.head) { open = false; continue; }
-    if (open && last && Math.abs(last.head.top - h.head.top) < 0.08 && Math.abs(last.head.bottom - h.head.bottom) < 0.08) { last.to = h.t; last.head = both(last.head, h.head)!; } else runs.push({ from: h.t, to: h.t, head: h.head });
+    if (open && last && h.t - last.to <= 2 * NEAR_SEC && Math.abs(last.head.top - h.head.top) < 0.08 && Math.abs(last.head.bottom - h.head.bottom) < 0.08) { last.to = h.t; last.head = both(last.head, h.head)!; } else runs.push({ from: h.t, to: h.t, head: h.head });
     open = true;
   }
   return runs.slice(0, 8).map((r) => `${r.from.toFixed(1)}–${r.to.toFixed(1)}s ${roomText(r.head)}`).join("; ");

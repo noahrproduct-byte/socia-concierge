@@ -10,7 +10,7 @@ import { ingestClip, probeClip } from "@/lib/studioClips/ingest";
 import { measureHeads } from "@/lib/studioClips/measureHeads";
 import type { Drawn } from "@/lib/studioClips/evals/captionsHold";
 import { placeCut } from "@/lib/studioClips/placeCut";
-import { linesHideCaptions } from "@/lib/studioClips/placeShots";
+import { captionsDrawn, linePlace } from "@/lib/studioClips/lineClear";
 import type { Look } from "@/lib/studioClips/placement";
 import type { FramePick } from "@/lib/studioClips/renderedReviewPlan";
 import { sampleRender } from "@/lib/studioClips/sampleRender";
@@ -90,8 +90,9 @@ export default function BenchLab() {
         return heads.map((h) => ({ sec: h.t, head: h.head }));
       },
       async drawn(c, secs) {
-        // Where captions stay up beside the title lines, the lines move when captions go: they are left out of both.
-        const base = { ...c.edl, ...(linesHideCaptions(c.edl) ? {} : { text: [] }) } as Edl;
+        // The cut as it ships, with its title lines held where they are drawn: in some themes they move when captions go.
+        const slotOf = linePlace(c.edl, captionsDrawn(c.edl, wordsOf(c)));
+        const base = { ...c.edl, text: c.edl.text.map((t) => ({ ...t, slot: slotOf(t) })) } as Edl;
         const shoot = async (edl: Edl) => {
           const p = await prepareRender(dataOf({ ...c, edl }, urls));
           return sampleComposition(p.edl, p.withTracks, secs.map((t) => ({ t, why: "captions" })) as FramePick[]);

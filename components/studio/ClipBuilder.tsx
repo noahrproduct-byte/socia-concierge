@@ -78,7 +78,6 @@ import EffectsPanel from "./EffectsPanel";
 import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel from "./AskPanel";
-import { autoPlace, ownPlace } from "@/lib/studioClips/placeShots";
 import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
 import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
@@ -92,7 +91,7 @@ import { motion } from "framer-motion";
 import { Bar, Details, Reveal, Ring, useMotionOk } from "@/components/dashboard/motion";
 import { textBackgroundReach } from "@/lib/studioClips/liveType";
 import { endCardLookOf } from "@/lib/studioClips/endCardLook";
-import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, THEME_FONTS, LEGACY_STYLE, captionEdgeChoice, captionStyle, pinCaptionLook, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
+import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, THEME_FONTS, LEGACY_STYLE, autoPlace, captionEdgeChoice, captionStyle, keepOwn, ownPlace, pinCaptionLook, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
 import { ASPECTS, clipLabel, fmtClock, OUTPUT, REGENERATE_OPTIONS, MAX_REGENERATIONS, TRANSITIONS, type BuildPlayerData, type BuildSource, type Edl, type RegenerateDirective, type StudioBuild, type TransitionKind } from "@/lib/studioClips/types";
 
 const MIN_SEG = 0.8;
@@ -563,8 +562,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // The history is a stack of whole cuts. edlRef is set here as well as in the effect above, so two
   // commits in one event (a swap, then a note) each push the cut as it was.
   const HISTORY = 40;
-  const commit = useCallback((next: Edl) => {
-    const cur = edlRef.current;
+  const commit = useCallback((edited: Edl) => {
+    // Whatever was changed, captions the person placed stay there (style.ts keepOwn).
+    const cur = edlRef.current, next = keepOwn(edited);
     if (cur) setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
     edlRef.current = next;
     setEdl(next);
@@ -729,7 +729,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (patch.highlight) hand(KIND.caption_highlight);
     if (patch.animation) hand(KIND.caption_animation);
     // A place the person picks is theirs: SOCIA stops placing the captions shot by shot (placeShots.ts).
-    styleChange({ captions: { ...st.captions, ...patch } }, patch.position && edl ? ownPlace(edl) : edl);
+    styleChange({ captions: { ...st.captions, ...patch } }, patch.position && edl ? ownPlace(edl, patch.position) : edl);
   };
   const setMotion = (i: number, patch: Partial<NonNullable<Edl["segments"][number]["motion"]>> | null) => {
     if (!edl) return;

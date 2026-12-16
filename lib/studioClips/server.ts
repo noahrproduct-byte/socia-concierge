@@ -460,7 +460,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
         transcribing: Boolean((r.facts?.audio?.hasAudio ?? Boolean(r.audio_path)) && !r.transcript && !r.card && r.status !== "failed" && r.status !== "expired"),
         ...(r.card ? { story: { subject: r.card.subject, setting: r.card.setting, action: r.card.action, tags: r.card.tags ?? [], people: r.card.people } } : {}),
         ...(Number.isFinite(r.facts?.visual?.medianLuma) ? { level: r.facts!.visual!.medianLuma } : {}),
-        ...((direct || row.edl?.captionPlaces?.held) && headsOf(r) ? { [direct ? "heads" : "drawHeads"]: headsOf(r) } : {}),
+        ...((direct || row.edl?.captionPlaces?.held || row.edl?.captionPlaces?.own) && headsOf(r) ? { [direct ? "heads" : "drawHeads"]: headsOf(r) } : {}),
       };
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));

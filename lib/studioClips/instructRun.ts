@@ -7,7 +7,6 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { asksNumberEach, numberEachShot } from "./numberedPick";
 import { applyOps, describeCut, keepSaidFinals, type InstructClip } from "./instruct";
 import { opsFor } from "./instructModel";
-import { ownPlace } from "./placeShots";
 import type { PlaylistTrack } from "./audioOps";
 import { askedGraphics } from "./askedGraphics";
 import type { Edl, RegenerateDirective } from "./types";
@@ -22,10 +21,10 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
     const { ops, reply, rejected } = await opsFor(instruction, description, args.ownerId);
-    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist });
+    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
     const done = [...result.done];
-    let edl = args.person && ops.some((o) => o.op === "caption_style" && o.position) ? ownPlace(result.edl) : result.edl;
+    let edl = result.edl;
     let regenerate = result.regenerate;
     // A remake that can't happen here is never reported as done.
     if (regenerate && args.noRemake) {

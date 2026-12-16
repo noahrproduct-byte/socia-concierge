@@ -12,7 +12,7 @@ import { afterEdit } from "./director";
 import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
-import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
+import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, ownPlace, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
 import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type EndCard, type RegenerateDirective, type TransitionKind } from "./types";
 import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from "./themes/apply";
 import { THEMES, isThemeId } from "./themes";
@@ -165,7 +165,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
 }
 
 /** Apply the operations in order. The cut comes back checked (settleCut) when any cut changed. */
-export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[] } = {}): ApplyResult {
+export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[]; /** asked for by the person: where they put the captions is theirs (style.ts ownPlace) */ person?: boolean } = {}): ApplyResult {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
   const done: string[] = [], skipped: string[] = [];
@@ -298,7 +298,10 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         const caps = { ...cur.captions };
         if (op.preset) { caps.preset = op.preset as CaptionStyleId; patch.captionPreset = op.preset; }
         if (op.size) { caps.size = op.size; Object.assign(patch, captionSizeOverride(resolveTheme(out), op.size, op.size === "l" ? 1.2 : op.size === "s" ? 0.9 : 1)); }
-        if (op.position) { caps.position = op.position as CaptionPosition; patch.captionPosition = op.position; }
+        // Where the person put them, SOCIA's own corrections leave them.
+        const theirs = Boolean(op.position && out.captionPlaces?.own && !audio.person);
+        if (theirs) skipped.push("where the captions sit: they stay where you put them");
+        else if (op.position) { if (audio.person) out = ownPlace(out, op.position as CaptionPosition); caps.position = op.position as CaptionPosition; patch.captionPosition = op.position; }
         if (op.highlight) { caps.highlight = op.highlight; patch.highlight = op.highlight; }
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }
         if (op.animation) { caps.animation = op.animation as CaptionAnimation; patch.captionAnimation = op.animation; }
@@ -314,10 +317,10 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
           if (fontFor === "lines" && !caps.font) { caps.font = captionFontOf(cur); patch.captionFont = caps.font; }
           if (fontFor === "lines" && !caps.textBox) { caps.textBox = captionBoxOf(cur); patch.captionTextBox = caps.textBox; }
         }
-        if (!Object.keys(patch).length) { skipped.push("no caption change was named"); break; }
+        if (!Object.keys(patch).length) { if (!theirs) skipped.push("no caption change was named"); break; }
         out = themed() ? setThemeOverride(out, { typography: patch }, { words }) : { ...out, style: { ...cur, ...(lineFont ? { font: lineFont } : {}), captions: caps } };
         const fontLabel = font ? `${FONTS.find((f) => f.id === font)?.label ?? font}` : "";
-        const capsDone = [op.preset && `style ${op.preset}`, op.size && `size ${op.size === "l" ? "large" : op.size === "s" ? "small" : "medium"}`, op.position, op.highlight && `highlight ${op.highlight}`, op.uppercase != null && (op.uppercase ? "uppercase" : "sentence case"), op.animation && `${op.animation} animation`, font && fontFor === "captions" && `font ${fontLabel}`, op.box != null && (op.box ? "with a box" : "no box")].filter(Boolean);
+        const capsDone = [op.preset && `style ${op.preset}`, op.size && `size ${op.size === "l" ? "large" : op.size === "s" ? "small" : "medium"}`, !theirs && op.position, op.highlight && `highlight ${op.highlight}`, op.uppercase != null && (op.uppercase ? "uppercase" : "sentence case"), op.animation && `${op.animation} animation`, font && fontFor === "captions" && `font ${fontLabel}`, op.box != null && (op.box ? "with a box" : "no box")].filter(Boolean);
         if (capsDone.length) done.push(`captions: ${capsDone.join(", ")}`);
         if (font && fontFor === "all") done.push(`font ${fontLabel} on every word on screen`);
         if (font && fontFor === "lines") done.push(`text lines in ${fontLabel}; captions as they were`);

@@ -10,7 +10,7 @@ import { chosenOf, keptMotion, keptSpeed, trueIntents, without } from "../direct
 import { linesOnWords } from "../lineTiming";
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
-import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
+import { LEGACY_STYLE, captionStyle, keepOwn, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
 import { TEXT_PRESETS, fitLine, isTextPresetId, type TextPresetId } from "@/lib/textPresets";
 import { deepDiff, withOverrides, type Theme } from "./schema";
 import { themeById } from "./index";
@@ -177,7 +177,7 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   // A join or a speed the theme changes moves every shot after it: the lines on their words go along.
   out.text = linesOnWords({ ...edl, text: out.text }, out);
   // What SOCIA did on purpose and is still in the cut, and the note saying it (director.ts).
-  return trueIntents(out, words);
+  return trueIntents(keepOwn(out), words);
 }
 
 /**
@@ -201,7 +201,7 @@ export function setThemeOverride(edl: Edl, patch: Record<string, unknown>, ctx: 
     const captions = (patch.typography as { captions?: unknown } | undefined)?.captions;
     if (captions === false) { out.captions = null; out.captionsOff = true; }
     else if (captions === true) delete out.captionsOff;
-    return out;
+    return keepOwn(out);
   }
   return { ...applyTheme(edl, next, ctx), theme };
 }

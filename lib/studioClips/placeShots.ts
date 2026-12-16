@@ -9,7 +9,7 @@ import { looksFrom, looksOf, type HeadClip } from "./heads";
 import { captionBand, CARD, placeNote, SLOT, type Band, type Look } from "./placement";
 import { sceneSpans, type EdlScene } from "./scenes";
 import { pictureWindow, skinOf } from "./splitSkins";
-import { captionStyle, LEGACY_STYLE, type CaptionPosition } from "./style";
+import { captionStyle, keepOwn, LEGACY_STYLE, type CaptionPosition } from "./style";
 import { resolveTheme } from "./themes/apply";
 import { captionsForEdl, FPS, timeline, type CaptionPageSpan } from "./timeline";
 import type { Edl, EdlText, TranscriptWord } from "./types";
@@ -19,6 +19,8 @@ type Words = Record<string, TranscriptWord[] | null | undefined>;
 const PLACES: CaptionPosition[] = ["lower", "bottom", "top"], PLACES_LOW: CaptionPosition[] = ["top", "lower", "bottom"];
 /** Touching by less than this share of the frame is not crossing. */
 const TOUCH = 0.005;
+/** A head is read with about this much under the chin (heads.ts headToChin): captions this far in are under it, not on it. */
+const UNDER_CHIN = 0.015;
 
 /** The top of a head is hair and forehead: covering it counts for this much of covering the eyes, the mouth or the chin. */
 const HAIR = 0.25;
@@ -115,46 +117,64 @@ export function shotPlaces(edl: Edl, looks: Look[], words: Words): (CaptionPosit
     const until = Math.max(to, ...spoken.map((c) => c.endMs / 1000));
     const own = during(from, to), beside = during(to, until);
     if (!own.some((l) => l.head)) return undefined;
-    // How long a graphic covers each place in this shot: its captions step aside then (clearOfCards), so a place a
-    // graphic has for more than a third of the shot is no place for them while there is another.
+    // How long a graphic covers each place in this shot: its captions step aside then (clearOfCards).
     const busy = (p: CaptionPosition) => cards.filter((c) => onBand(bands[p], c.band)).reduce((n, c) => n + Math.max(0, Math.min(c.end, until) - Math.max(c.at, from)), 0);
     if (crossed(bands[track], [...own, ...beside]) === 0 && busy(track) === 0) return undefined;
     const low = own.some((l) => l.head && l.head.bottom > 0.7);
     const order = [track, ...(low ? PLACES_LOW : PLACES).filter((p) => p !== track)];
-    const free = order.filter((p) => busy(p) <= (until - from) / 3);
-    const cost = (free.length ? free : order).map((p) => ({ p, by: [crossed(bands[p], own), busy(p), crossed(bands[p], beside)] }));
+    const onFace = (p: CaptionPosition, seen: Look[]) => (seen.every((l) => !l.head || over(bands[p], l.head.top, l.head.bottom) <= UNDER_CHIN) ? 0 : crossed(bands[p], seen));
+    // A place clear of the face comes first, even where the captions then step aside for a graphic, as long as they are
+    // still up for a third of the shot: captions nobody sees are not clear of anything. A split screen's field is never
+    // theirs. With none clear, a place a graphic has for more than a third of the shot is none while there is another.
+    const third = (until - from) / 3, free = order.filter((p) => busy(p) <= third);
+    const clear = order.filter((p) => onFace(p, own) === 0 && busy(p) <= (edl.scenesSplit ? third : 2 * third));
+    const cost = (clear.length ? clear : free.length ? free : order).map((p) => ({ p, by: [onFace(p, own), onFace(p, beside), busy(p), crossed(bands[p], own), crossed(bands[p], beside)] }));
     const less = (a: number[], b: number[]) => { const k = a.findIndex((x, j) => Math.abs(x - b[j]) > 1e-9); return k >= 0 && a[k] < b[k]; };
     const next = cost.reduce((b, c) => (less(c.by, b.by) ? c : b)).p;
     return next === track ? undefined : next;
   });
 }
 
-/** shotPlaces for a cut SOCIA places the captions of, from its clips' readings: until the person puts the captions somewhere themselves (ownPlace), whatever look the cut takes. Null for any other cut. */
+/** Each shot's place on a cut SOCIA places the captions of, from its clips' readings (shotPlaces), whatever look the cut takes; the person's own place in every shot once they gave one. Null for any other cut. */
 export function heldPlaces(edl: Edl, clips: HeadClip[], words: Words): (CaptionPosition | undefined)[] | null {
-  return edl.captionPlaces?.held ? shotPlaces(edl, looksOf(edl, clips.map((c) => ({ ...c, heads: c.heads ?? c.drawHeads })), true), words) : null;
+  const at = edl.captionPlaces;
+  if (at?.own) return edl.segments.map(() => at.from);
+  return at?.held ? shotPlaces(edl, looksOf(edl, clips.map((c) => ({ ...c, heads: c.heads ?? c.drawHeads })), true), words) : null;
 }
 
-/** The person has said where the captions go: they stay there, in every shot. Nothing changes on a cut SOCIA doesn't place. */
-export const ownPlace = (edl: Edl): Edl => (edl.captionPlaces?.held ? { ...edl, captionPlaces: { from: edl.captionPlaces.from, at: {}, own: true } } : edl);
-/** And SOCIA places them again, shot by shot. */
-export const autoPlace = (edl: Edl): Edl => (edl.captionPlaces?.own ? { ...edl, captionPlaces: { from: edl.captionPlaces.from, at: {}, held: true } } : edl);
-
-/** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't say. */
+const PLACE = "(top|bottom|middle|cent(?:er|re)|lower third)";
+/** What may follow the place: the end, the frame it is of, or the rest of the sentence; not a noun it belongs to ("the top 5 tips", "the middle part"). */
+const AFTER = "(?=\\s*$|\\s+of\\s+(?:the\\s+|my\\s+)?(?:screen|frame|picture|image)\\b|\\s+(?:and|so|but|not|please|in|with|for|throughout|always|rather|instead|because|where|since|this time)\\b)";
+const CAPTIONS = "\\b(?:captions|subtitles|subs|the caption)\\b";
+const ASKS = [
+  // "captions at the bottom", "put the subtitles in the middle", "captions should sit near the top", "captions: bottom"
+  new RegExp(`${CAPTIONS}\\s*:?\\s*(?:(?:all|always|should|must|to|be|are|go|going|sit|sitting|stay|placed|positioned|shown|right|down|up|over|them|text|on screen)\\s+)*(?:(?:at|on|in|to|near|along|towards?)\\s+)?(?:the\\s+)?(?:very\\s+)?${PLACE}(?:[- ]cent(?:er|re)(?:ed)?)?${AFTER}`),
+  // "bottom captions", "bottom-center captions"; "the top captions" are ones that are there already
+  new RegExp(`(?<!\\bthe\\s)\\b${PLACE}(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)\\b`),
+];
+/** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't clearly say, or said two places. */
 export function askedPlace(asked: string | null): CaptionPosition | null {
-  for (const said of (asked ?? "").toLowerCase().split(/[.!?;\n]+/)) {
-    if (/\b(not|no|never|avoid|without|don'?t|instead of)\b/.test(said)) continue;
-    const m = said.match(/\b(?:captions?|subtitles?)\b[^,]{0,30}?\b(?:at|on|in|to|near|along|towards?)\s+(?:the\s+)?(?:very\s+)?(top|bottom|middle|cent(?:er|re)|lower third)\b(?!\s+of\s+(?:my|the\s+(?:video|clip|reel|shot)))/) ?? said.match(/\b(top|bottom|middle|cent(?:er|re))\s+(?:captions?|subtitles?)\b/);
-    if (m) return m[1] === "top" || m[1] === "bottom" ? m[1] : m[1] === "lower third" ? "lower" : "middle";
+  const said = new Set<CaptionPosition>();
+  for (const part of (asked ?? "").toLowerCase().split(/[.!?;,\n]+|\b(?:and|but|then)\b/)) {
+    // Of the video, the top and the bottom are places; the middle is a time.
+    const text = part.trim().replace(/\bon top of\b/g, "over").replace(/\b(top|bottom) of (?:the |my )?(?:video|clip|reel|shot)\b/, "$1");
+    for (const ask of ASKS) {
+      const m = text.match(ask);
+      if (!m || /\b(?:not|no|never|avoid|without|don['’]?t|instead of|stop)\b/.test(text.slice(0, m.index))) continue;
+      said.add(m[1] === "top" || m[1] === "bottom" ? m[1] : m[1] === "lower third" ? "lower" : "middle");
+      break;
+    }
   }
-  return null;
+  return said.size === 1 ? [...said][0] : null;
 }
 
 /**
- * The captions that are drawn on a cut placed shot by shot, each with its shot's place: one that would sit on a graphic
+ * The captions that are drawn on a cut SOCIA places, each with its shot's place: one that would sit on a graphic
  * steps aside while the graphic is up (one text at a time), instead of changing place in the middle of its shot. Any
  * other cut: as they were.
  */
 export function clearOfCards(pages: CaptionPageSpan[], edl: Edl, words: Words, places: (CaptionPosition | undefined)[] | null): (CaptionPageSpan & { place?: CaptionPosition })[] {
+  if (edl.captionPlaces?.own) return pages.map((p) => ({ ...p, place: edl.captionPlaces!.from }));
   if (!edl.captionPlaces?.held) return pages;
   const track = (edl.style ?? LEGACY_STYLE).captions.position, cards = cardBands(edl, words), bands = captionBands(edl), starts = timeline(edl).segments.map((s) => s.startFrame);
   return pages.flatMap((p) => {
@@ -173,7 +193,8 @@ function best<K extends string>(bands: Record<K, Band>, order: K[], looks: Look[
 }
 
 /** The cut with everything moved clear of the face for as long as it is on screen, and how many things moved. */
-export function placeShots(edl: Edl, looks: Look[], words: Words): { edl: Edl; moved: { scenes: number; lines: number; captions: boolean } } {
+export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl; moved: { scenes: number; lines: number; captions: boolean } } {
+  const edl = keepOwn(given);
   const moved = { scenes: 0, lines: 0, captions: false };
   const { captionPlaces: _before, ...bare } = edl;
   void _before;
