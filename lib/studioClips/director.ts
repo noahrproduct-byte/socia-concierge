@@ -100,12 +100,13 @@ export function without<S extends { intent?: SegmentIntent; chosen?: Chosen }>(s
 }
 
 /**
- * Two neighbouring parts of one take that are two shots on purpose: the join between them, or the move or the speed of
- * either, was chosen for a reason. `cut`: the join itself, so what it skips stays skipped.
+ * Two neighbouring parts of one take that are two shots on purpose: the join between them, or the move, the speed, the
+ * length or the silence of either, was chosen for a reason. `cut`: the join itself, so what it skips stays skipped.
  */
 export function apart(prev: { intent?: SegmentIntent }, s: { intent?: SegmentIntent }): "cut" | "move" | null {
   if (s.intent?.join) return "cut";
-  const own = (x: { intent?: SegmentIntent }) => `${x.intent?.move ?? ""}|${x.intent?.speed ?? ""}`;
+  // A hold or a silence kept is of its own part too: joined to the part before, its reason went and the silence was cut out.
+  const own = (x: { intent?: SegmentIntent }) => (["move", "speed", "pause", "hold"] as const).map((k) => x.intent?.[k] ?? "").join("|");
   return own(prev) !== own(s) ? "move" : null;
 }
 

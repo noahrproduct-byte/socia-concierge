@@ -144,7 +144,9 @@ export const EDL_DEFAULTS = {
   targetSec: { min: 15, max: 30 },
   /** a cut this close to a pause boundary moves onto it */
   snapWindowSec: 0.35,
-  minSegmentSec: 0.8, /** the least a shot of a saved cut is: what Tell SOCIA will trim one to (instruct.ts trim_cut) */ minSavedSec: 0.3,
+  minSegmentSec: 0.8,
+  /** the least a shot of a saved cut is: what Tell SOCIA will trim one to (instruct.ts trim_cut) */
+  minSavedSec: 0.3,
   maxGainDb: 9,
   /** a clip must differ from the batch median by this much (0..1 luma) before a brightness fix is kept */
   lumaGap: 0.06,
@@ -162,12 +164,14 @@ const EDGE_MS = 5.5;
  * its end for an out-point) and onto a nearby pause boundary when one is
  * within the snap window. Without a transcript or pauses, the time is kept.
  */
-export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out"): number {
+export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out", saved = false): number {
   let out = clamp(t, 0, clip.durationSec);
   if (clip.words?.length) {
     // Cut points are kept in hundredths and words in thousandths, so a point on a word's edge can read a few thousandths
-    // inside the word beside it. It is on the edge: taken as inside, every save moved it on by another word.
-    const inside = clip.words.find((w) => out * 1000 > w.startMs + EDGE_MS && out * 1000 < w.endMs - EDGE_MS);
+    // inside the word beside it. In a cut being saved it is on the edge: taken as inside, every save moved it on by another word.
+    const give = saved ? EDGE_MS : 0;
+    const onEdge = saved && clip.words.some((w) => Math.abs((edge === "in" ? w.startMs : w.endMs) - out * 1000) <= EDGE_MS);
+    const inside = onEdge ? undefined : clip.words.find((w) => out * 1000 > w.startMs + give && out * 1000 < w.endMs - give);
     if (inside) out = (edge === "in" ? inside.startMs : inside.endMs) / 1000;
   }
   if (clip.silences?.length) {
@@ -379,8 +383,8 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     if (!clip) { warnings.push(`segment ${i + 1} refers to an unknown clip`); return; }
     // Where a take plays on into its next part, the point between them stays: moved to either side of a word, it would be said twice.
     const stays = (t: number) => r2(clamp(t, 0, clip.durationSec));
-    let inT = playsOn(raw.segments, i) ? stays(s.in) : snapTime(Math.min(s.in, s.out), clip, "in");
-    let outT = playsOn(raw.segments, i + 1) ? stays(s.out) : snapTime(Math.max(s.in, s.out), clip, "out");
+    let inT = playsOn(raw.segments, i) ? stays(s.in) : snapTime(Math.min(s.in, s.out), clip, "in", opts.saved);
+    let outT = playsOn(raw.segments, i + 1) ? stays(s.out) : snapTime(Math.max(s.in, s.out), clip, "out", opts.saved);
     // A cut being saved keeps the short shots it has: a phrase between two pauses, one the person asked to be short.
     // Moving its ends onto words or pauses never makes one too short to keep.
     if (opts.saved && outT - inT < EDL_DEFAULTS.minSegmentSec && stays(Math.max(s.in, s.out)) - stays(Math.min(s.in, s.out)) > outT - inT) { inT = stays(Math.min(s.in, s.out)); outT = stays(Math.max(s.in, s.out)); }
@@ -392,7 +396,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       if (outT - before.out >= EDL_DEFAULTS.minSegmentSec) inT = before.out;
       else if (inT - before.in >= EDL_DEFAULTS.minSegmentSec) before.out = inT;
     }
-    if (r2(outT - inT) < (opts.saved ? EDL_DEFAULTS.minSavedSec : EDL_DEFAULTS.minSegmentSec)) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
+    if (opts.saved ? r2(outT - inT) < EDL_DEFAULTS.minSavedSec : outT - inT < EDL_DEFAULTS.minSegmentSec) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
     const frame = cleanFrame(s.frame);
     // The model's note may say the shot plays without its own sound ("mute the chatter; music only"): then it does.
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);

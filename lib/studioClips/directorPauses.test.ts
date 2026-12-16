@@ -100,6 +100,13 @@ describe("what the review of b2f4886c found", () => {
     expect(edlDurationSec(two)).toBeLessThanOrEqual(14);
   });
 
+  it("a silence kept for a reason stays when its shot goes on from the one before it in the same take", () => {
+    const run = (from: number, to: number) => Array.from({ length: Math.round((to - from) / 0.4) }, (_, i) => ({ text: `w${from}x${i}`, startMs: Math.round(from * 1000 + i * 400), endMs: Math.round(from * 1000 + i * 400 + 400) }));
+    const clips = [clip("a", 0, [...run(0.5, 5.3), ...run(8, 12)], [{ start: 5.3, end: 8 }]), clip("b", 1)], quiet = "the quiet before he answers is the story";
+    const e = make({ targetSec: { min: 5, max: 30 }, segments: [{ clipId: "a", in: 0.5, out: 3.5 }, { clipId: "a", in: 3.5, out: 10.1, purpose: "development", intent: { pause: quiet } }, { clipId: "b", in: 0, out: 3 }], text: [] }, clips, "talking");
+    for (const x of [e, save(save(e, clips), clips)]) { expect(x.segments.some((s) => s.in <= 5.3 && s.out >= 8)).toBe(true); expect(note(x)).toContain(quiet); }
+  });
+
   it("finds a line's first word when the shot's start was rounded past it", () => {
     const words = Array.from({ length: 8 }, (_, i) => ({ text: `w${i}`, startMs: 5006 + i * 320, endMs: 5006 + i * 320 + 320 }));
     const cut = { ...make({ targetSec: { min: 2, max: 30 }, segments: [{ clipId: "a", in: 0, out: 4 }], text: [] }, [clip("a", 0)]), text: [] as Edl["text"] };
