@@ -154,6 +154,9 @@ export const EDL_DEFAULTS = {
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const r2 = (n: number) => Number(n.toFixed(2));
 
+/** Half a hundredth of a second, the most rounding moves a point, and a little. */
+const EDGE_MS = 5.5;
+
 /**
  * Move a cut point off the middle of a word (to its start for an in-point,
  * its end for an out-point) and onto a nearby pause boundary when one is
@@ -162,7 +165,9 @@ const r2 = (n: number) => Number(n.toFixed(2));
 export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out"): number {
   let out = clamp(t, 0, clip.durationSec);
   if (clip.words?.length) {
-    const inside = clip.words.find((w) => out * 1000 > w.startMs && out * 1000 < w.endMs);
+    // Cut points are kept in hundredths and words in thousandths, so a point on a word's edge can read a few thousandths
+    // inside the word beside it. It is on the edge: taken as inside, every save moved it on by another word.
+    const inside = clip.words.find((w) => out * 1000 > w.startMs + EDGE_MS && out * 1000 < w.endMs - EDGE_MS);
     if (inside) out = (edge === "in" ? inside.startMs : inside.endMs) / 1000;
   }
   if (clip.silences?.length) {
