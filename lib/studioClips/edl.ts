@@ -9,7 +9,7 @@ import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, pre
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
-import { apart, cleanChosen, cleanIntent, trueIntents, without } from "./director";
+import { apart, cleanChosen, cleanIntent, trueIntents, USUAL_SEC, without } from "./director";
 import { sanitizeMotion, segmentFrames } from "./motion";
 import { isThemeId } from "./themes";
 import { resolveTheme } from "./themes/apply";
@@ -322,15 +322,23 @@ export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>,
   const held = (s: EdlSegment) => Boolean(s.intent?.hold || s.intent?.pause);
   // Shots held for a reason give way last, the opener after the others. One still longer than usual is still held; the
   // reason goes only when it isn't (director.ts trueIntents), so what was trimmed to fit is never cut again to the usual length.
-  for (const pass of ["usual", "held", "opener"] as const) for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
-    const s = segments[i];
-    if (pass === "usual" ? s.role === "opener" || held(s) : !held(s) || (s.role === "opener") !== (pass === "opener")) continue;
+  // Before one of them stops being held, the others are brought nearer their usual length, and an opener that is longer
+  // than openers run comes back to it (pacing.ts would stop it there afterwards, with the room it took already given up).
+  const anyHeld = segments.some(held), reasoned = segments.some((s) => s.intent);
+  for (const pass of ["usual", "long opener", "long held", "held", "opener"] as const) for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
+    const s = segments[i], opener = s.role === "opener";
+    if (pass === "usual" ? opener || held(s) : pass === "long opener" ? !anyHeld || !opener || held(s) : !held(s) || (pass !== "long held" && opener !== (pass === "opener"))) continue;
     const clip = byId.get(s.clipId);
     if (!clip) continue;
-    const canCut = s.out - s.in - EDL_DEFAULTS.minSegmentSec;
+    const speaks = clip.words?.some((w) => w.startMs / 1000 >= s.in && w.endMs / 1000 <= s.out);
+    const least = pass === "long opener" || pass === "long held" ? (speaks ? USUAL_SEC.speech : USUAL_SEC.silent) + (pass === "long held" ? 0.2 : 0) : EDL_DEFAULTS.minSegmentSec;
+    const canCut = s.out - s.in - least;
     const cut = Math.min(canCut, (total - maxSec) * (s.intent ? s.motion?.speed?.rate ?? 1 : 1));
     if (cut > 0) {
-      s.out = snapTime(s.out - cut, clip, "out"); total = edlDurationSec({ segments });
+      const out = snapTime(s.out - cut, clip, "out");
+      // Back to the start of a pause can leave a flash of a shot: in a cut with reasons in it, the shot stays longer instead.
+      if (reasoned && out - s.in < 0.5) continue;
+      s.out = out; total = edlDurationSec({ segments });
     }
   }
   return total;
@@ -360,17 +368,19 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
 
   // Segments: known clips, snapped, long enough.
   const segments: EdlSegment[] = [];
-  const directed = raw.segments.some((s) => s.intent || s.playsOn);
-  // Taking pauses out leaves a short phrase its own shot (cutCheck.ts keeps one of half a second): a save of the
-  // director's cut keeps it too, and the words in it.
-  const minSec = directed && !opts.fresh ? 0.5 : EDL_DEFAULTS.minSegmentSec;
+  const directed = raw.segments.some((s) => s.intent || s.playsOn || s.chosen);
+  // Taking pauses out leaves a short phrase its own shot, and a person may ask for one as short as 0.3 s (instruct.ts
+  // trim_cut): a save of the director's cut keeps them, and the words in them.
+  const saved = directed && !opts.fresh, minSec = saved ? 0.3 : EDL_DEFAULTS.minSegmentSec;
   raw.segments.forEach((s, i) => {
     const clip = byId.get(s.clipId);
     if (!clip) { warnings.push(`segment ${i + 1} refers to an unknown clip`); return; }
     // Where a take plays on into its next part, the point between them stays: moved to either side of a word, it would be said twice.
     const stays = (t: number) => r2(clamp(t, 0, clip.durationSec));
     let inT = playsOn(raw.segments, i) ? stays(s.in) : snapTime(Math.min(s.in, s.out), clip, "in");
-    const outT = playsOn(raw.segments, i + 1) ? stays(s.out) : snapTime(Math.max(s.in, s.out), clip, "out");
+    let outT = playsOn(raw.segments, i + 1) ? stays(s.out) : snapTime(Math.max(s.in, s.out), clip, "out");
+    // Its ends moved onto pauses never make a short shot too short to keep.
+    if (saved && outT - inT < EDL_DEFAULTS.minSegmentSec && stays(Math.max(s.in, s.out)) - stays(Math.min(s.in, s.out)) > outT - inT) { inT = stays(Math.min(s.in, s.out)); outT = stays(Math.max(s.in, s.out)); }
     // One of two such parts trimmed inside a word, or run on into the other: what is said there stays on one side, not both.
     // So does a word that lies across any other cut in a take of the director's (with it off, a save does as it always did).
     const before = segments.at(-1), rawBefore = raw.segments[i - 1];
@@ -379,7 +389,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       if (outT - before.out >= EDL_DEFAULTS.minSegmentSec) inT = before.out;
       else if (inT - before.in >= EDL_DEFAULTS.minSegmentSec) before.out = inT;
     }
-    if (outT - inT < minSec) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
+    if (r2(outT - inT) < minSec) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
     const frame = cleanFrame(s.frame);
     // The model's note may say the shot plays without its own sound ("mute the chatter; music only"): then it does.
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);
@@ -392,8 +402,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     const motion = sanitizeMotion(speedOk ? { speed: { rate: Math.min(2, s.speed as number), rampSec: 0.15 }, ...(s.motion as object | undefined) } : s.motion, inT, outT);
     // A speed that was refused has no reason to keep.
     if (intent?.speed && !motion?.speed) intent = without({ intent }, "speed").intent;
+    const chosen = cleanChosen(s.chosen);
     const stab = s.stabilize && typeof s.stabilize === "object" && isStabilizeStrength((s.stabilize as { strength?: unknown }).strength) ? { strength: (s.stabilize as { strength: StabilizeStrength }).strength } : null;
-    segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}), ...(goesOn ? { playsOn: true as const } : {}), ...(intent ? { ...(cleanChosen(s.chosen) ? { chosen: cleanChosen(s.chosen) } : {}), intent } : {}) });
+    segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}), ...(goesOn ? { playsOn: true as const } : {}), ...(chosen && (intent || chosen.speed !== "1.00") ? { chosen } : {}), ...(intent ? { intent } : {}) });
   });
   if (segments.length) {
     segments[0].role = "opener";
@@ -419,8 +430,10 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     .filter((t) => typeof t.text === "string" && t.text.trim())
     .slice(0, MAX_TEXT_LAYERS)
     .map((t, i) => {
-      const at = r2(clamp(t.at ?? 0, 0, Math.max(0, total - 0.5)));
-      const end = r2(clamp(t.end ?? at + 2.5, at + 0.5, total || at + 2.5));
+      // A cut being made can still grow, so a line the person gave a time keeps it until the cut is finished (lineTiming.ts linesInside).
+      const room = opts.fresh && t.byPerson === true ? Math.max(total, (t.end ?? (t.at ?? 0) + 2.5)) : total;
+      const at = r2(clamp(t.at ?? 0, 0, Math.max(0, room - 0.5)));
+      const end = r2(clamp(t.end ?? at + 2.5, at + 0.5, room || at + 2.5));
       const role = (ROLES.has(t.role ?? "") ? t.role : at < 1 ? "opening" : "mid") as EdlText["role"];
       // A line SOCIA wrote says "to" where it reached for an arrow ("Dough ball → box"): plain words read on any font.
       // The person's own lines are kept as typed: a save, or a build whose brief has an arrow in it (a line quoted

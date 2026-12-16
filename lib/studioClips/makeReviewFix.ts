@@ -109,5 +109,8 @@ export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], au
   if (next.scenes) next.scenes = next.scenes.flatMap((x) => { if (x.atSec == null) return [x]; const to = at(x.atSec, x.dur); if (to == null) { gone.push("took off a graphic with its cut"); return []; } return [{ ...x, atSec: to }]; });
   if (next.broll) next.broll = next.broll.flatMap((x) => { const to = at(x.at, 1); return to == null ? [] : [{ ...x, at: to }]; });
   if (next.audioMix) next.audioMix = { ...next.audioMix, clips: next.audioMix.clips.flatMap((c) => { if (c.src.kind !== "sfx") return [c]; const to = at(c.at, c.dur); return to == null ? [] : [{ ...c, at: to }]; }) };
-  return { edl: fitTextToShots(next).edl, done: [...a.done, ...b.done, ...gone], skipped: [...a.skipped, ...b.skipped] };
+  // Each line is on its own shot now. One that came on close to the new cut is not sent over it: only its end is fitted.
+  const fitted = fitTextToShots(next).edl;
+  const text = fitted.text.map((t, i) => (t.at === next.text[i].at ? t : next.text[i]));
+  return { edl: { ...fitted, text }, done: [...a.done, ...b.done, ...gone], skipped: [...a.skipped, ...b.skipped] };
 }

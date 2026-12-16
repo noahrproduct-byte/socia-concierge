@@ -14,8 +14,8 @@ import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } f
 /** The reason for a long hold, a silence kept, the join into the shot, its camera move (or its stillness) and its speed. */
 export type SegmentIntent = { hold?: string; pause?: string; join?: string; move?: string; speed?: string };
 
-/** What a shot's reasons are about, written down when the cut is made: the clip and the shot before it, the join, the move and the speed. */
-export type Chosen = { clip: string; from: string; join: string; move: string; speed: string };
+/** What a shot's reasons are about, written down when the cut is made: the moment of the clip, the shot before it, the join, the move and the speed. */
+export type Chosen = { clip: string; from: string; join: string; move: string; speed: string; in: number; out: number };
 
 export const MOVES = ["none", "push_in", "pull_out"] as const;
 export const INTENTS = ["hold", "pause", "join", "move", "speed"] as const;
@@ -35,15 +35,17 @@ export function cleanIntent(v: unknown): SegmentIntent | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-const chosenOf = (s: EdlSegment, prev: EdlSegment | undefined): Chosen => {
+const speedOf = (s: Pick<EdlSegment, "motion">) => (s.motion?.speed?.rate ?? 1).toFixed(2);
+export const chosenOf = (s: EdlSegment, prev: EdlSegment | undefined): Chosen => {
   const z = s.motion?.zoom, steps = (s.punches?.length ?? 0) + (s.motion?.punch?.at.length ?? 0);
-  return { clip: s.clipId, from: prev?.clipId ?? "", join: s.transition ?? "cut", move: `${z ? `${z.from.toFixed(2)}>${z.to.toFixed(2)}` : "still"}${steps ? `+${steps}` : ""}`, speed: (s.motion?.speed?.rate ?? 1).toFixed(2) };
+  return { clip: s.clipId, from: prev?.clipId ?? "", join: s.transition ?? "cut", move: `${z ? `${z.from.toFixed(2)}>${z.to.toFixed(2)}` : "still"}${steps ? `+${steps}` : ""}`, speed: speedOf(s), in: s.in, out: s.out };
 };
 /** The record kept on a shot, bounded; undefined when it isn't whole. */
 export function cleanChosen(v: unknown): Chosen | undefined {
   const x = v as Record<keyof Chosen, unknown> | null | undefined;
   const t = (k: keyof Chosen) => (typeof x?.[k] === "string" ? (x[k] as string).slice(0, 80) : null);
-  const c = { clip: t("clip"), from: t("from"), join: t("join"), move: t("move"), speed: t("speed") };
+  const n = (k: "in" | "out") => (typeof x?.[k] === "number" && Number.isFinite(x[k]) && (x[k] as number) >= 0 ? (x[k] as number) : null);
+  const c = { clip: t("clip"), from: t("from"), join: t("join"), move: t("move"), speed: t("speed"), in: n("in"), out: n("out") };
   return Object.values(c).every((y) => y !== null) ? (c as Chosen) : undefined;
 }
 
@@ -64,6 +66,15 @@ export function directed(raw: RawEdl): RawEdl {
   };
 }
 
+/** The shot still shows the moment its reasons are about: half of the shorter of the two, so one trimmed or let run on does. */
+const sameMoment = (was: Chosen, s: EdlSegment) => was.clip === s.clipId && Math.min(was.out, s.out) - Math.max(was.in, s.in) >= Math.min(was.out - was.in, s.out - s.in) / 2;
+
+/**
+ * The speed SOCIA chose for a shot, while it still plays at it. No theme has a speed of its own, and the length was
+ * worked out at this one, so a theme leaves it: taken off, the video would run well past what was asked for.
+ */
+export const keptSpeed = (s: EdlSegment) => (s.motion?.speed && (s.intent || s.chosen?.speed === speedOf(s)) ? s.motion.speed : undefined);
+
 /** A join that plays both shots at once for a moment, their sound too. The others are hard cuts with a wash on top. */
 export const blends = (t: TransitionKind | undefined): boolean => Boolean(t && !["cut", "flash", "leak", "tape"].includes(t));
 
@@ -83,7 +94,9 @@ export function without<S extends { intent?: SegmentIntent; chosen?: Chosen }>(s
   const intent = { ...s.intent };
   for (const k of keys) delete intent[k];
   const { intent: _i, chosen, ...rest } = s; void _i;
-  return (Object.keys(intent).length ? { ...rest, ...(chosen ? { chosen } : {}), intent } : rest) as S;
+  if (Object.keys(intent).length) return { ...rest, ...(chosen ? { chosen } : {}), intent } as S;
+  // A chosen speed outlasts its reasons (keptSpeed).
+  return { ...rest, ...(chosen && chosen.speed !== "1.00" ? { chosen } : {}) } as S;
 }
 
 /**
@@ -101,7 +114,7 @@ type Words = Record<string, Pick<TranscriptWord, "startMs" | "endMs">[] | null |
 /** A silence worth keeping a reason for. */
 const QUIET_SEC = 0.8;
 /** A hold is one only past these lengths (pacing.ts PACING), with speech and without. */
-const USUAL_SEC = { speech: 10, silent: 5 };
+export const USUAL_SEC = { speech: 10, silent: 5 };
 
 /**
  * The reasons that are still true of the cut, and its note saying them. Run when the cut is finished, after every edit
@@ -128,8 +141,8 @@ export function trueIntents(edl: Edl, words: Words = {}): Edl {
   const segments = segs.map((s, i) => {
     if (!s.intent) return s;
     const now = chosenOf(s, segs[i - 1]), was = s.chosen ?? now;
-    // Another clip's picture: nothing SOCIA chose about the one that was here.
-    if (was.clip !== now.clip) return without(s, ...INTENTS);
+    // Another picture, from another clip or another part of this one: nothing SOCIA chose about the one that was here.
+    if (!sameMoment(was, s)) return without(s, ...INTENTS);
     const gone: (keyof SegmentIntent)[] = [];
     if (s.intent.hold && !held(i)) gone.push("hold");
     if (s.intent.pause && quiet(s) < QUIET_SEC) gone.push("pause");

@@ -17,13 +17,14 @@ export function ownTime(edl: Edl, t: number): number {
 
 /**
  * The lines of `before` on the cut as it is in `after`: each stays with the moment it was on, for as long as it was up.
- * One whose moment was itself taken out goes to the next moment that stayed. One the person gave a time stays at it.
+ * One whose moment was itself taken out goes to the next moment that stayed. One the person gave a time stays at it,
+ * also while the cut is shorter for a moment than it ends up (linesInside, when it is finished).
  */
 export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
   if (!before.text.length || !before.segments.length || !after.segments.length) return before.text;
   const total = timeline(after).durationSec;
   return before.text.map((t) => {
-    if (t.byPerson) return inside(t, total);
+    if (t.byPerson) return t;
     const at = nextMoment(before, after, t.onWords ? ownTime(before, t.at) : t.at);
     if (at == null || Math.abs(at - t.at) < 0.02) return t;
     return { ...t, at, end: r2(Math.min(total, at + (t.end - t.at))) };
@@ -32,6 +33,13 @@ export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
 
 /** A line at its own time in a video this long: up to the end, and up long enough to be one. */
 const inside = <T extends { at: number; end: number }>(t: T, total: number): T => (t.end <= total ? t : { ...t, at: r2(Math.max(0, Math.min(t.at, total - Math.min(t.end - t.at, MIN_LINE_SEC)))), end: r2(total) });
+
+/** The finished cut with the lines the person gave a time inside it. */
+export function linesInside(edl: Edl): Edl {
+  if (!edl.text.some((t) => t.byPerson) || !edl.segments.length) return edl;
+  const total = timeline(edl).durationSec;
+  return { ...edl, text: edl.text.map((t) => (t.byPerson ? inside(t, total) : t)) };
+}
 
 /** As linesAfterCut, for the lines on their spoken words only: a theme or a save that moves the shots never takes them off their words. The others stay as they are. */
 export function linesOnWords(before: Edl, after: Edl): Edl["text"] {
@@ -54,12 +62,15 @@ const ENOUGH_WORDS = 3;
 /** The least a line is cut to so the next one can come on with its own words. */
 const MIN_LINE_SEC = 1;
 
+/** A shot's ends are kept in hundredths and words in thousandths: the word a shot starts on can read up to half a hundredth before it. */
+const ROUNDED_SEC = 0.0055;
+
 /** The words heard in the cut, in order, at their output second. */
 function heard(edl: Edl, words: Words): { w: string; at: number }[] {
   const tl = timeline(edl);
   return edl.segments.flatMap((s, i) => (s.volume === 0 ? [] : (words[s.clipId] ?? [])
-    .filter((x) => x.startMs / 1000 >= s.in && x.startMs / 1000 < s.out)
-    .map((x) => ({ w: norm(x.text), at: outputSecAt(edl, i, x.startMs / 1000, tl) }))
+    .filter((x) => x.startMs / 1000 >= s.in - ROUNDED_SEC && x.startMs / 1000 < s.out - ROUNDED_SEC)
+    .map((x) => ({ w: norm(x.text), at: outputSecAt(edl, i, Math.max(s.in, x.startMs / 1000), tl) }))
     .filter((x) => x.w)));
 }
 

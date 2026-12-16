@@ -30,7 +30,7 @@ import { CHECK, endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
-import { linesAfterCut, timeToWords } from "./lineTiming";
+import { linesAfterCut, linesInside, timeToWords } from "./lineTiming";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1298,7 +1298,7 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
     trimToMax(set.segments, new Map(forEdl.map((c) => [c.id, c])), fit);
     Object.assign(set, trueIntents({ ...set, text: linesAfterCut(before, set) }, words));
   }
-  const themed = mine ? { ...set, theme: mine } : set;
+  const themed = linesInside(mine ? { ...set, theme: mine } : set);
   if (!keepStyle) return themed;
   // The kept style is recorded on the theme as the person's overrides, so changing the captions later restyles the
   // captions only and the lines keep this style's font and background (see overridesForStyle).
