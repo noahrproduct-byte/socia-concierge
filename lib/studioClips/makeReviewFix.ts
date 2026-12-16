@@ -5,12 +5,13 @@ import type { PlaylistTrack } from "./audioOps";
 import { fitTextToShots } from "./cutCheck";
 import { applyOps, type EditOp, type InstructClip } from "./instruct";
 import { nextMoment } from "./keepWords";
-import { linesAfterCut } from "./lineTiming";
+import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
 import type { Edl } from "./types";
 
 /** A correction leaves at least this much of the video. Less is another video, which is the person's to ask for. */
 const KEEP_SHARE = 0.5;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 const RETIMES: EditOp["op"][] = ["trim_cut", "remove_cut", "move_cut", "speed"];
 
 /** `ops` in the order parseLook gives them (inOrder): numbers and times are those of the cut as the reviewer saw it. */
@@ -21,13 +22,29 @@ export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], au
   if (!timed.length) return { edl: a.edl, done: a.done, skipped: a.skipped };
   const b = applyOps({ ...a.edl, text: [] }, timed, clips, audio);
   const end = timeline(b.edl).durationSec;
-  if (end < timeline(a.edl).durationSec * KEEP_SHARE) return { edl: a.edl, done: a.done, skipped: [...a.skipped, ...b.done] };
-  // What was on a shot that is gone, with nothing after it, goes with it. Only the closing line stays, at the new end.
-  const at = (t: number) => nextMoment(a.edl, b.edl, t);
-  const held = a.edl.text.filter((t) => t.role === "cta" || at(t.at) != null);
-  const next: Edl = { ...b.edl, text: linesAfterCut({ ...a.edl, text: held }, b.edl).map((t) => (t.role === "cta" && at(a.edl.text.find((x) => x.id === t.id)!.at) == null ? { ...t, at: Math.max(0, end - (t.end - t.at)), end } : t)) };
-  if (next.scenes) next.scenes = next.scenes.flatMap((s) => { if (s.atSec == null) return [s]; const t = at(s.atSec); return t == null ? [] : [{ ...s, atSec: t }]; });
-  if (next.broll) next.broll = next.broll.flatMap((x) => { const t = at(x.at); return t == null ? [] : [{ ...x, at: t }]; });
-  if (next.audioMix) next.audioMix = { ...next.audioMix, clips: next.audioMix.clips.flatMap((c) => { if (c.src.kind !== "sfx") return [c]; const t = at(c.at); return t == null ? [] : [{ ...c, at: t }]; }) };
-  return { edl: fitTextToShots(next).edl, done: [...a.done, ...b.done], skipped: [...a.skipped, ...b.skipped] };
+  if (end < timeline(a.edl).durationSec * KEEP_SHARE) {
+    // The shots stay, so what was to come off with them stays too.
+    const c = applyOps(edl, ops.filter((o) => !RETIMES.includes(o.op) && !o.op.endsWith("_remove")), clips, audio);
+    return { edl: c.edl, done: c.done, skipped: [...c.skipped, "more than half the video would have been cut"] };
+  }
+  const spans = outputSpans(a.edl);
+  const removed = new Set(timed.flatMap((o) => (o.op === "remove_cut" ? [o.index - 1] : [])));
+  const gone: string[] = [];
+  /** Where a thing at `t` for `len` seconds is now; null when it was on a shot that is gone and nothing comes after it. */
+  const at = (t: number, len: number, closing = false): number | null => {
+    const to = nextMoment(a.edl, b.edl, t);
+    if (to != null) return to;
+    // Its shot was only shortened, or it is the closing line: it stays, up to the new end.
+    const shot = spans.findLastIndex((x) => t >= x.start - 0.01);
+    return closing || !removed.has(shot) ? r2(Math.max(0, end - len)) : null;
+  };
+  const next: Edl = { ...b.edl, text: a.edl.text.flatMap((t) => {
+    const len = t.end - t.at, to = at(t.at, len, t.role === "cta");
+    if (to == null) { gone.push(`took off "${t.text.slice(0, 60)}" with its cut`); return []; }
+    return [Math.abs(to - t.at) < 0.02 ? t : { ...t, at: to, end: r2(Math.min(end, to + len)) }];
+  }) };
+  if (next.scenes) next.scenes = next.scenes.flatMap((x) => { if (x.atSec == null) return [x]; const to = at(x.atSec, x.dur); if (to == null) { gone.push("took off a graphic with its cut"); return []; } return [{ ...x, atSec: to }]; });
+  if (next.broll) next.broll = next.broll.flatMap((x) => { const to = at(x.at, 1); return to == null ? [] : [{ ...x, at: to }]; });
+  if (next.audioMix) next.audioMix = { ...next.audioMix, clips: next.audioMix.clips.flatMap((c) => { if (c.src.kind !== "sfx") return [c]; const to = at(c.at, c.dur); return to == null ? [] : [{ ...c, at: to }]; }) };
+  return { edl: fitTextToShots(next).edl, done: [...a.done, ...b.done, ...gone], skipped: [...a.skipped, ...b.skipped] };
 }

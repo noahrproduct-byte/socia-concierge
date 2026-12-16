@@ -51,4 +51,16 @@ describe("a correction that changes a cut", () => {
     expect(r.edl.segments).toHaveLength(3);
     expect(r.done.some((d) => d.startsWith("removed"))).toBe(false);
   });
+  it("a shortened ending keeps the line and the graphic on it, up to the new end", () => {
+    const c = cut(); c.text = [{ id: "t1", at: 24.5, end: 27, text: "Come and see us", role: "mid" }] as never; c.scenes![0].atSec = 25;
+    const e = applyOwnFixes(c, [{ op: "trim_cut", index: 3, startSec: 0, endSec: 5 }], clips).edl;
+    expect(e.text).toMatchObject([{ text: "Come and see us", at: 20.5, end: 23 }]);
+    expect(e.scenes![0].atSec).toBe(21);
+  });
+  it("says when a line went with its shot, and keeps it when the shots had to stay", () => {
+    const c = cut(); c.text[0] = { ...c.text[0], at: 20, end: 22 };
+    expect(applyOwnFixes(c, [{ op: "remove_cut", index: 3 }], clips).done).toContain('took off "On b three" with its cut');
+    const r = applyOwnFixes(c, inOrder([{ op: "remove_cut", index: 2 }, { op: "remove_cut", index: 3 }, { op: "text_remove", index: 1 }]), clips);
+    expect([r.edl.segments.length, r.edl.text.length, r.done.length]).toEqual([3, 1, 0]);
+  });
 });
