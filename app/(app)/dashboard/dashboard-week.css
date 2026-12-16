@@ -294,6 +294,11 @@
   color: var(--ink);
   gap: var(--sp-6);
 }
+/* On the app's own ground it is not a panel, so it lines up with the tabs and
+   with every other page. Only the always-dark panel needs an inner margin. */
+.dash-hud:not(.dark) {
+  padding: 0;
+}
 .dash-hud .dash-hello h1 {
   font-size: var(--fs-display);
   line-height: var(--lh-display);
