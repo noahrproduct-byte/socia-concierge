@@ -141,7 +141,7 @@ export const EDL_DEFAULTS = {
   targetSec: { min: 15, max: 30 },
   /** a cut this close to a pause boundary moves onto it */
   snapWindowSec: 0.35,
-  minSegmentSec: 0.8,
+  minSegmentSec: 0.8, /** the least a shot of a saved cut is: what Tell SOCIA will trim one to (instruct.ts trim_cut) */ minSavedSec: 0.3,
   maxGainDb: 9,
   /** a clip must differ from the batch median by this much (0..1 luma) before a brightness fix is kept */
   lumaGap: 0.06,
@@ -319,7 +319,7 @@ export function plainArrows(text: string): string {
     .trim();
 }
 
-export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean; /** the person typed an arrow themselves: SOCIA's lines keep theirs */ arrowsAsked?: boolean } = {}): { edl: Edl; warnings: string[] } {
+export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean; /** a finished cut being saved: its short shots stay */ saved?: boolean; /** the person typed an arrow themselves: SOCIA's lines keep theirs */ arrowsAsked?: boolean } = {}): { edl: Edl; warnings: string[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const warnings: string[] = [];
   const target = opts.targetSec ?? (raw.targetSec && raw.targetSec.min > 0 && raw.targetSec.max >= raw.targetSec.min ? { min: Math.round(raw.targetSec.min), max: Math.round(raw.targetSec.max) } : EDL_DEFAULTS.targetSec);
@@ -329,9 +329,12 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
   raw.segments.forEach((s, i) => {
     const clip = byId.get(s.clipId);
     if (!clip) { warnings.push(`segment ${i + 1} refers to an unknown clip`); return; }
-    const inT = snapTime(Math.min(s.in, s.out), clip, "in");
-    const outT = snapTime(Math.max(s.in, s.out), clip, "out");
-    if (outT - inT < EDL_DEFAULTS.minSegmentSec) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
+    let inT = snapTime(Math.min(s.in, s.out), clip, "in");
+    let outT = snapTime(Math.max(s.in, s.out), clip, "out");
+    // A cut being saved keeps the short shots it has: a phrase between two pauses, one the person asked to be short.
+    // Moving its ends onto words or pauses never makes one too short to keep.
+    if (opts.saved && outT - inT < EDL_DEFAULTS.minSegmentSec) { const a = r2(clamp(Math.min(s.in, s.out), 0, clip.durationSec)), b = r2(clamp(Math.max(s.in, s.out), 0, clip.durationSec)); if (b - a > outT - inT) { inT = a; outT = b; } }
+    if (r2(outT - inT) < (opts.saved ? EDL_DEFAULTS.minSavedSec : EDL_DEFAULTS.minSegmentSec)) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
     const frame = cleanFrame(s.frame);
     // The model's note may say the shot plays without its own sound ("mute the chatter; music only"): then it does.
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);
@@ -434,7 +437,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.
     notes: edited.notes.filter((n) => !/^This cut runs/.test(n) && !STYLE_LENGTH_NOTE.test(n)),
   };
-  const r = validateEdl(raw, clips);
+  const r = validateEdl(raw, clips, { saved: true });
   // Captions are derived from speech; an explicit "off" from the person is kept, and so is an explicit "on"
   // while any clip in the cut (or the voiceover) has words to show: a person who turned captions on for a
   // short line or a voiced cut keeps them on every save.
