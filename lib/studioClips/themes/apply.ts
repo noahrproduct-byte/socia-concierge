@@ -161,8 +161,6 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
     return { ...rest, text: fit.text, presetId: fit.preset.id, ...(fit.slot ? { slot: fit.slot } : mine ? { slot: mine } : {}) };
   });
   const out: Edl = { ...edl, segments, text, style: styleFromTheme(theme), theme: { id: theme.id } };
-  // Captions SOCIA keeps off the face (placeShots.ts) stay so in a new theme, whose captions may sit elsewhere.
-  if (out.captionPlaces?.held && edl.theme?.id !== theme.id) out.captionPlaces = { ...out.captionPlaces, from: out.style!.captions.position };
   // A theme without captions keeps them off (the switch the person has); leaving one for a theme with captions
   // gives the switch back, and the auto-edit puts them on where there is speech.
   // Only on the way INTO such a theme: a change made on top of it (a font, a colour, a caption style) re-applies the

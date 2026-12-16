@@ -2,14 +2,14 @@
 // joins; Make and the test bench place them with the same step. The readings here are of the raw footage, as stored.
 import { describe, expect, it } from "vitest";
 import { revalidateEdl } from "./edl";
-import { cleanHeads, headAtClip, headNote, headSpans, headsOf, headsText, headToChin, looksFrom, shownAt, type ClipHead, type HeadClip } from "./heads";
+import { cleanHeads, headAtClip, headNote, headSpans, headsOf, headsText, headToChin, looksFrom, shownAt, unmeasured, type ClipHead, type HeadClip } from "./heads";
 import { captionBand, placeOf } from "./placement";
 import { THEMES } from "./themes";
 import { captionsHold } from "./evals/captionsHold";
 import { applyOps } from "./instruct";
-import { captionBands, clearOfCards, crossed, heldPlaces, linesHideCaptions, offFaceMeasured } from "./placeShots";
+import { askedPlace, autoPlace, captionBands, clearOfCards, crossed, heldPlaces, linesHideCaptions, offFaceMeasured, ownPlace } from "./placeShots";
 import { pictureWindow, skinOf } from "./splitSkins";
-import { applyTheme } from "./themes/apply";
+import { applyTheme, resetToTheme, setThemeOverride } from "./themes/apply";
 import { captionStyle, CLEAN_STYLE, type CaptionPosition } from "./style";
 import { captionPages, FPS, timeline } from "./timeline";
 import type { ClipCard, ClipFacts, Edl, EdlSegment, TranscriptWord } from "./types";
@@ -59,7 +59,13 @@ describe("a reading of the footage becomes what the viewer sees", () => {
     const heads: ClipHead[] = [{ t: 0, head: { top: 0.2, bottom: 0.4 } }, { t: 2, head: { top: 0.3, bottom: 0.5 } }, { t: 20, head: null }];
     expect(headAtClip(heads, 1)).toEqual({ top: 0.2, bottom: 0.5 });
     expect(headAtClip(heads, 12)).toBeUndefined();
-    expect(looksFrom(cut([seg("s1", 0, 20)]), [clip(heads)])).toBeNull();
+    // What SOCIA is told leaves the gap out; only where things are drawn takes the nearest reading, after Make has measured what it shows (unmeasured).
+    const e = cut([seg("s1", 0, 20)]), told = looksFrom(e, [clip(heads)])!;
+    expect(told.some((l) => l.sec > 5 && l.sec < 17)).toBe(false);
+    expect(looksFrom(e, [clip(heads)], true)!.filter((l) => l.sec > 5 && l.sec < 17).every((l) => l.head)).toBe(true);
+    const missing = unmeasured(e, [clip(heads)]).get("c1")!;
+    expect(missing.length).toBeGreaterThan(3);
+    expect(unmeasured(e, [clip([...heads, ...missing.map((t) => ({ t, head: null }))])]).size).toBe(0);
   });
 });
 
@@ -80,9 +86,9 @@ describe("the chin, from the person's outline", () => {
 });
 
 describe("what is stored is checked", () => {
-  it("keeps readings inside the clip and the frame, in order, forty at most", () => {
+  it("keeps readings inside the clip and the frame, in order, 240 at most", () => {
     expect(cleanHeads([{ t: 3, head: null }, { t: 1, head: { top: 0.1, bottom: 0.4 } }, { t: 99, head: null }, { t: 2, head: { top: 0.5, bottom: 1.4 } }, { t: "1", head: null }, null, { t: 1 }], 10)).toEqual([{ t: 1, head: { top: 0.1, bottom: 0.4 } }, { t: 3, head: null }]);
-    expect(cleanHeads(Array.from({ length: 90 }, (_, i) => ({ t: i / 10, head: null })), 10)).toHaveLength(40);
+    expect(cleanHeads(Array.from({ length: 300 }, (_, i) => ({ t: i / 30, head: null })), 10)).toHaveLength(240);
     expect(cleanHeads("x", 10)).toBeUndefined();
   });
   it("in a clip SOCIA saw nobody in, nothing found there is a head", () => {
@@ -123,12 +129,17 @@ describe("captions hold one place through each shot and stay off the face", () =
       applyOps(made, [{ op: "trim_cut", index: 1, startSec: 0, endSec: 16 }] as never, [{ id: "c1", position: 0, durationSec: 60, words: c.words, moments: [] }] as never).edl,
       { ...made, segments: made.segments.map((s) => ({ ...s, ...z })) }, { ...made, segments: [...made.segments].reverse() },
       ...THEMES.map((t) => applyTheme(made, t, { words: { c1: c.words } })),
+      // A colour, a font, a size or the theme as shipped, on a cut whose theme puts captions where SOCIA moved them from.
+      ...THEMES.flatMap((t) => {
+        const themed = save(offFaceMeasured(applyTheme(cut([seg("s1", 0, 12, z), seg("s2", 20, 40)]), t), [c])!.edl, c);
+        return [{ typography: { highlight: "#00ff00" } }, { color: { accent: "#ff0000" } }, { typography: { captionFont: "inter" } }, { typography: { captionSize: "s" } }].map((p) => setThemeOverride(themed, p)).concat(resetToTheme(themed));
+      }),
     ];
     expect(edits[0].segments[0].out).toBeGreaterThan(15);
     for (const [i, x] of edits.entries()) for (const e of [x, save(x, c)]) {
       for (const p of placesByShot(e, c)) expect(p.size, `edit ${i}`).toBeLessThanOrEqual(1);
-      expect(e.captionPlaces, `edit ${i}`).toMatchObject({ held: true, from: e.style!.captions.position });
-      if (i < 3) expect(onFace(e, c), `edit ${i}`).toBe(0);
+      expect(e.captionPlaces, `edit ${i}`).toMatchObject({ held: true });
+      expect(onFace(e, c), `edit ${i}`).toBe(0);
     }
   });
   it("footage used twice: each shot has its own place", () => {
@@ -136,10 +147,43 @@ describe("captions hold one place through each shot and stay off the face", () =
     const e = save(offFaceMeasured(cut([seg("s1", 20, 24, z), seg("s2", 0, 40)]), [c])!.edl, c);
     expect(placesByShot(e, c).map((p) => [...p])).toEqual([["bottom"], ["lower"]]);
   });
-  it("the person's own choice of place is theirs", () => {
-    const c = clip(still(0.2, 0.6)), e = offFaceMeasured(cut([seg("s1", 0, 12)], "lower"), [c])!.edl;
-    const theirs = { ...e, style: { ...e.style!, captions: { ...e.style!.captions, position: "middle" as const } } };
-    expect([...placesByShot(theirs, c)[0]]).toEqual(["middle"]);
+  it("the person's own choice of place is theirs, the one it already had included, until they hand it back", () => {
+    const c = clip(still(0.2, 0.6)), words = { words: { c1: c.words } };
+    const e = save(offFaceMeasured(applyTheme(cut([seg("s1", 0, 12)], "lower"), THEMES[0]), [c])!.edl, c);
+    for (const position of ["top", "middle", "lower", "bottom"] as const) {
+      const theirs = save(setThemeOverride(ownPlace(e), { typography: { captionPosition: position } }, words), c);
+      for (const x of [theirs, setThemeOverride(theirs, { color: { accent: "#ff0000" } }, words), offFaceMeasured(theirs, [c])!.edl]) expect([...placesByShot(x, c)[0]]).toEqual([position]);
+      expect(placesByShot(autoPlace(theirs), c)).toEqual(placesByShot({ ...theirs, captionPlaces: e.captionPlaces }, c));
+    }
+    expect(ownPlace(cut([seg("s1", 0, 12)]))).not.toHaveProperty("captionPlaces");
+  });
+  it("a place asked for in the request is kept, through a change of look", () => {
+    const c = clip(still(0.2, 0.6)), brief = { prompt: "Make me an ad. Captions at the bottom.", asked: "Make me an ad. Captions at the bottom." } as unknown as Edl["brief"];
+    const e = offFaceMeasured({ ...applyTheme(cut([seg("s1", 0, 12)], "lower"), THEMES[0]), brief }, [c])!.edl;
+    for (const x of [e, setThemeOverride(e, { color: { accent: "#ff0000" } })]) expect([...placesByShot(x, c)[0]]).toEqual(["bottom"]);
+    expect(["put the subtitles in the middle", "top captions please", "captions on the lower third"].map(askedPlace)).toEqual(["middle", "top", "lower"]);
+    for (const no of ["don't put captions at the bottom", "captions that start in the middle of the video", "add captions", "I sit at the top of the stairs", null]) expect(askedPlace(no)).toBeNull();
+  });
+  it("a long clip, and one of two clips never measured: still one place a shot", () => {
+    const sparse: ClipHead[] = Array.from({ length: 40 }, (_, i) => ({ t: i * 15, head: { top: 0.2, bottom: 0.5 } }));
+    const c = clip(sparse), e = offFaceMeasured(cut([seg("s1", 3, 12), seg("s2", 33, 41)]), [c])!.edl;
+    expect(e.captionPlaces).toMatchObject({ held: true });
+    expect(placesByShot(e, c).map((p) => p.size)).toEqual([1, 1]);
+    const two = offFaceMeasured(cut([seg("s1", 0, 12), { ...seg("s2", 0, 5), clipId: "c2" }]), [clip(still(0.2, 0.5)), { clipId: "c2", width: 1080, height: 1920 }])!.edl;
+    expect(two.captionPlaces).toMatchObject({ held: true });
+  });
+  it("a face in b-roll counts while the b-roll is up", () => {
+    const c = clip(still(0.1, 0.35)), b: HeadClip = { clipId: "c2", width: 1080, height: 1920, heads: [0, 2, 4].map((t) => ({ t, head: { top: 0.5, bottom: 0.7 } })) };
+    const broll = [{ id: "b1", clipId: "c2", in: 0, out: 4, at: 4 }], e = cut([seg("s1", 0, 12)], "lower", { broll });
+    const looks = looksFrom(e, [c, b])!;
+    expect(looks.filter((l) => l.sec > 4 && l.sec < 8).every((l) => l.head!.top === 0.5)).toBe(true);
+    expect(looks.filter((l) => l.sec < 4).every((l) => l.head!.top === 0.1)).toBe(true);
+    expect(heldPlaces(offFaceMeasured(e, [c, b])!.edl, [c, b], { c1: c.words })).not.toEqual([undefined]);
+  });
+  it("placing a placed cut again changes nothing and says nothing", () => {
+    const c = clip(still(0.2, 0.6)), once = offFaceMeasured(cut([seg("s1", 0, 12)], "lower"), [c])!, twice = offFaceMeasured(once.edl, [c])!;
+    expect(once.notes).toHaveLength(1);
+    expect(twice).toEqual({ edl: once.edl, notes: [] });
   });
   it("a name bar lifts captions at the bottom: they are judged where they are drawn", () => {
     const c = clip(still(0.25, 0.58)), theme = THEMES.find((t) => t.layout.lowerThird !== "none")!;

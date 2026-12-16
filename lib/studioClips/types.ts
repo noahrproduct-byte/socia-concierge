@@ -392,7 +392,7 @@ export type Edl = {
   /** B-roll over the main picture (its sound stays off): the talking-head themes place it, the person moves it. */
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
-  captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition>; /** one place a shot (placeShots.ts): a caption that would sit on a graphic there steps aside for it */ held?: true };
+  captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition>; /** one place a shot (placeShots.ts): a caption that would sit on a graphic there steps aside for it */ held?: true; /** the person said where they go: SOCIA leaves them there */ own?: true };
   /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
   scenes?: EdlScene[];
   /** The graphic scenes sit behind the person talking, who is cut out of the shot in the browser (lib/studioClips/matte.ts). Absent = in front. */
@@ -670,7 +670,7 @@ export type BuildSource = {
   /** its words are still being transcribed (no transcript yet and the clip's card is not built): the editor asks again in a while. A clip transcribed with no speech has words [] and is not. */
   transcribing?: boolean;
   /** what the clip shows, from its card (for the two-act auto-edit): the subject, where, the action, and the tags */
-  story?: ClipStory; /** where the head is in its stills (heads.ts), when SOCIA directs and it was measured */ heads?: import("./heads").ClipHead[];
+  story?: ClipStory; /** where the head is in its stills (heads.ts), when SOCIA directs and it was measured */ heads?: import("./heads").ClipHead[]; /** the same only to draw a cut it placed (heads.ts HeadClip) */ drawHeads?: import("./heads").ClipHead[];
   /** the clip's measured median level (0..1, from its upload facts): a theme's contrast keeps it where it is (look.ts holdLevel) */
   level?: number;
 };
@@ -706,6 +706,8 @@ export type BuildPlayerData = {
   renderedReview?: true; /** SOCIA watches the video it makes, corrects it and looks again before calling it ready (makeReview.ts; STUDIO_MAKE_REVIEW). */ makeReview?: true;
   /** The automatic check of this video is due: SOCIA made it, it was never checked, and the check is on for this account. */
   autoQc?: true;
+  /** SOCIA directs: making a video measures where the head is in the footage it shows (placeCut.ts). */
+  measureHeads?: true;
   /** SOCIA designs this video's moments first (lib/motionSpec, STUDIO_MOTION_SPEC=1): its first check is due and none are designed yet. */
   motionDesign?: true;
 };

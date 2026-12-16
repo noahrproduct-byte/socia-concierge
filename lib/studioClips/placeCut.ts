@@ -1,17 +1,24 @@
 // Where graphics, lines and captions go on a finished cut, in the browser: the one step the make screen and the test
-// bench both run. From the clips' own measurements when they carry them (placeShots.ts); otherwise the cut's footage is
+// bench both run. Where SOCIA directs (`direct`), from where the head is in the clips (placeShots.ts), with what their
+// stills don't speak for measured in the footage first; otherwise the cut's footage is
 // looked at here (lookAtCut.ts, placement.ts), as it always was.
-import { looksFrom } from "./heads";
+import { looksFrom, type ClipHead } from "./heads";
 import { clearLines } from "./lineClear";
 import { lookAtCut } from "./lookAtCut";
+import { measureShown } from "./measureHeads";
 import { placeClear, placeNote, samplesFor } from "./placement";
 import { offFace } from "./placeShots";
 import type { BuildSource, Edl } from "./types";
 
-export async function placeCut(edl: Edl, sources: Pick<BuildSource, "clipId" | "url" | "width" | "height" | "words" | "heads">[], signal?: AbortSignal): Promise<{ edl: Edl; notes: string[] }> {
+const MEASURE_MS = 20_000;
+
+export async function placeCut(edl: Edl, sources: Pick<BuildSource, "clipId" | "url" | "width" | "height" | "words" | "heads">[], signal?: AbortSignal, direct = false): Promise<{ edl: Edl; notes: string[]; /** readings to keep with their clips */ heads?: Record<string, ClipHead[]> }> {
   const words = Object.fromEntries(sources.map((s) => [s.clipId, s.words]));
-  const measured = looksFrom(edl, sources);
-  if (measured) return offFace(edl, measured, words);
+  if (direct) {
+    const heads = await measureShown(edl, sources, performance.now() + MEASURE_MS, signal);
+    const measured = looksFrom(edl, sources.map((s) => (heads[s.clipId] ? { ...s, heads: heads[s.clipId] } : s)), true);
+    if (measured) return { ...offFace(edl, measured, words), ...(Object.keys(heads).length ? { heads } : {}) };
+  }
   const looks = await lookAtCut(samplesFor(edl, words), sources, { width: edl.width, height: edl.height }, signal);
   const placed = placeClear(edl, looks, words);
   // Moving a line off a face can put it where another line is: the later one gives way, and the notes say so.

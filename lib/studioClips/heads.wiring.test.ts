@@ -6,7 +6,7 @@ import { validateEdl } from "./edl";
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001", OTHER = "bbbbbbbb-0000-4000-8000-000000000002";
 const heads = [{ t: 1, head: { top: 0.3, bottom: 0.6 } }, { t: 3, head: null }];
 const facts = { sharpness: 12, motion: 3 };
-const state = { clip: {} as Record<string, unknown>, saved: [] as { v: Record<string, unknown>; where: Record<string, unknown> }[] };
+const state = { clip: {} as Record<string, unknown>, saved: [] as { v: Record<string, unknown>; where: Record<string, unknown> }[], held: false };
 
 function db() {
   return {
@@ -19,7 +19,7 @@ function db() {
       q.then = (res: (v: unknown) => unknown) => {
         if (upd && table === "studio_clips") state.saved.push({ v: upd, where });
         const mine = where.user_id === undefined || where.user_id === OWNER;
-        const build = { id: "b-1", project_id: "proj-1", user_id: OWNER, workspace_id: null, opportunity_idx: -1, edl: validateEdl({ segments: [{ clipId: "clip-a", in: 0, out: 4 }] }, [{ id: "clip-a", position: 0, durationSec: 8, words: null, silences: null }] as never).edl, edl_history: [], guide: {}, caption: null, render_path: null, created_at: "2026-12-01", updated_at: "2026-12-01" };
+        const build = { id: "b-1", project_id: "proj-1", user_id: OWNER, workspace_id: null, opportunity_idx: -1, edl: { ...validateEdl({ segments: [{ clipId: "clip-a", in: 0, out: 4 }] }, [{ id: "clip-a", position: 0, durationSec: 8, words: null, silences: null }] as never).edl, ...(state.held ? { captionPlaces: { from: "lower", at: {}, held: true } } : {}) }, edl_history: [], guide: {}, caption: null, render_path: null, created_at: "2026-12-01", updated_at: "2026-12-01" };
         const data = !mine ? [] : table === "studio_clips" ? [state.clip] : table === "studio_builds" ? [build] : table === "workspaces" ? [{ id: "ws-1" }] : [];
         return Promise.resolve({ data, error: null }).then(res);
       };
@@ -65,6 +65,13 @@ describe("what the editor is sent", () => {
     const off = await buildPlayerData(db() as never, OWNER, null, "b-1", true);
     expect(off!.sources).toHaveLength(1);
     expect(off!.sources[0]).not.toHaveProperty("heads");
+    expect(off!.sources[0]).not.toHaveProperty("drawHeads");
+    expect(off).not.toHaveProperty("measureHeads");
+    // A cut placed while SOCIA directed is still drawn right after: its readings come under a name no step reads.
+    state.held = true;
+    const held = (await buildPlayerData(db() as never, OWNER, null, "b-1", true))!;
+    expect([held.sources[0].heads, held.sources[0].drawHeads, held.measureHeads]).toEqual([undefined, heads, undefined]);
+    state.held = false;
     vi.stubEnv("STUDIO_DIRECTOR", "1");
     expect((await buildPlayerData(db() as never, OWNER, null, "b-1", true))!.sources[0].heads).toEqual(heads);
   });

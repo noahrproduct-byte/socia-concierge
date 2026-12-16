@@ -13,7 +13,7 @@ const ROW_SHARE = 0.06; // a row counts as "person" when this share of it is
 const MIN_ROWS = 0.08;  // a person fills at least this share of the frame's height
 const BUDGET_MS = 25_000;
 
-const seek = (v: HTMLVideoElement, sec: number) => new Promise<void>((ok, bad) => {
+export const seek = (v: HTMLVideoElement, sec: number) => new Promise<void>((ok, bad) => {
   const done = () => { v.removeEventListener("seeked", done); v.removeEventListener("error", fail); ok(); };
   const fail = () => { v.removeEventListener("seeked", done); v.removeEventListener("error", fail); bad(new Error("seek")); };
   v.addEventListener("seeked", done); v.addEventListener("error", fail);

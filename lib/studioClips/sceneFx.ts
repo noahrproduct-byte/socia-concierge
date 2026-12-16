@@ -69,3 +69,6 @@ export function landingShake(sec: number): { x: number; y: number; /** how much 
   const a = 14 * Math.exp(-sec / 0.11);
   return { x: a * Math.sin(sec * 7.5 * Math.PI * 2), y: a * 0.6 * Math.sin(sec * 9.1 * Math.PI * 2), k: a / 14 };
 }
+
+// Kept here, where nothing else is loaded: keepWords.ts and scenes.ts load each other, and both need it as they load.
+export const MAX_MOMENTS = 3;

@@ -78,6 +78,7 @@ import EffectsPanel from "./EffectsPanel";
 import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel from "./AskPanel";
+import { autoPlace, ownPlace } from "@/lib/studioClips/placeShots";
 import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
 import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
@@ -645,7 +646,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   // Style (Editor V2): discrete choices are one undo step each; the colour picker is live after one.
   const st: EdlStyle = edl?.style ?? LEGACY_STYLE;
-  const setStyle = (patch: Partial<EdlStyle>) => { if (edl) commit({ ...edl, style: { ...st, ...patch } }); };
+  const setStyle = (patch: Partial<EdlStyle>, on = edl) => { if (on) commit({ ...on, style: { ...st, ...patch } }); };
   const liveAccent = (accent: string) => { if (!edl) return; hand(KIND.brand_colour); setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
   const liveHighlight = (highlight: string) => { if (!edl) return; hand(KIND.caption_highlight); setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
   const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; sociaWork(); commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
@@ -681,16 +682,16 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     setHereNote(r.notes.length ? r.notes.join(" ") : `${theme.name} found nothing to change in the cut.`);
   };
   const resetThemeHere = () => { if (edl) { sociaWork(); commit(resetToTheme(edl, applyCtx)); } };
-  const override = (patch: Record<string, unknown>) => { if (edl?.theme) commit(setThemeOverride(edl, patch, applyCtx)); };
+  const override = (patch: Record<string, unknown>, on = edl) => { if (on?.theme) commit(setThemeOverride(on, patch, applyCtx)); };
   /** A style change: an override on the theme when there is one (so Reset can take it back), the cut's own style otherwise. */
-  const styleChange = (asked: Partial<EdlStyle>) => {
+  const styleChange = (asked: Partial<EdlStyle>, on = edl) => {
     if (!edl) return;
     if (asked.font) hand(KIND.font);
     if (asked.textBox) hand(KIND.text_background);
     if (asked.accent) hand(KIND.brand_colour);
     // On a cut built with the clean default, the lines' font or background never reaches the captions: they keep theirs.
     const patch = pinCaptionLook(st, asked, edl.textLook === "clean");
-    if (!edl.theme) { setStyle(patch); return; }
+    if (!edl.theme) { setStyle(patch, on); return; }
     const o: Record<string, unknown> = {};
     const ty: Record<string, unknown> = {};
     if (patch.font) ty.font = patch.font;
@@ -711,7 +712,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (c.animation) ty.captionAnimation = c.animation;
     }
     if (Object.keys(ty).length) o.typography = ty;
-    override(o);
+    override(o, on);
   };
   // What the Text background reaches on this cut: the control shows only where it changes something.
   const bgReach = textBackgroundReach({
@@ -727,7 +728,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (patch.size) hand(KIND.caption_size);
     if (patch.highlight) hand(KIND.caption_highlight);
     if (patch.animation) hand(KIND.caption_animation);
-    styleChange({ captions: { ...st.captions, ...patch } });
+    // A place the person picks is theirs: SOCIA stops placing the captions shot by shot (placeShots.ts).
+    styleChange({ captions: { ...st.captions, ...patch } }, patch.position && edl ? ownPlace(edl) : edl);
   };
   const setMotion = (i: number, patch: Partial<NonNullable<Edl["segments"][number]["motion"]>> | null) => {
     if (!edl) return;
@@ -1816,8 +1818,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   </select>
                 </label>
                 <div className="cal2-seg" role="radiogroup" aria-label="Caption position">
+                  {(edl.captionPlaces?.held || edl.captionPlaces?.own) && <button type="button" role="radio" title="Kept off the face in each shot" aria-checked={Boolean(edl.captionPlaces.held)} className={edl.captionPlaces.held ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => { if (edl.captionPlaces?.own) { hand(KIND.caption_position); commit(autoPlace(edl)); } }}>Auto</button>}
                   {([["top", "Top"], ["middle", "Middle"], ["lower", "Lower"], ["bottom", "Bottom"]] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="radio" aria-checked={st.captions.position === id} className={st.captions.position === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => captionChange({ position: id })}>{label}</button>
+                    <button key={id} type="button" role="radio" aria-checked={!edl.captionPlaces?.held && st.captions.position === id} className={!edl.captionPlaces?.held && st.captions.position === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => captionChange({ position: id })}>{label}</button>
                   ))}
                 </div>
                 <div className="cal2-seg" role="radiogroup" aria-label="Caption size">

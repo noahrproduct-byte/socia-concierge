@@ -330,6 +330,11 @@ function Lab() {
           const spec = captionStyle(e.style?.captions.preset ?? "classic");
           data.build.edl = { ...e, captionPlaces: { from: e.style?.captions.position ?? "bottom", at: Object.fromEntries(captionPages(e, ws, 30, spec.pageMs, spec.maxWords).map((p) => [p.key, "top" as const])) } };
         }
+        // ?held=1: a cut whose captions SOCIA places shot by shot (placeShots.ts), the head low in the frame.
+        if (new URLSearchParams(window.location.search).get("held") && data.build.edl) {
+          data.build.edl = { ...data.build.edl, captionPlaces: { from: data.build.edl.style?.captions.position ?? "bottom", at: {}, held: true } };
+          data.sources = data.sources.map((c) => ({ ...c, heads: [{ t: 1, head: { top: 0.45, bottom: 0.85 } }] }));
+        }
         if (new URLSearchParams(window.location.search).get("cover") && data.build.edl) { const sg = data.build.edl.segments[1]; if (sg) data.build.edl = { ...data.build.edl, covers: [{ id: "cover-1", clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" }], spellings: ["SOCIA"] }; }
         // ?stage=1 (with ?cover=1): the covered stretch's stage as coverStage.ts builds it from the sample's own words.
         if (new URLSearchParams(window.location.search).get("stage") && data.build.edl?.covers?.length) {

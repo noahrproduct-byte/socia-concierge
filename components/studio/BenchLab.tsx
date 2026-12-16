@@ -77,8 +77,8 @@ export default function BenchLab() {
           const heads = s.heads ?? await measureHeads(await stillsOf(files[i], s.durationSec)) ?? undefined;
           return { ...s, ...(heads ? { heads } : {}) };
         }));
-        const placed = await placeCut(c.edl, sources.map((s, i) => ({ ...s, url: urls[i] })));
-        return { c: { edl: placed.edl, sources }, notes: placed.notes, ms: Math.round(performance.now() - t0) };
+        const placed = await placeCut(c.edl, sources.map((s, i) => ({ ...s, url: urls[i] })), undefined, opts.measured !== false);
+        return { c: { edl: placed.edl, sources: sources.map((s) => (placed.heads?.[s.clipId] ? { ...s, heads: placed.heads[s.clipId] } : s)) }, notes: placed.notes, ms: Math.round(performance.now() - t0) };
       },
       async faces(c, secs) {
         const bare: Edl = { ...c.edl, captions: null, text: [], // A split screen moves the person down, so it stays.

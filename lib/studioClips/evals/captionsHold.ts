@@ -41,6 +41,7 @@ export function captionsHold(edl: Edl, faces: Look[], clips: (HeadClip & { words
   else if (!shots.some((s) => s.seen)) failed.push("no frame had both a caption and a face, so nothing was checked");
   for (const s of shots) {
     if (s.places.length > 1) failed.push(`shot ${s.shot}: captions change place (${s.places.join(", then ")})`);
+    if (s.face && s.places.length && !s.seen) failed.push(`shot ${s.shot}: has a face and captions, but none were seen together, so it was not checked`);
     if (s.worst > MARGIN) failed.push(`shot ${s.shot}: captions on the face, by up to ${(s.worst * 100).toFixed(1)}% of the frame`);
   }
   return { shots, crossings, faced, failed };

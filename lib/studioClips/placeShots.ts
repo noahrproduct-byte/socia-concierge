@@ -3,6 +3,7 @@
 // bench. Unlike placement.ts placeClear, which looks at single moments, everything here is judged over all the time it is
 // on screen, and the captions hold ONE place through a shot: the place that clears the face for the whole of it, zooms
 // and punch-ins included. They only change place where the shot changes. Pure.
+import { storedAskedOf } from "./briefParts";
 import { clearLines, linePlace } from "./lineClear";
 import { looksFrom, looksOf, type HeadClip } from "./heads";
 import { captionBand, CARD, placeNote, SLOT, type Band, type Look } from "./placement";
@@ -48,10 +49,13 @@ export function linesHideCaptions(edl: Edl): boolean {
   return type?.titleAnimation !== "letters" && type?.captionPreset !== "vox";
 }
 
+/** Caption styles drawn taller than two lines of their size (CaptionMotion.tsx): the serif key word is set at twice the size under its line. */
+const TALL: Record<string, number> = { serif: 1.65 };
+
 /** The band captions fill at each place on this cut, as they are drawn: in the theme's size, and lifted over a name bar (ClipComposition.tsx CaptionPage). */
 export function captionBands(edl: Edl): Record<CaptionPosition, Band> {
   const { captions } = edl.style ?? LEGACY_STYLE, theme = resolveTheme(edl);
-  const grow = Math.max(1, (captionStyle(captions.preset).maxWords === 1 ? 0.75 : 1) * (theme?.typography.sizeScale ?? 1));
+  const grow = Math.max(1, (captionStyle(captions.preset).maxWords === 1 ? 0.75 : 1) * (theme?.typography.sizeScale ?? 1)) * (TALL[captions.preset] ?? 1);
   const lift = theme && theme.layout.lowerThird !== "none" && (edl.lowerThird?.name || edl.lowerThird?.line) ? 0.11 : 0;
   const at = (p: CaptionPosition): Band => {
     const b = captionBand(p, captions.size, edl), tall = (b.bottom - b.top) * grow;
@@ -125,10 +129,24 @@ export function shotPlaces(edl: Edl, looks: Look[], words: Words): (CaptionPosit
   });
 }
 
-/** shotPlaces for a cut SOCIA places the captions of, from its clips' readings. Null for any other cut, and once the person has put the captions somewhere themselves. */
+/** shotPlaces for a cut SOCIA places the captions of, from its clips' readings: until the person puts the captions somewhere themselves (ownPlace), whatever look the cut takes. Null for any other cut. */
 export function heldPlaces(edl: Edl, clips: HeadClip[], words: Words): (CaptionPosition | undefined)[] | null {
-  const held = edl.captionPlaces?.held && edl.captionPlaces.from === (edl.style ?? LEGACY_STYLE).captions.position;
-  return held ? shotPlaces(edl, looksOf(edl, clips).looks, words) : null;
+  return edl.captionPlaces?.held ? shotPlaces(edl, looksOf(edl, clips.map((c) => ({ ...c, heads: c.heads ?? c.drawHeads })), true), words) : null;
+}
+
+/** The person has said where the captions go: they stay there, in every shot. Nothing changes on a cut SOCIA doesn't place. */
+export const ownPlace = (edl: Edl): Edl => (edl.captionPlaces?.held ? { ...edl, captionPlaces: { from: edl.captionPlaces.from, at: {}, own: true } } : edl);
+/** And SOCIA places them again, shot by shot. */
+export const autoPlace = (edl: Edl): Edl => (edl.captionPlaces?.own ? { ...edl, captionPlaces: { from: edl.captionPlaces.from, at: {}, held: true } } : edl);
+
+/** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't say. */
+export function askedPlace(asked: string | null): CaptionPosition | null {
+  for (const said of (asked ?? "").toLowerCase().split(/[.!?;\n]+/)) {
+    if (/\b(not|no|never|avoid|without|don'?t|instead of)\b/.test(said)) continue;
+    const m = said.match(/\b(?:captions?|subtitles?)\b[^,]{0,30}?\b(?:at|on|in|to|near|along|towards?)\s+(?:the\s+)?(?:very\s+)?(top|bottom|middle|cent(?:er|re)|lower third)\b(?!\s+of\s+(?:my|the\s+(?:video|clip|reel|shot)))/) ?? said.match(/\b(top|bottom|middle|cent(?:er|re))\s+(?:captions?|subtitles?)\b/);
+    if (m) return m[1] === "top" || m[1] === "bottom" ? m[1] : m[1] === "lower third" ? "lower" : "middle";
+  }
+  return null;
 }
 
 /**
@@ -159,9 +177,17 @@ export function placeShots(edl: Edl, looks: Look[], words: Words): { edl: Edl; m
   const moved = { scenes: 0, lines: 0, captions: false };
   const { captionPlaces: _before, ...bare } = edl;
   void _before;
-  const placedBy = (e: Edl): Edl => ({ ...e, captionPlaces: { from: (e.style ?? LEGACY_STYLE).captions.position, at: {}, held: true } });
-  if (!looks.some((l) => l.head)) return { edl: placedBy(bare), moved };
+  // The captions are the person's to place when they said where, in the request or on the cut since.
+  const asked = edl.captionPlaces?.own ? null : askedPlace(edl.brief ? storedAskedOf(edl.brief) : null);
+  const own = Boolean(edl.captionPlaces?.own || asked);
+  const placedBy = (e: Edl): Edl => ({ ...e, captionPlaces: { from: (e.style ?? LEGACY_STYLE).captions.position, at: {}, ...(own ? { own: true as const } : { held: true as const }) } });
   let out: Edl = bare;
+  if (asked) {
+    const st = edl.style ?? LEGACY_STYLE, over = edl.theme?.overrides as { typography?: Record<string, unknown> } | undefined;
+    // On the theme too, so the next change of look keeps it.
+    out = { ...out, style: { ...st, captions: { ...st.captions, position: asked } }, ...(edl.theme ? { theme: { ...edl.theme, overrides: { ...over, typography: { ...over?.typography, captionPosition: asked } } } } : {}) };
+  }
+  if (!looks.some((l) => l.head)) return { edl: placedBy(out), moved };
   const during = (from: number, to: number) => looks.filter((l) => l.sec >= from && l.sec < to);
   // A split screen keeps the face in the window under the field (as placement.ts placeClear does).
   if (edl.scenesSplit && edl.scenes?.length) {
@@ -195,12 +221,12 @@ export function placeShots(edl: Edl, looks: Look[], words: Words): { edl: Edl; m
   const style = out.style ?? LEGACY_STYLE, bands = captionBands(out), inIt = inWindow(out, looks, words);
   const heads = inIt.filter((l) => l.head), hits = (p: CaptionPosition) => heads.filter((l) => crossed(bands[p], [l]) > 0).length;
   const track = style.captions.position;
-  if (hits(track) > heads.length / 2) {
+  if (!own && hits(track) > heads.length / 2) {
     const next = (["lower", "bottom"] as const).reduce((b, p) => (hits(p) < hits(b) ? p : b));
     if (hits(next) < hits(track)) { moved.captions = true; out = { ...out, style: { ...style, captions: { ...style.captions, position: next } } }; }
   }
   // Then one place a shot, worked out again whenever the cut is drawn (shotPlaces): the cut only says that SOCIA places them.
-  if (out.captions && shotPlaces(out, looks, words).some(Boolean)) moved.captions = true;
+  if (!own && out.captions && !edl.captionPlaces?.held && shotPlaces(out, looks, words).some(Boolean)) moved.captions = true;
   return { edl: placedBy(out), moved };
 }
 
@@ -212,6 +238,6 @@ export function offFace(edl: Edl, looks: Look[], words: Words): { edl: Edl; note
 
 /** The step for a cut whose clips were measured; null when they were not, and nothing is done. */
 export function offFaceMeasured(edl: Edl, clips: (HeadClip & { words?: TranscriptWord[] | null })[]): { edl: Edl; notes: string[] } | null {
-  const looks = looksFrom(edl, clips);
+  const looks = looksFrom(edl, clips, true);
   return looks && offFace(edl, looks, Object.fromEntries(clips.map((c) => [c.clipId, c.words])));
 }

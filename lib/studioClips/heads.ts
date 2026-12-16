@@ -14,17 +14,17 @@ import type { ClipCard, ClipFacts, Edl } from "./types";
 
 /** One still: its second in the clip and where the head is in it, as shares of the footage's height (null: nobody found). */
 export type ClipHead = { t: number; head: Band | null };
-export type HeadClip = { clipId: string; width: number | null; height: number | null; heads?: ClipHead[] };
+export type HeadClip = { clipId: string; width: number | null; height: number | null; heads?: ClipHead[]; /** readings sent only so a cut SOCIA placed is still drawn right once it no longer directs: no step works from them */ drawHeads?: ClipHead[] };
 
 /** A look with the shot it is of: where two shots play at once (a blend), each has its own. */
 export type ShotLook = Look & { shot: string };
 
 export const MAX_HEADS = 40;
+/** Kept for a clip: its stills, and what was measured since in the footage its cuts show (measureHeads.ts measureShown). */
+const MAX_KEPT = 240;
 /** A reading speaks for this much of the clip either side of it. */
 const NEAR_SEC = 2.5;
-const STEP_SEC = 0.25;
-/** Below this share of the visible cut measured, the readings don't speak for it and the cut is looked at instead. */
-const ENOUGH = 0.9;
+const STEP_SEC = 0.1;
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -32,7 +32,7 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 /** Readings as they may be stored: in time order, inside the clip and the frame. Anything else is left out. */
 export function cleanHeads(v: unknown, durationSec: number): ClipHead[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const out = v.slice(0, MAX_HEADS).flatMap((x): ClipHead[] => {
+  const out = v.slice(0, MAX_KEPT).flatMap((x): ClipHead[] => {
     const o = x as { t?: unknown; head?: { top?: unknown; bottom?: unknown } | null } | null;
     if (!o || !num(o.t) || o.t < 0 || o.t > durationSec + 1) return [];
     if (o.head === null) return [{ t: r3(o.t), head: null }];
@@ -89,29 +89,56 @@ export function shownAt(band: Band, s: TimelineSegment, index: number, frame: nu
   return { top: y(band.top), bottom: y(band.bottom) };
 }
 
-/** The head through the cut as the viewer sees it, every quarter second of footage that shows (covered footage is left out), wherever it was measured; `want` is how many looks a cut measured throughout would have. */
-export function looksOf(edl: Edl, clips: HeadClip[]): { looks: ShotLook[]; want: number } {
-  const byId = new Map(clips.map((c) => [c.clipId, c]));
+/** Every tenth of a second of the cut whose footage shows (covered footage is left out): the clip on screen, b-roll over its shot included, and where in it. */
+function* shown(edl: Edl): Generator<{ sec: number; s: TimelineSegment; i: number; frame: number; clipId: string; clipSec: number; broll: boolean }> {
   const tl = timeline(edl), hidden = coverSpans(edl, tl);
-  let want = 0;
-  const looks = tl.segments.flatMap((s, i) => {
-    const clip = byId.get(s.clipId), n = Math.max(1, Math.ceil(s.durationFrames / FPS / STEP_SEC));
-    return Array.from({ length: n }, (_, k): ShotLook[] => {
+  for (const [i, s] of tl.segments.entries()) {
+    const n = Math.max(1, Math.ceil(s.durationFrames / FPS / STEP_SEC));
+    for (let k = 0; k < n; k++) {
       const frame = Math.min(s.durationFrames - 1, Math.floor((s.durationFrames * (k + 0.5)) / n)), sec = s.startSec + frame / FPS;
-      if (hidden.some((c) => sec >= c.at && sec < c.end)) return [];
-      want += 1;
-      const head = headAtClip(clip?.heads, clipSecAt(s, frame));
-      return !clip || head === undefined ? [] : [{ sec: r3(sec), shot: s.id, head: head && shownAt(head, s, i, frame, clip, edl) }];
-    }).flat();
-  });
-  return { looks, want };
+      if (hidden.some((c) => sec >= c.at && sec < c.end)) continue;
+      const b = edl.broll?.findLast((x) => sec >= x.at && sec < x.at + x.out - x.in);
+      yield { sec, s, i, frame, clipId: b?.clipId ?? s.clipId, clipSec: b ? b.in + sec - b.at : clipSecAt(s, frame), broll: Boolean(b) };
+    }
+  }
 }
 
-/** The same for a cut measured throughout; null when the readings don't speak for it: a clip never measured, or stills too far apart. */
-export function looksFrom(edl: Edl, clips: HeadClip[]): ShotLook[] | null {
-  if (!edl.segments.length || !edl.segments.every((s) => clips.some((c) => c.clipId === s.clipId && c.heads?.length))) return null;
-  const { looks, want } = looksOf(edl, clips);
-  return looks.length >= want * ENOUGH ? looks : null;
+/**
+ * The head through the cut as the viewer sees it, wherever it was measured. With `near`, a moment too far from any
+ * reading takes the ones either side of it in its clip, however far: for where things are drawn, where the nearest
+ * reading is better than none. What SOCIA is told is never guessed.
+ */
+export function looksOf(edl: Edl, clips: HeadClip[], near = false): ShotLook[] {
+  const byId = new Map(clips.map((c) => [c.clipId, c]));
+  const out: ShotLook[] = [];
+  for (const x of shown(edl)) {
+    const clip = byId.get(x.clipId), heads = clip?.heads;
+    let head = headAtClip(heads, x.clipSec);
+    if (head === undefined && near && heads?.length) head = both(heads.findLast((h) => h.t <= x.clipSec)?.head ?? null, heads.find((h) => h.t > x.clipSec)?.head ?? null);
+    if (!clip || head === undefined) continue;
+    // B-roll fills the frame and doesn't move (ClipComposition BrollLayer).
+    const s = x.broll ? { ...x.s, frame: undefined, motion: undefined, punches: undefined } : x.s;
+    out.push({ sec: r3(x.sec), shot: x.s.id, head: head && shownAt(head, s, x.i, x.frame, clip, edl) });
+  }
+  return out;
+}
+
+/** The same; null when nothing that shows was measured. */
+export function looksFrom(edl: Edl, clips: HeadClip[], near = false): ShotLook[] | null {
+  const looks = looksOf(edl, clips, near);
+  return looks.length || clips.some((c) => c.heads?.length) && !unmeasured(edl, clips).size ? looks : null;
+}
+
+/** The seconds of each clip that the cut shows and no reading speaks for, far enough apart to speak for all of them. */
+export function unmeasured(edl: Edl, clips: HeadClip[]): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (const x of shown(edl)) {
+    const heads = clips.find((c) => c.clipId === x.clipId)?.heads;
+    if (headAtClip(heads, x.clipSec) !== undefined) continue;
+    const had = out.get(x.clipId) ?? [];
+    if (!had.some((t) => Math.abs(t - x.clipSec) < NEAR_SEC * 0.8)) out.set(x.clipId, [...had, r3(x.clipSec)]);
+  }
+  return out;
 }
 
 /** Where the head goes in each shot, all of it together, in the order of the cut. [] when the cut was not measured. */

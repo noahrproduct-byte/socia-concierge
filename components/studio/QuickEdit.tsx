@@ -698,8 +698,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");
       try {
-        const placed = await placeCut(made, data.sources, signal);
+        const placed = await placeCut(made, data.sources, signal, Boolean(data.measureHeads));
         made = placed.edl;
+        const found = placed.heads;
+        if (found) {
+          // Kept with the clips, so the cut is drawn the same wherever it is opened.
+          await Promise.all(Object.entries(found).map(([clip, heads]) => fetch(`/api/studio/clips/${clip}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ heads }), signal: AbortSignal.timeout(5000) }).catch(() => null)));
+          data = { ...data, sources: data.sources.map((s) => (found[s.clipId] ? { ...s, heads: found[s.clipId] } : s)) };
+        }
         aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
