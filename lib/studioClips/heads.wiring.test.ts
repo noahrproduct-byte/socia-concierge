@@ -69,3 +69,15 @@ describe("what the editor is sent", () => {
     expect((await buildPlayerData(db() as never, OWNER, null, "b-1", true))!.sources[0].heads).toEqual(heads);
   });
 });
+
+describe("a still that never loads", () => {
+  it("does not hold the video up past its time", async () => {
+    vi.doMock("./matte", () => ({ loadSegmenter: () => new Promise(() => undefined), MATTE_WIDTH: 256 }));
+    vi.stubGlobal("document", {});
+    const { measureHeads } = await import("./measureHeads");
+    const t0 = performance.now();
+    expect(await measureHeads([{ t: 0, url: "x" }], t0 + 60)).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(1000);
+    vi.unstubAllGlobals();
+  });
+});

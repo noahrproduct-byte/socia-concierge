@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { exitOnStop, fail, flag, ledgerPath, list, money, optionRefusal, plainSender, priorSpendArg, refusal, value } from "./guarded";
 import { latestByCall, requestHash, spentSoFar, takeLock, type LedgerLine } from "../../lib/studioClips/evals/evalRun";
+import { headsOf } from "../../lib/studioClips/heads";
 import type { Edl, TranscriptWord } from "../../lib/studioClips/types";
 import type { LookAsk } from "../../lib/studioClips/makeReviewModel";
 import type { Page } from "playwright";
@@ -45,7 +46,8 @@ function readCase(): BenchCase {
     edl: (build.edl ?? build) as Edl,
     sources: rows.map((r) => {
       const facts = r.facts as { audio?: { hasAudio?: boolean } } | null, card = r.card as { moments?: [] } | null;
-      return { clipId: r.id as string, position: (r.position as number) ?? 0, name: (r.name as string) ?? "clip", durationSec: (r.duration_s as number) ?? 0, width: r.width as number, height: r.height as number, words: ((r.transcript as { words?: TranscriptWord[] } | null)?.words ?? []) as TranscriptWord[], moments: card?.moments ?? [], hasAudio: facts?.audio?.hasAudio ?? true } as BenchCase["sources"][number];
+      const heads = headsOf(r as unknown as Parameters<typeof headsOf>[0]);
+      return { ...(heads ? { heads } : {}), clipId: r.id as string, position: (r.position as number) ?? 0, name: (r.name as string) ?? "clip", durationSec: (r.duration_s as number) ?? 0, width: r.width as number, height: r.height as number, words: ((r.transcript as { words?: TranscriptWord[] } | null)?.words ?? []) as TranscriptWord[], moments: card?.moments ?? [], hasAudio: facts?.audio?.hasAudio ?? true } as BenchCase["sources"][number];
     }),
   };
 }
@@ -91,15 +93,16 @@ async function placed(page: Page, c: BenchCase, dir: string) {
   const { captionsHold } = await import("../../lib/studioClips/evals/captionsHold");
   const ran = flag("--as-saved") ? { c, notes: [] as string[], ms: 0 }
     : await page.evaluate(([x, measured]) => (window as unknown as { bench: Bench }).bench.place(x as BenchCase, { measured: measured as boolean }), [c, !flag("--unmeasured")] as const);
-  const words = Object.fromEntries(c.sources.map((s) => [s.clipId, s.words]));
   const { timeline } = await import("../../lib/studioClips/timeline");
   const total = timeline(ran.c.edl).durationSec, secs = Array.from({ length: Math.floor(total * 4) }, (_, i) => Math.round((i / 4 + 0.1) * 100) / 100);
   const faces = await page.evaluate(([x, t]) => (window as unknown as { bench: Bench }).bench.faces(x as BenchCase, t as number[]), [ran.c, secs] as const);
-  const held = captionsHold(ran.c.edl, faces, words);
+  const drawn = await page.evaluate(([x, t]) => (window as unknown as { bench: Bench }).bench.drawn(x as BenchCase, t as number[]), [ran.c, secs] as const);
+  const held = captionsHold(ran.c.edl, faces, ran.c.sources, drawn);
   writeFileSync(join(dir, "build.json"), JSON.stringify({ edl: ran.c.edl }));
-  writeFileSync(join(dir, "place.json"), JSON.stringify({ notes: ran.notes, heads: ran.c.sources.map((s) => ({ clipId: s.clipId, heads: s.heads ?? null })), faces, ...held }, null, 1));
-  console.log(`${basename(dir)}: ${ran.notes.join(" ") || "nothing moved."} ${faces.length} of ${secs.length} frames looked at.`);
-  for (const s of held.shots) console.log(`  shot ${s.shot} ${s.from.toFixed(1)}-${s.to.toFixed(1)}s: captions ${s.places.join(" then ") || "none"}; face ${s.face ? `${Math.round(s.face.top * 100)}-${Math.round(s.face.bottom * 100)}%` : "none"}; on the face in ${s.crossing} of ${s.seen} frames`);
+  writeFileSync(join(dir, "place.json"), JSON.stringify({ notes: ran.notes, heads: ran.c.sources.map((s) => ({ clipId: s.clipId, heads: s.heads ?? null })), faces, drawn, ...held }, null, 1));
+  console.log(`${basename(dir)}: ${ran.notes.join(" ") || "nothing moved."} ${faces.length} of ${secs.length} frames looked at: a face in ${held.faced}, a caption in ${drawn.filter((d) => d.band).length}.`);
+  for (const s of held.shots) console.log(`  shot ${s.shot} ${s.from.toFixed(1)}-${s.to.toFixed(1)}s: captions ${s.places.join(" then ") || "none"}; face ${s.face ? `${Math.round(s.face.top * 100)}-${Math.round(s.face.bottom * 100)}%` : "none"}; on the face in ${s.crossing} of ${s.seen} frames${s.crossing ? ` (by up to ${(s.worst * 100).toFixed(1)}% of the frame)` : ""}`);
+  if (held.failed.length) { console.log(`  FAILED: ${held.failed.join("; ")}.`); process.exitCode = 1; } else console.log("  passed");
 }
 
 /** An MP4 with no saved cut: a frame every two seconds (more when short), beside its transcript (an .srt, or lines of "start-end: words"). */

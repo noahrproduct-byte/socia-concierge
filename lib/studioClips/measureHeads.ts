@@ -8,8 +8,15 @@ import { personIn } from "./lookAtCut";
 import { loadSegmenter, MATTE_WIDTH } from "./matte";
 import { headOf } from "./placement";
 
-/** `until` is when to give up (performance.now()); a clip not finished by then is not measured at all. */
+/** `until` is when to give up (performance.now()), whatever it is waiting for; a clip not finished by then is not measured at all. */
 export async function measureHeads(stills: { t: number; url: string }[], until = Infinity, most = MAX_HEADS): Promise<ClipHead[] | null> {
+  if (until === Infinity) return read(stills, until, most);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), Math.max(0, until - performance.now())); });
+  return Promise.race([read(stills, until, most), late]).finally(() => clearTimeout(timer));
+}
+
+async function read(stills: { t: number; url: string }[], until: number, most: number): Promise<ClipHead[] | null> {
   if (!stills.length || typeof document === "undefined") return null;
   try {
     const seg = await loadSegmenter();

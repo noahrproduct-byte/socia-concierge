@@ -187,7 +187,7 @@ export function rowToClip(r: ClipRow, urls: Record<string, string>): StudioClip 
   return {
     id: r.id, projectId: r.project_id, position: r.position, name: r.name, mime: r.mime, bytes: r.bytes,
     durationSec: r.duration_s, width: r.width, height: r.height, recordedAt: r.recorded_at,
-    status: r.status, error: r.error, facts: r.facts, transcript: r.transcript, card: r.card,
+    status: r.status, error: r.error, facts: r.facts?.heads && !directorOn(r.user_id) ? { ...r.facts, heads: undefined } : r.facts, transcript: r.transcript, card: r.card,
     frames: r.purged_at ? [] : (r.frames ?? []).map((f) => ({ t: f.t, url: urls[f.path] })).filter((f) => f.url),
     expiresAt: r.expires_at,
     // A card older than the row itself was copied from an identical clip analysed earlier.
@@ -460,7 +460,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
         transcribing: Boolean((r.facts?.audio?.hasAudio ?? Boolean(r.audio_path)) && !r.transcript && !r.card && r.status !== "failed" && r.status !== "expired"),
         ...(r.card ? { story: { subject: r.card.subject, setting: r.card.setting, action: r.card.action, tags: r.card.tags ?? [], people: r.card.people } } : {}),
         ...(Number.isFinite(r.facts?.visual?.medianLuma) ? { level: r.facts!.visual!.medianLuma } : {}),
-        ...(direct && headsOf(r) ? { heads: headsOf(r) } : {}),
+        ...((direct || row.edl?.captionPlaces?.held) && headsOf(r) ? { heads: headsOf(r) } : {}),
       };
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));

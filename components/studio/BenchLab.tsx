@@ -8,7 +8,9 @@ import { prepareRender, renderBuild } from "./renderBuild";
 import { sampleComposition } from "./sampleComposition";
 import { ingestClip, probeClip } from "@/lib/studioClips/ingest";
 import { measureHeads } from "@/lib/studioClips/measureHeads";
+import type { Drawn } from "@/lib/studioClips/evals/captionsHold";
 import { placeCut } from "@/lib/studioClips/placeCut";
+import { linesHideCaptions } from "@/lib/studioClips/placeShots";
 import type { Look } from "@/lib/studioClips/placement";
 import type { FramePick } from "@/lib/studioClips/renderedReviewPlan";
 import { sampleRender } from "@/lib/studioClips/sampleRender";
@@ -22,6 +24,8 @@ export type Bench = {
   place: (c: BenchCase, opts?: { measured?: boolean }) => Promise<{ c: BenchCase; notes: string[]; ms: number }>;
   /** The person found again in the finished picture itself (drawn without captions, lines or graphics), at these seconds: checks the placing against what the viewer sees, zooms, cuts and joins included. */
   faces: (c: BenchCase, secs: number[]) => Promise<Look[]>;
+  /** Where the captions are in the finished picture at these seconds: the rows that differ between the frame with captions and without. null where none is up. */
+  drawn: (c: BenchCase, secs: number[]) => Promise<Drawn[]>;
   look: (c: BenchCase, max?: number) => Promise<{ frames: Frames; ms: number; chars: number }>;
   render: (c: BenchCase) => Promise<{ ms: number; bytes: number; report: unknown; frames: Frames }>;
 };
@@ -37,6 +41,25 @@ async function stillsOf(file: File, durationSec: number): Promise<{ t: number; u
   const probe = await probeClip(file);
   const made = await ingestClip(file, { ...probe, durationSec: probe.durationSec || durationSec }, () => {});
   return made.frames.map((f) => ({ t: f.t, url: URL.createObjectURL(f.blob) }));
+}
+
+async function pixels(jpeg: string): Promise<ImageData> {
+  const img = new Image(); img.src = `data:image/jpeg;base64,${jpeg}`; await img.decode();
+  const canvas = document.createElement("canvas"); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d")!; ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** The band of rows in which two frames clearly differ (more than compression does), as shares of the height. */
+async function rowsThatDiffer(a: string, b: string): Promise<{ top: number; bottom: number } | null> {
+  const [x, y] = await Promise.all([pixels(a), pixels(b)]);
+  let first = -1, last = -1;
+  for (let r = 0; r < x.height; r++) {
+    let n = 0;
+    for (let k = 0; k < x.width; k++) { const i = (r * x.width + k) * 4; if (Math.abs(x.data[i] - y.data[i]) + Math.abs(x.data[i + 1] - y.data[i + 1]) + Math.abs(x.data[i + 2] - y.data[i + 2]) > 150) n++; }
+    if (n >= 3) { if (first < 0) first = r; last = r; }
+  }
+  return first < 0 ? null : { top: first / x.height, bottom: (last + 1) / x.height };
 }
 
 export default function BenchLab() {
@@ -58,11 +81,28 @@ export default function BenchLab() {
         return { c: { edl: placed.edl, sources }, notes: placed.notes, ms: Math.round(performance.now() - t0) };
       },
       async faces(c, secs) {
-        const bare: Edl = { ...c.edl, captions: null, text: [], scenes: undefined, endCard: undefined, lowerThird: undefined, logo: undefined, stopwatch: undefined } as Edl;
+        const bare: Edl = { ...c.edl, captions: null, text: [], // A split screen moves the person down, so it stays.
+          ...(c.edl.scenesSplit ? {} : { scenes: undefined }), endCard: undefined, lowerThird: undefined, logo: undefined, stopwatch: undefined } as Edl;
         const p = await prepareRender(dataOf({ ...c, edl: bare }, urls));
         const frames = await sampleComposition(p.edl, p.withTracks, secs.map((t) => ({ t, why: "face" })) as FramePick[]);
         const heads = await measureHeads(frames.map((f) => ({ t: f.t, url: `data:image/jpeg;base64,${f.data}` })), Infinity, Infinity);
-        return (heads ?? []).map((h) => ({ sec: h.t, head: h.head }));
+        if (!heads) throw new Error("The finder didn't run, so no frame was looked at.");
+        return heads.map((h) => ({ sec: h.t, head: h.head }));
+      },
+      async drawn(c, secs) {
+        // Where captions stay up beside the title lines, the lines move when captions go: they are left out of both.
+        const base = { ...c.edl, ...(linesHideCaptions(c.edl) ? {} : { text: [] }) } as Edl;
+        const shoot = async (edl: Edl) => {
+          const p = await prepareRender(dataOf({ ...c, edl }, urls));
+          return sampleComposition(p.edl, p.withTracks, secs.map((t) => ({ t, why: "captions" })) as FramePick[]);
+        };
+        const on = await shoot(base), off = await shoot({ ...base, captions: null });
+        const out: Drawn[] = [];
+        for (const f of on) {
+          const g = off.find((x) => x.t === f.t);
+          if (g) out.push({ sec: f.t, band: await rowsThatDiffer(f.data, g.data) });
+        }
+        return out;
       },
       async look(c, max = LOOK_FRAMES) {
         const t0 = performance.now();

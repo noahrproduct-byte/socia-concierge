@@ -358,7 +358,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
       if (c.facts?.heads || !c.facts || !c.frames.length || !c.card || c.card.people === "none") continue;
       const heads = await measureHeads(c.frames, until);
       if (!heads) { if (performance.now() > until) break; continue; }
-      const res = await fetch(`/api/studio/clips/${c.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ heads }) }).catch(() => null);
+      const res = await fetch(`/api/studio/clips/${c.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ heads }), signal: AbortSignal.timeout(5000) }).catch(() => null);
       saved = saved || Boolean(res?.ok);
     }
     if (saved) await openProject(p.id, true);

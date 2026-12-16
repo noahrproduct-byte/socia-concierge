@@ -26,7 +26,8 @@ import { clipLevel, letterboxPx, lookCssFilter, lookPlan, type LookStep } from "
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
-import { placeOf } from "@/lib/studioClips/placement"; import { clearOfCards } from "@/lib/studioClips/placeShots";
+import { placeOf } from "@/lib/studioClips/placement";
+import { clearOfCards, heldPlaces } from "@/lib/studioClips/placeShots";
 import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type CaptionPosition, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
@@ -962,7 +963,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
   // Effects count too (founder ad rerun, 2026-12-14: "Expensive agencies" on a card pair and again in the captions),
   // except those that type or spell their words out: the caption carries them until they are written.
-  const unshown = clearOfCards(clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) }))), edl, words);
+  // Where SOCIA places the captions (placeShots.ts): one place a shot, off the face, worked out from this cut as it is now.
+  const places = useMemo(() => heldPlaces(edl, Object.values(sources), words), [edl, sources, words]);
+  const unshown = clearOfCards(clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) }))), edl, words, places);
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
@@ -1208,7 +1211,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {unshown.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
-          <CaptionPlaced style={style} place={placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (
+          <CaptionPlaced style={style} place={p.place ?? placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (
             <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
           )}</CaptionPlaced>
         </Sequence>

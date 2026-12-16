@@ -89,25 +89,28 @@ export function shownAt(band: Band, s: TimelineSegment, index: number, frame: nu
   return { top: y(band.top), bottom: y(band.bottom) };
 }
 
-/**
- * The head through the whole cut as the viewer sees it, every quarter second of footage that shows (covered footage is
- * left out). null when the readings don't cover the cut: a clip never measured, or stills too far apart.
- */
-export function looksFrom(edl: Edl, clips: HeadClip[]): ShotLook[] | null {
+/** The head through the cut as the viewer sees it, every quarter second of footage that shows (covered footage is left out), wherever it was measured; `want` is how many looks a cut measured throughout would have. */
+export function looksOf(edl: Edl, clips: HeadClip[]): { looks: ShotLook[]; want: number } {
   const byId = new Map(clips.map((c) => [c.clipId, c]));
-  if (!edl.segments.length || !edl.segments.every((s) => byId.get(s.clipId)?.heads?.length)) return null;
   const tl = timeline(edl), hidden = coverSpans(edl, tl);
   let want = 0;
   const looks = tl.segments.flatMap((s, i) => {
-    const clip = byId.get(s.clipId)!, n = Math.max(1, Math.ceil(s.durationFrames / FPS / STEP_SEC));
+    const clip = byId.get(s.clipId), n = Math.max(1, Math.ceil(s.durationFrames / FPS / STEP_SEC));
     return Array.from({ length: n }, (_, k): ShotLook[] => {
       const frame = Math.min(s.durationFrames - 1, Math.floor((s.durationFrames * (k + 0.5)) / n)), sec = s.startSec + frame / FPS;
       if (hidden.some((c) => sec >= c.at && sec < c.end)) return [];
       want += 1;
-      const head = headAtClip(clip.heads, clipSecAt(s, frame));
-      return head === undefined ? [] : [{ sec: r3(sec), shot: s.id, head: head && shownAt(head, s, i, frame, clip, edl) }];
+      const head = headAtClip(clip?.heads, clipSecAt(s, frame));
+      return !clip || head === undefined ? [] : [{ sec: r3(sec), shot: s.id, head: head && shownAt(head, s, i, frame, clip, edl) }];
     }).flat();
   });
+  return { looks, want };
+}
+
+/** The same for a cut measured throughout; null when the readings don't speak for it: a clip never measured, or stills too far apart. */
+export function looksFrom(edl: Edl, clips: HeadClip[]): ShotLook[] | null {
+  if (!edl.segments.length || !edl.segments.every((s) => clips.some((c) => c.clipId === s.clipId && c.heads?.length))) return null;
+  const { looks, want } = looksOf(edl, clips);
   return looks.length >= want * ENOUGH ? looks : null;
 }
 
