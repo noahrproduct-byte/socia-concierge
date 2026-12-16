@@ -42,6 +42,11 @@ describe("a save keeps the short shots a cut has", () => {
     const asked = applyOps(two, [{ op: "trim_cut", index: 2, lengthSec: 0.5 }] as EditOp[], [c]).edl;
     expect(at(save(asked, c))).toContainEqual([10, 10.5]);
   });
+  it("a pause beside a short shot never shortens it out of the video", () => {
+    const c = { ...clip([]), words: null, silences: [{ start: 9.8, end: 10.2 }] } as Clip, cut = make(c, 0, 4);
+    const two = { ...cut, segments: [cut.segments[0], { ...cut.segments[0], id: "s2", in: 10, out: 10.45, role: "body" as const }] };
+    expect(at(save(two, c))).toContainEqual([10, 10.45]);
+  });
   it("a sliver no one can see still goes, and a new cut's shots are still at least 0.8 s", () => {
     const c = { ...clip([]), words: null } as Clip, cut = make(c, 0, 4);
     expect(save({ ...cut, segments: [...cut.segments, { ...cut.segments[0], id: "s2", in: 10, out: 10.2 }] }, c).segments).toHaveLength(1);
