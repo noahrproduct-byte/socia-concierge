@@ -13,6 +13,7 @@
 //              each specific to a clip and a moment, never generic, and every one optional.
 // No model call: it reads the cut and the clip cards SOCIA already made. Pure, unit-tested.
 
+import { afterEdit } from "./director";
 import { trustedWords } from "./speechTrust";
 import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
@@ -277,7 +278,7 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
   if (cleared.note) { out = cleared.edl; fixed.push(cleared.note); }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);
-  return { edl: fixed.length ? out : edl, fixed, left: after };
+  return { edl: fixed.length ? (edl.segments.some((s) => s.intent) ? afterEdit(edl, out, wordsOf(clips)) : out) : edl, fixed, left: after };
 }
 
 /** A grade that really lifted the picture, not one that only corrected a colour cast. */

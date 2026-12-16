@@ -126,7 +126,7 @@ export function applyHouseStyle(edl: Edl, clips: ClipForEdl[], opts: { /** the c
       const first = segments[0], last = segments[segments.length - 1];
       segments = [{ ...first, out: last.out, role: "opener" }];
       changes.push({ rule: "one_take", what: `${label(first)} runs as one shot, ${first.in.toFixed(1)}–${last.out.toFixed(1)}s, instead of ${edl.segments.length} cuts: a skit works because nothing was cut.` });
-    } else {
+    } else if (!same || !contiguous) {
       notes.push(`A one-take skit is one locked shot; this cut has ${segments.length}. If one clip holds the whole moment, use it alone.`);
     }
   }

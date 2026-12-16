@@ -173,7 +173,7 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
     out.soundtrack = duck ? { ...out.soundtrack, duck: true } : (({ duck: _d, ...st }) => { void _d; return st; })(out.soundtrack);
   }
   // What SOCIA did on purpose and is still in the cut, and the note saying it (director.ts).
-  return trueIntents(out, (x) => Boolean(words[x.clipId]?.some((w) => w.startMs / 1000 >= x.in && w.endMs / 1000 <= x.out)));
+  return trueIntents(out, words);
 }
 
 /**

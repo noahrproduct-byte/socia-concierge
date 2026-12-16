@@ -77,4 +77,9 @@ describe("a correction that changes a cut", () => {
       expect(Math.min(a.end - a.at, b.end - b.at)).toBeGreaterThanOrEqual(0.99);
     }
   });
+  it("a shot moved first takes its own line with it and leaves the others on theirs", () => {
+    const c = cut(); c.text = [{ id: "t1", at: 2, end: 5, text: "Dough rests", role: "mid" }, { id: "t2", at: 11, end: 14, text: "Into the oven", role: "mid" }, { id: "t3", at: 20, end: 23, text: "Ready", role: "mid" }] as never;
+    const e = applyOwnFixes(c, [{ op: "move_cut", index: 3, to: 1 }], clips).edl;
+    expect(e.text.map((t) => [t.text, Math.round(t.at), Math.round(t.end)])).toEqual([["Dough rests", 11, 14], ["Into the oven", 20, 23], ["Ready", 2, 5]]);
+  });
 });

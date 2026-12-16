@@ -7,6 +7,7 @@
 // against the cut, a level is clamped, a theme id must exist, a text line is
 // fitted to its preset. Nothing here calls a model. Pure, unit-tested
 // (instruct.test.ts).
+import { afterEdit } from "./director";
 import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
@@ -438,6 +439,8 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
     const forCheck = clips.map((c) => ({ ...c, silences: null, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: Boolean(c.words?.length) })) as ClipForEdl[];
     out = settleCut(out, forCheck, { keepTransitions: true }).edl;
   }
+  // What this changed was SOCIA's choice no longer: its reason goes (director.ts).
+  if (edl.segments.some((s) => s.intent)) out = afterEdit(edl, out, words);
   return { edl: out, done, skipped, regenerate, ...(regenerateAsk ? { regenerateAsk } : {}), ...(graphics.length ? { graphics } : {}) };
 }
 

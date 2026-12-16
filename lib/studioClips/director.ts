@@ -9,7 +9,7 @@
 // enough to see, the length the person asked for.
 // The switch, the prompt and the answer's fields: directorAsk.ts. Pure, and safe in the browser.
 import type { RawEdl } from "./edl";
-import type { Edl, EdlSegment, SegmentMotion, TransitionKind } from "./types";
+import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "./types";
 
 /** The reason for a long hold, a silence kept, the join into the shot, its camera move (or its stillness) and its speed. */
 export type SegmentIntent = { hold?: string; pause?: string; join?: string; move?: string; speed?: string };
@@ -82,6 +82,9 @@ export function apart(prev: { intent?: SegmentIntent }, s: { intent?: SegmentInt
 }
 
 const NOTE = /^SOCIA chose these on purpose: /;
+type Words = Record<string, Pick<TranscriptWord, "startMs" | "endMs">[] | null | undefined>;
+/** A silence worth keeping a reason for. */
+const QUIET_SEC = 0.8;
 /** A hold is one only past these lengths (pacing.ts PACING), with speech and without. */
 const USUAL_SEC = { speech: 10, silent: 5 };
 
@@ -90,9 +93,12 @@ const USUAL_SEC = { speech: 10, silent: 5 };
  * theme is set on it: a step may have had to undo a choice (two voices at once, the length asked for), and SOCIA never
  * says it did something that isn't there. A cut with no reasons comes back as it was.
  */
-export function trueIntents(edl: Edl, speaks?: (s: EdlSegment) => boolean): Edl {
+export function trueIntents(edl: Edl, words: Words = {}): Edl {
   if (!edl.segments.some((s) => s.intent) && !edl.notes.some((n) => NOTE.test(n))) return edl;
   const segs = edl.segments;
+  const heard = (s: EdlSegment) => (words[s.clipId] ?? []).filter((w) => w.startMs / 1000 >= s.in - 0.05 && w.endMs / 1000 <= s.out + 0.05);
+  // The longest stretch of the shot with no word in it, its two ends included.
+  const quiet = (s: EdlSegment) => { let from = s.in, most = 0; for (const w of heard(s)) { most = Math.max(most, w.startMs / 1000 - from); from = w.endMs / 1000; } return Math.max(most, s.out - from); };
   // A held shot whose pauses were taken out is several pieces of one clip: they are held together.
   const run = (i: number) => {
     const same = (k: number) => segs[k]?.clipId === segs[i].clipId && segs[k]?.intent?.hold === segs[i].intent?.hold;
@@ -104,7 +110,8 @@ export function trueIntents(edl: Edl, speaks?: (s: EdlSegment) => boolean): Edl 
   const segments = segs.map((s, i) => {
     if (!s.intent) return s;
     const gone: (keyof SegmentIntent)[] = [];
-    if (s.intent.hold && run(i) <= (speaks?.(s) ? USUAL_SEC.speech : USUAL_SEC.silent)) gone.push("hold");
+    if (s.intent.hold && run(i) <= (heard(s).length ? USUAL_SEC.speech : USUAL_SEC.silent)) gone.push("hold");
+    if (s.intent.pause && quiet(s) < QUIET_SEC) gone.push("pause");
     if (!i) gone.push("join");
     if (!s.motion?.speed) gone.push("speed");
     return without(s, ...gone);
@@ -113,4 +120,24 @@ export function trueIntents(edl: Edl, speaks?: (s: EdlSegment) => boolean): Edl 
   const notes = edl.notes.filter((n) => !NOTE.test(n));
   if (why.length) notes.push(`SOCIA chose these on purpose: ${why.slice(0, 6).map((w) => w.replace(/[.;]+$/, "")).join("; ")}.`);
   return { ...edl, segments, notes };
+}
+
+/**
+ * After an edit of a finished cut (`before`): a choice the edit changed is no longer SOCIA's reasoned one, so its reason
+ * goes, and the note says what is left. Shots are matched by id. A cut with no reasons comes back as it was.
+ */
+export function afterEdit(before: Edl, after: Edl, words: Words = {}): Edl {
+  if (!after.segments.some((s) => s.intent)) return trueIntents(after, words);
+  const was = new Map(before.segments.map((s) => [s.id, s]));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const segments = after.segments.map((s, i) => {
+    const o = was.get(s.id), j = before.segments.findIndex((x) => x.id === s.id);
+    if (!o || !s.intent) return s;
+    const gone: (keyof SegmentIntent)[] = [];
+    if ((s.transition ?? "cut") !== (o.transition ?? "cut") || after.segments[i - 1]?.id !== before.segments[j - 1]?.id) gone.push("join");
+    if (!same(s.motion?.zoom, o.motion?.zoom) || !same(s.punches, o.punches)) gone.push("move");
+    if (!same(s.motion?.speed, o.motion?.speed)) gone.push("speed");
+    return without(s, ...gone);
+  });
+  return trueIntents({ ...after, segments }, words);
 }

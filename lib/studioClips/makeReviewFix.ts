@@ -28,6 +28,16 @@ function inARow(before: Edl["text"], after: Edl["text"], end: number): Edl["text
   return after.map((t) => now.get(t.id)!);
 }
 
+/** Lines that weren't on together still aren't, where the first can end sooner and be read: none is moved. */
+function shortOfNext(before: Edl["text"], after: Edl["text"]): Edl["text"] {
+  const was = new Map(before.map((t) => [t.id, t]));
+  const apart = (a: string, b: string) => was.get(a)!.end <= was.get(b)!.at + 0.01 || was.get(b)!.end <= was.get(a)!.at + 0.01;
+  return after.map((t) => {
+    const next = Math.min(...after.filter((n) => n.id !== t.id && n.at > t.at && apart(t.id, n.id)).map((n) => n.at));
+    return t.end > next && next - t.at >= minReadSec(t.text) ? { ...t, end: next } : t;
+  });
+}
+
 /** `ops` in the order parseLook gives them (inOrder): numbers and times are those of the cut as the reviewer saw it. */
 export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[] } = {}): { edl: Edl; done: string[]; skipped: string[] } {
   // First what stays in place, on the cut as it was described; then the shots, and everything on them goes along.
@@ -60,7 +70,8 @@ export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], au
     if (to == null) { gone.push(`took off "${t.text.slice(0, 60)}" with its cut`); return []; }
     return [Math.abs(to - t.at) < 0.02 ? t : { ...t, at: to, end: r2(Math.min(end, to + len)) }];
   }) };
-  next.text = inARow(a.edl.text, next.text, end);
+  // With a shot moved or taken out the lines have an order of their own now, the shots': none is moved off its shot.
+  next.text = timed.some((o) => o.op === "move_cut" || o.op === "remove_cut") ? shortOfNext(a.edl.text, next.text) : inARow(a.edl.text, next.text, end);
   if (next.scenes) next.scenes = next.scenes.flatMap((x) => { if (x.atSec == null) return [x]; const to = at(x.atSec, x.dur); if (to == null) { gone.push("took off a graphic with its cut"); return []; } return [{ ...x, atSec: to }]; });
   if (next.broll) next.broll = next.broll.flatMap((x) => { const to = at(x.at, 1); return to == null ? [] : [{ ...x, at: to }]; });
   if (next.audioMix) next.audioMix = { ...next.audioMix, clips: next.audioMix.clips.flatMap((c) => { if (c.src.kind !== "sfx") return [c]; const to = at(c.at, c.dur); return to == null ? [] : [{ ...c, at: to }]; }) };

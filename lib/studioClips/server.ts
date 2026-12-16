@@ -21,7 +21,7 @@ import { checkClipFits, projectTotals, ownerStorageBytes, type FitResult } from 
 import { copyPaths, dedupeByFootage, MAX_COPY, nextPosition, type LibraryClip } from "./library";
 import { opportunityEdl, type AccountContext, type ClipInput, type OnUsage } from "./analysis";
 import { decisionCostFrom, type UsageCall } from "./evals/cutCost";
-import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, partsMeet, type ClipForEdl, type RawEdl } from "./edl";
+import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, partsMeet, trimToMax, type ClipForEdl, type RawEdl } from "./edl";
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
@@ -1281,12 +1281,20 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
   const theme = themeById(themeId ?? edl.theme?.id) ?? themeById(DEFAULT_THEME_ID);
   if (!theme) return edl;
   // A theme the person picked sets every shot; the default one leaves what SOCIA chose for a reason (director.ts).
-  const keepIntent = !themeId || themeId === DEFAULT_THEME_ID || themeId === LEGACY_THEME_ID;
+  // So does the default one where the person changed its joins or its motion themselves.
+  const keepIntent = (!themeId || themeId === DEFAULT_THEME_ID || themeId === LEGACY_THEME_ID) && !(overrides as { motion?: unknown } | undefined)?.motion;
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   // The person's changes on top of the theme (only for the theme they were made on) are applied with it and stay recorded.
   const mine = overrides && Object.keys(overrides).length && themeById(themeId)?.id === theme.id ? { id: theme.id, overrides } : null;
   const resolved = mine ? resolveTheme({ theme: mine }) ?? theme : theme;
-  const themed = mine ? { ...applyTheme(edl, resolved, { words, keepIntent }), theme: mine } : applyTheme(edl, theme, { words, keepIntent });
+  const set = applyTheme(edl, resolved, { words, keepIntent });
+  // The length was fitted to the speeds SOCIA chose: where the theme takes them off, it is fitted again.
+  if (!keepIntent && edl.segments.some((s) => s.intent?.speed) && edlDurationSec(set) > Math.max(set.targetSec.max, edlDurationSec(edl))) {
+    const before = { ...set, segments: set.segments.map((s) => ({ ...s })) };
+    trimToMax(set.segments, new Map(forEdl.map((c) => [c.id, c])), set.targetSec.max);
+    set.text = linesAfterCut(before, set);
+  }
+  const themed = mine ? { ...set, theme: mine } : set;
   if (!keepStyle) return themed;
   // The kept style is recorded on the theme as the person's overrides, so changing the captions later restyles the
   // captions only and the lines keep this style's font and background (see overridesForStyle).

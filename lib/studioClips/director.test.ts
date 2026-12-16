@@ -5,6 +5,7 @@ import { cleanIntent, directed } from "./director";
 import { directorOn, directorSchema } from "./directorAsk";
 import { revalidateEdl, type ClipForEdl, type RawEdl } from "./edl";
 import { checkCut } from "./cutCheck";
+import { applyOps } from "./instruct";
 import { applyTheme } from "./themes/apply";
 import { themeById } from "./themes";
 import { shaped, withDefaultTheme } from "./server";
@@ -135,8 +136,8 @@ describe("what the review of cd1a6043 found", () => {
     expect(purpose(make(raw([{ out: 6 }, { out: 6, transition: "whip", intent: { join: WHY.join } }, {}]), spoken, "talking"))).toBe("");
     expect(purpose(make(raw([{ out: 6, speed: 1.8, intent: { speed: WHY.speed } }, {}, {}]), spoken, "talking"))).toBe("");
     expect(purpose(make(raw([{ out: 2, intent: { hold: WHY.hold, join: WHY.join } }, {}, {}])))).toBe("");
-    const trimmed = make(raw([{}, { out: 25, intent: { hold: WHY.hold } }, {}], { targetSec: { min: 5, max: 12 } }));
-    expect([purpose(trimmed), trimmed.segments.some((s) => s.intent)]).toEqual(["", false]);
+    // A silence claimed where someone talks throughout.
+    expect(purpose(make(raw([{ out: 6, intent: { pause: "the quiet before she answers" } }, {}, {}]), spoken, "talking"))).toBe("");
   });
   it("a silence kept for a reason stays, at the end of a shot and inside speech; a held shot loses its pauses", () => {
     const door = { ...clip("a", 0), silences: [{ start: 3, end: 30 }] } as ClipForEdl;
@@ -172,6 +173,45 @@ describe("what the review of cd1a6043 found", () => {
   });
 });
 
+describe("what the review of 93ca68df found", () => {
+  const sec = (e: { segments: { in: number; out: number; motion?: { speed?: { rate: number } } }[] }) => e.segments.reduce((n, s) => n + (s.out - s.in) / (s.motion?.speed?.rate ?? 1), 0);
+  const purpose = (e: { notes: string[] }) => e.notes.find((n) => n.startsWith("SOCIA chose these on purpose")) ?? "";
+  it("a held shot a little too long for the target is trimmed to fit, not cut to the usual length", () => {
+    const e = make(raw([{}, { out: 16, intent: { hold: WHY.hold } }, {}], { targetSec: { min: 12, max: 20 } }));
+    expect(sec(e)).toBeGreaterThan(17); expect(sec(e)).toBeLessThanOrEqual(21);
+    expect(purpose(e)).not.toBe("");
+  });
+  it("made again with a picked theme that plays it at full speed, it is fitted to the length again", () => {
+    const r = raw([{}, { out: 24, speed: 2, purpose: "development", intent: { hold: WHY.hold, speed: WHY.speed } }, {}], { targetSec: { min: 10, max: 20 } });
+    expect(sec(withDefaultTheme(make(r), silent, null, "clean-minimal"))).toBeLessThanOrEqual(21);
+  });
+  it("words with no gap between them are not said twice, however often it is saved", () => {
+    const words = Array.from({ length: 60 }, (_, i) => ({ text: `w${i}`, startMs: i * 317 + 103, endMs: (i + 1) * 317 + 103, timestampMs: null, confidence: 1 }));
+    const clips = [clip("a", 0, words)];
+    for (let at = 5; at < 7; at += 0.01) {
+      let e = make(raw([{ out: at }, { clipId: "a", in: at, out: 12, move: "push_in", intent: { move: WHY.move } }]), clips, "talking");
+      const first = e.segments.map((s) => [s.in, s.out]);
+      expect(first.length).toBe(2);
+      for (let n = 0; n < 3; n++) e = revalidateEdl(e, clips).edl;
+      expect(e.segments[1].in, `at ${at.toFixed(2)}`).toBe(first[0][1]);
+      expect(e.segments[0].out).toBe(first[0][1]);
+    }
+  });
+  it("a choice changed afterwards loses its reason; the others keep theirs", () => {
+    const e = make(raw([{}, { transition: "whip", intent: { join: WHY.join } }, { move: "push_in", intent: { move: WHY.move } }]));
+    const ic = silent.map((c) => ({ id: c.id, position: c.position, durationSec: c.durationSec, words: c.words }));
+    const cut = applyOps(e, [{ op: "transition", index: 2, kind: "cut" }], ic).edl;
+    expect([purpose(cut).includes(WHY.join), purpose(cut).includes(WHY.move)]).toEqual([false, true]);
+    const gone = applyOps(e, [{ op: "remove_cut", index: 3 }], ic).edl;
+    expect([purpose(gone).includes(WHY.join), purpose(gone).includes(WHY.move)]).toEqual([true, false]);
+  });
+  it("a speed that is refused leaves the take whole, with no fault to report", () => {
+    const one = [clip("a", 0, talk(0, 10))];
+    const e = make(raw([{ out: 4 }, { clipId: "a", in: 4, out: 9, speed: 1.8, intent: { speed: WHY.speed } }]), one, "talking");
+    expect(checkCut(e, one).findings.filter((f) => f.id === "stutter")).toEqual([]);
+  });
+});
+
 it("random cuts with mixed reasons never break what always holds", () => {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -192,7 +232,8 @@ it("random cuts with mixed reasons never break what always holds", () => {
     const e = make(raw(segs, { targetSec: { min: 5, max } }), clips, pick(["process", "talking"]));
     const plain = make(raw(segs.map((s) => ({ ...s, intent: {}, move: "none" })), { targetSec: { min: 5, max } }), clips, "process");
     const sec = (x: typeof e) => x.segments.reduce((a, s) => a + (s.out - s.in) / (s.motion?.speed?.rate ?? 1), 0);
-    if (sec(e) > Math.max(max + 2, sec(plain) + 0.5)) bad.push(`${n}: ${sec(e).toFixed(1)} s of ${max}, ${sec(plain).toFixed(1)} without reasons`);
+    // 3 s: the check's own repair plays a skipped second or two through (cutCheck.ts), in cuts with no reasons too.
+    if (sec(e) > Math.max(max + 3, sec(plain) + 0.5)) bad.push(`${n}: ${sec(e).toFixed(1)} s of ${max}, ${sec(plain).toFixed(1)} without reasons`);
     e.segments.forEach((s, i) => {
       if (s.in < 0 || s.out > 30 || s.out - s.in < 0.3) bad.push(`${n}: shot ${i} ${s.in}-${s.out}`);
       if (s.intent?.speed && !s.motion?.speed) bad.push(`${n}: says it is sped up`);
