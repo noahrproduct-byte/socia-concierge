@@ -13,7 +13,7 @@ export default function MakeVerdictNote({ verdict }: { verdict: MakeVerdict }) {
   return (
     <>
       {wrong.length > 0 && (
-        <div className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /><div><p>SOCIA watched the finished video and {wrong.length === 1 ? "this is still wrong" : `these ${wrong.length} things are still wrong`}:</p>{list(wrong)}</div></div>
+        <div className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /><div><p>{verdict.watched ? "SOCIA watched the finished video and " : "SOCIA couldn't watch the whole video, but "}{wrong.length === 1 ? "this is still wrong" : `these ${wrong.length} things are still wrong`}:</p>{list(wrong)}</div></div>
       )}
       {better.length > 0 && <details className="qe-notes"><summary>What could be better</summary>{list(better)}</details>}
     </>

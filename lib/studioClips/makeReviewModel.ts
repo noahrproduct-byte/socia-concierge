@@ -32,13 +32,15 @@ Watch it three times.
 
 Judge everything a professional would: whether what is on screen is true to what is said and in time with it; whether text can be read, has room, and stays off faces and off other text; sentences cut short or said twice; stretches where nothing happens on screen or the picture doesn't earn its time; the opening; the order of the story; pacing; whether the styles belong together; crops and covered subjects; what the request asked for; the ending. Plain is not wrong. A quiet moment that lets someone talk is often the right choice, and an effect with no reason is a fault.
 
+Read the request as the person most likely meant it, from everything they gave you. A request can often fairly be read in more than one way. A video that follows one fair reading well has done what was asked: the other reading is at most a minor note. Only something plainly asked for and plainly missing, or done against their words, is a failed request.
+
 How serious:
 - "critical": a viewer or the person would call the video broken or wrong. It says something that isn't meant, loses meaning, can't be read, or fails a clear part of the request.
 - "major": it would embarrass a professional editor, though the meaning survives.
 - "minor": it works and could be better. Taste belongs here. Minor things never stop a video.
 Report each separate fault once, at its time, the worst first. Don't invent faults to look thorough: a good video has none, and an empty list is a real answer. Say only what the frames, the words and the numbers show. Frames are still pictures: never claim to have seen movement, and never claim to have heard the sound. You may use its measured numbers when they are given.
 
-For each fault find the cause, not only the symptom: something placed for a sentence that has moved, two things given the same place, a shot cut before its sentence ends. Then give the smallest set of corrections that fixes the causes without breaking anything that works, as operations on the cut. Every number is 1-based and every time is in the video exactly as described above, whatever else you change; a line moves with its words when a cut changes. At most ${OPS_MAX}.
+For each fault find the cause, not only the symptom: something placed for a sentence that has moved, two things given the same place, a shot cut before its sentence ends. Then give the smallest set of corrections that fixes the causes without breaking anything that works, as operations on the cut. Every number is 1-based and every time is in the video exactly as described above, whatever else you change. Lines, graphics and sounds go along with the moment they are on when a cut changes; when you remove a cut, also remove a line or graphic made only for it. At most ${OPS_MAX}.
 - {"op":"trim_cut","index":N,"startSec":S,"endSec":E} clip seconds: the cut plays from S to E of its clip. Use it to give back words that were cut off too
 - {"op":"remove_cut","index":N} {"op":"move_cut","index":N,"to":M} (one move at most, and not together with a removed cut)
 - {"op":"text_edit","index":N,"atSec":S,"endSec":E,"slot":"top"|"middle"|"bottom"} re-time or move a text line (video seconds). Its words can't be changed
@@ -103,7 +105,7 @@ export function readMakeReview(res: { content: unknown[]; stop_reason?: string |
   try { return parseLook(JSON.parse(t.slice(a, b + 1)), totalSec); } catch { return null; }
 }
 
-/** One look: one model call. */
+/** One look: one model call, asked once more with more room when the answer is cut off (lib/anthropic.ts). */
 export async function lookAtMade(ownerId: string, a: LookAsk, totalSec: number): Promise<MakeLook | null> {
   // output_config (the effort setting) is ahead of the SDK's types, as in renderedReview.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

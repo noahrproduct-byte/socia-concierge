@@ -6,11 +6,12 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, clipRows, markQc } from "@/lib/studioClips/server";
 import { playlistForEdit, trackProfiles } from "@/lib/music/tracks";
-import { applyOps, type InstructClip } from "@/lib/studioClips/instruct";
+import type { InstructClip } from "@/lib/studioClips/instruct";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import { cutRefusal, jpegData, soundIn } from "@/lib/studioClips/reviewInput";
 import { QC_VERSION } from "@/lib/studioClips/autoQc";
-import { blocking, LOOK_FRAMES, MAX_FRAMES_CHARS, type MakeIssue } from "@/lib/studioClips/makeReview";
+import { blocking, coversPlan, FILE_FRAMES, LOOK_FRAMES, lookPlan, MAX_FRAMES_CHARS, type MakeIssue } from "@/lib/studioClips/makeReview";
+import { applyOwnFixes } from "@/lib/studioClips/makeReviewFix";
 import { lookAsk } from "@/lib/studioClips/makeReviewAsk";
 import { lookAtMade, makeReviewOn } from "@/lib/studioClips/makeReviewModel";
 import type { Edl } from "@/lib/studioClips/types";
@@ -21,7 +22,7 @@ export const maxDuration = 180;
 /** Every look is a paid call with images: one video takes at most 4 (makeReviewLoop.ts), so this is two goes at one cut an hour. */
 const LOOKS_PER_BUILD_HOUR = 8, LOOKS_PER_HOUR = 40;
 
-// POST { edl, stage: "draft" | "file", asked?, frames: [{ t, why, data }], sound?, before?: { issues, applied } }
+// POST { edl, stage: "draft" | "file", whole?, asked?, frames: [{ t, why, data }], sound?, before?: { issues, applied } }
 //   -> { issues, applied, edl? } | { off: true }
 // SOCIA watches the whole video it made (lib/studioClips/makeReview.ts), drawn before the export or read from the
 // finished file, and works out its own corrections. Nothing is saved here: the corrected cut goes back to the screen
@@ -34,12 +35,14 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
   if (!makeReviewOn(ctx.ownerId)) return NextResponse.json({ off: true });
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; stage?: unknown; asked?: unknown; frames?: unknown; sound?: unknown; before?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; stage?: unknown; whole?: unknown; asked?: unknown; frames?: unknown; sound?: unknown; before?: unknown } | null;
   const refusal = cutRefusal(body?.edl);
   if (refusal || !body?.edl) return NextResponse.json({ error: refusal ?? "No cut to review." }, { status: 400 });
   const edl = body.edl;
   const stage = body.stage === "file" ? "file" as const : "draft" as const;
-  const taken = (Array.isArray(body.frames) ? body.frames : []).slice(0, LOOK_FRAMES).flatMap((f) => {
+  const whole = stage === "draft" || body.whole !== false;
+  const sent = (Array.isArray(body.frames) ? body.frames : []).slice(0, LOOK_FRAMES);
+  const taken = sent.flatMap((f) => {
     const o = f as { t?: unknown; why?: unknown; data?: unknown } | null;
     const data = jpegData(o?.data);
     return !o || typeof o.t !== "number" || !Number.isFinite(o.t) || !data ? [] : [{ t: Math.max(0, o.t), why: typeof o.why === "string" ? o.why.slice(0, 60) : "a frame", data }];
@@ -66,6 +69,8 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
     let built: ReturnType<typeof lookAsk>;
     try { built = lookAsk(edl, clips, { asked: typeof body.asked === "string" && body.asked.trim() ? body.asked.trim() : edl.brief ? storedAskedOf(edl.brief) ?? "" : "", frames: taken, sound, song }); } catch { return NextResponse.json({ error: "That cut couldn't be read." }, { status: 400 }); }
     const { ask, totalSec } = built;
+    // Frames that don't cover the video can't speak for it: refused, so the screen says it wasn't checked.
+    if (!coversPlan(lookPlan(edl, Object.fromEntries(clips.map((c) => [c.id, c.words])), whole ? LOOK_FRAMES : FILE_FRAMES), taken)) return NextResponse.json({ error: "Some of the video couldn't be seen." }, { status: 422 });
     const limited = await perUserLimit(ctx.ownerId, "studio_make_review", LOOKS_PER_HOUR, "checks of your videos") ?? await perUserLimit(`${ctx.ownerId}:${id}`, "studio_make_review", LOOKS_PER_BUILD_HOUR, "checks of this video", ctx.ownerId);
     if (limited) return limited;
     recordFor({ ownerId: ctx.ownerId, wsId, projectId: data.build.projectId, buildId: id });
@@ -79,7 +84,7 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
     // Corrections only for something that is wrong: a better idea alone never changes a video that works.
     if (wrong && look.ops.length) {
       const playlist = await playlistForEdit(ctx.client, ctx.ownerId, wsId).catch(() => undefined);
-      const done = applyOps(edl, look.ops, clips, { playlist });
+      const done = applyOwnFixes(edl, look.ops, clips, { playlist });
       applied = done.done.slice(0, 16);
       if (applied.length && done.edl.segments.length) fixed = cutAfter("SOCIA's corrections to its own video", done.edl, { applied, skipped: done.skipped });
       else applied = [];

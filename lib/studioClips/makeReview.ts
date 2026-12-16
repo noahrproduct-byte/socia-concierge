@@ -116,6 +116,15 @@ export function fitFrames<F extends { data: string }>(frames: F[], maxChars = MA
   return out;
 }
 
+/**
+ * Whether the frames that were got speak for the whole video: the first and the last, no two planned ones in a row
+ * missing, and nearly all of them. Anything less is a video nobody watched, never one that passed.
+ */
+export function coversPlan(plan: { t: number }[], got: { t: number }[]): boolean {
+  const there = plan.map((p) => got.some((g) => Math.abs(g.t - p.t) < 0.35));
+  return plan.length > 0 && there[0] && there.at(-1)! && !there.some((x, i) => !x && i > 0 && !there[i - 1]) && there.filter(Boolean).length >= plan.length * 0.85;
+}
+
 // ------------------------------------------------------------------ the answer ----
 
 export type Severity = "critical" | "major" | "minor";
@@ -140,16 +149,23 @@ export const OPS_MAX = 14;
 
 /**
  * The corrections SOCIA may make to its own cut by itself: cuts trimmed, moved or removed, lines and graphics re-timed,
- * moved or taken off, joins, speed, zoom and levels. Never new words (nobody said them), never everything of a kind at
- * once, never captions off, the look, the song or a remake: those change what the person chose.
+ * moved or taken off, joins, small changes of speed, zoom and levels, the captions' size and place. Never new words
+ * (nobody said them), never everything of a kind at once, never anything silenced, never captions off or restyled, the
+ * look, the song or a remake: those change what the person said or chose.
  */
+const QUIETEST = 0.25;
+const one = (op: { index?: unknown }) => typeof op.index === "number";
 export function ownFix(op: EditOp): boolean {
   switch (op.op) {
-    case "trim_cut": case "remove_cut": case "move_cut": case "transition": case "speed": case "zoom": case "volume": case "music_fade": case "caption_style": case "graphic_edit": return true;
+    case "trim_cut": case "remove_cut": case "move_cut": case "music_fade": return true;
+    case "transition": case "zoom": case "graphic_edit": return one(op);
+    case "speed": return one(op) && op.rate >= 0.8 && op.rate <= 1.5;
+    case "volume": return one(op) && op.level >= QUIETEST;
+    case "caption_style": return Object.keys(op).every((k) => k === "op" || k === "size" || k === "position" || (op as Record<string, unknown>)[k] == null);
     case "text_edit": return op.text == null;
-    case "text_remove": case "graphic_remove": case "sfx_remove": return op.index !== "all";
-    case "sfx_edit": return op.sound == null;
-    case "music": return op.on !== false;
+    case "text_remove": case "graphic_remove": case "sfx_remove": return one(op);
+    case "sfx_edit": return one(op) && op.sound == null && (op.volume == null || op.volume >= QUIETEST);
+    case "music": return op.on == null && (op.volume == null || op.volume >= 0.05);
     default: return false;
   }
 }
@@ -191,4 +207,4 @@ export function parseLook(raw: unknown, totalSec: number): MakeLook | null {
 
 /** Where the review of a made video got to. `not_checked`: no look could be read, so nothing is claimed. */
 export type MakeState = "ready" | "needs_work" | "not_checked";
-export type MakeVerdict = { state: MakeState; issues: MakeIssue[]; /** what SOCIA corrected, in the person's terms */ fixed: string[]; /** looks that were answered */ looks: number };
+export type MakeVerdict = { state: MakeState; issues: MakeIssue[]; /** what SOCIA corrected, in the person's terms */ fixed: string[]; /** looks that were answered */ looks: number; /** the finished file was looked at; false with faults means only its measured check found them */ watched: boolean };

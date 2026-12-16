@@ -775,7 +775,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       onRunning?.(false);
     } catch (e) {
       onRunning?.(false);
-      if ((e as Error)?.name === "AbortError") return;
+      // Stopped: the renderer calls that by its own name.
+      if (signal.aborted || (e as Error)?.name === "AbortError") return;
       setStep(null);
       setError(renderErrorCopy(e));
       setFailedAt(cur);

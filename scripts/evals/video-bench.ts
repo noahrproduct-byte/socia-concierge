@@ -13,10 +13,12 @@
 // frames and render need the development server (--base, default http://localhost:3000) and Google Chrome: the bench
 // page (app/dev/bench-lab) does the drawing. Never imported by a test.
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fail, flag, ledgerPath, list, money, optionRefusal, plainSender, priorSpendArg, refusal, value } from "./guarded";
+import { exitOnStop, fail, flag, ledgerPath, list, money, optionRefusal, plainSender, priorSpendArg, refusal, value } from "./guarded";
+import { latestByCall, requestHash, spentSoFar, takeLock, type LedgerLine } from "../../lib/studioClips/evals/evalRun";
 import type { Edl, TranscriptWord } from "../../lib/studioClips/types";
 import type { LookAsk } from "../../lib/studioClips/makeReviewModel";
 import type { Bench, BenchCase } from "../../components/studio/BenchLab";
@@ -121,7 +123,7 @@ async function review() {
   const jobs = looks.flatMap((l) => Array.from({ length: repeat }, (_, k) => {
     const params = makeReviewParams(l.ask) as unknown as Record<string, unknown> & { model: string };
     const s = sizeOf(params as never);
-    return { name: l.name, round: k + 1, totalSec: l.totalSec, params, size: { ...s, chars: s.chars + s.images * IMAGE_CHARS } };
+    return { name: l.name, hash: requestHash(params as never), round: k + 1, totalSec: l.totalSec, params, size: { ...s, chars: s.chars + s.images * IMAGE_CHARS } };
   }));
   const price = priceOf(jobs[0].params.model), worst = jobs.reduce((n, j) => n + worstCaseUsd(j.size, price), 0);
   console.log(`${jobs.length} call${jobs.length === 1 ? "" : "s"} on ${jobs[0].params.model}. Worst case ${money(worst)} together.`);
@@ -129,22 +131,28 @@ async function review() {
   const budget = Number(value("--budget") ?? stop("Give --budget <dollars>: the most every run on this ledger may have spent together."));
   const out = resolve(value("--out")!), ledger = ledgerPath(out);
   mkdirSync(dirname(out), { recursive: true });
-  const spent = (existsSync(ledger) ? readFileSync(ledger, "utf8").split("\n").filter(Boolean).map((l) => Number((JSON.parse(l) as { usd?: number }).usd) || 0) : []).reduce((a, b) => a + b, 0) + (priorSpendArg() ?? 0);
-  const guard = new SpendGuard(budget, price, spent);
-  console.log(`Already spent on this ledger: ${money(spent)} of ${money(budget)}.`);
+  // One run at a time on this ledger, and a call is written down at its worst case before it is sent (evalRun.ts).
+  const unlock = takeLock(ledger, { runner: "video-bench", what: "ledger" });
+  process.once("exit", unlock); exitOnStop();
+  const spent = (existsSync(ledger) ? readFileSync(ledger, "utf8").split("\n").filter(Boolean).map((l, i) => { const x = JSON.parse(l) as LedgerLine; return { ...x, callId: x.callId ?? `line ${i}` }; }) : []);
+  const spentBefore = spentSoFar(latestByCall(spent), []) + (priorSpendArg() ?? 0);
+  const guard = new SpendGuard(budget, price, spentBefore);
+  console.log(`Already spent on this ledger: ${money(spentBefore)} of ${money(budget)}.`);
   const send = await plainSender();
   const results: Row[] = existsSync(out) ? json<Row[]>(out) : [];
   for (const j of jobs) {
-    if (results.some((r) => r.name === j.name && r.round === j.round && r.look)) { console.log(`${j.name} ${j.round}: already answered, kept.`); continue; }
+    if (results.some((r) => r.hash === j.hash && r.round === j.round && r.look)) { console.log(`${j.name} ${j.round}: already answered, kept.`); continue; }
     const ok = guard.allows([j.size], [price]);
     if (!ok.ok) { console.log(`Not sent: ${ok.reason}`); break; }
-    const t0 = Date.now();
+    const t0 = Date.now(), callId = randomUUID();
+    const line = (status: LedgerLine["status"], usd: number, basis: LedgerLine["basis"], usage: LedgerLine["usage"]) => appendFileSync(ledger, `${JSON.stringify({ callId, runner: "video-bench", key: `${j.name}/${j.round}`, at: new Date().toISOString(), status, model: j.params.model, usage, usd, basis } satisfies LedgerLine)}\n`);
+    line("sending", worstCaseUsd(j.size, price), "reserved worst case (no answer recorded yet)", null);
     const res = (await send({ ...j.params, system: wellFormed(j.params.system), messages: wellFormed(j.params.messages) } as never)) as { content: unknown[]; stop_reason?: string; usage?: Record<string, number> };
     const cost = guard.record(j.params.model, res.usage ?? null, j.size);
-    appendFileSync(ledger, `${JSON.stringify({ at: new Date().toISOString(), runner: "video-bench", task: "studio_make_review", model: j.params.model, usd: cost.usd, basis: cost.basis })}\n`);
+    line("answered", cost.usd, res.usage ? "usage" : "worst case (no usage returned)", (res.usage ?? null) as LedgerLine["usage"]);
     const look = readMakeReview(res, j.totalSec);
     // Kept as answered even when it can't be read: it was paid for, and an unreadable answer is a result.
-    results.push({ name: j.name, round: j.round, usd: cost.usd, ms: Date.now() - t0, stop: res.stop_reason, look, ...(look ? {} : { raw: res.content }) });
+    results.push({ name: j.name, hash: j.hash, round: j.round, usd: cost.usd, ms: Date.now() - t0, stop: res.stop_reason, look, ...(look ? {} : { raw: res.content }) });
     writeFileSync(out, JSON.stringify(results, null, 2));
     console.log(`${j.name} ${j.round}: ${look ? `${look.issues.map((i) => i.severity).join(", ") || "nothing wrong"}` : "not readable"}. ${money(cost.usd)}, ${Math.round((Date.now() - t0) / 1000)}s`);
   }

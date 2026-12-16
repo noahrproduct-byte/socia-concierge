@@ -26,8 +26,10 @@ vi.mock("@/lib/studioClips/makeReviewModel", async (orig) => ({ ...(await orig<t
 
 process.env.ANTHROPIC_API_KEY = "test";
 const { POST } = await import("./route");
+const { lookPlan } = await import("@/lib/studioClips/makeReview");
 const call = (body: unknown) => POST(new Request("https://sociaos.com/x", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id: BUILD }) });
-const frames = (n = 3, data = JPEG) => Array.from({ length: n }, (_, i) => ({ t: i, why: "in between", data }));
+/** Every frame the cut is looked at by. */
+const frames = (n = 99, data = JPEG) => lookPlan(cut() as never, { c1: words }).slice(0, n).map((p) => ({ ...p, data }));
 const PASS = { summary: "Fine.", issues: [], ops: [] };
 const WRONG = { summary: "A figure sits over other words.", issues: [{ severity: "critical", at: 1, what: "25% off shows while agencies are named.", cause: "the line moved" }], ops: [{ op: "text_remove", index: 1 }] };
 
@@ -54,8 +56,11 @@ describe("who and when", () => {
   it("refuses a bad request before any paid call or count", async () => {
     expect((await call({})).status).toBe(400);
     expect((await call({ edl: cut(), frames: [] })).status).toBe(400);
-    expect((await call({ edl: cut(), frames: frames(2, "iVBORw0KGgo") })).status).toBe(400);
+    expect((await call({ edl: cut(), frames: frames(99, "iVBORw0KGgo") })).status).toBe(400);
     expect((await call({ edl: { ...cut(), segments: [{ ...cut().segments[0], clipId: "other" }] }, frames: frames() })).status).toBe(409);
+    // Part of the video, or one frame of it that can't be read at the start: not a look at the video.
+    expect((await call({ edl: cut(), frames: frames(3) })).status).toBe(422);
+    expect((await call({ edl: cut(), frames: frames().map((f, i) => (i ? f : { ...f, data: "x" })) })).status).toBe(422);
     expect([s.asks.length, s.limit.length]).toEqual([0, 0]);
   });
   it("counts each look for the account and for this one video, both paid by the owner", async () => {
@@ -71,7 +76,7 @@ describe("one look", () => {
   it("gives the model the request, and each frame beside what is on screen and being said", async () => {
     await call({ edl: cut(), asked: "Make an ad", frames: frames(), stage: "draft" });
     expect(s.asks[0]).toMatchObject({ asked: "Make an ad", stage: "draft", sound: [] });
-    expect(s.asks[0].frames[1].label).toMatch(/25% off.*being said: "no expensive agencies/);
+    expect(s.asks[0].frames.map((f) => f.label).join("\n")).toMatch(/25% off.*being said: "no expensive agencies/);
   });
   it("sends SOCIA's corrections back unsaved, with what was done", async () => {
     s.look = WRONG;
@@ -89,7 +94,7 @@ describe("one look", () => {
   it("records the look at the finished file, so the editor doesn't pay for the same question again", async () => {
     await call({ edl: cut(), frames: frames(), stage: "file", sound: [{ rmsDb: -18, peakDb: -3 }] });
     expect(s.asks[0].sound.length).toBeGreaterThan(0);
-    expect(s.marked).toMatchObject([{ looked: { frames: 3, sound: true } }]);
+    expect(s.marked).toMatchObject([{ looked: { frames: frames().length, sound: true } }]);
   });
   it("an answer nobody can read, or a failed call, is an error: never an empty list of faults", async () => {
     s.look = null; const a = await call({ edl: cut(), frames: frames() });

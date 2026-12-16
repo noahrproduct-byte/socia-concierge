@@ -7,7 +7,7 @@ import { prepareRender, renderBuild } from "./renderBuild";
 import { sampleComposition } from "./sampleComposition";
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { renderFaults } from "@/lib/studioClips/renderCheck";
-import { FILE_FRAMES, fitFrames, LOOK_FRAMES, lookPlan, type MakeIssue, type MakeVerdict } from "@/lib/studioClips/makeReview";
+import { coversPlan, FILE_FRAMES, fitFrames, LOOK_FRAMES, lookPlan, type MakeIssue, type MakeVerdict } from "@/lib/studioClips/makeReview";
 import { makeReviewed, type Looked } from "@/lib/studioClips/makeReviewLoop";
 import type { BuildPlayerData, Edl } from "@/lib/studioClips/types";
 
@@ -35,19 +35,24 @@ export async function renderReviewed(data: BuildPlayerData, opts: {
         else { const p = await prepareRender(withCut(edl)); frames = await sampleComposition(p.edl, p.withTracks, picks, opts.signal); }
       } catch { frames = []; }
       stop();
-      // Too few frames to speak for the whole video: not looked at, rather than passed on a glimpse.
-      if (frames.length < Math.ceil(picks.length * 0.6)) return null;
+      const sent = fitFrames(frames.map(({ t, why, data: d }) => ({ t, why, data: d })));
+      // Frames that don't cover the video: not looked at, rather than passed on part of it.
+      if (!coversPlan(picks, sent)) { opts.onStep?.(null); return null; }
       const res = await fetch(`/api/studio/builds/${data.build.id}/make-review`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: opts.signal,
-        body: JSON.stringify({ edl, stage: ask.stage, asked: opts.asked, frames: fitFrames(frames.map(({ t, why, data: d }) => ({ t, why, data: d }))), ...(ask.out?.report?.sound ? { sound: ask.out.report.sound } : {}), ...(ask.before ? { before: ask.before } : {}) }),
+        body: JSON.stringify({ edl, stage: ask.stage, whole: ask.whole, asked: opts.asked, frames: sent, ...(ask.out?.report?.sound ? { sound: ask.out.report.sound } : {}), ...(ask.before ? { before: ask.before } : {}) }),
       }).catch(() => null);
       stop();
       const j = res?.ok ? ((await res.json().catch(() => null)) as { issues?: MakeIssue[]; applied?: string[]; edl?: Edl } | null) : null;
       opts.onStep?.(null);
       return j && Array.isArray(j.issues) ? ({ issues: j.issues, applied: j.applied ?? [], edl: j.edl ?? null } satisfies Looked<Edl>) : null;
     },
-    async save(edl) { opts.onStep?.("Fixing what it found"); const kept = await opts.save(edl); stop(); return kept; },
-    async render(edl) { opts.onStep?.(null); return renderBuild(withCut(edl), { signal: opts.signal, onProgress: opts.onProgress }); },
-    faults: (out) => renderFaults(out.report).map((f) => f.detail),
+    async save(edl, back) { opts.onStep?.(back ? "Keeping the better version" : "Fixing what it found"); const kept = await opts.save(edl); stop(); return kept; },
+    async render(edl) {
+      opts.onStep?.(null);
+      // The renderer's own words for a stop are not a failed export: the person pressed Stop.
+      return renderBuild(withCut(edl), { signal: opts.signal, onProgress: opts.onProgress }).catch((e) => { stop(); throw e; });
+    },
+    faults: (out) => (out.report ? renderFaults(out.report).map((f) => f.detail) : null),
   });
 }
