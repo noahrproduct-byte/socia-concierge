@@ -6,6 +6,7 @@ import { fitTextToShots } from "./cutCheck";
 import { applyOps, type EditOp, type InstructClip } from "./instruct";
 import { nextMoment } from "./keepWords";
 import { outputSpans } from "./outputTime";
+import { minReadSec } from "./pacing";
 import { timeline } from "./timeline";
 import type { Edl } from "./types";
 
@@ -13,6 +14,19 @@ import type { Edl } from "./types";
 const KEEP_SHARE = 0.5;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const RETIMES: EditOp["op"][] = ["trim_cut", "remove_cut", "move_cut", "speed"];
+
+/** Lines that were one after the other still are, inside the video: one that now runs into the next ends sooner, or starts sooner where it would be too short to read. */
+function inARow(before: Edl["text"], after: Edl["text"], end: number): Edl["text"] {
+  const was = new Map(before.map((t) => [t.id, t])), now = new Map(after.map((t) => [t.id, t]));
+  const late = [...after].sort((x, y) => was.get(y.id)!.at - was.get(x.id)!.at);
+  late.forEach((t, i) => {
+    const limit = Math.min(end, ...late.slice(0, i).filter((n) => was.get(t.id)!.end <= was.get(n.id)!.at + 0.01).map((n) => now.get(n.id)!.at));
+    if (t.end <= limit + 0.01) return;
+    const to = r2(Math.max(0.5, limit)), at = r2(Math.max(0, Math.min(t.at, to - Math.min(t.end - t.at, minReadSec(t.text)))));
+    now.set(t.id, { ...t, at, end: to });
+  });
+  return after.map((t) => now.get(t.id)!);
+}
 
 /** `ops` in the order parseLook gives them (inOrder): numbers and times are those of the cut as the reviewer saw it. */
 export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[] } = {}): { edl: Edl; done: string[]; skipped: string[] } {
@@ -46,6 +60,7 @@ export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], au
     if (to == null) { gone.push(`took off "${t.text.slice(0, 60)}" with its cut`); return []; }
     return [Math.abs(to - t.at) < 0.02 ? t : { ...t, at: to, end: r2(Math.min(end, to + len)) }];
   }) };
+  next.text = inARow(a.edl.text, next.text, end);
   if (next.scenes) next.scenes = next.scenes.flatMap((x) => { if (x.atSec == null) return [x]; const to = at(x.atSec, x.dur); if (to == null) { gone.push("took off a graphic with its cut"); return []; } return [{ ...x, atSec: to }]; });
   if (next.broll) next.broll = next.broll.flatMap((x) => { const to = at(x.at, 1); return to == null ? [] : [{ ...x, at: to }]; });
   if (next.audioMix) next.audioMix = { ...next.audioMix, clips: next.audioMix.clips.flatMap((c) => { if (c.src.kind !== "sfx") return [c]; const to = at(c.at, c.dur); return to == null ? [] : [{ ...c, at: to }]; }) };

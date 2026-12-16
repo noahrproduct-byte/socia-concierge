@@ -111,9 +111,10 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
     if (!clip) return;
     const label = clipLabel(clip.position);
     // Start on the action, stop when the sound stops.
-    const inT = actionStart(clip, s.in, s.out);
+    const quiet = Boolean(s.intent?.pause);
+    const inT = quiet ? s.in : actionStart(clip, s.in, s.out);
     if (inT > s.in + 0.05) { changes.push({ segmentId: s.id, what: `${label} starts at ${inT.toFixed(1)}s, where the sound starts, instead of ${s.in.toFixed(1)}s.` }); s.in = inT; }
-    const outT = actionEnd(clip, s.in, s.out);
+    const outT = quiet ? s.out : actionEnd(clip, s.in, s.out);
     if (outT < s.out - 0.05) { changes.push({ segmentId: s.id, what: `${label} ends at ${outT.toFixed(1)}s, after its last sound, instead of ${s.out.toFixed(1)}s.` }); s.out = outT; }
     // No cut drags.
     const genreCap = edl.genre ? PACING.genreSilentMaxSec[edl.genre] : undefined;

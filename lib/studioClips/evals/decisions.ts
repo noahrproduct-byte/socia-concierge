@@ -67,7 +67,7 @@ import type { TechniqueCategory } from "@/lib/editingKnowledge/types";
 import type { EvalJob, Params } from "./evalRun";
 import { LEVELS, type Level } from "./levels";
 import { briefFloorSec, fillCut } from "../reference";
-import { edlDurationSec } from "../edl";
+import { edlDurationSec, partsMeet } from "../edl";
 import { HOUSE_PACING } from "../houseStyle";
 import { QUIET_ROOM_VOLUME } from "../teach";
 import { clipLabel } from "../types";
@@ -568,7 +568,8 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
-  let out: Edl = { ...repaired, segments, text: linesAfterCut(repaired, { ...repaired, segments }) };
+  const met = partsMeet(segments, new Map(forEdl.map((c) => [c.id, c])));
+  let out: Edl = { ...repaired, segments: met, text: linesAfterCut(repaired, { ...repaired, segments: met }) };
   // In a cut with speech, the shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, words);
   out = quiet.edl;

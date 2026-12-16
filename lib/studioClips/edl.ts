@@ -9,7 +9,7 @@ import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, pre
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
-import { cleanIntent } from "./director";
+import { apart, cleanIntent, without } from "./director";
 import { sanitizeMotion, segmentFrames } from "./motion";
 import { isThemeId } from "./themes";
 import { resolveTheme } from "./themes/apply";
@@ -116,7 +116,7 @@ export type RawEdl = {
   segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown; /** the cut model's playback rate, 1 to 2 (a speed-up) */ speed?: number; /** the director's camera move and reasons (director.ts) */ move?: string; intent?: unknown }[];
   style?: unknown;
   /** `said`: the spoken words a line belongs to, copied from the transcript; its time is worked out from them (lineTiming.ts). */
-  text?: { at: number; end?: number; text: string; said?: string; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
+  text?: { at: number; end?: number; text: string; said?: string; onWords?: boolean; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
   enhance?: { clipId: string; kind: string; amount?: string; why?: string }[];
   cta?: string | null;
   music?: string | null;
@@ -174,6 +174,26 @@ export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out"): numbe
     if (best != null) out = best;
   }
   return r2(clamp(out, 0, clip.durationSec));
+}
+
+/**
+ * Where two parts of one take meet with nothing skipped (director.ts `apart`), they meet between two words: a point that
+ * falls a hair inside one would be moved to either side of it at the next save, and the word said twice. Others as they are.
+ */
+export function partsMeet<S extends Pick<EdlSegment, "clipId" | "in" | "out" | "intent">>(segments: S[], byId: Map<string, ClipForEdl>): S[] {
+  let out = segments;
+  for (let i = 1; i < segments.length; i++) {
+    const prev = out[i - 1], s = out[i], clip = byId.get(s.clipId);
+    if (!clip || prev.clipId !== s.clipId || Math.abs(s.in - prev.out) > 0.02 || !apart(prev, s)) continue;
+    const holds = (t: number) => t - prev.in >= EDL_DEFAULTS.minSegmentSec && s.out - t >= EDL_DEFAULTS.minSegmentSec && snapTime(t, clip, "in") === t && snapTime(t, clip, "out") === t;
+    for (let k = 0; k <= 150; k++) {
+      const t = [r2(prev.out + k / 100), r2(prev.out - k / 100)].find(holds);
+      if (t == null) continue;
+      if (t !== prev.out || t !== s.in) { out = [...out]; out[i - 1] = { ...prev, out: t }; out[i] = { ...s, in: t }; }
+      break;
+    }
+  }
+  return out;
 }
 
 const median = (xs: number[]): number | null => {
@@ -292,15 +312,19 @@ export const STYLE_LENGTH_NOTE = /^Your editing style says your videos run /;
 
 export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>, maxSec: number): number {
   let total = edlDurationSec({ segments });
-  for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
+  const held = (s: EdlSegment) => Boolean(s.intent?.hold || s.intent?.pause);
+  // Shots held for a reason give way last, the opener after the others, and are then no longer held (director.ts).
+  for (const pass of ["usual", "held", "opener"] as const) for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
     const s = segments[i];
-    // An opener held for a reason isn't capped by the pacing, so it gives way here, last.
-    if (s.role === "opener" && !s.intent?.hold) continue;
+    if (pass === "usual" ? s.role === "opener" || held(s) : !held(s) || (s.role === "opener") !== (pass === "opener")) continue;
     const clip = byId.get(s.clipId);
     if (!clip) continue;
     const canCut = s.out - s.in - EDL_DEFAULTS.minSegmentSec;
-    const cut = Math.min(canCut, total - maxSec);
-    if (cut > 0) { s.out = snapTime(s.out - cut, clip, "out"); total = edlDurationSec({ segments }); }
+    const cut = Math.min(canCut, (total - maxSec) * (s.intent ? s.motion?.speed?.rate ?? 1 : 1));
+    if (cut > 0) {
+      s.out = snapTime(s.out - cut, clip, "out"); total = edlDurationSec({ segments });
+      if (pass !== "usual") segments[i] = without(s, "hold", "pause");
+    }
   }
   return total;
 }
@@ -340,12 +364,12 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);
     // How it comes in from the cut before: kept when it's one the renderer has; a hard cut otherwise.
     const transition = segments.length && isTransition(s.transition) && s.transition !== "cut" ? s.transition : undefined;
+    const intent = cleanIntent(s.intent);
     // The cut model asks for a speed-up with a plain rate (fast steps of a process: Noah, 2026-12-11); motion set elsewhere
     // wins. Never on a shot where someone is heard (a sped-up voice), nor on the hook, the payoff or the close.
-    const speedOk = typeof s.speed === "number" && s.speed >= 1.1 && s.purpose !== "hook" && s.purpose !== "payoff" && s.purpose !== "close" && wordsHeardIn({ in: inT, out: outT, volume }, clip.words) === 0;
+    const speedOk = typeof s.speed === "number" && s.speed >= 1.1 && (Boolean(intent?.speed) || (s.purpose !== "hook" && s.purpose !== "payoff" && s.purpose !== "close")) && wordsHeardIn({ in: inT, out: outT, volume }, clip.words) === 0;
     const motion = sanitizeMotion(speedOk ? { speed: { rate: Math.min(2, s.speed as number), rampSec: 0.15 }, ...(s.motion as object | undefined) } : s.motion, inT, outT);
     const stab = s.stabilize && typeof s.stabilize === "object" && isStabilizeStrength((s.stabilize as { strength?: unknown }).strength) ? { strength: (s.stabilize as { strength: StabilizeStrength }).strength } : null;
-    const intent = cleanIntent(s.intent);
     segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}), ...(intent ? { intent } : {}) });
   });
   if (segments.length) {
@@ -384,7 +408,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;
       const slot = asked && asked !== preset.slot ? asked : undefined;
       const shortened = fit.shortened || t.shortened === true;
-      return { id: `t${i + 1}`, at, end, text: fit.text, role, presetId: preset.id, ...(slot ? { slot } : {}), ...(shortened ? { shortened: true as const } : {}) };
+      return { id: `t${i + 1}`, at, end, text: fit.text, role, presetId: preset.id, ...(slot ? { slot } : {}), ...(shortened ? { shortened: true as const } : {}), ...(t.onWords === true ? { onWords: true as const } : {}) };
     });
 
   const inCut = clips.filter((c) => segments.some((s) => s.clipId === c.id));
@@ -432,7 +456,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     height: edited.height,
     segments: edited.segments.map((s) => ({ clipId: s.clipId, in: s.in, out: s.out, role: s.role, note: s.note, frame: s.frame, volume: s.volume, transition: s.transition, sound: s.sound, purpose: s.purpose, voiceTail: s.voiceTail, punches: s.punches, motion: s.motion, stabilize: s.stabilize, intent: s.intent })),
     style: edited.style,
-    text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened })),
+    text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened, onWords: t.onWords })),
     enhance: edited.enhance.map((e) => ({ clipId: e.clipId, kind: e.kind, amount: e.amount, why: e.why })),
     cta: edited.cta, music: edited.music, caption: edited.caption,
     // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.

@@ -15,7 +15,7 @@
 // A person who names a transition in their own words keeps every join as
 // given. Pure, unit-tested (joins.test.ts).
 import type { ClipForEdl } from "./edl";
-import { blends, type SegmentIntent } from "./director";
+import { blends, without, type SegmentIntent } from "./director";
 import type { TransitionKind } from "./types";
 
 /** Speech this close to a join (seconds, either side) counts as talking across it. */
@@ -69,6 +69,7 @@ export function decideJoins<T extends Seg>(segments: T[], clips: Pick<ClipForEdl
       joins.push({ index: i, transition: s.transition ?? "cut", why: "directed" });
       return s;
     }
+    s = without(s, "join");
     if (speech) {
       joins.push({ index: i, transition: "cut", why: "speech" });
       const { transition: _t, ...rest } = s; void _t;

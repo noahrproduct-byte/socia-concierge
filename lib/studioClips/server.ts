@@ -21,7 +21,7 @@ import { checkClipFits, projectTotals, ownerStorageBytes, type FitResult } from 
 import { copyPaths, dedupeByFootage, MAX_COPY, nextPosition, type LibraryClip } from "./library";
 import { opportunityEdl, type AccountContext, type ClipInput, type OnUsage } from "./analysis";
 import { decisionCostFrom, type UsageCall } from "./evals/cutCost";
-import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, type ClipForEdl, type RawEdl } from "./edl";
+import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, partsMeet, type ClipForEdl, type RawEdl } from "./edl";
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
@@ -30,7 +30,6 @@ import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
 import { linesAfterCut, timeToWords } from "./lineTiming";
-import { intentNote } from "./director";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1222,8 +1221,6 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;
-  const onPurpose = intentNote(edl.segments);
-  if (onPurpose) edl.notes = [...edl.notes, onPurpose];
   if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
   return edl;
 }
@@ -1254,7 +1251,8 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
-  let out: Edl = { ...repaired, segments, text: linesAfterCut(repaired, { ...repaired, segments }) };
+  const met = partsMeet(segments, new Map(forEdl.map((c) => [c.id, c])));
+  let out: Edl = { ...repaired, segments: met, text: linesAfterCut(repaired, { ...repaired, segments: met }) };
   // In a cut with speech, the shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, words);
   out = quiet.edl;
@@ -1282,11 +1280,13 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
 export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle | null, themeId?: string | null, overrides?: NonNullable<Edl["theme"]>["overrides"]): Edl {
   const theme = themeById(themeId ?? edl.theme?.id) ?? themeById(DEFAULT_THEME_ID);
   if (!theme) return edl;
+  // A theme the person picked sets every shot; the default one leaves what SOCIA chose for a reason (director.ts).
+  const keepIntent = !themeId || themeId === DEFAULT_THEME_ID || themeId === LEGACY_THEME_ID;
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   // The person's changes on top of the theme (only for the theme they were made on) are applied with it and stay recorded.
   const mine = overrides && Object.keys(overrides).length && themeById(themeId)?.id === theme.id ? { id: theme.id, overrides } : null;
   const resolved = mine ? resolveTheme({ theme: mine }) ?? theme : theme;
-  const themed = mine ? { ...applyTheme(edl, resolved, { words, keepIntent: true }), theme: mine } : applyTheme(edl, theme, { words, keepIntent: true });
+  const themed = mine ? { ...applyTheme(edl, resolved, { words, keepIntent }), theme: mine } : applyTheme(edl, theme, { words, keepIntent });
   if (!keepStyle) return themed;
   // The kept style is recorded on the theme as the person's overrides, so changing the captions later restyles the
   // captions only and the lines keep this style's font and background (see overridesForStyle).

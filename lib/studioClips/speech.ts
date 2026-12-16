@@ -16,7 +16,7 @@
 // Nothing is reworded or reordered: every word left is a word that was said,
 // where it was said. A cut that would leave a piece too short to play is
 // skipped. Pure, unit-tested (speech.test.ts).
-import type { SegmentIntent } from "./director";
+import { without, type SegmentIntent } from "./director";
 import type { TranscriptWord, EdlSegment, SegmentMotion } from "./types";
 
 export const SPEECH = {
@@ -230,18 +230,6 @@ export function speechJump(words: TranscriptWord[] | null | undefined, a: number
 
 export type SpeechEditResult<S> = { segments: S[]; removed: { why: SpeechCutWhy; sec: number }[] };
 
-/**
- * A cut's shots with their speech tightened: each talking shot split around
- * the stretches to take out. The first piece keeps the shot's transition and
- * role; the pieces after it join with hard cuts (jump cuts).
- */
-/** A piece made by taking a pause out comes in on its own plain cut: the reason belongs to the join before the whole shot. */
-function dropJoinReason(s: { intent?: SegmentIntent }) {
-  if (!s.intent?.join) return;
-  const { join: _j, ...rest } = s.intent; void _j;
-  if (Object.keys(rest).length) s.intent = rest; else delete s.intent;
-}
-
 /** A slow move chosen for a shot runs on across the pieces the shot is tightened into, instead of starting again in each. */
 function partOfMove<S>(piece: S, from: number, to: number): S {
   const p = piece as { intent?: SegmentIntent; motion?: SegmentMotion };
@@ -251,6 +239,11 @@ function partOfMove<S>(piece: S, from: number, to: number): S {
   return { ...piece, motion: { ...p.motion, zoom: { ...z, from: at(from), to: at(to), ease: "linear" } } };
 }
 
+/**
+ * A cut's shots with their speech tightened: each talking shot split around
+ * the stretches to take out. The first piece keeps the shot's transition and
+ * role; the pieces after it join with hard cuts (jump cuts).
+ */
 export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "out" | "role" | "transition">>(segments: S[], words: Record<string, TranscriptWord[] | null | undefined>, pace: SpeechPace = "tight"): SpeechEditResult<S> {
   const minCut = pace === "jump" ? JUMP.minCutSec : SPEECH.minCutSec;
   const minPiece = pace === "jump" ? JUMP.minPieceSec : SPEECH.minPieceSec;
@@ -258,6 +251,8 @@ export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "
   const cache = new Map<string, SpeechCut[]>();
   const out: S[] = [];
   for (const s of segments) {
+    // A silence kept for a reason: the shot is left as it is, pauses and all (director.ts).
+    if ((s as { intent?: SegmentIntent }).intent?.pause) { out.push({ ...s }); continue; }
     const cuts = (cache.get(s.clipId) ?? cache.set(s.clipId, speechCuts(words[s.clipId], pace)).get(s.clipId)!)
       .map((c) => ({ ...c, start: Math.max(c.start, s.in), end: Math.min(c.end, s.out) }))
       .filter((c) => c.end - c.start >= minCut);
@@ -278,9 +273,10 @@ export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "
     let done = 0;
     pieces.forEach((p, k) => {
       const piece = partOfMove({ ...s, in: r2(p.in), out: r2(p.out) } as S, done / whole, (done += p.out - p.in) / whole);
-      if (k) { delete (piece as { transition?: unknown }).transition; dropJoinReason(piece as { intent?: SegmentIntent }); if (piece.role === "opener") piece.role = "body"; }
+      if (k) { delete (piece as { transition?: unknown }).transition; if (piece.role === "opener") piece.role = "body"; }
       if (k < pieces.length - 1 && piece.role === "ending") piece.role = "body";
-      out.push(piece);
+      // A piece made by taking a pause out comes in on its own plain cut: the reason is for the join before the whole shot.
+      out.push(k ? without(piece as S & { intent?: SegmentIntent }, "join") : piece);
     });
   }
   out.forEach((s, i) => { s.id = `s${i + 1}`; });

@@ -4,6 +4,7 @@
 // file is the slice the model passes read. Honesty rules in analysis.ts still
 // win: nothing here licenses an invented fact or an out-of-range timestamp.
 
+import { apart } from "./director";
 import type { ClipForEdl } from "./edl";
 import { edlDurationSec, trimToMax } from "./edl";
 import type { Edl, EdlSegment, TransitionKind } from "./types";
@@ -121,7 +122,7 @@ export function applyHouseStyle(edl: Edl, clips: ClipForEdl[], opts: { /** the c
   if (genre === "one_take_skit" && segments.length > 1) {
     const same = segments.every((s) => s.clipId === segments[0].clipId);
     const contiguous = segments.every((s, i) => i === 0 || Math.abs(s.in - segments[i - 1].out) <= 0.05);
-    if (same && contiguous) {
+    if (same && contiguous && !segments.some((s, i) => i && apart(segments[i - 1], s))) {
       const first = segments[0], last = segments[segments.length - 1];
       segments = [{ ...first, out: last.out, role: "opener" }];
       changes.push({ rule: "one_take", what: `${label(first)} runs as one shot, ${first.in.toFixed(1)}–${last.out.toFixed(1)}s, instead of ${edl.segments.length} cuts: a skit works because nothing was cut.` });
@@ -158,7 +159,8 @@ export function applyHouseStyle(edl: Edl, clips: ClipForEdl[], opts: { /** the c
   // 2026-11-26 this check never saw it, and a cut asked for at "25 to 30 seconds, every clip" was trimmed to 14 s
   // with four of nine clips left out.
   const band = HOUSE_PACING[genre].lengthSec;
-  if (!edl.brief && !opts.briefed && targetSec.max > band[1]) {
+  // Nor where a shot is held for a reason: the usual length of the kind is advice (director.ts).
+  if (!edl.brief && !opts.briefed && targetSec.max > band[1] && !segments.some((s) => s.intent?.hold || s.intent?.pause)) {
     targetSec = { min: Math.min(targetSec.min, band[0]), max: band[1] };
     const before = edlDurationSec({ segments });
     if (before > band[1]) {

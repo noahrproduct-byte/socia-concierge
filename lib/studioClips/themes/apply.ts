@@ -6,7 +6,7 @@
 // therefore instant and reversible, and the person's own changes on top of a
 // theme are kept as a diff (edl.theme.overrides) that "Reset to theme"
 // clears. Pure, unit-tested (apply.test.ts).
-import { keptMotion } from "../director";
+import { keptMotion, trueIntents, without } from "../director";
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
 import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
@@ -131,7 +131,7 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   const words = ctx.words ?? {};
   const transition = theme.motion.transition as TransitionKind;
   const segments = edl.segments.map((s, i) => {
-    const next: EdlSegment = { ...s };
+    const next: EdlSegment = ctx.keepIntent ? { ...s } : { ...without(s, "join", "move", "speed") };
     const why = ctx.keepIntent ? s.intent : undefined;
     if (i > 0) { if (why?.join) { /* stays as chosen */ } else if (transition === "cut") delete next.transition; else next.transition = transition; }
     else delete next.transition;
@@ -172,7 +172,8 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
     const duck = theme.audio.duck < 1 && cutSpeaks(edl.segments, words);
     out.soundtrack = duck ? { ...out.soundtrack, duck: true } : (({ duck: _d, ...st }) => { void _d; return st; })(out.soundtrack);
   }
-  return out;
+  // What SOCIA did on purpose and is still in the cut, and the note saying it (director.ts).
+  return trueIntents(out, (x) => Boolean(words[x.clipId]?.some((w) => w.startMs / 1000 >= x.in && w.endMs / 1000 <= x.out)));
 }
 
 /**

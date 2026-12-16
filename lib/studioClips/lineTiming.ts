@@ -132,6 +132,6 @@ export function timeToWords<T extends Timed>(lines: T[], edl: Edl, words: Words,
     const next = Math.min(...placed.filter((p): p is number => p != null && p > at + 0.01));
     let end = Math.min(total, at + Math.max(MIN_LINE_SEC, (t.end ?? t.at + 2.5) - t.at));
     if (end > next && next - at >= MIN_LINE_SEC) end = next;
-    return { ...t, at: r2(at), end: r2(end) };
+    return { ...t, at: r2(at), end: r2(end), onWords: true };
   });
 }

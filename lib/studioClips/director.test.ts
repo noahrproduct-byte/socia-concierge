@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 import { cleanIntent, directed } from "./director";
 import { directorOn, directorSchema } from "./directorAsk";
 import { revalidateEdl, type ClipForEdl, type RawEdl } from "./edl";
+import { checkCut } from "./cutCheck";
 import { applyTheme } from "./themes/apply";
 import { themeById } from "./themes";
 import { shaped, withDefaultTheme } from "./server";
@@ -113,3 +114,96 @@ it("a line comes on with the words it names", () => {
   const r = raw([{ out: 20, intent: { hold: WHY.hold } }], { text: [{ at: 3, end: 5, text: "The price", role: "mid", said: "w0x30 w0x31 w0x32 w0x33" }] });
   expect(make(r, clips, "talking").text[0].at).toBeCloseTo(12, 0);
 });
+
+describe("what the review of cd1a6043 found", () => {
+  const total = (e: { segments: { in: number; out: number; motion?: { speed?: { rate: number } } }[] }) => e.segments.reduce((n, s) => n + (s.out - s.in) / (s.motion?.speed?.rate ?? 1), 0);
+  const purpose = (e: { notes: string[] }) => e.notes.find((n) => n.startsWith("SOCIA chose these on purpose")) ?? "";
+  it("a held shot that is also sped up stays inside the length asked for", () => {
+    const e = make(raw([{}, { out: 24, speed: 2, purpose: "development", intent: { hold: WHY.hold } }, {}], { targetSec: { min: 10, max: 20 } }));
+    expect(total(e)).toBeLessThanOrEqual(21);
+  });
+  it("a save says no word twice where two parts of a take meet", () => {
+    const words = Array.from({ length: 60 }, (_, i) => ({ text: `w${i}`, startMs: i * 333 + 167, endMs: i * 333 + 383, timestampMs: null, confidence: 1 }));
+    for (let at = 5; at < 7; at += 0.01) {
+      const clips = [clip("a", 0, words)], e = make(raw([{ out: at }, { clipId: "a", in: at, out: 12, move: "push_in", intent: { move: WHY.move } }]), clips, "talking");
+      const s = revalidateEdl(e, clips).edl.segments;
+      for (let i = 1; i < s.length; i++) expect(s[i].in, `parts meet at ${at.toFixed(2)}`).toBeGreaterThanOrEqual(s[i - 1].out);
+    }
+  });
+  it("the note says only what is in the cut", () => {
+    const spoken = [clip("a", 0, talk(0, 8)), clip("b", 1, talk(0, 8)), clip("c", 2)];
+    expect(purpose(make(raw([{ out: 6 }, { out: 6, transition: "whip", intent: { join: WHY.join } }, {}]), spoken, "talking"))).toBe("");
+    expect(purpose(make(raw([{ out: 6, speed: 1.8, intent: { speed: WHY.speed } }, {}, {}]), spoken, "talking"))).toBe("");
+    expect(purpose(make(raw([{ out: 2, intent: { hold: WHY.hold, join: WHY.join } }, {}, {}])))).toBe("");
+    const trimmed = make(raw([{}, { out: 25, intent: { hold: WHY.hold } }, {}], { targetSec: { min: 5, max: 12 } }));
+    expect([purpose(trimmed), trimmed.segments.some((s) => s.intent)]).toEqual(["", false]);
+  });
+  it("a silence kept for a reason stays, at the end of a shot and inside speech; a held shot loses its pauses", () => {
+    const door = { ...clip("a", 0), silences: [{ start: 3, end: 30 }] } as ClipForEdl;
+    expect(make(raw([{ out: 12, intent: { hold: "the quiet after the door is the point", pause: "the quiet after the door is the point" } }, {}, {}]), [door, silent[1], silent[2]]).segments[0].out).toBe(12);
+    const asks = [clip("a", 0, [...talk(0, 8), ...talk(13, 18)]), silent[1], silent[2]];
+    const pieces = (pause: string) => make(raw([{ out: 18, intent: { hold: WHY.hold, pause } }, {}, {}]), asks, "talking").segments.filter((s) => s.clipId === "a").length;
+    expect([pieces("the silence before she answers is the story"), pieces("") > 1]).toEqual([1, true]);
+  });
+  it("the usual length of a kind of video doesn't trim a held shot nobody asked to be shorter", () => {
+    const r = raw([{}, { out: 16, intent: { hold: "the cheese pull only works in one go" } }, {}], { genre: "food_reel", targetSec: { min: 15, max: 30 } });
+    const e = shaped(directed(r), silent, {} as never, null, "process", null, false);
+    expect(e.segments[1].out - e.segments[1].in).toBeCloseTo(16, 1);
+  });
+  it("parts of one take with their own moves are not joined back into one, and the check doesn't call it a fault", () => {
+    const one = [{ ...clip("a", 0), shotType: "moving" } as unknown as ClipForEdl];
+    const e = make(raw([{ out: 3 }, { clipId: "a", in: 4.2, out: 8, move: "push_in", intent: { move: WHY.move } }]), one);
+    expect(e.segments.at(-1)!.motion?.zoom).toBeTruthy();
+    const met = make(raw([{ out: 4 }, { clipId: "a", in: 4, out: 8, move: "push_in", intent: { move: WHY.move } }]), one);
+    expect(met.segments).toHaveLength(2);
+    expect(checkCut(met, one).findings.filter((f) => f.id === "stutter")).toEqual([]);
+    const skip = make(raw([{ out: 4 }, { clipId: "a", in: 4.5, out: 8, intent: { join: "the jump shows the hour passing" } }]), one);
+    expect(skip.segments.map((s) => [s.in, s.out])).toEqual([[0, 4], [4.5, 8]]);
+  });
+  it("a payoff sped up for a reason is sped up; one with none isn't", () => {
+    const rate = (speed: string) => make(raw([{}, {}, { speed: 1.8, purpose: "payoff", intent: { speed } }])).segments[2].motion?.speed?.rate;
+    expect([rate(WHY.speed), rate("")]).toEqual([1.8, undefined]);
+  });
+  it("made again with a theme the person picked, the theme sets every shot and the note goes", () => {
+    const e = make(raw([{}, { transition: "whip", intent: { join: WHY.join } }, { move: "none", intent: { move: "stillness is the point" } }]));
+    const again = withDefaultTheme(e, silent, null, "clean-minimal"), picked = applyTheme(e, themeById("clean-minimal")!);
+    expect(again.segments).toEqual(picked.segments);
+    expect(purpose(again)).toBe("");
+  });
+});
+
+it("random cuts with mixed reasons never break what always holds", () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+  const bad: string[] = [];
+  for (let n = 0; n < 1500; n++) {
+    const clips = ["a", "b", "c"].map((id, i) => {
+      if (rnd() < 0.5) return clip(id, i);
+      const words = []; let t = rnd() * 600;
+      while (t < 29000) { const len = 120 + rnd() * 400; words.push({ text: `${id}${words.length}`, startMs: Math.round(t), endMs: Math.round(t + len), timestampMs: null, confidence: 1 }); t += len + (rnd() < 0.1 ? 900 + rnd() * 2500 : rnd() * 120); }
+      return clip(id, i, words);
+    });
+    const max = 12 + Math.floor(rnd() * 40);
+    const segs = Array.from({ length: 2 + Math.floor(rnd() * 4) }, () => {
+      const at = rnd() * 22, why = () => (rnd() < 0.3 ? "a reason about this video" : "");
+      return { clipId: pick(["a", "b", "c"]), in: at, out: Math.min(30, at + 1 + rnd() * 16), transition: pick(["cut", "fade", "whip", "flash"]), move: pick(["none", "push_in", "pull_out"]), speed: pick([1, 1, 1.8]), purpose: pick(["hook", "development", "payoff"]), intent: { hold: why(), pause: why(), join: why(), move: why(), speed: why() } };
+    });
+    const e = make(raw(segs, { targetSec: { min: 5, max } }), clips, pick(["process", "talking"]));
+    const plain = make(raw(segs.map((s) => ({ ...s, intent: {}, move: "none" })), { targetSec: { min: 5, max } }), clips, "process");
+    const sec = (x: typeof e) => x.segments.reduce((a, s) => a + (s.out - s.in) / (s.motion?.speed?.rate ?? 1), 0);
+    if (sec(e) > Math.max(max + 2, sec(plain) + 0.5)) bad.push(`${n}: ${sec(e).toFixed(1)} s of ${max}, ${sec(plain).toFixed(1)} without reasons`);
+    e.segments.forEach((s, i) => {
+      if (s.in < 0 || s.out > 30 || s.out - s.in < 0.3) bad.push(`${n}: shot ${i} ${s.in}-${s.out}`);
+      if (s.intent?.speed && !s.motion?.speed) bad.push(`${n}: says it is sped up`);
+      if (s.intent?.join && !i) bad.push(`${n}: a join into the first shot`);
+    });
+    const voices = checkCut(e, clips).findings.filter((f) => f.id === "voice"); if (voices.length) bad.push(`${n}: ${voices[0].detail}`);
+    const saved = revalidateEdl(e, clips).edl.segments;
+    for (let i = 1; i < saved.length; i++) {
+      const p = saved[i - 1], s = saved[i];
+      if (s.intent && p.clipId === s.clipId && s.in > p.in && Math.abs(e.segments[i].in - e.segments[i - 1].out) < 0.03 && s.in < p.out) bad.push(`${n}: said twice ${s.in} < ${p.out}`);
+    }
+  }
+  expect(bad).toEqual([]);
+}, 120_000);
