@@ -28,6 +28,8 @@ import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
+import { clearLines } from "./lineClear";
+import { linesAfterCut } from "./lineTiming";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1025,6 +1027,7 @@ export async function buildFromBrief(client: Supa, args: {
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
   // Clips added so every one is in the cut join and sound like the rest of it.
+  edl.text = linesAfterCut(edl, { ...edl, segments: filled.segments });
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, said));
   // "Keep everything I say" (keepWords.ts): every word heard in the talking clips stays in, only the pauses shortened,
   // over any length target; said in the notes when it runs past the length asked for.
@@ -1150,7 +1153,9 @@ function paced(edl: Edl, forEdl: ClipForEdl[], briefed = false): Edl {
   // transitions, one-take and before/after shape, the ask off screen, the
   // opening line from 0 s. Then pacing inside what is left.
   const house = applyHouseStyle(edl, forEdl, { briefed });
-  const { edl: out, changes } = applyPacing(house.edl, forEdl);
+  // A shot the house style shortened takes its lines with it, as the pacing does (lineTiming.ts).
+  const held = house.changes.length ? { ...house.edl, text: linesAfterCut({ ...edl, text: house.edl.text }, house.edl) } : house.edl;
+  const { edl: out, changes } = applyPacing(held, forEdl);
   if (house.changes.length) out.notes = [...out.notes, `SOCIA cut this as a ${(house.edl.genre ?? "").replace(/_/g, " ")}: ${house.changes.map((c) => c.what).join(" ")}`];
   if (changes.length) out.notes = [...out.notes, `SOCIA paced the cut: ${changes.length} change${changes.length === 1 ? "" : "s"} so cuts start on the action, nothing drags and every line can be read.`];
   return out;
@@ -1232,10 +1237,13 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
-  const settled = settleCut({ ...edl, segments: first.segments }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
+  // Pauses taken out and shots dissolving into each other move everything after them: each line stays with the moment it
+  // was on (until 2026-12-15 the lines kept their old times, so they ran late).
+  const text = linesAfterCut(edl, { ...edl, segments: first.segments });
+  const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
-  let out: Edl = { ...repaired, segments };
+  let out: Edl = { ...repaired, segments, text: linesAfterCut(repaired, { ...repaired, segments }) };
   // In a cut with speech, the shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, words);
   out = quiet.edl;
@@ -1456,13 +1464,15 @@ export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({
  * were made on (the person changed nothing meanwhile), the cut before kept in history so it can be undone. Returns the
  * new cut, or null when the stored cut has changed.
  */
-export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun): Promise<Edl | null> {
+export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun, words: Parameters<typeof clearLines>[1]): Promise<Edl | null> {
   for (let attempt = 1; ; attempt++) {
     const row = await loadBuildRow(client, ownerId, wsId, buildId);
     // Only what the designs rest on must be unchanged (designBasis): the voice, music or the check's record arriving
     // meanwhile is kept, not a reason to drop a paid design.
     if (!row?.edl || designBasis(row.edl) !== designBasis(madeOn)) return null;
-    const edl: Edl = withRun({ ...row.edl, scenes }, run);
+    // A line that a new design would sit on gives way to it here, in the stored cut, and the notes say so.
+    const clear = clearLines({ ...row.edl, scenes }, words);
+    const edl: Edl = withRun(clear.note ? { ...clear.edl, notes: [...clear.edl.notes, `For the designed moments: ${clear.note}.`] } : clear.edl, run);
     const history = [...(row.edl_history ?? []), withoutRun(row.edl)].slice(-HISTORY_MAX);
     const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
     // One retry: the design behind this write has been paid for.

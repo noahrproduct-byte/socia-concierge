@@ -106,6 +106,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     if (step === "design") await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "running", at: now() });
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
+    const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
     const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "" });
     const call = { ownerId: ctx.ownerId };
 
@@ -116,7 +117,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       const done: Executed[] = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
       if (!done.length && tried.length) throw (tried[0] as PromiseRejectedResult).reason;
       const scenes = motionScenes(done);
-      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }) : null;
+      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }, words) : null;
       if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
       paying = false;
       cutAfter("Placed the designed moments", out ?? edl, done.map((d) => ({ at: d.moment.at, why: d.moment.why, made: Boolean(d.spec), tries: d.tries, errors: d.errors })));
@@ -141,7 +142,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     }))).filter((s): s is EdlScene => s != null);
     // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill); the review replaces
     // no card (one over a moment now was put there since the design).
-    const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }) : null;
+    const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }, words) : null;
     if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
     paying = false;
     cutAfter("Designed moments after their review", out ?? edl, { verdicts });

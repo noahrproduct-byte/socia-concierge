@@ -6,6 +6,7 @@
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
+import { linesAfterCut } from "./lineTiming";
 import { timeline } from "./timeline";
 import type { ClipCard, Edl, EndCard } from "./types";
 
@@ -102,7 +103,9 @@ type Brand = { location: string | null; website: string | null | undefined };
  *  - the action's sound goes up front only when no one is talking.
  */
 export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationSec: number; words: { startMs: number }[] | null }[], raw: { location?: unknown; cta?: unknown } | null | undefined): Edl {
-  const out: Edl = { ...edl, segments: joinContinuous(edl.segments.map((s) => ({ ...s }))), text: edl.text.map((t) => ({ ...t })) };
+  const out: Edl = { ...edl, segments: joinContinuous(edl.segments.map((s) => ({ ...s }))) };
+  // Pieces joined, and below a last shot that starts sooner, take the lines with them.
+  out.text = linesAfterCut(edl, out).map((t) => ({ ...t }));
   out.segments.forEach((s, i) => { s.id = `s${i + 1}`; if (i === 0) delete s.transition; });
   const card = cleanEndCard({ location: brand.location ? raw?.location : "", cta: raw?.cta, site: siteName(brand.website) });
   // The place and the ask are what the card is for; a website alone isn't an ending.
@@ -124,7 +127,7 @@ export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationS
         last.out = Math.round(Math.min(src.durationSec, last.in + Math.min(room, ENDING_MIN_SEC)) * 100) / 100;
       }
     }
-    out.text = out.text.filter((t) => t.role !== "cta");
+    out.text = linesAfterCut(edl, out).filter((t) => t.role !== "cta");
     const cardAt = timeline(out).durationSec - END_CARD_SEC;
     out.text = out.text.filter((t) => t.at < cardAt - 0.5).map((t) => ({ ...t, end: Math.min(t.end, Math.round(cardAt * 100) / 100) }));
   }
