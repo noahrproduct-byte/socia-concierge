@@ -55,7 +55,7 @@ Each slice is its own PR, off by default behind a **new** switch, with tests, th
 
 | Slice | What | Paid? |
 |---|---|---|
-| **1. See** | Finished-video review inside Make, with correction rounds and the honest result (`STUDIO_MAKE_REVIEW`). The test bench: makes a real video through Make's own path in local Chrome, and scores videos blind. | Test on existing videos, at most $3 |
+| **1. See** (built 2026-12-15, off; paid test not run) | Finished-video review inside Make, with correction rounds and the honest result (`STUDIO_MAKE_REVIEW`). The test bench: makes a real video through Make's own path in local Chrome, and scores videos blind. | Test on existing videos, at most $3 |
 | **2. Stop overruling** | Protected intent, taste rules as advice, one run order shared by Make and the bench (`STUDIO_DIRECTOR`). Head position and text space stored and given to every creative step. | Free until tested |
 | **3. Tools** | B-roll over speech; second video on screen (split, side by side, picture in picture) from the existing grid drawing; J-cuts; sound cues and silence; speed change inside a shot; images, charts and line drawing in the animation system. | Free until tested |
 | **4. Direct** | Moment-by-moment options and choice across all tools, with frames, before the export. Replaces PR #616's "when the editor opens". | Free until tested |
@@ -64,7 +64,7 @@ Each slice is its own PR, off by default behind a **new** switch, with tests, th
 
 Object tracking is left out until the comparison shows it is needed.
 
-**Open PRs:** #615 first (moves text with its words; everything here builds on it). Hold #616 (slice 4 does it earlier in
+**Open PRs:** #615 (moves text with its words) is merged into this branch only, not into main: everything here builds on it, and merging is Noah's call. Hold #616 (slice 4 does it earlier in
 the process and with a cap), #617 (the director decides from the request, instead of word rules) and #618 (its idea,
 timing text from spoken words, goes into slice 2).
 
@@ -108,6 +108,6 @@ critical fault on Noah's own edit, and gives the same verdict when asked twice. 
 
 ## 7. Needs Noah
 
-1. Merge #615.
-2. Approve this plan and slice 1, with stage A at most $3.
+1. Merging anything: Noah said not to yet (2026-12-15).
+2. Approve spending at most $3 to test slice 1's reviewer on existing videos.
 3. Clips for the comparison: product, educational and cinematic, and a clean talking-head clip. Restaurant footage is on his Mac.

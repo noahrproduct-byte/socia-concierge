@@ -12,7 +12,8 @@ import { describeCut, type InstructClip } from "@/lib/studioClips/instruct";
 import { timeline } from "@/lib/studioClips/timeline";
 import { cutEvents } from "@/lib/studioClips/audioOps";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
-import { RENDER, type SoundRead } from "@/lib/studioClips/renderCheck";
+import { RENDER } from "@/lib/studioClips/renderCheck";
+import { cutRefusal, jpegData, soundIn } from "@/lib/studioClips/reviewInput";
 import { evidenceOf, MAX_FRAMES, soundEvidence, timelineEvents, type RenderedReview } from "@/lib/studioClips/renderedReviewPlan";
 import { renderedReviewOn, reviewRendered, type ReviewFrame } from "@/lib/studioClips/renderedReview";
 import type { Edl } from "@/lib/studioClips/types";
@@ -20,13 +21,8 @@ import type { Edl } from "@/lib/studioClips/types";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-/** A frame is a JPEG FRAME_WIDTH wide: well under this many base64 characters. */
-const MAX_FRAME_CHARS = 200_000;
-const MAX_SEGMENTS = 80, MAX_LINES = 40, MAX_EDL_CHARS = 200_000;
 /** Each review is a paid call with images. */
 const REVIEWS_PER_HOUR = 10;
-/** The sound: one window per RENDER.windowSec, for at most five minutes. */
-const MAX_WINDOWS = Math.ceil(300 / RENDER.windowSec);
 
 // POST { edl, frames: [{ t, why, data, role?, seq? }], sound?: [{ rmsDb, peakDb }], mode?: "export" | "auto" }
 //   -> RenderedReview (+ qc in auto mode) | { off: true }
@@ -46,23 +42,16 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
   if (!renderedReviewOn(ctx.ownerId)) return NextResponse.json({ off: true });
   const body = (await req.json().catch(() => null)) as { edl?: Edl; frames?: unknown; sound?: unknown; mode?: unknown } | null;
   const auto = body?.mode === "auto";
-  if (!body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "No cut to review." }, { status: 400 });
-  // The cut goes into a paid prompt: one a real editor sends is far inside these.
-  if (!body.edl.segments.length || body.edl.segments.length > MAX_SEGMENTS || body.edl.text.length > MAX_LINES || JSON.stringify(body.edl).length > MAX_EDL_CHARS) return NextResponse.json({ error: "That cut is too large to review." }, { status: 400 });
+  const refusal = cutRefusal(body?.edl);
+  if (refusal || !body?.edl) return NextResponse.json({ error: refusal ?? "No cut to review." }, { status: 400 });
   const frames: ReviewFrame[] = (Array.isArray(body.frames) ? body.frames : []).slice(0, MAX_FRAMES).flatMap((f) => {
     const o = f as { t?: unknown; why?: unknown; data?: unknown; role?: unknown; seq?: unknown } | null;
-    if (!o || typeof o.t !== "number" || !Number.isFinite(o.t) || typeof o.data !== "string") return [];
-    const data = o.data.replace(/^data:image\/jpeg;base64,/, "");
-    // A JPEG's base64 starts "/9j/": anything else would be sent under the wrong type and refused after a paid try.
-    if (!data.startsWith("/9j/") || data.length > MAX_FRAME_CHARS || !/^[A-Za-z0-9+/=]+$/.test(data)) return [];
+    const data = jpegData(o?.data);
+    if (!o || typeof o.t !== "number" || !Number.isFinite(o.t) || !data) return [];
     return [{ t: Math.max(0, o.t), why: typeof o.why === "string" ? o.why.slice(0, 80) : "a frame", data, ...(o.role === "sequence" && typeof o.seq === "string" ? { role: "sequence" as const, seq: o.seq.slice(0, 60) } : { role: "still" as const }) }];
   });
   if (!frames.length) return NextResponse.json({ error: "No frames of the video were sent." }, { status: 400 });
-  const sound: SoundRead | null = Array.isArray(body.sound) ? (body.sound as unknown[]).slice(0, MAX_WINDOWS).map((w) => {
-    const o = w as { rmsDb?: unknown; peakDb?: unknown } | null;
-    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(-120, Math.min(6, v)) : -120);
-    return { rmsDb: n(o?.rmsDb), peakDb: n(o?.peakDb) };
-  }) : null;
+  const sound = soundIn(body.sound);
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   // Its own bucket, so reviews never use up Tell SOCIA's allowance; the editor asks for at most two a session.
   try {

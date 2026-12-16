@@ -71,6 +71,7 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   studio_visuals: [SONNET, "medium", 6000, "ANTHROPIC_MODEL_STUDIO_EDL"],
   studio_instruct: [SONNET, "low", 1500, "ANTHROPIC_MODEL_STUDIO_INSTRUCT"],
   // New with the rendered-video review (2026-12-12), not a change: frames and sound of an exported video, off by default.
+  studio_make_review: [OPUS, "medium", 8000, "ANTHROPIC_MODEL_STUDIO_MAKE_REVIEW"],
   studio_rendered_review: [SONNET, "low", 2500, "ANTHROPIC_MODEL_STUDIO_RENDERED_REVIEW"],
   // New with Autopilot (2026-12-12), not a change: the producer pass over a brand's footage library.
   autopilot_discover: [SONNET, "low", 5000, "ANTHROPIC_MODEL_AUTOPILOT_DISCOVER"],

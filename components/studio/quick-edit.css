@@ -84,6 +84,9 @@
 .qe-link:focus-visible { outline: 2px solid var(--qe-blue); outline-offset: 2px; }
 .qe-err { margin: 0; display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 19px; color: var(--qe-red); }
 .qe-err svg { flex: none; margin-top: 2px; }
+.qe-err p { margin: 0; }
+.qe-err ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--qe-text); }
+.qe-err b { font-variant-numeric: tabular-nums; }
 
 /* the stage: the clip in a frame on the left, the work or the result on the right */
 .qe-stage { width: 100%; max-width: 1040px; display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 48px; align-items: start; }

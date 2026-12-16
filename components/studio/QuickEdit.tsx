@@ -78,9 +78,12 @@ import {
   type Creative, type CreativeKey,
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
+import { renderReviewed } from "./makeReviewClient";
+import MakeVerdictNote from "./MakeVerdictNote";
+import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
 type Stage = "setup" | "upload" | "words" | "picture" | "cut" | "render" | "check" | "done" | "error";
-type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; lines: string[]; report: RenderReport | null; edl: Edl; look: string; music: string | null; width: number; height: number };
+type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
 /** Create post for a saved draft; "now" opens it set to Publish now (still confirmed there). */
 const createHref = (postId: string, next: "schedule" | "now") => `/create?post=${encodeURIComponent(postId)}${next === "now" ? "&intent=now" : ""}`;
 
@@ -390,6 +393,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   const [draft, setDraft] = useState<Draft>({ phase: "idle" });
   const router = useRouter();
   const [pickNote, setPickNote] = useState<string | null>(null);
+  /** The person chose to use a video SOCIA says still needs work. */
+  const [asIs, setAsIs] = useState(false);
 
   const abort = useRef<AbortController | null>(null);
   const buildId = useRef<string | null>(null);
@@ -738,18 +743,33 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false }) });
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
       }
-      const st = quickStats(viaPicture.current ? rawOf(kept, data.sources) : base.current, kept, wordsById);
+      const statsOf = (e: Edl) => quickStats(viaPicture.current ? rawOf(e, data.sources) : base.current!, e, wordsById);
+      let st = statsOf(kept);
       setStats(st);
 
       go("render");
-      const out = await renderBuild({ ...data, build, music, voice }, { signal, onProgress: (f) => { setProgress(f); go(f >= 1 ? "check" : "render"); } });
+      const onProgress = (f: number) => { setProgress(f); go(f >= 1 ? "check" : "render"); };
+      let out: Awaited<ReturnType<typeof renderBuild>>;
+      let verdict: MakeVerdict | null = null;
+      if (data.makeReview) {
+        // SOCIA watches the whole video, corrects what is wrong and watches it again: a render that finished is not a
+        // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
+        const r = await renderReviewed({ ...data, build, music, voice }, {
+          asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
+          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e }) })); return (j?.edl as Edl | undefined) ?? null; },
+        });
+        kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
+        st = statsOf(kept); setStats(st); setStep(null);
+        if (verdict.fixed.length) aiNotes.push(`SOCIA watched the video and changed: ${verdict.fixed.slice(0, 8).join("; ")}.`);
+      } else out = await renderBuild({ ...data, build, music, voice }, { signal, onProgress });
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;
+      setAsIs(false);
       setResult({
         creative: choice.creative, ref: choice.ref?.name ?? null, voice: Boolean(kept.voiceover?.on && kept.voiceover.lines.some((l) => l.path)), voiceNote,
         buildId: id, title, blob: out.blob, url, rawUrl: data.sources.length === 1 ? data.sources[0].url : null, stats: st, clips: data.sources.length, clipsUsed: used, picture: viaPicture.current, prompt: choice.prompt.trim(), fx: choice.fx,
-        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...leftOutNotes(out)], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
+        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...leftOutNotes(out)], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
       });
       setStage("done");
       onRunning?.(false);
@@ -1182,7 +1202,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   // ---------------------------------------------------------- the result ----
   if (result && stage === "done") {
-    const faults = renderFaults(result.report);
+    const v = result.verdict;
+    const held = v?.state === "needs_work" && !asIs;
+    // What the watch found already names the file's own faults.
+    const faults = v ? [] : renderFaults(result.report);
     const s = result.stats;
     const lookName = themeById(result.look)?.name ?? result.look;
     const changed = fxPick.join() !== result.fx.join() || prompt.trim() !== result.prompt || look !== result.look || (trackId ? tracks.find((t) => t.id === trackId)?.name ?? "" : null) !== result.music || JSON.stringify(creative) !== JSON.stringify(result.creative) || (s.scenes > 0 && soundOn !== Boolean(result.edl.scenesSound)) || (s.scenes > 0 && (place !== placeOf(result.edl) || (place === "split" && skin !== (result.edl.scenesSkin ?? "socia"))));
@@ -1202,9 +1225,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             </motion.figure>
           </div>
           <div className="qe-side">
-            <motion.span className="qe-pill" {...rise(0)}><Check size={13} aria-hidden /> Edited</motion.span>
-            <motion.h2 id="qe-done" {...rise(1)}>Your video is <em>ready.</em></motion.h2>
+            {(!v || v.state === "ready") && <motion.span className="qe-pill" {...rise(0)}><Check size={13} aria-hidden /> Edited</motion.span>}
+            <motion.h2 id="qe-done" {...rise(1)}>{v?.state === "needs_work" ? <>Your video needs <em>more work.</em></> : v?.state === "not_checked" ? <>Your video is <em>made, not checked.</em></> : <>Your video is <em>ready.</em></>}</motion.h2>
             <motion.p className="qe-meta" {...rise(2)}>{result.title} · {result.width} × {result.height} · {(result.blob.size / 1048576).toFixed(1)} MB · {lookName}{result.music ? ` · ${result.music}` : ""}</motion.p>
+            {v && <MakeVerdictNote verdict={v} />}
             <motion.dl className="qe-tiles" {...rise(3)}>
               <div><dt>{result.picture ? "Footage to video" : "Runtime"}</dt><dd>{result.picture ? <><s>{clock(s.rawSec)}</s> {clock(s.cutSec)}</> : <><s>{secs(s.rawSec)}</s> {secs(s.cutSec)}</>}</dd></div>
               {result.picture
@@ -1218,13 +1242,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               <p className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /><span>SOCIA watched the file twice and still found: {faults.map((f) => f.detail.replace(/\.$/, "")).join("; ")}. Play it before you post it, or open it in the editor to fix it.</span></p>
             )}
             <motion.div className="qe-actions" {...rise(4)}>
-              <a className="qe-btn is-primary" href={result.url} download={`${result.title.replace(/[^\w -]+/g, "").trim() || "socia-video"}.mp4`}><Download size={15} aria-hidden /> Download MP4</a>
+              <a className={`qe-btn${held ? "" : " is-primary"}`} href={result.url} download={`${result.title.replace(/[^\w -]+/g, "").trim() || "socia-video"}.mp4`}><Download size={15} aria-hidden /> Download MP4</a>
               {result.rawUrl && <button type="button" className="qe-btn" aria-pressed={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={15} aria-hidden /> {compare ? "Hide raw" : "Compare with raw"}</button>}
-              <button type="button" className="qe-btn" onClick={() => onOpenEditor(result.buildId, result.title)}><Scissors size={15} aria-hidden /> Open in the editor</button>
+              <button type="button" className={`qe-btn${held ? " is-primary" : ""}`} onClick={() => onOpenEditor(result.buildId, result.title)}><Scissors size={15} aria-hidden /> Open in the editor</button>
               <button type="button" className="qe-btn" disabled={dupBusy} title="A second editable copy of this cut with the same footage. Nothing is scheduled or posted." onClick={() => void duplicateCut()}><Copy size={15} aria-hidden /> {dupBusy ? "Duplicating" : "Duplicate"}</button>
               <button type="button" className="qe-btn is-quiet" onClick={again}>Edit another</button>
             </motion.div>
-            <div className="qe-actions" role="group" aria-label="Post this video">
+            {held && <div className="qe-actions"><button type="button" className="qe-btn is-quiet" onClick={() => setAsIs(true)}>Use it as it is</button></div>}
+            {!held && <div className="qe-actions" role="group" aria-label="Post this video">
               <button type="button" className="qe-btn is-primary" disabled={draft.phase === "saving"} onClick={() => void saveDraft("schedule")}><CalendarClock size={15} aria-hidden /> Schedule</button>
               <button type="button" className="qe-btn" disabled={draft.phase === "saving"} onClick={() => void saveDraft("now")}><Send size={15} aria-hidden /> Publish now</button>
               {draft.phase === "saved" ? (
@@ -1234,8 +1259,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
                   {draft.phase === "saving" ? <><Loader2 size={13} className="spin" aria-hidden /> Saving the video {Math.round(draft.progress * 100)}%</> : "Save as a draft"}
                 </button>
               )}
-            </div>
-            <p className="qe-fine">Schedule and Publish now open the video in Create post with its caption, where you pick the platforms, the time or the recommended time, and each platform&apos;s settings before anything goes out. After saving, you can also ask SOCIA, for example: schedule my newest draft for Friday at 6pm.</p>
+            </div>}
+            <p className="qe-fine" hidden={held}>Schedule and Publish now open the video in Create post with its caption, where you pick the platforms, the time or the recommended time, and each platform&apos;s settings before anything goes out. After saving, you can also ask SOCIA, for example: schedule my newest draft for Friday at 6pm.</p>
             {draft.phase === "error" && <p className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /> {draft.message}</p>}
             {result.picture && result.lines.length > 0 && (
               <p className="qe-fine">SOCIA wrote the words on screen from what it saw in the clips: {result.lines.map((l) => `"${l.replace(/\n/g, " ")}"`).join(", ")}. Read them before you post; retype or remove them in the editor, under Words.</p>

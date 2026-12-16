@@ -703,7 +703,7 @@ export type BuildPlayerData = {
   /** The Creative Review of the cut as loaded (lib/studioClips/finishedReview.ts reviewCut): what SOCIA did, open checks, tips. */
   review?: import("./finishedReview").CreativeReview;
   /** The review of exported videos is on (STUDIO_RENDERED_REVIEW=1): the editor sends frames of each export to it. */
-  renderedReview?: true;
+  renderedReview?: true; /** SOCIA watches the video it makes, corrects it and looks again before calling it ready (makeReview.ts; STUDIO_MAKE_REVIEW). */ makeReview?: true;
   /** The automatic check of this video is due: SOCIA made it, it was never checked, and the check is on for this account. */
   autoQc?: true;
   /** SOCIA designs this video's moments first (lib/motionSpec, STUDIO_MOTION_SPEC=1): its first check is due and none are designed yet. */
