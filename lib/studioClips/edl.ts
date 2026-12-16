@@ -161,12 +161,14 @@ const EDGE_MS = 5.5;
  * its end for an out-point) and onto a nearby pause boundary when one is
  * within the snap window. Without a transcript or pauses, the time is kept.
  */
-export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out"): number {
+export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out", saved = false): number {
   let out = clamp(t, 0, clip.durationSec);
   if (clip.words?.length) {
     // Cut points are kept in hundredths and words in thousandths, so a point on a word's edge can read a few thousandths
-    // inside the word beside it. It is on the edge: taken as inside, every save moved it on by another word.
-    const inside = clip.words.find((w) => out * 1000 > w.startMs + EDGE_MS && out * 1000 < w.endMs - EDGE_MS);
+    // inside the word beside it. In a cut being saved it is on the edge: taken as inside, every save moved it on by another word.
+    const give = saved ? EDGE_MS : 0;
+    const onEdge = saved && clip.words.some((w) => Math.abs((edge === "in" ? w.startMs : w.endMs) - out * 1000) <= EDGE_MS);
+    const inside = onEdge ? undefined : clip.words.find((w) => out * 1000 > w.startMs + give && out * 1000 < w.endMs - give);
     if (inside) out = (edge === "in" ? inside.startMs : inside.endMs) / 1000;
   }
   if (clip.silences?.length) {
@@ -336,8 +338,8 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
   raw.segments.forEach((s, i) => {
     const clip = byId.get(s.clipId);
     if (!clip) { warnings.push(`segment ${i + 1} refers to an unknown clip`); return; }
-    let inT = snapTime(Math.min(s.in, s.out), clip, "in");
-    let outT = snapTime(Math.max(s.in, s.out), clip, "out");
+    let inT = snapTime(Math.min(s.in, s.out), clip, "in", opts.saved);
+    let outT = snapTime(Math.max(s.in, s.out), clip, "out", opts.saved);
     // A cut being saved keeps the short shots it has: a phrase between two pauses, one the person asked to be short.
     // Moving its ends onto words or pauses never makes one too short to keep.
     if (opts.saved && outT - inT < EDL_DEFAULTS.minSegmentSec) { const a = r2(clamp(Math.min(s.in, s.out), 0, clip.durationSec)), b = r2(clamp(Math.max(s.in, s.out), 0, clip.durationSec)); if (b - a > outT - inT) { inT = a; outT = b; } }

@@ -10,8 +10,13 @@ const clip = (words: { text: string; startMs: number; endMs: number }[], silence
 describe("a saved cut stays where it is", () => {
   it("a point on a word's edge is on the edge, and one inside a word still moves off it", () => {
     const c = clip([{ text: "one", startMs: 1003, endMs: 1503 }, { text: "two", startMs: 1503, endMs: 1996 }, { text: "three", startMs: 1996, endMs: 2400 }]);
-    expect([snapTime(1.5, c, "in"), snapTime(1.5, c, "out"), snapTime(2, c, "in"), snapTime(2, c, "out")]).toEqual([1.5, 1.5, 2, 2]);
-    expect([snapTime(1.7, c, "in"), snapTime(1.7, c, "out")]).toEqual([1.5, 2]);
+    expect([snapTime(1.5, c, "in", true), snapTime(1.5, c, "out", true), snapTime(2, c, "in", true), snapTime(2, c, "out", true)]).toEqual([1.5, 1.5, 2, 2]);
+    expect([snapTime(1.7, c, "in", true), snapTime(1.7, c, "out", true)]).toEqual([1.5, 2]);
+    // A new cut is made as it always was: only a save stays put.
+    expect([snapTime(1.5, c, "in"), snapTime(2, c, "out")]).toEqual([1, 2.4]);
+  });
+  it("stays on a word's end when the next word's time starts before it", () => {
+    expect(snapTime(1.5, clip([{ text: "one", startMs: 1000, endMs: 1503 }, { text: "two", startMs: 1480, endMs: 2000 }]), "out", true)).toBe(1.5);
   });
   it("in 500 talking videos a second save, and a fifth, moves nothing", () => {
     let seed = 11;
