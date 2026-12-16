@@ -19,7 +19,6 @@ const clip = (id: string, position: number, words: Word[] | null = null, silence
 const make = (raw: object, clips: Clip[], kind = "process", person: string | null = null) => withDefaultTheme(shaped(directed(raw as RawEdl), clips, {} as never, person, kind as never, null, false, person), clips);
 const why = { move: "the price is the whole point", speed: "the folding is dull at full speed", hold: "the rise is the whole story here" };
 const save = (e: Edl, clips: Clip[]) => revalidateEdl(e, clips).edl;
-const at = (e: Edl) => e.segments.map((s) => [s.in, s.out]);
 const note = (e: Edl) => e.notes.find((n) => n.startsWith("SOCIA chose these")) ?? "";
 /** The words at least half heard in the cut. */
 const said = (e: Edl, clips: Clip[]) => new Set(clips.flatMap((c) => (c.words ?? []).filter((w) => e.segments.some((s) => s.clipId === c.id && Math.min(w.endMs / 1000, s.out) - Math.max(w.startMs / 1000, s.in) >= (w.endMs - w.startMs) / 2000)).map((w) => w.text)));
