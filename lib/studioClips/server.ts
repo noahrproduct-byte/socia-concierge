@@ -29,7 +29,8 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
-import { linesAfterCut } from "./lineTiming";
+import { linesAfterCut, timeToWords } from "./lineTiming";
+import { intentNote } from "./director";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -1200,7 +1201,12 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // is that range, in place of the model's own, so a longer cut is trimmed to its top here, before the pacing and the
   // joins; and the usual length for the kind of video does not trim it again (paced). With no such length the cut is
   // made exactly as before.
-  const valid = validateEdl(raw, forEdl, { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) }).edl;
+  const opts = { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) };
+  let valid = validateEdl(raw, forEdl, opts).edl;
+  // A line comes on with the words the model named for it (lineTiming.ts; only the director names them), found once, on
+  // the cut as validated and before anything moves a shot: every later step takes the lines along.
+  const named = raw.text && timeToWords(raw.text, valid, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), person);
+  if (named !== raw.text) valid = validateEdl({ ...raw, text: named }, forEdl, opts).edl;
   // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
@@ -1208,11 +1214,16 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   const pacedEdl = cutAfter("Set the pace", paced(textForStyle({ ...cutAfter("Fitted to the real clips", valid), editStyle: style }), forEdl, briefed || Boolean(aim)));
   const shapedEdl = cutAfter("Joined the shots and checked the cut", finishCut(cutAfter("Applied SOCIA's editing rules", taught(pacedEdl, raw, acct, forEdl)), forEdl, asked));
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
-  const edl = keepPersonLines(shapedEdl, raw.text, person);
+  // One a step dropped comes back where its moment now is, carried from the same first timing (a line naming no words
+  // comes back at the model's own time, as it always did).
+  const moved = named?.some((t) => t.said) ? linesAfterCut({ ...valid, text: named.map((t) => ({ ...t, end: t.end ?? t.at + 2.5 })) as Edl["text"] }, shapedEdl) : null;
+  const edl = keepPersonLines(shapedEdl, moved ? named!.map((t, i) => (t.said ? moved[i] : raw.text![i])) : raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;
+  const onPurpose = intentNote(edl.segments);
+  if (onPurpose) edl.notes = [...edl.notes, onPurpose];
   if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
   return edl;
 }
@@ -1275,7 +1286,7 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
   // The person's changes on top of the theme (only for the theme they were made on) are applied with it and stay recorded.
   const mine = overrides && Object.keys(overrides).length && themeById(themeId)?.id === theme.id ? { id: theme.id, overrides } : null;
   const resolved = mine ? resolveTheme({ theme: mine }) ?? theme : theme;
-  const themed = mine ? { ...applyTheme(edl, resolved, { words }), theme: mine } : applyTheme(edl, theme, { words });
+  const themed = mine ? { ...applyTheme(edl, resolved, { words, keepIntent: true }), theme: mine } : applyTheme(edl, theme, { words, keepIntent: true });
   if (!keepStyle) return themed;
   // The kept style is recorded on the theme as the person's overrides, so changing the captions later restyles the
   // captions only and the lines keep this style's font and background (see overridesForStyle).

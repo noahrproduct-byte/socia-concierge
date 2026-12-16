@@ -9,6 +9,7 @@ import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, pre
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
+import { cleanIntent } from "./director";
 import { sanitizeMotion, segmentFrames } from "./motion";
 import { isThemeId } from "./themes";
 import { resolveTheme } from "./themes/apply";
@@ -112,9 +113,10 @@ export type RawEdl = {
   /** One of ASPECTS; anything else falls back to vertical. */
   width?: number;
   height?: number;
-  segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown; /** the cut model's playback rate, 1 to 2 (a speed-up) */ speed?: number }[];
+  segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown; /** the cut model's playback rate, 1 to 2 (a speed-up) */ speed?: number; /** the director's camera move and reasons (director.ts) */ move?: string; intent?: unknown }[];
   style?: unknown;
-  text?: { at: number; end?: number; text: string; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
+  /** `said`: the spoken words a line belongs to, copied from the transcript; its time is worked out from them (lineTiming.ts). */
+  text?: { at: number; end?: number; text: string; said?: string; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
   enhance?: { clipId: string; kind: string; amount?: string; why?: string }[];
   cta?: string | null;
   music?: string | null;
@@ -292,7 +294,8 @@ export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>,
   let total = edlDurationSec({ segments });
   for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
     const s = segments[i];
-    if (s.role === "opener") continue;
+    // An opener held for a reason isn't capped by the pacing, so it gives way here, last.
+    if (s.role === "opener" && !s.intent?.hold) continue;
     const clip = byId.get(s.clipId);
     if (!clip) continue;
     const canCut = s.out - s.in - EDL_DEFAULTS.minSegmentSec;
@@ -340,9 +343,10 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     // The cut model asks for a speed-up with a plain rate (fast steps of a process: Noah, 2026-12-11); motion set elsewhere
     // wins. Never on a shot where someone is heard (a sped-up voice), nor on the hook, the payoff or the close.
     const speedOk = typeof s.speed === "number" && s.speed >= 1.1 && s.purpose !== "hook" && s.purpose !== "payoff" && s.purpose !== "close" && wordsHeardIn({ in: inT, out: outT, volume }, clip.words) === 0;
-    const motion = sanitizeMotion(s.motion ?? (speedOk ? { speed: { rate: Math.min(2, s.speed as number), rampSec: 0.15 } } : undefined), inT, outT);
+    const motion = sanitizeMotion(speedOk ? { speed: { rate: Math.min(2, s.speed as number), rampSec: 0.15 }, ...(s.motion as object | undefined) } : s.motion, inT, outT);
     const stab = s.stabilize && typeof s.stabilize === "object" && isStabilizeStrength((s.stabilize as { strength?: unknown }).strength) ? { strength: (s.stabilize as { strength: StabilizeStrength }).strength } : null;
-    segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}) });
+    const intent = cleanIntent(s.intent);
+    segments.push({ id: `s${segments.length + 1}`, clipId: s.clipId, in: inT, out: outT, role: "body", note: (s.note ?? "").trim(), ...(frame ? { frame } : {}), ...(volume != null ? { volume } : {}), ...(transition ? { transition } : {}), ...(s.sound === true ? { sound: true } : {}), ...(isSegmentPurpose(s.purpose) ? { purpose: s.purpose } : {}), ...(typeof s.voiceTail === "number" && s.voiceTail > 0 && s.voiceTail <= MAX_VOICE_TAIL_SEC ? { voiceTail: r2(s.voiceTail) } : {}), ...(cleanPunches(s.punches, inT, outT).length ? { punches: cleanPunches(s.punches, inT, outT) } : {}), ...(motion ? { motion } : {}), ...(stab ? { stabilize: stab } : {}), ...(intent ? { intent } : {}) });
   });
   if (segments.length) {
     segments[0].role = "opener";
@@ -426,7 +430,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     targetSec: { min: edited.targetSec.min, max: Math.max(edited.targetSec.max, Math.ceil(total)) },
     width: edited.width,
     height: edited.height,
-    segments: edited.segments.map((s) => ({ clipId: s.clipId, in: s.in, out: s.out, role: s.role, note: s.note, frame: s.frame, volume: s.volume, transition: s.transition, sound: s.sound, purpose: s.purpose, voiceTail: s.voiceTail, punches: s.punches, motion: s.motion, stabilize: s.stabilize })),
+    segments: edited.segments.map((s) => ({ clipId: s.clipId, in: s.in, out: s.out, role: s.role, note: s.note, frame: s.frame, volume: s.volume, transition: s.transition, sound: s.sound, purpose: s.purpose, voiceTail: s.voiceTail, punches: s.punches, motion: s.motion, stabilize: s.stabilize, intent: s.intent })),
     style: edited.style,
     text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened })),
     enhance: edited.enhance.map((e) => ({ clipId: e.clipId, kind: e.kind, amount: e.amount, why: e.why })),

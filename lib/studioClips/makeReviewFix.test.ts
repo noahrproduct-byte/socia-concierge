@@ -63,4 +63,9 @@ describe("a correction that changes a cut", () => {
     const r = applyOwnFixes(c, inOrder([{ op: "remove_cut", index: 2 }, { op: "remove_cut", index: 3 }, { op: "text_remove", index: 1 }]), clips);
     expect([r.edl.segments.length, r.edl.text.length, r.done.length]).toEqual([3, 1, 0]);
   });
+  it("two lines in a row on a shortened ending stay in a row", () => {
+    const c = cut(); c.text = [{ id: "t1", at: 23, end: 24.5, text: "Come by", role: "mid" }, { id: "t2", at: 24.5, end: 27, text: "We open at noon", role: "mid" }] as never;
+    const e = applyOwnFixes(c, [{ op: "trim_cut", index: 3, startSec: 0, endSec: 4 }], clips).edl;
+    expect(e.text.map((t) => [t.at, t.end])).toEqual([[18, 19.5], [19.5, 22]]);
+  });
 });

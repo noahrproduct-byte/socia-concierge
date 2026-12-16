@@ -16,7 +16,8 @@
 // Nothing is reworded or reordered: every word left is a word that was said,
 // where it was said. A cut that would leave a piece too short to play is
 // skipped. Pure, unit-tested (speech.test.ts).
-import type { TranscriptWord, EdlSegment } from "./types";
+import type { SegmentIntent } from "./director";
+import type { TranscriptWord, EdlSegment, SegmentMotion } from "./types";
 
 export const SPEECH = {
   /** gaps shorter than this are breaths, never touched */
@@ -234,6 +235,22 @@ export type SpeechEditResult<S> = { segments: S[]; removed: { why: SpeechCutWhy;
  * the stretches to take out. The first piece keeps the shot's transition and
  * role; the pieces after it join with hard cuts (jump cuts).
  */
+/** A piece made by taking a pause out comes in on its own plain cut: the reason belongs to the join before the whole shot. */
+function dropJoinReason(s: { intent?: SegmentIntent }) {
+  if (!s.intent?.join) return;
+  const { join: _j, ...rest } = s.intent; void _j;
+  if (Object.keys(rest).length) s.intent = rest; else delete s.intent;
+}
+
+/** A slow move chosen for a shot runs on across the pieces the shot is tightened into, instead of starting again in each. */
+function partOfMove<S>(piece: S, from: number, to: number): S {
+  const p = piece as { intent?: SegmentIntent; motion?: SegmentMotion };
+  const z = p.motion?.zoom;
+  if (!p.intent?.move || !z || (from === 0 && to === 1)) return piece;
+  const at = (k: number) => r2(z.from + (z.to - z.from) * k);
+  return { ...piece, motion: { ...p.motion, zoom: { ...z, from: at(from), to: at(to), ease: "linear" } } };
+}
+
 export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "out" | "role" | "transition">>(segments: S[], words: Record<string, TranscriptWord[] | null | undefined>, pace: SpeechPace = "tight"): SpeechEditResult<S> {
   const minCut = pace === "jump" ? JUMP.minCutSec : SPEECH.minCutSec;
   const minPiece = pace === "jump" ? JUMP.minPieceSec : SPEECH.minPieceSec;
@@ -257,9 +274,11 @@ export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "
       pieceIn = c.end;
     }
     pieces.push({ in: pieceIn, out: s.out });
+    const whole = pieces.reduce((n, p) => n + p.out - p.in, 0);
+    let done = 0;
     pieces.forEach((p, k) => {
-      const piece = { ...s, in: r2(p.in), out: r2(p.out) } as S;
-      if (k) { delete (piece as { transition?: unknown }).transition; if (piece.role === "opener") piece.role = "body"; }
+      const piece = partOfMove({ ...s, in: r2(p.in), out: r2(p.out) } as S, done / whole, (done += p.out - p.in) / whole);
+      if (k) { delete (piece as { transition?: unknown }).transition; dropJoinReason(piece as { intent?: SegmentIntent }); if (piece.role === "opener") piece.role = "body"; }
       if (k < pieces.length - 1 && piece.role === "ending") piece.role = "body";
       out.push(piece);
     });

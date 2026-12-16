@@ -6,6 +6,7 @@
 // therefore instant and reversible, and the person's own changes on top of a
 // theme are kept as a diff (edl.theme.overrides) that "Reset to theme"
 // clears. Pure, unit-tested (apply.test.ts).
+import { keptMotion } from "../director";
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
 import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
@@ -83,6 +84,8 @@ export function captionSizeOverride(t: Theme | null | undefined, size: CaptionSi
 export type ApplyContext = {
   /** transcript words by clip id, for sentence steps and word punches */
   words?: Record<string, TranscriptWord[] | null | undefined>;
+  /** the look goes on a cut SOCIA just made: joins, moves and speeds chosen for a reason stay (director.ts). A theme the person picks sets them all. */
+  keepIntent?: boolean;
 };
 
 /** Times in a clip where the emphasised words are said, inside the cut. */
@@ -129,14 +132,16 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   const transition = theme.motion.transition as TransitionKind;
   const segments = edl.segments.map((s, i) => {
     const next: EdlSegment = { ...s };
-    if (i > 0) { if (transition === "cut") delete next.transition; else next.transition = transition; }
+    const why = ctx.keepIntent ? s.intent : undefined;
+    if (i > 0) { if (why?.join) { /* stays as chosen */ } else if (transition === "cut") delete next.transition; else next.transition = transition; }
     else delete next.transition;
     if (!s.motion?.locked) {
-      const m = motionForSegment(theme, s, i, words[s.clipId], edl.emphasis);
+      const own = motionForSegment(theme, s, i, words[s.clipId], edl.emphasis);
+      const m = why ? keptMotion(s, own) : own;
       if (m) next.motion = m; else delete next.motion;
     }
     // Talking-head themes step the zoom at sentence ends; other themes leave a cut's own punches alone.
-    if (theme.motion.alternateZoom) {
+    if (theme.motion.alternateZoom && !why?.move) {
       const p = sentencePunches(s, words[s.clipId]);
       if (p.length) next.punches = p;
     }

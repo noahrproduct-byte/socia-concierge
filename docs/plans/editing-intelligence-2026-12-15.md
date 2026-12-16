@@ -55,8 +55,8 @@ Each slice is its own PR, off by default behind a **new** switch, with tests, th
 
 | Slice | What | Paid? |
 |---|---|---|
-| **1. See** (built 2026-12-15, off; paid test not run) | Finished-video review inside Make, with correction rounds and the honest result (`STUDIO_MAKE_REVIEW`). The test bench: makes a real video through Make's own path in local Chrome, and scores videos blind. | Test on existing videos, at most $3 |
-| **2. Stop overruling** | Protected intent, taste rules as advice, one run order shared by Make and the bench (`STUDIO_DIRECTOR`). Head position and text space stored and given to every creative step. | Free until tested |
+| **1. See** (built and reviewed 2026-12-15, off; paid test $1.43: both bad edits refused every time, Noah's edit passed once in two, so it needs more good videos before it is switched on) | Finished-video review inside Make, with correction rounds and the honest result (`STUDIO_MAKE_REVIEW`). The test bench: makes a real video through Make's own path in local Chrome, and scores videos blind. | Test on existing videos, at most $3 |
+| **2. Stop overruling** (first part built 2026-12-15, off: choices with a reason kept, lines timed from their words; head position and text space next) | Protected intent, taste rules as advice, one run order shared by Make and the bench (`STUDIO_DIRECTOR`). Head position and text space stored and given to every creative step. | Free until tested |
 | **3. Tools** | B-roll over speech; second video on screen (split, side by side, picture in picture) from the existing grid drawing; J-cuts; sound cues and silence; speed change inside a shot; images, charts and line drawing in the animation system. | Free until tested |
 | **4. Direct** | Moment-by-moment options and choice across all tools, with frames, before the export. Replaces PR #616's "when the editor opens". | Free until tested |
 | **5. Learn** | PR #605 findings converted and tagged; library tagged by type, purpose, audience and look; stored studies searchable the same way; matching techniques sent to the director and the animation step. New research only when nothing stored fits. | Conversion free; new research capped |
@@ -66,7 +66,7 @@ Object tracking is left out until the comparison shows it is needed.
 
 **Open PRs:** #615 (moves text with its words) is merged into this branch only, not into main: everything here builds on it, and merging is Noah's call. Hold #616 (slice 4 does it earlier in
 the process and with a cap), #617 (the director decides from the request, instead of word rules) and #618 (its idea,
-timing text from spoken words, goes into slice 2).
+timing text from spoken words, is in slice 2 behind `STUDIO_DIRECTOR`).
 
 ## 5. Comparison and cost
 

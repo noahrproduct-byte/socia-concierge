@@ -4,6 +4,8 @@
 // go through validateYield, pass-3 EDLs through validateEdl, before anyone
 // sees them. Images reach the model as short-lived signed URLs, never as
 // bytes through this function.
+import { directed } from "./director";
+import { DIRECTOR_RULES, directorOn, directorSchema } from "./directorAsk";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
 import { TASKS, taskMaxTokens, type TaskId } from "@/lib/ai/tasks";
 import { cachedSystem } from "@/lib/ai/cache";
@@ -404,6 +406,8 @@ export async function storyVerdict<T>(system: string, content: Content, schema: 
  * (answer.ts `set`, DECISION_LOOK_RULES); absent, the field is the step's as it was.
  */
 export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean; lookAsks?: boolean; onUsage?: OnUsage } = {}): Promise<{ raw: RawEdl; model: string }> {
+  // The director's fields and rules (lib/studioClips/director.ts), only where its switch is on: off, the request is as it was.
+  const direct = directorOn(acct.ownerId);
   const decide = Boolean(opts.decisionStep && brief);
   const look = decide && Boolean(opts.lookAsks);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
@@ -443,7 +447,7 @@ The house style above sets the genre, length, pace and text density; the format 
 - music: one sentence recommending a style, tempo range and level ("keep it low under speech"); NEVER a specific song or artist. When a measured note on what sound has worked for this account is given, the recommendation must agree with it.
 - A stopwatch or timer the person asks for is drawn by SOCIA over the whole cut, counting up: never write that one can't be shown or that one has to be filmed.
 - notes: anything the editor must know (e.g. "cut away before the pan shakes at 7s").
-- emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
+- emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.${direct ? `\n\n${DIRECTOR_RULES}` : ""}`;
   const content: Content = [
     { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
@@ -464,7 +468,8 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
+  const base = direct ? directorSchema(EDL_SCHEMA) : EDL_SCHEMA;
+  const schema = decide ? { ...base, properties: { ...base.properties, decision: look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : base;
   const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) });
-  return { raw: data, model };
+  return { raw: direct ? directed(data) : data, model };
 }

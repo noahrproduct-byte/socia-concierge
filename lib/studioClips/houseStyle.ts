@@ -133,7 +133,7 @@ export function applyHouseStyle(edl: Edl, clips: ClipForEdl[], opts: { /** the c
   // 2. Transitions the genre doesn't use become hard cuts.
   const allowed = HOUSE_TRANSITIONS[genre];
   segments.forEach((s, i) => {
-    if (!i || !s.transition || allowed.includes(s.transition)) return;
+    if (!i || !s.transition || s.intent?.join || allowed.includes(s.transition)) return;
     const { transition, ...rest } = s;
     segments[i] = rest;
     changes.push({ rule: "transition", what: `${label(s)} comes in on a hard cut instead of a ${transition}: the top-liked ${genre.replace(/_/g, " ")} reels use plain cuts.` });

@@ -121,7 +121,8 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
     const isOpener = i === 0;
     // A one-take skit IS its opener: the hold before the payoff is the point, so the opener cap doesn't apply.
     const openerCap = isOpener && !hasSpeech(clip, s) && !genreCap ? Math.min(cap, PACING.openerMaxSec) : cap;
-    if (s.out - s.in > openerCap + 0.05) {
+    // A shot the director holds for a reason runs as long as it was given (director.ts).
+    if (!s.intent?.hold && s.out - s.in > openerCap + 0.05) {
       const target = snapTime(s.in + openerCap, clip, "out");
       const out = target > s.in + MIN ? target : r2(s.in + openerCap);
       changes.push({ segmentId: s.id, what: `${label} shortened to ${(out - s.in).toFixed(1)}s so it doesn't drag.` });

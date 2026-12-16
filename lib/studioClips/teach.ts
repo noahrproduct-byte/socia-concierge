@@ -4,6 +4,7 @@
 // place and the ask in big type in the middle of the frame. The real sound of
 // the action up front with steady music under it. These rules are the parts
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
+import type { SegmentIntent } from "./director";
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
 import { linesAfterCut } from "./lineTiming";
@@ -70,7 +71,9 @@ export function editFrames<T extends { t: number }>(clips: { id: string; frames:
 export const CONTINUOUS_GAP_SEC = 0.75;
 
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
-export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string }>(segments: S[], keepApart?: (prev: S, s: S) => boolean): S[] {
+const ownMove = (s: { intent?: SegmentIntent }): string => `${s.intent?.move ?? ""}|${s.intent?.speed ?? ""}`;
+
+export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean): S[] {
   const out: S[] = [];
   for (const s of segments) {
     const prev = out[out.length - 1];
@@ -78,6 +81,12 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
     // Same clip, and either a skip too small to read as a new shot or the footage running backwards.
     // A deliberate jump cut in someone's speech (a pause or a mistake taken out) stays apart.
     if (prev && prev.clipId === s.clipId && gap < CONTINUOUS_GAP_SEC && s.out > prev.in && !(gap > 0 && keepApart?.(prev, s))) {
+      // A part of the take with its own move or speed, chosen for a reason, stays its own piece: nothing is skipped
+      // between the two, so the take still plays through (lib/studioClips/director.ts).
+      if (ownMove(prev) !== ownMove(s) && s.in > prev.in) {
+        const at = Math.max(prev.out, s.in);
+        if (s.out - at >= 0.5) { prev.out = at; out.push({ ...s, in: at }); continue; }
+      }
       const sound = Boolean(prev.sound || s.sound);
       const merged = { ...prev, out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
       // Where it would have cut stays as a punch-in, so the take keeps its rhythm (lib/studioClips/punch.ts).

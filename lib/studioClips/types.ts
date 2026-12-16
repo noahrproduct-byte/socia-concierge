@@ -226,7 +226,7 @@ export type EdlSegment = {
   /** How the picture moves inside this cut (lib/studioClips/motion.ts): a slow zoom or pan with easing, handheld shake, a speed change. A theme sets it; the person may change it. */
   motion?: SegmentMotion;
   /** Play this clip's stabilized copy (lib/studioClips/stabilize.ts), made on the server at this strength. Absent = the clip as shot. */
-  stabilize?: { strength: StabilizeStrength };
+  stabilize?: { strength: StabilizeStrength }; /** Why SOCIA did something here that isn't the usual way; the steps after it leave that alone (director.ts). */ intent?: import("./director").SegmentIntent;
 };
 
 export const STABILIZE_STRENGTHS = ["low", "medium", "high"] as const;

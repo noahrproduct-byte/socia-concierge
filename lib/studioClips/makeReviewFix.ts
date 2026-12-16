@@ -30,13 +30,16 @@ export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], au
   const spans = outputSpans(a.edl);
   const removed = new Set(timed.flatMap((o) => (o.op === "remove_cut" ? [o.index - 1] : [])));
   const gone: string[] = [];
+  const lost = (t: { at: number; role?: string }, closing: boolean) => nextMoment(a.edl, b.edl, t.at) == null && (closing || !removed.has(spans.findLastIndex((x) => t.at >= x.start - 0.01)));
+  /** Where what stays past the new end ended: it moves back together, so two lines in a row stay in a row. */
+  const over = (closing: boolean) => Math.max(end, ...a.edl.text.filter((t) => lost(t, closing && t.role === "cta")).map((t) => t.end), ...(a.edl.scenes ?? []).filter((x) => x.atSec != null && lost({ at: x.atSec }, false)).map((x) => x.atSec! + x.dur));
   /** Where a thing at `t` for `len` seconds is now; null when it was on a shot that is gone and nothing comes after it. */
   const at = (t: number, len: number, closing = false): number | null => {
     const to = nextMoment(a.edl, b.edl, t);
     if (to != null) return to;
     // Its shot was only shortened, or it is the closing line: it stays, up to the new end.
     const shot = spans.findLastIndex((x) => t >= x.start - 0.01);
-    return closing || !removed.has(shot) ? r2(Math.max(0, end - len)) : null;
+    return closing || !removed.has(shot) ? r2(Math.max(0, t - Math.max(0, over(closing) - end))) : null;
   };
   const next: Edl = { ...b.edl, text: a.edl.text.flatMap((t) => {
     const len = t.end - t.at, to = at(t.at, len, t.role === "cta");
