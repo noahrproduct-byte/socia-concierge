@@ -39,8 +39,8 @@ export function captionsHold(edl: Edl, faces: Look[], clips: (HeadClip & { words
     let face: Band | null = null, seen = 0, crossing = 0, worst = 0, expected = 0, astray = 0;
     for (const d of drawn.filter((x) => here(x.sec))) {
       const head = faces.find((l) => Math.abs(l.sec - d.sec) < 0.02)?.head ?? null;
-      // Well inside its time, not as it comes or goes: a caption the cut says is up.
-      const page = pages.find((p) => d.sec * FPS >= p.from + 3 && d.sec * FPS < p.from + p.durationInFrames - 3);
+      // A caption the cut says is up, but for the frame it comes on and the one it goes.
+      const page = pages.find((p) => d.sec * FPS >= p.from + 1 && d.sec * FPS < p.from + p.durationInFrames - 1);
       if (page && read.some((l) => l.head && Math.abs(l.sec - d.sec) < 0.1)) expected += 1;
       if (head) face = face ? { top: Math.min(face.top, head.top), bottom: Math.max(face.bottom, head.bottom) } : head;
       if (!d.band) continue;
@@ -59,6 +59,7 @@ export function captionsHold(edl: Edl, faces: Look[], clips: (HeadClip & { words
     if (worst > MARGIN) failed.push(`shot ${i + 1}: captions on the face, by up to ${(worst * 100).toFixed(1)}% of the frame`);
     return { shot: i + 1, from, to, places, face, expected, seen, crossing, worst: Math.round(worst * 1000) / 1000 };
   });
+  if (!read.length) failed.unshift("the clips were never measured, so what should be seen is not known");
   const faced = faces.filter((l) => l.head).length;
   if (checked < 5) failed.unshift(`only ${checked} frames had both a caption and a face, so nothing can be said`);
   return { shots, crossings, faced, failed };

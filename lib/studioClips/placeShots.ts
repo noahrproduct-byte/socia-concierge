@@ -142,30 +142,53 @@ export function heldPlaces(edl: Edl, clips: HeadClip[], words: Words): (CaptionP
   return at?.held ? shotPlaces(edl, looksOf(edl, clips.map((c) => ({ ...c, heads: c.heads ?? c.drawHeads })), true), words) : null;
 }
 
-const PLACE = "(top|bottom|middle|cent(?:er|re)|lower third)";
-/** What may follow the place: the end, the frame it is of, or the rest of the sentence; not a noun it belongs to ("the top 5 tips", "the middle part"). */
-const AFTER = "(?=\\s*$|\\s+of\\s+(?:the\\s+|my\\s+)?(?:screen|frame|picture|image)\\b|\\s+(?:and|so|but|not|please|in|with|for|throughout|always|rather|instead|because|where|since|this time)\\b)";
-const CAPTIONS = "\\b(?:captions|subtitles|subs|the caption)\\b";
-const ASKS = [
-  // "captions at the bottom", "put the subtitles in the middle", "captions should sit near the top", "captions: bottom"
-  new RegExp(`${CAPTIONS}\\s*:?\\s*(?:(?:all|always|should|must|to|be|are|go|going|sit|sitting|stay|placed|positioned|shown|right|down|up|over|them|text|on screen)\\s+)*(?:(?:at|on|in|to|near|along|towards?)\\s+)?(?:the\\s+)?(?:very\\s+)?${PLACE}(?:[- ]cent(?:er|re)(?:ed)?)?${AFTER}`),
-  // "bottom captions", "bottom-center captions"; "the top captions" are ones that are there already
-  new RegExp(`(?<!\\bthe\\s)\\b${PLACE}(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)\\b`),
+// A place read from the request is kept in every shot, face or no face, so it is read only from a plain instruction that
+// says nothing else: the whole clause has to be one. Anything less clear is left to the steps that read the request, and
+// the captions are then placed clear of the face.
+const CAPS = "(?:(?:all|big|bold|large|small|short|simple|clean|white|yellow|animated|some)\\s+)*(?:captions|subtitles|subs)";
+const AT = "(?:(?:at|on|in|to|near|along|towards?)\\s+)?(?:the\\s+)?(?:very\\s+)?(?<at>top|bottom|middle|cent(?:er|re)|lower third)(?:[- ]cent(?:er|re)(?:ed)?)?";
+const START = "^(?:(?:please|also|and|just|so|can you|could you|i want|i'd like|i would like|i need|with)\\s+)*";
+const END = "(?:\\s+(?:of|on|in)\\s+(?:the\\s+|my\\s+)?(?:screen|frame|picture|image|video|clip|reel))?(?:,?\\s+(?:please|throughout|always|instead|the whole time|at all times|in every shot|for the whole video))*$";
+const GO = "(?:\\s*:|(?:\\s+(?:all|always|should|must|to|be|go|sit|stay|placed|positioned|shown|right|down|up|over))*)\\s+";
+/** With a verb, an instruction wherever it comes in the sentence. */
+const DO = [
+  new RegExp(`${START}(?:put|place|set|position|have|keep)\\s+(?:the\\s+)?${CAPS}${GO}${AT}${END}`),
+  new RegExp(`${START}(?:add|use|show|include|give me)\\s+${CAPS}${GO}${AT}${END}`),
+  new RegExp(`${START}move\\s+(?:the\\s+)?${CAPS}\\s+(?:(?:down|up|over)\\s+)?to\\s+(?:the\\s+)?(?:very\\s+)?(?<at>top|bottom|middle|cent(?:er|re)|lower third)${END}`),
+  new RegExp(`${START}(?:put|add|use|show|include|give me)\\s+(?<at>top|bottom|middle|cent(?:er|re))(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)${END}`),
 ];
-/** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't clearly say, or said two places. */
+/** Without one ("captions at the bottom"), only at the head of the sentence or in a list of instructions. */
+const BARE = [new RegExp(`${START}${CAPS}${GO}${AT}${END}`), new RegExp(`${START}(?<at>top|bottom|middle|cent(?:er|re))(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)${END}`)];
+const VERB = "(?:please\\s+)?(?:put|place|set|position|have|keep|add|use|show|include|give|move|make|edit|cut|create|turn)\\b";
+/** The request talks about captions that are there already, somewhere else, or not wanted. */
+const ABOUT = /\b(?:already|existing|burn(?:ed|t)|baked|last time|used to|reference|original|most people|everyone|hates?|hated|dislike|ugly|annoying|remove|delete|hide|get rid)\b/;
+/** For part of the video, or on a condition: not a place for all of it. */
+const PART = /\b(?:if|when|whenever|unless|until|while|only|then|after|before|during|first|later|except|intro|hook|opening|ending|outro)\b/;
+/** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't plainly say, or said two places. */
 export function askedPlace(asked: string | null): CaptionPosition | null {
-  const said = new Set<CaptionPosition>();
-  for (const part of (asked ?? "").toLowerCase().split(/[.!?;,\n]+|\b(?:and|but|then)\b/)) {
-    // Of the video, the top and the bottom are places; the middle is a time.
-    const text = part.trim().replace(/\bon top of\b/g, "over").replace(/\b(top|bottom) of (?:the |my )?(?:video|clip|reel|shot)\b/, "$1");
-    for (const ask of ASKS) {
-      const m = text.match(ask);
-      if (!m || /\b(?:not|no|never|avoid|without|don['’]?t|instead of|stop)\b/.test(text.slice(0, m.index))) continue;
-      said.add(m[1] === "top" || m[1] === "bottom" ? m[1] : m[1] === "lower third" ? "lower" : "middle");
-      break;
-    }
+  const all = (asked ?? "").toLowerCase().replace(/’/g, "'").replace(/\bon top of\b/g, "over"), said = new Set<CaptionPosition>();
+  if (ABOUT.test(all)) return null;
+  for (const [, sentence, end] of all.matchAll(/([^.!?;\n]+)([.!?;\n]*)/g)) {
+    if (PART.test(sentence) || (end.includes("?") && !/^\s*(?:please\s+)?(?:can|could) you\b/.test(sentence))) continue;
+    const clauses = sentence.split(new RegExp(`,|\\bbut\\b|\\band\\s+(?=(?:don't|do not|not|never|no)\\b|${VERB})`)).map((c) => c.trim()).filter(Boolean);
+    const told = new RegExp(`^${VERB}`).test(clauses[0] ?? "");
+    clauses.forEach((c, i) => {
+      const at = [...DO, ...(i === 0 || told ? BARE : [])].map((r) => c.match(r)?.groups?.at).find(Boolean);
+      // "The middle of the video" is a time.
+      if (!at || (/^(?:middle|cent)/.test(at) && /\b(?:video|clip|reel)$/.test(c))) return;
+      said.add(at === "top" || at === "bottom" ? at : at === "lower third" ? "lower" : "middle");
+    });
   }
   return said.size === 1 ? [...said][0] : null;
+}
+
+const NAMES: Record<CaptionPosition, RegExp> = { top: /\b(?:top|up|upper|higher|above)\b/, middle: /\b(?:middle|cent(?:er|re))\b/, lower: /\b(?:lower|down)\b/, bottom: /\b(?:bottom|down|lower)\b/ };
+/** In Tell SOCIA, whether `said` is the person choosing this place ("put them lower"), or asking for the captions off the face, which SOCIA does by placing them shot by shot. */
+export function toldPlace(said: string, at: CaptionPosition): "theirs" | "clear" | null {
+  const words = said.toLowerCase();
+  if (askedPlace(words) === at) return "theirs";
+  if (/\b(?:face|faces|mouth|eyes?|chin|head|cover(?:s|ed|ing)?|block(?:s|ed|ing)?|in the way)\b/.test(words)) return "clear";
+  return NAMES[at].test(words) ? "theirs" : null;
 }
 
 /**
@@ -178,8 +201,13 @@ export function clearOfCards(pages: CaptionPageSpan[], edl: Edl, words: Words, p
   if (!edl.captionPlaces?.held) return pages;
   const track = (edl.style ?? LEGACY_STYLE).captions.position, cards = cardBands(edl, words), bands = captionBands(edl), starts = timeline(edl).segments.map((s) => s.startFrame);
   return pages.flatMap((p) => {
-    const place = places?.[starts.findLastIndex((f) => f <= p.from)], to = place ? { ...p, place } : p;
-    const on = cards.filter((c) => onBand(bands[place ?? track], c.band) && c.at * FPS < p.from + p.durationInFrames && c.end * FPS > p.from).map((c) => Math.round(c.at * FPS));
+    const shot = starts.findLastIndex((f) => f <= p.from), place = places?.[shot], cut = starts[shot + 1] ?? Infinity, after = places?.[shot + 1];
+    // A word cut in two runs on into the next shot: where that one has its captions elsewhere, the caption ends at the cut, or starts at it when it had hardly come on.
+    const end = p.from + p.durationInFrames, over = end > cut && (after ?? track) !== (place ?? track);
+    if (over && cut - p.from < 0.3 * FPS) p = { ...p, from: cut, durationInFrames: end - cut };
+    else if (over) p = { ...p, durationInFrames: cut - p.from };
+    const own = over && p.from === cut ? after : place, to = own ? { ...p, place: own } : p;
+    const on = cards.filter((c) => onBand(bands[own ?? track], c.band) && c.at * FPS < p.from + p.durationInFrames && c.end * FPS > p.from).map((c) => Math.round(c.at * FPS));
     if (!on.length) return [to];
     const left = Math.min(...on) - p.from;
     return left >= 0.3 * FPS ? [{ ...to, durationInFrames: left }] : [];
@@ -199,7 +227,7 @@ export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl;
   const { captionPlaces: _before, ...bare } = edl;
   void _before;
   // The captions are the person's to place when they said where, in the request or on the cut since.
-  const asked = edl.captionPlaces?.own ? null : askedPlace(edl.brief ? storedAskedOf(edl.brief) : null);
+  const asked = edl.captionPlaces?.own || edl.captionPlaces?.held ? null : askedPlace(edl.brief ? storedAskedOf(edl.brief) : null);
   const own = Boolean(edl.captionPlaces?.own || asked);
   const placedBy = (e: Edl): Edl => ({ ...e, captionPlaces: { from: (e.style ?? LEGACY_STYLE).captions.position, at: {}, ...(own ? { own: true as const } : { held: true as const }) } });
   let out: Edl = bare;

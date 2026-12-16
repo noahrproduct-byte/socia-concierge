@@ -1212,6 +1212,34 @@ describe("the decision record on the saved cut", () => {
     expect((updates[1].edl as Edl).decision!.classification).toEqual({ scheme: "edit_style", value: "calm", by: "person", basis: "asked" });
   });
 
+  it("making a cut again leaves who places the captions as it was: the person's place, the one they ask for now, or SOCIA; with the switch off a cut without either gets nothing new", async () => {
+    const p = projectFor(WS_A), db = fakeDb(p);
+    db.tables.studio_projects = [p as unknown as Row];
+    await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    const row = db.tables.studio_builds.at(-1)!, made = row.edl as Edl;
+    row.id = "b-test";
+    const again = async (captionPlaces: Edl["captionPlaces"], x: { directive: "faster" | "restyle"; style?: "calm"; ask?: string }) => {
+      const updates: Row[] = [];
+      row.edl = { ...made, ...(captionPlaces ? { captionPlaces } : {}) };
+      await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", acct: ACCT, ...x });
+      return updates[0].edl as Edl;
+    };
+    for (const director of ["1", ""]) {
+      vi.stubEnv("STUDIO_DIRECTOR", director);
+      const own = { from: "top" as const, at: {}, own: true as const };
+      for (const x of [{ directive: "faster" as const }, { directive: "restyle" as const, style: "calm" as const }]) {
+        const e = await again(own, x);
+        expect([e.captionPlaces, e.style!.captions.position]).toEqual([own, "top"]);
+      }
+      const asked = await again(own, { directive: "faster", ask: "Put the captions at the bottom" });
+      expect([asked.captionPlaces, asked.style!.captions.position]).toEqual([{ ...own, from: "bottom" }, "bottom"]);
+      expect((await again({ from: "top", at: {}, held: true }, { directive: "faster" })).captionPlaces).toMatchObject({ held: true });
+      const plain = (await again(undefined, { directive: "faster" })).captionPlaces;
+      if (director) expect(plain).toMatchObject({ held: true });
+      else expect(plain).toBeUndefined();
+    }
+  });
+
   it("the whole video, finished as asked: the style's reader, and no model or library read", async () => {
     delete process.env.EDITING_KNOWLEDGE;
     const p = projectFor(WS_A);

@@ -13,9 +13,6 @@ import type { Edl } from "./types";
 
 export type Checked = { edl: Edl; changed: boolean; items: CheckItem[]; notes: string[] };
 
-/** An ask of the person's that is about where the captions sit: what is done for it is their place, and SOCIA leaves it. */
-const placesCaptions = (ask: string) => /\b(?:captions?|subtitles?|subs)\b/i.test(ask) && /\b(?:top|bottom|middle|cent(?:er|re)|lower|higher|up|down|under|above|below)\b/i.test(ask);
-
 export async function requestChecked(args: { ownerId: string; wsId: string | null; edl: Edl; clips: InstructClip[]; asked: string; reference?: boolean; plan?: CreativePlan | null }): Promise<Checked> {
   const unchanged: Checked = { edl: args.edl, changed: false, items: [], notes: [] };
   if (!requestCheckOn()) return unchanged;
@@ -33,7 +30,7 @@ export async function requestChecked(args: { ownerId: string; wsId: string | nul
     // earlier corrections this cut still needs (one the new request overrides makes nothing). The plan's lines are
     // SOCIA's: they move and swap shots, and never make graphics on their own.
     const needed = items.filter((i) => i.from === "lesson" && !i.met && i.fix).map((i) => i.ask);
-    const run = instruction ? await runInstruct({ ownerId: args.ownerId, edl: args.edl, clips: args.clips, instruction, typed: [asked, ...needed].filter(Boolean).join(". "), noRemake: "first", person: items.some((i) => i.from !== "plan" && !i.met && i.fix && placesCaptions(i.ask)) }) : null;
+    const run = instruction ? await runInstruct({ ownerId: args.ownerId, edl: args.edl, clips: args.clips, instruction, typed: [asked, ...needed].filter(Boolean).join(". "), noRemake: "first" }) : null;
     return { edl: run?.changed ? run.edl : args.edl, changed: Boolean(run?.changed), items, notes: checkNotes(items, run) };
   } catch (e) {
     console.error("[studio] request check:", e instanceof Error ? e.message : e);
