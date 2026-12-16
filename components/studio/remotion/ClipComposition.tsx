@@ -26,7 +26,7 @@ import { clipLevel, letterboxPx, lookCssFilter, lookPlan, type LookStep } from "
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
-import { placeOf } from "@/lib/studioClips/placement";
+import { placeOf } from "@/lib/studioClips/placement"; import { clearOfCards } from "@/lib/studioClips/placeShots";
 import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type CaptionPosition, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
@@ -937,7 +937,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // A theme whose lines are live type at the top (Showroom's "letters") keeps the captions up under them: the
   // words are the edit there, and a line over the first sentence must not take them away (rug reel, 2026-11-14).
   // The Editorial theme's captions sit lower left, away from any line, so they stay up there too.
-  const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
+  const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox"; // placeShots.ts linesHideCaptions reads the same
   const pages = useMemo(() => (captionsOn ? clearOfText(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
@@ -962,7 +962,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
   // Effects count too (founder ad rerun, 2026-12-14: "Expensive agencies" on a card pair and again in the captions),
   // except those that type or spell their words out: the caption carries them until they are written.
-  const unshown = clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) })));
+  const unshown = clearOfCards(clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) }))), edl, words);
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.

@@ -1,0 +1,192 @@
+// Noah, 2026-12-16: captions hold one place through a shot, stay off the face, and stay right after zooms, cuts and
+// joins; Make and the test bench place them with the same step. The readings here are of the raw footage, as stored.
+import { describe, expect, it } from "vitest";
+import { revalidateEdl } from "./edl";
+import { cleanHeads, headAtClip, headNote, headSpans, headsOf, headsText, headToChin, looksFrom, shownAt, type ClipHead, type HeadClip } from "./heads";
+import { captionBand, placeOf } from "./placement";
+import { THEMES } from "./themes";
+import { clearOfCards, crossed, linesHideCaptions, offFaceMeasured } from "./placeShots";
+import { captionStyle, CLEAN_STYLE, type CaptionPosition } from "./style";
+import { captionPages, FPS, timeline } from "./timeline";
+import type { ClipCard, ClipFacts, Edl, EdlSegment, TranscriptWord } from "./types";
+
+const said = (n: number, step = 400): TranscriptWord[] => Array.from({ length: n }, (_, i) => ({ text: `w${i}`, startMs: i * step, endMs: i * step + step - 60, confidence: 1 }));
+const still = (top: number, bottom: number, sec = 60, step = 1.5): ClipHead[] => Array.from({ length: Math.min(40, Math.ceil(sec / step) + 1) }, (_, i) => ({ t: i * step, head: { top, bottom } }));
+const seg = (id: string, from: number, to: number, x: Partial<EdlSegment> = {}): EdlSegment => ({ id, clipId: "c1", in: from, out: to, role: "body", note: "", ...x });
+const cut = (segments: EdlSegment[], position: CaptionPosition = "lower", x: Partial<Edl> = {}): Edl => ({
+  version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 5, max: 70 }, segments, text: [], enhance: [], audio: [], music: "", notes: [], captions: { source: "transcript" },
+  style: { ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, position, size: "m" } }, ...x,
+} as unknown as Edl);
+const clip = (heads: ClipHead[] | undefined, x: Partial<HeadClip> = {}): HeadClip & { words: TranscriptWord[] } => ({ clipId: "c1", width: 1080, height: 1920, heads, words: said(150), ...x });
+const pagesOf = (e: Edl, words: TranscriptWord[]) => { const spec = captionStyle(e.style!.captions.preset); return captionPages(e, { c1: words }, FPS, spec.pageMs, spec.maxWords); };
+/** The places captions take in each shot, by shot. */
+const placesByShot = (e: Edl, words: TranscriptWord[]) => {
+  const tl = timeline(e);
+  return tl.segments.map((s, i) => new Set(pagesOf(e, words).filter((p) => p.from >= s.startFrame && p.from < (tl.segments[i + 1]?.startFrame ?? tl.durationFrames)).map((p) => placeOf(e, p.key) ?? e.style!.captions.position)));
+};
+
+describe("a reading of the footage becomes what the viewer sees", () => {
+  const s = (x: Partial<EdlSegment>) => timeline(cut([seg("s1", 0, 10, x)])).segments[0];
+  const head = { top: 0.3, bottom: 0.5 }, size = { width: 1080, height: 1920 };
+  it("as filmed, when nothing moves it", () => expect(shownAt(head, s({}), 0, 10, size, size)).toEqual(head));
+  it("a slow move in makes the head bigger by the end of the shot", () => {
+    const z = s({ motion: { zoom: { from: 1, to: 1.5, x: 0.5, y: 0.4, ease: "linear" } } });
+    expect(shownAt(head, z, 0, 0, size, size)).toEqual(head);
+    const end = shownAt(head, z, 0, z.durationFrames - 1, size, size);
+    expect(end.top).toBeCloseTo(0.25, 2); expect(end.bottom).toBeCloseTo(0.55, 2);
+  });
+  it("a punch-in makes it bigger only while it is in", () => {
+    const p = s({ punches: [4, 7] });
+    expect(shownAt(head, p, 0, 30, size, size)).toEqual(head);
+    expect(shownAt(head, p, 0, 150, size, size).top).toBeLessThan(0.3);
+    expect(shownAt(head, p, 0, 240, size, size)).toEqual(head);
+  });
+  it("a reframe and footage of another shape are cropped the way the video crops them", () => {
+    expect(shownAt(head, s({ frame: { zoom: 2, x: 0.5, y: 0.5 } }), 0, 0, size, size).top).toBeCloseTo(0.1, 2);
+    // Square footage in a tall frame fills its height; tall footage in a square frame loses its top and bottom.
+    expect(shownAt(head, s({}), 0, 0, { width: 1000, height: 1000 }, size).top).toBeCloseTo(0.3, 2);
+    expect(shownAt(head, s({}), 0, 0, size, { width: 1080, height: 1080 }).top).toBeCloseTo(0.5 - 0.2 * (1920 / 1080), 2);
+  });
+  it("the readings either side of a moment are taken together, and a gap is not guessed", () => {
+    const heads: ClipHead[] = [{ t: 0, head: { top: 0.2, bottom: 0.4 } }, { t: 2, head: { top: 0.3, bottom: 0.5 } }, { t: 20, head: null }];
+    expect(headAtClip(heads, 1)).toEqual({ top: 0.2, bottom: 0.5 });
+    expect(headAtClip(heads, 12)).toBeUndefined();
+    expect(looksFrom(cut([seg("s1", 0, 20)]), [clip(heads)])).toBeNull();
+  });
+});
+
+describe("the chin, from the person's outline", () => {
+  // Rows of the real founder footage at 20.5 s and 0.4 s, 50 to the frame (chin seen at 59% and 62%).
+  const rows = (from: number, w: number[]) => [...Array(from).fill(0), ...w.map((x) => x / 100)];
+  it("is the narrowest row between the face and the shoulders", () => {
+    const late = headToChin(rows(15, [6, 23, 33, 39, 41, 41, 42, 41, 39, 36, 34, 31, 28, 26, 23, 25, 40, 50, 72, 80, 86, 89, 90, 91, 92, 94, 95, 95, 96, 96, 97, 97, 98, 98, 98]))!;
+    expect(late.top).toBeCloseTo(0.29, 2); expect(late.bottom).toBeGreaterThan(0.59); expect(late.bottom).toBeLessThan(0.63);
+    const early = headToChin(rows(18, [20, 29, 35, 37, 39, 39, 38, 35, 34, 32, 28, 26, 23, 22, 24, 47, 61, 80, 85, 87, 93, 96, 95, 98, 98, 98, 98, 98, 98, 98, 98, 98]))!;
+    expect(early.bottom).toBeGreaterThan(0.62); expect(early.bottom).toBeLessThan(0.68);
+  });
+  it("nothing is claimed where there is no neck to see", () => {
+    expect(headToChin(Array(50).fill(0))).toBeNull();
+    expect(headToChin(rows(5, Array.from({ length: 45 }, (_, i) => Math.min(95, 20 + i * 3))))).toBeNull();
+    expect(headToChin(rows(5, Array(45).fill(80)))).toBeNull();
+  });
+});
+
+describe("what is stored is checked", () => {
+  it("keeps readings inside the clip and the frame, in order, forty at most", () => {
+    expect(cleanHeads([{ t: 3, head: null }, { t: 1, head: { top: 0.1, bottom: 0.4 } }, { t: 99, head: null }, { t: 2, head: { top: 0.5, bottom: 1.4 } }, { t: "1", head: null }, null, { t: 1 }], 10)).toEqual([{ t: 1, head: { top: 0.1, bottom: 0.4 } }, { t: 3, head: null }]);
+    expect(cleanHeads(Array.from({ length: 90 }, (_, i) => ({ t: i / 10, head: null })), 10)).toHaveLength(40);
+    expect(cleanHeads("x", 10)).toBeUndefined();
+  });
+  it("in a clip SOCIA saw nobody in, nothing found there is a head", () => {
+    const row = { facts: { heads: still(0.1, 0.3, 10) } as unknown as ClipFacts, card: { people: "none" } as ClipCard, duration_s: 10 };
+    expect(looksFrom(cut([seg("s1", 0, 10)]), [clip(headsOf(row))])!.every((l) => l.head === null)).toBe(true);
+    expect(headsOf({ ...row, card: { people: "one" } as ClipCard })).toHaveLength(8);
+  });
+});
+
+describe("captions hold one place through each shot and stay off the face", () => {
+  it("changes place only where the shot changes", () => {
+    // High in the first twenty seconds of the clip, low after.
+    const heads: ClipHead[] = Array.from({ length: 30 }, (_, i) => ({ t: i * 1.4, head: i * 1.4 < 20 ? { top: 0.15, bottom: 0.4 } : { top: 0.5, bottom: 0.78 } }));
+    const c = clip(heads), e = offFaceMeasured(cut([seg("s1", 0, 17), seg("s2", 24, 38)]), [c])!.edl;
+    const places = placesByShot(e, c.words);
+    expect(places.map((p) => p.size)).toEqual([1, 1]);
+    expect([...places[0]][0]).not.toBe("top");
+    expect([...places[1]][0]).toBe("top");
+  });
+  it("a shot that zooms until the chin reaches the captions has them clear from its first word", () => {
+    const c = clip(still(0.2, 0.49)), z = { motion: { zoom: { from: 1, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } };
+    expect(crossed(captionBand("lower", "m"), looksFrom(cut([seg("s1", 0, 12)]), [c])!)).toBe(0);
+    const e = offFaceMeasured(cut([seg("s1", 0, 12, z), seg("s2", 12, 40)]), [c])!.edl, places = placesByShot(e, c.words);
+    expect([...places[0]]).toEqual(["bottom"]);
+    expect([...places[1]]).toEqual(["lower"]);
+  });
+  it("is kept by a save, and by a change of caption style that pages the words differently", () => {
+    const c = clip(still(0.2, 0.49)), z = { motion: { zoom: { from: 1, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } };
+    const e = offFaceMeasured(cut([seg("s1", 0.2, 12.3, z), seg("s2", 14, 40)]), [c])!.edl;
+    const kept = revalidateEdl(e, [{ id: "c1", position: 0, durationSec: 60, words: c.words } as never]).edl!;
+    const restyled = { ...kept, style: { ...kept.style!, captions: { ...kept.style!.captions, preset: "pop" as never } } };
+    for (const x of [kept, restyled]) expect(placesByShot(x, c.words).map((p) => [...p])).toEqual([["bottom"], ["lower"]]);
+  });
+  it("the longer list of places is only for a cut placed this way: any other keeps today's 400", () => {
+    const at = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`c1@${i}`, "top"])), c = [clip(still(0.3, 0.6))];
+    const kept = (held: object) => Object.keys(revalidateEdl({ ...cut([seg("s1", 0, 14)], "bottom"), captionPlaces: { from: "bottom", at, ...held } } as never, c.map((x) => ({ id: x.clipId, position: 0, durationSec: 60, words: x.words, silences: null })) as never).edl!.captionPlaces!.at).length;
+    expect([kept({}), kept({ held: true })]).toEqual([400, 600]);
+  });
+  it("a graphic at the top for a moment doesn't push the captions onto the chin: they hold the top and step aside for it", () => {
+    const c = clip(still(0.45, 0.8)), card = (dur: number) => [{ id: "g1", kind: "line", text: "One thing", key: "", atSec: 3, dur, place: "top" }] as unknown as Edl["scenes"];
+    const brief = offFaceMeasured(cut([seg("s1", 0, 12)], "lower", { scenes: card(1.5) }), [c])!.edl;
+    expect([...placesByShot(brief, c.words)[0]]).toEqual(["top"]);
+    const drawn = clearOfCards(pagesOf(brief, c.words), brief, { c1: c.words });
+    expect(drawn.some((p) => p.from < 4.5 * FPS && p.from + p.durationInFrames > 3 * FPS)).toBe(false);
+    expect(drawn.some((p) => p.from / FPS >= 4.5)).toBe(true);
+    // A graphic there for most of the shot: the captions stay under it.
+    const long = offFaceMeasured(cut([seg("s1", 0, 12)], "lower", { scenes: card(6) }), [c])!.edl;
+    expect([...placesByShot(long, c.words)[0]]).not.toContain("top");
+    // A cut not placed this way is drawn as it always was.
+    const plain = cut([seg("s1", 0, 12)], "top", { scenes: card(1.5) });
+    expect(clearOfCards(pagesOf(plain, c.words), plain, { c1: c.words })).toEqual(pagesOf(plain, c.words));
+  });
+  it("in a theme whose captions stay up with its title lines, they are not moved onto a line", () => {
+    const c = clip(still(0.28, 0.6)), text = [{ id: "t1", text: "Your entire team", at: 2, end: 9, role: "hook" }] as unknown as Edl["text"];
+    const theme = THEMES.find((t) => t.typography.titleAnimation === "letters")!;
+    const e = cut([seg("s1", 0, 14)], "lower", { text, theme: { id: theme.id } as Edl["theme"] });
+    expect(linesHideCaptions(e)).toBe(false);
+    expect([...placesByShot(offFaceMeasured(e, [c])!.edl, c.words)[0]]).toEqual(["bottom"]);
+  });
+  it("a list goes where it covers hair rather than the mouth, and only as tall as its rows", () => {
+    const c = clip(still(0.26, 0.61)), items = ["What to post", "What to say", "How to film it"].map((text, i) => ({ key: `c1@${4000 + i * 400}`, text }));
+    const scenes = [{ id: "g1", kind: "sequence", text: "", key: "c1@4000", dur: 3, items }] as unknown as Edl["scenes"];
+    const e = offFaceMeasured(cut([seg("s1", 0, 14)], "bottom", { scenes }), [c])!.edl;
+    expect(e.scenes![0].place).toBe("top");
+  });
+  it("a line is moved for the whole time it is up, not where the head was when it came on", () => {
+    const heads: ClipHead[] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((t) => ({ t, head: t < 3 ? { top: 0.3, bottom: 0.55 } : { top: 0.08, bottom: 0.36 } }));
+    const e = cut([seg("s1", 0, 8)], "bottom", { text: [{ id: "t1", text: "Hello", at: 0.5, end: 7, role: "hook", slot: "top" }] as unknown as Edl["text"] });
+    expect(offFaceMeasured(e, [clip(heads)])!.edl.text[0].slot).not.toBe("top");
+  });
+  it("covered footage is not counted, and without readings nothing is touched", () => {
+    const e = cut([seg("s1", 0, 20)]), covers = [{ id: "v1", clipId: "c1", start: 0, end: 20, why: "" }];
+    expect(looksFrom({ ...e, covers } as Edl, [clip(still(0.4, 0.7))])).toEqual([]);
+    expect(offFaceMeasured(e, [clip(undefined)])).toBeNull();
+  });
+  it("on 400 made-up cuts: one place a shot, and clear of the face wherever any place is", () => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let clear = 0;
+    for (let n = 0; n < 400; n++) {
+      let top = 0.1 + rnd() * 0.3; const tall = 0.15 + rnd() * 0.2;
+      const heads = Array.from({ length: 40 }, (_, i) => { if (rnd() < 0.08) top = 0.05 + rnd() * 0.5; return { t: i * 1.5, head: rnd() < 0.05 ? null : { top, bottom: Math.min(1, top + tall) } }; });
+      const c = clip(heads), segs: EdlSegment[] = []; let t = rnd() * 2;
+      while (t < 52 && segs.length < 8) {
+        const long = 2 + rnd() * 7, at = Math.round(t * 100) / 100;
+        segs.push(seg(`s${segs.length + 1}`, at, Math.round(Math.min(58, t + long) * 100) / 100, {
+          ...(rnd() < 0.4 ? { motion: { zoom: { from: 1, to: 1 + rnd() * 0.4, x: 0.5, y: 0.4, ease: "linear" as const } } } : {}),
+          ...(rnd() < 0.3 ? { frame: { zoom: 1 + rnd(), x: 0.5, y: rnd() } } : {}), ...(segs.length && rnd() < 0.3 ? { transition: "fade" as const } : {}), ...(long > 4 && rnd() < 0.4 ? { punches: [at + 1, at + 2.5] } : {}) }));
+        t += long + rnd() * 2;
+      }
+      const e = offFaceMeasured(cut(segs, (["lower", "bottom", "top"] as const)[n % 3]), [c])!.edl, looks = looksFrom(e, [c])!, tl = timeline(e);
+      placesByShot(e, c.words).forEach((places, i) => {
+        if (!places.size) return;
+        expect(places.size, `cut ${n}, shot ${i + 1}`).toBe(1);
+        const own = looks.filter((l) => l.sec >= tl.segments[i].startSec && l.sec < (tl.segments[i + 1]?.startSec ?? tl.durationSec));
+        const cost = (p: CaptionPosition) => crossed(captionBand(p, "m"), own), least = Math.min(...(["lower", "bottom", "top"] as const).map(cost));
+        expect(cost([...places][0]), `cut ${n}, shot ${i + 1}`).toBeLessThanOrEqual(least + 1e-9);
+        if (least === 0) clear += 1;
+      });
+    }
+    expect(clear).toBeGreaterThan(1000);
+  });
+});
+
+describe("the other steps are told the same thing", () => {
+  it("each shot's head for the designed moments, and room round it in words for the cut and the graphics", () => {
+    const c = clip(still(0.3, 0.48)), e = cut([seg("s1", 0, 5), seg("s2", 8, 12, { frame: { zoom: 2, x: 0.5, y: 0.5 } })]);
+    expect(headSpans(e, [c])!.map((h) => [h.at, h.end])).toEqual([[0, 5], [5, 9]]);
+    expect(headSpans(e, [c])![1].head.top).toBeCloseTo(0.1, 2);
+    expect(headNote(e, [c])).toContain("0.0s to 5.0s head 30% to 48% down the frame, room for a card over it, room for a card under it");
+    expect(headNote(e, [c])).toContain("no room over it");
+    expect(headsText(c.heads)).toBe("0.0–58.5s head 30% to 48% down the frame, room for a card over it, room for a card under it");
+    expect(headNote(e, [clip(undefined)])).toBe("");
+    expect(headsText(undefined)).toBe("");
+  });
+});

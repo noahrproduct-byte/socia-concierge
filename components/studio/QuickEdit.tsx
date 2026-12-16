@@ -50,9 +50,7 @@ import { EffectTiles } from "./MotionEffectsPanel";
 import { SPLIT_SKINS, SPLIT_SKIN_IDS, isSplitSkin, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import type { EdlScene } from "@/lib/studioClips/scenes";
 import MicButton from "./MicButton";
-import { lookAtCut } from "@/lib/studioClips/lookAtCut";
-import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
-import { clearLines } from "@/lib/studioClips/lineClear";
+import { placeCut } from "@/lib/studioClips/placeCut";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { fitPlanGuide } from "@/lib/videoWorkspace";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
@@ -700,15 +698,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");
       try {
-        const looks = await lookAtCut(samplesFor(made, wordsById), data.sources, { width: made.width, height: made.height }, signal);
-        const placed = placeClear(made, looks, wordsById);
+        const placed = await placeCut(made, data.sources, signal);
         made = placed.edl;
-        const pn = placeNote(placed.moved);
-        if (pn) aiNotes.push(pn);
-        // Moving a line off a face can put it where another line is: the later one gives way, and the notes say so.
-        const clear = clearLines(made, wordsById);
-        made = clear.edl;
-        if (clear.note) aiNotes.push(clear.note);
+        aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
       const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made }) });

@@ -7,6 +7,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMiss
 import { buildPlayerData, clipRows, markQc } from "@/lib/studioClips/server";
 import { playlistForEdit, trackProfiles } from "@/lib/music/tracks";
 import type { InstructClip } from "@/lib/studioClips/instruct";
+import { offFaceMeasured } from "@/lib/studioClips/placeShots";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import { cutRefusal, jpegData, soundIn } from "@/lib/studioClips/reviewInput";
 import { QC_VERSION } from "@/lib/studioClips/autoQc";
@@ -60,7 +61,7 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
     const cards = new Map(rows.map((row) => [row.id, row.card]));
     const clips: InstructClip[] = data.sources.map((s) => {
       const card = cards.get(s.clipId);
-      return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
+      return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, ...(s.heads ? { heads: s.heads, width: s.width, height: s.height } : {}), shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
     });
     const known = new Set(clips.map((c) => c.id));
     if (!edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project." }, { status: 409 });
@@ -86,7 +87,8 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
       const playlist = await playlistForEdit(ctx.client, ctx.ownerId, wsId).catch(() => undefined);
       const done = applyOwnFixes(edl, look.ops, clips, { playlist });
       applied = done.done.slice(0, 16);
-      if (applied.length && done.edl.segments.length) fixed = cutAfter("SOCIA's corrections to its own video", done.edl, { applied, skipped: done.skipped });
+      // A corrected cut goes through the same step that kept the first one off the person's face (placeShots.ts), when its clips were measured.
+      if (applied.length && done.edl.segments.length) fixed = cutAfter("SOCIA's corrections to its own video", offFaceMeasured(done.edl, data.sources)?.edl ?? done.edl, { applied, skipped: done.skipped });
       else applied = [];
     }
     // The editor's own automatic check is the same question asked again: the finished file was looked at, so it isn't run.

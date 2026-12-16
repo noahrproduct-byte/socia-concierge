@@ -3,6 +3,10 @@
 //   Free, nothing leaves this computer:
 //     frames   a saved cut drawn as SOCIA's review sees it: the JPEGs, and look.json with the exact question
 //     render   the same cut exported to an MP4 by the code Make exports with, then look.json from the finished file
+//     place    the cut with graphics, lines and captions kept off the face by the product's own step, saved as a build
+//              file frames and render take, and checked: the face is found again in the finished picture, four times a
+//              second, and every caption compared with it. --unmeasured places it as for an account without the measurements;
+//              --as-saved checks the cut as it is
 //     video    look.json for an MP4 that has no saved cut (another editor's video), from --transcript and the file
 //   Paid, one call each, refused without --run-model and a budget:
 //     review   sends a look.json once and writes the answer. --repeat N asks N times, to see whether it agrees with itself
@@ -21,6 +25,7 @@ import { exitOnStop, fail, flag, ledgerPath, list, money, optionRefusal, plainSe
 import { latestByCall, requestHash, spentSoFar, takeLock, type LedgerLine } from "../../lib/studioClips/evals/evalRun";
 import type { Edl, TranscriptWord } from "../../lib/studioClips/types";
 import type { LookAsk } from "../../lib/studioClips/makeReviewModel";
+import type { Page } from "playwright";
 import type { Bench, BenchCase } from "../../components/studio/BenchLab";
 
 /** An image is priced as 1,600 input tokens (motion-spec.ts), more than a 360-wide frame can be, at the guard's 2 characters a token. */
@@ -53,7 +58,7 @@ function save(dir: string, look: Look) {
   writeFileSync(join(dir, "labels.txt"), look.ask.frames.map((f, i) => `${i}: ${f.label}`).join("\n"));
 }
 
-async function drawn(mode: "frames" | "render") {
+async function drawn(mode: "frames" | "render" | "place") {
   const c = readCase(), footage = list("--footage") ?? stop("Give the footage: --footage a.mp4,b.mp4 in the clips' order.");
   if (footage.length !== c.sources.length) stop(`The case has ${c.sources.length} clips and ${footage.length} were given.`);
   const dir = resolve(value("--dir") ?? stop("Give the folder for the results: --dir <path>.")); mkdirSync(dir, { recursive: true });
@@ -66,6 +71,7 @@ async function drawn(mode: "frames" | "render") {
     await page.setInputFiles("#bench-footage", footage.map((f) => resolve(f)));
     await page.waitForFunction(() => Boolean((window as unknown as { bench?: unknown }).bench));
     page.setDefaultTimeout(0);
+    if (mode === "place") { await placed(page, c, dir); return; }
     const got = mode === "frames"
       ? await page.evaluate((x) => (window as unknown as { bench: Bench }).bench.look(x), c)
       : await page.evaluate((x) => (window as unknown as { bench: Bench }).bench.render(x), c);
@@ -79,6 +85,21 @@ async function drawn(mode: "frames" | "render") {
     save(dir, { name: basename(dir), totalSec: b.totalSec, ask: { stage: mode === "render" ? "file" : "draft", ...b.ask } });
     console.log(`${basename(dir)}: ${got.frames.length} frames of ${b.totalSec.toFixed(1)}s in ${(got.ms / 1000).toFixed(1)}s${"chars" in got ? `, ${Math.round(got.chars / 1000)} KB to send` : `, ${(got.bytes / 1e6).toFixed(1)} MB, faults: ${JSON.stringify(report?.findings ?? null)}`}. ${dir}`);
   } finally { await browser.close(); }
+}
+
+async function placed(page: Page, c: BenchCase, dir: string) {
+  const { captionsHold } = await import("../../lib/studioClips/evals/captionsHold");
+  const ran = flag("--as-saved") ? { c, notes: [] as string[], ms: 0 }
+    : await page.evaluate(([x, measured]) => (window as unknown as { bench: Bench }).bench.place(x as BenchCase, { measured: measured as boolean }), [c, !flag("--unmeasured")] as const);
+  const words = Object.fromEntries(c.sources.map((s) => [s.clipId, s.words]));
+  const { timeline } = await import("../../lib/studioClips/timeline");
+  const total = timeline(ran.c.edl).durationSec, secs = Array.from({ length: Math.floor(total * 4) }, (_, i) => Math.round((i / 4 + 0.1) * 100) / 100);
+  const faces = await page.evaluate(([x, t]) => (window as unknown as { bench: Bench }).bench.faces(x as BenchCase, t as number[]), [ran.c, secs] as const);
+  const held = captionsHold(ran.c.edl, faces, words);
+  writeFileSync(join(dir, "build.json"), JSON.stringify({ edl: ran.c.edl }));
+  writeFileSync(join(dir, "place.json"), JSON.stringify({ notes: ran.notes, heads: ran.c.sources.map((s) => ({ clipId: s.clipId, heads: s.heads ?? null })), faces, ...held }, null, 1));
+  console.log(`${basename(dir)}: ${ran.notes.join(" ") || "nothing moved."} ${faces.length} of ${secs.length} frames looked at.`);
+  for (const s of held.shots) console.log(`  shot ${s.shot} ${s.from.toFixed(1)}-${s.to.toFixed(1)}s: captions ${s.places.join(" then ") || "none"}; face ${s.face ? `${Math.round(s.face.top * 100)}-${Math.round(s.face.bottom * 100)}%` : "none"}; on the face in ${s.crossing} of ${s.seen} frames`);
 }
 
 /** An MP4 with no saved cut: a frame every two seconds (more when short), beside its transcript (an .srt, or lines of "start-end: words"). */
@@ -160,4 +181,4 @@ async function review() {
 }
 
 const mode = process.argv[2];
-(mode === "frames" || mode === "render" ? drawn(mode) : mode === "video" ? fromVideo() : mode === "review" ? review() : Promise.resolve(stop("Say what to do: frames, render, video or review."))).catch(fail);
+(mode === "frames" || mode === "render" || mode === "place" ? drawn(mode) : mode === "video" ? fromVideo() : mode === "review" ? review() : Promise.resolve(stop("Say what to do: place, frames, render, video or review."))).catch(fail);

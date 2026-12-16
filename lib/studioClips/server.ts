@@ -63,6 +63,9 @@ import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
 import { briefFloorSec, briefText, fillCut, isBriefIdx, nextBriefIdx, opportunityFromBrief, referenceStyle, titleFor, withBrief, type ReferenceBreakdown } from "./reference";
 import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
+import { directorOn } from "./directorAsk";
+import { cleanHeads, headsOf } from "./heads";
+import { offFaceMeasured } from "./placeShots";
 import type { BuildPlayerData, BuildSource, ClipCard, MusicUnserved, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type KnowledgeNotRead, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
@@ -205,6 +208,7 @@ export async function loadProject(client: Supa, ownerId: string, wsId: string | 
     createdAt: row.created_at, updatedAt: row.updated_at,
     clips: rows.map((r) => rowToClip(r, urls)),
     builds: ((builds.data ?? []) as { opportunity_idx: number }[]).map((b) => b.opportunity_idx),
+    ...(directorOn(ownerId) ? { measureHeads: true as const } : {}),
   };
 }
 
@@ -298,6 +302,31 @@ export async function completeClip(client: Supa, ownerId: string, wsId: string |
   await updateProject(client, row.project_id, {}).catch(() => null);
   const r = data as ClipRow;
   return rowToClip(r, await frameUrls(client, [r]));
+}
+
+/**
+ * Where the head is in a clip's stills, measured in the browser (measureHeads.ts), kept with the clip's other facts.
+ * Only for an account SOCIA directs for, and only for readings that are whole: false when nothing was stored.
+ */
+export async function saveHeads(client: Supa, ownerId: string, wsId: string | null, clipId: string, given: unknown): Promise<boolean> {
+  if (!directorOn(ownerId)) return false;
+  const { data } = await scopeToWorkspace(client.from("studio_clips").select("*").eq("id", clipId).eq("user_id", ownerId), wsId).limit(1);
+  const row = ((data ?? []) as ClipRow[])[0];
+  const heads = cleanHeads(given, row?.duration_s ?? 0);
+  if (!row || row.purged_at || !row.facts || !heads) return false;
+  const { error } = await scopeToWorkspace(client.from("studio_clips").update({ facts: { ...row.facts, heads } }).eq("id", clipId).eq("user_id", ownerId), wsId);
+  if (error) throw error;
+  return true;
+}
+
+/** Graphics, lines and captions kept off the person's face on a finished cut (placeShots.ts), from its clips' own measurements. Nothing without them, or where SOCIA does not direct. */
+function offFaces(ownerId: string, edl: Edl, rows: ClipRow[]): void {
+  if (!directorOn(ownerId)) return;
+  const placed = offFaceMeasured(edl, rows.map((r) => ({ clipId: r.id, width: r.width, height: r.height, heads: headsOf(r), words: trustedWords(r.transcript?.words ?? []) })));
+  if (!placed) return;
+  replaceCut(edl, placed.edl);
+  if (placed.notes.length) edl.notes = [...edl.notes, ...placed.notes];
+  cutAfter("Kept off the face", edl);
 }
 
 export async function deleteClip(client: Supa, ownerId: string, wsId: string | null, clipId: string): Promise<boolean> {
@@ -410,6 +439,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   };
   const paths = rows.flatMap((r) => [r.source_path!, ...(r.frames?.[0] && clipOwnsPath(r, r.frames[0].path) ? [r.frames[0].path] : []), ...stableOf(r).map(([, p]) => p)]);
   const urls = await signUrls(client, paths);
+  const direct = directorOn(ownerId);
   const sources: BuildSource[] = rows
     .filter((r) => urls[r.source_path!])
     .map((r) => {
@@ -430,6 +460,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
         transcribing: Boolean((r.facts?.audio?.hasAudio ?? Boolean(r.audio_path)) && !r.transcript && !r.card && r.status !== "failed" && r.status !== "expired"),
         ...(r.card ? { story: { subject: r.card.subject, setting: r.card.setting, action: r.card.action, tags: r.card.tags ?? [], people: r.card.people } } : {}),
         ...(Number.isFinite(r.facts?.visual?.medianLuma) ? { level: r.facts!.visual!.medianLuma } : {}),
+        ...(direct && headsOf(r) ? { heads: headsOf(r) } : {}),
       };
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));
@@ -702,6 +733,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
   if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
   Object.assign(edl, numberEachShot(edl, person));
+  offFaces(ownerId, edl, ordered);
   withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
   cutAfter("Saved the cut", edl, { directive, ask: args.ask ?? null });
   const guide = guideFromEdl(edl, forEdl);
@@ -1118,6 +1150,7 @@ export async function buildFromBrief(client: Supa, args: {
     const repaired = finishedRepair(edl, usable);
     if (repaired) { replaceCut(edl, repaired.edl); edl.notes = [...edl.notes, ...repaired.notes]; cutAfter("Finished-video repairs", edl); }
   }
+  offFaces(ownerId, edl, usable);
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
@@ -1734,6 +1767,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // The text safe zone of where the post is going, as in buildFromBrief: only with the decision step and a destination
   // with an exact platform (none today, so nothing changes); otherwise nothing.
   if (engine && destination?.platform) Object.assign(edl, withDestinationZone(edl, { platform: destination.platform, ad: false }));
+  offFaces(ownerId, edl, used);
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   withRecord(edl, () => decided

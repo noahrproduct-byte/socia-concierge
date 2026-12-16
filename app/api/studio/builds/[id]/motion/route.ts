@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { headSpans } from "@/lib/studioClips/heads";
 import { cutAfter, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
@@ -107,7 +108,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
     const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
-    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "" });
+    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "", heads: headSpans(edl, data.sources) });
     const call = { ownerId: ctx.ownerId };
 
     if (step === "design") {

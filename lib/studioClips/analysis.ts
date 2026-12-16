@@ -5,6 +5,7 @@
 // sees them. Images reach the model as short-lived signed URLs, never as
 // bytes through this function.
 import { directed } from "./director";
+import { headsOf, headsText } from "./heads";
 import { DIRECTOR_RULES, directorOn, directorSchema } from "./directorAsk";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
 import { TASKS, taskMaxTokens, type TaskId } from "@/lib/ai/tasks";
@@ -108,6 +109,12 @@ export function transcriptLines(t: Transcript, maxChars = 1800): string {
   if (cur.length) lines.push(`[${fmtClock(curStart / 1000)}] ${cur.join(" ")}`);
   const out = lines.join("\n");
   return out.length > maxChars ? `${out.slice(0, maxChars)}…` : out;
+}
+
+/** Where the person's head is in the clip and what fits round it (heads.ts), for the director. "" when not measured. */
+function whereHead(c: Parameters<typeof headsOf>[0]): string {
+  const said = headsText(headsOf(c));
+  return said ? `\n  the person in the frame (before any zoom): ${said}` : "";
 }
 
 function factsText(f: ClipFacts | null): string {
@@ -457,7 +464,7 @@ ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.open
 
 Clips${variant?.directive === "different_clips" ? " (every clip in the project; the post's own clips are listed first)" : ""}:
 
-${used.map((c) => `${cardText(c)}\n  measurements: ${factsText(c.facts)}${c.transcript?.words.length ? `\n  transcript:\n${transcriptLines(c.transcript, 4000).split("\n").map((l) => `    ${l}`).join("\n")}` : ""}`).join("\n\n")}
+${used.map((c) => `${cardText(c)}\n  measurements: ${factsText(c.facts)}${direct ? whereHead(c) : ""}${c.transcript?.words.length ? `\n  transcript:\n${transcriptLines(c.transcript, 4000).split("\n").map((l) => `    ${l}`).join("\n")}` : ""}`).join("\n\n")}
 
 Frames from the clips follow, each labelled with its clip and time. Use them to see what's really on screen at the times you choose.${retry ? `\n\n${retry}` : ""}` },
     ...editFrames(used).flatMap(({ clipId, frames }) => frames.flatMap((f) => [

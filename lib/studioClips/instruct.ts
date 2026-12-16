@@ -7,6 +7,7 @@
 // against the cut, a level is clamped, a theme id must exist, a text line is
 // fitted to its preset. Nothing here calls a model. Pure, unit-tested
 // (instruct.test.ts).
+import { headByShot, roomText, type ClipHead } from "./heads";
 import { afterEdit } from "./director";
 import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
@@ -79,6 +80,8 @@ export type InstructClip = Pick<ClipForEdl, "id" | "position" | "durationSec" | 
   moments?: { start: number; end: number; label?: string; strength?: "strong" | "good" | "weak" }[];
   /** what SOCIA saw when it watched the clip (its subject, what happens, where), absent when it has not been watched */
   shows?: string | null;
+  /** where the head is in its stills, when measured (heads.ts), with the footage's size */
+  heads?: ClipHead[]; width?: number | null; height?: number | null;
 };
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
@@ -121,6 +124,8 @@ const spoken = (clip: InstructClip | undefined, s: Pick<EdlSegment, "in" | "out"
 export function describeCut(edl: Edl, clips: InstructClip[]): string {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const spans = cutSpans(edl);
+  // Where the person is in each cut as the viewer sees it, only when the clips were measured (heads.ts).
+  const people = clips.some((c) => c.heads) ? headByShot(edl, clips.map((c) => ({ clipId: c.id, width: c.width ?? null, height: c.height ?? null, heads: c.heads }))) : [];
   const cuts = edl.segments.map((s, i) => {
     const c = byId.get(s.clipId);
     const words = (c?.words ?? []).filter((w) => w.startMs < s.out * 1000 && w.endMs > s.in * 1000).map((w) => w.text).join(" ");
@@ -130,6 +135,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     if (s.motion?.speed) bits.push(`speed ${s.motion.speed.rate}x`);
     if (s.motion?.zoom) bits.push(`zoom ${s.motion.zoom.from}->${s.motion.zoom.to}`);
     bits.push(words ? `says: "${words}"` : "no speech");
+    if (people[i]) bits.push(roomText(people[i]!));
     return bits.join("; ");
   });
   // The graphics on the cut, in play order, so "the numbers", "the counter" and "graphic 2" can be found and changed.

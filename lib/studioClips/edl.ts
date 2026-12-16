@@ -553,8 +553,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   const isPos = (v: unknown): v is CaptionPosition => v === "top" || v === "middle" || v === "lower" || v === "bottom";
   const cp = edited.captionPlaces as { from?: unknown; at?: unknown } | undefined;
   if (cp && typeof cp === "object" && isPos(cp.from) && cp.at && typeof cp.at === "object") {
-    const places = Object.entries(cp.at as Record<string, unknown>).slice(0, 400).filter((e): e is [string, CaptionPosition] => /^[\w-]{1,64}@\d{1,9}$/.test(e[0]) && isPos(e[1]));
-    if (places.length) r.edl.captionPlaces = { from: cp.from, at: Object.fromEntries(places) };
+    const places = Object.entries(cp.at as Record<string, unknown>).slice(0, (cp as { held?: unknown }).held === true ? 2000 : 400).filter((e): e is [string, CaptionPosition] => /^[\w-]{1,64}@\d{1,9}$/.test(e[0]) && isPos(e[1]));
+    if (places.length || (cp as { held?: unknown }).held === true) r.edl.captionPlaces = { from: cp.from, at: Object.fromEntries(places), ...((cp as { held?: unknown }).held === true ? { held: true as const } : {}) };
   }
   // Graphic scenes (lib/studioClips/scenes.ts), bounded, for the clips still in the cut.
   const scenes = sanitizeScenes(edited.scenes, new Set(r.edl.segments.map((s) => s.clipId)));

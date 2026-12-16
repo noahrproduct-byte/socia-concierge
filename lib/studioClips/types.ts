@@ -75,7 +75,7 @@ export type ClipFacts = {
   /** how the file was read; "video-element" means a <video> fallback with no scene scan */
   method: "mediabunny" | "video-element";
   visual: VisualFacts | null;
-  audio: AudioFacts | null;
+  audio: AudioFacts | null; /** where the head is in its stills (heads.ts), read through headsOf */ heads?: import("./heads").ClipHead[];
 };
 
 export type ClipMoment = {
@@ -191,7 +191,7 @@ export type StudioProject = {
   error: string | null;
   createdAt: string;
   updatedAt: string;
-  clips: StudioClip[];
+  clips: StudioClip[]; /** the browser measures where the head is in clips that don't carry it yet (measureHeads.ts) */ measureHeads?: true;
   /** opportunity indices that already have a build (guide) */
   builds: number[];
 };
@@ -392,7 +392,7 @@ export type Edl = {
   /** B-roll over the main picture (its sound stays off): the talking-head themes place it, the person moves it. */
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
-  captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition> };
+  captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition>; /** one place a shot (placeShots.ts): a caption that would sit on a graphic there steps aside for it */ held?: true };
   /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
   scenes?: EdlScene[];
   /** The graphic scenes sit behind the person talking, who is cut out of the shot in the browser (lib/studioClips/matte.ts). Absent = in front. */
@@ -670,7 +670,7 @@ export type BuildSource = {
   /** its words are still being transcribed (no transcript yet and the clip's card is not built): the editor asks again in a while. A clip transcribed with no speech has words [] and is not. */
   transcribing?: boolean;
   /** what the clip shows, from its card (for the two-act auto-edit): the subject, where, the action, and the tags */
-  story?: ClipStory;
+  story?: ClipStory; /** where the head is in its stills (heads.ts), when SOCIA directs and it was measured */ heads?: import("./heads").ClipHead[];
   /** the clip's measured median level (0..1, from its upload facts): a theme's contrast keeps it where it is (look.ts holdLevel) */
   level?: number;
 };

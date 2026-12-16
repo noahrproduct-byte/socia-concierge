@@ -34,6 +34,7 @@ import type { VideoSummary } from "@/lib/studioClips/videos";
 import LearnCard, { useStudioLearn } from "./LearnCard";
 import StudioEmpty from "./StudioEmpty";
 import QuickEdit from "./QuickEdit";
+import { measureHeads } from "@/lib/studioClips/measureHeads";
 import NicheScanCard from "@/components/NicheScanCard";
 
 type Meta = { limits: { clipsPerProject: number; footageMinutes: number; uploadMb: number }; usage: UsageSnapshot | null; transcription: boolean; autoBuild: boolean };
@@ -43,6 +44,8 @@ const ClipBuilder = dynamic(() => import("./ClipBuilder"), { ssr: false, loading
 
 const UPLOAD_CONCURRENCY = 2;
 const POLL_MS = 2500;
+/** The longest SOCIA spends measuring where the person is in the clips before it goes on without. */
+const MEASURE_MS = 20_000;
 
 
 export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fromPlan = null }: {
@@ -345,18 +348,35 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     void understand();
   }, [autoStart, busyIds, starting, understand]);
 
+  // Where the person's head is in each clip, measured here once and kept with the clip (lib/studioClips/measureHeads.ts),
+  // so the cut is made knowing it. Only when the server asks for it. A clip that can't be measured is left as it is.
+  const measurePeople = useCallback(async (p: StudioProject | null) => {
+    if (!p?.measureHeads) return;
+    const until = performance.now() + MEASURE_MS;
+    let saved = false;
+    for (const c of p.clips) {
+      if (c.facts?.heads || !c.facts || !c.frames.length || !c.card || c.card.people === "none") continue;
+      const heads = await measureHeads(c.frames, until);
+      if (!heads) { if (performance.now() > until) break; continue; }
+      const res = await fetch(`/api/studio/clips/${c.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ heads }) }).catch(() => null);
+      saved = saved || Boolean(res?.ok);
+    }
+    if (saved) await openProject(p.id, true);
+  }, [openProject]);
+
   const openOpportunity = useCallback(async (o: Opportunity) => {
     if (!project) return;
     setOpenOpp(o); setBuild(null); setBuildError(null); setBuildLoading(true);
     const get = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`);
     if (get.ok) { setBuild(await get.json()); setBuildLoading(false); return; }
+    await measurePeople(project);
     const post = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`, { method: "POST" });
     const j = await post.json().catch(() => null);
     setBuildLoading(false);
     if (!post.ok) { setBuildError(j?.error ?? "SOCIA couldn't build that idea just now. Try again."); return; }
     setBuild(j);
     setProject((p) => (p && !p.builds.includes(o.idx) ? { ...p, builds: [...p.builds, o.idx] } : p));
-  }, [project]);
+  }, [project, measurePeople]);
 
   const openManual = useCallback(async () => {
     if (!project) return;
@@ -374,7 +394,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const p = projectRef.current;
     if (!p) return "Add your clips first.";
     if (busyIds > 0) return "Wait for your clips to finish uploading.";
-    if (footageUnderstood(p)) return null;
+    if (footageUnderstood(p)) { await measurePeople(p); return null; }
     say("Understanding your clips first (about a minute)…");
     if (p.status !== "understanding") {
       const res = await fetch(`/api/studio/projects/${p.id}/understand`, { method: "POST" }).catch(() => null);
@@ -388,10 +408,14 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     for (let i = 0; i < 120; i++) {
       await new Promise((r) => setTimeout(r, POLL_MS));
       const fresh = await openProject(p.id, true);
-      if (fresh && fresh.status !== "understanding") return fresh.status === "failed" ? (fresh.error ?? "Understanding didn't finish. Nothing was counted.") : null;
+      if (fresh && fresh.status !== "understanding") {
+        if (fresh.status === "failed") return fresh.error ?? "Understanding didn't finish. Nothing was counted.";
+        await measurePeople(fresh);
+        return null;
+      }
     }
     return "Understanding is taking longer than usual. Try again in a minute.";
-  }, [busyIds, openProject]);
+  }, [busyIds, openProject, measurePeople]);
 
   /** The spoken line SOCIA found in a clip it has watched (the clip's card), for deciding whether its speech carries it. */
   const hookLineOf = useCallback((clipId: string): string | null => projectRef.current?.clips.find((c) => c.id === clipId)?.card?.speech.hookLine ?? null, []);
