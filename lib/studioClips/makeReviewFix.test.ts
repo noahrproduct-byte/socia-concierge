@@ -72,8 +72,8 @@ describe("a correction that changes a cut", () => {
     for (let to = 2; to < 9; to += 0.25) {
       const c = cut(); c.text = [{ id: "t1", at: 21, end: 24, text: "Come by", role: "mid" }, { id: "t2", at: 24, end: 27, text: "We open at noon", role: "mid" }] as never;
       const [a, b] = applyOwnFixes(c, [{ op: "trim_cut", index: 3, startSec: 0, endSec: to }], clips).edl.text;
-      expect(a.end, `to ${to}`).toBeLessThanOrEqual(b.at + 0.03); // under a frame
-      expect(b.end).toBeLessThanOrEqual(18 + to + 0.01);
+      expect(a.end, `to ${to}`).toBeLessThanOrEqual(b.at + 0.01);
+      expect(b.end).toBeLessThanOrEqual(18 + to + 0.04); // a video ends on a whole frame
       expect(Math.min(a.end - a.at, b.end - b.at)).toBeGreaterThanOrEqual(0.99);
     }
   });
