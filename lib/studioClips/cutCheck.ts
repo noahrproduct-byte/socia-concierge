@@ -165,6 +165,7 @@ export function fitTextToShots(edl: Edl): { edl: Edl; fixed: string[] } {
   const fixed: string[] = [];
   const text = edl.text.map((t) => {
     if (!t.text.trim()) return t;
+    if (t.byPerson) return t;
     let { at, end } = t;
     // A line on its spoken words isn't moved to a cut that only takes a pause out: the shot goes on (lineTiming.ts).
     const cuts = t.onWords ? all.filter((_, i) => !samePlace(edl.segments[i], edl.segments[i + 1])) : all;
@@ -211,7 +212,7 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
 
   segs.forEach((s, i) => {
     const prev = segs[i - 1];
-    if (prev && prev.clipId === s.clipId && s.in - prev.out < CONTINUOUS_GAP_SEC && s.out > prev.in && !(s.in >= prev.out - 0.02 && apart(prev, s)) && !speechJump(byId.get(s.clipId)?.words, prev.out, s.in)) {
+    if (prev && prev.clipId === s.clipId && s.in - prev.out < CONTINUOUS_GAP_SEC && s.out > prev.in && !(s.in >= prev.out - 0.02 && (apart(prev, s) || (s.playsOn && s.in - prev.out <= 0.02))) && !speechJump(byId.get(s.clipId)?.words, prev.out, s.in)) {
       const skip = s.in - prev.out;
       findings.push({ id: "stutter", segmentId: s.id, detail: skip >= 0
         ? `At ${at(i)} ${label(s.clipId)} skips only ${skip.toFixed(1)} s ahead, so the picture jumps. Join the two into one shot.`
@@ -315,6 +316,10 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   const joined = joinContinuous(segments, (prev, s) => speechJump(byId.get(s.clipId)?.words, prev.out, s.in));
   if (joined.length < segments.length) {
     fixed.push(`joined ${segments.length - joined.length} piece${segments.length - joined.length === 1 ? "" : "s"} of the same shot back together so the picture doesn't stutter`);
+    segments = joined;
+  } else if (joined.some((s, i) => s.in !== segments[i].in || s.out !== segments[i].out)) {
+    // Two parts of a take kept as two shots for a reason, one made longer: the other starts where it ends.
+    fixed.push("a take in two shots plays straight through, so nothing in it is heard twice");
     segments = joined;
   }
 

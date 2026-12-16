@@ -141,7 +141,7 @@ describe("a line that names its words comes on with them", () => {
     expect(timedByPerson({ text: "No hours guessing", at: 5 }, 22, asked)).toBe(false);
     expect(timedByPerson({ text: "No hours guessing", at: 12 }, 22, "Make a 60 second ad")).toBe(false);
     const given = [{ ...named[0], at: 5, end: 7 }];
-    expect(timeToWords(given, cut(SEGMENTS), words, asked)).toEqual(given);
+    expect(timeToWords(given, cut(SEGMENTS), words, asked)).toEqual([{ ...given[0], byPerson: true }]);
   });
   it("a phrase said twice, once with a word the model left out: still the nearest (sentinel)", () => {
     const heard = say("book your table today a b c d e f g h i j k l m n o p book your um table today");

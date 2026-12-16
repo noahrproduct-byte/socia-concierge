@@ -9,18 +9,36 @@ import type { Edl, TranscriptWord } from "./types";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** A line's time is kept in hundredths, so one that starts with its shot can read a moment before it: it is on that shot. */
+export function ownTime(edl: Edl, t: number): number {
+  const start = timeline(edl).segments.find((s) => s.startSec > t && s.startSec - t <= 0.011)?.startSec;
+  return start != null ? start + 0.001 : t;
+}
+
 /**
  * The lines of `before` on the cut as it is in `after`: each stays with the moment it was on, for as long as it was up.
- * One whose moment was itself taken out goes to the next moment that stayed.
+ * One whose moment was itself taken out goes to the next moment that stayed. One the person gave a time stays at it.
  */
 export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
   if (!before.text.length || !before.segments.length || !after.segments.length) return before.text;
   const total = timeline(after).durationSec;
   return before.text.map((t) => {
-    const at = nextMoment(before, after, t.at);
+    if (t.byPerson) return inside(t, total);
+    const at = nextMoment(before, after, t.onWords ? ownTime(before, t.at) : t.at);
     if (at == null || Math.abs(at - t.at) < 0.02) return t;
     return { ...t, at, end: r2(Math.min(total, at + (t.end - t.at))) };
   });
+}
+
+/** A line at its own time in a video this long: up to the end, and up long enough to be one. */
+const inside = <T extends { at: number; end: number }>(t: T, total: number): T => (t.end <= total ? t : { ...t, at: r2(Math.max(0, Math.min(t.at, total - Math.min(t.end - t.at, MIN_LINE_SEC)))), end: r2(total) });
+
+/** As linesAfterCut, for the lines on their spoken words only: a theme or a save that moves the shots never takes them off their words. The others stay as they are. */
+export function linesOnWords(before: Edl, after: Edl): Edl["text"] {
+  if (!before.text.some((t) => t.onWords) || !before.segments.every((s) => Number.isFinite(s.in) && Number.isFinite(s.out))) return before.text;
+  const moved = linesAfterCut({ ...before, text: before.text.filter((t) => t.onWords) }, after);
+  let k = 0;
+  return before.text.map((t) => (t.onWords ? moved[k++] : t));
 }
 
 type Words = Record<string, TranscriptWord[] | null | undefined>;
@@ -119,15 +137,18 @@ export function timedByPerson(line: { text: string; at: number }, total: number,
  * the cut, the opening line, and one the person gave a time themselves keep the time they had.
  */
 export function timeToWords<T extends Timed>(lines: T[], edl: Edl, words: Words, asked?: string | null): T[] {
-  if (!edl.segments.length || !lines.some((t) => tokens(t.said).length)) return lines;
+  // Only the director names words (`said`, "" for none), so without it nothing here runs.
+  if (!edl.segments.length || !lines.some((t) => t.said !== undefined)) return lines;
   const list = heard(edl, words);
   const total = timeline(edl).durationSec;
-  const placed = lines.map((t) => {
+  const theirs = lines.map((t) => timedByPerson(t, total, asked));
+  const placed = lines.map((t, i) => {
     const said = tokens(t.said);
-    return !said.length || t.role === "opening" || timedByPerson(t, total, asked) ? null : findSaid(said, list, t.at);
+    return !said.length || t.role === "opening" || theirs[i] ? null : findSaid(said, list, t.at);
   });
   return lines.map((t, i) => {
     const at = placed[i];
+    if (theirs[i]) return { ...t, byPerson: true };
     if (at == null) return t;
     const next = Math.min(...placed.filter((p): p is number => p != null && p > at + 0.01));
     let end = Math.min(total, at + Math.max(MIN_LINE_SEC, (t.end ?? t.at + 2.5) - t.at));

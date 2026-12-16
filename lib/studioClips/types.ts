@@ -226,7 +226,7 @@ export type EdlSegment = {
   /** How the picture moves inside this cut (lib/studioClips/motion.ts): a slow zoom or pan with easing, handheld shake, a speed change. A theme sets it; the person may change it. */
   motion?: SegmentMotion;
   /** Play this clip's stabilized copy (lib/studioClips/stabilize.ts), made on the server at this strength. Absent = the clip as shot. */
-  stabilize?: { strength: StabilizeStrength }; /** Why SOCIA did something here that isn't the usual way; the steps after it leave that alone (director.ts). */ intent?: import("./director").SegmentIntent;
+  stabilize?: { strength: StabilizeStrength }; /** Why SOCIA did something here that isn't the usual way; the steps after it leave that alone (director.ts). */ intent?: import("./director").SegmentIntent; /** What those reasons are about, as SOCIA made it: one changed since is no longer its choice (director.ts trueIntents). */ chosen?: import("./director").Chosen; /** This shot goes on from the one before it in the same take, as two shots on purpose: no word is played on both sides (edl.ts partsMeet). */ playsOn?: true;
 };
 
 export const STABILIZE_STRENGTHS = ["low", "medium", "high"] as const;
@@ -312,7 +312,7 @@ export type EdlText = {
   /** Top, middle or bottom of the safe zone when the person moved it; absent = the preset's own slot. */
   slot?: TextSlot;
   /** SOCIA had to shorten the words to fit (at a whole word); the cut check says so until the person rewrites it. */
-  shortened?: true; /** It comes on with the spoken words it names (lineTiming.ts). */ onWords?: true;
+  shortened?: true; /** It comes on with the spoken words it names (lineTiming.ts). */ onWords?: true; /** The person gave its time: it stays there. */ byPerson?: true;
 };
 
 export type EdlEnhance = {

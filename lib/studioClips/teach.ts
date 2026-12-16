@@ -5,6 +5,7 @@
 // the action up front with steady music under it. These rules are the parts
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
 import { apart, type SegmentIntent } from "./director";
+import { EDL_DEFAULTS } from "./edl";
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
 import { linesAfterCut } from "./lineTiming";
@@ -82,7 +83,7 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       // A part of the take that is its own shot on purpose stays one (lib/studioClips/director.ts): a cut chosen there
       // keeps what it skips; a move or a speed of its own starts where the part before it ends, so nothing is skipped.
       const why = apart(prev, s);
-      if (why && s.in > prev.in && s.out - Math.max(prev.out, s.in) >= 0.5) {
+      if (why && s.in > prev.in && s.out - Math.max(prev.out, s.in) >= EDL_DEFAULTS.minSegmentSec) {
         if (why === "move") prev.out = Math.max(prev.out, s.in);
         out.push({ ...s, in: Math.max(prev.out, s.in) });
         continue;

@@ -7,6 +7,7 @@
 // theme are kept as a diff (edl.theme.overrides) that "Reset to theme"
 // clears. Pure, unit-tested (apply.test.ts).
 import { keptMotion, trueIntents, without } from "../director";
+import { linesOnWords } from "../lineTiming";
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
 import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
@@ -172,6 +173,8 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
     const duck = theme.audio.duck < 1 && cutSpeaks(edl.segments, words);
     out.soundtrack = duck ? { ...out.soundtrack, duck: true } : (({ duck: _d, ...st }) => { void _d; return st; })(out.soundtrack);
   }
+  // A join or a speed the theme changes moves every shot after it: the lines on their words go along.
+  out.text = linesOnWords({ ...edl, text: out.text }, out);
   // What SOCIA did on purpose and is still in the cut, and the note saying it (director.ts).
   return trueIntents(out, words);
 }

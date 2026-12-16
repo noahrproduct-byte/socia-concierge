@@ -25,7 +25,8 @@ import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, par
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
-import { endOpeningWithShot } from "./cutCheck";
+import { trueIntents } from "./director";
+import { CHECK, endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
@@ -1282,17 +1283,20 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
   if (!theme) return edl;
   // A theme the person picked sets every shot; the default one leaves what SOCIA chose for a reason (director.ts).
   // So does the default one where the person changed its joins or its motion themselves.
-  const keepIntent = (!themeId || themeId === DEFAULT_THEME_ID || themeId === LEGACY_THEME_ID) && !(overrides as { motion?: unknown } | undefined)?.motion;
+  const keepIntent = (!themeId || themeId === DEFAULT_THEME_ID) && !(overrides as { motion?: unknown } | undefined)?.motion;
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   // The person's changes on top of the theme (only for the theme they were made on) are applied with it and stay recorded.
   const mine = overrides && Object.keys(overrides).length && themeById(themeId)?.id === theme.id ? { id: theme.id, overrides } : null;
   const resolved = mine ? resolveTheme({ theme: mine }) ?? theme : theme;
   const set = applyTheme(edl, resolved, { words, keepIntent });
-  // The length was fitted to the speeds SOCIA chose: where the theme takes them off, it is fitted again.
-  if (!keepIntent && edl.segments.some((s) => s.intent?.speed) && edlDurationSec(set) > Math.max(set.targetSec.max, edlDurationSec(edl))) {
+  // The length was fitted to the speeds SOCIA chose: where the theme takes them off, it is fitted again. And what is held
+  // for a reason gives way once the checks after it (a sentence let to finish, a skip played through) have run well past.
+  const reasoned = edl.segments.some((s) => s.intent), long = edlDurationSec(set), room = set.targetSec.max + CHECK.sentenceReachSec;
+  const fit = !keepIntent && edl.segments.some((s) => s.intent?.speed) && long > Math.max(set.targetSec.max, edlDurationSec(edl)) ? set.targetSec.max : reasoned && long > room ? room : null;
+  if (fit != null) {
     const before = { ...set, segments: set.segments.map((s) => ({ ...s })) };
-    trimToMax(set.segments, new Map(forEdl.map((c) => [c.id, c])), set.targetSec.max);
-    set.text = linesAfterCut(before, set);
+    trimToMax(set.segments, new Map(forEdl.map((c) => [c.id, c])), fit);
+    Object.assign(set, trueIntents({ ...set, text: linesAfterCut(before, set) }, words));
   }
   const themed = mine ? { ...set, theme: mine } : set;
   if (!keepStyle) return themed;
