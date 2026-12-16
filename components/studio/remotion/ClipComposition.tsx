@@ -937,7 +937,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // A theme whose lines are live type at the top (Showroom's "letters") keeps the captions up under them: the
   // words are the edit there, and a line over the first sentence must not take them away (rug reel, 2026-11-14).
   // The Editorial theme's captions sit lower left, away from any line, so they stay up there too.
-  const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox"; // placeShots.ts linesHideCaptions reads the same
+  const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
   const pages = useMemo(() => (captionsOn ? clearOfText(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
