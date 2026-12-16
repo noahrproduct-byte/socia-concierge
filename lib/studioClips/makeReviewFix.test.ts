@@ -39,4 +39,16 @@ describe("a correction that changes a cut", () => {
     const e = fix([{ op: "caption_style", position: "top" }]);
     expect([e.text[0].at, e.scenes![0].atSec, e.audioMix!.clips[0].at]).toEqual([12, 12, 12]);
   });
+  it("what was only on a last shot that is gone goes with it, and the closing line stays to the end", () => {
+    const c = cut(); c.text = [{ id: "t1", at: 20, end: 22, text: "On c two", role: "mid" }, { id: "t2", at: 24, end: 26, text: "Comment SOCIA", role: "cta" }] as never; c.scenes![0].atSec = 21;
+    const e = applyOwnFixes(c, [{ op: "remove_cut", index: 3 }], clips).edl;
+    expect(e.text.map((t) => t.text)).toEqual(["Comment SOCIA"]);
+    expect(e.text[0].end).toBeCloseTo(18, 1);
+    expect(e.scenes).toEqual([]);
+  });
+  it("never takes out most of the video, however it is listed", () => {
+    const r = applyOwnFixes(cut(), inOrder([{ op: "remove_cut", index: 1 }, { op: "remove_cut", index: 2 }, { op: "caption_style", size: "l" }]), clips);
+    expect(r.edl.segments).toHaveLength(3);
+    expect(r.done.some((d) => d.startsWith("removed"))).toBe(false);
+  });
 });

@@ -7,9 +7,29 @@ import { prepareRender, renderBuild } from "./renderBuild";
 import { sampleComposition } from "./sampleComposition";
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { renderFaults } from "@/lib/studioClips/renderCheck";
-import { coversPlan, FILE_FRAMES, fitFrames, LOOK_FRAMES, lookPlan, type MakeIssue, type MakeVerdict } from "@/lib/studioClips/makeReview";
+import { coversPlan, FILE_FRAMES, fitFrames, LOOK_FRAMES, lookPlan, MAX_FRAMES_CHARS, type MakeIssue, type MakeVerdict } from "@/lib/studioClips/makeReview";
 import { makeReviewed, type Looked } from "@/lib/studioClips/makeReviewLoop";
 import type { BuildPlayerData, Edl } from "@/lib/studioClips/types";
+
+const size = (f: { data: string }[]) => f.reduce((n, x) => n + x.data.length, 0);
+/** The same frames in lighter JPEGs when together they are too big for one request, so none has to be left out. */
+async function lighter<F extends { data: string }>(frames: F[]): Promise<F[]> {
+  let out = frames;
+  for (const quality of [0.6, 0.45]) {
+    if (size(out) <= MAX_FRAMES_CHARS) break;
+    out = await Promise.all(frames.map(async (f) => {
+      const img = new Image();
+      img.src = f.data.startsWith("data:") ? f.data : `data:image/jpeg;base64,${f.data}`;
+      try { await img.decode(); } catch { return f; }
+      const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext("2d"); if (!ctx) return f;
+      ctx.drawImage(img, 0, 0);
+      const data = c.toDataURL("image/jpeg", quality).split(",")[1];
+      return data && data.length < f.data.length ? { ...f, data } : f;
+    }));
+  }
+  return out;
+}
 
 type Made = Awaited<ReturnType<typeof renderBuild>>;
 
@@ -35,7 +55,7 @@ export async function renderReviewed(data: BuildPlayerData, opts: {
         else { const p = await prepareRender(withCut(edl)); frames = await sampleComposition(p.edl, p.withTracks, picks, opts.signal); }
       } catch { frames = []; }
       stop();
-      const sent = fitFrames(frames.map(({ t, why, data: d }) => ({ t, why, data: d })));
+      const sent = fitFrames(await lighter(frames.map(({ t, why, data: d }) => ({ t, why, data: d }))));
       // Frames that don't cover the video: not looked at, rather than passed on part of it.
       if (!coversPlan(picks, sent)) { opts.onStep?.(null); return null; }
       const res = await fetch(`/api/studio/builds/${data.build.id}/make-review`, {

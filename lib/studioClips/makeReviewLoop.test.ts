@@ -1,6 +1,6 @@
 // Look, correct, look again: when a video is ready, when it isn't, how many paid looks it takes, and which version is kept.
 import { describe, expect, it } from "vitest";
-import { makeReviewed, NOT_STORED, type Looked } from "./makeReviewLoop";
+import { makeReviewed, type Looked } from "./makeReviewLoop";
 import type { MakeIssue } from "./makeReview";
 
 const bad = (severity: MakeIssue["severity"] = "critical", n = 1): MakeIssue[] => Array.from({ length: n }, (_, i) => ({ severity, at: i, what: `fault ${i}`, cause: "" }));
@@ -24,7 +24,7 @@ describe("making a video with SOCIA watching it", () => {
   it("a good video is looked at twice: drawn, then the finished file", async () => {
     const r = await run([good, good]);
     expect(r.log).toEqual(["look draft v1", "render v1", "look file short v1"]);
-    expect(r.verdict).toEqual({ state: "ready", issues: [], fixed: [], looks: 2, watched: true });
+    expect(r.verdict).toEqual({ state: "ready", issues: [], fixed: [], looks: 2, watched: true, stored: true });
   });
   it("a fault is corrected, seen again before the export, and the finished file is looked at", async () => {
     const r = await run([fix("v2"), good, good]);
@@ -80,10 +80,10 @@ describe("making a video with SOCIA watching it", () => {
     const render = (e: string) => { if (e === "v2") throw new Error("no memory"); return `file of ${e}`; };
     const once = await run([good, fix("v2")], { render, save: (e, n) => (n === 2 ? null : e) });
     expect([once.edl, once.out, once.stored]).toEqual(["v1", "file of v1", "v1"]);
-    expect(once.verdict.issues.some((i) => i.what === NOT_STORED)).toBe(false);
+    expect(once.verdict.stored).toBe(true);
     const never = await run([good, fix("v2")], { render, save: (e) => (e === "v2" ? e : null) });
     expect([never.out, never.stored, never.verdict.state]).toEqual(["file of v1", "v2", "needs_work"]);
-    expect(never.verdict.issues.some((i) => i.what === NOT_STORED)).toBe(true);
+    expect(never.verdict.stored).toBe(false);
   });
   it("a save whose answer was lost is made good: what is stored is the video handed over", async () => {
     let held = "v1";

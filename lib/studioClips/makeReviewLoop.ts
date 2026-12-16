@@ -13,7 +13,6 @@ import { blocking, weight, type MakeIssue, type MakeVerdict } from "./makeReview
 
 export const DRAFT_LOOKS = 2;
 const SAVE_TRIES = 3;
-export const NOT_STORED = "The editor has a different version of this video. Download this file to keep exactly what you see here.";
 
 /** One answered look: what is wrong, and the cut with SOCIA's corrections on it when it could make any. */
 export type Looked<E> = { issues: MakeIssue[]; edl: E | null; applied: string[] };
@@ -43,8 +42,7 @@ export async function makeReviewed<E, O>(start: E, steps: LoopSteps<E, O>): Prom
   };
   const done = async (e: E, out: O, issues: MakeIssue[] | null, fixes: string[]) => {
     const same = await putBack(e);
-    const verdict = judged(issues, steps.faults(out), fixes, looks);
-    return { edl: e, out, verdict: same ? verdict : { ...verdict, state: "needs_work" as const, issues: [...verdict.issues, { severity: "major" as const, at: null, what: NOT_STORED, cause: "" }] } };
+    return { edl: e, out, verdict: { ...judged(issues, steps.faults(out), fixes, looks), stored: same } };
   };
 
   for (let i = 0; i < DRAFT_LOOKS; i++) {
@@ -85,5 +83,5 @@ export async function makeReviewed<E, O>(start: E, steps: LoopSteps<E, O>): Prom
 /** Ready only when the finished file was looked at and measured, and nothing in it is wrong. */
 export function judged(issues: MakeIssue[] | null, faults: string[] | null, fixed: string[], looks: number): MakeVerdict {
   const all: MakeIssue[] = [...(faults ?? []).map((what) => ({ severity: "critical" as const, at: null, what, cause: "" })), ...(issues ?? [])];
-  return { state: blocking(all).length ? "needs_work" : issues && faults ? "ready" : "not_checked", issues: all, fixed: [...new Set(fixed)], looks, watched: issues != null };
+  return { state: blocking(all).length ? "needs_work" : issues && faults ? "ready" : "not_checked", issues: all, fixed: [...new Set(fixed)], looks, watched: issues != null, stored: true };
 }

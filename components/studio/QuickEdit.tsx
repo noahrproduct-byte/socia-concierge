@@ -1243,9 +1243,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               <p className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /><span>SOCIA watched the file twice and still found: {faults.map((f) => f.detail.replace(/\.$/, "")).join("; ")}. Play it before you post it, or open it in the editor to fix it.</span></p>
             )}
             <motion.div className="qe-actions" {...rise(4)}>
-              <a className={`qe-btn${held ? "" : " is-primary"}`} href={result.url} download={`${result.title.replace(/[^\w -]+/g, "").trim() || "socia-video"}.mp4`}><Download size={15} aria-hidden /> Download MP4</a>
+              <a className={`qe-btn${held && v?.stored ? "" : " is-primary"}`} href={result.url} download={`${result.title.replace(/[^\w -]+/g, "").trim() || "socia-video"}.mp4`}><Download size={15} aria-hidden /> Download MP4</a>
               {result.rawUrl && <button type="button" className="qe-btn" aria-pressed={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={15} aria-hidden /> {compare ? "Hide raw" : "Compare with raw"}</button>}
-              <button type="button" className={`qe-btn${held ? " is-primary" : ""}`} onClick={() => onOpenEditor(result.buildId, result.title)}><Scissors size={15} aria-hidden /> Open in the editor</button>
+              <button type="button" className={`qe-btn${held && v?.stored ? " is-primary" : ""}`} onClick={() => onOpenEditor(result.buildId, result.title)}><Scissors size={15} aria-hidden /> Open in the editor</button>
               <button type="button" className="qe-btn" disabled={dupBusy} title="A second editable copy of this cut with the same footage. Nothing is scheduled or posted." onClick={() => void duplicateCut()}><Copy size={15} aria-hidden /> {dupBusy ? "Duplicating" : "Duplicate"}</button>
               <button type="button" className="qe-btn is-quiet" onClick={again}>Edit another</button>
             </motion.div>

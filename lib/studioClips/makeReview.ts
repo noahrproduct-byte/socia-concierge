@@ -65,7 +65,16 @@ export function lookPlan(edl: Edl, words: Record<string, InstructClip["words"]>,
     ...coverSpans(edl).map((c) => ({ t: at((c.at + c.end) / 2), why: "a covered stretch" })),
   ];
   const out: LookFrame[] = [];
-  for (const p of want) if (out.length < max && !out.some((o) => Math.abs(o.t - p.t) < 0.2)) out.push(p);
+  const add = (p: LookFrame) => { if (out.length < max && !out.some((o) => Math.abs(o.t - p.t) < 0.2)) out.push(p); };
+  want.slice(0, 2).forEach(add);
+  // The whole length first, in even stretches, each by what comes on in it: a busy opening never uses up the frames
+  // the rest of the video needs. Then everything else that comes on.
+  const n = Math.min(max - out.length, Math.ceil(total / MAX_GAP_SEC));
+  for (let i = 0; i < n; i++) {
+    const a = (i * total) / n, b = ((i + 1) * total) / n;
+    add(want.slice(2).find((w) => w.t >= a && w.t < b) ?? { t: at((a + b) / 2), why: "in between" });
+  }
+  want.forEach(add);
   out.sort((a, b) => a.t - b.t);
   while (out.length < max) {
     let k = -1, gap = MAX_GAP_SEC;
@@ -110,8 +119,9 @@ export function fitFrames<F extends { data: string }>(frames: F[], maxChars = MA
   while (out.length > 1 && out.reduce((n, f) => n + f.data.length, 0) > maxChars) {
     const total = out.reduce((n, f) => n + f.data.length, 0);
     const keep = Math.max(1, Math.min(out.length - 1, Math.floor((out.length * maxChars) / total)));
-    const step = out.length / keep;
-    out = Array.from({ length: keep }, (_, i) => out[Math.floor(i * step)]);
+    const from = out;
+    // The first and the last always stay.
+    out = Array.from({ length: keep }, (_, i) => from[keep === 1 ? 0 : Math.round((i * (from.length - 1)) / (keep - 1))]);
   }
   return out;
 }
@@ -207,4 +217,4 @@ export function parseLook(raw: unknown, totalSec: number): MakeLook | null {
 
 /** Where the review of a made video got to. `not_checked`: no look could be read, so nothing is claimed. */
 export type MakeState = "ready" | "needs_work" | "not_checked";
-export type MakeVerdict = { state: MakeState; issues: MakeIssue[]; /** what SOCIA corrected, in the person's terms */ fixed: string[]; /** looks that were answered */ looks: number; /** the finished file was looked at; false with faults means only its measured check found them */ watched: boolean };
+export type MakeVerdict = { state: MakeState; issues: MakeIssue[]; /** what SOCIA corrected, in the person's terms */ fixed: string[]; /** looks that were answered */ looks: number; /** the finished file was looked at; false with faults means only its measured check found them */ watched: boolean; /** false when the editor holds another version of this video than the file */ stored: boolean };

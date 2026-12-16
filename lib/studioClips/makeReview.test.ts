@@ -1,6 +1,6 @@
 // What SOCIA looks at in a video it made, what an answer means, and the corrections it may make to its own cut.
 import { describe, expect, it } from "vitest";
-import { blocking, coversPlan, fitFrames, frameLabels, inOrder, lookPlan, LOOK_FRAMES, ownFix, parseLook, spokenLines } from "./makeReview";
+import { blocking, coversPlan, FILE_FRAMES, fitFrames, frameLabels, inOrder, lookPlan, LOOK_FRAMES, ownFix, parseLook, spokenLines } from "./makeReview";
 import { applyOps, type EditOp } from "./instruct";
 import { cutEvents } from "./audioOps";
 import type { Edl } from "./types";
@@ -30,6 +30,16 @@ describe("the frames looked at", () => {
     expect(p.at(-1)!.t).toBeGreaterThan(399);
     expect(lookPlan(cut({ segments: [] }), W)).toEqual([]);
   });
+  it("reach the whole length of a video whose opening is full of graphics, with few frames or many", () => {
+    const scenes = Array.from({ length: 6 }, (_, i) => ({ id: `g${i}`, kind: "line", key: "", atSec: i * 3 + 0.5, dur: 2.5, text: `Point ${i}` }));
+    const edl = cut({ segments: [{ id: "s", clipId: "c1", in: 0, out: 60, role: "opener", note: "" }] as never, scenes: scenes as never, text: [{ id: "t1", at: 45, end: 47, text: "Late", role: "mid" }] as never });
+    for (const [max, gap] of [[FILE_FRAMES, 12], [24, 6], [LOOK_FRAMES, 2.5]]) {
+      const p = lookPlan(edl, W, max);
+      expect(p.length).toBeLessThanOrEqual(max);
+      for (let i = 1; i < p.length; i++) expect(p[i].t - p[i - 1].t).toBeLessThanOrEqual(gap);
+    }
+    expect(lookPlan(edl, W, FILE_FRAMES).some((f) => f.why === "text line 1")).toBe(true);
+  });
   it("carry what is on screen beside what is said then, so one can be held against the other", () => {
     const edl = cut({ scenes: [{ id: "g1", kind: "line", key: "", atSec: 4.6, dur: 2, text: "25% off" }] as never });
     const label = frameLabels(edl, clips, cutEvents(edl, clips).spoken!)({ t: 5.6, why: "graphic 1" });
@@ -42,7 +52,9 @@ describe("the frames looked at", () => {
     const kept = fitFrames(f, 2000);
     expect(kept.length).toBeLessThanOrEqual(20);
     expect(kept[0].t).toBe(0);
-    expect(kept.at(-1)!.t).toBeGreaterThan(35);
+    expect(kept.at(-1)!.t).toBe(39);
+    // A frame or two too many for one request is thinned and still speaks for the whole video.
+    expect(coversPlan(f, fitFrames(f, 3700))).toBe(true);
     expect(fitFrames(f, 1e6)).toHaveLength(40);
   });
   it("group the speech with its times", () => {
