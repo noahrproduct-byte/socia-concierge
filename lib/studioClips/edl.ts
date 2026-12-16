@@ -141,7 +141,9 @@ export const EDL_DEFAULTS = {
   targetSec: { min: 15, max: 30 },
   /** a cut this close to a pause boundary moves onto it */
   snapWindowSec: 0.35,
-  minSegmentSec: 0.8, /** the least a shot of a saved cut is: what Tell SOCIA will trim one to (instruct.ts trim_cut) */ minSavedSec: 0.3,
+  minSegmentSec: 0.8,
+  /** the least a shot of a saved cut is: what Tell SOCIA will trim one to (instruct.ts trim_cut) */
+  minSavedSec: 0.3,
   maxGainDb: 9,
   /** a clip must differ from the batch median by this much (0..1 luma) before a brightness fix is kept */
   lumaGap: 0.06,
@@ -339,7 +341,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     // A cut being saved keeps the short shots it has: a phrase between two pauses, one the person asked to be short.
     // Moving its ends onto words or pauses never makes one too short to keep.
     if (opts.saved && outT - inT < EDL_DEFAULTS.minSegmentSec) { const a = r2(clamp(Math.min(s.in, s.out), 0, clip.durationSec)), b = r2(clamp(Math.max(s.in, s.out), 0, clip.durationSec)); if (b - a > outT - inT) { inT = a; outT = b; } }
-    if (r2(outT - inT) < (opts.saved ? EDL_DEFAULTS.minSavedSec : EDL_DEFAULTS.minSegmentSec)) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
+    if (opts.saved ? r2(outT - inT) < EDL_DEFAULTS.minSavedSec : outT - inT < EDL_DEFAULTS.minSegmentSec) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
     const frame = cleanFrame(s.frame);
     // The model's note may say the shot plays without its own sound ("mute the chatter; music only"): then it does.
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);
