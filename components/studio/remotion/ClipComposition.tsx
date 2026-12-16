@@ -21,7 +21,7 @@ import { vignette } from "@remotion/effects/vignette";
 import { noise } from "@remotion/effects/noise";
 import { chromaticAberration } from "@remotion/effects/chromatic-aberration";
 import { scanlines } from "@remotion/effects/scanlines";
-import { clipSecAt, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
+import { clipSecAt, footageFrames, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
 import { clipLevel, letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studioClips/look";
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
@@ -672,7 +672,7 @@ function SegmentVideo({ s, src, effects, cssFilter, volume, muted, objectFit, st
       {pieces.map((p, i) => (
         // Each piece after the first loads before it is due, like a shot does: a speed ramp used to hitch where the rate changes.
         <Sequence key={i} from={p.at} durationInFrames={p.frames} premountFor={i ? Math.min(PREMOUNT_FRAMES, p.at) : undefined} name={`${p.rate}x`}>
-          <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={p.frames} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={p.volume} muted={muted} objectFit={objectFit} style={style} />
+          <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={footageFrames(p)} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={p.volume} muted={muted} objectFit={objectFit} style={style} />
         </Sequence>
       ))}
     </>
@@ -680,7 +680,7 @@ function SegmentVideo({ s, src, effects, cssFilter, volume, muted, objectFit, st
 }
 
 /**
- * One run of a clip at one rate. In the export: @remotion/media's decoder, frame-accurate, with the WebGL look.
+ * One run of a clip at one rate, for `frames` frames of its footage. In the export: @remotion/media's decoder, frame-accurate, with the WebGL look.
  * In the Player: the browser's video element, which buffers and seeks during the shot's premount so the cut
  * lands on a drawn frame (the decoder started at the cut and left ~0.4 s of black at every join: bug 37);
  * the look is a CSS filter there, and playback pauses to buffer rather than skipping.
