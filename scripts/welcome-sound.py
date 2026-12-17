@@ -4,16 +4,12 @@
 # film's recordings (scripts/intro-sound/).
 #   uv run --with numpy python scripts/welcome-sound.py   (needs ffmpeg on the PATH)
 #
-# The score, in the film's seconds:
-#   0.0 to 1.0   the strings backwards and low, swelling as the line of light draws out
-#   1.0          a deep hit as the dark opens
-#   1.1 1.5 1.9  a low piano note under each line of the message, climbing
-#   3.5 to 4.75  the strings backwards again, pulling into the focus
-#   3.7          silence under the cut, but for that pull
-#   4.75         the mark comes into focus: the deep hit, the piano chord, warm strings
-#   6.3          the strings carry the picture open
-#   7.35         the mark lands in the top bar: one high, quiet piano note
-#   to 9.6       the strings fade over the open app
+# The score, in the film's seconds. The film is plain, so the sound is too:
+#   0.0          one quiet low piano note as the word appears
+#   2.5 to 3.4   the strings backwards, pulling into the circle
+#   3.4          the circle opens: a deep hit, the piano chord, warm strings
+#   6.5          the circle opens onto the app: one high, quiet piano note
+#   to 9.4       the strings fade over the open app
 import math, os, subprocess, tempfile, wave
 
 import numpy as np
@@ -24,8 +20,8 @@ OUT = os.path.join(HERE, "..", "public", "welcome", "welcome-sound.mp3")
 SFX = os.path.join(HERE, "intro-sound")
 
 # Mirrors T in components/welcome/WelcomeFilm.tsx.
-OPEN, LINES, CUT, FOCUS, PART, LAND = 1.0, (1.1, 1.5, 1.9), 3.7, 4.75, 6.3, 7.35
-LENGTH, TAIL = 9.6, 2.2
+WORD, CIRCLE, APP = 0.05, 3.4, 6.5
+LENGTH, TAIL = 9.4, 2.4
 
 n = int(SR * LENGTH)
 dry = np.zeros((2, n))
@@ -77,27 +73,17 @@ def swell_into(at, length, gain, r=1.0):
 
 note = load("note-a", start=0.68)  # struck 0.02 s in
 
-# ---- the line, and the dark opening
-swell_into(OPEN, 0.98, 0.5, r=0.5)
-place(fade(rate(load("land"), 0.8), out=0.6), OPEN - 0.15, gain=0.62, send=0.3)
+r = 2 ** (-12 / 12)
+place(fade(rate(note, r), out=1.2), WORD - 0.02 / r, gain=0.2, send=0.5)
 
-# ---- the message, one low note a line
-for at, semi, pan in zip(LINES, (-17, -12, -10), (-0.35, 0.3, -0.1)):
+swell_into(CIRCLE, 0.95, 0.85)
+place(fade(load("hit-a"), out=0.8), CIRCLE - 0.1, gain=0.62, send=0.22)  # its attack is 0.1 s in
+place(fade(load("piano", start=3.1), inn=0.01, out=0.5), CIRCLE - 0.1, gain=0.27, send=0.35)
+place(fade(load("strings"), inn=0.12, out=1.2), CIRCLE, gain=0.6, send=0.35)
+
+for semi, gain, pan in ((7, 0.2, -0.1), (14, 0.11, 0.2)):
     r = 2 ** (semi / 12)
-    place(fade(rate(note, r), out=1.2), at - 0.02 / r, gain=0.26, pan=pan, send=0.4)
-
-# ---- the pull into focus
-swell_into(FOCUS, FOCUS - CUT + 0.2, 0.95)
-
-# ---- SOCIA in focus
-place(fade(load("hit-a"), out=0.8), FOCUS - 0.1, gain=0.66, send=0.22)  # its attack is 0.1 s in
-place(fade(load("piano", start=3.1), inn=0.01, out=0.5), FOCUS - 0.1, gain=0.27, send=0.35)
-place(fade(load("strings"), inn=0.12, out=0.4), FOCUS, gain=0.62, send=0.35)
-
-# ---- the landing
-for semi, gain, pan in ((7, 0.2, 0.0), (14, 0.11, -0.25)):
-    r = 2 ** (semi / 12)
-    place(fade(rate(note, r), out=0.8), LAND - 0.02 / r, gain=gain, pan=pan - 0.3, send=0.7)
+    place(fade(rate(note, r), out=0.8), APP - 0.02 / r, gain=gain, pan=pan, send=0.7)
 
 # ---- one warm room round all of it
 rng = np.random.default_rng(7)

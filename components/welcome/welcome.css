@@ -1,16 +1,17 @@
 /* The welcome film (WelcomeFilm.tsx), over the signed-in app. One deliberate
-   look whatever the app's theme is: black, white type, and SOCIA's own mark as
-   the only light. The dark is two halves, so the film ends by parting them. */
+   look whatever the app's theme is: white paper with thin black lines, then one
+   picture with white type. */
 
 .wf-cover,
 .wf {
+  --gap: 20px;
   position: fixed;
   inset: 0;
   z-index: 2147483000;
 }
 .wf-cover {
-  background: #000;
-  /* If the film's code never arrives, the dark lifts by itself. */
+  background: #fff;
+  /* If the film's code never arrives, the white lifts by itself. */
   animation: wf-lift 0s 12s forwards;
 }
 @keyframes wf-lift {
@@ -18,127 +19,104 @@
 }
 .wf {
   overflow: hidden;
-  color: #fff;
   font-family: var(--font-heading-face), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   outline: none;
-  border-radius: 0;
 }
 .wf:focus-visible { outline: none; border-radius: 0; }
-/* While the dark is closed the page under it isn't drawn, so the film has the machine to itself. */
+/* While the film covers it the page isn't drawn, so the film has the machine to itself. */
 html[data-welcome="playing"] .s-shell main { visibility: hidden; }
-/* The mark in the top bar is the one the film is bringing. */
-html[data-welcome="playing"] .s-headbar .s-brand .brandmark,
-html[data-welcome="opening"] .s-headbar .s-brand .brandmark { opacity: 0; }
 
-.wf-dark { position: absolute; left: 0; right: 0; height: 50.1%; background: #000; will-change: transform; }
-.wf-dark.wf-up { top: 0; }
-.wf-dark.wf-down { bottom: 0; }
-.wf-light { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
-.wf-still { display: none; }
+.wf-paper,
+.wf-scene { position: absolute; inset: 0; }
+.wf-paper { background: #fff; color: #000; }
+.wf-scene { background: #070b14; color: #fff; visibility: hidden; }
+.wf-word { visibility: hidden; }
+.wf.is-on .wf-scene,
+.wf.is-on .wf-line,
+.wf.is-on .wf-word { visibility: visible; }
 
-.wf-seam {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-  opacity: 0;
-  background: #fff;
-}
+/* ---- the frame */
+.wf-line { position: absolute; background: #000; visibility: hidden; }
+.wf-top,
+.wf-bottom { left: var(--gap); right: var(--gap); height: 1px; }
+.wf-left,
+.wf-right,
+.wf-col-a,
+.wf-col-b { top: var(--gap); bottom: var(--gap); width: 1px; }
+.wf-top { top: var(--gap); }
+.wf-bottom { bottom: var(--gap); }
+.wf-left { left: var(--gap); }
+.wf-right { right: var(--gap); }
+.wf-col-a { left: 20%; }
+.wf-col-b { right: 20%; }
 
-/* Type is lit letter by letter (.wf-l), as the light crosses each line once. */
-.wf-one > span,
-.wf-meet,
-.wf-name {
-  display: block;
-  width: max-content;
-  font-weight: 600;
-  line-height: 0.86;
-  letter-spacing: -0.045em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  padding: 0.06em 0.05em 0.06em 0;
-}
+/* ---- type that slides out of its own slot */
+.wf-word span,
+.wf-headline span,
+.wf-note span { display: block; overflow: hidden; }
+.wf i { display: block; font-style: normal; white-space: nowrap; }
 
-.wf-one {
+.wf-word {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  padding: 0 3.2vw;
-  font-size: min(14.6vw, 27vh);
-  visibility: hidden;
-}
-.wf.is-on .wf-one { visibility: visible; }
-.wf-one > span:nth-child(even) { align-self: flex-end; }
-
-.wf-type { position: absolute; left: 0; right: 0; height: 50%; visibility: hidden; }
-.wf.is-on .wf-type { visibility: visible; }
-.wf-type.wf-up { top: 0; }
-.wf-type.wf-down { bottom: 0; }
-.wf-meet,
-.wf-name { position: absolute; font-size: min(25vw, 45vh); }
-.wf-meet { left: 2.6vw; top: 2.6vh; }
-.wf-name { right: 2.6vw; bottom: 2.6vh; }
-.wf-role {
-  position: absolute;
-  left: 3.2vw;
-  bottom: 5vh;
-  max-width: 7.5em;
-  font-size: clamp(17px, 1.75vw, 30px);
-  font-weight: 400;
+  font-size: 20px;
+  font-weight: 500;
   line-height: 1.2;
-  letter-spacing: -0.015em;
-  opacity: 0;
 }
-
-.wf.is-tall .wf-one { font-size: min(23.5vw, 15.5vh); padding: 0 5vw; }
-.wf.is-tall .wf-meet,
-.wf.is-tall .wf-name { font-size: min(28vw, 22vh); }
-.wf.is-tall .wf-meet { left: 5vw; top: calc(env(safe-area-inset-top, 0px) + 9vh); }
-.wf.is-tall .wf-name { right: auto; left: 5vw; bottom: calc(env(safe-area-inset-bottom, 0px) + 17vh); }
-.wf.is-tall .wf-role { left: 6vw; bottom: calc(env(safe-area-inset-bottom, 0px) + 12.5vh); max-width: none; }
+.wf-headline {
+  position: absolute;
+  left: var(--gap);
+  right: var(--gap);
+  top: 51%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-size: min(12.4vw, 23vh);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+}
+.wf-headline span { padding-right: 0.04em; }
+.wf-headline span:nth-child(2) { align-self: center; }
+.wf-headline span:nth-child(3) { align-self: flex-end; }
+.wf-note {
+  position: absolute;
+  left: var(--gap);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--gap));
+  font-size: 16px;
+  line-height: 1.3;
+}
+.wf-scene img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; }
 
 .wf-controls {
   position: absolute;
-  right: calc(env(safe-area-inset-right, 0px) + 20px);
-  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: calc(env(safe-area-inset-right, 0px) + var(--gap) + 4px);
+  top: calc(env(safe-area-inset-top, 0px) + var(--gap) + 4px);
   display: flex;
-  gap: 4px;
+  color: #000;
 }
+.wf.is-still .wf-controls { color: #fff; }
 .wf-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
   background: none;
-  color: rgba(255, 255, 255, 0.72);
+  color: inherit;
   font: 500 14px/1 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   cursor: pointer;
 }
-.wf-btn:hover { color: #fff; }
 .wf-btn:focus { outline: none; }
-.wf-btn:focus-visible { outline: 2px solid #fff; outline-offset: -4px; border-radius: 8px; color: #fff; }
+.wf-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 8px; }
 .wf-btn svg { width: 16px; height: 16px; }
-
-/* No WebGL, or reduced motion: the mark itself, still. */
-.wf.is-flat .wf-still,
-.wf.is-still .wf-still {
-  display: block;
-  position: absolute;
-  max-width: none;
-  transform: translate(-50%, -50%);
-  /* drops the picture's dark tile into the black */
-  filter: contrast(1.25);
-  clip-path: inset(14%);
-  opacity: 0;
-}
-.wf.is-still .wf-role { opacity: 1; }
-.wf.is-still .wf-one, .wf.is-still .wf-type { opacity: 0; }
 
 .wf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
