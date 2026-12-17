@@ -154,8 +154,12 @@ describe("captions hold one place through each shot and stay off the face", () =
     expect(at.top).toBeGreaterThan(0.655);
     // Boxed, the box is what shows; a word that can break takes two lines.
     expect(captionBands({ ...e, style: { ...pop, captions: { ...pop.captions, box: true } } }).bottom.top).toBeCloseTo(0.73 - (1.2 * 99 + 20) / 1920, 3);
-    const long = { c1: [{ text: "behind-the-scenes", startMs: 500, endMs: 900 }] } as never;
-    expect(captionBands(e, long).bottom.top).toBeLessThan(at.top - 0.05);
+    // A word that can break takes two lines only where it doesn't fit on one, and only in the shot that says it.
+    for (const w of ["follow-up", "step-by-step", "high-quality", "24/7", "\uc548\ub155\ud558\uc138\uc694"]) expect(captionBands(e, [w]).bottom.top, w).toBe(at.top);
+    expect(captionBands(e, ["behind-the-scenes"]).bottom.top).toBeLessThan(at.top - 0.05);
+    const face = at.top - 0.002, c = { ...clip(still(0.3, face)), words: said(150).map((w) => (w.startMs > 30000 && w.startMs < 30500 ? { ...w, text: "behind-the-scenes" } : w)) };
+    const two = { ...e, segments: [seg("s1", 0, 12), seg("s2", 25, 40)] };
+    expect(heldPlaces(offFaceMeasured(two, [c])!.edl, [c], { c1: c.words })).toEqual([undefined, expect.stringMatching(/top|lower/)]);
   });
   it("footage used twice: each shot has its own place", () => {
     const c = clip(still(0.2, 0.49)), z = { motion: { zoom: { from: 1.35, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } };

@@ -27,7 +27,7 @@ function placeAt(band: Band, bands: Record<CaptionPosition, Band>): CaptionPosit
 
 export function captionsHold(edl: Edl, faces: Look[], clips: (HeadClip & { words?: TranscriptWord[] | null })[], drawn: Drawn[]): Held {
   const words = Object.fromEntries(clips.map((c) => [c.clipId, c.words]));
-  const style = edl.style ?? LEGACY_STYLE, spec = captionStyle(style.captions.preset), tl = timeline(edl), hidden = coverSpans(edl, tl), bands = captionBands(edl, words);
+  const style = edl.style ?? LEGACY_STYLE, spec = captionStyle(style.captions.preset), tl = timeline(edl), hidden = coverSpans(edl, tl), bands = captionBands(edl);
   const pages = edl.captions ? clearOfCards(clearOfText(captionPages(edl, words, FPS, spec.pageMs, spec.maxWords), linesHideCaptions(edl) ? edl : { text: [] }), edl, words, heldPlaces(edl, clips, words)) : [];
   const said = (p: (typeof pages)[number]) => p.place ?? placeOf(edl, p.key) ?? style.captions.position;
   const read = looksOf(edl, clips), crossings: Held["crossings"] = [], failed: string[] = [];
