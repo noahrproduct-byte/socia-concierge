@@ -59,6 +59,11 @@ describe("a reading of the footage becomes what the viewer sees", () => {
     const heads: ClipHead[] = [{ t: 0, head: { top: 0.2, bottom: 0.4 } }, { t: 2, head: { top: 0.3, bottom: 0.5 } }, { t: 20, head: null }];
     expect(headAtClip(heads, 1)).toEqual({ top: 0.2, bottom: 0.5 });
     expect(headAtClip(heads, 12)).toBeUndefined();
+    // Footage the cut leaves out says where the head is only where it is nearer than the shot's own.
+    const cutAway: ClipHead[] = [{ t: 4, head: { top: 0.3, bottom: 0.6 } }, { t: 6, head: { top: 0, bottom: 0.1 } }];
+    expect(headAtClip(cutAway, 4.6, { from: 0, to: 4.7 })).toEqual({ top: 0.3, bottom: 0.6 });
+    expect(headAtClip(cutAway, 5.5, { from: 0, to: 5.6 })).toEqual({ top: 0, bottom: 0.6 });
+    expect(headAtClip(cutAway, 4.6)).toEqual({ top: 0, bottom: 0.6 });
     // What SOCIA is told leaves the gap out; only where things are drawn takes the nearest reading, after Make has measured what it shows (unmeasured).
     const e = cut([seg("s1", 0, 20)]), told = looksFrom(e, [clip(heads)])!;
     expect(told.some((l) => l.sec > 5 && l.sec < 17)).toBe(false);
@@ -122,7 +127,7 @@ describe("captions hold one place through each shot and stay off the face", () =
     const restyled = { ...kept, style: { ...kept.style!, captions: { ...kept.style!.captions, preset: "pop" as never } } };
     for (const x of [kept, restyled]) expect(placesByShot(x, c).map((p) => [...p])).toEqual([["bottom"], ["lower"]]);
   });
-  it("stays right after an edit: a shot made longer, a zoom added, a shot moved, another theme", () => {
+  it.each([0, 1, 2, 3])("stays right after an edit: a shot made longer, a zoom added, a shot moved, another theme (part %i of 4)", (part) => {
     const c = clip(still(0.2, 0.5)), z = { motion: { zoom: { from: 1, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } };
     const made = save(offFaceMeasured(cut([seg("s1", 0, 12, z), seg("s2", 20, 40)]), [c])!.edl, c);
     const edits: Edl[] = [
@@ -136,11 +141,21 @@ describe("captions hold one place through each shot and stay off the face", () =
       }),
     ];
     expect(edits[0].segments[0].out).toBeGreaterThan(15);
-    for (const [i, x] of edits.entries()) for (const e of [x, save(x, c)]) {
+    for (const [i, x] of edits.entries()) if (i % 4 === part) for (const e of [x, save(x, c)]) {
       for (const p of placesByShot(e, c)) expect(p.size, `edit ${i}`).toBeLessThanOrEqual(1);
       expect(e.captionPlaces, `edit ${i}`).toMatchObject({ held: true });
       expect(onFace(e, c), `edit ${i}`).toBe(0);
     }
+  });
+  it("one word at a time is one line: a chin above the letters leaves the place free", () => {
+    const pop = { ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, preset: "pop" as never, size: "l" as const, position: "bottom" as const, box: false } };
+    const e = { ...cut([seg("s1", 0, 12)], "bottom"), style: pop }, at = captionBands(e).bottom;
+    expect(at.bottom).toBeCloseTo(0.73, 3);
+    expect(at.top).toBeGreaterThan(0.655);
+    // Boxed, the box is what shows; a word that can break takes two lines.
+    expect(captionBands({ ...e, style: { ...pop, captions: { ...pop.captions, box: true } } }).bottom.top).toBeCloseTo(0.73 - (1.2 * 99 + 20) / 1920, 3);
+    const long = { c1: [{ text: "behind-the-scenes", startMs: 500, endMs: 900 }] } as never;
+    expect(captionBands(e, long).bottom.top).toBeLessThan(at.top - 0.05);
   });
   it("footage used twice: each shot has its own place", () => {
     const c = clip(still(0.2, 0.49)), z = { motion: { zoom: { from: 1.35, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } };
@@ -202,13 +217,14 @@ describe("captions hold one place through each shot and stay off the face", () =
       expect(onFace(save(setThemeOverride(f, { typography: { captionPreset: "pop" } }, words), high), high), asked).toBe(0);
     }
     const said = { top: ["Captions at the top", "put the captions up top", "top captions please", "add subtitles near the top of the screen"], lower: ["captions on the lower third"], middle: ["put the subtitles in the middle", "captions in the center, big and bold"],
-      bottom: ["captions at the bottom of the video", "Captions at the bottom and don't cover my face", "put captions at the bottom, not over my face", "captions: bottom", "bottom-center captions", "Make it fast. Captions should always sit at the bottom please", "Make it fast, captions at the bottom, music on", "Can you put the captions at the bottom of the screen?", "move the captions down to the bottom", "I want the captions at the bottom", "Make an ad for my app with captions at the bottom", "Captions at the bottom, start with the hook"] };
+      bottom: ["captions at the bottom of the video", "Captions at the bottom and don't cover my face", "put captions at the bottom, not over my face", "captions: bottom", "bottom-center captions", "Make it fast. Captions should always sit at the bottom please", "Make it fast, captions at the bottom, music on", "Can you put the captions at the bottom of the screen?", "move the captions down to the bottom", "I want the captions at the bottom", "Make an ad for my app with captions at the bottom", "Captions at the bottom, start with the hook", "Edit this with the captions at the bottom", "Keep captions at the bottom of the screen the whole video"] };
     for (const [place, asks] of Object.entries(said)) for (const ask of asks) expect(askedPlace(ask), ask).toBe(place);
     for (const no of ["don't put captions at the bottom", "captions that start in the middle of the video", "add captions", "I sit at the top of the stairs", "Add captions to the top 5 tips", "caption the bit where I'm at the top of the hill", "captions for the scene at the top of the mountain",
       "show captions when I'm at the bottom of the stairs", "make captions for the part in the middle", "use bigger captions in the middle part", "captions in the middle of the video", "make the bottom captions bigger", "captions at the top, then captions at the bottom", "captions on top of the video",
       "My clip already has captions at the bottom, don't cover them", "There are already subtitles at the bottom of the screen", "Most people put captions at the bottom, I want mine at the top", "Last time you put captions at the bottom and they covered my product", "The reference has captions at the top. Make mine different",
       "Remove captions at the bottom", "Remove bottom captions", "I hate captions at the bottom", "captions at the bottom? no thanks", "Captions at the bottom. I hate that", "Center captions on the key words", "Write the caption at the top with a hook", "Put captions at the top for the intro", "Put captions at the top until I show the product",
       "My clip has a logo, captions at the bottom and a watermark", "Captions at the bottom are hard to read", "Use the captions at the bottom", "Use the clip with captions at the top", "Someone put captions at the top", "If you add text, put captions at the top",
+      "Make a tutorial on how to edit a video with captions at the top",
       "Make it punchy. For the last clip, put the captions at the top", "In the second clip, put the captions at the top", "At the start, put captions at the top", "On the product shots, put captions at the top", "Cut the pauses and add captions on top", "Things to avoid:\ncaptions at the top\nfast cuts", "Things I don't like:\nCaptions at the bottom\nLoud music", null]) expect(askedPlace(no), String(no)).toBeNull();
   });
   it("a long clip, and one of two clips never measured: still one place a shot", () => {
@@ -307,10 +323,10 @@ describe("captions hold one place through each shot and stay off the face", () =
     expect(looksFrom({ ...e, covers } as Edl, [clip(still(0.4, 0.7))])).toEqual([]);
     expect(offFaceMeasured(e, [clip(undefined)])).toBeNull();
   });
-  it("on 400 made-up cuts: one place a shot, and clear of the face wherever any place is", () => {
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  it.each([7, 1009, 20261, 777767])("on 100 made-up cuts (%i): one place a shot, and clear of the face wherever any place is", (from) => {
+    let seed = from; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let clear = 0;
-    for (let n = 0; n < 400; n++) {
+    for (let n = 0; n < 100; n++) {
       let top = 0.1 + rnd() * 0.3; const tall = 0.15 + rnd() * 0.2;
       const heads = Array.from({ length: 40 }, (_, i) => { if (rnd() < 0.08) top = 0.05 + rnd() * 0.5; return { t: i * 1.5, head: rnd() < 0.05 ? null : { top, bottom: Math.min(1, top + tall) } }; });
       const c = clip(heads), segs: EdlSegment[] = []; let t = rnd() * 2;
@@ -335,7 +351,7 @@ describe("captions hold one place through each shot and stay off the face", () =
         if (least === 0) clear += 1;
       });
     }
-    expect(clear).toBeGreaterThan(1000);
+    expect(clear).toBeGreaterThan(250);
   });
 });
 

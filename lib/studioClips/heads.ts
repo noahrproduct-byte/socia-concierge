@@ -72,10 +72,12 @@ export function headToChin(widths: number[], on = 0.06): Band | null {
 
 const both = (a: Band | null, b: Band | null): Band | null => (a && b ? { top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) } : a ?? b);
 
-/** Where the head is at a second of the clip: the readings either side of it together, so a move between them is covered. null: nobody there. undefined: not measured there. */
-export function headAtClip(heads: ClipHead[] | undefined, sec: number): Band | null | undefined {
+/** Where the head is at a second of the clip: the readings either side of it together, so a move between them is covered. null: nobody there. undefined: not measured there. With the part of the clip a shot shows, a reading from footage the cut leaves out counts only where it is nearer than the shot's own. */
+export function headAtClip(heads: ClipHead[] | undefined, sec: number, shot?: { from: number; to: number }): Band | null | undefined {
   if (heads?.length && heads.every((h) => !h.head)) return null;
-  const near = (heads ?? []).filter((h) => Math.abs(h.t - sec) <= NEAR_SEC);
+  const inIt = (h: ClipHead) => !shot || (h.t >= shot.from && h.t <= shot.to), off = (h: ClipHead) => Math.abs(h.t - sec);
+  const own = shot ? (heads ?? []).filter(inIt).reduce((n, h) => Math.min(n, off(h)), Infinity) : Infinity;
+  const near = (heads ?? []).filter((h) => off(h) <= NEAR_SEC && (inIt(h) || off(h) < own));
   const before = near.filter((h) => h.t <= sec).at(-1), after = near.find((h) => h.t > sec);
   if (!before && !after) return undefined;
   return both(before?.head ?? null, after?.head ?? null);
@@ -94,7 +96,7 @@ export function shownAt(band: Band, s: TimelineSegment, index: number, frame: nu
 }
 
 /** Every tenth of a second of the cut whose footage shows (covered footage is left out): the clip on screen, b-roll over its shot included, and where in it. */
-function* shown(edl: Edl): Generator<{ sec: number; s: TimelineSegment; i: number; frame: number; clipId: string; clipSec: number; broll: boolean }> {
+function* shown(edl: Edl): Generator<{ sec: number; s: TimelineSegment; i: number; frame: number; clipId: string; clipSec: number; part: { from: number; to: number }; broll: boolean }> {
   const tl = timeline(edl), hidden = coverSpans(edl, tl);
   for (const [i, s] of tl.segments.entries()) {
     const n = Math.max(1, Math.ceil(s.durationFrames / FPS / STEP_SEC));
@@ -102,7 +104,7 @@ function* shown(edl: Edl): Generator<{ sec: number; s: TimelineSegment; i: numbe
       const frame = Math.min(s.durationFrames - 1, Math.floor((s.durationFrames * (k + 0.5)) / n)), sec = s.startSec + frame / FPS;
       if (hidden.some((c) => sec >= c.at && sec < c.end)) continue;
       const b = edl.broll?.findLast((x) => sec >= x.at && sec < x.at + x.out - x.in);
-      yield { sec, s, i, frame, clipId: b?.clipId ?? s.clipId, clipSec: b ? b.in + sec - b.at : clipSecAt(s, frame), broll: Boolean(b) };
+      yield { sec, s, i, frame, clipId: b?.clipId ?? s.clipId, clipSec: b ? b.in + sec - b.at : clipSecAt(s, frame), part: b ? { from: b.in, to: b.out } : { from: s.in, to: s.out }, broll: Boolean(b) };
     }
   }
 }
@@ -117,7 +119,7 @@ export function looksOf(edl: Edl, clips: HeadClip[], near = false): ShotLook[] {
   const out: ShotLook[] = [];
   for (const x of shown(edl)) {
     const clip = byId.get(x.clipId), heads = clip?.heads;
-    let head = headAtClip(heads, x.clipSec);
+    let head = headAtClip(heads, x.clipSec, x.part);
     if (head === undefined && near && heads?.length) head = both(heads.findLast((h) => h.t <= x.clipSec)?.head ?? null, heads.find((h) => h.t > x.clipSec)?.head ?? null);
     if (!clip || head === undefined) continue;
     // B-roll fills the frame and doesn't move (ClipComposition BrollLayer).

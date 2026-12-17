@@ -9,7 +9,7 @@ import { looksFrom, looksOf, type HeadClip } from "./heads";
 import { captionBand, CARD, placeNote, SLOT, type Band, type Look } from "./placement";
 import { sceneSpans, type EdlScene } from "./scenes";
 import { pictureWindow, skinOf } from "./splitSkins";
-import { captionStyle, keepOwn, LEGACY_STYLE, type CaptionPosition } from "./style";
+import { captionEdgeDrawn, captionLayout, captionStyle, keepOwn, LEGACY_STYLE, type CaptionPosition } from "./style";
 import { resolveTheme } from "./themes/apply";
 import { captionsForEdl, FPS, timeline, type CaptionPageSpan } from "./timeline";
 import type { Edl, EdlText, TranscriptWord } from "./types";
@@ -54,12 +54,25 @@ export function linesHideCaptions(edl: Edl): boolean {
 /** Caption styles drawn taller than two lines of their size (CaptionMotion.tsx): the serif key word is set at twice the size under its line. */
 const TALL: Record<string, number> = { serif: 1.65 };
 
+/** A word that can run on to a second line: one with a hyphen, a dash or a slash in it, long enough to need to, or in letters that break anywhere. */
+const wraps = (t: string) => (t.length >= 9 && /\S[-\u2010-\u2015/]\S/.test(t)) || /[\u0e00-\u0fff\u1000-\u109f\u1780-\u17ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(t);
+
 /** The band captions fill at each place on this cut, as they are drawn: in the theme's size, and lifted over a name bar (ClipComposition.tsx CaptionPage). */
-export function captionBands(edl: Edl): Record<CaptionPosition, Band> {
+export function captionBands(edl: Edl, words: Words = {}): Record<CaptionPosition, Band> {
   const { captions } = edl.style ?? LEGACY_STYLE, theme = resolveTheme(edl);
-  const grow = Math.max(1, (captionStyle(captions.preset).maxWords === 1 ? 0.75 : 1) * (theme?.typography.sizeScale ?? 1)) * (TALL[captions.preset] ?? 1);
+  const grow = Math.max(1, theme?.typography.sizeScale ?? 1) * (TALL[captions.preset] ?? 1);
   const lift = theme && theme.layout.lowerThird !== "none" && (edl.lowerThird?.name || edl.lowerThird?.line) ? 0.11 : 0;
+  // One word at a time is one line, half again as big, and without a box what shows starts under the space its line
+  // leaves over the letters (drawn at 65.8% of the frame where the line starts at 63.3%: founder footage, 2026-12-16).
+  const single = captionStyle(captions.preset).maxWords === 1;
+  const size = (captionLayout(captions).fontSize * 1.5 * (theme?.typography.sizeScale ?? 1) * edl.width) / 1080, edge = captionEdgeDrawn(edl.style ?? LEGACY_STYLE);
+  const rows = single && captionsForEdl(edl, words).some((c) => wraps(c.text.trim())) ? 2 : 1;
+  const one = (rows * (theme?.typography.align === "left" ? 1.35 : 1.2) * size + 20) / edl.height, blank = edge === "box" ? 0 : (10 + (edge === "outline" ? 0.06 : 0.15) * size) / edl.height;
   const at = (p: CaptionPosition): Band => {
+    if (single) {
+      const l = captionLayout({ position: p, size: captions.size }), top = l.top ? parseFloat(l.top) / 100 : 1 - parseFloat(l.bottom ?? "27") / 100 - lift - one;
+      return { top: top + blank, bottom: top + one };
+    }
     const b = captionBand(p, captions.size, edl), tall = (b.bottom - b.top) * grow;
     return p === "bottom" ? { top: b.bottom - lift - tall, bottom: b.bottom - lift } : { top: b.top, bottom: b.top + tall };
   };
@@ -106,7 +119,7 @@ function inWindow<L extends Look>(edl: Edl, looks: L[], words: Words): L[] {
  * and never stored, so it is right after any edit, for footage used twice, and for a voiceover added later.
  */
 export function shotPlaces(edl: Edl, looks: Look[], words: Words): (CaptionPosition | undefined)[] {
-  const tl = timeline(edl), track = (edl.style ?? LEGACY_STYLE).captions.position, bands = captionBands(edl);
+  const tl = timeline(edl), track = (edl.style ?? LEGACY_STYLE).captions.position, bands = captionBands(edl, words);
   const said = captionsForEdl(edl, words), cards = cardBands(edl, words), seen = inWindow(edl, looks, words);
   const during = (from: number, to: number) => seen.filter((l) => l.sec >= from && l.sec < to);
   return tl.segments.map((s, i) => {
@@ -126,7 +139,7 @@ export function shotPlaces(edl: Edl, looks: Look[], words: Words): (CaptionPosit
     if (crossed(bands[track], [...own, ...beside]) === 0 && busy(track) === 0) return undefined;
     const low = own.some((l) => l.head && l.head.bottom > 0.7);
     const order = [track, ...(low ? PLACES_LOW : PLACES).filter((p) => p !== track)];
-    const onFace = (p: CaptionPosition, seen: Look[]) => (seen.every((l) => !l.head || over(bands[p], l.head.top, l.head.bottom) <= UNDER_CHIN) ? 0 : crossed(bands[p], seen));
+    const onFace = (p: CaptionPosition, seen: Look[]) => (seen.every((l) => !l.head || over(bands[p], l.head.top, l.head.bottom) <= UNDER_CHIN + 1e-9) ? 0 : crossed(bands[p], seen));
     // A place clear of the face comes first, even where the captions then step aside for a graphic, as long as they are
     // still up for a third of the shot: captions nobody sees are not clear of anything. A split screen's field is never
     // theirs. With none clear, a place a graphic has for more than a third of the shot is none while there is another.
@@ -156,7 +169,7 @@ export function heldPlaces(edl: Edl, clips: HeadClip[], words: Words): (CaptionP
 const CAPS = "(?:(?:all|big|bold|large|small|short|simple|clean|white|yellow|animated|some)\\s+)*(?:captions|subtitles|subs)";
 const AT = "(?:(?:at|on|in|to|near|along|towards?)\\s+)?(?:the\\s+)?(?:very\\s+)?(?<at>top|bottom|middle|cent(?:er|re)|lower third)(?:[- ]cent(?:er|re)(?:ed)?)?";
 const START = "^(?:(?:please|also|and|just|so|can you|could you|i want|i'd like|i would like|i need|with)\\s+)*";
-const END = "(?:\\s+(?:of|on|in)\\s+(?:the\\s+|my\\s+)?(?:screen|frame|picture|image|video|clip|reel))?(?:,?\\s+(?:please|throughout|always|instead|the whole time|at all times|in every shot|for the whole video))*$";
+const END = "(?:\\s+(?:of|on|in)\\s+(?:the\\s+|my\\s+)?(?:screen|frame|picture|image|video|clip|reel))?(?:,?\\s+(?:please|throughout|always|instead|(?:for )?the whole (?:time|video)|at all times|in every shot))*$";
 const GO = "(?:\\s*:|(?:\\s+(?:all|always|should|must|to|be|go|sit|stay|placed|positioned|shown|right|down|up|over))*)\\s+";
 /** With a verb, an instruction wherever it comes in the sentence. */
 const DO = [
@@ -168,7 +181,7 @@ const DO = [
 /** The whole video asked for with them there ("make an ad with captions at the top"). */
 const WITH = [
   new RegExp(`^(?:please\\s+)?(?:i want|i'd like|i would like|i need)\\s+(?:the\\s+)?${CAPS}${GO}${AT}${END}`),
-  new RegExp(`^(?:please\\s+|can you\\s+|could you\\s+)*(?:make|create|edit|cut|build|turn)\\s+(?:me\\s+)?(?:a|an|this|my|the|it|these)\\b.*\\bwith\\s+${CAPS}${GO}${AT}${END}`),
+  new RegExp(`^(?:please\\s+|can you\\s+|could you\\s+)*(?:make|create|edit|cut|build|turn)\\s+(?:me\\s+)?(?:a|an|this|my|the|it|these)\\b(?!.*\\b(?:how|explaining|teaching)\\b.*\\bwith\\b).*\\bwith\\s+(?:the\\s+)?${CAPS}${GO}${AT}${END}`),
 ];
 /** Without one ("captions at the bottom"), only at the head of the sentence or in a list of instructions. */
 const BARE = [new RegExp(`${START}${CAPS}${GO}${AT}${END}`), new RegExp(`${START}(?<at>top|bottom|middle|cent(?:er|re))(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)${END}`)];
@@ -213,7 +226,7 @@ export function toldPlace(said: string, at: CaptionPosition): "theirs" | "clear"
 export function clearOfCards(pages: CaptionPageSpan[], edl: Edl, words: Words, places: (CaptionPosition | undefined)[] | null): (CaptionPageSpan & { place?: CaptionPosition })[] {
   if (edl.captionPlaces?.own) return pages.map((p) => ({ ...p, place: edl.captionPlaces!.from }));
   if (!edl.captionPlaces?.held) return pages;
-  const track = (edl.style ?? LEGACY_STYLE).captions.position, cards = cardBands(edl, words), bands = captionBands(edl), starts = timeline(edl).segments.map((s) => s.startFrame);
+  const track = (edl.style ?? LEGACY_STYLE).captions.position, cards = cardBands(edl, words), bands = captionBands(edl, words), starts = timeline(edl).segments.map((s) => s.startFrame);
   return pages.flatMap((p) => {
     const shot = starts.findLastIndex((f) => f <= p.from), place = places?.[shot], cut = starts[shot + 1] ?? Infinity, after = places?.[shot + 1];
     // A word cut in two runs on into the next shot: where that one has its captions elsewhere, the caption ends at the cut, or starts at it when it had hardly come on.
@@ -257,6 +270,14 @@ export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl;
     const mids = looks.flatMap((l) => (l.head ? [(l.head.top + l.head.bottom) / 2] : [])).sort((a, b) => a - b);
     out = { ...out, scenesFocus: Math.round(Math.min(0.85, Math.max(0.15, mids[Math.floor(mids.length / 2)] + 0.04)) * 100) / 100 };
   }
+  // The track's own place: changed for the whole video when it crosses the face most of the time and another does less. Before anything is placed beside them.
+  const style = out.style ?? LEGACY_STYLE, bands = captionBands(out, words), inIt = inWindow(out, looks, words);
+  const heads = inIt.filter((l) => l.head), hits = (p: CaptionPosition) => heads.filter((l) => crossed(bands[p], [l]) > 0).length;
+  const track = style.captions.position;
+  if (!own && !first && hits(track) > heads.length / 2) {
+    const next = (["lower", "bottom"] as const).reduce((b, p) => (hits(p) < hits(b) ? p : b));
+    if (hits(next) < hits(track)) { moved.captions = true; out = { ...out, style: { ...style, captions: { ...style.captions, position: next } } }; }
+  }
   if (edl.scenes?.length && !edl.scenesSplit && !edl.scenesBehind) {
     const spans = sceneSpans(out, words), low = (out.style ?? LEGACY_STYLE).captions.position === "top";
     out = { ...out, scenes: edl.scenes.map((sc) => {
@@ -280,14 +301,6 @@ export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl;
   });
   if (moved.lines) out = { ...out, text };
 
-  // The track's own place: changed for the whole video when it crosses the face most of the time and another does less.
-  const style = out.style ?? LEGACY_STYLE, bands = captionBands(out), inIt = inWindow(out, looks, words);
-  const heads = inIt.filter((l) => l.head), hits = (p: CaptionPosition) => heads.filter((l) => crossed(bands[p], [l]) > 0).length;
-  const track = style.captions.position;
-  if (!own && !first && hits(track) > heads.length / 2) {
-    const next = (["lower", "bottom"] as const).reduce((b, p) => (hits(p) < hits(b) ? p : b));
-    if (hits(next) < hits(track)) { moved.captions = true; out = { ...out, style: { ...style, captions: { ...style.captions, position: next } } }; }
-  }
   // Then one place a shot, worked out again whenever the cut is drawn (shotPlaces): the cut only says that SOCIA places them.
   if (!own && out.captions && !edl.captionPlaces?.held && shotPlaces(out, looks, words).some(Boolean)) moved.captions = true;
   return { edl: placedBy(out), moved };
