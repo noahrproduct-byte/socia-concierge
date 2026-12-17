@@ -5,11 +5,11 @@
 #   uv run --with numpy python scripts/welcome-sound.py   (needs ffmpeg on the PATH)
 #
 # The score, in the film's seconds. The film is plain, so the sound is too:
-#   0.0          one quiet low piano note as the word appears
-#   2.5 to 3.4   the strings backwards, pulling into the circle
-#   3.4          the circle opens: a deep hit, the piano chord, warm strings
-#   6.5          the circle opens onto the app: one high, quiet piano note
-#   to 9.4       the strings fade over the open app
+#   0.0          one quiet low piano note as SOCIA appears
+#   2.5          the sentence: a soft piano chord with warm strings under it
+#   5.05 to 5.95 the strings backwards, pulling into the circle
+#   5.95         SOCIA opens: a soft deep hit and one high, quiet piano note
+#   to 8.6       the strings fade over the open app
 import math, os, subprocess, tempfile, wave
 
 import numpy as np
@@ -20,8 +20,8 @@ OUT = os.path.join(HERE, "..", "public", "welcome", "welcome-sound.mp3")
 SFX = os.path.join(HERE, "intro-sound")
 
 # Mirrors T in components/welcome/WelcomeFilm.tsx.
-WORD, CIRCLE, APP = 0.05, 3.4, 6.5
-LENGTH, TAIL = 9.4, 2.4
+WORD, SENTENCE, APP = 0.05, 2.5, 5.95
+LENGTH, TAIL = 8.6, 2.0
 
 n = int(SR * LENGTH)
 dry = np.zeros((2, n))
@@ -76,11 +76,11 @@ note = load("note-a", start=0.68)  # struck 0.02 s in
 r = 2 ** (-12 / 12)
 place(fade(rate(note, r), out=1.2), WORD - 0.02 / r, gain=0.2, send=0.5)
 
-swell_into(CIRCLE, 0.95, 0.85)
-place(fade(load("hit-a"), out=0.8), CIRCLE - 0.1, gain=0.62, send=0.22)  # its attack is 0.1 s in
-place(fade(load("piano", start=3.1), inn=0.01, out=0.5), CIRCLE - 0.1, gain=0.27, send=0.35)
-place(fade(load("strings"), inn=0.12, out=1.2), CIRCLE, gain=0.6, send=0.35)
+place(fade(load("piano", start=3.1), inn=0.01, out=0.5), SENTENCE, gain=0.3, send=0.4)
+place(fade(load("strings"), inn=0.8, out=1.6), SENTENCE, gain=0.42, send=0.4)
 
+swell_into(APP, 0.9, 0.55)
+place(fade(load("hit-a"), out=0.8), APP - 0.1, gain=0.42, send=0.25)  # its attack is 0.1 s in
 for semi, gain, pan in ((7, 0.2, -0.1), (14, 0.11, 0.2)):
     r = 2 ** (semi / 12)
     place(fade(rate(note, r), out=0.8), APP - 0.02 / r, gain=gain, pan=pan, send=0.7)

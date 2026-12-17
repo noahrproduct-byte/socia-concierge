@@ -5,37 +5,34 @@ import { gsap } from "gsap";
 import { Volume2 } from "lucide-react";
 import { loadSound, type FilmSound } from "./sound";
 
-// The welcome film, seven and a half seconds, for a person who has just
-// subscribed. Its structure and timing follow the opening Noah chose as the
-// reference (palominoprod.com, 2026-12-16), in SOCIA's words and picture:
+// The welcome film, under seven seconds, for a person who has just subscribed.
+// One white screen from beginning to end (Noah, 2026-12-16: keep it simple):
 //
-//   white; SOCIA, small, in the middle; thin lines draw a frame round it
-//   the word and the lines wipe away and a circle opens onto one still picture
-//   YOUR SOCIAL / MEDIA TEAM / IS READY. rises, line by line
-//   the same circle opens again, onto the app
+//   SOCIA, small, in the middle; thin lines draw a frame round it
+//   the word leaves, the two inner lines glide apart to make room, and
+//   "Your social media team is ready." comes into focus
+//   a circle opens from the middle onto the app
 //
-// Nothing else moves. Skip is there from the first frame, and Escape. Reduced
-// motion gets the picture and the words, faded. The sound is scored to T.
+// Skip is there from the first frame, and Escape. Reduced motion gets the
+// sentence, faded. The sound is scored to T.
 
 /** Seconds. scripts/welcome-sound.py is scored to these: change both. */
 const T = {
   lines: 0.1,
-  wipe: 2.45,
-  circle: 2.4,
-  headline: 3.4,
-  note: 3.9,
-  open: 5.5,
-  end: 7.5,
+  leave: 1.7,
+  room: 1.6,
+  sentence: 2.5,
+  clear: 4.8,
+  open: 4.95,
 };
-/** How long a circle takes to open. It is half way at one second. */
+/** How long the circle takes to open. It is half way at one second. */
 const CIRCLE = 2;
 const STILL_END = 4;
-/** Longest the white first frame waits for the picture, the type and the sound. */
+/** Longest the white first frame waits for the type and the sound. */
 const READY_MS = 1400;
 
 const WORD = Array.from("SOCIA");
-const HEADLINE = ["Your social", "media team", "is ready."];
-const NOTE = ["Meet SOCIA,", "your AI social media manager."];
+const SENTENCE = "Your social media team is ready.".split(" ");
 /** In the order they are drawn. The first three run down or right, the others up or left. */
 const LINES = ["top", "left", "col-a", "bottom", "col-b", "right"];
 
@@ -43,7 +40,6 @@ const wait = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), 
 
 export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => void; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
-  const picture = useRef<HTMLImageElement>(null);
   const film = useRef<{ leave: () => void; unmute: () => void } | null>(null);
   const [still] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [muted, setMuted] = useState(false);
@@ -94,32 +90,30 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
 
     const build = () => {
       const t = gsap.timeline({ paused: true, onComplete: finish });
-      const scene = q(".wf-scene")[0] as HTMLElement;
+      const words = q(".wf-sentence span");
       if (still) {
-        t.fromTo(scene, { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.2)
+        t.fromTo(q(".wf-sentence"), { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.2)
           .call(opening, undefined, STILL_END - 0.5)
           .to(el, { opacity: 0, duration: 0.5 }, STILL_END - 0.5);
         return t;
       }
 
-      // A circle from the middle of the screen to its corners, sized as it is drawn so a turned phone stays right.
-      const first = { r: 0 };
-      const second = { r: 0 };
-      const reach = () => Math.hypot(window.innerWidth, window.innerHeight) / 2 + 2;
-      const show = () => {
-        scene.style.clipPath = `circle(${first.r * reach()}px at 50% 50%)`;
-      };
+      // The circle: a hole in the film, edged by a line like the others. Sized as it is drawn, so a turned phone stays right.
+      const hole = { r: 0 };
+      const ring = q(".wf-ring")[0] as HTMLElement;
       const cut = () => {
-        const [w, h, r] = [window.innerWidth, window.innerHeight, second.r * reach()];
+        const [w, h] = [window.innerWidth, window.innerHeight];
+        const r = hole.r * (Math.hypot(w, h) / 2 + 2);
         el.style.clipPath = r ? `path(evenodd, "M0 0H${w}V${h}H0Z M${w / 2 - r} ${h / 2}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z")` : "none";
+        ring.style.width = ring.style.height = `${2 * r + 2}px`;
+        ring.style.opacity = r > 1 ? "1" : "0";
       };
-      show();
 
       // ---- the word, each letter out of its own slot, from the middle outwards
       const letters = q(".wf-word i");
       const side = (i: number) => (i < WORD.length / 2 ? 1 : -1);
       t.fromTo(letters, { xPercent: (i) => 101 * side(i) }, { xPercent: 0, duration: 0.6, ease: "power3.out", stagger: { each: 0.06, from: "center" } }, 0)
-        .to(letters, { xPercent: (i) => -101 * side(i), duration: 0.5, ease: "power2.inOut", stagger: { each: 0.05, from: "center" } }, T.wipe);
+        .to(letters, { xPercent: (i) => -101 * side(i), duration: 0.5, ease: "power2.inOut", stagger: { each: 0.05, from: "center" } }, T.leave);
 
       // ---- the frame: drawn, held, then wiped on in the direction it was drawn
       LINES.forEach((name, i) => {
@@ -129,18 +123,19 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
         const start = axis === "scaleX" ? (back ? "100% 50%" : "0% 50%") : back ? "50% 100%" : "50% 0%";
         const finishAt = axis === "scaleX" ? (back ? "0% 50%" : "100% 50%") : back ? "50% 0%" : "50% 100%";
         t.fromTo(line, { [axis]: 0, transformOrigin: start }, { [axis]: 1, duration: 1.8, ease: "expo.out" }, T.lines + i * 0.04)
-          .set(line, { transformOrigin: finishAt }, 2.2)
-          .to(line, { [axis]: 0, duration: 1.5, ease: "power4.inOut" }, 2.25 + i * 0.02);
+          .set(line, { transformOrigin: finishAt }, T.clear - 0.2)
+          .to(line, { [axis]: 0, duration: 1.3, ease: "power4.inOut" }, T.clear - 0.15 + i * 0.02);
       });
 
-      // ---- the circle, the picture, the words
-      t.to(first, { r: 1, duration: CIRCLE, ease: "expo.inOut", onUpdate: show }, T.circle)
-        .set(q(".wf-controls"), { color: "#fff" }, T.circle + CIRCLE * 0.64)
-        .fromTo(q(".wf-headline i"), { yPercent: 102 }, { yPercent: 0, duration: 1.1, ease: "power3.out", stagger: 0.1 }, T.headline)
-        .fromTo(q(".wf-note i"), { yPercent: 105 }, { yPercent: 0, duration: 0.8, ease: "power3.out", stagger: 0.06 }, T.note);
+      // ---- the inner lines make room, and the sentence comes into focus
+      const gap = () => (q(".wf-col-a")[0] as HTMLElement).offsetLeft - (q(".wf-left")[0] as HTMLElement).offsetLeft;
+      t.to(q(".wf-col-a"), { x: () => -gap(), duration: 1.3, ease: "expo.inOut" }, T.room)
+        .to(q(".wf-col-b"), { x: gap, duration: 1.3, ease: "expo.inOut" }, T.room)
+        .fromTo(words, { opacity: 0, filter: "blur(14px)" }, { opacity: 1, filter: "blur(0px)", duration: 1, ease: "power2.out", stagger: 0.1 }, T.sentence)
+        .to(q(".wf-sentence, .wf-controls"), { opacity: 0, filter: "blur(10px)", duration: 0.45, ease: "power2.in" }, T.clear);
 
-      // ---- and the same circle, onto the app
-      t.call(opening, undefined, T.open - 0.1).to(second, { r: 1, duration: CIRCLE, ease: "expo.inOut", onUpdate: cut }, T.open);
+      // ---- and SOCIA opens
+      t.call(opening, undefined, T.open - 0.1).to(hole, { r: 1, duration: CIRCLE, ease: "expo.inOut", onUpdate: cut }, T.open);
       return t;
     };
 
@@ -170,7 +165,6 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
     void (async () => {
       const [s] = await Promise.all([
         still ? null : Promise.race([loadSound(abort.signal), wait(READY_MS)]),
-        Promise.race([picture.current?.decode().catch(() => {}), wait(READY_MS)]),
         Promise.race([document.fonts.ready, wait(READY_MS)]),
       ]);
       if (gone || abort.signal.aborted) return void s?.end();
@@ -212,7 +206,7 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       // A browser that held the sound back lets it start on any tap.
       onPointerDown={(e) => muted && !(e.target as HTMLElement).closest(".wf-skip") && film.current?.unmute()}
     >
-      <p className="wf-sr">Your social media team is ready. Meet SOCIA, your AI social media manager.</p>
+      <p className="wf-sr">SOCIA. Your social media team is ready.</p>
       <div className="wf-paper" aria-hidden>
         {LINES.map((name) => (
           <span key={name} className={`wf-line wf-${name}`} />
@@ -223,22 +217,14 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
           ))}
         </div>
       </div>
-      <div className="wf-scene" aria-hidden>
-        <picture>
-          <source media="(max-aspect-ratio: 4/5)" srcSet="/welcome/tall.webp" />
-          <img ref={picture} src="/welcome/wide.webp" alt="" onError={(e) => (e.currentTarget.hidden = true)} />
-        </picture>
-        <div className="wf-headline">
-          {HEADLINE.map((l) => (
-            <span key={l}><i>{l}</i></span>
+      <div className="wf-sentence" aria-hidden>
+        <p>
+          {SENTENCE.map((w) => (
+            <span key={w}>{w} </span>
           ))}
-        </div>
-        <div className="wf-note">
-          {NOTE.map((l) => (
-            <span key={l}><i>{l}</i></span>
-          ))}
-        </div>
+        </p>
       </div>
+      <div className="wf-ring" aria-hidden />
       <div className="wf-controls">
         {muted && (
           <button type="button" className="wf-btn" onClick={() => film.current?.unmute()}>
