@@ -56,6 +56,8 @@ import InviteFriends from "@/components/settings/InviteFriends";
 import CancelPlan from "@/components/settings/CancelPlan";
 import { PLANS, checkoutAvailable } from "@/lib/plans";
 import { hasLiveSubscription, readBillingInfo, syncCheckoutSession } from "@/lib/billing";
+import { welcomeDue } from "@/lib/welcomeLoad";
+import { WelcomeSignal } from "@/components/welcome/WelcomeStage";
 import WorkspacesManager, { type WorkspaceRow } from "@/components/settings/WorkspacesManager";
 import TeamManager, { type TeamMemberRow, type TeamInviteRow } from "@/components/settings/TeamManager";
 import { resolveContext, can, brandWorkspace } from "@/lib/context";
@@ -105,6 +107,8 @@ export default async function SettingsPage({
   // Back from Stripe Checkout: apply the new subscription now rather than
   // waiting for the webhook, so the plan on this page is already right.
   const synced = billingParam === "success" && sessionId ? await syncCheckoutSession(sessionId, user.id) : null;
+  // A first subscription, confirmed just now: the welcome film (the layout round this page may have been drawn before it).
+  const welcome = synced ? await welcomeDue(supabase, user) : false;
 
   // The connection cards show the ACTIVE Brand Workspace's accounts. A person
   // can hold one channel / Page per workspace, so a read by user alone can find
@@ -382,6 +386,7 @@ export default async function SettingsPage({
 
   return (
     <>
+      {welcome && <WelcomeSignal />}
       <div className="st2 st3">
         <PageHeader title="Settings" sub="Manage your brand, connections, intelligence, and plan." />
 
