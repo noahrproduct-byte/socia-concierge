@@ -1,7 +1,7 @@
 # SOCIA editing intelligence: findings and plan
 
 2026-12-15. From Noah's seven-part brief of the same day. Read from the code at `42d72e78` and from one real recorded
-video (founder ad, build 6cc64d0c, `/admin/videos`). Nothing here is built yet and nothing was spent on the investigation.
+video (founder ad, build 6cc64d0c, `/admin/videos`). Slices 1 and 2 are built (2026-12-16); 3 to 6 are not started.
 Figures marked (est.) are estimates. Builds on `docs/finance/creative-freedom-investigation-2026-12-13.md`.
 
 **Goal:** SOCIA turns ordinary footage into a professionally edited video by deciding for itself what each moment needs.
@@ -55,8 +55,8 @@ Each slice is its own PR, off by default behind a **new** switch, with tests, th
 
 | Slice | What | Paid? |
 |---|---|---|
-| **1. See** (built and reviewed 2026-12-15, off; paid test $1.43: both bad edits refused every time, Noah's edit passed once in two, so it needs more good videos before it is switched on) | Finished-video review inside Make, with correction rounds and the honest result (`STUDIO_MAKE_REVIEW`). The test bench: makes a real video through Make's own path in local Chrome, and scores videos blind. | Test on existing videos, at most $3 |
-| **2. Stop overruling** (first part built 2026-12-15, off: choices with a reason kept, lines timed from their words; head position and text space next) | Protected intent, taste rules as advice, one run order shared by Make and the bench (`STUDIO_DIRECTOR`). Head position and text space stored and given to every creative step. | Free until tested |
+| **1. See** (built 2026-12-16; paid test $1.43: both bad edits refused every time, Noah's edit passed once in two, so it may call a good video wrong. Noah asked for it to be switched on anyway, 2026-12-16, as there are no customers yet) | Finished-video review inside Make, with correction rounds and the honest result (`STUDIO_MAKE_REVIEW`). The test bench: makes a real video through Make's own path in local Chrome, and scores videos blind. | Test on existing videos, at most $3 |
+| **2. Stop overruling** (built 2026-12-16: choices with a reason kept, lines timed from their words, head position measured and given to every step, captions in one clear place a shot. Text space is still to do) | Protected intent, taste rules as advice, one run order shared by Make and the bench (`STUDIO_DIRECTOR`). Head position and text space stored and given to every creative step. | Free until tested |
 | **3. Tools** | B-roll over speech; second video on screen (split, side by side, picture in picture) from the existing grid drawing; J-cuts; sound cues and silence; speed change inside a shot; images, charts and line drawing in the animation system. | Free until tested |
 | **4. Direct** | Moment-by-moment options and choice across all tools, with frames, before the export. Replaces PR #616's "when the editor opens". | Free until tested |
 | **5. Learn** | PR #605 findings converted and tagged; library tagged by type, purpose, audience and look; stored studies searchable the same way; matching techniques sent to the director and the animation step. New research only when nothing stored fits. | Conversion free; new research capped |
@@ -64,9 +64,10 @@ Each slice is its own PR, off by default behind a **new** switch, with tests, th
 
 Object tracking is left out until the comparison shows it is needed.
 
-**Open PRs:** #615 (moves text with its words) is merged into this branch only, not into main: everything here builds on it, and merging is Noah's call. Hold #616 (slice 4 does it earlier in
-the process and with a cap), #617 (the director decides from the request, instead of word rules) and #618 (its idea,
-timing text from spoken words, is in slice 2 behind `STUDIO_DIRECTOR`).
+**Other PRs:** #615 (text moves with its words), #616 (a video fresh from Make gets its designs when it first opens in
+the editor; slice 4 does it earlier) and #622 (short spoken shots are kept) are part of this branch. Not in it, each
+having failed three reviews: #617 (black and white footage; the director should decide it from the request, not word
+rules) and #618 (its idea, timing text from spoken words, is in slice 2).
 
 ## 5. Comparison and cost
 
@@ -108,6 +109,6 @@ critical fault on Noah's own edit, and gives the same verdict when asked twice. 
 
 ## 7. Needs Noah
 
-1. Merging anything: Noah said not to yet (2026-12-15).
-2. Approve spending at most $3 to test slice 1's reviewer on existing videos.
+1. Done 2026-12-16: merge it and switch it on.
+2. More good finished videos, not about SOCIA, and a yes to any further paid test of slice 1's reviewer ($1.43 of $3 spent).
 3. Clips for the comparison: product, educational and cinematic, and a clean talking-head clip. Restaurant footage is on his Mac.
