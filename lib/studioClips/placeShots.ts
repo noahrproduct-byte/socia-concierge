@@ -118,18 +118,24 @@ export function shotPlaces(edl: Edl, looks: Look[], words: Words): (CaptionPosit
     const own = during(from, to), beside = during(to, until);
     if (!own.some((l) => l.head)) return undefined;
     // How long a graphic covers each place in this shot: its captions step aside then (clearOfCards).
-    const busy = (p: CaptionPosition) => cards.filter((c) => onBand(bands[p], c.band)).reduce((n, c) => n + Math.max(0, Math.min(c.end, until) - Math.max(c.at, from)), 0);
+    const busy = (p: CaptionPosition) => {
+      let n = 0, done = from;
+      for (const c of cards.filter((c) => onBand(bands[p], c.band)).sort((a, b) => a.at - b.at)) { const a = Math.max(c.at, done), z = Math.min(c.end, until); if (z > a) { n += z - a; done = z; } }
+      return n;
+    };
     if (crossed(bands[track], [...own, ...beside]) === 0 && busy(track) === 0) return undefined;
     const low = own.some((l) => l.head && l.head.bottom > 0.7);
     const order = [track, ...(low ? PLACES_LOW : PLACES).filter((p) => p !== track)];
     const onFace = (p: CaptionPosition, seen: Look[]) => (seen.every((l) => !l.head || over(bands[p], l.head.top, l.head.bottom) <= UNDER_CHIN) ? 0 : crossed(bands[p], seen));
-    // The place the request asked for stands wherever it is clear, also where it only comes up under the chin.
-    if (edl.captionPlaces?.asked && onFace(track, own) === 0 && onFace(track, beside) === 0 && busy(track) === 0) return undefined;
     // A place clear of the face comes first, even where the captions then step aside for a graphic, as long as they are
     // still up for a third of the shot: captions nobody sees are not clear of anything. A split screen's field is never
     // theirs. With none clear, a place a graphic has for more than a third of the shot is none while there is another.
     const third = (until - from) / 3, free = order.filter((p) => busy(p) <= third);
     const clear = order.filter((p) => onFace(p, own) === 0 && busy(p) <= (edl.scenesSplit ? third : 2 * third));
+    // The place the request asked for stands wherever it is clear, also beside a graphic or just under the chin.
+    if (edl.captionPlaces?.asked && clear.includes(track)) return undefined;
+    // The middle is nobody's first choice, but better than the face when it is all there is.
+    if (!clear.length && track !== "middle" && onFace("middle", own) === 0 && busy("middle") <= third) return "middle";
     const cost = (clear.length ? clear : free.length ? free : order).map((p) => ({ p, by: [onFace(p, own), onFace(p, beside), busy(p), crossed(bands[p], own), crossed(bands[p], beside)] }));
     const less = (a: number[], b: number[]) => { const k = a.findIndex((x, j) => Math.abs(x - b[j]) > 1e-9); return k >= 0 && a[k] < b[k]; };
     const next = cost.reduce((b, c) => (less(c.by, b.by) ? c : b)).p;
@@ -159,13 +165,18 @@ const DO = [
   new RegExp(`${START}move\\s+(?:the\\s+)?${CAPS}\\s+(?:(?:down|up|over)\\s+)?to\\s+(?:the\\s+)?(?:very\\s+)?(?<at>top|bottom|middle|cent(?:er|re)|lower third)${END}`),
   new RegExp(`${START}(?:put|add|use|show|include|give me)\\s+(?<at>top|bottom|middle|cent(?:er|re))(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)${END}`),
 ];
+/** The whole video asked for with them there ("make an ad with captions at the top"). */
+const WITH = [
+  new RegExp(`^(?:please\\s+)?(?:i want|i'd like|i would like|i need)\\s+(?:the\\s+)?${CAPS}${GO}${AT}${END}`),
+  new RegExp(`^(?:please\\s+|can you\\s+|could you\\s+)*(?:make|create|edit|cut|build|turn)\\s+(?:me\\s+)?(?:a|an|this|my|the|it|these)\\b.*\\bwith\\s+${CAPS}${GO}${AT}${END}`),
+];
 /** Without one ("captions at the bottom"), only at the head of the sentence or in a list of instructions. */
 const BARE = [new RegExp(`${START}${CAPS}${GO}${AT}${END}`), new RegExp(`${START}(?<at>top|bottom|middle|cent(?:er|re))(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)${END}`)];
 const VERB = "(?:please\\s+)?(?:put|place|set|position|have|keep|add|use|show|include|give|move|make|edit|cut|create|turn)\\b";
 /** The request talks about captions that are there already, somewhere else, or not wanted. */
 const ABOUT = /\b(?:already|existing|burn(?:ed|t)|baked|last time|used to|reference|original|most people|everyone|hates?|hated|dislike|avoid|don't like|do not like|don't do|do not do|ugly|annoying|remove|delete|hide|get rid)\b/;
 /** For part of the video, or on a condition: not a place for all of it. */
-const PART = /\b(?:if|when|whenever|unless|until|while|only|then|after|before|during|first|second|(?<!lower )third|last|start|end|seconds|scenes?|shots?|later|except|intro|hook|opening|ending|outro)\b/;
+const PART = /\b(?:if|when|whenever|unless|until|while|only|then|after|before|during|first|second|(?<!lower )third|last|start(?! (?:with|on)\b)|end|seconds|scenes?|shots?|later|except|intro|(?<!\b(?:with|on) (?:the |a |my )?)hook|opening|ending|outro)\b/;
 /** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't plainly say, or said two places. */
 export function askedPlace(asked: string | null): CaptionPosition | null {
   const all = (asked ?? "").toLowerCase().replace(/’/g, "'").replace(/\bon top\b(?: of\b)?/g, "over"), said = new Set<CaptionPosition>();
@@ -175,7 +186,7 @@ export function askedPlace(asked: string | null): CaptionPosition | null {
     const clauses = sentence.split(new RegExp(`,|\\bbut\\b|\\band\\s+(?=(?:don't|do not|not|never|no)\\b|${VERB})`)).map((c) => c.trim()).filter(Boolean);
     const told = new RegExp(`^${VERB}`).test(clauses[0] ?? "");
     clauses.forEach((c, i) => {
-      const at = [...DO, ...(i === 0 || told ? BARE : [])].map((r) => c.match(r)?.groups?.at).find(Boolean);
+      const at = [...DO, ...WITH, ...(i === 0 || told ? BARE : [])].map((r) => c.match(r)?.groups?.at).find(Boolean);
       // "The middle of the video" is a time.
       if (!at || (/^(?:middle|cent)/.test(at) && /\b(?:video|clip|reel)$/.test(c))) return;
       said.add(at === "top" || at === "bottom" ? at : at === "lower third" ? "lower" : "middle");
@@ -247,7 +258,7 @@ export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl;
     out = { ...out, scenesFocus: Math.round(Math.min(0.85, Math.max(0.15, mids[Math.floor(mids.length / 2)] + 0.04)) * 100) / 100 };
   }
   if (edl.scenes?.length && !edl.scenesSplit && !edl.scenesBehind) {
-    const spans = sceneSpans(edl, words), low = (edl.style ?? LEGACY_STYLE).captions.position === "top";
+    const spans = sceneSpans(out, words), low = (out.style ?? LEGACY_STYLE).captions.position === "top";
     out = { ...out, scenes: edl.scenes.map((sc) => {
       const sp = spans.find((x) => x.scene.id === sc.id);
       const seen = sp ? during(sp.from / FPS, (sp.from + sp.durationInFrames) / FPS) : [];

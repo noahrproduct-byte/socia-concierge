@@ -1231,6 +1231,8 @@ describe("the decision record on the saved cut", () => {
         const e = await again(own, x);
         expect([e.captionPlaces, e.style!.captions.position]).toEqual([own, "top"]);
       }
+      // Saying it again keeps it theirs.
+      expect((await again(own, { directive: "faster", ask: "Make it faster and keep the captions at the top" })).captionPlaces).toEqual(own);
       const asked = await again(own, { directive: "faster", ask: "Put the captions at the bottom" });
       expect([asked.captionPlaces, asked.style!.captions.position]).toEqual([{ from: "bottom", at: {}, held: true, asked: true }, "bottom"]);
       expect((await again({ from: "top", at: {}, held: true }, { directive: "faster" })).captionPlaces).toMatchObject({ held: true });

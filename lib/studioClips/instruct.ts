@@ -175,7 +175,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
 }
 
 /** Apply the operations in order. The cut comes back checked (settleCut) when any cut changed. */
-export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[]; /** what the person asked for, in their words, on their finished cut: a place they name for the captions is theirs (placeShots.ts toldPlace) */ person?: string } = {}): ApplyResult {
+export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[]; /** what the person asked for, in their words, on their finished cut: a place they name for the captions is theirs (placeShots.ts toldPlace) */ person?: string; /** the steps that carry out the request a cut is being made from: a place they read in it is the one tried first (style.ts preferPlace) */ request?: boolean } = {}): ApplyResult {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
   const done: string[] = [], skipped: string[] = [];
@@ -311,9 +311,14 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         // Where the person put them, SOCIA's own corrections leave them.
         const at = op.position as CaptionPosition | undefined, told = at && audio.person ? toldPlace(audio.person, at) : null;
         if (told === "clear") out = autoPlace(out);
-        const theirs = Boolean(at && out.captionPlaces?.own && told !== "theirs");
-        if (theirs) skipped.push("where the captions sit: they stay where you put them");
-        else if (at) { if (told === "theirs") out = ownPlace(out, at); else if (out.captionPlaces?.held) out = preferPlace(out, at); caps.position = at; patch.captionPosition = at; }
+        const pl = out.captionPlaces, theirs = Boolean(at && (pl?.own ? told !== "theirs" : pl?.asked && !told && !audio.request));
+        if (theirs) skipped.push(`where the captions sit: they stay where you ${pl?.own ? "put" : "asked for"} them`);
+        else if (at) {
+          if (told === "theirs") out = ownPlace(out, at);
+          else if (pl?.held && audio.request) out = preferPlace(out, at);
+          else if (out.captionPlaces?.held) out = { ...out, captionPlaces: { from: at, at: {}, held: true } };
+          caps.position = at; patch.captionPosition = at;
+        }
         const placed = !at || theirs ? null : out.captionPlaces?.held ? `${at} where that is clear of the face` : at;
         if (op.highlight) { caps.highlight = op.highlight; patch.highlight = op.highlight; }
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }

@@ -21,7 +21,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
     const { ops, reply, rejected } = await opsFor(instruction, description, args.ownerId);
-    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person ? args.typed ?? instruction : undefined });
+    const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person ? args.typed ?? instruction : undefined, request: args.noRemake === "first" });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
     const done = [...result.done];
     let edl = result.edl;

@@ -181,6 +181,20 @@ describe("captions hold one place through each shot and stay off the face", () =
     const chin = clip(still(0.2, captionBands(e).bottom.top + 0.01));
     expect([...placesByShot(offFaceMeasured({ ...cut([seg("s1", 0, 12)], "lower"), brief }, [chin])!.edl, chin)[0]]).toEqual(["bottom"]);
     expect([...placesByShot(offFaceMeasured(cut([seg("s1", 0, 12)], "bottom"), [chin])!.edl, chin)[0]]).not.toEqual(["bottom"]);
+    // A graphic there for part of the shot: they step aside for it and keep the place, and placing again changes nothing.
+    for (const dur of [1, 3, 6, 7.5]) {
+      const b = { prompt: "Captions at the top.", asked: "Captions at the top." } as unknown as Edl["brief"], low = clip(still(0.3, 0.55)), scenes = [{ id: "g1", kind: "line", text: "One thing", key: "", atSec: 3, dur }] as unknown as Edl["scenes"];
+      const g = offFaceMeasured({ ...cut([seg("s1", 0, 12)], "lower", { scenes }), brief: b }, [low])!.edl, pinned = offFaceMeasured({ ...g, scenes: g.scenes!.map((x) => ({ ...x, place: "top" as const })) , captionPlaces: g.captionPlaces }, [low])!.edl;
+      expect([...placesByShot(g, low)[0]], `${dur}`).toEqual(["top"]);
+      expect([...placesByShot({ ...g, scenes: scenes!.map((x) => ({ ...x, place: "top" as const })) }, low)[0]], `${dur}`).toEqual(["top"]);
+      expect(offFaceMeasured(g, [low])!.edl, `${dur}`).toEqual(g);
+      expect(pinned.captionPlaces).toEqual(g.captionPlaces);
+    }
+    // SOCIA's own corrections leave it; the steps that carry out the request may read it better.
+    const inst = [{ id: "c1", position: 0, durationSec: 60, words: c.words, moments: [] }] as never, move = [{ op: "caption_style", position: "lower" }] as never;
+    expect(applyOps(e, move, inst).edl.captionPlaces).toEqual(e.captionPlaces);
+    expect(applyOps(e, move, inst, { request: true }).edl.captionPlaces).toMatchObject({ from: "lower", held: true, asked: true });
+    expect(applyOps(e, move, inst, { person: "captions lower please" }).edl.captionPlaces).toMatchObject({ from: "lower", own: true });
     // The face is there: the captions are not, whatever the request was read as.
     for (const asked of ["Captions at the top.", "The thing with captions at the top is they look cheap. Captions at the top, ugh"]) {
       const high = clip(still(0.1, 0.4)), cutUp = cut([seg("s1", 0, 6), seg("s2", 10, 16), seg("s3", 20, 26)], "lower", { brief: { prompt: asked, asked } as unknown as Edl["brief"] }), f = offFaceMeasured(cutUp, [high])!.edl;
@@ -188,7 +202,7 @@ describe("captions hold one place through each shot and stay off the face", () =
       expect(onFace(save(setThemeOverride(f, { typography: { captionPreset: "pop" } }, words), high), high), asked).toBe(0);
     }
     const said = { top: ["Captions at the top", "put the captions up top", "top captions please", "add subtitles near the top of the screen"], lower: ["captions on the lower third"], middle: ["put the subtitles in the middle", "captions in the center, big and bold"],
-      bottom: ["captions at the bottom of the video", "Captions at the bottom and don't cover my face", "put captions at the bottom, not over my face", "captions: bottom", "bottom-center captions", "Make it fast. Captions should always sit at the bottom please", "Make it fast, captions at the bottom, music on", "Can you put the captions at the bottom of the screen?", "move the captions down to the bottom"] };
+      bottom: ["captions at the bottom of the video", "Captions at the bottom and don't cover my face", "put captions at the bottom, not over my face", "captions: bottom", "bottom-center captions", "Make it fast. Captions should always sit at the bottom please", "Make it fast, captions at the bottom, music on", "Can you put the captions at the bottom of the screen?", "move the captions down to the bottom", "I want the captions at the bottom", "Make an ad for my app with captions at the bottom", "Captions at the bottom, start with the hook"] };
     for (const [place, asks] of Object.entries(said)) for (const ask of asks) expect(askedPlace(ask), ask).toBe(place);
     for (const no of ["don't put captions at the bottom", "captions that start in the middle of the video", "add captions", "I sit at the top of the stairs", "Add captions to the top 5 tips", "caption the bit where I'm at the top of the hill", "captions for the scene at the top of the mountain",
       "show captions when I'm at the bottom of the stairs", "make captions for the part in the middle", "use bigger captions in the middle part", "captions in the middle of the video", "make the bottom captions bigger", "captions at the top, then captions at the bottom", "captions on top of the video",
@@ -212,6 +226,12 @@ describe("captions hold one place through each shot and stay off the face", () =
     expect(looks.filter((l) => l.sec > 4 && l.sec < 8).every((l) => l.head!.top === 0.5)).toBe(true);
     expect(looks.filter((l) => l.sec < 4).every((l) => l.head!.top === 0.1)).toBe(true);
     expect(heldPlaces(offFaceMeasured(e, [c, b])!.edl, [c, b], { c1: c.words })).not.toEqual([undefined]);
+  });
+  it("the middle, when it is the only place off the face", () => {
+    const heads: ClipHead[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((t) => ({ t, head: t < 4 ? { top: 0.05, bottom: 0.3 } : t < 7 ? null : { top: 0.58, bottom: 0.9 } })), c = clip(heads), e = offFaceMeasured(cut([seg("s1", 0, 12)], "lower"), [c])!.edl;
+    const shot = [...placesByShot(e, c)[0]];
+    expect(shot).toEqual(["middle"]);
+    expect(onFace(e, c)).toBe(0);
   });
   it("a word cut in two doesn't carry its caption into a shot that has them elsewhere", () => {
     const z = { motion: { zoom: { from: 1.35, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } }, c = clip(still(0.2, 0.49));
