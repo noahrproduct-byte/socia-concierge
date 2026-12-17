@@ -369,6 +369,23 @@ describe("over covered footage, designed moments replace SOCIA's older cards (No
     expect(new Set(out.map((s) => s.id)).size).toBe(out.length);
     expect(placeMotion({ ...(edl as object), scenes: out } as never, [designed], clips).filter((s) => s.motion)).toHaveLength(1);
   });
+  it("what the person asked for by name stays: a motion effect, or their own quoted words, and explore designs around it", async () => {
+    const { placeMotion, exploreInput } = await import("./server");
+    const quoted = { ...(edl as object), brief: { prompt: 'Put "Card old" on screen', reference: null, referenceName: null } } as never;
+    const effect = { ...(edl as object), scenes: [{ ...card("old", 40, 6), kind: "effect", fx: "news" }] } as never;
+    for (const e of [quoted, effect]) {
+      expect(placeMotion(e, [designed], clips).map((s) => s.id)).toContain("old");
+      expect(exploreInput(e, clips).existing.map((x) => Math.round(x.at))).toContain(40);
+      expect((exploreInput(e, clips).replaceable ?? []).map((x) => Math.round(x.at))).not.toContain(40);
+    }
+  });
+  it("so does a card made of their words however it lays them out, and SOCIA's own card does not (sentinel)", async () => {
+    const { placeMotion } = await import("./server");
+    const kept = (prompt: string, over: object) => placeMotion({ ...(edl as object), brief: { prompt, reference: null, referenceName: null }, scenes: [{ ...card("old", 40, 6), ...over }] } as never, [designed], clips).some((s) => s.id === "old");
+    expect(kept('Put "3 days free" on screen', { kind: "stat", text: "3", label: "days free" })).toBe(true);
+    expect(kept("Show a checklist of plan, film, post", { kind: "steps", text: "", items: [{ text: "Plan" }, { text: "Film" }, { text: "Post" }] })).toBe(true);
+    expect(kept("Make a clean ad for my app", { kind: "stat", text: "20", label: "hours saved" })).toBe(false);
+  });
   it("explore is told the older cards over covers, as ones a moment replaces", async () => {
     const { exploreInput } = await import("./server");
     const { exploreMessage } = await import("./prompts");

@@ -11,6 +11,7 @@ import { errorResponse } from "@/lib/dbError";
 import { handOverCut, isAutopilotBuild } from "@/lib/studioClips/cutMeter";
 import { createServiceClient } from "@/lib/supabase/service";
 import { handKinds } from "@/lib/editingDna/feedback";
+import { savedBy } from "@/lib/motionSpec/run";
 import { noteEdit } from "@/lib/editingDna/feedbackStore";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { editingStyleLinked } from "@/lib/editingDna/page";
@@ -27,6 +28,7 @@ export const runtime = "nodejs";
 //   PATCH { edl } -> the person's edit, re-validated (cuts snap to word/pause
 //                    boundaries, nothing outside a clip) and saved; previous
 //                    version kept for undo; guide re-rendered from the same EDL
+//                    `by`: "make" or "socia" when SOCIA saves by itself (lib/motionSpec/run.ts runAfterSave)
 //   The editor's "Remember this" (roadmap 7c, lib/editingLearning/rememberPrompt.ts): GET says whether it is offered
 //   (`remember`, the gate of lib/editingLearning/rememberGate.ts; absent where it is off); a PATCH that names things
 //   changed by hand answers with what of them could be remembered (`rememberOffers`), under the same account check. Neither saves anything about the brand's style: only
@@ -71,7 +73,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown } | null;
   if (!body?.edl || !Array.isArray(body.edl.segments)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
@@ -102,7 +104,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ]);
         if (on) offers = found;
       }
-      : undefined);
+      : undefined, kinds.length ? undefined : savedBy(body.by));
     // The save that ends SOCIA's making of the video: its first one, with nothing changed by hand. Later saves are the person's edits.
     if (!manual && !kinds.length && build.historyLength === 1) {
       const sent = body.edl;

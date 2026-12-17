@@ -15,6 +15,8 @@ import { stageBeats } from "@/lib/studioClips/coverStage";
 import { MAX_BEATS, MAX_SCENES, ownGraphic, sceneSpans, type EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { Edl } from "@/lib/studioClips/types";
+import { briefQuotedLines } from "@/lib/studioClips/briefIntent";
+import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import type { Band } from "@/lib/studioClips/placement";
 import { contextFor, EXECUTE_SYSTEM, executeMessage, EXPLORE_SYSTEM, exploreMessage, jsonOf, parseExecute, parseExplore, parsePick, PICK_SYSTEM, pickMessage, picked, specText, type ExploreInput, type Moment } from "./prompts";
 import { validateSpec, type MotionSpec } from "./spec";
@@ -57,12 +59,30 @@ async function ask(task: Task, system: string, message: Content, call: Call): Pr
 /** A stretch over covered footage: it starts inside a cover and ends with it. */
 const overCover = (at: number, end: number, covers: { at: number; end: number }[]) => covers.some((c) => at >= c.at - 0.05 && at < c.end && end <= c.end + 0.1);
 
+/** A card the person asked for when the video was made: a motion effect (picked on the make screen), their own quoted
+ *  words, or one whose words are mostly from their request, however the card lays them out ("3 days free" as the number 3
+ *  over "days free"; "a checklist of plan, film, post"). A designed moment never takes its place. */
+function askedFor(edl: Edl): (s: EdlScene) => boolean {
+  const bare = (t: string | undefined) => (t ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const asked = edl.brief ? storedAskedOf(edl.brief) : null;
+  const quoted = new Set(briefQuotedLines(asked).map(bare).filter(Boolean));
+  const said = new Set(bare(asked ?? "").split(" "));
+  return (s) => {
+    if (s.kind === "effect") return true;
+    const parts = [s.text, s.label, ...(s.items ?? []).map((i) => i.text)].map(bare).filter(Boolean);
+    const words = parts.flatMap((t) => t.split(" ")).filter((w) => !SMALL.has(w));
+    return parts.some((t) => quoted.has(t)) || (words.length > 0 && words.filter((w) => said.has(w)).length / words.length >= 0.7);
+  };
+}
+const SMALL = new Set("a an the and or of to in on for with your my our is it this that".split(" "));
+
 /**
  * The cut's scenes with its designed moments in place (Noah, 2026-12-14: "yes replace them"). Over covered footage a
  * designed moment replaces SOCIA's older cards it overlaps; designed moments from before are replaced by `motion`.
  * Then the never-empty guarantee from #608: covered stretches the replacement left bare get the stage (coverStage.ts
  * stageBeats); stretches already bare before stay for the automatic check, which fills them as before.
- * Only for a cut SOCIA made and the person has not touched (the motion route's condition), so every card is SOCIA's.
+ * Only for a cut SOCIA made and the person has not touched (the motion route's condition), so every card is SOCIA's,
+ * except what they asked for by name when it was made (theirs, below): that is never replaced.
  */
 export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[], opts: { replace?: boolean } = { replace: true }): EdlScene[] {
   const covers = coverSpans(edl);
@@ -71,9 +91,10 @@ export function placeMotion(edl: Edl, motion: EdlScene[], clips: WordsClip[], op
   const spans = sceneSpans({ ...edl, scenes: base }, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), fps);
   const at = new Map(spans.map((x) => [x.scene.id, { at: x.from / fps, end: (x.from + x.durationInFrames) / fps }]));
   // Only the design step replaces: a card over a moment at review time was put there since, so it stays.
+  const theirs = askedFor(edl);
   const replacedBy = (m: EdlScene) => (!opts.replace || m.atSec == null ? [] : base.filter((s) => {
     const sp = at.get(s.id);
-    return Boolean(sp && overCover(sp.at, sp.end, covers) && m.atSec! < sp.end && sp.at < m.atSec! + m.dur);
+    return Boolean(sp && !theirs(s) && overCover(sp.at, sp.end, covers) && m.atSec! < sp.end && sp.at < m.atSec! + m.dur);
   }));
   // Within the cut's limits (sanitizeScenes keeps the first MAX_SCENES cards and MAX_BEATS beats, so anything past
   // them would be lost on the next save). Greedy, in time order: a moment is taken only if the cut, with the cards it
@@ -115,6 +136,8 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
   const words = heard(edl, clips);
   const spans = sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), edl.fps);
   const covers = coverSpans(edl);
+  const theirs = askedFor(edl);
+  const open = (x: (typeof spans)[number]) => !theirs(x.scene) && overCover(x.from / edl.fps, (x.from + x.durationInFrames) / edl.fps, covers);
   return {
     asked: extra.asked ?? "",
     words,
@@ -122,8 +145,8 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
     covered: covers.map((c) => ({ at: c.at, end: c.end })),
     heads: extra.heads,
     // SOCIA's older cards over covered footage don't count: designed moments replace them there (placeMotion).
-    replaceable: spans.filter((x) => !x.scene.motion && overCover(x.from / edl.fps, (x.from + x.durationInFrames) / edl.fps, covers)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
-    existing: spans.filter((x) => !x.scene.motion && !overCover(x.from / edl.fps, (x.from + x.durationInFrames) / edl.fps, covers)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
+    replaceable: spans.filter((x) => !x.scene.motion && open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
+    existing: spans.filter((x) => !x.scene.motion && !open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
     look: extra.look ?? { name: edl.theme?.id ?? "the cut's own", accent: edl.style?.accent ?? "#ffffff", font: edl.style?.font ?? "the cut's own" },
     spellings: edl.spellings ?? [],
     durationSec: tl.durationSec,

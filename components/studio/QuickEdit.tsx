@@ -580,7 +580,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (wantTrack) {
         setStep("Putting the music in");
         const speaks = cutSpeaks(start.segments, wordsById);
-        const res = await call(`/api/studio/builds/${id}/music/${wantTrack}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...startLevels(speaks), ...(speaks ? { duck: true } : {}) }) });
+        const res = await call(`/api/studio/builds/${id}/music/${wantTrack}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...startLevels(speaks), ...(speaks ? { duck: true } : {}), by: "make" }) });
         const j = await json(res);
         const st = j?.soundtrack as Edl["soundtrack"] | undefined;
         if (res?.ok && st && typeof j?.url === "string") {
@@ -622,7 +622,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         }
       } else if (musicIn.current) {
         // No music asked for this time: the sound the last go put in comes out.
-        await call(`/api/studio/builds/${id}/music/${musicIn.current}`, { method: "DELETE" });
+        await call(`/api/studio/builds/${id}/music/${musicIn.current}?by=make`, { method: "DELETE" });
         musicIn.current = null;
       }
       setStep(null);
@@ -709,7 +709,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
-      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made }) });
+      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make" }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.
@@ -723,7 +723,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       let voiceNote: string | null = null;
       if (choice.voice && !kept.voiceover?.lines.some((l) => l.path)) {
         setStep("Voicing your script");
-        const res = await call(`/api/studio/builds/${id}/voiceover`, post(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}));
+        const res = await call(`/api/studio/builds/${id}/voiceover`, post({ by: "make", ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}) }));
         const j = await json(res);
         const vo = j?.voiceover as Edl["voiceover"] | undefined;
         if (res?.ok && vo?.lines.some((l) => l.path)) {
@@ -738,7 +738,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         setStep(null);
       } else if (!choice.voice && kept.voiceover?.on) {
         // Made again without a voiceover: the one this cut has is switched off (it stays with the cut, to switch back on in the editor).
-        const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false }) });
+        const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false, by: "make" }) });
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
       }
       const statsOf = (e: Edl) => quickStats(viaPicture.current ? rawOf(e, data.sources) : base.current!, e, wordsById);
@@ -754,7 +754,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
         const r = await renderReviewed({ ...data, build, music, voice }, {
           asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
-          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e }) })); return (j?.edl as Edl | undefined) ?? null; },
+          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make" }) })); return (j?.edl as Edl | undefined) ?? null; },
         });
         kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
         st = statsOf(kept); setStats(st); setStep(null);
