@@ -47,3 +47,46 @@ export function clearOfShown(pages: CaptionPageSpan[], shown: { from: number; to
     return !on.some((g) => p.from >= g.from && p.from < g.to && ws.every((w) => g.words.has(w)));
   });
 }
+
+/** The least a title line stays on screen once a graphic has taken part of its time; a shorter piece is left out. */
+export const LINE_MIN_SEC = 1;
+
+/**
+ * Title lines (edl.text) clear of the graphics and of each other: a title line is never drawn at once with a graphic
+ * card or effect, nor with another line in the same place (founder ad after PR #612, 2026-12-14: "Simpler, faster,
+ * more affordable" drawn over two counters from 50 to 53.5 s, and two lines in one place, neither readable). The
+ * graphic stays, as it sits on the word it shows, and so does the line that came on first; the later line keeps the
+ * longest stretch of its time that nothing else is on, and is left out when that is under LINE_MIN_SEC.
+ * A line's entrance and exit are drawn inside its own time (ClipComposition.tsx TextLayer and KineticLine fade out
+ * in its last frames), so its time is all that is compared. `busy`: the graphics, in seconds; `place`: where a line is
+ * drawn (lines in different places may share a moment). The lines come back in their own order. Pure.
+ */
+export function linesClearOfGraphics<T extends { at: number; end: number; text: string }>(lines: T[], busy: { at: number; end: number }[], place: (t: T) => string = () => "one", exact = false): T[] {
+  // A touch under 0.05 s is let pass where it is only looked for; nothing is where the lines are cut or drawn (`exact`).
+  const slack = exact ? 1e-6 : 0.05;
+  const on = busy.filter((b) => b.end > b.at);
+  const kept = new Map<T, T>();
+  const order = lines.map((t, i) => ({ t, i })).sort((a, b) => a.t.at - b.t.at || a.i - b.i);
+  for (const { t } of order) {
+    if (!t.text.trim()) { kept.set(t, t); continue; }
+    const others = [...kept.values()].filter((o) => o.text.trim() && place(o) === place(t));
+    const hits = [...on, ...others].filter((b) => b.at < t.end - slack && b.end > t.at + slack).sort((a, b) => a.at - b.at);
+    const c = clearPiece(t, hits);
+    if (c) kept.set(t, c);
+  }
+  return lines.flatMap((t) => (kept.has(t) ? [kept.get(t)!] : []));
+}
+
+/** The longest stretch of the line's time that none of `hits` (sorted) is on: the line itself when none is, null when under LINE_MIN_SEC. */
+function clearPiece<T extends { at: number; end: number }>(t: T, hits: { at: number; end: number }[]): T | null {
+  if (!hits.length) return t;
+  let best = { at: t.at, end: t.at };
+  let from = t.at;
+  for (const b of hits) {
+    if (b.at - from > best.end - best.at) best = { at: from, end: b.at };
+    from = Math.max(from, b.end);
+  }
+  if (t.end - from > best.end - best.at) best = { at: from, end: t.end };
+  // A line that was already short and only loses a moment stays.
+  return best.end - best.at < Math.min(LINE_MIN_SEC, t.end - t.at - 0.1) ? null : { ...t, at: best.at, end: best.end };
+}

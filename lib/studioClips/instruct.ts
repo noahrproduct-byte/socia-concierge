@@ -7,10 +7,13 @@
 // against the cut, a level is clamped, a theme id must exist, a text line is
 // fitted to its preset. Nothing here calls a model. Pure, unit-tested
 // (instruct.test.ts).
+import { headByShot, roomText, type ClipHead } from "./heads";
+import { afterEdit } from "./director";
 import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
-import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
+import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, autoPlace, ownPlace, preferPlace, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
+import { heldPlaces, toldPlace } from "./placeShots";
 import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type EndCard, type RegenerateDirective, type TransitionKind } from "./types";
 import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from "./themes/apply";
 import { THEMES, isThemeId } from "./themes";
@@ -78,6 +81,8 @@ export type InstructClip = Pick<ClipForEdl, "id" | "position" | "durationSec" | 
   moments?: { start: number; end: number; label?: string; strength?: "strong" | "good" | "weak" }[];
   /** what SOCIA saw when it watched the clip (its subject, what happens, where), absent when it has not been watched */
   shows?: string | null;
+  /** where the head is in its stills, when measured (heads.ts), with the footage's size */
+  heads?: ClipHead[]; width?: number | null; height?: number | null;
 };
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
@@ -113,6 +118,15 @@ export function cutSpans(edl: Edl): { start: number; end: number }[] {
 
 const spoken = (clip: InstructClip | undefined, s: Pick<EdlSegment, "in" | "out">) => Boolean(clip?.words?.some((w) => w.startMs < s.out * 1000 && w.endMs > s.in * 1000));
 
+/** Where the captions sit, as they are drawn: shot by shot on a cut SOCIA places them in. */
+function placesText(edl: Edl, clips: InstructClip[]): string {
+  const at = (edl.style ?? LEGACY_STYLE).captions.position;
+  if (edl.captionPlaces?.own) return `${at}, where the person put them`;
+  if (!edl.captionPlaces?.held) return at;
+  const places = clips.some((c) => c.heads) ? heldPlaces(edl, clips.map((c) => ({ clipId: c.id, width: c.width ?? null, height: c.height ?? null, heads: c.heads })), Object.fromEntries(clips.map((c) => [c.id, c.words]))) : null;
+  return `placed by SOCIA in each cut to stay off the face${places ? ` (${places.map((p, i) => `cut ${i + 1} ${p ?? at}`).join(", ")})` : ""}`;
+}
+
 /**
  * The cut described for the model and the person: numbered cuts with their clip, times, sound and join;
  * numbered text lines; captions, theme, music and the ending; then the clips available.
@@ -120,6 +134,8 @@ const spoken = (clip: InstructClip | undefined, s: Pick<EdlSegment, "in" | "out"
 export function describeCut(edl: Edl, clips: InstructClip[]): string {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const spans = cutSpans(edl);
+  // Where the person is in each cut as the viewer sees it, only when the clips were measured (heads.ts).
+  const people = clips.some((c) => c.heads) ? headByShot(edl, clips.map((c) => ({ clipId: c.id, width: c.width ?? null, height: c.height ?? null, heads: c.heads }))) : [];
   const cuts = edl.segments.map((s, i) => {
     const c = byId.get(s.clipId);
     const words = (c?.words ?? []).filter((w) => w.startMs < s.out * 1000 && w.endMs > s.in * 1000).map((w) => w.text).join(" ");
@@ -129,6 +145,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     if (s.motion?.speed) bits.push(`speed ${s.motion.speed.rate}x`);
     if (s.motion?.zoom) bits.push(`zoom ${s.motion.zoom.from}->${s.motion.zoom.to}`);
     bits.push(words ? `says: "${words}"` : "no speech");
+    if (people[i]) bits.push(roomText(people[i]!));
     return bits.join("; ");
   });
   // The graphics on the cut, in play order, so "the numbers", "the counter" and "graphic 2" can be found and changed.
@@ -142,7 +159,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     ...cuts,
     text.length ? `Text lines:\n${text.join("\n")}` : "No text lines.",
     graphics.length ? `Graphics:\n${graphics.join("\n")}` : "No graphics.",
-    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
+    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${placesText(edl, clips)}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
     ...describeAudio(edl),
@@ -158,7 +175,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
 }
 
 /** Apply the operations in order. The cut comes back checked (settleCut) when any cut changed. */
-export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[] } = {}): ApplyResult {
+export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: { playlist?: PlaylistTrack[]; /** what the person asked for, in their words, on their finished cut: a place they name for the captions is theirs (placeShots.ts toldPlace) */ person?: string; /** the steps that carry out the request a cut is being made from: a place they read in it is the one tried first (style.ts preferPlace) */ request?: boolean } = {}): ApplyResult {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
   const done: string[] = [], skipped: string[] = [];
@@ -291,7 +308,18 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         const caps = { ...cur.captions };
         if (op.preset) { caps.preset = op.preset as CaptionStyleId; patch.captionPreset = op.preset; }
         if (op.size) { caps.size = op.size; Object.assign(patch, captionSizeOverride(resolveTheme(out), op.size, op.size === "l" ? 1.2 : op.size === "s" ? 0.9 : 1)); }
-        if (op.position) { caps.position = op.position as CaptionPosition; patch.captionPosition = op.position; }
+        // Where the person put them, SOCIA's own corrections leave them.
+        const at = op.position as CaptionPosition | undefined, told = at && audio.person ? toldPlace(audio.person, at) : null;
+        if (told === "clear") out = autoPlace(out);
+        const pl = out.captionPlaces, theirs = Boolean(at && (pl?.own ? told !== "theirs" : pl?.asked && !told && !audio.request));
+        if (theirs) skipped.push(`where the captions sit: they stay where you ${pl?.own ? "put" : "asked for"} them`);
+        else if (at) {
+          if (told === "theirs") out = ownPlace(out, at);
+          else if (pl?.held && audio.request) out = preferPlace(out, at);
+          else if (out.captionPlaces?.held) out = { ...out, captionPlaces: { from: at, at: {}, held: true } };
+          caps.position = at; patch.captionPosition = at;
+        }
+        const placed = !at || theirs ? null : out.captionPlaces?.held ? `${at} where that is clear of the face` : at;
         if (op.highlight) { caps.highlight = op.highlight; patch.highlight = op.highlight; }
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }
         if (op.animation) { caps.animation = op.animation as CaptionAnimation; patch.captionAnimation = op.animation; }
@@ -307,10 +335,10 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
           if (fontFor === "lines" && !caps.font) { caps.font = captionFontOf(cur); patch.captionFont = caps.font; }
           if (fontFor === "lines" && !caps.textBox) { caps.textBox = captionBoxOf(cur); patch.captionTextBox = caps.textBox; }
         }
-        if (!Object.keys(patch).length) { skipped.push("no caption change was named"); break; }
+        if (!Object.keys(patch).length) { if (!theirs) skipped.push("no caption change was named"); break; }
         out = themed() ? setThemeOverride(out, { typography: patch }, { words }) : { ...out, style: { ...cur, ...(lineFont ? { font: lineFont } : {}), captions: caps } };
         const fontLabel = font ? `${FONTS.find((f) => f.id === font)?.label ?? font}` : "";
-        const capsDone = [op.preset && `style ${op.preset}`, op.size && `size ${op.size === "l" ? "large" : op.size === "s" ? "small" : "medium"}`, op.position, op.highlight && `highlight ${op.highlight}`, op.uppercase != null && (op.uppercase ? "uppercase" : "sentence case"), op.animation && `${op.animation} animation`, font && fontFor === "captions" && `font ${fontLabel}`, op.box != null && (op.box ? "with a box" : "no box")].filter(Boolean);
+        const capsDone = [op.preset && `style ${op.preset}`, op.size && `size ${op.size === "l" ? "large" : op.size === "s" ? "small" : "medium"}`, placed, op.highlight && `highlight ${op.highlight}`, op.uppercase != null && (op.uppercase ? "uppercase" : "sentence case"), op.animation && `${op.animation} animation`, font && fontFor === "captions" && `font ${fontLabel}`, op.box != null && (op.box ? "with a box" : "no box")].filter(Boolean);
         if (capsDone.length) done.push(`captions: ${capsDone.join(", ")}`);
         if (font && fontFor === "all") done.push(`font ${fontLabel} on every word on screen`);
         if (font && fontFor === "lines") done.push(`text lines in ${fontLabel}; captions as they were`);
@@ -438,6 +466,8 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
     const forCheck = clips.map((c) => ({ ...c, silences: null, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: Boolean(c.words?.length) })) as ClipForEdl[];
     out = settleCut(out, forCheck, { keepTransitions: true }).edl;
   }
+  // What this changed was SOCIA's choice no longer: its reason goes (director.ts).
+  if (edl.segments.some((s) => s.intent)) out = afterEdit(edl, out, words);
   return { edl: out, done, skipped, regenerate, ...(regenerateAsk ? { regenerateAsk } : {}), ...(graphics.length ? { graphics } : {}) };
 }
 

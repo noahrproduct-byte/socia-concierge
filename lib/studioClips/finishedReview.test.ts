@@ -78,13 +78,14 @@ describe("finished review: the checks", () => {
     expect(r.edl.segments).toBe(e.segments);
   });
 
-  it("what one pass can't fix is said, not fixed in a loop", () => {
-    // Three lines at once fill every slot; a fourth overlapping line has nowhere to go.
+  it("a line with no free place and no time of its own is taken out, never left on top of another (2026-12-14)", () => {
+    // Three lines at once fill every slot; a fourth overlapping line has nowhere to go. Until 2026-12-14 it stayed,
+    // drawn on top of the third; now no two lines are drawn in one place at once (captionClear.ts linesClearOfGraphics).
     const e = edl([seg("s1", "a", 0, 6)], { text: [line("t1", 1, 4, { slot: "top" }), line("t2", 1, 4, { slot: "middle" }), line("t3", 1, 4, { slot: "bottom" }), line("t4", 1, 4, { slot: "bottom" })] });
     const r = repairCut(e, [clip("a", 1)]);
-    expect(r.left.map((f) => f.id)).toContain("text-overlap-t3-t4");
-    // Nothing fixed: the cut comes back as it was.
-    expect(r.edl).toBe(e);
+    expect(r.edl.text.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+    expect(r.fixed.join()).toContain("taken out, because something else was on screen in the same place");
+    expect(r.left.map((f) => f.id).filter((x) => x.startsWith("text-"))).toEqual([]);
   });
 });
 

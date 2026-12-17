@@ -42,7 +42,7 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
     const cards = new Map((await clipRows(ctx.client, data.build.projectId, ctx.ownerId).catch(() => [])).map((row) => [row.id, row.card]));
     const clips: InstructClip[] = data.sources.map((s) => {
       const card = cards.get(s.clipId);
-      return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
+      return { id: s.clipId, position: s.position, durationSec: s.durationSec, words: s.words, moments: s.moments, ...(s.heads ? { heads: s.heads, width: s.width, height: s.height } : {}), shows: card ? [card.subject, card.action, card.setting].filter(Boolean).join("; ") : null };
     });
     const known = new Set(clips.map((c) => c.id));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
@@ -52,7 +52,7 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
     // Only SOCIA's own step while the video is being made ("first"): what a person asks for later is their edit.
     if (body.noRemake === "first") recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: data.build.projectId, buildId: id });
     cutReceived(body.edl, { instruction });
-    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist });
+    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "" });
     cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
     if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);

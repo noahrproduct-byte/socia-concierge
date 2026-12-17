@@ -88,6 +88,13 @@ export type SpeedPiece = { in: number; out: number; rate: number; frames: number
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
+ * The footage a piece plays, in frames: what a video element's length is counted in, whatever its speed (Remotion
+ * divides it by the speed itself). Given the piece's finished length, a shot sped up to 1.25x went black and silent for
+ * its last fifth, in the Player and the export (2026-12-16).
+ */
+export const footageFrames = (p: { frames: number; rate: number }): number => Math.ceil(p.frames * p.rate);
+
+/**
  * A cut with a speed change as pieces the player can run at a constant rate:
  * a ramp in, the body, a ramp out. A ramp plays at the mean of 1 and the
  * rate (a straight line into the slow-mo, as a two-step ramp), so a 0.5x

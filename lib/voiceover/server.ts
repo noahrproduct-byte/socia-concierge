@@ -20,6 +20,7 @@ import {
 } from "@/lib/studioClips/voiceover";
 import { listAllVoices, listVoices, speakLine, VoiceError } from "./elevenlabs";
 import { callTimeout } from "@/lib/ai/callTimeout";
+import { afterChange } from "@/lib/motionSpec/run";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -130,6 +131,8 @@ export type MakeArgs = {
   voiceId?: string | null;
   /** write a new script even if the cut has one */
   rewrite?: boolean;
+  /** whose change this is (lib/motionSpec/run.ts SavedBy); absent = the person's */
+  by?: unknown;
   /** the person's own words for some lines, by line id */
   edits?: { id: string; text: string }[];
   /** the person's notes on what the voiceover should say (the editor's Write a voiceover) */
@@ -170,7 +173,7 @@ export async function makeVoiceover(client: Supa, args: MakeArgs): Promise<MakeR
 
   // The voicing takes a while and the person may have changed the cut meanwhile: save into the cut as it is now.
   const fresh = (await loadBuildRow(client, ownerId, wsId, buildId))?.edl ?? edl;
-  const next: Edl = { ...fresh, voiceover, ...(args.auto ? { voiceAuto: fresh.voiceAuto ?? new Date().toISOString() } : {}) };
+  const next: Edl = { ...afterChange(fresh, args.by), voiceover, ...(args.auto ? { voiceAuto: fresh.voiceAuto ?? new Date().toISOString() } : {}) };
   // A first voiceover turns captions on so the words can be read; the person can turn them off.
   if (!cur && !fresh.captions) next.captions = { source: "transcript" };
   const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: next, updated_at: new Date().toISOString() }).eq("id", buildId).eq("user_id", ownerId), wsId);

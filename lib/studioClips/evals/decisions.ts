@@ -67,11 +67,12 @@ import type { TechniqueCategory } from "@/lib/editingKnowledge/types";
 import type { EvalJob, Params } from "./evalRun";
 import { LEVELS, type Level } from "./levels";
 import { briefFloorSec, fillCut } from "../reference";
-import { edlDurationSec } from "../edl";
+import { edlDurationSec, partsMeet } from "../edl";
 import { HOUSE_PACING } from "../houseStyle";
 import { QUIET_ROOM_VOLUME } from "../teach";
 import { clipLabel } from "../types";
 import { editSpeech, paceAsked, speechNote } from "../speech";
+import { linesAfterCut } from "../lineTiming";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -521,6 +522,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   // Every distinct clip in the cut while there is room, and the cut long enough to be a post (buildFromBrief).
   const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(r.clips.find((x) => x.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
+  edl.text = linesAfterCut(edl, { ...edl, segments: filled.segments });
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, settingsOf(r.parts)));
   edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   edl.style = CLEAN_STYLE;
@@ -560,10 +562,14 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
-  const settled = settleCut({ ...edl, segments: first.segments }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
+  // Pauses taken out and shots dissolving into each other move everything after them: each line stays with the moment it
+  // was on (until 2026-12-15 the lines kept their old times, so they ran late).
+  const text = linesAfterCut(edl, { ...edl, segments: first.segments });
+  const settled = settleCut({ ...edl, segments: first.segments, text }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });
   const repaired = settled.edl, fixed = settled.fixed;
   const { segments, joins } = decideJoins(repaired.segments, forEdl, asked, style.joins);
-  let out: Edl = { ...repaired, segments };
+  const met = partsMeet(segments, new Map(forEdl.map((c) => [c.id, c])));
+  let out: Edl = { ...repaired, segments: met, text: linesAfterCut(repaired, { ...repaired, segments: met }) };
   // In a cut with speech, the shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, words);
   out = quiet.edl;

@@ -15,7 +15,7 @@ import type { MotionSpec } from "@/lib/motionSpec/spec";
 import { captionKey } from "./captionMotion";
 import { iconFor, isSceneIcon, type SceneIconId } from "./sceneIcons";
 import { sanitizeArt, type SceneArt } from "./sceneArt";
-import { FX_LINE_MAX, FX_TEXT_MAX, SCENE_FX, isSceneFx, type SceneFxId } from "./sceneFx";
+import { FX_LINE_MAX, FX_TEXT_MAX, MAX_MOMENTS, SCENE_FX, isSceneFx, type SceneFxId } from "./sceneFx";
 import { captionsForEdl, FPS, timeline, type CaptionLike } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -91,7 +91,7 @@ export type EdlScene = {
 export const MAX_SCENES = 6; /** Beats over covered footage, on top of those (keepWords.ts). */ export const MAX_BEATS = 30;
 /** Designed moments on camera, on top of those too (keepWords.ts cameraMoments). Until 2026-12-14 they counted against
  *  MAX_SCENES, so a cut with six graphics of its own lost them on the save (founder ad rerun: nothing in its first 35 s). */
-export const MAX_MOMENTS = 3;
+export { MAX_MOMENTS };
 /** Graphics counted against MAX_SCENES: neither a beat nor a moment on camera. */
 export const ownGraphic = (s: { beat?: boolean; camera?: boolean }): boolean => !s.beat && !s.camera;
 export const SCENE_TEXT_MAX = 60;

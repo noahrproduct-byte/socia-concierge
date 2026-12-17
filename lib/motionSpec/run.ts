@@ -4,26 +4,58 @@
 import type { Edl } from "@/lib/studioClips/types";
 
 /**
+ * fresh: SOCIA has just made this cut and saved it itself (the make screen's own save), and nobody has changed it since:
+ * its design is due though it has a history. Written only then, so a video made before this existed never has it, and
+ * gone with the first save that is not SOCIA's own.
  * running: a design step holds the cut (since `at`). designed: its moments are written and their review is due.
  * done: finished, whether reviewed, left clean, or failed: a cut is designed once and never paid for twice.
  */
-export type MotionRun = { state: "running" | "designed" | "done"; at: string };
+export type MotionRun = { state: "fresh" | "running" | "designed" | "done"; at: string };
 
 /** A design step runs well inside the route's five minutes; one still "running" after this was cut off, and is over. */
 export const RUN_STALE_MS = 6 * 60_000;
 
 export const runOf = (e: Edl | null | undefined): MotionRun | undefined => (e as (Edl & { motionRun?: MotionRun }) | null | undefined)?.motionRun;
 export const withRun = (e: Edl, run: MotionRun): Edl => ({ ...e, motionRun: run }) as Edl;
-export const withoutRun = (e: Edl): Edl => { const { motionRun: _r, ...rest } = e as Edl & { motionRun?: MotionRun }; return rest as Edl; };
+/** The stored cut is the make screen's own last save: anything saved since, by a person or another step, takes the mark
+ *  away, so a correction that comes back minutes later never goes over it (server.ts saveBuildEdl). Server's own, like motionRun. */
+type Marked = Edl & { motionRun?: MotionRun; makeSaved?: true };
+export const isMakeSave = (e: Edl | null | undefined): boolean => Boolean((e as Marked | null | undefined)?.makeSaved);
+export const asMakeSave = (e: Edl): Edl => ({ ...e, makeSaved: true }) as Edl;
+const withoutMark = (e: Edl): Edl => { const { makeSaved: _m, ...rest } = e as Marked; return rest as Edl; };
+/** A correction of SOCIA's that came after somebody else changed the cut: not saved. */
+export class CutChanged extends Error { constructor() { super("This video was changed since, so SOCIA's correction wasn't saved."); } }
+/** The cut alone, without the server's records of who saved it and how far its design has got. */
+export const withoutRun = (e: Edl): Edl => { const { motionRun: _r, ...rest } = withoutMark(e) as Marked; return rest as Edl; };
 
 /** What is due on this cut: design (never started), wait (another request is designing), review, or nothing. */
 export function motionDue(e: Edl, now: number = Date.now()): "design" | "wait" | "review" | null {
   const run = runOf(e);
-  if (!run) return "design";
+  if (!run || run.state === "fresh") return "design";
   if (run.state === "designed") return "review";
   if (run.state === "running" && now - Date.parse(run.at) < RUN_STALE_MS) return "wait";
   return null;
 }
+
+/** Who a save is from: "make", the make screen saving the cut it has just made; "socia", a step SOCIA takes by itself in
+ *  the editor (the automatic look). Anything else, unnamed included, is the person's. */
+export type SavedBy = "make" | "socia";
+export const savedBy = (v: unknown): SavedBy | undefined => (v === "make" || v === "socia" ? v : undefined);
+
+/**
+ * The record a cut carries after a save. The browser only says who saved: "fresh" is given only to a cut the stored row
+ * shows was never saved, checked or designed (or is still fresh: made again before it was opened), and any save of the
+ * person's takes it away. A design that has started, finished or failed keeps its record through every save.
+ */
+export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string): MotionRun | undefined {
+  if (stored && stored.state !== "fresh") return stored;
+  if (by === "make" && (stored || untouched)) return { state: "fresh", at };
+  return by === "socia" ? stored : undefined;
+}
+
+/** The cut after a change written outside a save (its music, its voiceover): the person's own change ends a design that
+ *  has not started, exactly as a save of theirs does; the make screen's keeps it due. */
+export const afterChange = (e: Edl, by: unknown): Edl => (savedBy(by) ? e : runOf(e)?.state === "fresh" ? withoutRun(e) : isMakeSave(e) ? withoutMark(e) : e);
 
 /** What the designs rest on: the cut's shots, covers, lines and scenes (ids aside: a save renumbers them). Music, the
  *  voice, captions and the check's record may change meanwhile without touching them. */

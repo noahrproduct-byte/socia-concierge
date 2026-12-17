@@ -19,6 +19,7 @@
 // dissolve into a hard cut; it also ends an opening line with its shot. The
 // rest are reported for the person to decide.
 // Pure, unit-tested (cutCheck.test.ts).
+import { apart, without } from "./director";
 import { joinedPunches } from "./punch";
 import type { ClipForEdl } from "./edl";
 import { EDL_DEFAULTS } from "./edl";
@@ -26,8 +27,10 @@ import { timeline } from "./timeline";
 import { joinContinuous, CONTINUOUS_GAP_SEC, END_CARD_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
-import { TEXT_PRESETS, presetForRole, presetOf, isTextPresetId, charCount } from "@/lib/textPresets";
-import type { Edl, EdlSegment, EdlText } from "./types";
+import { linesAfterCut } from "./lineTiming";
+import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
+import { presetOf, charCount } from "@/lib/textPresets";
+import type { Edl, EdlSegment } from "./types";
 import { clipLabel, fmtClock } from "./types";
 
 export type CheckId = "stutter" | "jump" | "repeat" | "sentence" | "voice" | "ghost" | "short" | "black" | "text";
@@ -132,7 +135,6 @@ export function sentenceEnd(c: ClipForEdl | undefined, s: Pick<EdlSegment, "in" 
   return null;
 }
 
-const slotOf = (t: EdlText) => t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot);
 
 /** Where the first cut lands in the output, in seconds (the middle of a dissolve); Infinity with one shot. */
 export function firstCutSec(edl: Edl): number {
@@ -140,6 +142,9 @@ export function firstCutSec(edl: Edl): number {
   const second = tl.segments[1];
   return second ? r2(second.startSec + second.overlapIn / 2 / edl.fps) : Infinity;
 }
+
+/** A hard cut inside one take, as taking a pause out makes. */
+const samePlace = (a: EdlSegment, b: EdlSegment) => a.clipId === b.clipId && b.in >= a.out - 0.02 && (b.transition ?? "cut") === "cut";
 
 /** Where every cut lands on the cut's own timeline, in seconds (the middle of a join). */
 export function cutTimes(edl: Edl): number[] {
@@ -155,17 +160,20 @@ export function cutTimes(edl: Edl): number[] {
  * a cut, on purpose, is left alone, and so is one that would be too short to read.
  */
 export function fitTextToShots(edl: Edl): { edl: Edl; fixed: string[] } {
-  const cuts = cutTimes(edl);
-  if (!cuts.length || !edl.text.length) return { edl, fixed: [] };
+  const all = cutTimes(edl);
+  if (!all.length || !edl.text.length) return { edl, fixed: [] };
   const fixed: string[] = [];
   const text = edl.text.map((t) => {
     if (!t.text.trim()) return t;
+    if (t.byPerson) return t;
     let { at, end } = t;
+    // A line on its spoken words isn't moved to a cut that only takes a pause out: the shot goes on (lineTiming.ts).
+    const cuts = t.onWords ? all.filter((_, i) => !samePlace(edl.segments[i], edl.segments[i + 1])) : all;
     const early = cuts.find((c) => at < c && c - at <= CHECK.leadInSec && end - c >= CHECK.lineMinSec);
     if (early != null && at > 0.05) { fixed.push(`“${t.text.replace(/\n/g, " ")}” now starts with its shot instead of ${(early - at).toFixed(1)} s before the cut`); at = early; }
     const spill = cuts.find((c) => at < c - 0.5 && end > c + 0.05 && end - c < CHECK.spillSec);
     if (spill != null && spill - at >= CHECK.lineMinSec) {
-      fixed.push(spill === cuts[0] ? `“${t.text}” now ends with the first shot instead of flashing over the second` : `“${t.text.replace(/\n/g, " ")}” now ends with its shot instead of flashing over the next one`);
+      fixed.push(spill === all[0] ? `“${t.text}” now ends with the first shot instead of flashing over the second` : `“${t.text.replace(/\n/g, " ")}” now ends with its shot instead of flashing over the next one`);
       end = spill;
     }
     return at === t.at && end === t.end ? t : { ...t, at: r2(at), end: r2(end) };
@@ -204,7 +212,7 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
 
   segs.forEach((s, i) => {
     const prev = segs[i - 1];
-    if (prev && prev.clipId === s.clipId && s.in - prev.out < CONTINUOUS_GAP_SEC && s.out > prev.in && !speechJump(byId.get(s.clipId)?.words, prev.out, s.in)) {
+    if (prev && prev.clipId === s.clipId && s.in - prev.out < CONTINUOUS_GAP_SEC && s.out > prev.in && !(s.in >= prev.out - 0.02 && (apart(prev, s) || (s.playsOn && s.in - prev.out <= 0.02))) && !speechJump(byId.get(s.clipId)?.words, prev.out, s.in)) {
       const skip = s.in - prev.out;
       findings.push({ id: "stutter", segmentId: s.id, detail: skip >= 0
         ? `At ${at(i)} ${label(s.clipId)} skips only ${skip.toFixed(1)} s ahead, so the picture jumps. Join the two into one shot.`
@@ -219,7 +227,7 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
         break;
       }
     }
-    if (prev && jumpsInTake(prev, s, byId.get(s.clipId))) {
+    if (prev && !s.intent?.join && jumpsInTake(prev, s, byId.get(s.clipId))) {
       findings.push({ id: "jump", segmentId: s.id, detail: `At ${at(i)} ${label(s.clipId)} skips ${(s.in - prev.out).toFixed(1)} s inside one moving shot, so the picture and sound jump like a glitch. Play it through, or skip further.` });
     }
     if (s.out - s.in < CHECK.shortSec) findings.push({ id: "short", segmentId: s.id, detail: `The shot at ${at(i)} lasts ${(s.out - s.in).toFixed(1)} s, too short to see what it is.` });
@@ -263,10 +271,14 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
     ran.push("text");
     const cardAt = edl.endCard ? tl.durationSec - END_CARD_SEC : Infinity;
     const firstCut = firstCutSec(edl);
+    const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
+    const slotOf = linePlace(edl, captionsDrawn(edl, words));
+    const under = new Set(linesUnderGraphics(edl, words));
     edl.text.forEach((t, i) => {
       const clash = edl.text.slice(0, i).find((o) => slotOf(o) === slotOf(t) && Math.min(o.end, t.end) - Math.max(o.at, t.at) > 0.1);
       const max = presetOf(t).maxChars;
       if (clash) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” and “${clash.text}” are on screen at the same time in the same place.` });
+      else if (under.has(t)) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” shares its time with a graphic, so it is hidden while the graphic is up. Move one of them.` });
       else if (t.end > cardAt + 0.1) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” is still up when the ending comes in at ${fmtClock(cardAt)}.` });
       else if (charCount(t.text) > max) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” is ${charCount(t.text)} characters; its look holds ${max}, so words fall off. Shorten it or pick a roomier look.` });
       else if (t.shortened) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” was shortened to fit. Read it, and rewrite it if it lost its point.` });
@@ -305,6 +317,10 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   if (joined.length < segments.length) {
     fixed.push(`joined ${segments.length - joined.length} piece${segments.length - joined.length === 1 ? "" : "s"} of the same shot back together so the picture doesn't stutter`);
     segments = joined;
+  } else if (joined.some((s, i) => s.in !== segments[i].in || s.out !== segments[i].out)) {
+    // Two parts of a take kept as two shots for a reason, one made longer: the other starts where it ends.
+    fixed.push("a take in two shots plays straight through, so nothing in it is heard twice");
+    segments = joined;
   }
 
   // The same moment twice: the later showing gives up the part already seen. The last shot is never dropped.
@@ -327,7 +343,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     const isLast = idx === segments.length - 1;
     const prev = smooth[smooth.length - 1];
     const c = byId.get(s.clipId);
-    if (!prev || !jumpsInTake(prev, s, c)) { smooth.push(s); return; }
+    if (!prev || s.intent?.join || !jumpsInTake(prev, s, c)) { smooth.push(s); return; }
     const later = r2(prev.out + CHECK.sameTakeGapSec);
     if (s.out - later >= Math.max(min, 1)) {
       s.in = later;
@@ -337,6 +353,11 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       // The ending stays: the shot before it ends sooner instead.
       prev.out = r2(s.in - CHECK.sameTakeGapSec);
       fixed.push(`${label(prev.clipId)} ends at ${fmtClock(prev.out)}, so the last shot doesn't jump a second inside one moving shot`);
+      smooth.push(s);
+    } else if (apart(prev, s)) {
+      // Two parts with their own moves, chosen for a reason: the take plays through and each keeps its own.
+      prev.out = s.in;
+      fixed.push(`played ${label(s.clipId)} through to ${fmtClock(s.in)} instead of skipping a second inside it`);
       smooth.push(s);
     } else if (isLast || s.out - prev.in <= CHECK.joinMaxSec) {
       const sound = Boolean(prev.sound || s.sound);
@@ -380,6 +401,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     const prev = segments[i - 1];
     if (prev.voiceTail || talking(byId.get(prev.clipId), prev.out, "before") || talking(byId.get(s.clipId), s.in, "after")) {
       delete s.transition;
+      segments[i] = without(s, "join");
       fixed.push(`a dissolve over speech at ${label(s.clipId)} is now a hard cut`);
     }
   });
@@ -430,7 +452,7 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     // A dissolve or a blur over speech becomes a hard cut, even when transitions were asked for: two voices at once is worse.
     const voices = left.filter((f) => f.id === "voice" || f.id === "ghost").map((f) => f.segmentId);
     if (voices.length) {
-      cur = { ...cur, segments: cur.segments.map((s) => (voices.includes(s.id) ? (({ transition: _t, ...rest }) => { void _t; return rest; })(s) : s)) };
+      cur = { ...cur, segments: cur.segments.map((s) => (voices.includes(s.id) ? (({ transition: _t, ...rest }) => { void _t; return without(rest, "join"); })(s) : s)) };
       fixed.push("made a join over speech a hard cut, so one voice plays at a time");
     }
     // A moment shown twice: the later showing goes (repair trims overlaps; a full repeat is dropped here).
@@ -445,7 +467,8 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   // Roles follow the order that is left.
   const segments = cur.segments.map((s, i, all) => ({ ...s, role: i === 0 ? ("opener" as const) : all.length >= 3 && i === all.length - 1 ? ("ending" as const) : s.role === "opener" || s.role === "ending" ? ("body" as const) : s.role }));
   // Every line on its own shot, now the shots are final.
-  const lines = fitTextToShots({ ...cur, segments });
+  // A repair that moved or shortened a shot takes the lines on it along (lineTiming.ts).
+  const lines = fitTextToShots({ ...cur, segments, text: linesAfterCut({ ...edl, text: cur.text }, { ...cur, segments }) });
   fixed.push(...lines.fixed);
   if (lines.fixed.length) left = checkCut(lines.edl, clips).findings;
   return { edl: lines.edl, fixed: [...new Set(fixed)], left };

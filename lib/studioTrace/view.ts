@@ -21,7 +21,7 @@ export const KIND_NAME: Record<StepKind, string> = { ai: "AI", code: "Code", bro
 const CALL_NAME: Record<string, string> = {
   studio_clip: "Watched a clip", studio_batch: "Planned posts from the clips", brief_enhance: "Rewrote the prompt", reference_breakdown: "Broke down the reference video",
   studio_edl: "Planned the cut", studio_review: "Checked its own cut", studio_visuals: "Picked pictures and effects", studio_instruct: "Checked or changed the cut as asked",
-  voiceover_script: "Wrote the voiceover", studio_rendered_review: "Looked at frames of the video", motion_explore: "Thought of animated moments", motion_pick: "Picked the best ideas",
+  voiceover_script: "Wrote the voiceover", studio_rendered_review: "Looked at frames of the video", studio_make_review: "Watched the whole video", motion_explore: "Thought of animated moments", motion_pick: "Picked the best ideas",
   motion_execute: "Designed one moment", motion_review: "Reviewed the moments in frames",
 };
 export const stepName = (s: Pick<StepLine, "kind" | "name">): string => (s.kind === "ai" ? CALL_NAME[s.name] ?? s.name : s.name);

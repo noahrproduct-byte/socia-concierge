@@ -15,6 +15,7 @@
 import { punchPieces } from "./punch";
 import type { ClipForEdl } from "./edl";
 import { snapTime, EDL_DEFAULTS } from "./edl";
+import { linesAfterCut } from "./lineTiming";
 import { timeline } from "./timeline";
 import { charCount } from "@/lib/textPresets";
 import type { Edl, EdlSegment, EdlText } from "./types";
@@ -110,9 +111,10 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
     if (!clip) return;
     const label = clipLabel(clip.position);
     // Start on the action, stop when the sound stops.
-    const inT = actionStart(clip, s.in, s.out);
+    const quiet = Boolean(s.intent?.pause);
+    const inT = quiet ? s.in : actionStart(clip, s.in, s.out);
     if (inT > s.in + 0.05) { changes.push({ segmentId: s.id, what: `${label} starts at ${inT.toFixed(1)}s, where the sound starts, instead of ${s.in.toFixed(1)}s.` }); s.in = inT; }
-    const outT = actionEnd(clip, s.in, s.out);
+    const outT = quiet ? s.out : actionEnd(clip, s.in, s.out);
     if (outT < s.out - 0.05) { changes.push({ segmentId: s.id, what: `${label} ends at ${outT.toFixed(1)}s, after its last sound, instead of ${s.out.toFixed(1)}s.` }); s.out = outT; }
     // No cut drags.
     const genreCap = edl.genre ? PACING.genreSilentMaxSec[edl.genre] : undefined;
@@ -120,7 +122,8 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
     const isOpener = i === 0;
     // A one-take skit IS its opener: the hold before the payoff is the point, so the opener cap doesn't apply.
     const openerCap = isOpener && !hasSpeech(clip, s) && !genreCap ? Math.min(cap, PACING.openerMaxSec) : cap;
-    if (s.out - s.in > openerCap + 0.05) {
+    // A shot the director holds for a reason runs as long as it was given (director.ts).
+    if (!s.intent?.hold && s.out - s.in > openerCap + 0.05) {
       const target = snapTime(s.in + openerCap, clip, "out");
       const out = target > s.in + MIN ? target : r2(s.in + openerCap);
       changes.push({ segmentId: s.id, what: `${label} shortened to ${(out - s.in).toFixed(1)}s so it doesn't drag.` });
@@ -138,7 +141,10 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
 
   // Text lines: readable, and the opening line up from the start.
   const total = timeline({ ...edl, segments }).durationSec;
-  const text: EdlText[] = edl.text.map((t) => {
+  // Each line stays with the moment it was on when a shot before it is shortened. Until 2026-12-15 the lines kept their
+  // old seconds and so came on late: 5 s by the fourth shot of the founder ad (build 0f98c75c).
+  const moved = changes.length ? linesAfterCut(edl, { ...edl, segments }) : edl.text;
+  const text: EdlText[] = moved.map((t) => {
     const need = minReadSec(t.text);
     let at = t.at, end = t.end;
     if (t.role === "opening" && at > PACING.openingTextBySec) at = 0.2;

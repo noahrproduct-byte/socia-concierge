@@ -4,6 +4,7 @@
 // a brand keeps one preset and a few named templates (brand_detail.video).
 // Everything from the browser is bounded here. Pure.
 import { CAPTION_MOTION_DEFAULTS } from "./captionMotion";
+import type { Edl } from "./types";
 
 export const FONTS = [
   { id: "inter", label: "Inter" },
@@ -215,6 +216,13 @@ export function withCaptionStyle(style: EdlStyle, id: CaptionStyleId): EdlStyle 
   return { ...style, captions };
 }
 
+/** The style one caption is drawn in: its own where it has one. `placed`: SOCIA or the person placed this cut's captions (captionPlaces), so it stays where they are. */
+export function captionStyleOf(track: EdlStyle, own: CaptionStyleId | undefined, placed: boolean): EdlStyle {
+  if (!own || own === track.captions.preset) return track;
+  const s = withCaptionStyle(track, own);
+  return placed ? { ...s, captions: { ...s.captions, position: track.captions.position } } : s;
+}
+
 /**
  * New cuts start in the clean look (Noah, 2026-11-11, "make the text on screen
  * look more professional", after a study of 27 successful edits in
@@ -314,3 +322,18 @@ export function captionLayout(c: Pick<EdlStyle["captions"], "position" | "size">
   return { top: null, bottom: "27%", fontSize };
 }
 
+// ------------------------------------------------- whose place the captions have ----
+
+type Placed = Pick<Edl, "style" | "captionPlaces">;
+
+/** On a cut SOCIA places the captions of, the place the person gave them (captionPlaces.own), or asked for in their request (asked), is the one that counts: whatever set the style since, it is put back. */
+export function keepOwn<T extends Placed>(edl: T): T {
+  const at = edl.captionPlaces?.own || edl.captionPlaces?.asked ? edl.captionPlaces.from : null, style = edl.style ?? LEGACY_STYLE;
+  return at && style.captions.position !== at ? { ...edl, style: { ...style, captions: { ...style.captions, position: at } } } : edl;
+}
+/** The person has said where the captions go: there, in every shot, until they say otherwise. Nothing changes on a cut SOCIA doesn't place. */
+export const ownPlace = <T extends Placed>(edl: T, at: CaptionPosition): T => (edl.captionPlaces?.held || edl.captionPlaces?.own ? keepOwn({ ...edl, captionPlaces: { from: at, at: {}, own: true as const } }) : edl);
+/** And SOCIA places them again, shot by shot. */
+export const autoPlace = <T extends Placed>(edl: T): T => (edl.captionPlaces?.own ? { ...edl, captionPlaces: { from: edl.captionPlaces.from, at: {}, held: true as const } } : edl);
+/** The place to try first in every shot SOCIA places: where the request wants the captions, as far as it was understood. They still go elsewhere in a shot where that is on the face. */
+export const preferPlace = <T extends Placed>(edl: T, at: CaptionPosition): T => keepOwn({ ...edl, captionPlaces: { from: at, at: {}, held: true as const, asked: true as const } });

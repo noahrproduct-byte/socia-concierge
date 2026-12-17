@@ -30,12 +30,8 @@ export async function renderBlocker(width: number, height: number): Promise<stri
   return `This browser can't render video: ${why || "WebCodecs is unavailable."} Open SOCIA in Chrome or Edge on a computer to make the videos.`;
 }
 
-/**
- * Render, then watch the file (lib/studioClips/renderCheck.ts): a render fault
- * gets one more try. `report` is what SOCIA saw in the video returned; the
- * caller decides what to do with a fault that is still there.
- */
-export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null; marksLeftOut: string[]; flagsLeftOut: boolean }> {
+/** What an export of this cut is given: the cut as it can be drawn here, its length and its props. */
+export async function prepareRender(data: BuildPlayerData) {
   const cut = data.build.edl;
   if (!cut) throw new Error("This video has no cut yet.");
   // Another company's mark the person hasn't said yes to is left out of this video (the editor asks; lib/studioClips/sceneArt.ts).
@@ -51,7 +47,6 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
   const sources = Object.fromEntries(data.sources.map((s) => [s.clipId, s])) as Record<string, BuildSource>;
   const missing = edl.segments.filter((s) => !sources[s.clipId]).length;
   if (missing) throw new Error("Some of its clips have expired from storage, so it can't be made.");
-  const { renderMediaOnWeb } = await import("@remotion/web-renderer");
   // Background noise reduced first, as in the editor (clips that can't be cleaned keep their own sound).
   const cleanAudio = edl.cleanSound ? await cleanSounds(Array.from(new Set(edl.segments.map((s) => s.clipId))).map((id) => ({ clipId: id, url: sources[id].url }))) : {};
   const musicUrl = edl.soundtrack ? data.music?.[edl.soundtrack.trackId] ?? null : null;
@@ -63,6 +58,17 @@ export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortS
   const props = exportProps({ edl, sources, musicUrl, voiceUrls: data.voice ?? {}, cleanAudio, watermarkUrl: edl.theme?.id === "socia-brand" ? "/brand/socia-mark.png" : null, beat });
   // The playlist tracks on the cut's audio layers play in the export as in the editor (lib/studioClips/audioMix.ts).
   const withTracks = { ...props, trackUrls: data.music ?? {} };
+  return { edl, tl, sources, props, withTracks, marksLeftOut, flagsLeftOut };
+}
+
+/**
+ * Render, then watch the file (lib/studioClips/renderCheck.ts): a render fault
+ * gets one more try. `report` is what SOCIA saw in the video returned; the
+ * caller decides what to do with a fault that is still there.
+ */
+export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null; marksLeftOut: string[]; flagsLeftOut: boolean }> {
+  const { edl, tl, sources, props, withTracks, marksLeftOut, flagsLeftOut } = await prepareRender(data);
+  const { renderMediaOnWeb } = await import("@remotion/web-renderer");
   const once = async () => {
     const { getBlob } = await renderMediaOnWeb({
       composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: withTracks, calculateMetadata: null },

@@ -6,9 +6,11 @@
 // therefore instant and reversible, and the person's own changes on top of a
 // theme are kept as a diff (edl.theme.overrides) that "Reset to theme"
 // clears. Pure, unit-tested (apply.test.ts).
+import { chosenOf, keptMotion, keptSpeed, trueIntents, without } from "../director";
+import { linesOnWords } from "../lineTiming";
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
-import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
+import { LEGACY_STYLE, captionStyle, keepOwn, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
 import { TEXT_PRESETS, fitLine, isTextPresetId, type TextPresetId } from "@/lib/textPresets";
 import { deepDiff, withOverrides, type Theme } from "./schema";
 import { themeById } from "./index";
@@ -83,6 +85,8 @@ export function captionSizeOverride(t: Theme | null | undefined, size: CaptionSi
 export type ApplyContext = {
   /** transcript words by clip id, for sentence steps and word punches */
   words?: Record<string, TranscriptWord[] | null | undefined>;
+  /** the look goes on a cut SOCIA just made: joins, moves and speeds chosen for a reason stay (director.ts). A theme the person picks sets them all. */
+  keepIntent?: boolean;
 };
 
 /** Times in a clip where the emphasised words are said, inside the cut. */
@@ -128,15 +132,18 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   const words = ctx.words ?? {};
   const transition = theme.motion.transition as TransitionKind;
   const segments = edl.segments.map((s, i) => {
-    const next: EdlSegment = { ...s };
-    if (i > 0) { if (transition === "cut") delete next.transition; else next.transition = transition; }
+    const speed = keptSpeed(s);
+    const next: EdlSegment = ctx.keepIntent ? { ...s } : { ...without(speed && !s.chosen ? { ...s, chosen: chosenOf(s, edl.segments[i - 1]) } : s, "join", "move", ...(speed ? [] : ["speed" as const])) };
+    const why = ctx.keepIntent ? s.intent : undefined;
+    if (i > 0) { if (why?.join) { /* stays as chosen */ } else if (transition === "cut") delete next.transition; else next.transition = transition; }
     else delete next.transition;
     if (!s.motion?.locked) {
-      const m = motionForSegment(theme, s, i, words[s.clipId], edl.emphasis);
+      const own = motionForSegment(theme, s, i, words[s.clipId], edl.emphasis);
+      const m = why ? keptMotion(s, own) : speed ? { ...own, speed } : own;
       if (m) next.motion = m; else delete next.motion;
     }
     // Talking-head themes step the zoom at sentence ends; other themes leave a cut's own punches alone.
-    if (theme.motion.alternateZoom) {
+    if (theme.motion.alternateZoom && !why?.move) {
       const p = sentencePunches(s, words[s.clipId]);
       if (p.length) next.punches = p;
     }
@@ -167,7 +174,10 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
     const duck = theme.audio.duck < 1 && cutSpeaks(edl.segments, words);
     out.soundtrack = duck ? { ...out.soundtrack, duck: true } : (({ duck: _d, ...st }) => { void _d; return st; })(out.soundtrack);
   }
-  return out;
+  // A join or a speed the theme changes moves every shot after it: the lines on their words go along.
+  out.text = linesOnWords({ ...edl, text: out.text }, out);
+  // What SOCIA did on purpose and is still in the cut, and the note saying it (director.ts).
+  return trueIntents(keepOwn(out), words);
 }
 
 /**
@@ -191,7 +201,7 @@ export function setThemeOverride(edl: Edl, patch: Record<string, unknown>, ctx: 
     const captions = (patch.typography as { captions?: unknown } | undefined)?.captions;
     if (captions === false) { out.captions = null; out.captionsOff = true; }
     else if (captions === true) delete out.captionsOff;
-    return out;
+    return keepOwn(out);
   }
   return { ...applyTheme(edl, next, ctx), theme };
 }

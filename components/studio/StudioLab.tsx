@@ -8,6 +8,8 @@
 //   rate, rate-analysis, rate-improve, build, build-collect, build-yield,
 //   opportunity, editor, editor-text, editor-finish, edit, audio, guide.
 // editor-loaded&music=cannot_verify or &music=not_available opens the cut's Sound panel with its music not served.
+// edit&fresh=1&made=pass | fixed | wrong | down: SOCIA watches the video it made (makeReviewClient.ts) on real frames, with
+// stand-in answers: nothing wrong, one fault corrected, faults it can't correct, or a check that fails.
 // "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
@@ -70,6 +72,8 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   // The cut as the lab last saved it, so a choice for a value the cut no longer has is refused as the route refuses it.
   let labSaved: Edl | null = null;
   let freshEdl: unknown = null;
+  const made = new URLSearchParams(window.location.search).get("made");
+  const madeLooks: { stage: string; frames: number; sound: number; again: boolean }[] = [];
   const say = (text: string, at: number) => { let t = at; return text.split(" ").map((word) => { const w = { text: word, startMs: Math.round(t * 1000), endMs: Math.round((t + 0.26) * 1000), confidence: 1 }; t += /[.!?]$/.test(word) ? 0.55 : 0.29; return w; }); };
   const freshWords = [...say("Welcome to the showroom everybody.", 0.3), ...say("We have 500 rugs in stock right now.", 3.4), ...say("Come and see us.", 6.4)];
   const freshBuild = () => {
@@ -82,7 +86,7 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   const freshData = () => {
     const c = labClips[0];
     const d = fx.playerData(thumbs, durationSec, -1);
-    return { ...d, build: freshBuild(), sources: c ? [{ clipId: c.id, position: 0, name: c.name, url: "/dev-talk.mp4", thumb: null, durationSec: c.durationSec ?? durationSec, width: 1080, height: 1920, words: freshWords, moments: [] }] : [] };
+    return { ...d, build: freshBuild(), ...(made ? { makeReview: true as const } : {}), sources: c ? [{ clipId: c.id, position: 0, name: c.name, url: "/dev-talk.mp4", thumb: null, durationSec: c.durationSec ?? durationSec, width: 1080, height: 1920, words: freshWords, moments: [] }] : [] };
   };
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, window.location.href);
@@ -135,6 +139,20 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     }
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/instruct")) return json({ edl: null, reply: "", done: [], skipped: [], changed: false });
     if (fresh && p === `/api/studio/projects/${fx.PROJECT_ID}/clip-build`) return json(freshBuild());
+    // One look at the made video (?made=): what was sent is kept on window.__labMakeReview; the answer is a stand-in.
+    if (p.startsWith("/api/studio/builds/") && p.endsWith("/make-review") && method === "POST") {
+      const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { edl: Edl; stage: string; frames: unknown[]; sound?: unknown[] | null; before?: unknown };
+      madeLooks.push({ stage: b.stage, frames: b.frames.length, sound: b.sound?.length ?? 0, again: Boolean(b.before) });
+      (window as unknown as { __labMakeReview?: unknown }).__labMakeReview = madeLooks;
+      if (made === "down") return json({ error: "Lab stand-in: the check failed." }, 502);
+      if (made === "wrong") return json({ applied: [], issues: [
+        { severity: "critical", at: 2, what: "Lab stand-in: the offer shows while you are talking about something else.", cause: "" },
+        { severity: "major", at: 4.2, what: "Lab stand-in: nothing is on screen for four seconds.", cause: "" },
+        { severity: "minor", at: 0, what: "Lab stand-in: the opening could start a beat sooner.", cause: "" },
+      ] });
+      if (made === "fixed" && madeLooks.length === 1) return json({ applied: ["trimmed the last shot"], issues: [{ severity: "major", at: 1, what: "Lab stand-in: the ending runs on.", cause: "" }], edl: { ...b.edl, segments: b.edl.segments.map((s, i, all) => (i === all.length - 1 ? { ...s, out: s.out - 0.5 } : s)) } });
+      return json({ applied: [], issues: [] });
+    }
     if (fresh && p.startsWith("/api/studio/builds/") && method === "GET") return json(freshData());
     if (fresh && p.startsWith("/api/studio/builds/") && method === "PATCH") { freshEdl = (init?.body ? (JSON.parse(String(init.body)) as { edl?: unknown }).edl : null) ?? freshEdl; return json(freshBuild()); }
     if (fresh && p === `/api/studio/projects/${fx.PROJECT_ID}/transcribe`) return json({ ok: true });
@@ -311,6 +329,11 @@ function Lab() {
           const e = data.build.edl, ws = Object.fromEntries(data.sources.map((c) => [c.clipId, c.words ?? null]));
           const spec = captionStyle(e.style?.captions.preset ?? "classic");
           data.build.edl = { ...e, captionPlaces: { from: e.style?.captions.position ?? "bottom", at: Object.fromEntries(captionPages(e, ws, 30, spec.pageMs, spec.maxWords).map((p) => [p.key, "top" as const])) } };
+        }
+        // ?held=1: a cut whose captions SOCIA places shot by shot (placeShots.ts), the head low in the frame.
+        if (new URLSearchParams(window.location.search).get("held") && data.build.edl) {
+          data.build.edl = { ...data.build.edl, captionPlaces: { from: data.build.edl.style?.captions.position ?? "bottom", at: {}, held: true } };
+          data.sources = data.sources.map((c) => ({ ...c, heads: [{ t: 1, head: { top: 0.45, bottom: 0.85 } }] }));
         }
         if (new URLSearchParams(window.location.search).get("cover") && data.build.edl) { const sg = data.build.edl.segments[1]; if (sg) data.build.edl = { ...data.build.edl, covers: [{ id: "cover-1", clipId: sg.clipId, start: sg.in, end: sg.out, why: "lab" }], spellings: ["SOCIA"] }; }
         // ?stage=1 (with ?cover=1): the covered stretch's stage as coverStage.ts builds it from the sample's own words.

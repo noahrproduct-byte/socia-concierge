@@ -17,7 +17,7 @@ const AUTO: SegmentFrame = { zoom: JUMP.zoom, x: JUMP.x, y: JUMP.y };
 
 /** A framing this module set (and may change or remove), as opposed to one the person chose. */
 export const isAutoFrame = (f: SegmentFrame | undefined): boolean => Boolean(f) && f!.zoom === AUTO.zoom && f!.x === AUTO.x && f!.y === AUTO.y;
-const untouched = (s: EdlSegment) => !s.frame || isAutoFrame(s.frame) || (s.frame.zoom === 1 && s.frame.x === 0.5 && s.frame.y === 0.5);
+const untouched = (s: EdlSegment) => !s.intent?.move && (!s.frame || isAutoFrame(s.frame) || (s.frame.zoom === 1 && s.frame.x === 0.5 && s.frame.y === 0.5));
 
 /** Whether segment i joins the one before it with a jump cut: the same clip, a hard cut. */
 const jumps = (segments: EdlSegment[], i: number) => i > 0 && segments[i].clipId === segments[i - 1].clipId && (segments[i].transition ?? "cut") === "cut";

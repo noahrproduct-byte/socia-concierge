@@ -13,6 +13,7 @@
 //              each specific to a clip and a moment, never generic, and every one optional.
 // No model call: it reads the cut and the clip cards SOCIA already made. Pure, unit-tested.
 
+import { afterEdit } from "./director";
 import { trustedWords } from "./speechTrust";
 import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
@@ -22,6 +23,7 @@ import { boxUnreadable, readableBox } from "./captionContrast";
 import { asksCleanLook, asksKeepAll, bareCovers, cameraMoments, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { askedSeconds } from "./profiles";
 import { MAX_BEATS } from "./scenes";
+import { captionsDrawn, clearLines, linePlace, linesUnderGraphics } from "./lineClear";
 import { resolveTheme } from "./themes/apply";
 import { asksMonochrome, colourParts, monochrome, monochromeNote } from "./palette";
 import { outputSpans } from "./outputTime";
@@ -60,7 +62,7 @@ function spokenSec(edl: Edl, byId: Map<string, ReviewClip>): number {
   return ms / 1000;
 }
 
-const lineSlot = (t: Edl["text"][number]) => t.slot ?? (t.role === "opening" ? "top" : t.role === "cta" ? "bottom" : "middle");
+const wordsOf = (clips: ReviewClip[]) => Object.fromEntries(clips.map((c) => [c.id, c.words ?? null]));
 
 /** A sound effect this close to an event is on it; this far, it is moved onto it. */
 const SFX_ON = 0.08, SFX_SNAP = 0.45;
@@ -93,6 +95,9 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
     if (t.end > total + 0.05) out.push({ id: `text-late-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} ran past the end of the video`, at: t.at });
     if (t.end - t.at < 0.6 && t.text.trim()) out.push({ id: `text-short-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} was on screen too briefly to read`, at: t.at });
   });
+  const words = wordsOf(clips), lineSlot = linePlace(edl, captionsDrawn(edl, words));
+  const under = new Set(linesUnderGraphics(edl, words).map((t) => t.id));
+  edl.text.forEach((t, i) => { if (under.has(t.id)) out.push({ id: `text-over-graphic-${t.id}`, target: t.id, area: "text", text: `Line ${i + 1} was on screen at the same time as a graphic`, at: t.at }); });
   for (let i = 0; i < edl.text.length; i++) for (let j = i + 1; j < edl.text.length; j++) {
     const a = edl.text[i], b = edl.text[j];
     if (a.text.trim() && b.text.trim() && lineSlot(a) === lineSlot(b) && overlap(a, b) > 0.2) out.push({ id: `text-overlap-${a.id}-${b.id}`, target: b.id, area: "text", text: `Lines ${i + 1} and ${j + 1} sat on top of each other`, at: b.at });
@@ -193,7 +198,7 @@ export type RepairOpts = { moments?: boolean };
 function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl: Edl; fixed: string[]; left: Finding[] } {
   const findings = technicalFindings(edl, clips);
   // Designed moments on camera are made here without being a finding (below), so a cut with only those to make goes on.
-  if (!findings.length && !(opts.moments && cameraMoments(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).length)) return { edl, fixed: [], left: [] };
+  if (!findings.length && !clearLines(edl, wordsOf(clips)).note && !(opts.moments && cameraMoments(edl, clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }))).length)) return { edl, fixed: [], left: [] };
   let out: Edl = { ...edl, text: [...edl.text] };
   const total = edl.segments.length ? timeline(edl).durationSec : 0;
   const fixed: string[] = [];
@@ -229,6 +234,7 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
       const id = f.target;
       const t = out.text.find((x) => x.id === id);
       if (!t) continue;
+      const lineSlot = linePlace(out, captionsDrawn(out, wordsOf(clips)));
       const slots = ["top", "middle", "bottom"] as const;
       const busy = new Set(out.text.filter((x) => x.id !== id && overlap(x, t) > 0.2).map(lineSlot));
       const free = slots.find((sl) => !busy.has(sl));
@@ -266,9 +272,13 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
       .map((b) => (sp.length ? { ...b, text: respell(b.text, sp), ...(b.label ? { label: respell(b.label, sp) } : {}), ...(b.items ? { items: b.items.map((x) => ({ ...x, text: respell(x.text, sp) })) } : {}) } : b));
     if (moments.length) { out = { ...out, scenes: [...(out.scenes ?? []), ...moments] }; fixed.push(`${moments.length} graphic${moments.length === 1 ? "" : "s"} on camera where a list, a figure or the name is said`); }
   }
+  // Title lines clear of every graphic, last, once all of them are placed (founder ad, 2026-12-14): the graphic stays,
+  // the line keeps the stretch no graphic is on, or goes.
+  const cleared = clearLines(out, wordsOf(clips));
+  if (cleared.note) { out = cleared.edl; fixed.push(cleared.note); }
   // The affected parts are checked again: what is still there is said, never fixed in a loop.
   const after = technicalFindings(out, clips);
-  return { edl: fixed.length ? out : edl, fixed, left: after };
+  return { edl: fixed.length ? (edl.segments.some((s) => s.intent) ? afterEdit(edl, out, wordsOf(clips)) : out) : edl, fixed, left: after };
 }
 
 /** A grade that really lifted the picture, not one that only corrected a colour cast. */

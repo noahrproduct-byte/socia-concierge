@@ -18,8 +18,8 @@ export type Band = { top: number; bottom: number };
 export type Look = { sec: number; head: Band | null };
 export type Sample = { sec: number; clipId: string; clipSec: number };
 
-const CARD: Record<ScenePlace, Band> = { top: { top: 0.12, bottom: 0.4 }, upper: { top: 0.27, bottom: 0.55 }, lower: { top: 0.5, bottom: 0.78 } };
-const SLOT: Record<"top" | "middle" | "bottom", Band> = { top: { top: 0.1, bottom: 0.24 }, middle: { top: 0.42, bottom: 0.58 }, bottom: { top: 0.68, bottom: 0.82 } };
+export const CARD: Record<ScenePlace, Band> = { top: { top: 0.12, bottom: 0.4 }, upper: { top: 0.27, bottom: 0.55 }, lower: { top: 0.5, bottom: 0.78 } };
+export const SLOT: Record<"top" | "middle" | "bottom", Band> = { top: { top: 0.1, bottom: 0.24 }, middle: { top: 0.42, bottom: 0.58 }, bottom: { top: 0.68, bottom: 0.82 } };
 const NEAR_SEC = 2.5;
 export const MAX_SAMPLES = 20;
 /** Shots looked at, at most: every shot of a cut up to this many. */

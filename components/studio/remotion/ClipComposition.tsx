@@ -21,13 +21,14 @@ import { vignette } from "@remotion/effects/vignette";
 import { noise } from "@remotion/effects/noise";
 import { chromaticAberration } from "@remotion/effects/chromatic-aberration";
 import { scanlines } from "@remotion/effects/scanlines";
-import { clipSecAt, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
+import { clipSecAt, footageFrames, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
 import { clipLevel, letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studioClips/look";
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
 import { placeOf } from "@/lib/studioClips/placement";
-import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type CaptionPosition, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { clearOfCards, heldPlaces } from "@/lib/studioClips/placeShots";
+import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, captionStyleOf, withCaptionStyle, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
@@ -48,7 +49,8 @@ import { RankingLayer } from "./RankingLayer";
 import { onStage, SceneLayer, StillCtx, splitShare } from "./SceneLayer";
 import { MotionLayer } from "./MotionLayer";
 import { coverSpans, respell } from "@/lib/studioClips/oneClip";
-import { clearOfLines, clearOfShown, shownWords } from "@/lib/studioClips/captionClear";
+import { clearOfLines, clearOfShown, linesClearOfGraphics, shownWords } from "@/lib/studioClips/captionClear";
+import { cardTime, endBeforeCard, linePlace } from "@/lib/studioClips/lineClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
@@ -410,9 +412,9 @@ const VOICE_FADE_FRAMES = 3;
 const VOICE_TAIL_FRAMES = 6;
 
 /** The track's caption style with this caption's own place, when SOCIA moved it (placement.ts captionPlaces). */
-function CaptionPlaced({ style, place, children }: { style: EdlStyle; place?: CaptionPosition; children: (style: EdlStyle) => React.ReactNode }) {
-  const placed = useMemo(() => (place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style), [style, place]);
-  return <>{children(placed)}</>;
+function CaptionPlaced({ style, place, family, own, children }: { style: EdlStyle; place?: CaptionPosition; family: string; /** this caption's own style, on a cut whose captions were placed (edl.captionPlaces held or own): its look, in that place */ own?: CaptionStyleId; children: (style: EdlStyle, family: string) => React.ReactNode }) {
+  const placed = useMemo(() => captionStyleOf(place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style, own, true), [style, place, own]);
+  return <>{children(placed, placed.captions.preset === style.captions.preset ? family : familyFor(captionFontOf(placed)))}</>;
 }
 
 /**
@@ -670,7 +672,7 @@ function SegmentVideo({ s, src, effects, cssFilter, volume, muted, objectFit, st
       {pieces.map((p, i) => (
         // Each piece after the first loads before it is due, like a shot does: a speed ramp used to hitch where the rate changes.
         <Sequence key={i} from={p.at} durationInFrames={p.frames} premountFor={i ? Math.min(PREMOUNT_FRAMES, p.at) : undefined} name={`${p.rate}x`}>
-          <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={p.frames} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={p.volume} muted={muted} objectFit={objectFit} style={style} />
+          <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={footageFrames(p)} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={p.volume} muted={muted} objectFit={objectFit} style={style} />
         </Sequence>
       ))}
     </>
@@ -678,7 +680,7 @@ function SegmentVideo({ s, src, effects, cssFilter, volume, muted, objectFit, st
 }
 
 /**
- * One run of a clip at one rate. In the export: @remotion/media's decoder, frame-accurate, with the WebGL look.
+ * One run of a clip at one rate, for `frames` frames of its footage. In the export: @remotion/media's decoder, frame-accurate, with the WebGL look.
  * In the Player: the browser's video element, which buffers and seeks during the shot's premount so the cut
  * lands on a drawn frame (the decoder started at the cut and left ~0.4 s of black at every join: bug 37);
  * the look is a CSS filter there, and playback pauses to buffer rather than skipping.
@@ -938,9 +940,6 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // The Editorial theme's captions sit lower left, away from any line, so they stay up there too.
   const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
   const pages = useMemo(() => (captionsOn ? clearOfText(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
-  void pages; // kept as it is for the key-word parity check (lib/studioClips/__mainSnapshot__/sourceFacts.ts)
-  // What is drawn: the same pages, but a quickly said word keeps its caption (captionClear.ts; the line above is pinned).
-  const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
   // With the scenes behind the person: the stretch of each cut a scene runs over, where the person is drawn again on top.
@@ -953,10 +952,20 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
+  // Title lines are never drawn over a graphic or another line in their place, and end when the ending card comes on (lineClear.ts): the
+  // check repairs the saved cut; this holds for a cut saved before it or changed since. Only what is drawn here counts.
+  const livePages = pages.length > 0;
+  const busyKey = JSON.stringify([...cards, ...fxSpans].map((sp) => ({ at: sp.from / fps, end: (sp.from + sp.durationInFrames) / fps })));
+  const lines = useMemo(() => linesClearOfGraphics(endBeforeCard(edl.text, cardTime(edl)), JSON.parse(busyKey) as { at: number; end: number }[], linePlace(edl, livePages), true), [edl, busyKey, livePages]);
+  const lined = useMemo(() => ({ ...edl, text: lines }), [edl, lines]);
+  // What is drawn: the same pages, but a quickly said word keeps its caption (captionClear.ts; the line above is pinned).
+  const shown = useMemo(() => (captionsOn ? clearOfLines(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? lined : { text: [] }, fps, cardFrom) : []), [edl, lined, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
   // A caption whose words a graphic on screen already shows is left out: the same words are never stacked twice.
   // Effects count too (founder ad rerun, 2026-12-14: "Expensive agencies" on a card pair and again in the captions),
   // except those that type or spell their words out: the caption carries them until they are written.
-  const unshown = clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) })));
+  // Where SOCIA places the captions (placeShots.ts): one place a shot, off the face, worked out from this cut as it is now.
+  const places = useMemo(() => heldPlaces(edl, Object.values(sources), words), [edl, sources, words]);
+  const unshown = clearOfCards(clearOfShown(shown, [...cards, ...fxSpans.filter((sp) => !TYPED_FX.has(sp.scene.fx!))].map((sp) => ({ from: sp.from, to: sp.from + sp.durationInFrames, text: shownWords(sp.scene) }))), edl, words, places);
   // Reduced motion, in the Player only: graphic cards are drawn landed. The export never reads it, so it draws as before.
   const still = Boolean(preview) && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Covered footage (oneClip.ts) is never drawn again as a person cut out of it, in front of a graphic.
@@ -1040,7 +1049,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <Audio src={SFX_WHOOSH} volume={SFX_LEVEL} />
         </Sequence>
       ))}
-      {theme?.audio.pops && [...edl.text.filter((t) => t.text.trim()).map((t) => ({ id: t.id, at: secToFrames(t.at) })), ...(card ? [{ id: "ending", at: Math.max(0, tl.durationFrames - END_FRAMES + END_SOFTEN_FRAMES + 4) }] : [])].map((p) => (
+      {theme?.audio.pops && [...lines.filter((t) => t.text.trim()).map((t) => ({ id: t.id, at: secToFrames(t.at) })), ...(card ? [{ id: "ending", at: Math.max(0, tl.durationFrames - END_FRAMES + END_SOFTEN_FRAMES + 4) }] : [])].map((p) => (
         // A soft pop as a line or the ending lands (the hand-cut rug reels): a short sine, made with ffmpeg.
         <Sequence key={`pop-${p.id}`} from={p.at} durationInFrames={POP_FRAMES} name="pop">
           <Audio src={SFX_POP} volume={POP_LEVEL} />
@@ -1103,11 +1112,11 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
           <LowerThird name={edl.lowerThird.name} line={edl.lowerThird.line} theme={theme} fontFamily={fontFamily} />
         </Sequence>
       )}
-      {theme?.layout.dateStamp && <Sequence from={0} durationInFrames={tl.durationFrames} name="rec"><DateStamp fontFamily={fontFamily} color={theme.color.text} hideFrames={edl.text.filter((t) => t.text.trim()).map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
+      {theme?.layout.dateStamp && <Sequence from={0} durationInFrames={tl.durationFrames} name="rec"><DateStamp fontFamily={fontFamily} color={theme.color.text} hideFrames={lines.filter((t) => t.text.trim()).map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
       {logo?.corner
         ? <Sequence from={0} durationInFrames={tl.durationFrames} name="logo"><LogoCorner src={logo.src} until={logo.ending ? Math.max(8, tl.durationFrames - LOGO_END_FRAMES) : tl.durationFrames + 99} /></Sequence>
         : theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
-      {edl.stopwatch && <Sequence from={0} durationInFrames={tl.durationFrames} name="stopwatch"><StopwatchCorner stopwatch={edl.stopwatch} quiet={tl.segments.filter((s) => s.volume !== 0 && (sources[s.clipId]?.words ?? []).some((w) => w.endMs / 1000 > s.in && w.startMs / 1000 < s.out)).map((s) => [s.startSec, s.startSec + s.durationFrames / FPS] as [number, number])} stopSec={stopwatchStopSec(tl.segments.length > 1 ? tl.segments[tl.segments.length - 1].startSec : null, tl.durationSec)} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} dodge={edl.text.filter((t) => t.text.trim() && (t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot)) === "top").map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
+      {edl.stopwatch && <Sequence from={0} durationInFrames={tl.durationFrames} name="stopwatch"><StopwatchCorner stopwatch={edl.stopwatch} quiet={tl.segments.filter((s) => s.volume !== 0 && (sources[s.clipId]?.words ?? []).some((w) => w.endMs / 1000 > s.in && w.startMs / 1000 < s.out)).map((s) => [s.startSec, s.startSec + s.durationFrames / FPS] as [number, number])} stopSec={stopwatchStopSec(tl.segments.length > 1 ? tl.segments[tl.segments.length - 1].startSec : null, tl.durationSec)} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} dodge={lines.filter((t) => t.text.trim() && (t.slot ?? (isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId].slot : presetForRole(t.role).slot)) === "top").map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
       {music && (
         <Sequence from={0} durationInFrames={tl.durationFrames} name="soundtrack">
           <Audio
@@ -1128,11 +1137,11 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         );
       })}
       <AudioLayers mix={edl.audioMix} fps={fps} cutFrames={tl.durationFrames} speech={spoken} base={(t) => (music ? music.musicVolume * Math.min(music.duck && spoken.length ? duckLevel(t, spoken) : 1, underVoiceover(t)) : 0) + (voice && voiceSp.some((v) => t >= v.start && t < v.end) ? voice.volume : 0)} />
-      {edl.text.filter((t) => t.text.trim()).map((t) => (
+      {lines.filter((t) => t.text.trim()).map((t) => (
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
-        <Sequence key={t.id} from={secToFrames(t.at)} durationInFrames={Math.max(1, secToFrames(t.end - t.at))} premountFor={PREMOUNT_FRAMES} name={`text · ${presetOf(t).label}`}>
-          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && shown.length > 0} rule={theme?.typography.titleRule} pill={theme?.typography.titlePill} follow={edl.textLook === "clean"} />
+        <Sequence key={t.id} from={secToFrames(t.at)} durationInFrames={Math.max(1, secToFrames(t.end) - secToFrames(t.at))} premountFor={PREMOUNT_FRAMES} name={`text · ${presetOf(t).label}`}>
+          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={livePages} rule={theme?.typography.titleRule} pill={theme?.typography.titlePill} follow={edl.textLook === "clean"} />
         </Sequence>
       ))}
       {ranking && <RankingLayer ranking={ranking} fontFamily={fontFamily} />}
@@ -1202,7 +1211,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {unshown.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
-          <CaptionPlaced style={style} place={placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (
+          <CaptionPlaced style={style} place={p.place ?? placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)} family={captionFamily} own={edl.captionPlaces?.held || edl.captionPlaces?.own ? edl.captionOverrides?.[p.key]?.preset : undefined}>{(style, captionFamily) => (
             <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
           )}</CaptionPlaced>
         </Sequence>

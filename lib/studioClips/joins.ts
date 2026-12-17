@@ -15,6 +15,7 @@
 // A person who names a transition in their own words keeps every join as
 // given. Pure, unit-tested (joins.test.ts).
 import type { ClipForEdl } from "./edl";
+import { blends, without, type SegmentIntent } from "./director";
 import type { TransitionKind } from "./types";
 
 /** Speech this close to a join (seconds, either side) counts as talking across it. */
@@ -24,11 +25,12 @@ export const DISSOLVE_MIN_SHOT_SEC = 2.5;
 /** The same clip has to skip ahead more than this for a dissolve not to ghost the same picture. */
 export const DISSOLVE_MIN_SKIP_SEC = 3;
 
-export type JoinWhy = "asked" | "speech" | "skip" | "montage" | "style" | "quick" | "near";
+export type JoinWhy = "asked" | "directed" | "speech" | "skip" | "montage" | "style" | "quick" | "near";
 export type Join = { index: number; transition: TransitionKind; why: JoinWhy };
 
 export const JOIN_WHY: Record<JoinWhy, string> = {
   asked: "the transition you asked for",
+  directed: "chosen for this moment",
   speech: "someone is talking here, so a hard cut keeps the words clear",
   skip: "the shot skips ahead, so a short dissolve shows the time passing",
   montage: "a new shot, joined with a short soft dissolve",
@@ -40,7 +42,7 @@ export const JOIN_WHY: Record<JoinWhy, string> = {
 /** The words a person named that mean they chose the joins themselves. */
 const ASKED = /\b(whip|zoom|hard cuts?|jump cuts?|no transitions?|dissolves?|crossfades?)\b/i;
 
-type Seg = { clipId: string; in: number; out: number; transition?: TransitionKind; voiceTail?: number };
+type Seg = { clipId: string; in: number; out: number; transition?: TransitionKind; voiceTail?: number; intent?: SegmentIntent };
 
 /** Whether a word of this clip is being said within `pad` seconds of time `t`. */
 function talkingAt(clip: Pick<ClipForEdl, "words"> | undefined, t: number, side: "before" | "after", pad = SPEECH_AT_JOIN_SEC): boolean {
@@ -62,6 +64,12 @@ export function decideJoins<T extends Seg>(segments: T[], clips: Pick<ClipForEdl
     if (!i) { const { transition: _t, ...rest } = s; void _t; return rest as T; }
     const prev = segments[i - 1];
     const speech = Boolean(prev.voiceTail) || talkingAt(byId.get(prev.clipId), prev.out, "before") || talkingAt(byId.get(s.clipId), s.in, "after");
+    // A join chosen for a reason stays, unless it would play two voices at once (director.ts).
+    if (s.intent?.join && !(speech && blends(s.transition))) {
+      joins.push({ index: i, transition: s.transition ?? "cut", why: "directed" });
+      return s;
+    }
+    s = without(s, "join");
     if (speech) {
       joins.push({ index: i, transition: "cut", why: "speech" });
       const { transition: _t, ...rest } = s; void _t;
@@ -89,7 +97,7 @@ export function decideJoins<T extends Seg>(segments: T[], clips: Pick<ClipForEdl
 
 /** One line for the cut's notes: how the joins were chosen. "" when there is only one shot. */
 export function joinsNote(joins: Join[]): string {
-  if (!joins.length || joins.every((j) => j.why === "asked")) return "";
+  if (joins.every((j) => j.why === "asked" || j.why === "directed")) return "";
   const n = (why: JoinWhy) => joins.filter((j) => j.why === why).length;
   const soft = n("skip") + n("montage"), hard = n("speech"), styled = n("style"), sharp = n("quick") + n("near");
   const parts = [

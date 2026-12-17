@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
-import { completeClip, deleteClip, type CompleteInput } from "@/lib/studioClips/server";
+import { completeClip, deleteClip, saveHeads, type CompleteInput } from "@/lib/studioClips/server";
 import type { ClipFacts } from "@/lib/studioClips/types";
 import { isOwnPath } from "@/lib/storagePaths";
 import { errorResponse } from "@/lib/dbError";
@@ -14,6 +14,7 @@ export const runtime = "nodejs";
 // One clip.
 //   GET -> { url, name }: a short-lived link to the clip's own file, so the Video editor can read it as a reference
 //   PATCH { sourcePath, frames: [{t, path}], audioPath, facts } -> the clip, now uploaded
+//   PATCH { heads: [{t, head}] } -> { ok }: where the person's head is in its stills, for accounts SOCIA directs for
 //   DELETE -> { ok } (its footage leaves storage; the project needs a new Understand)
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -47,7 +48,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx, viewerId } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as Partial<CompleteInput> | null;
+  const body = (await req.json().catch(() => null)) as (Partial<CompleteInput> & { heads?: unknown }) | null;
+  // Where the head is in the clip's stills (lib/studioClips/measureHeads.ts): added to what is known of it, nothing else changes.
+  if (body && Array.isArray(body.heads) && body.sourcePath === undefined) {
+    try {
+      return NextResponse.json({ ok: await saveHeads(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.heads) });
+    } catch (e) {
+      return errorResponse("studio/clips/[id]", e);
+    }
+  }
   if (!body || typeof body.sourcePath !== "string" || !Array.isArray(body.frames)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   // The browser may only point at objects under its own uid prefix.
   const mine = (p: unknown) => typeof p === "string" && isOwnPath(p, [viewerId]) && p.split("/")[2] === id;

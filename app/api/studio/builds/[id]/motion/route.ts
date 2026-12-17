@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { headSpans } from "@/lib/studioClips/heads";
 import { cutAfter, recordFor, withSteps } from "@/lib/studioTrace/record";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
@@ -28,13 +29,14 @@ export const maxDuration = 300;
 // and takes its result, and a design whose review is due is reviewed even after a reload. A step that fails is over:
 // the cut is never designed (or paid for) twice; the automatic check then runs as it would without designs.
 // Off unless STUDIO_MOTION_SPEC is "1", or "accounts" with this owner listed in STUDIO_MOTION_SPEC_ACCOUNTS (lib/motionSpec/
-// server.ts motionSpecOn; unset in production): every step is a paid Opus call.
+// server.ts motionSpecOn): every step is a paid Opus call.
 
-/** Designs and reviews in one hour per person, on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
+/** Designs and reviews in one hour per account (a team shares them), on top of the plan's monthly AI ceiling (lib/rateLimit.ts AI_BUCKETS). */
 const PER_HOUR = 6;
 const MAX_FRAME_CHARS = 200_000;
-/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): 30 days, so even if the
- *  cut's record were lost to a write racing it, the step is never paid for twice. */
+/** How long a step's claim on a cut holds (socia_rate_hit, shared by every server process): it stops two
+ *  requests at once. The nightly clean-up of counters (supabase/ai-assistants.sql) can drop it after a day, so the cut's own
+ *  record is what keeps a step from being paid for again later. */
 const CLAIM_SECONDS = 30 * 24 * 3600;
 /** The latest a waiting request stops waiting, from the request's own start: a clean answer well inside maxDuration. */
 const WAIT_UNTIL_MS = 280_000;
@@ -86,7 +88,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       // Designed already (a reload between the steps): the editor goes on to the review. Under way: wait for it.
       if (due === "review") return NextResponse.json({ edl });
       if (due === "wait") return await waitPast("wait");
-      // Never started, on a cut SOCIA made, unchecked and never saved since (lib/studioClips/server.ts motionWanted).
+      // Never started, on a cut SOCIA made, unchecked and changed by nobody since (lib/studioClips/server.ts motionWanted).
       if (due !== "design" || !data.motionDesign) return NextResponse.json({ done: true });
     } else if (due !== "review") return NextResponse.json({ done: true });
     const frames: MotionFrame[] = step === "review" ? framesOf(body?.frames) : [];
@@ -106,7 +108,8 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     if (step === "design") await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "running", at: now() });
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
-    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "" });
+    const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
+    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "", heads: headSpans(edl, data.sources) });
     const call = { ownerId: ctx.ownerId };
 
     if (step === "design") {
@@ -116,7 +119,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       const done: Executed[] = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
       if (!done.length && tried.length) throw (tried[0] as PromiseRejectedResult).reason;
       const scenes = motionScenes(done);
-      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }) : null;
+      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }, words) : null;
       if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
       paying = false;
       cutAfter("Placed the designed moments", out ?? edl, done.map((d) => ({ at: d.moment.at, why: d.moment.why, made: Boolean(d.spec), tries: d.tries, errors: d.errors })));
@@ -141,7 +144,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     }))).filter((s): s is EdlScene => s != null);
     // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill); the review replaces
     // no card (one over a moment now was put there since the design).
-    const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }) : null;
+    const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }, words) : null;
     if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
     paying = false;
     cutAfter("Designed moments after their review", out ?? edl, { verdicts });
