@@ -53,6 +53,7 @@ export type TaskSpec = {
 export const TASKS = {
   // ---------------------------------------------------------------- Ask SOCIA
   ask: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "medium", maxTokens: 16000, background: "no", where: "app/api/ask/route.ts (answer and repair)", candidate: "effort low on answers with no draft" },
+  manager: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "medium", maxTokens: 6000, background: "no", where: "app/api/manager/ask/route.ts (SOCIA Manager conversation, streamed)", candidate: "effort low" },
   ask_intent: { tier: "light", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "low", maxTokens: 400, background: "no", where: "lib/research/readIntent.ts", candidate: "claude-haiku-5-5, effort low" },
 
   // ---------------------------------------------------------------- Writing

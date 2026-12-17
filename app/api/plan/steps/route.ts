@@ -6,6 +6,7 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { APIError } from "@anthropic-ai/sdk";
 import { StepError } from "@/lib/planSteps";
+import { cleanWeekOf } from "@/lib/planWeek";
 import { cleanPlanReferences } from "@/lib/planReferences";
 import { acceptStep, editStep, retryStep, rewriteStep, startStepPlan, stepPlan, pickEarlierStep } from "@/lib/planStepsServer";
 import type { GenerateInput, IdeaCard } from "@/lib/schema";
@@ -101,6 +102,7 @@ export async function POST(req: Request) {
         audienceWindows: typeof form.audienceWindows === "string" ? form.audienceWindows : undefined,
         onCamera: typeof form.onCamera === "number" ? form.onCamera : undefined, animated: typeof form.animated === "number" ? form.animated : undefined,
         skipCompetitors: Array.isArray(form.skipCompetitors) ? form.skipCompetitors : undefined,
+        weekOf: cleanWeekOf(form.weekOf) ?? undefined,
       };
       const started = await startStepPlan(w.ctx, input);
       return NextResponse.json({ plan: started.plan, usage: started.usage });

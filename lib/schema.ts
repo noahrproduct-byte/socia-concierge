@@ -11,6 +11,8 @@ export type Deliverable = {
   headline: string; // one-line diagnosis
   /** The person's own ideas (lib/planIdeas.ts) that no post of this plan was made from. Set by SOCIA, not the model. */
   ideasLeft?: string[];
+  /** The Monday of the week this plan was asked for by name (lib/planWeek.ts). Absent: worked out from when it was made. */
+  weekOf?: string;
   /** A plan built one day at a time (lib/planSteps.ts): where each day stands. Absent on plans built in one go. */
   build?: PlanBuild;
   auditSummary: string; // 2-4 sentence plain-English read
@@ -338,6 +340,8 @@ export type GenerateInput = {
   onCamera?: number;
   /** How many animated posts this week (lib/animated/planPosts.ts). Unset: the brand's animated setting. */
   animated?: number;
+  /** The Monday of the week asked for by name ("next week"), as YYYY-MM-DD (lib/planWeek.ts). Unset: worked out from today. */
+  weekOf?: string;
   /** Competitors (handles) the person unticked on the form: left out of this plan. */
   skipCompetitors?: string[];
 };

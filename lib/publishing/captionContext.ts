@@ -22,6 +22,7 @@ import { mentionsIn } from "./people";
 import { businessLocations, locationInstruction, performanceFacts, type LocationFact, type PastPost, type PerformanceFacts, type WorkspaceFact } from "./captionRules";
 import { PLATFORM_LABEL, type Platform } from "./types";
 import { trustedTtVideos } from "../metrics/tiktok";
+import { managerLines } from "../manager/memory";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -196,6 +197,7 @@ export function captionContextFrom(src: CaptionSources, input: CaptionInput, wor
     bd?.voice ? `Brand voice: ${clip(bd.voice, 80)}` : null,
     bd?.website ? `Website: ${clip(bd.website, 120)}` : null,
     bd?.avoid ? `Words/topics to AVOID (hard rule): ${clip(bd.avoid, 300)}` : null,
+    ...managerLines(bd?.manager),
   ].filter(Boolean) as string[];
   if (brandLines.length) {
     sections.push(`# The brand (saved by the user in SOCIA)\n${brandLines.join("\n")}`);

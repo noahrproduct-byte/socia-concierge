@@ -46,6 +46,8 @@ export type DiscoveryInput = {
   memory: BrandMemory;
   preferences: { contentTypes: ContentType[]; platforms: string[]; reuse: "never" | "new_concepts" };
   business: { niche: string | null; goals: string | null };
+  /** What the customer told SOCIA Manager they like or don't want (lib/manager/memory.ts managerLines). */
+  told?: string[];
   /** What earlier decisions and results suggest (lib/autopilot/learning.ts), already worded as correlation. */
   learned: string[];
 };
@@ -65,6 +67,7 @@ export function discoveryMessage(input: DiscoveryInput, clips: Observation[]): s
   lines.push(input.preferences.reuse === "never" ? "Do not reuse a clip that is already in a made video." : "A clip already used may be used again only in a clearly different concept.");
   if (input.memory.confirmed.length) lines.push(`Facts the customer confirmed: ${input.memory.confirmed.join("; ")}.`);
   if (input.memory.wrong.length) lines.push(`The customer said these are WRONG; never assume them: ${input.memory.wrong.join("; ")}.`);
+  if (input.told?.length) lines.push(...input.told);
   if (input.learned.length) lines.push(`From earlier decisions and results (patterns, not proof): ${input.learned.join(" ")}`);
   lines.push("", `Footage library (${clips.length} clips):`);
   clips.forEach((o, i) => lines.push(promptLine(`c${i + 1}`, o)));

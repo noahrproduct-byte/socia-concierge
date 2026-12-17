@@ -9,6 +9,7 @@
 import type { Deliverable } from "./schema";
 import type { ScheduledPost } from "./scheduling";
 import { postForItem, publishedDestinations, stateOf, type DestinationLite } from "./planOutcomes";
+import { weekMade } from "./planWeek";
 import { cleanPosted, plannedDateOf, PLATFORM_WORD, postKey, type PlanPosted, type PostPlatform } from "./planPosted";
 import { planStatus, type PlanStatus } from "./planStage";
 
@@ -61,7 +62,7 @@ export type OutsideEntry = { key: string; at: string; title: string; url: string
  * labelled (`labelled`, its id); one SOCIA scheduled or published already shows as itself; only a video with no
  * Calendar entry gets a read-only card. Nothing here creates, changes or removes a Calendar entry.
  */
-export function outsideEntries(plans: { id: string; created_at: string; data: { weeklyPlan?: Item[] } | null }[], rows: Row[], dests: DestinationLite[] = []): { outside: OutsideEntry[]; labelled: Set<string> } {
+export function outsideEntries(plans: { id: string; created_at: string; data: { weeklyPlan?: Item[]; weekOf?: string } | null }[], rows: Row[], dests: DestinationLite[] = []): { outside: OutsideEntry[]; labelled: Set<string> } {
   const outside: OutsideEntry[] = [];
   const labelled = new Set<string>();
   const seen = new Set<string>();
@@ -80,7 +81,7 @@ export function outsideEntries(plans: { id: string; created_at: string; data: { 
         seen.add(k);
       }
       // The platform's date when there is one; a mark with no date sits on its planned day, not the day it was marked.
-      const planned = plannedDateOf(pl.created_at, it.day);
+      const planned = plannedDateOf(weekMade(pl), it.day);
       outside.push({
         key: `${pl.id}:${it.id ?? it.day}`,
         at: mark.publishedAt ?? (planned && planned.getTime() <= Date.parse(mark.at) ? planned.toISOString() : mark.at),

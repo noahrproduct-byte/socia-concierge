@@ -4,6 +4,7 @@
 // cached for an hour, so a plan's many small calls pay full price for that context once (Noah, 2026-11-23).
 // Every call logs its token use and cache reads under [plan-steps], so the savings can be checked.
 // Server only.
+import { askedWeek } from "./planWeek";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
 import { TASKS, type TaskId } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
@@ -163,7 +164,7 @@ export async function startStepPlan(ctx: Ctx, form: GenerateInput, now = new Dat
     const data: Deliverable = {
       clientHandle: input.clientHandle, niche: input.niche, platform: input.platform,
       headline: "", auditSummary: "", strengths: [], problems: [], topFixes: [], competitorInsights: [], weeklyPlan: [],
-      build, ...(left.length ? { ideasLeft: left } : {}),
+      build, ...(askedWeek(form.weekOf, now) ? { weekOf: askedWeek(form.weekOf, now)! } : {}), ...(left.length ? { ideasLeft: left } : {}),
       ...(bundle.evidence ? { evidenceUsed: { ...bundle.evidence.used, references: 0 } } : {}),
     };
     const saved = await savePlan(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, input, data);

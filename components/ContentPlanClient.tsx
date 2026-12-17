@@ -1,5 +1,6 @@
 "use client";
 
+import { cleanWeekOf, weekMade } from "@/lib/planWeek";
 import { PLATFORM_WORD, plannedDateOf, postKey, postedFromPlatform, strongMatch, type OwnPost, type PostPlatform } from "@/lib/planPosted";
 import ImproveDialog from "@/components/plan/ImproveDialog";
 import { mergeBeats } from "@/lib/planImprove";
@@ -227,10 +228,14 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         const plans: SavedPlan[] = j.plans ?? [];
         setHistory(plans); setOutcomes(Array.isArray(j.outcomes) ? j.outcomes : []);
         // Coming back to the page shows the plan that was open (or the newest one), not an empty stage.
+        // A link to one plan (?plan=<id>, from SOCIA Manager) opens it; otherwise the one that was open, or the newest.
         let want: string | null = null;
+        let linked: string | null = null;
+        try { linked = new URLSearchParams(window.location.search).get("plan"); } catch { /* no-op */ }
         try { want = localStorage.getItem(OPEN_KEY); } catch { /* storage may be off */ }
-        const open = plans.find((p) => p.id === want) ?? plans[0];
-        if (open) setResult((r) => r ?? { data: open.data, id: open.id });
+        const open = plans.find((p) => p.id === linked) ?? plans.find((p) => p.id === want) ?? plans[0];
+        if (linked && plans.some((p) => p.id === linked)) { setResult({ data: open.data, id: open.id }); window.history.replaceState(null, "", "/plan"); }
+        else if (open) setResult((r) => r ?? { data: open.data, id: open.id });
       })
       .catch(() => {});
   }, []);
@@ -536,7 +541,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
               setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
             }} />
           ) : result ? (
-            <Report data={result.data} planId={result.id} createdAt={history.find((h) => h.id === result.id)?.created_at ?? null} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={wsPost} onOpenWorkspace={(id) => openVideoWs(id)} />
+            <Report data={result.data} planId={result.id} createdAt={((h) => (h ? weekMade(h) : null))(history.find((h) => h.id === result.id))} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={wsPost} onOpenWorkspace={(id) => openVideoWs(id)} />
           ) : (
             <div className="cpl-empty">
               <div className="cpl-empty-ico">
@@ -795,7 +800,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     const forWeek = new Date(mondayOf(made).getTime() + (made.getDay() === 0 || made.getDay() >= 4 ? 7 : 0) * DAY_MS);
     return forWeek.getTime() < mondayOf(new Date()).getTime() ? forWeek.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
   })();
-  const planWeekStart = (now: Date) => new Date(mondayOf(now).getTime() + (now.getDay() === 0 || now.getDay() >= 4 ? 7 : 0) * DAY_MS);
+  // A plan asked for by name ("next week") goes on that week while it is still ahead (lib/planWeek.ts).
+  const planWeekStart = (now: Date) => {
+    const asked = cleanWeekOf(data.weekOf) ? mondayOf(new Date(`${data.weekOf}T12:00:00.000Z`)) : null;
+    if (asked && asked.getTime() >= mondayOf(now).getTime()) return asked;
+    return new Date(mondayOf(now).getTime() + (now.getDay() === 0 || now.getDay() >= 4 ? 7 : 0) * DAY_MS);
+  };
   const reject = async (i: number, reasons: string[], note: string | null, replace: boolean) => {
     const item = data.weeklyPlan[i];
     setRejecting(null);
@@ -915,8 +925,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     try {
       const now = new Date();
       // Thursday or later (or Sunday): most of this week is gone, use next.
-      const nextWeek = now.getDay() === 0 || now.getDay() >= 4;
-      const weekStart = new Date(mondayOf(now).getTime() + (nextWeek ? 7 : 0) * DAY_MS);
+      const weekStart = planWeekStart(now);
       // Only days still waiting for a decision: a day turned down never goes
       // on the Calendar, and one already approved or placed is never placed a
       // second time (in a later week, or at a different hour).

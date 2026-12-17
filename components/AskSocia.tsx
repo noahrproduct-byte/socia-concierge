@@ -50,7 +50,7 @@ type AskResult =
   | { ok: false; planError: PlanError };
 
 /** Throws on ordinary failures; a plan limit comes back as a result so the drawer can render the notice. */
-async function askApi(context: AskContext, messages: AskMessage[], onText?: (text: string) => void): Promise<AskResult> {
+export async function askApi(context: AskContext, messages: AskMessage[], onText?: (text: string) => void): Promise<AskResult> {
   const newPosts = messages.flatMap((m) => m.drafts ?? []).slice(-MAX_FOOTAGE * 4);
   const rated = ratedVideos();
   const res = await fetch("/api/ask", {
@@ -105,7 +105,7 @@ function nextSteps(a: AskAnswer): string[] {
   return ["Only the spoken lines", "Show the filming guide", "Make it more storytelling"];
 }
 
-function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned, onAddClips, onAsk, onChoose, chosen, editorRef }: {
+export function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned, onAddClips, onAsk, onChoose, chosen, editorRef }: {
   a: AskAnswer; onProposal?: ProposalHandler; applied: Record<string, string>; setApplied: (k: string, v: string) => void;
   /** On the latest answer only: send a follow-up. */
   onAsk?: (text: string, opts?: { moreRefs?: string[] }) => void;
@@ -516,7 +516,8 @@ export function AskHost({ workspaceId = null }: { workspaceId?: string | null })
 
   return (
     <>
-      <button type="button" className="s-btn s-btn--secondary s-ask" onClick={() => openWith({})} aria-label="Ask SOCIA"><BrandMark size={16} /> <span>Ask SOCIA</span></button>
+      {/* The way into SOCIA Manager (/manager). Page buttons, links and the command menu still open the drawer here, with the page as context. */}
+      <Link href="/manager" className="s-btn s-btn--secondary s-ask" aria-current={pathname === "/manager" ? "page" : undefined}><BrandMark size={16} /> <span>SOCIA Manager</span></Link>
       {/* The drawer renders on <body>: the top bar's blur makes it the containing
           block for anything fixed inside it, which pinned them to the bar instead of the window. */}
       {mounted && createPortal(

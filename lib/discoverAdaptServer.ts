@@ -33,7 +33,7 @@ export function businessFrom(detail: BrandDetail | null, niche: string | null, n
     ...brandLines({
       handle: name ?? null, niche, description: d.description ?? null, specific: d.growth?.niche_path?.specific ?? null,
       audience: d.growth?.audience?.who ?? null, formats: Array.isArray(d.formats) ? (d.formats as never) : null, look: d.look ?? null,
-      voice: d.voice ?? null, location: d.location ?? null, avoid: d.avoid ?? null,
+      voice: d.voice ?? null, location: d.location ?? null, avoid: d.avoid ?? null, manager: d.manager,
     }),
     ...knowledgeLines(sanitizeKnowledge(d.knowledge)).slice(0, 16),
   ];
