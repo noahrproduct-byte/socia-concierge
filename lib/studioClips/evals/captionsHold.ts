@@ -36,12 +36,13 @@ export function captionsHold(edl: Edl, faces: Look[], clips: (HeadClip & { words
     const from = s.startFrame / FPS, to = (tl.segments[i + 1]?.startFrame ?? tl.durationFrames) / FPS;
     const here = (sec: number) => sec >= from && sec < to && !hidden.some((c) => sec >= c.at && sec < c.end);
     const places: CaptionPosition[] = [];
-    let face: Band | null = null, seen = 0, crossing = 0, worst = 0, expected = 0, astray = 0;
+    let face: Band | null = null, seen = 0, crossing = 0, worst = 0, expected = 0, found = 0, astray = 0;
     for (const d of drawn.filter((x) => here(x.sec))) {
       const head = faces.find((l) => Math.abs(l.sec - d.sec) < 0.02)?.head ?? null;
       // A caption the cut says is up, but for the frame it comes on and the one it goes.
       const page = pages.find((p) => d.sec * FPS >= p.from + 1 && d.sec * FPS < p.from + p.durationInFrames - 1);
-      if (page && read.some((l) => l.head && Math.abs(l.sec - d.sec) < 0.1)) expected += 1;
+      const due = Boolean(page && read.some((l) => l.head && Math.abs(l.sec - d.sec) < 0.1));
+      if (due) expected += 1;
       if (head) face = face ? { top: Math.min(face.top, head.top), bottom: Math.max(face.bottom, head.bottom) } : head;
       if (!d.band) continue;
       const place = placeAt(d.band, bands);
@@ -50,12 +51,13 @@ export function captionsHold(edl: Edl, faces: Look[], clips: (HeadClip & { words
       if (!head) continue;
       const over = Math.min(d.band.bottom, head.bottom) - Math.max(d.band.top, head.top);
       seen += 1;
+      if (due) found += 1;
       if (over > 0.005) { crossing += 1; worst = Math.max(worst, over); crossings.push({ sec: d.sec, place, over: Math.round(over * 1000) / 1000 }); }
     }
     checked += seen;
     if (places.length > 1) failed.push(`shot ${i + 1}: captions change place (${places.join(", then ")})`);
     if (astray) failed.push(`shot ${i + 1}: in ${astray} frames the captions are not drawn where the cut says they are`);
-    if (seen < expected * 0.6) failed.push(`shot ${i + 1}: a caption and a face seen together in ${seen} frames of about ${expected} that should have both, too few to say`);
+    if (found < expected * 0.7) failed.push(`shot ${i + 1}: a caption and a face seen together in ${found} frames of the ${expected} that should have both, too few to say`);
     if (worst > MARGIN) failed.push(`shot ${i + 1}: captions on the face, by up to ${(worst * 100).toFixed(1)}% of the frame`);
     return { shot: i + 1, from, to, places, face, expected, seen, crossing, worst: Math.round(worst * 1000) / 1000 };
   });

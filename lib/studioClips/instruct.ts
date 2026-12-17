@@ -12,7 +12,7 @@ import { afterEdit } from "./director";
 import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
-import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, autoPlace, ownPlace, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
+import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, autoPlace, ownPlace, preferPlace, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
 import { heldPlaces, toldPlace } from "./placeShots";
 import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type EndCard, type RegenerateDirective, type TransitionKind } from "./types";
 import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from "./themes/apply";
@@ -313,7 +313,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         if (told === "clear") out = autoPlace(out);
         const theirs = Boolean(at && out.captionPlaces?.own && told !== "theirs");
         if (theirs) skipped.push("where the captions sit: they stay where you put them");
-        else if (at) { if (told === "theirs") out = ownPlace(out, at); caps.position = at; patch.captionPosition = at; }
+        else if (at) { if (told === "theirs") out = ownPlace(out, at); else if (out.captionPlaces?.held) out = preferPlace(out, at); caps.position = at; patch.captionPosition = at; }
         const placed = !at || theirs ? null : out.captionPlaces?.held ? `${at} where that is clear of the face` : at;
         if (op.highlight) { caps.highlight = op.highlight; patch.highlight = op.highlight; }
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }

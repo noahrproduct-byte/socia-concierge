@@ -142,9 +142,9 @@ export function heldPlaces(edl: Edl, clips: HeadClip[], words: Words): (CaptionP
   return at?.held ? shotPlaces(edl, looksOf(edl, clips.map((c) => ({ ...c, heads: c.heads ?? c.drawHeads })), true), words) : null;
 }
 
-// A place read from the request is kept in every shot, face or no face, so it is read only from a plain instruction that
-// says nothing else: the whole clause has to be one. Anything less clear is left to the steps that read the request, and
-// the captions are then placed clear of the face.
+// People ask in more ways than any pattern knows, so what is read here is only the place SOCIA tries first (style.ts
+// preferPlace): it never puts captions on a face. It is read from a plain instruction that says nothing else: the whole
+// clause has to be one. Only the person's own hand on the finished cut pins a place (ownPlace).
 const CAPS = "(?:(?:all|big|bold|large|small|short|simple|clean|white|yellow|animated|some)\\s+)*(?:captions|subtitles|subs)";
 const AT = "(?:(?:at|on|in|to|near|along|towards?)\\s+)?(?:the\\s+)?(?:very\\s+)?(?<at>top|bottom|middle|cent(?:er|re)|lower third)(?:[- ]cent(?:er|re)(?:ed)?)?";
 const START = "^(?:(?:please|also|and|just|so|can you|could you|i want|i'd like|i would like|i need|with)\\s+)*";
@@ -161,12 +161,12 @@ const DO = [
 const BARE = [new RegExp(`${START}${CAPS}${GO}${AT}${END}`), new RegExp(`${START}(?<at>top|bottom|middle|cent(?:er|re))(?:[- ]cent(?:er|re)(?:ed)?)?\\s+(?:captions|subtitles)${END}`)];
 const VERB = "(?:please\\s+)?(?:put|place|set|position|have|keep|add|use|show|include|give|move|make|edit|cut|create|turn)\\b";
 /** The request talks about captions that are there already, somewhere else, or not wanted. */
-const ABOUT = /\b(?:already|existing|burn(?:ed|t)|baked|last time|used to|reference|original|most people|everyone|hates?|hated|dislike|ugly|annoying|remove|delete|hide|get rid)\b/;
+const ABOUT = /\b(?:already|existing|burn(?:ed|t)|baked|last time|used to|reference|original|most people|everyone|hates?|hated|dislike|avoid|don't like|do not like|don't do|do not do|ugly|annoying|remove|delete|hide|get rid)\b/;
 /** For part of the video, or on a condition: not a place for all of it. */
-const PART = /\b(?:if|when|whenever|unless|until|while|only|then|after|before|during|first|later|except|intro|hook|opening|ending|outro)\b/;
+const PART = /\b(?:if|when|whenever|unless|until|while|only|then|after|before|during|first|second|(?<!lower )third|last|start|end|seconds|scenes?|shots?|later|except|intro|hook|opening|ending|outro)\b/;
 /** Where the person asked for the captions, in their own words ("captions at the bottom"); null when they didn't plainly say, or said two places. */
 export function askedPlace(asked: string | null): CaptionPosition | null {
-  const all = (asked ?? "").toLowerCase().replace(/’/g, "'").replace(/\bon top of\b/g, "over"), said = new Set<CaptionPosition>();
+  const all = (asked ?? "").toLowerCase().replace(/’/g, "'").replace(/\bon top\b(?: of\b)?/g, "over"), said = new Set<CaptionPosition>();
   if (ABOUT.test(all)) return null;
   for (const [, sentence, end] of all.matchAll(/([^.!?;\n]+)([.!?;\n]*)/g)) {
     if (PART.test(sentence) || (end.includes("?") && !/^\s*(?:please\s+)?(?:can|could) you\b/.test(sentence))) continue;
@@ -182,13 +182,14 @@ export function askedPlace(asked: string | null): CaptionPosition | null {
   return said.size === 1 ? [...said][0] : null;
 }
 
-const NAMES: Record<CaptionPosition, RegExp> = { top: /\b(?:top|up|upper|higher|above)\b/, middle: /\b(?:middle|cent(?:er|re))\b/, lower: /\b(?:lower|down)\b/, bottom: /\b(?:bottom|down|lower)\b/ };
-/** In Tell SOCIA, whether `said` is the person choosing this place ("put them lower"), or asking for the captions off the face, which SOCIA does by placing them shot by shot. */
+const SPOT: Record<CaptionPosition, RegExp> = { top: /\btop\b/, middle: /\b(?:middle|cent(?:er|re))\b/, lower: /\blower third\b/, bottom: /\bbottom\b/ };
+const WAY: Record<CaptionPosition, RegExp> = { top: /\b(?:up|upper|higher|above)\b/, middle: /\b(?:up|down|higher|lower)\b/, lower: /\b(?:lower|down)\b/, bottom: /\b(?:down|lower)\b/ };
+/** In Tell SOCIA, whether `said` is the person choosing this place ("put them lower"), or only asking for the captions off the face ("move them down, they cover my face"), which SOCIA does by placing them shot by shot. */
 export function toldPlace(said: string, at: CaptionPosition): "theirs" | "clear" | null {
-  const words = said.toLowerCase();
-  if (askedPlace(words) === at) return "theirs";
-  if (/\b(?:face|faces|mouth|eyes?|chin|head|cover(?:s|ed|ing)?|block(?:s|ed|ing)?|in the way)\b/.test(words)) return "clear";
-  return NAMES[at].test(words) ? "theirs" : null;
+  const words = said.toLowerCase().replace(/\bon top\b(?: of\b)?/g, "over");
+  if (SPOT[at].test(words)) return "theirs";
+  if (/\b(?:face|faces|mouth|eyes?|chin|head)\b/.test(words)) return "clear";
+  return WAY[at].test(words) ? "theirs" : null;
 }
 
 /**
@@ -226,10 +227,10 @@ export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl;
   const moved = { scenes: 0, lines: 0, captions: false };
   const { captionPlaces: _before, ...bare } = edl;
   void _before;
-  // The captions are the person's to place when they said where, in the request or on the cut since.
+  // The captions are the person's to place when they put them somewhere on the cut. A place named in the request is tried first in every shot.
   const asked = edl.captionPlaces?.own || edl.captionPlaces?.held ? null : askedPlace(edl.brief ? storedAskedOf(edl.brief) : null);
-  const own = Boolean(edl.captionPlaces?.own || asked);
-  const placedBy = (e: Edl): Edl => ({ ...e, captionPlaces: { from: (e.style ?? LEGACY_STYLE).captions.position, at: {}, ...(own ? { own: true as const } : { held: true as const }) } });
+  const own = Boolean(edl.captionPlaces?.own), first = Boolean(asked || edl.captionPlaces?.asked);
+  const placedBy = (e: Edl): Edl => ({ ...e, captionPlaces: { from: (e.style ?? LEGACY_STYLE).captions.position, at: {}, ...(own ? { own: true as const } : { held: true as const, ...(first ? { asked: true as const } : {}) }) } });
   let out: Edl = bare;
   if (asked) {
     const st = edl.style ?? LEGACY_STYLE, over = edl.theme?.overrides as { typography?: Record<string, unknown> } | undefined;
@@ -270,7 +271,7 @@ export function placeShots(given: Edl, looks: Look[], words: Words): { edl: Edl;
   const style = out.style ?? LEGACY_STYLE, bands = captionBands(out), inIt = inWindow(out, looks, words);
   const heads = inIt.filter((l) => l.head), hits = (p: CaptionPosition) => heads.filter((l) => crossed(bands[p], [l]) > 0).length;
   const track = style.captions.position;
-  if (!own && hits(track) > heads.length / 2) {
+  if (!own && !first && hits(track) > heads.length / 2) {
     const next = (["lower", "bottom"] as const).reduce((b, p) => (hits(p) < hits(b) ? p : b));
     if (hits(next) < hits(track)) { moved.captions = true; out = { ...out, style: { ...style, captions: { ...style.captions, position: next } } }; }
   }

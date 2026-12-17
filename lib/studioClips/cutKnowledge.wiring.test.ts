@@ -1232,7 +1232,7 @@ describe("the decision record on the saved cut", () => {
         expect([e.captionPlaces, e.style!.captions.position]).toEqual([own, "top"]);
       }
       const asked = await again(own, { directive: "faster", ask: "Put the captions at the bottom" });
-      expect([asked.captionPlaces, asked.style!.captions.position]).toEqual([{ ...own, from: "bottom" }, "bottom"]);
+      expect([asked.captionPlaces, asked.style!.captions.position]).toEqual([{ from: "bottom", at: {}, held: true, asked: true }, "bottom"]);
       expect((await again({ from: "top", at: {}, held: true }, { directive: "faster" })).captionPlaces).toMatchObject({ held: true });
       const plain = (await again(undefined, { directive: "faster" })).captionPlaces;
       if (director) expect(plain).toMatchObject({ held: true });

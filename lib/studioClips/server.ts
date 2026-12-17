@@ -10,7 +10,7 @@ import { repairCut, reviewCut, type RepairOpts, type ReviewClip } from "./finish
 import { renderedReviewOn } from "./renderedReview"; import { makeReviewOn } from "./makeReviewModel";
 import { trustedTranscripts, trustedWords } from "./speechTrust";
 import { briefRequest, checkStory, cutText, remakeAsk, storyCheckOn, suggestionRequest, type StoryReview } from "./storyCheck";
-import { CAPCUT_STYLE, CLEAN_STYLE, keepOwn, ownPlace, type EdlStyle } from "./style";
+import { CAPCUT_STYLE, CLEAN_STYLE, keepOwn, preferPlace, type EdlStyle } from "./style";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLimit, type Entitlements } from "@/lib/entitlements";
 import { getProfile } from "@/lib/profile";
@@ -733,11 +733,11 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
   if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
   Object.assign(edl, numberEachShot(edl, person));
-  // Who places the captions stays as it was: where the person put them, unless this request names another place, or SOCIA shot by shot.
+  // Who places the captions stays as it was: the person where they put them, or SOCIA shot by shot. A place this request names is tried first.
   if (row.edl.captionPlaces?.own || row.edl.captionPlaces?.held) {
-    const { from, own } = row.edl.captionPlaces, next = askedPlace(args.ask ?? null);
-    const kept: Edl = { ...edl, captionPlaces: { from, at: {}, ...(own ? { own: true as const } : { held: true as const }) } };
-    Object.assign(edl, next ? ownPlace(kept, next) : keepOwn(kept));
+    const { from, own, asked } = row.edl.captionPlaces, next = askedPlace(args.ask ?? null);
+    const kept: Edl = { ...edl, captionPlaces: { from, at: {}, ...(own ? { own: true as const } : { held: true as const, ...(asked ? { asked: true as const } : {}) }) } };
+    Object.assign(edl, next ? preferPlace(kept, next) : keepOwn(kept));
   }
   offFaces(ownerId, edl, ordered);
   withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));

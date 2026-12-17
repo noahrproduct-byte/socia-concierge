@@ -170,12 +170,19 @@ describe("captions hold one place through each shot and stay off the face", () =
     // Told only that they cover the face, SOCIA places them again; told something else, they stay.
     expect(applyOps(theirs, move, inst, { person: "the captions cover my face" }).edl.captionPlaces).toMatchObject({ held: true });
     expect(applyOps(theirs, move, inst, { person: "make the captions easier to read" }).edl.captionPlaces).toMatchObject({ own: true, from: "bottom" });
-    for (const [said, at, is] of [["Captions should not be on top of my face", "lower", "clear"], ["move the captions to the bottom, they cover my face", "bottom", "theirs"], ["put them higher", "top", "theirs"], ["Captions should keep up with my voice", "lower", null]] as const) expect(toldPlace(said, at), said).toBe(is);
+    for (const [said, at, is] of [["Captions should not be on top of my face", "lower", "clear"], ["move the captions to the bottom, they cover my face", "bottom", "theirs"], ["put them higher", "top", "theirs"], ["the captions cover my logo, put them at the top", "top", "theirs"], ["Move the captions up, they cover the product", "top", "theirs"], ["move them down, they cover my face", "lower", "clear"], ["Captions should keep up with my voice", "lower", null]] as const) expect(toldPlace(said, at), said).toBe(is);
   });
-  it("a place asked for in the request is kept, through a change of look", () => {
+  it("a place asked for in the request is tried first in every shot, through a change of look, and is never put on the face", () => {
     const c = clip(still(0.2, 0.6)), brief = { prompt: "Make me an ad. Captions at the bottom.", asked: "Make me an ad. Captions at the bottom." } as unknown as Edl["brief"];
     const e = offFaceMeasured({ ...applyTheme(cut([seg("s1", 0, 12)], "lower"), THEMES[0]), brief }, [c])!.edl;
-    for (const x of [e, setThemeOverride(e, { color: { accent: "#ff0000" } })]) expect([...placesByShot(x, c)[0]]).toEqual(["bottom"]);
+    const words = { words: { c1: c.words } };
+    for (const x of [e, save(e, c), setThemeOverride(e, { color: { accent: "#ff0000" } }), ...THEMES.map((t) => applyTheme(e, t, words)).filter((t) => t.captions)]) expect([...placesByShot(x, c)[0]], x.theme!.id).toEqual(["bottom"]);
+    // The face is there: the captions are not, whatever the request was read as.
+    for (const asked of ["Captions at the top.", "The thing with captions at the top is they look cheap. Captions at the top, ugh"]) {
+      const high = clip(still(0.1, 0.4)), cutUp = cut([seg("s1", 0, 6), seg("s2", 10, 16), seg("s3", 20, 26)], "lower", { brief: { prompt: asked, asked } as unknown as Edl["brief"] }), f = offFaceMeasured(cutUp, [high])!.edl;
+      expect(onFace(f, high), asked).toBe(0);
+      expect(onFace(save(setThemeOverride(f, { typography: { captionPreset: "pop" } }, words), high), high), asked).toBe(0);
+    }
     const said = { top: ["Captions at the top", "put the captions up top", "top captions please", "add subtitles near the top of the screen"], lower: ["captions on the lower third"], middle: ["put the subtitles in the middle", "captions in the center, big and bold"],
       bottom: ["captions at the bottom of the video", "Captions at the bottom and don't cover my face", "put captions at the bottom, not over my face", "captions: bottom", "bottom-center captions", "Make it fast. Captions should always sit at the bottom please", "Make it fast, captions at the bottom, music on", "Can you put the captions at the bottom of the screen?", "move the captions down to the bottom"] };
     for (const [place, asks] of Object.entries(said)) for (const ask of asks) expect(askedPlace(ask), ask).toBe(place);
@@ -183,7 +190,8 @@ describe("captions hold one place through each shot and stay off the face", () =
       "show captions when I'm at the bottom of the stairs", "make captions for the part in the middle", "use bigger captions in the middle part", "captions in the middle of the video", "make the bottom captions bigger", "captions at the top, then captions at the bottom", "captions on top of the video",
       "My clip already has captions at the bottom, don't cover them", "There are already subtitles at the bottom of the screen", "Most people put captions at the bottom, I want mine at the top", "Last time you put captions at the bottom and they covered my product", "The reference has captions at the top. Make mine different",
       "Remove captions at the bottom", "Remove bottom captions", "I hate captions at the bottom", "captions at the bottom? no thanks", "Captions at the bottom. I hate that", "Center captions on the key words", "Write the caption at the top with a hook", "Put captions at the top for the intro", "Put captions at the top until I show the product",
-      "My clip has a logo, captions at the bottom and a watermark", "Captions at the bottom are hard to read", "Use the captions at the bottom", "Use the clip with captions at the top", "Someone put captions at the top", "If you add text, put captions at the top", null]) expect(askedPlace(no), String(no)).toBeNull();
+      "My clip has a logo, captions at the bottom and a watermark", "Captions at the bottom are hard to read", "Use the captions at the bottom", "Use the clip with captions at the top", "Someone put captions at the top", "If you add text, put captions at the top",
+      "Make it punchy. For the last clip, put the captions at the top", "In the second clip, put the captions at the top", "At the start, put captions at the top", "On the product shots, put captions at the top", "Cut the pauses and add captions on top", "Things to avoid:\ncaptions at the top\nfast cuts", "Things I don't like:\nCaptions at the bottom\nLoud music", null]) expect(askedPlace(no), String(no)).toBeNull();
   });
   it("a long clip, and one of two clips never measured: still one place a shot", () => {
     const sparse: ClipHead[] = Array.from({ length: 40 }, (_, i) => ({ t: i * 15, head: { top: 0.2, bottom: 0.5 } }));
@@ -343,6 +351,6 @@ describe("the bench's check", () => {
   it("fails when it saw too little: no face, no captions, or only a few of either", () => {
     const few = (n: number) => secs.map((sec, i) => ({ sec, head: i < n ? head : null }));
     for (const f of [[], few(0), few(1), few(8)]) expect(captionsHold(e, f, [c], drawn(() => here)).failed.length).toBeGreaterThan(0);
-    for (const n of [0, 1, 8]) expect(captionsHold(e, face, [c], drawn((i) => (i < n ? here : null))).failed.length).toBeGreaterThan(0);
+    for (const n of [0, 1, 8, 20]) expect(captionsHold(e, face, [c], drawn((i) => (i < n ? here : null))).failed.length).toBeGreaterThan(0);
   });
 });
