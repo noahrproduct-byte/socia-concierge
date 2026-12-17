@@ -4,6 +4,7 @@
 // beta testing because the writer only saw "betatwin.app" and "Tech & Gadgets".
 // Pure; the confirmed values come from components/brand/BrandRead.tsx.
 import { MADE, MADE_LABEL, type Made } from "./intel/reelReadCore";
+import { managerLines } from "./manager/memory";
 
 /** A kind of video the account posts, confirmed by the person. */
 export type BrandFormat = { name: string; made: Made; look: string };
@@ -36,6 +37,8 @@ type BriefInput = {
   voice?: string | null;
   location?: string | null;
   avoid?: string | null;
+  /** What SOCIA Manager remembers for the brand (brand_detail.manager). */
+  manager?: unknown;
 };
 
 /** The brand in a few labelled lines; only what is known. Pure. */
@@ -52,5 +55,6 @@ export function brandLines(b: BriefInput): string[] {
     b.location ? `Location: ${clean(b.location, 120)}` : "",
     b.voice ? `Voice: ${clean(b.voice, 120)}` : "",
     b.avoid ? `Avoid: ${clean(b.avoid, 200)}` : "",
+    ...managerLines(b.manager),
   ].filter(Boolean);
 }

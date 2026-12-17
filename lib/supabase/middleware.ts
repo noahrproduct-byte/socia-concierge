@@ -67,6 +67,7 @@ export async function updateSession(request: NextRequest) {
     "/contacts",
     "/create",
     "/roundup",
+    "/manager",
   ];
   if (!user && protectedPaths.some((p) => path.startsWith(p))) {
     const url = request.nextUrl.clone();

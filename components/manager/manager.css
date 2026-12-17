@@ -1,0 +1,285 @@
+/* SOCIA Manager. A manager's briefing set like a memo: one readable column, the conversation one line away, the
+   strategy as a real two-column report. Tokens only (app/styles/tokens.css); one gold mark for the first priority. */
+
+.mg {
+  --mg-col: 720px;
+  max-width: var(--mg-col);
+  margin: 0 auto;
+  padding: var(--sp-10) 0 var(--sp-16);
+  color: var(--ink);
+}
+
+.mg-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- greeting */
+.mg-hello { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-6); }
+.mg-kicker { margin: 0; font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink-3); }
+.mg-hello h1 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tr-display);
+  text-wrap: balance;
+}
+.mg-focus { margin: 0; font-size: var(--fs-lead); line-height: var(--lh-lead); color: var(--ink-2); text-wrap: pretty; max-width: 60ch; }
+
+/* ---------------------------------------------------------------- composer */
+.mg-composer {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow-ring);
+  transition: box-shadow var(--t-menu) var(--ease-out);
+}
+.mg-composer:focus-within { box-shadow: var(--shadow-float); }
+.mg-composer textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+  padding: var(--sp-1) 0;
+  max-height: 200px;
+  field-sizing: content;
+}
+.mg-composer textarea::placeholder { color: var(--ink-3); }
+/* The global focus ring would draw a box inside the box: the composer shows focus as a whole instead. */
+.mg-composer textarea:focus, .mg-composer textarea:focus-visible { outline: none; box-shadow: none; }
+.mg-composer:has(textarea:focus-visible) { box-shadow: var(--shadow-float), 0 0 0 1px var(--ink-3); }
+.mg-send {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--action);
+  color: var(--on-action);
+  cursor: pointer;
+}
+.mg-send:hover:not(:disabled) { background: var(--action-hover); }
+.mg-send:disabled { background: var(--surface-hover); color: var(--ink-disabled); cursor: default; }
+.mg-send:focus-visible, .mg-chip:focus-visible, .mg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mg-composer.is-docked {
+  position: sticky;
+  bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+  margin-top: var(--sp-6);
+  z-index: 2;
+}
+
+.mg-suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.mg-chip {
+  border: 0;
+  background: var(--surface-raised);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-nav);
+  line-height: var(--lh-nav);
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+.mg-chip:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }
+
+.mg-quiet { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: var(--sp-6) 0 0; }
+.mg-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.mg-link:hover { text-decoration-color: var(--ink); }
+.mg-link span { color: var(--ink-3); text-decoration: none; }
+.mg-link:disabled { color: var(--ink-disabled); cursor: default; }
+
+/* ---------------------------------------------------------------- briefing parts */
+.mg-briefing { display: grid; gap: var(--sp-10); margin-top: var(--sp-10); }
+.mg-part { display: grid; gap: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh-body); }
+.mg-part-head { display: grid; gap: var(--sp-1); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--rule); }
+.mg-part-head h2 { margin: 0; font-family: var(--font-heading); font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: var(--tr-title); }
+.mg-part-head p { margin: 0; color: var(--ink-3); font-size: var(--fs-body); }
+.mg-cards .mg-part-head h2 { font-size: var(--fs-section); line-height: var(--lh-section); }
+
+.mg-more { display: inline-flex; align-items: center; gap: var(--sp-1); width: fit-content; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); text-decoration: none; }
+.mg-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.mg-empty { display: grid; gap: var(--sp-3); justify-items: start; }
+.mg-empty p { margin: 0; color: var(--ink-2); }
+.mg-na { color: var(--ink-3); }
+.mg-k { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mg-source { margin: 0; color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.mg-note { margin: var(--sp-3) 0 0; color: var(--ink-2); font-size: var(--fs-body); }
+.mg-error { margin: 0; color: var(--negative-ink); font-size: var(--fs-body); }
+.mg-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.mg-hint { color: var(--ink-3); font-size: var(--fs-meta); }
+
+/* the week */
+.mg-days { list-style: none; margin: 0; padding: 0; display: grid; }
+.mg-day {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.mg-day-when { color: var(--ink-3); font-size: var(--fs-nav); font-variant-numeric: tabular-nums; }
+.mg-day-title { display: grid; gap: 2px; min-width: 0; }
+.mg-day-title small { color: var(--ink-3); font-size: var(--fs-meta); }
+.mg-status { font-size: var(--fs-meta); line-height: var(--lh-meta); padding: 2px var(--sp-2); border-radius: var(--r-pill); background: var(--surface-raised); color: var(--ink-2); white-space: nowrap; }
+.mg-status.is-done { background: var(--positive-bg); color: var(--positive-ink); }
+.mg-status.is-set { background: var(--accent-subtle); color: var(--accent-ink); }
+.mg-status.is-ask { background: var(--warning-bg); color: var(--warning-ink); }
+.mg-status.is-off { color: var(--ink-3); }
+
+.mg-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); color: var(--ink-2); font-size: var(--fs-body); }
+.mg-facts a { color: var(--ink); }
+
+/* recommendations */
+.mg-recs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-6); }
+.mg-recs > li { display: grid; grid-template-columns: var(--sp-8) minmax(0, 1fr); gap: var(--sp-3); }
+.mg-rec-n { font-family: var(--font-heading); font-size: var(--fs-lead); line-height: var(--lh-lead); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mg-recs > li.is-first .mg-rec-n { color: var(--gold-ink); }
+.mg-recs h3 { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); }
+.mg-recs p { margin: var(--sp-1) 0 0; color: var(--ink-2); max-width: 62ch; }
+.mg-recs .mg-next { color: var(--ink); }
+.mg-recs .mg-evidence { color: var(--ink-3); font-size: var(--fs-nav); }
+.mg-recs .mg-more { margin-top: var(--sp-2); }
+.mg-priority { display: inline-block; margin-bottom: var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--gold-ink); }
+
+/* the strategy report */
+.mg-table-wrap { overflow-x: auto; }
+.mg-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); line-height: var(--lh-body); }
+.mg-table th, .mg-table td { text-align: left; vertical-align: top; padding: var(--sp-3) var(--sp-4) var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
+.mg-table thead th { color: var(--ink-3); font-size: var(--fs-meta); font-weight: var(--fw-medium); padding-top: 0; }
+.mg-table tbody th { width: 30%; font-weight: var(--fw-medium); color: var(--ink-2); }
+.mg-table td small { display: block; margin-top: 2px; color: var(--ink-3); font-size: var(--fs-nav); }
+.mg-table ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); }
+.mg-nums td { font-variant-numeric: tabular-nums; }
+.mg-nums tbody th { width: auto; }
+.mg-strategy-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-6); }
+.mg-strategy-notes h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.mg-strategy-notes ul { margin: 0; padding-left: var(--sp-4); display: grid; gap: var(--sp-2); color: var(--ink-2); }
+.mg-strategy-notes li small { display: block; color: var(--ink-3); font-size: var(--fs-nav); }
+.mg-strategy-notes p { margin: 0; color: var(--ink-2); }
+.mg-strategy-notes .mg-source { grid-column: 1 / -1; }
+
+/* progress */
+.mg-goal { display: grid; gap: var(--sp-2); }
+.mg-goal p { margin: 0; }
+.mg-goal small { color: var(--ink-3); font-size: var(--fs-nav); }
+.mg-meter { height: 6px; border-radius: var(--r-pill); background: var(--surface-hover); overflow: hidden; }
+.mg-meter span { display: block; height: 100%; background: var(--chart-series); border-radius: var(--r-pill); }
+
+/* ---------------------------------------------------------------- conversation */
+.mg--talk { padding-top: var(--sp-6); display: flex; flex-direction: column; min-height: calc(100dvh - var(--sp-16) * 2); }
+.mg--talk .mg-composer { margin-top: auto; }
+.mg--talk .mg-thread + div { flex: none; height: var(--sp-6); }
+.mg-talk-head .mg-row { gap: var(--sp-2) var(--sp-4); }
+.mg-talk-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-6); }
+.mg-thread { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-6); }
+.mg-msg { display: grid; gap: var(--sp-3); min-width: 0; }
+.mg-msg p { margin: 0; text-wrap: pretty; }
+.mg-msg.is-user { justify-items: end; }
+.mg-msg.is-user p {
+  max-width: 80%;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-panel);
+  background: var(--surface-raised);
+  white-space: pre-wrap;
+}
+.mg-msg.is-socia { font-size: var(--fs-section); line-height: var(--lh-section); }
+.mg-msg.is-socia .mg-part, .mg-msg.is-socia .ask-answer { font-size: var(--fs-body); line-height: var(--lh-body); }
+.mg-thinking { color: var(--ink-3); }
+.mg-notice { color: var(--warning-ink); font-size: var(--fs-body); }
+.mg-cards { display: grid; gap: var(--sp-6); padding: var(--sp-4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.mg-cards:has(> button:only-child) { padding: 0; background: none; box-shadow: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mg-thread > .mg-msg:last-child { animation: mg-in var(--t-panel) var(--ease-out); }
+}
+@keyframes mg-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* a change SOCIA made or proposes */
+.mg-change { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-ring); font-size: var(--fs-body); line-height: var(--lh-body); }
+.mg-change-head { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semibold); }
+.mg-change-head span { font-weight: var(--fw-regular); color: var(--ink-3); }
+.mg-change.is-saved .mg-change-head { color: var(--positive-ink); }
+.mg-change.is-refused .mg-change-head, .mg-change.is-dismissed .mg-change-head, .mg-change.is-undone .mg-change-head { color: var(--ink-3); }
+.mg-diff { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); white-space: pre-line; }
+.mg-was { color: var(--ink-3); text-decoration: line-through; }
+.mg-now { color: var(--ink); }
+.mg-why { color: var(--ink-2); }
+.mg-change.is-undone .mg-now, .mg-change.is-dismissed .mg-now { color: var(--ink-3); }
+
+/* a plan made from the conversation */
+.mg-plan { display: grid; gap: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); }
+.mg-plan-line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); }
+.mg-ok { color: var(--positive-ink); flex: none; }
+.mg-plan-days { list-style: none; margin: 0; padding: 0; display: grid; }
+.mg-plan-day { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--sp-4); padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
+.mg-plan-day.is-waiting .mg-plan-what b { color: var(--ink-3); font-weight: var(--fw-regular); }
+.mg-plan-when { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mg-plan-what { display: grid; gap: 2px; min-width: 0; }
+.mg-plan-what span { color: var(--ink-2); }
+.mg-plan-what em { font-style: normal; color: var(--ink-3); }
+.mg-quote { font-style: italic; }
+.mg-plan-format { color: var(--ink-3); font-size: var(--fs-meta); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- what SOCIA knows */
+.mg-knows { display: grid; gap: var(--sp-8); }
+.mg-knows-lede { margin: 0; color: var(--ink-2); }
+.mg-knows-section h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); }
+.mg-knows-section dl { margin: 0; display: grid; }
+.mg-knows-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
+.mg-knows-row dt { color: var(--ink-3); }
+.mg-knows-row dd { margin: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
+.mg-knows-value { white-space: pre-line; overflow-wrap: anywhere; }
+.mg-knows-row .mg-link { flex: none; font-size: var(--fs-nav); }
+.mg-edit { display: grid; gap: var(--sp-2); width: 100%; }
+.mg-checks { border: 0; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.mg-told, .mg-log { list-style: none; margin: 0; padding: 0; display: grid; }
+.mg-told li, .mg-log li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+.mg-log li small { display: block; color: var(--ink-3); font-size: var(--fs-meta); }
+.mg-log li.is-undone > span:nth-child(2) { color: var(--ink-3); }
+
+/* ---------------------------------------------------------------- phones */
+@media (max-width: 720px) {
+  .mg { padding: var(--sp-6) 0 var(--sp-10); }
+  .mg-focus { font-size: var(--fs-section); line-height: var(--lh-section); }
+  .mg-day, .mg-plan-day { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); }
+  .mg-day-when, .mg-plan-when { grid-column: 1 / -1; }
+  .mg-table tbody th { width: 38%; }
+  .mg-knows-row { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+  .mg-told li, .mg-log li { grid-template-columns: minmax(0, 1fr) auto; }
+  .mg-told li .mg-k, .mg-log li .mg-k { grid-column: 1 / -1; }
+  .mg-msg.is-user p { max-width: 92%; }
+}
+
+/* Below 900px the five destinations sit in a tab bar fixed to the foot of the screen (app/styles/shell.css):
+   the docked composer stays above it. */
+@media (max-width: 900px) {
+  .mg-composer.is-docked { bottom: calc(var(--control-h-lg) + var(--sp-3) + env(safe-area-inset-bottom, 0px) + var(--sp-2)); }
+}

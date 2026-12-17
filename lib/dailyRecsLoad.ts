@@ -12,6 +12,7 @@ import { detectBreakouts, type BreakoutPost } from "./alertDetectors";
 import { igBreakoutPosts, fbBreakoutPosts, ttBreakoutPosts } from "./breakoutPosts";
 import type { ScheduledPost } from "./scheduling";
 import type { Deliverable } from "./schema";
+import { weekMade } from "./planWeek";
 import type { IgMediaItem } from "./instagramSync";
 import type { FbPost } from "./facebookSync";
 import type { TtVideo } from "./tiktokAuth";
@@ -136,7 +137,7 @@ export function todayFacts(input: {
     ? input.igMedia.filter((m) => m.timestamp).map((m) => ({ id: m.id ?? m.timestamp!, t: m.timestamp!, e: interactionsTotal(m), format: formatOf(m) }))
     : null;
   return {
-    plan: input.plan ? { id: input.plan.id, createdAt: input.plan.created_at, items: (input.plan.data.weeklyPlan ?? []).map((it) => ({ day: it.day, concept: it.concept, format: it.format })) } : null,
+    plan: input.plan ? { id: input.plan.id, createdAt: weekMade(input.plan), items: (input.plan.data.weeklyPlan ?? []).map((it) => ({ day: it.day, concept: it.concept, format: it.format })) } : null,
     posts: todayPosts(input.scheduled, input.outcomes),
     timed,
     comments: input.comments,

@@ -5,6 +5,7 @@
 //      analysis, deletions, preferences and results): one discovery pass each, at most once per DEBOUNCE_MS;
 //   3. (lib/autopilot/create.ts) at most one automatic video per run, for brands on Auto create.
 // Every brand is locked while it is worked on, so two runs never process it together.
+import { managerLines } from "../manager/memory";
 import { getEntitlements, canUseFeature } from "@/lib/entitlements";
 import { aiBudgetDenied } from "@/lib/aiSpend";
 import { getWorkspace } from "@/lib/workspaces";
@@ -96,6 +97,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
     memory: b.settings.memory,
     preferences: { contentTypes: b.settings.contentTypes, platforms: b.settings.platforms, reuse: b.settings.reuse },
     business: { niche: acct?.niche ?? null, goals: acct?.goals ?? null },
+    told: managerLines(acct?.brand?.manager),
     learned: learning ? learnedLines(learning) : [],
   }, b.ownerId));
   } catch (e) {

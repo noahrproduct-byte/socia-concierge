@@ -39,6 +39,8 @@ import { recordAlerts } from "../alerts";
 import { listMembers } from "../team";
 import { approvalTime, plannedTime, type DayWindow } from "./schedule";
 import { planHeadline } from "../planHeadline";
+import { weekMade } from "../planWeek";
+import { managerLines } from "../manager/memory";
 
 type Supa = SupabaseClient;
 
@@ -137,7 +139,7 @@ export async function videosToMake(ctx: Ctx, ent: Entitlements): Promise<Record<
     const post = posts.find((p) => p.plan_item_id === it.id);
     const status = statusOf(post);
     const platform = platformName(it.platform) ?? "Instagram";
-    const at = plannedTime(new Date(plan.created_at), it.day, tz, windows);
+    const at = plannedTime(new Date(weekMade(plan)), it.day, tz, windows);
     return {
       item_id: it.id,
       status,
@@ -169,6 +171,8 @@ export async function videosToMake(ctx: Ctx, ent: Entitlements): Promise<Record<
       voice: detail.voice ?? null,
       about: detail.description ?? null,
       avoid: detail.avoid ?? null,
+      // What the customer agreed with SOCIA Manager and told it they like or don't want: follow it in every video.
+      preferences: managerLines(detail.manager),
       font: style?.font ?? null,
       accent_colour: style?.accent ?? null,
       allowed_styles: growth.resources?.claude_styles?.length ? growth.resources.claude_styles : ["animated", "kinetic_text"],
@@ -253,7 +257,7 @@ export async function submitVideo(ctx: Ctx, svc: Supa, ent: Entitlements, input:
     throw new ApiFailure("invalid_input", `This post is for ${PLATFORM_LABEL[platform]}, which isn't connected in this workspace. The person can connect it in SOCIA (${appLink("/settings#accounts")}).`);
   }
   const tz = await ownerZone(ctx);
-  const at = plannedTime(new Date(plan.created_at), item.day, tz, await bestWindows(ctx, ent, tz));
+  const at = plannedTime(new Date(weekMade(plan)), item.day, tz, await bestWindows(ctx, ent, tz));
   const media: MediaItem = { id: randomUUID(), kind: "video", name: item.title ?? item.day, mime, size, width: null, height: null, duration: null, path, url: svc.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl };
   const dest = { platform, ...(platform === "instagram" || platform === "facebook" ? { format: "reel" as const } : {}), ...(platform === "youtube" && input.title ? { title: input.title.slice(0, 100) } : {}) };
   const payload: CreatePostPayload = {

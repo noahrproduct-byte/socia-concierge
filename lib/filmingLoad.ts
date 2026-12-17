@@ -6,6 +6,7 @@ import { brandWorkspace } from "./context";
 import { getProfile } from "./profile";
 import { scopeToWorkspace } from "./workspaces";
 import { planWeekStart } from "./dailyRecs";
+import { weekMade } from "./planWeek";
 import { localDay, safeZone } from "./postingStreak";
 import { filmingLine, filmingPlan, nextSession, unplacedWhy, type FilmPost, type FilmSession, type FilmingPlan } from "./filmingPlan";
 import type { CreationStyle, FilmingSlot } from "./routine";
@@ -38,9 +39,9 @@ export async function filmingFor(ctx: Ctx, now: Date = new Date()): Promise<Film
   const today = localDay(now, tz)!;
   const base: FilmingView = { hasFilmingDays: Boolean(routine?.filming?.length), filming: routine?.filming ?? [], style: routine?.style ?? null, today, planId: null, planMonday: null, line: null, next: null, sessions: [], unplaced: [], left_out: { animated: 0, claude: 0 }, total: 0 };
   const { data } = await scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId), ctx.workspace?.id).order("created_at", { ascending: false }).limit(1);
-  const row = ((data ?? []) as { id: string; created_at: string; data: { weeklyPlan?: FilmPost[] } | null }[])[0];
+  const row = ((data ?? []) as { id: string; created_at: string; data: { weeklyPlan?: FilmPost[]; weekOf?: string } | null }[])[0];
   if (!row) return base;
-  const planMonday = new Date(planWeekStart(row.created_at, tz) * DAY).toISOString().slice(0, 10);
+  const planMonday = new Date(planWeekStart(weekMade(row), tz) * DAY).toISOString().slice(0, 10);
   // A plan whose week is over has nothing left to film.
   if (new Date(Date.parse(`${planMonday}T00:00:00Z`) + 6 * DAY).toISOString().slice(0, 10) < today) return { ...base, planId: row.id, planMonday };
   const plan = filmingPlan({ routine, posts: row.data?.weeklyPlan ?? [], planMonday, today });

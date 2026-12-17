@@ -2,7 +2,8 @@
 // and Grow. SOCIA is one product, not a list of tools, so the top bar and the
 // phone tab bar link only these five, and each one's pages are tabs inside it
 // (components/HubTabs.tsx). Every page keeps its own address. Settings and
-// Help are in the account menu. Ask SOCIA is a button, not a destination.
+// Help are in the account menu. SOCIA Manager (/manager) is the button at the
+// right of the top bar, not a sixth destination (Noah's brief, 2026-12-16).
 //
 // The order is the loop: see how it's going (Home), make something (Create),
 // line it up (Plan), answer people (Inbox), find the next idea (Grow).
@@ -43,6 +44,9 @@ export const NAV: NavEntry[] = [
 /** Pages that belong to another page's tab: the AI Clipper is one of Content Studio's tools. */
 const PART_OF: Record<string, string> = { "/clipper": "studio", "/ai-studio": "studio" };
 
+/** SOCIA Manager: the top bar's button, outside the five. */
+export const MANAGER = { href: "/manager", label: "SOCIA Manager" } as const;
+
 /** Help is in the account menu: it opens the FAQ on the public site. */
 export const HELP = { href: "/#faq", label: "Help" } as const;
 
@@ -78,5 +82,6 @@ export function navIndex(pathname: string | null): number {
 /** The name the phone's top bar shows: the destination, or the page when it is outside the five. */
 export function activeNavLabel(pathname: string | null): string {
   const hub = activeHub(pathname);
+  if (pathname && under(pathname, MANAGER.href)) return MANAGER.label;
   return HUBS.find((h) => h.key === hub)?.label ?? NAV.find((n) => n.key === activeNavKey(pathname))?.label ?? "SOCIA";
 }

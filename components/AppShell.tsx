@@ -45,6 +45,7 @@ function nextPlanLine(p: PlanId): string {
 
 const PAGES: SearchItem[] = [
   ...NAV.map((n) => ({ kind: "page" as const, label: n.label, href: n.href })),
+  { kind: "page", label: "SOCIA Manager", hint: "Your strategy, your week and the conversation", href: "/manager" },
   { kind: "page", label: "AI Clipper", hint: "Content Studio", href: "/clipper" },
   { kind: "page", label: "Rate a video", hint: "Content Studio", href: "/studio" },
   { kind: "page", label: "Connected accounts", hint: "Settings", href: "/settings#accounts" },

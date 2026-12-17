@@ -1,0 +1,225 @@
+"use client";
+
+// SOCIA Manager on sample data, for checking the screen without an account (app/dev/manager-lab). The routes it calls
+// are answered here in the browser by the same code the server runs: what is saved at once and what waits for
+// approval (lib/manager/converse.ts readChanges), saving and undoing (lib/manager/changes.ts), and the Planner's
+// step engine (lib/planSteps.ts). Only the model's words are scripted, and no AI or database is called.
+// ?as=member shows a Member, who can't change the brand; ?new=1 a brand with nothing saved or connected yet.
+import { useRef } from "react";
+import ManagerWorkspace from "./ManagerWorkspace";
+import { commit, makeChange, undo, type BrandState, type ChangeField } from "@/lib/manager/changes";
+import { knowsFrom, strategyFrom, type ManagerData } from "@/lib/manager/overview";
+import { noticeFor, readChanges, shapeAnswer, type ChangeCard, type ModelReply } from "@/lib/manager/converse";
+import type { ThreadMsg } from "@/lib/manager/thread";
+import { acceptDay, finishDay, newBuild, withIdea } from "@/lib/planSteps";
+import type { BuildSlot, Deliverable, GenerateInput, IdeaCard } from "@/lib/schema";
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+function mondayOf(d: Date, plusWeeks = 0): string {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7) + plusWeeks * 7);
+  return iso(x);
+}
+
+function brand(fresh: boolean): BrandState {
+  if (fresh) return { niche: null, brand_name: "Northside Bakery", goals: null, detail: {} };
+  const now = new Date().toISOString();
+  return {
+    niche: "Neighbourhood bakery", brand_name: "Northside Bakery", goals: "More weekday morning customers",
+    detail: {
+      description: "A small bakery that bakes sourdough and pastries every morning.",
+      location: "Leeds, UK",
+      voice: "Warm and plain",
+      growth: { main_goal: "local_customers", audience: { who: "People who live or work within a mile of the shop" }, routine: { post_days: 3, formats: ["talking_head", "tutorials", "product_demos"] } },
+      strategy: {
+        v: 1, primary_objective: "Bring more people into the shop on weekday mornings", secondary_objectives: ["Grow followers in Leeds"],
+        audience: "People who live or work within a mile of the shop",
+        pillars: [{ name: "How it's made", why: "Process clips are what people stop for on bakery accounts." }, { name: "Today's bake", why: "Tells people what to come in for." }],
+        frequency: { posts_per_week: 3, why: "What the time you said you have allows." },
+        experiments: [{ id: "e0lab1", status: "running", started_at: now, hypothesis: "Posting at 7am brings more morning visits", test: "Post the bake at 7am for two weeks", measure: "profile visits before noon" }],
+        priorities: ["Post the morning bake three days a week", "Answer every comment the same day"],
+        milestones: [], based_on: ["Your answers in setup", "Your last 30 posts"], generated_at: now, edited_at: null,
+      },
+    } as BrandState["detail"],
+  };
+}
+
+function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData {
+  const today = iso(new Date());
+  const monday = mondayOf(new Date());
+  const strategy = strategyFrom(s, fresh ? [] : [{ format: "Reel", multiple: 2.1, metric: "views", platform: "instagram", posts: 9 } as never], fresh ? "Connect an account and SOCIA compares your posts with your own usual." : null);
+  return {
+    brand: s.brand_name, firstName: "Sam", canEdit, connected: fresh ? [] : ["Instagram"], today,
+    focus: fresh ? "Tell SOCIA about the business and your goal, and it writes your first plan." : "This week we're showing the morning bake to people nearby, three days a week.",
+    strategy,
+    week: fresh
+      ? { planId: null, monday: null, when: null, building: null, posts: [], done: 0, total: 0, upcoming: [], waiting: { team: 0, plan: 0 } }
+      : {
+          planId: "lab-plan-now", monday, when: "now", building: null, done: 1, total: 3,
+          posts: [
+            { day: "Monday", date: monday, title: "The 5am shaping", hook: "Nobody sees this part", format: "Reel", film: null, purpose: "How it's made", status: "Posted", index: 0 },
+            { day: "Wednesday", date: null, title: "Three loaves, one dough", hook: "Same dough, three breads", format: "Reel", film: null, purpose: "How it's made", status: "Scheduled", index: 1 },
+            { day: "Friday", date: null, title: "What's on the counter", hook: "Here till they're gone", format: "Carousel", film: null, purpose: "Today's bake", status: "Your call", index: 2 },
+          ],
+          upcoming: [{ id: "u1", title: "Three loaves, one dough", at: new Date(Date.now() + 2 * 86_400_000).toISOString(), status: "scheduled" }],
+          waiting: { team: 1, plan: 1 },
+        },
+    progress: fresh
+      ? { range: "Last 28 days", platforms: [], published: null, planned: null, planLine: null, goal: null, learning: [] }
+      : {
+          range: "Last 28 days",
+          platforms: [{ name: "Instagram", audience: 1240, audienceLabel: "followers", views: 18_430, published: 11, engagement: null }],
+          published: 11, planned: 12, planLine: "1 of 3 posts out, 1 scheduled",
+          goal: { label: "Followers on Instagram", current: "1,240", target: "2,000", share: 0.62, remaining: "760", due: "March 31", note: null },
+          learning: [{ text: "Process Reels got 2.1x your usual views over 9 posts.", when: null }],
+        },
+    recommendations: fresh
+      ? [{ title: "Connect Instagram", why: "Without it SOCIA can't see what's working.", evidence: null, href: "/settings#accounts", cta: "Connect an account" }]
+      : [
+          { title: "Decide Friday's post", why: "It's the one day of this week's plan still waiting for you.", evidence: null, href: "/plan?plan=lab-plan-now", cta: "Open the plan" },
+          { title: "Approve the post waiting for you", why: "A teammate submitted Wednesday's Reel.", evidence: null, href: "/plan/calendar?view=approvals", cta: "Open approvals" },
+          { title: "Film another process Reel", why: "They get about twice your usual views.", evidence: "9 posts, last 28 days", href: "/create", cta: "Create" },
+        ],
+    knows: knowsFrom(s),
+  };
+}
+
+/** Stands in for the model: what it might say to a message. Everything after this is the real code. */
+function scripted(message: string): ModelReply {
+  const m = message.toLowerCase();
+  if (/don'?t (like|want)/.test(m)) {
+    const what = message.replace(/^.*?don'?t (like|want)\s*/i, "").replace(/[.!]+$/, "");
+    return { text: `Understood. I'll leave ${what} out of plans, scripts and edits from now on.`, changes: [{ field: "dislike", value: what, quote: message, why: "You said so." }] };
+  }
+  if (/focus|audience|reach/.test(m)) {
+    return {
+      text: "That's a change of course, so I've written it out for you to approve before it applies.",
+      changes: [{ field: "direction", value: "Mornings in the shop: the first bake, the queue and the regulars.", quote: message, why: "Shifts the content from how it's made to the morning visit, which is the goal." }],
+      show: ["strategy"],
+    };
+  }
+  if (/(\d) (days|times|posts)/.test(m)) {
+    const n = m.match(/(\d) (days|times|posts)/)![1];
+    return { text: `Done. We'll plan ${n} posts a week from now on.`, changes: [{ field: "posts", value: n, quote: message, why: "You asked for it." }] };
+  }
+  if (/perform|working|results/.test(m)) {
+    return {
+      text: "Your process Reels are doing best: about twice your usual views over the last 9. The counter photos get less than half.\n\nThe next thing to try is posting the morning bake earlier, before people leave for work.",
+      show: ["progress"],
+      recommendations: [{ title: "Post the bake at 7am", why: "Your viewers are most active before 8.", next: "Schedule Wednesday's Reel for 7am.", action: "calendar" }],
+    };
+  }
+  if (/strategy/.test(m)) return { text: "Here's where we are. The goal is weekday morning customers, so most posts show the bake as it comes out.", show: ["strategy", "recommendations"] };
+  return { text: "I can tell you about the strategy, this week or your results, or change what SOCIA works from. Try one of those.", show: [] };
+}
+
+const IDEAS: IdeaCard[] = DAYS.map((d, i) => ({ title: ["The first loaf out", "Shaping in silence", "Regulars' order", "The 6am queue", "Scoring close up", "Weekend specials", "Sunday bake"][i], pillar: i % 2 ? "How it's made" : "Today's bake", description: `${d}'s idea.`, format: i === 4 ? "Carousel" : "Reel", hook: "Before the doors open" }));
+
+function install(fresh: boolean, canEdit: boolean) {
+  let state = brand(fresh);
+  let thread: ThreadMsg[] = [];
+  let plan: Deliverable | null = null;
+  let n = 0;
+  const id = () => `lab${++n}${Date.now().toString(36)}`;
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const real = window.fetch.bind(window);
+  const slow = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+    const p = url.pathname, method = (init?.method ?? "GET").toUpperCase();
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (p === "/api/manager/thread") {
+      if (method === "GET") return json({ messages: thread, updatedAt: null });
+      if (method === "PUT") { thread = body.messages; return json({ ok: true }); }
+      thread = []; return json({ ok: true });
+    }
+    if (p === "/api/manager/overview") return json({ data: overview(state, fresh, canEdit) });
+    if (p === "/api/manager/changes") {
+      if (!canEdit) return json({ error: "Only the brand's owner or an admin can change this." }, 403);
+      await slow(300);
+      if (body.action === "undo") {
+        const r = undo(state, body.id, new Date());
+        if (!r.ok) return json({ error: r.why }, 409);
+        state = r.state;
+        return json({ entry: r.entry, knows: knowsFrom(state), strategy: strategyFrom(state, [], null) });
+      }
+      const made = makeChange(state, body.field as ChangeField, body.value, new Date(), id());
+      if (!made.ok) return json({ error: made.why, same: made.same }, made.same ? 409 : 400);
+      const c = commit(state, made, body.from === "chat" ? "chat" : "edit", new Date(), id());
+      state = c.state;
+      return json({ entry: c.entry, knows: knowsFrom(state), strategy: strategyFrom(state, [], null) });
+    }
+    if (p === "/api/manager/ask") {
+      const latest = body.messages[body.messages.length - 1]?.content ?? "";
+      const reply = scripted(latest);
+      const read = readChanges(reply, state, latest, new Date());
+      const changes: ChangeCard[] = [...read.refused];
+      let saved = 0;
+      for (const c of read.now) {
+        if (!canEdit) { changes.push({ ...c, state: "refused", note: "Only the brand's owner or an admin can change this." }); continue; }
+        const made = makeChange(state, c.field, c.value, new Date(), id());
+        if (!made.ok) continue;
+        const done = commit(state, made, "chat", new Date(), id());
+        state = done.state; saved++;
+        changes.push({ ...c, state: "saved", entryId: done.entry.id, from: done.entry.from, to: done.entry.to });
+      }
+      for (const c of read.ask) changes.push(canEdit ? c : { ...c, state: "refused", note: "Only the brand's owner or an admin can approve this." });
+      const shaped = shapeAnswer(reply);
+      const answer = { ...shaped, changes, notice: noticeFor(shaped.text, saved, changes.filter((c) => c.state === "refused").length) };
+      const enc = new TextEncoder();
+      const words = shaped.text.split(" ");
+      const stream = new ReadableStream({
+        async start(ctrl) {
+          for (let i = 1; i <= words.length; i += 3) { ctrl.enqueue(enc.encode(JSON.stringify({ type: "text", text: words.slice(0, i).join(" ") }) + "\n")); await slow(40); }
+          ctrl.enqueue(enc.encode(JSON.stringify({ type: "answer", answer, ...(saved ? { knows: knowsFrom(state), strategy: strategyFrom(state, [], null) } : {}) }) + "\n"));
+          ctrl.close();
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "application/x-ndjson" } });
+    }
+    if (p === "/api/manager/plan") {
+      await slow(600);
+      const monday = mondayOf(new Date(), body.week === "this" ? 0 : 1);
+      if (!body.force && body.week === "this" && !fresh) return json({ existing: { id: "lab-plan-now", monday, building: false } });
+      const days = [0, 2, 4];
+      const slots: BuildSlot[] = days.map((d) => ({ key: DAYS[d], weekday: d, kind: "filmed", state: "waiting", earlier: [], tries: 0 }));
+      const b = withIdea(newBuild({} as GenerateInput, slots, new Date()), 0, IDEAS[0]);
+      plan = { build: b, weeklyPlan: [], weekOf: monday } as unknown as Deliverable;
+      return json({ plan: { id: "lab-plan-next", data: plan }, monday });
+    }
+    if (p === "/api/plan/steps") {
+      if (!plan?.build) return json({ error: "No plan." }, 404);
+      if (method === "POST" && body.action === "accept") {
+        await slow(700);
+        let b = acceptDay(plan.build, body.day);
+        const next = b.slots.findIndex((s) => s.state === "waiting");
+        if (next >= 0) b = withIdea(b, next, IDEAS[b.slots[next].weekday]);
+        plan = { ...plan, build: b };
+        return json({ plan: { id: "lab-plan-next", data: plan } });
+      }
+      // Reading the plan: each accepted day's post is written by now.
+      let b = plan.build;
+      const items = [...(plan.weeklyPlan ?? [])];
+      b.slots.forEach((s, i) => {
+        if (s.state !== "writing" || !s.idea) return;
+        items.push({ day: s.key, slot: 1, title: s.idea.title, hook: s.idea.hook ?? s.idea.title, concept: s.idea.description, format: s.idea.format, rationale: "", evidence: "", predictedPerformance: "", purpose: s.idea.pillar, direction: "Film from the counter, low, as the tray comes out." } as Deliverable["weeklyPlan"][number]);
+        b = finishDay(b, i, { itemId: `item${i}` });
+      });
+      if (b.status === "done") b = { ...b, audit: "done" };
+      plan = { ...plan, build: b, weeklyPlan: items };
+      return json({ plan: { id: "lab-plan-next", data: plan } });
+    }
+    if (p === "/api/ask") return json({ error: "Scripts and scheduling go to Ask SOCIA, which the lab doesn't answer." }, 503);
+    return real(input, init);
+  };
+  return { first: overview(state, fresh, canEdit) };
+}
+
+export default function ManagerLab({ fresh, member }: { fresh: boolean; member: boolean }) {
+  const setup = useRef<{ first: ManagerData } | null>(null);
+  if (typeof window !== "undefined" && !setup.current) setup.current = install(fresh, !member);
+  const initial = setup.current?.first ?? overview(brand(fresh), fresh, !member);
+  return <ManagerWorkspace initial={initial} greeting="Hello, Sam." />;
+}

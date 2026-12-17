@@ -16,6 +16,7 @@ const SONNET = "claude-sonnet-5-5";
 const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: number, env: string]> = {
   ask: [SONNET, "medium", 16000, "ANTHROPIC_MODEL_ASK"],
   ask_intent: [SONNET, "low", 400, "ANTHROPIC_MODEL_ASK"],
+  manager: [SONNET, "medium", 6000, "ANTHROPIC_MODEL_ASK"],
   caption: [SONNET, "high", 3000, "ANTHROPIC_MODEL_CAPTION"],
   improve: [SONNET, "high", 2500, "ANTHROPIC_MODEL_IMPROVE"],
   voiceover_improve: [SONNET, "high", 1500, "ANTHROPIC_MODEL_IMPROVE"],

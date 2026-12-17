@@ -148,6 +148,7 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
       voice: brand?.voice,
       location: brand?.location,
       avoid: brand?.avoid,
+      manager: brand?.manager,
     }).concat(pitchLines(pitchFromDetail(brand, { name: input.clientHandle, goals: input.goal }))).join("\n");
     onProgress?.({ type: "step", step: "animated", state: "active" });
     const animated = await writeAnimatedPosts({ brand, brandLine, filmed: data.weeklyPlan, platform: platformName(input.platform) ?? undefined, ownerId, count: input.animated });

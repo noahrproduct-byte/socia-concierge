@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
-import { HUBS, NAV, activeHub, activeNavKey, activeNavLabel, hubHref, hubPages, navIndex } from "./nav";
+import { HUBS, MANAGER, NAV, activeHub, activeNavKey, activeNavLabel, hubHref, hubPages, navIndex } from "./nav";
 import { resultsHref } from "./resultsLink";
 
 const APP = join(process.cwd(), "app/(app)");
@@ -38,9 +38,9 @@ describe("the five destinations", () => {
     expect(hubHref("create")).toBe("/studio?mode=make");
   });
 
-  it("leave no signed-in page without a way in: every route is in a destination, or is Settings or an admin page", () => {
+  it("leave no signed-in page without a way in: every route is in a destination, or is Settings, an admin page or SOCIA Manager (the top bar's button)", () => {
     for (const r of routes()) {
-      if (r.startsWith("/admin") || r.startsWith("/settings")) expect(activeHub(r), r).toBeNull();
+      if (r.startsWith("/admin") || r.startsWith("/settings") || r === MANAGER.href) expect(activeHub(r), r).toBeNull();
       else expect(activeHub(r), r).not.toBeNull();
     }
   });
@@ -74,6 +74,7 @@ describe("what is current", () => {
     expect(activeNavLabel("/reports")).toBe("Home");
     expect(activeNavLabel("/settings/editing-style")).toBe("Settings");
     expect(activeNavLabel("/pricing")).toBe("SOCIA");
+    expect(activeNavLabel("/manager")).toBe("SOCIA Manager");
   });
 
   it("orders pages the way the menu lists them", () => {

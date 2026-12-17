@@ -137,7 +137,7 @@ export async function POST(req: Request) {
     // What SOCIA stores there itself (the last idea set, music picks, the place scan, Discover's niche checks and
     // saved adaptations) is not
     // something the person typed and is not counted.
-    const { ideas: _ideas, music: _music, place: _place, videoStyle: _videoStyle, discover: _discover, knowledge: _knowledge, trendNiche: _trendNiche, trendFit: _trendFit, adaptations: _adaptations, ...typed } = brand.brand_detail as Record<string, unknown>;
+    const { ideas: _ideas, music: _music, place: _place, videoStyle: _videoStyle, discover: _discover, knowledge: _knowledge, trendNiche: _trendNiche, trendFit: _trendFit, adaptations: _adaptations, manager: _manager, ...typed } = brand.brand_detail as Record<string, unknown>;
     if (JSON.stringify(typed).length > LIMITS.brandDetailChars) return tooLongResponse("Your brand details", LIMITS.brandDetailChars);
     brandSaved = true;
   }

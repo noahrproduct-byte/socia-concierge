@@ -37,6 +37,8 @@ export type BrandDetail = {
   videoStyle?: import("./videoStyle").VideoStyle;
   voice?: string; // Professional | Casual | Bold | Funny | Educational
   avoid?: string; // words/topics the AI must avoid
+  /** What SOCIA Manager remembers (lib/manager/memory.ts): positioning, direction, likes and dislikes, and the log of changes. Written by /api/manager only. */
+  manager?: import("./manager/memory").ManagerMemory;
   /** "Automatic niche research" (lib/backgroundAi): off = SOCIA's scheduled AI work for this brand waits until asked. Written by /api/brand/automatic-ai only. */
   backgroundAi?: { off?: boolean; at?: string };
   strategist?: {
