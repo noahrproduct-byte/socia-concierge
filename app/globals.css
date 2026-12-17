@@ -9115,6 +9115,7 @@ button.cal2-mevent { width: 100%; text-align: left; border: none; border-left: 2
 .cal2-from-plan { font-size: 11.5px; }
 .cal2-permalink { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; font-weight: 650; color: var(--cobalt); text-decoration: none; }
 .cal2-permalink:hover { text-decoration: underline; }
+.cal2-permalink + .cal2-permalink { margin-left: 0; }
 
 .cal2-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .cal2-field > span { display: flex; justify-content: space-between; align-items: baseline; font-size: 10.5px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--slate); }

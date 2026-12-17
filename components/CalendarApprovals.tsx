@@ -158,7 +158,7 @@ export default function CalendarApprovals({ role, items: initial, initialTab, ch
   return (
     <>
       <div className="ca-tabs" role="tablist" aria-label="Calendar views">
-        <button type="button" role="tab" aria-selected={tab === "calendar"} className={tab === "calendar" ? "on" : ""} onClick={() => setTab("calendar")}>Calendar</button>
+        <button type="button" role="tab" aria-selected={tab === "calendar"} className={tab === "calendar" ? "on" : ""} onClick={() => setTab("calendar")}>All posts</button>
         <button type="button" role="tab" aria-selected={tab === "approvals"} className={tab === "approvals" ? "on" : ""} onClick={() => setTab("approvals")}>
           <ClipboardCheck size={14} aria-hidden /> {label}
         </button>
