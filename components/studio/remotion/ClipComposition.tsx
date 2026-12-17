@@ -28,7 +28,7 @@ import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
 import { placeOf } from "@/lib/studioClips/placement";
 import { clearOfCards, heldPlaces } from "@/lib/studioClips/placeShots";
-import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type CaptionPosition, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, captionStyleOf, withCaptionStyle, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
@@ -412,9 +412,9 @@ const VOICE_FADE_FRAMES = 3;
 const VOICE_TAIL_FRAMES = 6;
 
 /** The track's caption style with this caption's own place, when SOCIA moved it (placement.ts captionPlaces). */
-function CaptionPlaced({ style, place, children }: { style: EdlStyle; place?: CaptionPosition; children: (style: EdlStyle) => React.ReactNode }) {
-  const placed = useMemo(() => (place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style), [style, place]);
-  return <>{children(placed)}</>;
+function CaptionPlaced({ style, place, family, own, children }: { style: EdlStyle; place?: CaptionPosition; family: string; /** this caption's own style, on a cut whose captions were placed (edl.captionPlaces held or own): its look, in that place */ own?: CaptionStyleId; children: (style: EdlStyle, family: string) => React.ReactNode }) {
+  const placed = useMemo(() => captionStyleOf(place && place !== style.captions.position ? { ...style, captions: { ...style.captions, position: place } } : style, own, true), [style, place, own]);
+  return <>{children(placed, placed.captions.preset === style.captions.preset ? family : familyFor(captionFontOf(placed)))}</>;
 }
 
 /**
@@ -1211,7 +1211,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       {unshown.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           {/* A caption SOCIA moved off the face on its shot (placement.ts captionPlaces) sits there; the rest keep the track's place. */}
-          <CaptionPlaced style={style} place={p.place ?? placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)}>{(style) => (
+          <CaptionPlaced style={style} place={p.place ?? placeOf({ captionPlaces: edl.captionPlaces, style }, p.key)} family={captionFamily} own={edl.captionPlaces?.held || edl.captionPlaces?.own ? edl.captionOverrides?.[p.key]?.preset : undefined}>{(style, captionFamily) => (
             <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
           )}</CaptionPlaced>
         </Sequence>

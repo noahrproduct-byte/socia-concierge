@@ -10,7 +10,7 @@ import { applyOps, describeCut } from "./instruct";
 import { askedPlace, toldPlace, captionBands, clearOfCards, crossed, heldPlaces, linesHideCaptions, offFaceMeasured } from "./placeShots";
 import { pictureWindow, skinOf } from "./splitSkins";
 import { applyTheme, resetToTheme, setThemeOverride } from "./themes/apply";
-import { autoPlace, CAPTION_STYLES, captionStyle, CLEAN_STYLE, ownPlace, withCaptionStyle, type CaptionPosition } from "./style";
+import { autoPlace, CAPTION_STYLES, captionStyle, captionStyleOf, CLEAN_STYLE, ownPlace, withCaptionStyle, type CaptionPosition } from "./style";
 import { captionPages, FPS, timeline } from "./timeline";
 import type { ClipCard, ClipFacts, Edl, EdlSegment, TranscriptWord } from "./types";
 
@@ -160,6 +160,31 @@ describe("captions hold one place through each shot and stay off the face", () =
     const face = at.top - 0.002, c = { ...clip(still(0.3, face)), words: said(150).map((w) => (w.startMs > 30000 && w.startMs < 30500 ? { ...w, text: "behind-the-scenes" } : w)) };
     const two = { ...e, segments: [seg("s1", 0, 12), seg("s2", 25, 40)] };
     expect(heldPlaces(offFaceMeasured(two, [c])!.edl, [c], { c1: c.words })).toEqual([undefined, expect.stringMatching(/top|lower/)]);
+  });
+  it("a word in capitals that breaks in three takes three lines, and marks over a capital stand above the line", () => {
+    const pop = withCaptionStyle(CLEAN_STYLE, "pop"), e = { ...cut([seg("s1", 0, 12)], "bottom"), style: { ...pop, font: "montserrat" as const, captions: { ...pop.captions, font: "montserrat" as const, position: "bottom" as const } } };
+    const tall = (w: string) => { const b = captionBands(e, [w]).bottom; return b.bottom - b.top; };
+    const line = tall("behind-the-scenes") - tall("word");
+    expect(line).toBeGreaterThan(0.05);
+    expect(tall("three-hundred-thousand") - tall("word")).toBeCloseTo(2 * line, 5);
+    for (const w of ["\u00c9clair", "\u00e5ngstr\u00f6m", "\u0928\u092e\u0938\u094d\u0924\u0947"]) expect(tall(w), w).toBeGreaterThan(tall("word") + 0.01);
+  });
+  it("a caption with a style of its own stays in its shot's place, and the place has room for it", () => {
+    // Drawn in the one function the renderer uses: the cut's place, the style's look. Off a placed cut, as it always was.
+    for (const { id } of CAPTION_STYLES) for (const position of ["top", "lower", "bottom"] as const) {
+      const track = { ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, position } };
+      expect(captionStyleOf(track, id, true).captions.position, id).toBe(position);
+      expect(captionStyleOf(track, id, false), id).toEqual(id === "classic" ? track : withCaptionStyle(track, id));
+    }
+    const c = clip(still(0.35, 0.58)), e = offFaceMeasured(cut([seg("s1", 0, 12), seg("s2", 20, 32)], "bottom"), [c])!.edl;
+    expect(heldPlaces(e, [c], { c1: c.words })).toEqual([undefined, undefined]);
+    const key = pagesOf(e, c.words)[1].key, withOwn = (preset: string, x = c) => heldPlaces({ ...e, captionOverrides: { [key]: { preset: preset as never } } }, [x], { c1: x.words });
+    // One big caption in the first shot: the chin is in its way there, and only there.
+    const low = clip(still(0.35, captionBands(e).bottom.top - 0.005), { words: said(150).map((w) => ({ ...w, text: "something" })) } as never);
+    expect(heldPlaces(e, [low], { c1: low.words })).toEqual([undefined, undefined]);
+    expect(withOwn("pop", low)).toEqual([expect.stringMatching(/top|lower/), undefined]);
+    // A title card fills the frame wherever it is: it asks for nothing.
+    expect(withOwn("titlecard", low)).toEqual([undefined, undefined]);
   });
   it("footage used twice: each shot has its own place", () => {
     const c = clip(still(0.2, 0.49)), z = { motion: { zoom: { from: 1.35, to: 1.35, x: 0.5, y: 0.2, ease: "linear" as const } } };

@@ -89,7 +89,7 @@ import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
 import { keepMotion, sameCutUntil, type EdlScene } from "./scenes";
 import { motionSpecOn } from "@/lib/motionSpec/server";
-import { designBasis, motionDue, runAfterSave, runOf, withRun, withoutRun, type MotionRun, type SavedBy } from "@/lib/motionSpec/run";
+import { asMakeSave, CutChanged, designBasis, isMakeSave, motionDue, runAfterSave, runOf, withRun, withoutRun, type MotionRun, type SavedBy } from "@/lib/motionSpec/run";
 import { coverSpans } from "./oneClip";
 import { cutAfter, noteStep, pauseSteps } from "@/lib/studioTrace/record";
 
@@ -614,9 +614,11 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine"): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
+  // `over: "mine"`: the make screen correcting the cut it saved earlier. Somebody has changed it since: theirs stays.
+  if (over && !isMakeSave(row.edl)) throw new CutChanged();
   const rows = await clipRows(client, row.project_id, ownerId);
   const forEdl = rows.map(toClipForEdl);
   // A cut made from a brief keeps its brief through every save, so Regenerate still follows it.
@@ -659,6 +661,8 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   const untouched = !isOwnCutIdx(row.opportunity_idx) && !row.edl?.qc && !row.edl_history?.length && motionSpecOn(ownerId);
   const storedRun = runAfterSave(runOf(row.edl), by, untouched, now());
   if (storedRun) (edl as Edl & { motionRun?: MotionRun }).motionRun = storedRun;
+  delete (edl as Edl & { makeSaved?: true }).makeSaved;
+  if (by === "make" && makeReviewOn(ownerId)) Object.assign(edl, asMakeSave(edl));
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
   if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");

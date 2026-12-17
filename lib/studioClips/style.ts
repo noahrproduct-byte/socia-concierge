@@ -216,6 +216,13 @@ export function withCaptionStyle(style: EdlStyle, id: CaptionStyleId): EdlStyle 
   return { ...style, captions };
 }
 
+/** The style one caption is drawn in: its own where it has one. `placed`: SOCIA or the person placed this cut's captions (captionPlaces), so it stays where they are. */
+export function captionStyleOf(track: EdlStyle, own: CaptionStyleId | undefined, placed: boolean): EdlStyle {
+  if (!own || own === track.captions.preset) return track;
+  const s = withCaptionStyle(track, own);
+  return placed ? { ...s, captions: { ...s.captions, position: track.captions.position } } : s;
+}
+
 /**
  * New cuts start in the clean look (Noah, 2026-11-11, "make the text on screen
  * look more professional", after a study of 27 successful edits in

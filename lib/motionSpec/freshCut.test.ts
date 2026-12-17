@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateEdl } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
-import { afterChange, motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
+import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
 
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
 const clip = { id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 8, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, card: null, transcript: null, facts: null, created_at: "2026-12-01" };
@@ -104,6 +104,43 @@ describe("the designs on a video fresh from Make", () => {
     stored({ edl_history: [made()] });
     await save(undefined, { motionRun: { state: "fresh", at: "x" } } as never);
     expect(runOf(row.edl as Edl)).toBeUndefined();
+  });
+});
+
+describe("SOCIA's corrections after watching the video it made", () => {
+  const correct = async (change: Partial<Edl> = { caption: "Corrected" }) => saveBuildEdl(db() as never, OWNER, null, "b-1", { ...(await open()).build.edl!, ...change }, undefined, "make", "mine");
+  beforeEach(() => { vi.stubEnv("STUDIO_MAKE_REVIEW", "1"); });
+  it("are saved over its own cut, again and again, and the designs stay due", async () => {
+    await save("make"); await correct(); await correct({ caption: "Twice" });
+    expect((row.edl as Edl).caption).toBe("Twice");
+    expect((await open()).motionDesign).toBe(true);
+  });
+  it("never go over what somebody changed meanwhile: the cut, its music or its voice", async () => {
+    await save("make"); await save(undefined, { caption: "Typed by hand" });
+    await expect(correct()).rejects.toBeInstanceOf(CutChanged);
+    expect((row.edl as Edl).caption).toBe("Typed by hand");
+    stored(); await save("make");
+    row = { ...row, edl: { ...afterChange(row.edl as Edl, undefined), soundtrack: { trackId: "t", name: "Song", path: "p", musicVolume: 1, originalVolume: 1 } } };
+    await expect(correct()).rejects.toBeInstanceOf(CutChanged);
+    stored(); await save("make"); await save("socia");
+    await expect(correct()).rejects.toBeInstanceOf(CutChanged);
+  });
+  it("making the video again is the person's own ask, and always saves", async () => {
+    await save("make"); await save(undefined, { caption: "Mine" }); await save("make", { caption: "Again" });
+    expect((row.edl as Edl).caption).toBe("Again");
+    await correct();
+    expect((row.edl as Edl).caption).toBe("Corrected");
+  });
+  it("the mark is the server's: never taken from the browser, and not written with the check off", async () => {
+    await save(undefined, { makeSaved: true } as never);
+    expect(isMakeSave(row.edl as Edl)).toBe(false);
+    vi.stubEnv("STUDIO_MAKE_REVIEW", ""); await save("make");
+    expect(isMakeSave(row.edl as Edl)).toBe(false);
+  });
+  it("the make screen says so on its corrections alone", () => {
+    const src = readFileSync("components/studio/QuickEdit.tsx", "utf8");
+    expect(src.match(/over: "mine"/g)).toHaveLength(1);
+    expect(src).toContain('JSON.stringify({ edl: e, by: "make", over: "mine" })');
   });
 });
 

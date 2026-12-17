@@ -11,7 +11,7 @@ import { errorResponse } from "@/lib/dbError";
 import { handOverCut, isAutopilotBuild } from "@/lib/studioClips/cutMeter";
 import { createServiceClient } from "@/lib/supabase/service";
 import { handKinds } from "@/lib/editingDna/feedback";
-import { savedBy } from "@/lib/motionSpec/run";
+import { CutChanged, savedBy } from "@/lib/motionSpec/run";
 import { noteEdit } from "@/lib/editingDna/feedbackStore";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { editingStyleLinked } from "@/lib/editingDna/page";
@@ -29,6 +29,7 @@ export const runtime = "nodejs";
 //                    boundaries, nothing outside a clip) and saved; previous
 //                    version kept for undo; guide re-rendered from the same EDL
 //                    `by`: "make" or "socia" when SOCIA saves by itself (lib/motionSpec/run.ts runAfterSave)
+//                    `over: "mine"`: only where the stored cut is still the make screen's own; 409 when somebody changed it since
 //   The editor's "Remember this" (roadmap 7c, lib/editingLearning/rememberPrompt.ts): GET says whether it is offered
 //   (`remember`, the gate of lib/editingLearning/rememberGate.ts; absent where it is off); a PATCH that names things
 //   changed by hand answers with what of them could be remembered (`rememberOffers`), under the same account check. Neither saves anything about the brand's style: only
@@ -73,7 +74,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown; over?: unknown } | null;
   if (!body?.edl || !Array.isArray(body.edl.segments)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
@@ -104,7 +105,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ]);
         if (on) offers = found;
       }
-      : undefined, kinds.length ? undefined : savedBy(body.by));
+      : undefined, kinds.length ? undefined : savedBy(body.by), body.over === "mine" ? "mine" : undefined);
     // The save that ends SOCIA's making of the video: its first one, with nothing changed by hand. Later saves are the person's edits.
     if (!manual && !kinds.length && build.historyLength === 1) {
       const sent = body.edl;
@@ -112,6 +113,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     return NextResponse.json(offers.length ? { ...build, rememberOffers: offers } : build);
   } catch (e) {
+    if (e instanceof CutChanged) return NextResponse.json({ error: e.message, changed: true }, { status: 409 });
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     return errorResponse("studio/builds/[id]", e);
   }

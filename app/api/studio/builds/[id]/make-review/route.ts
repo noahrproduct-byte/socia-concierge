@@ -92,7 +92,8 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
       else applied = [];
     }
     // The editor's own automatic check is the same question asked again: the finished file was looked at, so it isn't run.
-    if (stage === "file") await markQc(ctx.client, ctx.ownerId, wsId, id, { v: QC_VERSION, at: new Date().toISOString(), looked: { frames: ask.frames.length, sound: ask.sound.length > 0 }, safe: before?.applied.slice(0, 12) ?? [], held: [] }).catch(() => undefined);
+    // Not while the cut still waits for its designs: they come first, and the video they make is a new one to check.
+    if (stage === "file" && !data.motionDesign) await markQc(ctx.client, ctx.ownerId, wsId, id, { v: QC_VERSION, at: new Date().toISOString(), looked: { frames: ask.frames.length, sound: ask.sound.length > 0 }, safe: before?.applied.slice(0, 12) ?? [], held: [] }).catch(() => undefined);
     return NextResponse.json({ issues: look.issues, applied, ...(fixed ? { edl: fixed } : {}) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

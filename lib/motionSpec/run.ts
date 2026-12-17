@@ -17,7 +17,16 @@ export const RUN_STALE_MS = 6 * 60_000;
 
 export const runOf = (e: Edl | null | undefined): MotionRun | undefined => (e as (Edl & { motionRun?: MotionRun }) | null | undefined)?.motionRun;
 export const withRun = (e: Edl, run: MotionRun): Edl => ({ ...e, motionRun: run }) as Edl;
-export const withoutRun = (e: Edl): Edl => { const { motionRun: _r, ...rest } = e as Edl & { motionRun?: MotionRun }; return rest as Edl; };
+/** The stored cut is the make screen's own last save: anything saved since, by a person or another step, takes the mark
+ *  away, so a correction that comes back minutes later never goes over it (server.ts saveBuildEdl). Server's own, like motionRun. */
+type Marked = Edl & { motionRun?: MotionRun; makeSaved?: true };
+export const isMakeSave = (e: Edl | null | undefined): boolean => Boolean((e as Marked | null | undefined)?.makeSaved);
+export const asMakeSave = (e: Edl): Edl => ({ ...e, makeSaved: true }) as Edl;
+const withoutMark = (e: Edl): Edl => { const { makeSaved: _m, ...rest } = e as Marked; return rest as Edl; };
+/** A correction of SOCIA's that came after somebody else changed the cut: not saved. */
+export class CutChanged extends Error { constructor() { super("This video was changed since, so SOCIA's correction wasn't saved."); } }
+/** The cut alone, without the server's records of who saved it and how far its design has got. */
+export const withoutRun = (e: Edl): Edl => { const { motionRun: _r, ...rest } = withoutMark(e) as Marked; return rest as Edl; };
 
 /** What is due on this cut: design (never started), wait (another request is designing), review, or nothing. */
 export function motionDue(e: Edl, now: number = Date.now()): "design" | "wait" | "review" | null {
@@ -46,7 +55,7 @@ export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefi
 
 /** The cut after a change written outside a save (its music, its voiceover): the person's own change ends a design that
  *  has not started, exactly as a save of theirs does; the make screen's keeps it due. */
-export const afterChange = (e: Edl, by: unknown): Edl => (runOf(e)?.state === "fresh" && !savedBy(by) ? withoutRun(e) : e);
+export const afterChange = (e: Edl, by: unknown): Edl => (savedBy(by) ? e : runOf(e)?.state === "fresh" ? withoutRun(e) : isMakeSave(e) ? withoutMark(e) : e);
 
 /** What the designs rest on: the cut's shots, covers, lines and scenes (ids aside: a save renumbers them). Music, the
  *  voice, captions and the check's record may change meanwhile without touching them. */

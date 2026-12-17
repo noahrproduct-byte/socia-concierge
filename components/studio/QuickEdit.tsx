@@ -754,7 +754,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
         const r = await renderReviewed({ ...data, build, music, voice }, {
           asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
-          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make" }) })); return (j?.edl as Edl | undefined) ?? null; },
+          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make", over: "mine" }) })); return (j?.edl as Edl | undefined) ?? null; },
         });
         kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
         st = statsOf(kept); setStats(st); setStep(null);

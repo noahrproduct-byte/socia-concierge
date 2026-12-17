@@ -8,7 +8,7 @@ const JPEG = "/9j/" + "A".repeat(100);
 const words = "no expensive agencies and no setup".split(" ").map((text, i) => ({ text, startMs: i * 500, endMs: i * 500 + 400, timestampMs: null, confidence: 1 }));
 const cut = () => ({ version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 5, max: 30 }, segments: [{ id: "s1", clipId: "c1", in: 0, out: 3, role: "opener", note: "" }, { id: "s2", clipId: "c1", in: 3, out: 6, role: "body", note: "" }], text: [{ id: "t1", at: 0.5, end: 2.5, text: "25% off", role: "opening" }, { id: "t2", at: 3, end: 5, text: "No agencies", role: "mid" }], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [] });
 
-const s = { auth: "ok" as "ok" | "anon" | "viewer", owner: OWNER, limit: [] as string[], limited: "" as string, look: null as unknown, fails: false, asks: [] as { asked: string; stage: string; frames: { label: string }[]; sound: string[]; before: unknown }[], marked: [] as unknown[] };
+const s = { auth: "ok" as "ok" | "anon" | "viewer", owner: OWNER, limit: [] as string[], limited: "" as string, look: null as unknown, designs: false, fails: false, asks: [] as { asked: string; stage: string; frames: { label: string }[]; sound: string[]; before: unknown }[], marked: [] as unknown[] };
 vi.mock("@/lib/studioClips/auth", () => ({
   studioRequest: async () => (s.auth === "anon" ? { ok: false, res: NextResponse.json({}, { status: 401 }) } : { ok: true, ctx: { client: {}, ownerId: s.owner, workspace: null, role: s.auth } }),
   requireMutate: (ctx: { role: string }) => (ctx.role === "viewer" ? NextResponse.json({}, { status: 403 }) : null),
@@ -17,7 +17,7 @@ vi.mock("@/lib/studioClips/auth", () => ({
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: async (key: string, bucket: string, _n: number, _w: string, owner?: string) => { s.limit.push(`${bucket} ${key}${owner ? ` pays ${owner}` : ""}`); return s.limited && key.includes(s.limited) ? NextResponse.json({}, { status: 429 }) : null; } }));
 vi.mock("@/lib/anthropic", () => ({ aiFailure: () => "failed", anthropic: {}, effortFor: () => ({}), modelFor: () => "m" }));
 vi.mock("@/lib/studioClips/server", () => ({
-  buildPlayerData: async (_c: unknown, owner: string) => (owner === OWNER ? { build: { projectId: "p", edl: cut() }, sources: [{ clipId: "c1", position: 0, durationSec: 8, words, moments: [] }] } : null),
+  buildPlayerData: async (_c: unknown, owner: string) => (owner === OWNER ? { ...(s.designs ? { motionDesign: true } : {}), build: { projectId: "p", edl: cut() }, sources: [{ clipId: "c1", position: 0, durationSec: 8, words, moments: [] }] } : null),
   clipRows: async () => [{ id: "c1", card: null }],
   markQc: async (_c: unknown, _o: unknown, _w: unknown, _id: string, qc: unknown) => { s.marked.push(qc); },
 }));
@@ -35,7 +35,7 @@ const WRONG = { summary: "A figure sits over other words.", issues: [{ severity:
 
 beforeEach(() => {
   process.env.STUDIO_MAKE_REVIEW = "accounts"; process.env.STUDIO_MAKE_REVIEW_ACCOUNTS = OWNER;
-  Object.assign(s, { auth: "ok", owner: OWNER, limit: [], limited: "", look: PASS, fails: false, asks: [], marked: [] });
+  Object.assign(s, { auth: "ok", owner: OWNER, limit: [], limited: "", look: PASS, fails: false, asks: [], marked: [], designs: false });
 });
 
 describe("who and when", () => {
@@ -95,6 +95,11 @@ describe("one look", () => {
     await call({ edl: cut(), frames: frames(), stage: "file", sound: [{ rmsDb: -18, peakDb: -3 }] });
     expect(s.asks[0].sound.length).toBeGreaterThan(0);
     expect(s.marked).toMatchObject([{ looked: { frames: frames().length, sound: true } }]);
+  });
+  it("but not while the video still waits for its designs: they change it, and it is checked after them", async () => {
+    s.designs = true;
+    expect((await call({ edl: cut(), frames: frames(), stage: "file", sound: [{ rmsDb: -18, peakDb: -3 }] })).status).toBe(200);
+    expect(s.marked).toHaveLength(0);
   });
   it("an answer nobody can read, or a failed call, is an error: never an empty list of faults", async () => {
     s.look = null; const a = await call({ edl: cut(), frames: frames() });
