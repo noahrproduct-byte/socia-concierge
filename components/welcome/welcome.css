@@ -1,0 +1,121 @@
+/* The welcome film (WelcomeFilm.tsx), over the signed-in app. One deliberate
+   look whatever the app's theme is: white, with black type and thin lines. */
+
+.wf-cover,
+.wf {
+  --gap: 20px;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+}
+.wf-cover {
+  background: #fff;
+  /* If the film's code never arrives, the white lifts by itself. */
+  animation: wf-lift 0s 12s forwards;
+}
+@keyframes wf-lift {
+  to { visibility: hidden; }
+}
+.wf {
+  overflow: hidden;
+  color: #000;
+  font-family: var(--font-heading-face), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  outline: none;
+}
+.wf:focus-visible { outline: none; border-radius: 0; }
+/* While the film covers it the page isn't drawn, so the film has the machine to itself. */
+html[data-welcome="playing"] .s-shell main { visibility: hidden; }
+
+.wf-paper { position: absolute; inset: 0; background: #fff; }
+.wf-word,
+.wf-sentence { visibility: hidden; }
+.wf.is-on .wf-sentence,
+.wf.is-on .wf-line,
+.wf.is-on .wf-word { visibility: visible; }
+
+/* ---- the frame */
+.wf-line { position: absolute; background: #000; visibility: hidden; }
+.wf-top,
+.wf-bottom { left: var(--gap); right: var(--gap); height: 1px; }
+.wf-left,
+.wf-right,
+.wf-col-a,
+.wf-col-b { top: var(--gap); bottom: var(--gap); width: 1px; }
+.wf-top { top: var(--gap); }
+.wf-bottom { bottom: var(--gap); }
+.wf-left { left: var(--gap); }
+.wf-right { right: var(--gap); }
+.wf-col-a { left: 20%; }
+.wf-col-b { right: 20%; }
+
+/* ---- the word, each letter out of its own slot */
+.wf-word {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(26px, 2.4vw, 40px);
+  font-weight: 500;
+  line-height: 1.2;
+}
+.wf-word span { display: block; overflow: hidden; }
+.wf-word i { display: block; font-style: normal; }
+
+.wf-sentence {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: min(5.2vw, 15vh);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.wf-sentence p { margin: 0; }
+.wf-sentence span { display: inline-block; white-space: pre; }
+@media (max-aspect-ratio: 4/5) {
+  .wf-sentence { font-size: 12vw; }
+  .wf-sentence p { max-width: 5.5em; }
+}
+
+.wf-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid #000;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wf-controls {
+  position: absolute;
+  right: calc(env(safe-area-inset-right, 0px) + var(--gap) + 4px);
+  top: calc(env(safe-area-inset-top, 0px) + var(--gap) + 4px);
+  display: flex;
+}
+.wf.is-still .wf-word,
+.wf.is-still .wf-col-a,
+.wf.is-still .wf-col-b { display: none; }
+.wf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 500 14px/1 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.wf-btn:focus { outline: none; }
+.wf-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 8px; }
+.wf-btn svg { width: 16px; height: 16px; }
+
+.wf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

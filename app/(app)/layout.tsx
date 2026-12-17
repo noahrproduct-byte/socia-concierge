@@ -9,6 +9,9 @@ import { needsOnboarding } from "@/lib/onboarding";
 import { INTRO_COOKIE, introDue } from "@/lib/intro";
 import { cookies } from "next/headers";
 import IntroGate from "@/components/intro/IntroGate";
+import WelcomeStage from "@/components/welcome/WelcomeStage";
+import { welcomeSeen } from "@/lib/welcome";
+import { welcomeDue } from "@/lib/welcomeLoad";
 import RefCapture from "@/components/referrals/RefCapture";
 import { CLOSED_OUT_PATH } from "@/lib/signups";
 import { closedOut } from "@/lib/signupsServer";
@@ -28,6 +31,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { supabase, user } = await getViewer();
   // Sign-ups are closed: an account made since, that no team invited, is turned away.
   if (user && (await closedOut(user))) redirect(CLOSED_OUT_PATH);
+  // A first subscription, paid: the welcome film plays once over the page it opens onto (lib/welcome.ts).
+  const welcomeP = welcomeDue(supabase, user);
   if (user) {
     const ctx = await resolveContext(supabase, user.id);
     // This brand is in use, so SOCIA's scheduled AI keeps working for it (lib/backgroundAi). At most once a day, after the response.
@@ -40,14 +45,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       if (needsOnboarding({ isOwner: ctx.isOwner, row, tableReady, niche: profile?.niche ?? null })) redirect("/onboarding");
     }
   }
+  const welcome = await welcomeP;
   return (
+    <>
     <AppShell>
       <TimezoneSync />
       {/* a new account that came through an invite link says so, once */}
       {user && <RefCapture claim />}
       {children}
       {/* the first-run film, once per account, over the page it leads into */}
-      {user && introDue(user) && <IntroGate userId={user.id} seen={Boolean((await cookies()).get(INTRO_COOKIE))} />}
+      {user && !welcome && !welcomeSeen(user) && introDue(user) && <IntroGate userId={user.id} seen={Boolean((await cookies()).get(INTRO_COOKIE))} />}
     </AppShell>
+    {user && <WelcomeStage userId={user.id} due={welcome} />}
+    </>
   );
 }
