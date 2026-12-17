@@ -123,6 +123,8 @@ export function shotPlaces(edl: Edl, looks: Look[], words: Words): (CaptionPosit
     const low = own.some((l) => l.head && l.head.bottom > 0.7);
     const order = [track, ...(low ? PLACES_LOW : PLACES).filter((p) => p !== track)];
     const onFace = (p: CaptionPosition, seen: Look[]) => (seen.every((l) => !l.head || over(bands[p], l.head.top, l.head.bottom) <= UNDER_CHIN) ? 0 : crossed(bands[p], seen));
+    // The place the request asked for stands wherever it is clear, also where it only comes up under the chin.
+    if (edl.captionPlaces?.asked && onFace(track, own) === 0 && onFace(track, beside) === 0 && busy(track) === 0) return undefined;
     // A place clear of the face comes first, even where the captions then step aside for a graphic, as long as they are
     // still up for a third of the shot: captions nobody sees are not clear of anything. A split screen's field is never
     // theirs. With none clear, a place a graphic has for more than a third of the shot is none while there is another.

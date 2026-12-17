@@ -177,6 +177,10 @@ describe("captions hold one place through each shot and stay off the face", () =
     const e = offFaceMeasured({ ...applyTheme(cut([seg("s1", 0, 12)], "lower"), THEMES[0]), brief }, [c])!.edl;
     const words = { words: { c1: c.words } };
     for (const x of [e, save(e, c), setThemeOverride(e, { color: { accent: "#ff0000" } }), ...THEMES.map((t) => applyTheme(e, t, words)).filter((t) => t.captions)]) expect([...placesByShot(x, c)[0]], x.theme!.id).toEqual(["bottom"]);
+    // Just under the chin, inside the margin a head is read with, is still where they asked for them.
+    const chin = clip(still(0.2, captionBands(e).bottom.top + 0.01));
+    expect([...placesByShot(offFaceMeasured({ ...cut([seg("s1", 0, 12)], "lower"), brief }, [chin])!.edl, chin)[0]]).toEqual(["bottom"]);
+    expect([...placesByShot(offFaceMeasured(cut([seg("s1", 0, 12)], "bottom"), [chin])!.edl, chin)[0]]).not.toEqual(["bottom"]);
     // The face is there: the captions are not, whatever the request was read as.
     for (const asked of ["Captions at the top.", "The thing with captions at the top is they look cheap. Captions at the top, ugh"]) {
       const high = clip(still(0.1, 0.4)), cutUp = cut([seg("s1", 0, 6), seg("s2", 10, 16), seg("s3", 20, 26)], "lower", { brief: { prompt: asked, asked } as unknown as Edl["brief"] }), f = offFaceMeasured(cutUp, [high])!.edl;
