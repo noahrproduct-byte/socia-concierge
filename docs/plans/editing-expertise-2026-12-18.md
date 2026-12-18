@@ -44,7 +44,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
 - [x] Seen in our own finished videos (2026-12-18): dead silence where no one speaks and there is no music (the place is
   now kept low, and the finished file is checked for a hole), and white captions lost on a white shirt (SOCIA looks at
   the picture behind them and gives them the dark edge, `captionLight.ts`).
-- [ ] Fifth independent review and test pass.
+- [x] Fifth independent review (2026-12-18) failed it on two high and seven medium findings, most from word rules reading
+  what was typed. Fixed in c94bb314, each high and medium one with a test or a type-checked change: a model that already
+  reads the person's words (the cut model, or the make screen's instruct step) answers what to hide, what to show again
+  and whether every pause goes; the code only applies it. The word reader keeps one plain way of asking, for when no
+  model answered. No extra model calls. How well the real model reads these requests is untested: it needs a paid run.
+- [ ] Sixth independent review, then qa. Full suite on c94bb314: 8,176 passed, 1 skipped.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
