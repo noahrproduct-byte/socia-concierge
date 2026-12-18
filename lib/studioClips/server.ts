@@ -1168,7 +1168,6 @@ export async function buildFromBrief(client: Supa, args: {
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
   const { edl: mine, done } = personalized(themed, lookKept ? null : knowledge, forEdl, decided?.settings.keyWords ?? undefined, planned);
   Object.assign(edl, asNewCut(mine, { brief: asked }));
-  if (edl.read && !lookKept && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   // With the decision step, what the person's words ask of the captions, the key words and the graphics, done where the
@@ -1213,6 +1212,7 @@ export async function buildFromBrief(client: Supa, args: {
   replaceCut(edl, layOver(edl, forEdl, hides ? mustNotShow(usable, null, hides) : mustNotShow(usable, prompt)));
   // Kept even when there is nothing: what the model read in the request is the answer, never its words read again later.
   if (hides) replaceCut(edl, withHides(edl, hides.length || edl.read ? hides : undefined));
+  if (edl.read && !lookKept && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   cutAfter("Covered footage, numbers and spellings", edl);
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
   // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
@@ -1908,6 +1908,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // with an exact platform (none today, so nothing changes); otherwise nothing.
   if (engine && destination?.platform) Object.assign(edl, withDestinationZone(edl, { platform: destination.platform, ad: false }));
   replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows)));
+  if (edl.read && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   offFaces(ownerId, edl, used);
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
