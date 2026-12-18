@@ -116,7 +116,7 @@ describe("atOneWeek and followerChange", () => {
 });
 
 const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(90 - i * 7), day: "Monday", title: `Test ${i}`, state: m == null ? "scheduled" : "published", platform: "instagram", permalink: null, multiplier: m, early: false, publishedAt: m == null ? null : ago(88 - i * 7) }));
-const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs), NOW), NOW);
+const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs), NOW));
 
 describe("standingOf", () => {
   it("keeps an early lead apart from one that held up", () => {
@@ -128,7 +128,7 @@ describe("standingOf", () => {
   });
   it("doesn't hold a low number against a post that hasn't had time", () => {
     const low = tests([0.6, 0.8, 0.7]).map((t, i) => ({ ...t, publishedAt: ago(4 + i) }));
-    expect(standingOf(evaluateExperiment(low, NOW), NOW)).toBe("behind");
+    expect(standingOf(evaluateExperiment(low, NOW))).toBe("behind");
     const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(low, NOW) }], [], [], NOW);
     expect(v.active[0].next).toContain("Too soon to drop it");
     // The Strategy page, the plan writer and the Manager's evidence read the same verdict.
@@ -217,6 +217,26 @@ describe("what a result is compared with", () => {
     expect(trial.uncounted).toBe(true);
     const mixed = onOnePlatform([{ test, results: [r("instagram", { multiplier: 1.2 })] }, { test, results: [r("youtube", { multiplier: 3, early: true })] }]);
     expect(mixed[1]).toMatchObject({ uncounted: true, multiplier: null });
+  });
+  it("leaves the platform open while posts on two of them are still settling", () => {
+    const test = { ...tests([null])[0], state: "published" as const, publishedAt: ago(1) };
+    const r = (platform: "instagram" | "youtube", o = {}) => ({ platform, multiplier: 0.3, early: true, measured: true, ...o });
+    const both = onOnePlatform([{ test, results: [r("instagram")] }, { test, results: [r("youtube")] }]);
+    expect(both.map((x) => [x.platform, x.uncounted])).toEqual([["instagram", undefined], ["youtube", undefined]]);
+    const trial = onOnePlatform([{ test, results: [r("instagram", { apart: "trial", multiplier: null })] }, { test, results: [r("youtube")] }]);
+    expect(trial.map((x) => x.uncounted)).toEqual([true, undefined]);
+  });
+  it("says a platform couldn't be read instead of asking for more posts", () => {
+    const test = { ...tests([null])[0], state: "published" as const, publishedAt: ago(20) };
+    const line = resultLine(measureDestination("youtube", "v1", src({ youtube: {}, youtubeRecent: [] })), ago(20), NOW);
+    expect(line).toMatchObject({ measured: false, unread: true });
+    const result = evaluateExperiment(onOnePlatform([1, 2, 3].map(() => ({ test, results: [{ platform: "youtube" as const, ...line }] }))), NOW);
+    const row = { id: "eaaa", hypothesis: "H", status: "running", result }, v = testsView([row], [], [], NOW).active[0];
+    expect(v.reading).toContain("couldn't read the numbers for 3 test posts just now");
+    expect(v.next).toBe("Check that the account is still connected, then look again later.");
+    expect(experimentsEvidence([row])).not.toMatch(/Plan \d/);
+    // A post the platform simply hasn't reported isn't a failed read.
+    expect(measureDestination("instagram", "new", src()).unread).toBeUndefined();
   });
   it("reads an experiment on one platform, not on whichever did best", () => {
     const r = (platform: "instagram" | "youtube", multiplier: number) => ({ platform, multiplier, early: false, measured: true });

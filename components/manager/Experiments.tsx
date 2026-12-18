@@ -52,7 +52,7 @@ function Test({ t }: { t: TestView }) {
             {t.posts.map((p, i) => (
               <li key={`${p.day}-${i}`}>
                 <span>{p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.title}<ArrowUpRight size={12} aria-hidden /><span className="mg-visually-hidden"> (opens the post)</span></a> : p.title}</span>
-                <span className="mg-k">{p.state === "waiting" ? "Not out yet" : p.multiplier == null ? "No result yet" : `${fmtMultiplier(p.multiplier)} your usual${p.early ? " so far" : ""}`}</span>
+                <span className="mg-k">{p.state === "waiting" ? "Not out yet" : p.multiplier == null ? (p.note ? p.note[0].toUpperCase() + p.note.slice(1) : "No result yet") : `${fmtMultiplier(p.multiplier)} your usual${p.early ? " so far" : ""}`}</span>
               </li>
             ))}
           </ul>

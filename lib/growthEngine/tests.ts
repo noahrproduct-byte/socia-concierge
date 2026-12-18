@@ -1,10 +1,9 @@
 // Growth engine: the strategy's experiments as the customer reads them (docs/plans/growth-engine-2026-12-18.md). The
 // verdict is lib/experiments.ts's; this says where each one stands in plain words, keeps a two-post lead apart from one
 // that held up, notices when something that worked stops working, and picks the next thing worth testing. Pure.
-import { FAILS_BELOW, LOW_AFTER_DAYS, MIN_TESTS, SUPPORTS_AT, type ExperimentRow, type ExperimentTest } from "../experiments";
+import { MIN_TESTS, UNREAD_NEXT, type ExperimentRow, type ExperimentTest } from "../experiments";
 import { GOAL_PLATFORM_NAME } from "../growth";
 import type { Opportunity } from "../intel/opportunities";
-import { median } from "../metrics";
 import { fmtMultiplier } from "../multiplier";
 import { DIMENSION_LABEL, type StrategyExperiment } from "../strategy";
 
@@ -19,20 +18,18 @@ export const STANDING_LABEL: Record<Standing, string> = {
 };
 
 const ageDays = (t: ExperimentTest, now: Date) => (t.publishedAt ? (now.getTime() - Date.parse(t.publishedAt)) / DAY : 0);
-const settled = (ts: ExperimentTest[]) => ts.filter((t) => t.state === "published" && t.multiplier != null && !t.early);
-
-export function standingOf(r: ExperimentRow["result"], now: Date, status = "running"): Standing {
-  if (r.verdict === "too_early") return status !== "running" ? "unfinished" : r.measured >= MIN_TESTS ? "behind" : "collecting";
-  const done = settled(r.tests).sort((a, b) => (a.publishedAt ?? a.planCreatedAt).localeCompare(b.publishedAt ?? b.planCreatedAt));
-  const typical = (ts: ExperimentTest[]) => median(ts.map((t) => t.multiplier!)) ?? 0;
-  // Enough posts to split: the earlier ones beat the usual, and the last three, with time behind them, fell below it.
-  const last = done.slice(-MIN_TESTS);
-  if (done.length >= MIN_TESTS * 2 && last.every((t) => ageDays(t, now) >= LOW_AFTER_DAYS) && typical(done.slice(0, -MIN_TESTS)) >= SUPPORTS_AT && typical(last) < FAILS_BELOW) return "fading";
-  if (r.verdict === "supported") return r.measured >= CONFIRM_TESTS ? "confirmed" : "promising";
-  return r.verdict === "mixed" ? "inconclusive" : "unsuccessful";
+/** The verdict is lib/experiments.ts's alone, so every page agrees; this splits it by how much is behind it and whether it ended. */
+export function standingOf(r: ExperimentRow["result"], status = "running"): Standing {
+  switch (r.verdict) {
+    case "too_early": return status !== "running" ? "unfinished" : r.measured >= MIN_TESTS ? "behind" : "collecting";
+    case "supported": return r.measured >= CONFIRM_TESTS ? "confirmed" : "promising";
+    case "faded": return "fading";
+    case "mixed": return "inconclusive";
+    case "not_supported": return "unsuccessful";
+  }
 }
 
-export type TestPost = { title: string; day: string; state: "posted" | "waiting"; multiplier: number | null; early: boolean; url: string | null };
+export type TestPost = { title: string; day: string; state: "posted" | "waiting"; multiplier: number | null; early: boolean; /** Why there is no number, when one isn't on its way. */ note: string | null; url: string | null };
 export type TestView = {
   id: string; title: string; about: string | null; how: string; measure: string; standing: Standing;
   planned: number; posted: number; measured: number; needed: number;
@@ -51,17 +48,17 @@ function countedOn(r: ExperimentRow["result"]): { on: string; what: string } {
 }
 
 /** Posts already out whose number is still moving, and posts out that will have nothing to compare. */
-function waitingFor(r: ExperimentRow["result"], now: Date): { settling: number; unmeasured: number } {
-  const open = r.tests.filter((t) => t.state === "published" && (t.early || t.multiplier == null));
+function waitingFor(r: ExperimentRow["result"], now: Date): { settling: number; unmeasured: number; unread: number } {
+  const out = r.tests.filter((t) => t.state === "published" && (t.early || t.multiplier == null)), open = out.filter((t) => !t.unread);
   // Three days to settle, and up to two more for the platform to report it.
   const settling = open.filter((t) => !t.uncounted && (t.early || (t.publishedAt != null && ageDays(t, now) < 5))).length;
-  return { settling, unmeasured: open.length - settling };
+  return { settling, unmeasured: open.length - settling, unread: out.length - open.length };
 }
 
 /** What the posts show, without more certainty than their number allows. */
 function readingOf(r: ExperimentRow["result"], standing: Standing, now: Date): string {
-  const { on, what } = countedOn(r), { unmeasured } = waitingFor(r, now);
-  const missed = unmeasured ? ` ${posts(unmeasured)} ${unmeasured === 1 ? "isn't" : "aren't"} counted: there's nothing to compare${on}.` : "";
+  const { on, what } = countedOn(r), { unmeasured, unread } = waitingFor(r, now);
+  const missed = (unread ? ` SOCIA couldn't read the numbers for ${posts(unread)} just now.` : "") + (unmeasured ? ` ${posts(unmeasured)} ${unmeasured === 1 ? "isn't" : "aren't"} counted: there's nothing to compare${on}.` : "");
   if (standing === "fading") return `The earlier test posts beat your usual ${what}${on}. The typical one of the last ${MIN_TESTS} fell below it.`;
   if (!r.measured) return `${r.planned ? "No test post has a settled result yet." : "No post has tested it yet."}${missed}`;
   const did = `${fmtMultiplier(r.medianMultiplier ?? 0)} your usual ${what}`;
@@ -71,6 +68,7 @@ function readingOf(r: ExperimentRow["result"], standing: Standing, now: Date): s
 }
 
 function nextOf(r: ExperimentRow["result"], standing: Standing, running: boolean, now: Date): string {
+  if (r.measured < MIN_TESTS && waitingFor(r, now).unread) return UNREAD_NEXT;
   switch (standing) {
     case "collecting": {
       const waiting = r.planned - r.published, need = MIN_TESTS - r.measured, { settling } = waitingFor(r, now);
@@ -90,12 +88,12 @@ function nextOf(r: ExperimentRow["result"], standing: Standing, running: boolean
 }
 
 function viewOf(row: ExperimentRow, e: StrategyExperiment | undefined, now: Date): TestView {
-  const r = row.result, running = row.status === "running", standing = standingOf(r, now, row.status);
+  const r = row.result, running = row.status === "running", standing = standingOf(r, row.status);
   return {
     id: row.id, title: row.hypothesis, about: e?.dimension ? DIMENSION_LABEL[e.dimension] : null, how: e?.test ?? "", measure: e?.measure ?? "", standing,
     planned: r.planned, posted: r.published, measured: r.measured, needed: MIN_TESTS,
     reading: readingOf(r, standing, now), next: nextOf(r, standing, running, now),
-    posts: r.tests.map((t) => ({ title: t.title, day: t.day, state: t.state === "published" ? "posted" : "waiting", multiplier: t.multiplier, early: t.early, url: t.permalink })),
+    posts: r.tests.map((t) => ({ title: t.title, day: t.day, state: t.state === "published" ? "posted" : "waiting", multiplier: t.multiplier, early: t.early, note: t.unread ? "couldn't be read" : t.uncounted ? "not compared" : null, url: t.permalink })),
   };
 }
 

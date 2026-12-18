@@ -191,7 +191,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             {r.tests.slice(0, 6).map((t, i) => (
                               <li key={i}>
                                 {t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : <span>{t.title}</span>}
-                                <small>{t.day}, {t.state === "published" ? (t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
+                                <small>{t.day}, {t.state === "published" ? (t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
                               </li>
                             ))}
                           </ul>

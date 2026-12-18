@@ -56,6 +56,8 @@ export type Measurement = {
   sampleSize: number;
   /** Not one of the account's own normal posts, so its number stands alone. */
   apart?: "trial" | "collab";
+  /** The platform's numbers couldn't be read at all, which says nothing about this post. */
+  unread?: true;
 };
 
 const unmeasured = (platform: Platform, externalPostId: string, metric: Measurement["metric"], med: number | null, sampleSize: number): Measurement => ({
@@ -69,6 +71,15 @@ const baseline = (xs: number[]): { median: number | null; sampleSize: number } =
 
 /** One published destination against the platform data in `sources`. */
 export function measureDestination(platform: Platform, externalPostId: string, sources: MeasureSources): Measurement {
+  const m = measured(platform, externalPostId, sources);
+  return m.multiplier == null && !m.apart && unreadable(platform, sources) ? { ...m, unread: true } : m;
+}
+
+/** Nothing came back for the platform: a failed read, or an account that is no longer connected. */
+const unreadable = (platform: Platform, s: MeasureSources): boolean =>
+  platform === "youtube" ? !Object.keys(s.youtube ?? {}).length || !s.youtubeRecent?.length : s[platform] == null;
+
+function measured(platform: Platform, externalPostId: string, sources: MeasureSources): Measurement {
   if (platform === "instagram") {
     const media = sources.instagram ?? [];
     // The usual is the account's own normal posts: a collab post is another account's, and a Trial Reel has another audience.
@@ -122,6 +133,8 @@ export type ResultLine = {
   measured: boolean;
   /** A Trial Reel or a collab post: a number, never a comparison. */
   apart?: "trial" | "collab";
+  /** The platform's numbers couldn't be read, so there may be a result SOCIA doesn't have. */
+  unread?: true;
   /** Set when the post was deleted from the platform through SOCIA; the line is then frozen. */
   deletedAt?: string | null;
 };
@@ -136,7 +149,7 @@ export function resultLine(m: Measurement, publishedAt: string | null, now: Date
     const text = m.platform === "tiktok"
       ? "TikTok results can't be matched to this post yet."
       : `${name} hasn't reported this post yet. SOCIA measures it against your median once the numbers arrive.`;
-    return { text, short: "measuring", multiplier: null, early: false, measured: false };
+    return { text, short: "measuring", multiplier: null, early: false, measured: false, ...(m.unread ? { unread: true as const } : {}) };
   }
   const h = hoursSince(publishedAt, now);
   const early = h != null && h < SETTLE_HOURS;

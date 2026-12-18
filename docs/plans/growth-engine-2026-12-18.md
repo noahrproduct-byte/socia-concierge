@@ -160,7 +160,14 @@ Each stage ships on its own and is tested before the next one starts.
 4. Which plan gets which autonomy level. Suggested: Suggest wherever Manager is, "Help me test" from Growth, "Run tests
    for me" on Pro and up.
 
-## 9. Not claimed
+## 9. Known difference in "your usual"
+
+Experiments, the Calendar, repurposing and Autopilot leave collab posts and Trial Reels out of the account's usual.
+Analytics, the Dashboard, `lib/api/read.ts` and `lib/askContext.ts` still count them, so on accounts that have them the
+same post can show two figures, and the Manager's conversation can see both. Fixing it changes numbers customers already
+see, so it is its own change.
+
+## 10. Not claimed
 
 The screens haven't been opened on a real customer's account yet. Stage 1 was checked with tests and with sample data in
 `/dev/manager-lab`, and the live `reel_history` table was confirmed to hold the readings it compares (2026-12-18). Average watch time, skip rate and everything marked "documented" above has not been tried.
