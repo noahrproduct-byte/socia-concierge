@@ -81,6 +81,8 @@ export type DecideInput = {
   answer?: RawEdl | null;
   /** Today's style reader (pickStyle through styleFor), used only where the answer does not say. */
   readers: { pick: StylePick };
+  /** The kind of video the model read from the footage, and its style (lib/editingCraft/style.ts); absent with that switch off. */
+  kind?: { id: EditStyleId; why: string; genres: readonly string[] } | null;
   /** A style the person chose for this cut by a control ("make it again in another style"). */
   chosenStyle?: EditStyleId | null;
   /** Today's key-words rule for the package (lib/editingKnowledge/personalize.ts keyWordsRule); null without a package. */
@@ -207,6 +209,8 @@ export type Decided = {
  * The one decision for a cut, from its inputs and, once there is one, the model's answer. Pure and deterministic: the
  * server calls it on each answer before the cut is shaped, and again on the answer kept.
  */
+const byKind = (k: NonNullable<DecideInput["kind"]>): DecidedStyle => ({ id: k.id, basis: "footage", by: "decision_step", note: { id: k.id, why: k.why, basis: "footage" } });
+
 export function decideCut(input: DecideInput): Decided {
   const answer = readAnswer((input.answer as { decision?: unknown } | null | undefined)?.decision);
   const said = personSaid(input.brief);
@@ -227,6 +231,7 @@ export function decideCut(input: DecideInput): Decided {
   let style: DecidedStyle;
   let genreKept = true;
   if (input.chosenStyle) style = { id: input.chosenStyle, basis: "asked", by: "person", note: { id: input.chosenStyle, why: WHY.chosen, basis: "asked" } };
+  else if (input.kind && noReading && pick.basis !== "asked") style = byKind(input.kind);
   else if (noReading) style = { id: pick.id, basis: pick.basis ?? "default", by: "pick_style", note: pick };
   else {
     // A style named in the person's typed words, as the model read them; where the answer gives the rest but not the
@@ -234,12 +239,15 @@ export function decideCut(input: DecideInput): Decided {
     const asked: EditStyleId | null = !typed ? null : answer?.style ? (answer.style === "none" ? null : answer.style) : pick.basis === "asked" ? pick.id : null;
     const askedBy: Exclude<Reader, "unknown"> = answer?.style ? "decision_step" : "pick_style";
     if (asked) style = { id: asked, basis: "asked", by: askedBy, note: { id: asked, why: WHY.asked, basis: "asked" } };
+    else if (input.kind) style = byKind(input.kind);
     else if (m.basis === "footage") style = { id: m.id, basis: "footage", by: "decision_step", note: { ...m, why: WHY.footage } };
     else if (seen) style = { id: seen, basis: "footage", by: "model_genre", note: null };
     else style = { id: "process", basis: "default", by: "decision_step", note: { id: "process", why: WHY.default, basis: "default", ...(m.unread ? { unread: m.unread } : {}) } };
     // The genre shapes the cut only where it agrees with the one classification, or names a shape and no style.
     genreKept = !seen || seen === style.id;
   }
+  // With the kind of video read from the footage, a shape is kept when it is one of that kind's.
+  if (input.kind && genre) genreKept = input.kind.genres.includes(genre);
 
   // An ask is followed only when it is grounded: the model's quote for it is found in the person's own typed words
   // (groundedIn). Every other ask (no quote, a paraphrase, words from SOCIA's text, a transcript, a reference or the

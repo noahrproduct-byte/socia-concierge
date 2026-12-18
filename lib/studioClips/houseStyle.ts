@@ -70,6 +70,10 @@ Rules that hold in every genre:
 - No segment under 0.3 s. No more than three text lines in a talking-head post.
 - Text lines sit in the lower third, 2–4 words, sentence case, the key word first.`;
 
+/** The same measured numbers where the kind of video is decided first (lib/editingCraft): a guide for a video that is one of these shapes, not a list every video must fit. */
+export const HOUSE_NUMBERS = HOUSE_STYLE.replace("First decide which genre the footage and brief are, then cut to that genre's numbers:", "Decide the kind of video first (further down). These are the usual numbers of nine shapes, for a video that really is one of them. Never force a video into one:")
+  .replace("Rules that hold in every genre:", "What held across those shapes:");
+
 // ------------------------------------------------------------ enforcement ----
 // The prompt above asks the model for these; this pass makes sure SOCIA's cut
 // actually has them, the way applyPacing makes sure nothing drags. Every rule

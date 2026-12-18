@@ -28,15 +28,15 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 export type LookFrame = { t: number; why: string };
 export type Said = { t: number; end: number; text: string };
 
-/** What is on screen at `t`, in words: the text lines, the graphics and whether the footage is covered. */
-export function onScreen(edl: Edl, words: Record<string, InstructClip["words"]>): (t: number) => string[] {
+/** What is on screen at `t`, in words: the text lines, the graphics and whether the footage is covered. `craft`: footage shown over the talking is named too. */
+export function onScreen(edl: Edl, words: Record<string, InstructClip["words"]>, craft = false): (t: number) => string[] {
   const scenes = edl.scenes?.length ? sceneSpans(edl, words) : [];
-  const covers = coverSpans(edl);
+  const covers = coverSpans(edl), broll = craft ? edl.broll ?? [] : [];
   return (t) => [
     ...edl.text.flatMap((l, i) => (l.text.trim() && t >= l.at && t < l.end ? [`text line ${i + 1} "${l.text.replace(/\s+/g, " ").slice(0, 80)}"`] : [])),
     ...scenes.flatMap((g, i) => (t >= g.from / edl.fps && t < (g.from + g.durationInFrames) / edl.fps ? [`graphic ${i + 1} (${g.scene.fx ?? g.scene.kind})${sceneWords(g.scene)}`] : [])),
-    ...(edl.broll ?? []).flatMap((b) => (t >= b.at && t < b.at + b.out - b.in ? ["other footage, shown over the person talking"] : [])),
-    ...(covers.some((c) => t >= c.at && t < c.end) && !(edl.broll ?? []).some((b) => t >= b.at && t < b.at + b.out - b.in) ? ["the footage is covered, so what is drawn here is all the viewer sees"] : []),
+    ...broll.flatMap((b) => (t >= b.at && t < b.at + b.out - b.in ? ["other footage, shown over the person talking"] : [])),
+    ...(covers.some((c) => t >= c.at && t < c.end) && !broll.some((b) => t >= b.at && t < b.at + b.out - b.in) ? ["the footage is covered, so what is drawn here is all the viewer sees"] : []),
   ];
 }
 
@@ -87,9 +87,9 @@ export function lookPlan(edl: Edl, words: Record<string, InstructClip["words"]>,
 }
 
 /** One frame's label: when, which shot and what it is for, what the cut puts there, and what is being said. */
-export function frameLabels(edl: Edl, clips: InstructClip[], said: Said[]): (f: { t: number; why: string }) => string {
+export function frameLabels(edl: Edl, clips: InstructClip[], said: Said[], craft = false): (f: { t: number; why: string }) => string {
   const spans = edl.segments.length ? outputSpans(edl) : [];
-  const shown = onScreen(edl, Object.fromEntries(clips.map((c) => [c.id, c.words])));
+  const shown = onScreen(edl, Object.fromEntries(clips.map((c) => [c.id, c.words])), craft);
   return (f) => {
     let shot = 0;
     spans.forEach((s, i) => { if (f.t >= s.start) shot = i; });

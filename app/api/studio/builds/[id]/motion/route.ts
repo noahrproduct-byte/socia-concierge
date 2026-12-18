@@ -7,8 +7,7 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { rateHit } from "@/lib/oauth/runtime";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, isOwnCutIdx, loadBuildRow, markMotionRun, writeMotionScenes } from "@/lib/studioClips/server";
-import { isMakeSave, motionDue, runOf } from "@/lib/motionSpec/run";
-import { carriedDesigns } from "@/lib/motionSpec/carry";
+import { motionDue, runOf } from "@/lib/motionSpec/run";
 import { craftOn } from "@/lib/editingCraft/flag";
 import { designCraft, graphicsCraft } from "@/lib/editingCraft/guide";
 import { cleanRead } from "@/lib/editingCraft/read";
@@ -29,8 +28,8 @@ export const maxDuration = 300;
 // POST { step: "review", frames: [{ t, why, data, seq? }] } -> { edl, verdicts } | { off: true } | { done: true }
 //   Frames of each designed moment, drawn from the composition in the editor: one review, keep, remove or one
 //   revision each, written the same way. A moment is reviewed once.
-// POST { step: "skip" } -> { done: true }: the person chose no graphics for this video.
-// With by: "make" the make screen runs the steps itself, before SOCIA's check of the finished video (STUDIO_CRAFT).
+// With STUDIO_CRAFT on the make screen runs both steps itself, before SOCIA's check of the finished video
+// (components/studio/designMade.ts); a design that was tried and came to nothing answers `failed`, so it can be said.
 // Where the cut has got to is on it (lib/motionSpec/run.ts): a design runs once, a reload or second tab waits for it
 // and takes its result, and a design whose review is due is reviewed even after a reload. A step that fails is over:
 // the cut is never designed (or paid for) twice; the automatic check then runs as it would without designs.
@@ -56,11 +55,12 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
   if (!motionSpecOn(ctx.ownerId)) return NextResponse.json({ off: true });
-  const body = (await req.json().catch(() => null)) as { step?: unknown; frames?: unknown; by?: unknown } | null;
-  const step = body?.step === "review" ? "review" : body?.step === "design" ? "design" : body?.step === "skip" ? "skip" : null;
-  if (!step) return NextResponse.json({ error: "Say which step: design, review or skip." }, { status: 400 });
+  const body = (await req.json().catch(() => null)) as { step?: unknown; frames?: unknown } | null;
+  const step = body?.step === "review" ? "review" : body?.step === "design" ? "design" : null;
+  if (!step) return NextResponse.json({ error: "Say which step: design or review." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   const wsId = ctx.workspace?.id ?? null;
+  const craft = craftOn(ctx.ownerId);
   const now = () => new Date().toISOString();
   // Another request has the step: wait for the cut to move on (lib/motionSpec/run.ts), then hand back what it is.
   const waitPast = async (state: "wait" | "review") => {
@@ -74,7 +74,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       if (due === "design") { if (Date.now() - started > 20_000) break; continue; }
       if (due === state) continue;
       // Waiting on a design: its moments, now due their review, or nothing (it left the cut clean or failed).
-      if (state === "wait") return NextResponse.json(due === "review" ? { edl: cur.edl } : { done: true });
+      if (state === "wait") return NextResponse.json(due === "review" ? { edl: cur.edl } : { done: true, ...(runOf(cur.edl)?.failed ? { failed: true } : {}) });
       // Waiting on a review: the reviewed cut.
       return NextResponse.json(runOf(cur.edl)?.state === "done" ? { edl: cur.edl } : { done: true });
     }
@@ -90,31 +90,19 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     // SOCIA's own cut only (the person's own cuts are never designed over), for both steps.
     if (isOwnCutIdx(row.opportunity_idx)) return NextResponse.json({ done: true });
     const due = motionDue(edl);
-    // The person chose no graphics: nothing is designed, now or when the video is opened in the editor. Free.
-    if (step === "skip") {
-      if (due === "design" && data.motionDesign) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "skipped", at: now() });
-      return NextResponse.json({ done: true });
-    }
     if (step === "design") {
-      // Made again after it was designed: the designs already paid for go back on the footage they were drawn for. Free.
-      if (due == null && body?.by === "make" && craftOn(ctx.ownerId) && isMakeSave(edl) && runOf(edl)?.state === "done") {
-        const was = (edl.scenes ?? []).some((s) => s.motion) ? null : [...(row.edl_history ?? [])].reverse().find((h) => (h.scenes ?? []).some((s) => s.motion));
-        const back = was ? carriedDesigns(was, edl) : [];
-        if (!back.length) return NextResponse.json({ done: true });
-        const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
-        const out = await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, back, clips), { state: "done", at: now() }, Object.fromEntries(clips.map((c) => [c.id, c.words])));
-        return NextResponse.json(out ? { edl: out, made: back.length } : { done: true });
-      }
       // Designed already (a reload between the steps): the editor goes on to the review. Under way: wait for it.
       if (due === "review") return NextResponse.json({ edl });
       if (due === "wait") return await waitPast("wait");
       // Never started, on a cut SOCIA made, unchecked and changed by nobody since (lib/studioClips/server.ts motionWanted).
-      if (due !== "design" || !data.motionDesign) return NextResponse.json({ done: true });
+      if (due !== "design" || !data.motionDesign) return NextResponse.json({ done: true, ...(runOf(edl)?.failed ? { failed: true } : {}) });
     } else if (due !== "review") return NextResponse.json({ done: true });
     const frames: MotionFrame[] = step === "review" ? framesOf(body?.frames) : [];
     if (step === "review" && !frames.length) return NextResponse.json({ error: "No frames of the designed moments were sent." }, { status: 400 });
     // The hourly limit first: a request it turns away must not use up the cut's one claim.
-    const limited = await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
+    // With the craft guide on every video made runs both steps, so the limit counts videos: a design's one review (one
+    // claim per cut, below) comes with it, and is never refused after the design was paid for.
+    const limited = step === "review" && craft ? null : await perUserLimit(ctx.ownerId, "motion_spec", PER_HOUR, "SOCIA's designed moments");
     if (limited) return limited;
     // Claimed once per cut and step before any paid call, in the database: a second tab, a reload or another server
     // process pays nothing and waits for the first one's result instead.
@@ -130,7 +118,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
     const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
     const read = cleanRead(edl.read);
-    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "", heads: headSpans(edl, data.sources), ...(craftOn(ctx.ownerId) ? { craft: { choose: graphicsCraft(read), draw: designCraft(read) } } : {}) });
+    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "", heads: headSpans(edl, data.sources), ...(craft ? { craft: { choose: graphicsCraft(read), draw: designCraft(read) } } : {}) });
     const call = { ownerId: ctx.ownerId };
 
     if (step === "design") {
@@ -141,10 +129,12 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       if (!done.length && tried.length) throw (tried[0] as PromiseRejectedResult).reason;
       const scenes = motionScenes(done);
       const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }, words) : null;
-      if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
+      // Moments were chosen and none came of it: every drawing was refused, or the cut changed meanwhile.
+      const failed = craft && !out && tried.length > 0;
+      if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(failed ? { failed: true } : {}) });
       paying = false;
       cutAfter("Placed the designed moments", out ?? edl, done.map((d) => ({ at: d.moment.at, why: d.moment.why, made: Boolean(d.spec), tries: d.tries, errors: d.errors })));
-      return NextResponse.json({ ...(out ? { edl: out } : { done: true }), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
+      return NextResponse.json({ ...(out ? { edl: out } : { done: true, ...(failed ? { failed: true } : {}) }), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
     }
 
     // Review: what the frames show of each moment not reviewed yet; one revision where asked, the validator deciding.
@@ -172,7 +162,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     return NextResponse.json({ ...(out ? { edl: out } : { done: true }), verdicts });
   } catch (e) {
     // A step that failed after it started is over: it is never started (or paid for) again.
-    if (paying) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() }).catch(() => undefined);
+    if (paying) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(craft && step === "design" ? { failed: true } : {}) }).catch(() => undefined);
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/motion", e);
     if (kind !== "failed") return NextResponse.json({ error: AI_UNAVAILABLE_COPY[kind], kind }, { status: 503 });

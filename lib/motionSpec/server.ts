@@ -147,8 +147,8 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
     // SOCIA's older cards over covered footage don't count: designed moments replace them there (placeMotion).
     replaceable: spans.filter((x) => !x.scene.motion && open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
     existing: spans.filter((x) => !x.scene.motion && !open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` }))
-      // Footage laid over the talking is the picture there: nothing is designed over it.
-      .concat((edl.broll ?? []).map((b) => ({ at: b.at, end: b.at + b.out - b.in, what: "other footage, shown over the person talking" }))),
+      // Footage laid over the talking is the picture there: nothing is designed over it (with the craft guide on).
+      .concat((extra.craft ? edl.broll ?? [] : []).map((b) => ({ at: b.at, end: b.at + b.out - b.in, what: "other footage, shown over the person talking" }))),
     look: extra.look ?? { name: edl.theme?.id ?? "the cut's own", accent: edl.style?.accent ?? "#ffffff", font: edl.style?.font ?? "the cut's own" },
     spellings: edl.spellings ?? [],
     durationSec: tl.durationSec,

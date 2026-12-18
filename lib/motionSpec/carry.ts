@@ -7,6 +7,7 @@ import { clipSecAt } from "@/lib/studioClips/motion";
 import { coverSpans } from "@/lib/studioClips/oneClip";
 import type { EdlScene } from "@/lib/studioClips/scenes";
 import { timeline } from "@/lib/studioClips/timeline";
+import { runOf } from "./run";
 import type { Edl } from "@/lib/studioClips/types";
 
 const STEP_SEC = 0.1;
@@ -35,14 +36,25 @@ export function sameFootage(was: Edl, a: number, now: Edl, b: number, dur: numbe
   return true;
 }
 
-/** The designed moments of `was` at their place in `now`; one whose footage is gone or changed is left out. */
+/** The designed moments of `was` at their place in `now`; one whose footage is gone or changed is left out, and so is
+ *  every one when the frame has another shape: they were drawn, and checked against the face, for the old one. */
 export function carriedDesigns(was: Edl, now: Edl): EdlScene[] {
+  if (Math.abs(was.width / was.height - now.width / now.height) > 0.01) return [];
   return (was.scenes ?? []).flatMap((s) => {
     if (!s.motion || s.kind !== "line" || s.atSec == null) return [];
     const at = nextMoment(was, now, s.atSec);
     return at != null && sameFootage(was, s.atSec, now, at, s.dur) ? [{ ...s, atSec: at }] : [];
   });
 }
+
+export const designsIn = (e: Edl | null | undefined): EdlScene[] => (e?.scenes ?? []).filter((s) => s.motion);
+
+/**
+ * The version whose designs a remake takes: the stored cut as the person last had it. What the review took off, or the
+ * person deleted, is not on it and does not come back. Versions made with no graphics are passed over: they say nothing
+ * about the designs, which were only put aside.
+ */
+export const lastDesigned = (stored: Edl, history: Edl[] | null | undefined): Edl | undefined => [stored, ...[...(history ?? [])].reverse()].find((e) => runOf(e)?.state !== "skipped");
 
 /**
  * The scenes of SOCIA's own corrected cut with its designs still on them. Only a design the cut sent still has is kept

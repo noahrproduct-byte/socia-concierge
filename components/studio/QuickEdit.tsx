@@ -712,7 +712,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
-      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make" }) });
+      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}) }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.
@@ -745,13 +745,12 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
       }
       // SOCIA's own animations, designed for this kind of video, before it watches the video and shows it.
-      if (data.designFirst) {
-        const d = await designMade({ ...data, build: { ...build, edl: kept }, music, voice }, { none: choice.creative.graphics === "off", signal, onStep: setStep });
-        kept = d.edl; build = { ...build, edl: kept };
-        if (d.designed) aiNotes.push(`${d.designed} animation${d.designed === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
-        else if (d.failed) aiNotes.push("The animations couldn't be designed this time, so this video has none.");
+      let designFailed = false, left = 0;
+      if (data.designFirst && choice.creative.graphics !== "off") {
+        const d = await designMade({ ...data, build: { ...build, edl: kept }, music, voice }, { signal, onStep: setStep });
+        kept = d.edl; build = { ...build, edl: kept }; designFailed = d.failed; left = d.lost;
         setStep(null);
-      }
+      } else if (designs && choice.creative.graphics === "auto") aiNotes.push("This clip was cut by its words, so no animations were designed for it. Say what you want to see in the prompt, or set Animated graphics to A few, and make it again.");
       const statsOf = (e: Edl) => quickStats(viaPicture.current ? rawOf(e, data.sources) : base.current!, e, wordsById);
       let st = statsOf(kept);
       setStats(st);
@@ -771,6 +770,11 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         st = statsOf(kept); setStats(st); setStep(null);
         if (verdict.fixed.length) aiNotes.push(`SOCIA watched the video and changed: ${verdict.fixed.slice(0, 8).join("; ")}.`);
       } else out = await renderBuild({ ...data, build, music, voice }, { signal, onProgress });
+      // Counted on the video as it was rendered: SOCIA's check of it can take one off.
+      const animated = data.designFirst ? (kept.scenes ?? []).filter((s) => s.motion).length : 0;
+      if (animated) aiNotes.push(`${animated} animation${animated === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
+      else if (designFailed) aiNotes.push("The animations couldn't be designed, so this video has none.");
+      if (left) aiNotes.push(`${left} animation${left === 1 ? "" : "s"} from the last version didn't fit this cut and ${left === 1 ? "was" : "were"} left out.`);
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;
@@ -791,7 +795,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setFailedAt(cur);
       setStage("error");
     }
-  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, cardOf, title, onRunning, handed, planData]);
+  }, [designs, projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, cardOf, title, onRunning, handed, planData]);
 
   // Different clips are a different video: the next "Make the video" starts a new cut.
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
@@ -894,7 +898,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const fxBox = (disabled: boolean) => (
     <details className="qe-fx" open={fxPick.length > 0 || undefined}>
-      <summary>Motion effects <span>{!scenesOn ? `${creative.graphics === "auto" ? "SOCIA decides" : "None"}. Set Animated graphics to A few or Lots to choose your own.` : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
+      <summary>Motion effects <span>{!scenesOn ? `${creative.graphics === "auto" ? "SOCIA decides" : "None"}. Set Animated graphics to A few or Lots to ${designs ? "choose your own" : "use them"}.` : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
       <EffectTiles on={fxPick} disabled={disabled || !scenesOn} onPress={toggleFx} />
       <small>Pick up to four. Each is used once, on the moment it fits best. Pick none and SOCIA decides.</small>
     </details>

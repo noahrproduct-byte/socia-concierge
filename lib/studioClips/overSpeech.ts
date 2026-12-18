@@ -1,7 +1,8 @@
 // Footage shown while someone keeps talking (a cutaway, B-roll): the oldest move there is in a talking video, and until
 // 2026-12-18 one the cut model could not ask for. It could only put a silent shot between two sentences, which stops
 // the talk. It names the footage and the words it goes with (RawEdl `over`); here it lands on those words in the cut as
-// it is, and is placed again once the cut is finished, because pacing and pauses move the words. Pure.
+// it is. It keeps those words (BrollItem `said`) and is placed on them again each time SOCIA saves the cut it is making,
+// because pacing, the look and the person's instructions all move them. Pure.
 import { saidAt } from "./lineTiming";
 import { coverSpans } from "./oneClip";
 import { outputSpans } from "./outputTime";
@@ -71,11 +72,14 @@ export function layOver(edl: Edl, clips: OverClip[], hidden: (clipId: string, fr
   return rest as Edl;
 }
 
-/** The finished cut: the footage on its words for the last time, and the words no longer kept with it. */
-export function settleOver(edl: Edl, clips: OverClip[], hidden?: (clipId: string, from: number, to: number) => boolean): Edl {
+/**
+ * A save that is not the make screen's: footage the person moved or trimmed is theirs from then on, and no longer
+ * follows its words. What they left alone still does, when the video is made again.
+ */
+export function ownWhatMoved(edl: Edl, stored: Edl | null | undefined): Edl {
   if (!edl.broll?.some((b) => b.said)) return edl;
-  const laid = layOver(edl, clips, hidden);
-  return laid.broll ? { ...laid, broll: laid.broll.map(({ said: _s, ...b }) => { void _s; return b; }) } : laid;
+  const same = (b: BrollItem) => (stored?.broll ?? []).some((o) => o.said === b.said && o.clipId === b.clipId && o.in === b.in && o.out === b.out && o.at === b.at);
+  return { ...edl, broll: edl.broll.map((b) => { if (!b.said || same(b)) return b; const { said: _s, ...own } = b; void _s; return own; }) };
 }
 
 /** The cut model's field for it, and how it is told to use it. */

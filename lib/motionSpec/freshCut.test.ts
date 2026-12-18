@@ -144,6 +144,78 @@ describe("SOCIA's corrections after watching the video it made", () => {
   });
 });
 
+describe("designs made inside Make (STUDIO_CRAFT)", () => {
+  const design = (id: string, atSec = 1, reviewed = true) => ({ id, kind: "line", text: id, atSec, dur: 2, motion: { v: 1, why: id, ...(reviewed ? { reviewed: true } : {}) } });
+  const at = (state: string, scenes: object[] = [], extra: object = {}) => ({ ...made(), scenes, motionRun: { state, at: "x", ...extra } });
+  const again = async (opts: { none?: boolean; over?: "mine"; change?: Partial<Edl> } = {}) => saveBuildEdl(db() as never, OWNER, null, "b-1", { ...made(), ...opts.change }, undefined, "make", opts.over, opts.none);
+  const shown = () => ((row.edl as Edl).scenes ?? []).filter((s) => s.motion).map((s) => s.text);
+  beforeEach(() => { vi.stubEnv("STUDIO_CRAFT", "1"); vi.stubEnv("STUDIO_MAKE_REVIEW", "1"); });
+
+  it("None is recorded with the cut, and SOCIA's correction, a colour step or opening the editor never undoes it", async () => {
+    await again({ none: true });
+    expect(runOf(row.edl as Edl)?.state).toBe("skipped");
+    await again({ over: "mine" });
+    expect(runOf(row.edl as Edl)?.state).toBe("skipped");
+    await save("socia");
+    expect((await open()).motionDesign).toBeUndefined();
+    expect(motionDue(row.edl as Edl)).toBeNull();
+  });
+  it("None, then made again with SOCIA deciding: designed, as it never was", async () => {
+    await again({ none: true }); await again();
+    expect((await open()).motionDesign).toBe(true);
+  });
+  it("a paid design comes back with the same footage, also after a version with None", async () => {
+    stored({ edl: at("done", [design("paid")]) });
+    await again();
+    expect(shown()).toEqual(["paid"]);
+    await again({ none: true });
+    expect(shown()).toEqual([]);
+    await again({ none: true }); await again();
+    expect(shown()).toEqual(["paid"]);
+    expect(runOf(row.edl as Edl)?.state).toBe("done");
+  });
+  it("and does so whether or not SOCIA checks finished videos", async () => {
+    vi.stubEnv("STUDIO_MAKE_REVIEW", "");
+    stored({ edl: at("done", [design("paid")]) });
+    await again();
+    expect(shown()).toEqual(["paid"]);
+  });
+  it("one its review took off, or the person deleted, never comes back", async () => {
+    stored({ edl: at("done"), edl_history: [made(), at("designed", [design("rejected", 1, false)])] });
+    await again();
+    expect(shown()).toEqual([]);
+  });
+  it("one whose review never ran comes back and is still due it", async () => {
+    stored({ edl: at("designed", [design("paid", 1, false)]) });
+    await again();
+    expect(shown()).toEqual(["paid"]);
+    expect(motionDue(row.edl as Edl)).toBe("review");
+  });
+  it("one with no place in the new cut is counted, and a frame of another shape takes none", async () => {
+    stored({ edl: at("done", [design("paid")]) });
+    await again({ change: { width: 1920, height: 1080 } });
+    expect(shown()).toEqual([]);
+    expect(runOf(row.edl as Edl)).toMatchObject({ state: "done", lost: 1 });
+  });
+  it("a design the browser sends is never taken for a stored one", async () => {
+    await again({ change: { scenes: [design("forged")] as never } });
+    expect(shown()).toEqual([]);
+  });
+  it("is not offered where the editor's own switch for designs is off", async () => {
+    expect((await open()).designFirst).toBe(true);
+    vi.stubEnv("STUDIO_RENDERED_REVIEW", "");
+    expect((await open()).designFirst).toBeUndefined();
+  });
+  it("with the switch off, None and stored designs change nothing about a save", async () => {
+    vi.stubEnv("STUDIO_CRAFT", "");
+    await again({ none: true });
+    expect(runOf(row.edl as Edl)?.state).toBe("fresh");
+    stored({ edl: at("done", [design("paid")]) });
+    await again();
+    expect(shown()).toEqual([]);
+  });
+});
+
 describe("who saved (run.ts)", () => {
   it("anything unnamed is the person's", () => {
     expect([savedBy("make"), savedBy("socia"), savedBy("person"), savedBy(undefined), savedBy({})]).toEqual(["make", "socia", undefined, undefined, undefined]);

@@ -24,7 +24,7 @@ import type { RawEdl } from "./edl";
 import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from "./reference";
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
-import { HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
+import { HOUSE_NUMBERS, HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
 import { FORMATS, type ContentFormat } from "@/lib/editingKnowledge/style";
 import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA, DECISION_ANSWER_SCHEMA_LOOK, DECISION_LOOK_RULES } from "@/lib/creativeDecision/answer";
 
@@ -403,6 +403,9 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
 - Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others. The person's own words (under "The person's own words:") decide each property they mention; for each one they say nothing about, SOCIA's defaults apply.
 - A reference whose text pattern is "chapter" (one small line that stays up through a part of the video) gets chapter lines, not per-shot lines: one per part, on from the part's first frame to its last, in the middle of the frame, short; the part change is a "leak" join when the reference washes to light there.`;
 
+/** The same rules where the kind of video decides the pace (lib/editingCraft): no second length or pace beside the kind's own. */
+export const BRIEF_CUT_RULES_BY_KIND = BRIEF_CUT_RULES.replace(/^- Length: .*\n- Pace: .*$/m, "- Length and pace: as this kind of video is edited, as long as it stays worth watching and no longer: usually 10 to 30 seconds, less for one joke or one action, more only when what is said needs it. A length in the brief wins (set targetSec to match).");
+
 /** The director's check of a cut (lib/studioClips/storyCheck.ts builds what it sees and reads the answer). */
 export async function storyVerdict<T>(system: string, content: Content, schema: unknown, usage: { ownerId?: string; onUsage?: OnUsage }): Promise<{ data: T; model: string }> {
   return structured<T>("studio_review", system, content, schema, TASKS.studio_review.maxTokens, { ownerId: usage.ownerId, feature: "clip_edl", ...(usage.onUsage ? { onUsage: usage.onUsage } : {}) });
@@ -429,10 +432,10 @@ export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct:
     : "";
   const system = `You are cutting ONE short-form vertical post (1080×1920) from the clips given, as an edit decision list another editor could follow exactly. ${HONESTY}
 
-${HOUSE_STYLE}
+${craft ? HOUSE_NUMBERS : HOUSE_STYLE}
 
-The house style above sets the genre, length, pace and text density; the format rules below say how to express that in the fields. A brief from the person wins over the house style; the honesty rules win over both.
-- genre: the house-style genre you cut this as (one of the ids above). A one_take_skit is ONE segment of 7 to 12 seconds; a before_after_match is 2 or 3; the pacing rules allow those long holds only when the genre says so.
+${craft ? "The kind of video (below) decides the length, pace and text density" : "The house style above sets the genre, length, pace and text density"}; the format rules below say how to express that in the fields. A brief from the person wins over the house style; the honesty rules win over both.
+- genre: ${craft ? 'the house shape this video really is (one of the ids above), or "none" when it is none of them: most days, stories, places and mood pieces are none.' : "the house-style genre you cut this as (one of the ids above)."} A one_take_skit is ONE segment of 7 to 12 seconds; a before_after_match is 2 or 3; the pacing rules allow those long holds only when the genre says so.
 - segments: in order; each has a clip id and clip-relative in/out seconds inside that clip, preferring the chosen moments; the first segment is the opener (the strongest attention-holding moment or the spoken hook); the last is the ending. 3 to 10 segments.
 - Plan the story before choosing times, and give every segment its purpose: "hook" (the reason to keep watching, on screen in the first 2 seconds), "context" (what this is, only when the viewer needs it), "development" (something new each time: the next step, more proof, never the same point again), "payoff" (what the opening promised, actually shown) and "close" (the brand, the place or the ask). Every cut has a hook and a payoff. A segment that adds nothing new is left out: a professional editor improves a video by removing things.
 - The story comes first (Noah, 2026-12-11: a cut that "doesn't make sense" lost its ending). Before choosing any times, list the beats the brief names, in its order, and its ending moment ("the lid closes", "the first bite", the logo). Give every beat a segment that shows it; read every clip's frames before saying a beat isn't in the footage. When the brief names how it ends, the cut ends on that moment as it happens. Never go back to an earlier step: once the story moves on, it doesn't return.
@@ -464,7 +467,7 @@ The house style above sets the genre, length, pace and text density; the format 
   const content: Content = [
     { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
-${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
+${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${craft ? BRIEF_CUT_RULES_BY_KIND : BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.
 ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.opener!.clipId)?.position ?? 0)} ${opp.opener.start.toFixed(1)}–${opp.opener.end.toFixed(1)}s (${opp.opener.why}).` : "No opener was identified; choose the strongest available moment."}${previous}
 

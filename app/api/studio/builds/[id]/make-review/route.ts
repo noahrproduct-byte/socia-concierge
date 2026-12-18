@@ -69,7 +69,7 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
     const song = edl.soundtrack ? (await trackProfiles(ctx.client, ctx.ownerId, wsId).catch(() => new Map())).get(edl.soundtrack.trackId) ?? null : null;
     // A cut this screen couldn't have sent is refused before any paid call.
     let built: ReturnType<typeof lookAsk>;
-    try { built = lookAsk(edl, clips, { asked: typeof body.asked === "string" && body.asked.trim() ? body.asked.trim() : edl.brief ? storedAskedOf(edl.brief) ?? "" : "", frames: taken, sound, song, craft: craftOn(ctx.ownerId) }); } catch { return NextResponse.json({ error: "That cut couldn't be read." }, { status: 400 }); }
+    try { built = lookAsk({ ...edl, read: data.build.edl?.read }, clips, { asked: typeof body.asked === "string" && body.asked.trim() ? body.asked.trim() : edl.brief ? storedAskedOf(edl.brief) ?? "" : "", frames: taken, sound, song, craft: craftOn(ctx.ownerId) }); } catch { return NextResponse.json({ error: "That cut couldn't be read." }, { status: 400 }); }
     const { ask, totalSec } = built;
     // Frames that don't cover the video can't speak for it: refused, so the screen says it wasn't checked.
     if (!coversPlan(lookPlan(edl, Object.fromEntries(clips.map((c) => [c.id, c.words])), whole ? LOOK_FRAMES : FILE_FRAMES), taken)) return NextResponse.json({ error: "Some of the video couldn't be seen." }, { status: 422 });

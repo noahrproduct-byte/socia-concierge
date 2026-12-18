@@ -9,9 +9,11 @@ import type { Edl } from "@/lib/studioClips/types";
  * gone with the first save that is not SOCIA's own.
  * running: a design step holds the cut (since `at`). designed: its moments are written and their review is due.
  * done: finished, whether reviewed, left clean, or failed: a cut is designed once and never paid for twice.
- * skipped: the person chose no graphics for this video, so nothing was designed. Made again, it may be.
+ * skipped: the person chose no graphics for this video, so nothing is designed or shown; `was` is how far its design had
+ * got before. Made again without that choice, it goes on from there.
+ * failed: a design was tried and none came of it. lost: designs whose footage the cut no longer has, left out of it.
  */
-export type MotionRun = { state: "fresh" | "running" | "designed" | "done" | "skipped"; at: string };
+export type MotionRun = { state: "fresh" | "running" | "designed" | "done" | "skipped"; at: string; was?: "designed" | "done"; failed?: true; lost?: number };
 
 /** A design step runs well inside the route's five minutes; one still "running" after this was cut off, and is over. */
 export const RUN_STALE_MS = 6 * 60_000;
@@ -47,9 +49,16 @@ export const savedBy = (v: unknown): SavedBy | undefined => (v === "make" || v =
  * The record a cut carries after a save. The browser only says who saved: "fresh" is given only to a cut the stored row
  * shows was never saved, checked or designed (or is still fresh: made again before it was opened), and any save of the
  * person's takes it away. A design that has started, finished or failed keeps its record through every save.
+ * `craft` (STUDIO_CRAFT, designs made inside Make): `none` is the person's choice of no graphics, recorded by the same
+ * save as the cut so nothing can come between them; a `correction` is SOCIA correcting that cut, and decides nothing.
  */
-export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string): MotionRun | undefined {
-  if (stored && stored.state !== "fresh" && !(stored.state === "skipped" && by === "make")) return stored;
+export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string, craft?: { none: boolean; correction: boolean }): MotionRun | undefined {
+  if (craft && by === "make") {
+    if (craft.correction) return stored;
+    if (craft.none) return stored?.state === "skipped" ? stored : stored || untouched ? { state: "skipped", at, ...(stored && stored.state !== "fresh" ? { was: stored.state === "designed" ? "designed" as const : "done" as const } : {}) } : undefined;
+    if (stored?.state === "skipped") return stored.was ? { state: stored.was, at } : { state: "fresh", at };
+  }
+  if (stored && stored.state !== "fresh") return stored;
   if (by === "make" && (stored || untouched)) return { state: "fresh", at };
   return by === "socia" ? stored : undefined;
 }

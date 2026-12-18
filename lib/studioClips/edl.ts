@@ -540,7 +540,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
       const inT = clamp(Math.min(b.in, b.out), 0, clip.durationSec), outT = clamp(Math.max(b.in, b.out), 0, clip.durationSec);
       if (outT - inT < 0.5) return [];
       const at = clamp(b.at, 0, Math.max(0, total - 0.5));
-      return [{ id: typeof b.id === "string" && /^b[0-9a-z]{1,16}$/.test(b.id) ? b.id : `b${i + 1}`, clipId: clip.id, in: r2(inT), out: r2(Math.min(outT, inT + (total - at))), at: r2(at) }];
+      return [{ id: typeof b.id === "string" && /^b[0-9a-z]{1,16}$/.test(b.id) ? b.id : `b${i + 1}`, clipId: clip.id, in: r2(inT), out: r2(Math.min(outT, inT + (total - at))), at: r2(at), ...(typeof b.said === "string" && b.said.trim() ? { said: b.said.trim().slice(0, 160) } : {}) }];
     }).slice(0, 12);
     if (broll.length) r.edl.broll = broll;
   }

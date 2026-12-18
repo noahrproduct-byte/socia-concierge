@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanOver, layOver, settleOver, type OverClip } from "./overSpeech";
+import { cleanOver, layOver, ownWhatMoved, type OverClip } from "./overSpeech";
+import { revalidateEdl } from "./edl";
 import type { Edl, EdlSegment } from "./types";
 
 const say = (text: string, from = 0, each = 0.4) => text.split(" ").map((w, i) => ({ text: w, startMs: (from + i * each) * 1000, endMs: (from + i * each + each - 0.05) * 1000, confidence: 1 }));
@@ -19,7 +20,7 @@ describe("footage over someone talking", () => {
   });
   it("goes with its words when the cut under it changes", () => {
     const r = ask([{ clipId: "dough", in: 1, out: 3, said: "we make the dough by hand" }]);
-    const moved = settleOver({ ...r, segments: [seg("s1", "talk", 0.5, 11.2)] }, CLIPS);
+    const moved = layOver({ ...r, segments: [seg("s1", "talk", 0.5, 11.2)] }, CLIPS);
     expect(moved.broll![0].at).toBeCloseTo(1.5, 1);
   });
   it("is left out when its words are gone, when it would play over itself, over a silent shot or over the opening", () => {
@@ -44,12 +45,23 @@ describe("footage over someone talking", () => {
     expect(cleanOver([{ clipId: "dough", in: 0, out: 99, said: "x" }, { clipId: "gone", in: 0, out: 2, said: "x" }, { clipId: "dough", in: 0, out: 0.4, said: "x" }, { clipId: "dough", in: 0, out: 2, said: " " }, null, 4], CLIPS)).toMatchObject([{ out: 5 }]);
     expect(cleanOver("no", CLIPS)).toEqual([]);
   });
-  it("keeps a person's own footage, and drops the words once the cut is finished", () => {
+  it("keeps a person's own footage as it is, and its words with the rest", () => {
     const own = { id: "b1", clipId: "door", in: 0, out: 2, at: 8 };
-    const r = settleOver({ ...whole, broll: [own, ...cleanOver([{ clipId: "dough", in: 1, out: 3, said: "we make the dough by hand" }], CLIPS)] }, CLIPS);
+    const r = layOver({ ...whole, broll: [own, ...cleanOver([{ clipId: "dough", in: 1, out: 3, said: "we make the dough by hand" }], CLIPS)] }, CLIPS);
     expect(r.broll).toHaveLength(2);
-    expect(r.broll!.every((b) => !("said" in b))).toBe(true);
-    expect(settleOver({ ...whole, broll: [own] }, CLIPS).broll).toEqual([own]);
-    expect(settleOver(whole, CLIPS)).toBe(whole);
+    expect(r.broll!.map((b) => Boolean(b.said))).toEqual([false, true]);
+    expect(layOver({ ...whole, broll: [own] }, CLIPS).broll).toEqual([own]);
+    expect(layOver(whole, CLIPS)).toBe(whole);
+  });
+  it("is the person's once they move it, and follows its words again only if they left it alone", () => {
+    const stored = ask([{ clipId: "dough", in: 1, out: 3, said: "we make the dough by hand" }]), b = stored.broll![0];
+    expect(ownWhatMoved({ ...stored, broll: [{ ...b }] }, stored).broll![0].said).toBeTruthy();
+    expect(ownWhatMoved({ ...stored, broll: [{ ...b, at: b.at + 1 }] }, stored).broll![0]).not.toHaveProperty("said");
+  });
+  it("keeps its words through a save's checks, bounded", () => {
+    const stored = ask([{ clipId: "dough", in: 1, out: 3, said: "we make the dough by hand" }]);
+    const sent = { ...stored, broll: [{ ...stored.broll![0], said: "x".repeat(900) }] };
+    const clips = CLIPS.map((c, i) => ({ ...c, position: i, silences: null, hasSpeech: Boolean(c.words) })) as unknown as Parameters<typeof revalidateEdl>[1];
+    expect(revalidateEdl(sent, clips).edl.broll![0].said).toHaveLength(160);
   });
 });

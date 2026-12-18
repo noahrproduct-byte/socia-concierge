@@ -148,7 +148,6 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       designSteps.push({ step: b.step, frames: b.frames?.length ?? 0 });
       (window as unknown as { __labDesigns?: unknown }).__labDesigns = designSteps;
       if (designs === "down") return json({ error: "Lab stand-in: the design step failed." }, 502);
-      if (b.step === "skip") return json({ done: true });
       const cut = freshBuild().edl as Edl;
       const scenes = b.step === "design" ? [...(cut.scenes ?? []), fx.LAB_DESIGN] : (cut.scenes ?? []).map((s) => (s.motion ? { ...s, motion: { ...s.motion, reviewed: true as const } } : s));
       freshEdl = { ...cut, scenes };

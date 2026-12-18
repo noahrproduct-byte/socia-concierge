@@ -19,7 +19,7 @@ Decide what kind of video this is before anything else, from the footage, the wo
 - read.carrier: what the viewer stays for in THIS video: ${Object.entries(CARRIERS).map(([id, what]) => `"${id}" (${what})`).join(", ")}.
 - read.aim: who it is for and what it should leave them with, in one sentence. Never a fact nobody gave you.
 - read.why: what you saw, heard or read that says so.
-Then edit it the way that kind is edited. The house genre above gives usual numbers for nine shapes; where those and the kind's own way disagree, the kind wins, and the request wins over both.
+Then edit it the way that kind is edited. The house shapes above give usual numbers; where those, or a general rule, and the kind's own way disagree, the kind wins, and the request wins over both.
 
 ${KIND_IDS.map((id) => { const x = k(id); return `${id} (${x.label}): ${x.tell}.\n  Its job: ${x.job}. Story: ${x.story} Cut: ${x.cut} Text: ${x.text} Sound: ${x.sound}`; }).join("\n")}
 

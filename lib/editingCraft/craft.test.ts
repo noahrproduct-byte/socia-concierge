@@ -10,7 +10,10 @@ import { exploreMessage, executeMessage, pickMessage, type ExploreInput } from "
 import { opportunityEdl } from "@/lib/studioClips/analysis";
 import { revalidateEdl, validateEdl } from "@/lib/studioClips/edl";
 import { HOUSE_PACING } from "@/lib/studioClips/houseStyle";
-import { makeReviewMessage } from "@/lib/studioClips/makeReviewModel";
+import { lookAsk } from "@/lib/studioClips/makeReviewAsk";
+import { exploreInput } from "@/lib/motionSpec/server";
+import { shaped } from "@/lib/studioClips/server";
+import type { Edl } from "@/lib/studioClips/types";
 import { FIXTURE_ACCT, FIXTURE_BRIEF, FIXTURE_CLIPS, FIXTURE_OPP } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { EDIT_STYLES } from "@/lib/studioClips/profiles";
 import { picturesFor } from "@/lib/studioClips/visualsModel";
@@ -112,7 +115,54 @@ describe("the switch", () => {
     expect(exploreMessage({ ...x, craft })).toContain("Make pizza workers laugh.");
     expect(JSON.stringify(pickMessage([], x))).not.toContain("editing guide");
     expect(JSON.stringify(pickMessage([], { ...x, craft }))).toContain("editing guide");
-    void executeMessage; void makeReviewMessage;
+    const draw = { concept: "a ring closes", why: "w", at: 1, end: 3, covered: false, head: null, words: [], look: x.look, spellings: [], existing: [], asked: "" } as unknown as Parameters<typeof executeMessage>[0];
+    expect(executeMessage(draw)).not.toContain("editing guide");
+    expect(executeMessage({ ...draw, craft: craft.draw })).toContain(craft.draw);
+  });
+  it("with it off, footage over the talking changes no request: not the final check's, not the designer's", () => {
+    const words = "this is our kitchen and we make the dough by hand".split(" ").map((w, i) => ({ text: w, startMs: i * 400, endMs: i * 400 + 350, confidence: 1 }));
+    const clips = [{ id: "a", position: 0, durationSec: 8, words, moments: [] }, { id: "b", position: 1, durationSec: 8, words: null, moments: [] }] as unknown as Parameters<typeof lookAsk>[1];
+    const plain = { version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 3, max: 9 }, segments: [{ id: "s1", clipId: "a", in: 0, out: 6, role: "opener", note: "" }], text: [], captions: null, enhance: [], audio: [], cta: null, music: "", caption: "", notes: [] } as unknown as Edl;
+    const broll: Edl = { ...plain, broll: [{ id: "b1", clipId: "b", in: 0, out: 2, at: 2 }] };
+    const frames = [{ t: 3, why: "x", data: "" }];
+    const label = (e: Edl, craft: boolean) => lookAsk(e, clips, { asked: "", frames, sound: null, craft }).ask.frames[0].label;
+    expect(label(broll, false)).toBe(label(plain, false));
+    expect(label(broll, true)).toContain("other footage, shown over the person talking");
+    const x = (e: Edl, craft?: ExploreInput["craft"]) => exploreInput(e, clips as never, craft ? { craft } : {}).existing;
+    expect(x(broll)).toEqual([]);
+    expect(x(broll, { choose: "c", draw: "d" })).toHaveLength(1);
+  });
+  it("with it on, no style picked before the footage was seen is the rule, and no second pace stands beside the kind's", async () => {
+    create.mockReset(); create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ segments: [] }) }], usage: {} });
+    const text = async () => { await opportunityEdl(FIXTURE_OPP, FIXTURE_CLIPS, FIXTURE_ACCT, undefined, FIXTURE_BRIEF, null, undefined); return JSON.stringify(create.mock.calls.at(-1)![0]); };
+    const off = await text();
+    expect(off).toContain("First decide which genre"); expect(off).toContain("- Pace: for a POV");
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    const on = await text();
+    for (const old of ["First decide which genre", "- Pace: for a POV", "The house style above sets the genre"]) expect(on).not.toContain(old);
+    expect(on).toContain("Length and pace: as this kind of video is edited"); expect(on).toContain("Never force a video into one:"); expect(on).toContain("What held across those shapes:");
+    const props = (create.mock.calls.at(-1)![0] as { output_config: { format: { schema: { properties: { genre: { enum: string[] } } } } } }).output_config.format.schema.properties;
+    expect(props.genre.enum).toContain("none");
+  });
+});
+
+describe("the kind sets the pace", () => {
+  const clips = [{ id: "a", position: 0, durationSec: 30, words: null, silences: null, hasSpeech: false, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok" }] as unknown as Parameters<typeof shaped>[1];
+  const raw = (read: object, genre = "food_reel") => ({ segments: [{ clipId: "a", in: 0, out: 5 }, { clipId: "a", in: 10, out: 15 }], text: [], genre, read }) as unknown as Parameters<typeof shaped>[0];
+  const cut = (read: object, basis: "asked" | "niche", genre?: string) => shaped(raw(read, genre), clips, FIXTURE_ACCT, "x", "calm", { id: "calm", why: "y", basis } as never);
+  const day = { ...READ, kind: "day", carrier: "action" };
+  it("in place of the style guessed before the footage was seen, and drops a shape that is not that kind's", () => {
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    const e = cut(day, "niche");
+    expect([e.editStyle, e.genre]).toEqual(["energetic", undefined]);
+    expect(e.notes.join(" ")).toContain("because of the kind of video it is: a day, a routine or behind the scenes");
+    expect(cut({ ...READ, kind: "food", carrier: "action" }, "niche").genre).toBe("food_reel");
+  });
+  it("never over a style the person asked for, nor with no kind read, nor with the switch off", () => {
+    expect([cut(day, "niche").editStyle, cut(day, "niche").genre]).toEqual(["calm", "food_reel"]);
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    expect(cut(day, "asked").editStyle).toBe("calm");
+    expect(cut({}, "niche").editStyle).toBe("calm");
   });
 });
 

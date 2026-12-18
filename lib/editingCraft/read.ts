@@ -40,5 +40,7 @@ export const READ_SCHEMA = {
 } as const;
 
 export function craftSchema<S extends { properties: Record<string, unknown>; required: readonly string[] }>(schema: S): S {
-  return { ...schema, properties: { read: READ_SCHEMA, ...schema.properties, over: OVER_SCHEMA }, required: ["read", ...schema.required, "over"] };
+  // A video that is none of the nine house shapes says so, instead of taking the nearest (houseStyle.ts).
+  const genre = schema.properties.genre as { enum?: readonly string[] } | undefined;
+  return { ...schema, properties: { read: READ_SCHEMA, ...schema.properties, ...(genre?.enum ? { genre: { ...genre, enum: [...genre.enum, "none"] } } : {}), over: OVER_SCHEMA }, required: ["read", ...schema.required, "over"] };
 }

@@ -73,7 +73,9 @@ import { QUIET_ROOM_VOLUME } from "../teach";
 import { clipLabel } from "../types";
 import { editSpeech, paceAsked, speechNote } from "../speech";
 import { linesAfterCut } from "../lineTiming";
-import { settleOver } from "../overSpeech";
+import { layOver } from "../overSpeech";
+import { craftOn } from "@/lib/editingCraft/flag";
+import { kindStyle } from "@/lib/editingCraft/style";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -511,7 +513,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   const offered = r.clips.filter((x) => r.opp.clipIds.includes(x.id));
   // knowledgeForCut gives no knowledge when the block is empty: then no package reaches the step or personalisation.
   const knowledge = r.read ? { pkg: r.pkg, keyWords: r.keyWords } : null;
-  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) });
+  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, kind: craftOn(r.acct.ownerId) ? kindStyle(answer?.read) : null, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) });
   const decided = decideOn(raw);
   const edl = shaped(decided.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, r.acct, settingsOf(r.parts), decided.style.id, decided.style.note, true, askedOf(r.parts));
   // decidedFloor: a cut far too short is asked for once more. The runner never makes that call.
@@ -541,7 +543,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const executed = executeDecided(edl, decided, words, knowledge?.pkg ?? null);
   // server.ts: footage over the talking on its words for the last time (overSpeech.ts).
-  const out = settleOver(executed.edl, forEdl);
+  const out = layOver(executed.edl, forEdl);
   // server.ts afterAsks: the plan made again over the same package with the look asks on the ladder; a record only.
   const afterAsks = r.planned && knowledge && executed.asked?.length ? afterAsksEntry(r.planned, planTechniques({ pkg: { ...knowledge.pkg, decisions: decisionsAfterAsks(knowledge.pkg.decisions, executed.asked) }, classification: { style: r.before ?? null, format: r.filled?.format ?? null }, footage: footageForRetrieval({ clips: decideClipsOf(offered) }).counts, objective: Boolean(r.filled?.objective), lookKept: false, personSpoke: personSaid(r.parts) || Boolean(r.parts.expanded?.trim()) }), executed.asked.length) : null;
   if (afterAsks) executed.properties.push(afterAsks);

@@ -16,7 +16,7 @@ export const ASKED_MAX = 4000;
 /** Throws on a cut that can't be read: the caller refuses it before paying. */
 export function lookAsk(edl: Edl, clips: InstructClip[], o: { asked: string; frames: { t: number; why: string; data: string }[]; sound: SoundRead | null; song?: TrackProfile | null; /** the craft guide is on for this account (lib/editingCraft/flag.ts) */ craft?: boolean }) {
   const said = cutEvents(edl, clips).spoken ?? [];
-  const label = frameLabels(edl, clips, said);
+  const label = frameLabels(edl, clips, said, o.craft);
   return {
     totalSec: timeline(edl).durationSec,
     ask: {
