@@ -1118,7 +1118,7 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
     const brief = body("buildFromBrief"), opp = body("buildOpportunity"), again = body("regenerateBuild");
     expect(brief).not.toMatch(/\baim\b|lengthAimOf|lengthNote|isLengthNote/);
     expect(brief).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, said, true, asked, null, storyReview\([^\n]*\)\);/);
-    expect(brief).toContain("briefFloorSec(footageSec), { maxSec: edl.targetSec.max");
+    expect(brief).toContain("Math.min(briefFloorSec(footageSec), ...kindFloor(ownerId, edl.read)), { maxSec: edl.targetSec.max");
     expect(opp).toContain("const aim = lengthAimOf(knowledge?.pkg);");
     expect(opp).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, undefined, false, null, aim, storyReview\([^\n]*\)\);/);
     expect(opp).not.toMatch(/fillCut\(/);
@@ -1221,7 +1221,7 @@ describe("the decision record on the saved cut", () => {
     await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
     const row = db.tables.studio_builds.at(-1)!, made = row.edl as Edl;
     row.id = "b-test";
-    const again = async (edl: Edl, x: { directive: "faster" | "restyle"; style?: "calm" }) => {
+    const again = async (edl: Edl, x: { directive: "faster" | "restyle"; style?: "calm"; ask?: string }) => {
       row.edl = edl;
       const updates: Row[] = [];
       await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", acct: ACCT, ...x });
@@ -1239,6 +1239,29 @@ describe("the decision record on the saved cut", () => {
     // And that choice stands the next time.
     const next = await again(asked.edl, { directive: "faster" });
     expect([next.sent.includes(wins), next.edl.editStyle]).toEqual([true, "calm"]);
+    // Nothing above it contradicts that: the kind of video decides only what the person left open.
+    expect(asked.sent).toContain("The person asked for this style, so it is part of the request");
+    // A style typed when making it again is asked for too, and the record says who chose it.
+    const typed = await again(made, { directive: "faster", ask: "Make it calm and premium" });
+    expect([typed.sent.includes(wins), typed.edl.editStyle]).toEqual([true, "calm"]);
+    expect(typed.edl.decision!.classification).toMatchObject({ value: "calm", basis: "asked" });
+    expect(typed.edl.notes.join(" ")).not.toContain("because of the kind of video");
+  });
+
+  it("a clip left out of a joke is not put in after the laugh, nor is the joke run on, and the notes say what was left out (STUDIO_CRAFT)", async () => {
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    const build = async (read: object) => {
+      h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, read, segments: [{ clipId: "clip-a", in: 0.4, out: 6.4 }] }) }], usage: {} });
+      const db = fakeDb();
+      await buildFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      return db.tables.studio_builds.at(-1)!.edl as Edl;
+    };
+    const joke = await build({ kind: "skit", also: null, carrier: "joke", aim: "laugh", why: "TEST a setup and a turn" });
+    expect(new Set(joke.segments.map((s) => s.clipId))).toEqual(new Set(["clip-a"]));
+    expect(joke.segments.at(-1)!.out).toBeLessThanOrEqual(6.5);
+    expect(joke.notes.join(" ")).toContain("not in the video, so nothing comes between the joke and the laugh");
+    const day = await build({ kind: "day", also: null, carrier: "action", aim: "live it", why: "TEST a shift" });
+    expect(new Set(day.segments.map((s) => s.clipId)).size).toBeGreaterThan(1);
   });
 
   it("a whole joke of six seconds is not asked for again as far too short; anything shorter is, in the kind's words (STUDIO_CRAFT)", async () => {

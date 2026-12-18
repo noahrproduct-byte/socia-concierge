@@ -2,7 +2,7 @@
 // for an ad with graphics over the voice there. The free word cut showed the notebook for 30 s and spelled the brand
 // "Socia". These pin the routing, the covers and the spelling.
 import { describe, expect, it } from "vitest";
-import { brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans } from "./oneClip";
+import { askedToHide, hidesAfter, brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans } from "./oneClip";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { revalidateEdl } from "./edl";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
@@ -122,5 +122,24 @@ describe("a cover takes in the pause before it, never a word being said (sentine
   it("a word said across the start, or no words at all: it starts where it was read", () => {
     expect(unusableSpans(moment, [], [w(9.6, 10.3), ...talk.slice(1)])[0].start).toBe(10);
     expect(unusableSpans(card([{ start: 10, end: 14, label: "the notebook", strength: "good" }]), ["notebook"], [])[0].start).toBe(10);
+  });
+});
+
+describe("what people type when they don't want something seen (STUDIO_CRAFT)", () => {
+  it("is read in the ways they say it, on a phone or over two lines", () => {
+    for (const p of ["don\u2019t show the dough", "Make it shorter\ndon't show the dough\nadd music", "leave out the dough", "no shots of the dough please", "don't use the dough clip", "make it quick, without the dough", "dont show the dough"])
+      expect([p, askedToHide(p)[0]]).toEqual([p, "dough"]);
+    expect(askedToHide("don't show the customer's face")).toEqual(["face"]);
+  });
+  it("and an edit that hides nothing filmed is not", () => {
+    for (const p of ["cut out the ums and pauses", "skip the silences", "without captions", "no text, without music or effects", "cut out every pause longer than a second", "take out the boring parts", "don't use filler words", "use every clip",
+      "make it shorter without changing the order", "without making it too long", "without losing the story", "skip to the good part", "skip the part where I mess up", "cut out where I look away",
+      "don't use the same clip twice", "cut out the first three seconds", "without a hook", "never use slow motion", "don't use black and white", "without any fancy edits", "take out the shaky clips", "don't include a call to action"])
+      expect([p, askedToHide(p)]).toEqual([p, []]);
+  });
+  it("stays hidden until they ask for it", () => {
+    expect(hidesAfter(["dough", "desk"], "show the dough again")).toEqual(["desk"]);
+    expect(hidesAfter(["dough"], "still don't show the dough")).toEqual(["dough"]);
+    expect(hidesAfter(["dough"], "make it faster")).toEqual(["dough"]);
   });
 });

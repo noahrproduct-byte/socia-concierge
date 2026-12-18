@@ -6,8 +6,9 @@ import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { rateHit } from "@/lib/oauth/runtime";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
-import { buildPlayerData, isOwnCutIdx, loadBuildRow, markMotionRun, writeMotionScenes } from "@/lib/studioClips/server";
-import { motionDue, runOf } from "@/lib/motionSpec/run";
+import { buildPlayerData, isOwnCutIdx, loadBuildRow, markMotionRun, settleReview, writeMotionScenes } from "@/lib/studioClips/server";
+import { drawingsKey } from "@/lib/motionSpec/carry";
+import { motionDue, RUN_STALE_MS, runOf } from "@/lib/motionSpec/run";
 import { craftOn } from "@/lib/editingCraft/flag";
 import { designCraft, graphicsCraft } from "@/lib/editingCraft/guide";
 import { cleanRead } from "@/lib/editingCraft/read";
@@ -63,8 +64,11 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
   const wsId = ctx.workspace?.id ?? null;
   const craft = craftOn(ctx.ownerId);
   const now = () => new Date().toISOString();
+  /** A review that ended with nothing said: no longer due, for the designs it was for, on the cut or put aside. */
+  const reviewOver = async () => { if (craft) await settleReview(ctx.client, ctx.ownerId, wsId, id, looking, now()); else await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() }); };
   // Nothing more to do on this cut: what came of its design, for the make screen to say.
-  const over = (e: Edl, failed: true | "before") => ({ done: true, ...(runOf(e)?.failed ? { failed } : {}), ...(runOf(e)?.lost ? { lost: runOf(e)!.lost } : {}) });
+  // One still "running" here was cut off on its way: none came of it, exactly as of one that failed.
+  const over = (e: Edl, failed: true | "before") => ({ done: true, ...(runOf(e)?.failed || (craft && runOf(e)?.state === "running") ? { failed } : {}), ...(runOf(e)?.lost ? { lost: runOf(e)!.lost } : {}) });
   // Another request has the step: wait for the cut to move on (lib/motionSpec/run.ts), then hand back what it is.
   const waitPast = async (state: "wait" | "review") => {
     const started = Date.now();
@@ -75,15 +79,20 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       const due = motionDue(cur.edl);
       // The other request claimed but has not started (refused by the hourly limit, say): it will not; stop waiting.
       if (due === "design") { if (Date.now() - started > 20_000) break; continue; }
+      // A review that was cut off never finishes: its start is on the cut (below), and past its time it is over.
+      if (craft && state === "review" && due === "review" && Date.now() - Date.parse(runOf(cur.edl)!.at) > RUN_STALE_MS) {
+        await settleReview(ctx.client, ctx.ownerId, wsId, id, (cur.edl.scenes ?? []).filter((x) => x.motion && !x.motion.reviewed), now());
+        return NextResponse.json({ done: true });
+      }
       if (due === state) continue;
       // Waiting on a design: its moments, now due their review, or nothing (it left the cut clean or failed).
       if (state === "wait") return NextResponse.json(due === "review" ? { edl: cur.edl } : over(cur.edl, true));
       // Waiting on a review: the reviewed cut.
       return NextResponse.json(runOf(cur.edl)?.state === "done" ? { edl: cur.edl } : { done: true });
     }
-    return NextResponse.json({ done: true });
+    return NextResponse.json({ done: true, ...(craft && state === "wait" ? { late: true } : {}) });
   };
-  let paying = false;
+  let paying = false, looking: EdlScene[] = [];
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, wsId, id, true);
     if (!data) return buildMissing(ctx, id);
@@ -109,7 +118,9 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     if (limited) return limited;
     // Claimed once per cut and step before any paid call, in the database: a second tab, a reload or another server
     // process pays nothing and waits for the first one's result instead.
-    const claim = await rateHit(`build:${id}:motion_${step}`, CLAIM_SECONDS, 1);
+    // A review's claim is for the designs it looks at: one put back by a later make, never looked at yet, gets its own.
+    const unseen = (edl.scenes ?? []).filter((s) => s.motion && !s.motion.reviewed);
+    const claim = await rateHit(`build:${id}:motion_${step}${step === "review" && craft ? `:${drawingsKey(unseen)}` : ""}`, CLAIM_SECONDS, 1);
     if (claim === "unavailable") return NextResponse.json({ error: "SOCIA can't check this video's design step just now. Try again in a minute.", code: "rate_unavailable" }, { status: 503 });
     if (claim === "limited") return await waitPast(step === "design" ? "wait" : "review");
     // From here the step is paid for and recorded on the cut: it ends designed or done, never started again.
@@ -117,6 +128,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     recordFor({ ownerId: ctx.ownerId, wsId, projectId: data.build.projectId, buildId: id }, step === "review" ? "motion_review" : "motion_design");
     cutAfter("Cut to design for", edl);
     if (step === "design") await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "running", at: now() });
+    else if (craft) { looking = unseen; await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "designed", at: now() }); }
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
     const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
@@ -162,13 +174,14 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill); the review replaces
     // no card (one over a moment now was put there since the design).
     const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }, words, craft ? { clips, was: designed, now: outcome } : undefined) : null;
-    if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
+    if (!out) await reviewOver();
     paying = false;
     cutAfter("Designed moments after their review", out ?? edl, { verdicts });
     return NextResponse.json({ ...(out ? { edl: out } : { done: true }), verdicts });
   } catch (e) {
     // A step that failed after it started is over: it is never started (or paid for) again.
-    if (paying) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(craft && step === "design" ? { failed: true } : {}) }).catch(() => undefined);
+    if (paying && step === "review") await reviewOver().catch(() => undefined);
+    else if (paying) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(craft ? { failed: true } : {}) }).catch(() => undefined);
     const tried = craft && paying ? { failed: true } : {};
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/motion", e);

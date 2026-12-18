@@ -2,20 +2,43 @@
 // drag across a calendar, a cake being iced or the stare before a laugh was cut out as "a pause" (trial of 2026-12-18:
 // the model asked for the whole drag, and the cut lost 5 of its 7 seconds). In a kind of video people watch for its
 // picture, a silence stays where SOCIA saw something worth showing; one where nothing happens (loading, waiting) goes,
-// and so does every pause of somebody only talking. Only for a cut whose kind was read (STUDIO_CRAFT).
+// and so does every pause of somebody only talking, in any kind of video: a story told to camera has the same dead air
+// as advice does (review of 2026-12-18). A pause the model held on purpose is its own (`intent.pause`), and somebody
+// who asks for every pause out gets that. Only for a cut whose kind was read (STUDIO_CRAFT).
 import type { ClipForEdl } from "@/lib/studioClips/edl";
+import { ASKS_EVERY_PAUSE } from "@/lib/studioClips/speech";
+import type { TranscriptWord } from "@/lib/studioClips/types";
 import { KINDS, type Kind } from "./kinds";
 import { cleanRead } from "./read";
 
-/** The stretches of a clip SOCIA saw something in, from its card: never its weak moments, nor a label for the whole clip. */
-export function seenIn(card: { moments?: { start: number; end: number; label: string; strength: string }[] | null } | null | undefined): { start: number; end: number }[] {
-  return (card?.moments ?? []).filter((m) => m.strength !== "weak" && m.label !== "whole clip" && m.end > m.start).map((m) => ({ start: m.start, end: m.end }));
+/** What a moment's label says when the moment is somebody talking, and nothing more. */
+const TALK = /\b(talk|speak|say|tell|explain|describ|introduc|discuss|answer|ask|pitch|address|interview|present|narrat|chat|convers|monolog|story ?tell|to (the )?camera|punchline|opinion|testimon)/i;
+/** From this share of a moment with words in it, the moment is talk: its silences are the pauses between them. */
+const TALK_SHARE = 0.35;
+
+/** The share of a stretch somebody speaks in; the breath between two words counts as speech. */
+function spokenShare(words: TranscriptWord[], start: number, end: number): number {
+  let said = 0, upTo = start;
+  for (const w of [...words].sort((a, b) => a.startMs - b.startMs)) {
+    const a = w.startMs / 1000, b = w.endMs / 1000;
+    if (b <= start || a >= end) continue;
+    const from = a - upTo < 0.6 ? upTo : a, to = Math.min(end, b);
+    if (to > from) { said += to - Math.max(start, from); upTo = Math.max(upTo, to); }
+  }
+  return said / (end - start);
+}
+
+/** The stretches of a clip SOCIA saw something in, from its card: never its weak moments, a label for the whole clip, or somebody only talking. */
+export function seenIn(card: { moments?: { start: number; end: number; label: string; strength: string }[] | null } | null | undefined, words?: TranscriptWord[] | null): { start: number; end: number }[] {
+  const said = words ?? [];
+  const talk = (m: { start: number; end: number; label: string }) => { const share = said.length ? spokenShare(said, m.start, m.end) : 0; return share >= TALK_SHARE || (share > 0 && TALK.test(m.label)); };
+  return (card?.moments ?? []).filter((m) => m.strength !== "weak" && m.label !== "whole clip" && m.end > m.start && !talk(m)).map((m) => ({ start: m.start, end: m.end }));
 }
 
 /** Whether a silence of this cut is kept for what it shows: most of it lies in something SOCIA saw. Null when silences are judged by sound alone. */
-export function silenceShows(read: unknown, clips: Pick<ClipForEdl, "id" | "seen">[]): ((clipId: string, from: number, to: number) => boolean) | null {
+export function silenceShows(read: unknown, clips: Pick<ClipForEdl, "id" | "seen">[], /** what the person asked for */ asked?: string | null): ((clipId: string, from: number, to: number) => boolean) | null {
   const r = cleanRead(read);
-  if (!r) return null;
+  if (!r || (asked && ASKS_EVERY_PAUSE.test(asked))) return null;
   const kind: Kind = KINDS[r.kind], also: Kind | null = r.also ? KINDS[r.also] : null;
   if (kind.carrier === "words" && r.carrier === "words" && (also?.carrier ?? "words") === "words") return null;
   const seen = new Map(clips.map((c) => [c.id, c.seen ?? []]));

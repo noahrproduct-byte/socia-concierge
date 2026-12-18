@@ -66,12 +66,14 @@ export const savedBy = (v: unknown): SavedBy | undefined => (v === "make" || v =
  * person's takes it away. A design that has started, finished or failed keeps its record through every save.
  * `craft` (STUDIO_CRAFT, designs made inside Make): `none` is the person's choice of no graphics, recorded by the same
  * save as the cut so nothing can come between them; a `correction` is SOCIA correcting that cut, and decides nothing.
+ * Made again by the make screen it is a new cut of SOCIA's, whatever was changed by hand on the one before: where no
+ * design ever started for this video, one is due.
  */
-export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string, craft?: { none: boolean; correction: boolean }): MotionRun | undefined {
+export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string, craft?: { none: boolean; correction: boolean; /** a cut SOCIA designs for: its own, with the designs on */ able?: boolean }): MotionRun | undefined {
   if (craft && by === "make") {
     if (craft.correction) return stored;
     if (craft.none) {
-      if (!stored && !untouched) return undefined;
+      if (!stored && !untouched && !craft.able) return undefined;
       if (stored?.state === "skipped") return stored;
       // One still being designed goes on (it is paid for) and is put on the shelf; its own start time says when it is over.
       const was = stored && stored.state !== "fresh" ? stored.state : null;
@@ -80,7 +82,7 @@ export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefi
     if (stored?.state === "skipped") return { state: stored.was ?? "fresh", at: stored.was === "running" ? stored.at : at, ...(stored.failed ? { failed: true } : {}), ...(stored.shelf ? { shelf: stored.shelf } : {}) };
   }
   if (stored && stored.state !== "fresh") return stored;
-  if (by === "make" && (stored || untouched)) return { state: "fresh", at };
+  if (by === "make" && (stored || untouched || craft?.able)) return { state: "fresh", at };
   return by === "socia" ? stored : undefined;
 }
 

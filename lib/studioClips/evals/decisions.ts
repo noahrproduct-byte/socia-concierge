@@ -76,7 +76,7 @@ import { linesAfterCut } from "../lineTiming";
 import { layOver } from "../overSpeech";
 import { craftOn } from "@/lib/editingCraft/flag";
 import { silenceShows } from "@/lib/editingCraft/silence";
-import { kindFloor, kindStyle } from "@/lib/editingCraft/style";
+import { kindFloor, kindStyle, takesSpares } from "@/lib/editingCraft/style";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -524,7 +524,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(r.acct.ownerId, edl.read));
   const secondCall = footageSec >= 6 && len < floor;
   // Every distinct clip in the cut while there is room, and the cut long enough to be a post (buildFromBrief).
-  const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) });
+  const filled = fillCut(edl.segments, (takesSpares(edl.read) ? r.clips : []).map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(r.acct.ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(r.clips.find((x) => x.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
   edl.text = linesAfterCut(edl, { ...edl, segments: filled.segments });
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, settingsOf(r.parts)));
@@ -564,7 +564,7 @@ const SPEECH_NOTE = /^SOCIA tightened the speech/;
 function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: { tighten?: boolean } = {}): Edl {
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   const style = styleOf(edl.editStyle);
-  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech), silenceShows(edl.read, forEdl));
+  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech), silenceShows(edl.read, forEdl, asked));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
   // Pauses taken out and shots dissolving into each other move everything after them: each line stays with the moment it

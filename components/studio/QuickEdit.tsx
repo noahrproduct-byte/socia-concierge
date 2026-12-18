@@ -78,6 +78,7 @@ import {
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
 import { designMade, designNotes, type DesignOutcome } from "./designMade";
+import { runOf } from "@/lib/motionSpec/run";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
@@ -712,7 +713,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
-      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}), ...(designs && ask.trim() ? { asked: ask } : {}) }) });
+      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}), ...(ask.trim() ? { asked: ask } : {}) }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.
@@ -773,7 +774,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // Counted on the video as it was rendered: SOCIA's check of it can take one off.
       const animated = data.designFirst ? (kept.scenes ?? []).filter((s) => s.motion).length : 0;
       if (animated) aiNotes.push(`${animated} animation${animated === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
-      if (designed) aiNotes.push(...designNotes(designed, animated));
+      // A correction can shorten the footage under one: what it left out is on the cut's own record.
+      if (designed) aiNotes.push(...designNotes({ ...designed, lost: Math.max(designed.lost, runOf(kept)?.lost ?? 0) }, animated));
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;

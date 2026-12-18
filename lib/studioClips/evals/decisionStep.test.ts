@@ -312,9 +312,9 @@ describe("the harness and buildFromBrief compose the decision step the same way"
 
   it("the cut is filled, finished and asked for again exactly as the server does it", () => {
     // fillCut to the brief's floor, then finishCut on the filled segments, then the quiet shots' volume.
-    expect(build).toContain("fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set([...takes.repeats.keys(), ...(edl.broll ?? []).map((b) => b.clipId)]) })");
-    expect(harness).toContain("fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) })");
-    expect(build).toContain("replaceCut(edl, layOver(edl, forEdl, mustNotShow(usable, prompt)));");
+    expect(build).toContain("fillCut(edl.segments, (takesSpares(edl.read) ? usable : []).map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set([...takes.repeats.keys(), ...(edl.broll ?? []).map((b) => b.clipId)]) })");
+    expect(harness).toContain("fillCut(edl.segments, (takesSpares(edl.read) ? r.clips : []).map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(r.acct.ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) })");
+    expect(build).toContain("replaceCut(edl, layOver(edl, forEdl, craftOn(ownerId) ? mustNotShow(usable, null, askedToHide(prompt)) : mustNotShow(usable, prompt)));");
     expect(harness).toContain("layOver(executed.edl, forEdl)");
     expect(build).toContain("const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);");
     expect(harness).toContain("const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);");

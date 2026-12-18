@@ -71,6 +71,40 @@ export function hideTerms(prompt: string | null | undefined): string[] {
   return [...terms].slice(0, 6);
 }
 
+/** How people ask for it in other words, and as they type it on a phone: read only where the kind of video is (STUDIO_CRAFT). */
+const HIDE_ASKS = [
+  /\b(?:don't|do not|never) (?:show|use|include|film)\s+([a-z ]{3,50}?)(?=[,.;!?\n]|\binstead\b|\bbut\b|\band\b|\bwhen\b|\bwhile\b|$)/g,
+  /\b(?:hide|leave out|keep out|cut out|take out|skip)\s+(?!to\b|ahead\b|where\b|when\b|the (?:part|bit|parts|bits) (?:where|when)\b)([a-z ]{3,40}?)(?=[,.;!?\n]|\bwith\b|\binstead\b|\bbut\b|\band\b|$)/g,
+  /\bno (?:shots?|footage|clips?|videos?|pictures?) of\s+([a-z ]{3,40}?)(?=[,.;!?\n]|\bbut\b|\band\b|$)/g,
+  /\bwithout (?:showing |any shots? of )?(?![a-z]+ing\b)([a-z ]{3,40}?)(?=[,.;!?\n]|\bbut\b|\band\b|$)/g,
+];
+/** Parts of an edit, never of the picture: "without captions" hides nothing that was filmed. */
+const NOT_FILMED = /^(caption|subtitle|text|title|word|line|graphic|animation|effect|transition|zoom|cut|voiceover|narration|song|beat|hashtag|emoji|logo|filter|fade|talking|intro|outro|stumble|retake|gap|dead|air|anything|everything|nothing|more|too|many|much|long|longer|than|every|each|other|boring|slow|fast|stuff|thing|moment|scene|same|second|minute|time|people saying|noise|sounds|order|story|twice|once|one|two|three|four|five|six|ten|few|about|good|best|bad|hook|call|action|ending|beginning|opening|edit|fancy|motion|speed|black|white|color|colour|shaky|blurry|dark|style|template|sticker|border|frame|clip)s?$/;
+/** What somebody typed, with a phone's curly apostrophes and line ends read as plain ones. */
+export const plainTyped = (typed: string | null | undefined): string => (typed ?? "").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\bdont\b/gi, "don't").replace(/\s*\n+\s*/g, ". ");
+/** The same, in every way people ask for it. */
+export function askedToHide(typed: string | null | undefined): string[] {
+  const p = plainTyped(typed).toLowerCase(), terms = new Set(hideTerms(p));
+  // "the customer's face" is the face, not every moment with a customer in it.
+  const things = p.replace(/\b[a-z]+'s\s+(?=[a-z])/g, "");
+  for (const re of HIDE_ASKS) for (const m of things.matchAll(re)) {
+    m[1].split(/[^a-z]+/).filter((w) => w.length >= 3 && !NOT_A_THING.has(w) && !NOT_FILMED.test(w)).slice(0, 3).forEach((w) => terms.add(w.replace(/s$/, "")));
+  }
+  return [...terms].slice(0, 6);
+}
+
+/** What the person said not to show, kept on the cut so a later "make it faster" doesn't forget it. The server's own
+ *  record, like motionRun: never taken from the browser (server.ts saveBuildEdl). */
+type Hiding = Edl & { hides?: string[] };
+export const hidesOf = (e: Edl | null | undefined): string[] => (e as Hiding | null | undefined)?.hides ?? [];
+/** With what they typed this time: new things join, and one they now ask to see is no longer hidden. */
+export function hidesAfter(before: string[], typed: string | null | undefined): string[] {
+  const p = plainTyped(typed).toLowerCase(), now = askedToHide(typed);
+  const wanted = (t: string) => !now.includes(t) && [...p.matchAll(new RegExp(`(?:^|[^a-z'])(?:show|use|include|bring back|add)\\s+[a-z ]{0,30}?\\b${t}s?\\b`, "g"))].some((m) => !/(?:don't|do not|never|not|without)\s*$/.test(p.slice(0, m.index + 1)));
+  return [...new Set([...before.filter((t) => !wanted(t)), ...now])].slice(0, 12);
+}
+export const withHides = (e: Edl, hides: string[]): Edl => { const { hides: _h, ...rest } = e as Hiding; void _h; return (hides.length ? { ...rest, hides } : rest) as Edl; };
+
 const spoken = (words: TranscriptWord[] | null | undefined, a: number, b: number) => (words ?? []).filter((w) => w.endMs / 1000 > a && w.startMs / 1000 < b).length;
 /**
  * The clip's stretches (clip seconds) that must not be shown: moments of what the prompt said not to show, and
@@ -193,8 +227,8 @@ export function coverAndSpell(edl: Edl, rows: { id: string; card?: ClipCard | nu
 }
 
 /** Whether a stretch of a clip holds footage that must not be seen: for footage about to be laid over the talking. */
-export function mustNotShow(rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], prompt?: string | null): (clipId: string, from: number, to: number) => boolean {
-  const terms = hideTerms(prompt ?? null), spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, terms, r.transcript?.words)] as const));
+export function mustNotShow(rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], prompt?: string | null, /** what is hidden on this cut already decided (hidesOf), in place of reading the prompt */ hides?: string[]): (clipId: string, from: number, to: number) => boolean {
+  const terms = hides ?? hideTerms(prompt ?? null), spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, terms, r.transcript?.words)] as const));
   return (clipId, from, to) => (spans.get(clipId) ?? []).some((s) => s.start < to && s.end > from);
 }
 

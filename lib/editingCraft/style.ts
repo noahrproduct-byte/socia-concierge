@@ -17,5 +17,8 @@ export function kindStyle(read: unknown): KindStyle | null {
   return { id: kind.style, why: `of the kind of video it is: ${kind.label.toLowerCase()}`, genres: [...kind.genres, ...(also?.genres ?? [])] };
 }
 
+/** Whether a clip the cut left out may still be put in so every clip is used. Not in a joke: anything added plays between the set-up and the laugh, or after it. */
+export const takesSpares = (read: unknown): boolean => { const r = cleanRead(read); return !r || (KINDS[r.kind].carrier !== "joke" && r.carrier !== "joke"); };
+
 /** The shortest a cut may be before the model is asked again: with its kind read, a joke or a single action is whole at five seconds. Spread into the floor; nothing with no read. */
 export const kindFloor = (ownerId: string | null | undefined, read: unknown): number[] => (craftOn(ownerId) && cleanRead(read) ? [5] : []);

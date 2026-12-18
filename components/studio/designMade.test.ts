@@ -67,6 +67,20 @@ it("counts the designs that came with a remade cut, and says how many had no pla
   const r = await designMade({ build: { id: "b1", edl } } as unknown as BuildPlayerData);
   expect(designNotes(r, 1)).toEqual(["2 animations from the last version didn't fit this cut and were left out."]);
 });
+it("says so when one was never looked at, whatever stopped it: a failed review, frames that can't be drawn, or an earlier make", async () => {
+  const said = async () => designNotes(await designMade(data, { again: [] }), 1);
+  answers = [{ edl: cut(scene("a")) }];
+  sample.mockImplementationOnce(async () => { refuse({ error: "x" }, 500); return [{ t: 2, why: "x", data: "/9j/" }]; });
+  expect(await said()).toEqual(["SOCIA couldn't check every animation up close. Look at them before you post."]);
+  answers = [{ edl: cut(scene("a")) }]; sample.mockRejectedValueOnce(new Error("no canvas"));
+  expect(await said()).toHaveLength(1);
+  answers = [{ edl: cut(scene("a")) }, { edl: cut(scene("a", true)) }];
+  expect(await said()).toEqual([]);
+});
+it("says when SOCIA stopped waiting for a design still being made", async () => {
+  answers = [{ done: true, late: true }];
+  expect(designNotes(await designMade(data), 0)[0]).toContain("still designing");
+});
 it("keeps the designs when the frames can't be drawn", async () => {
   answers = [{ edl: cut(scene("a")) }];
   sample.mockRejectedValueOnce(new Error("no canvas"));

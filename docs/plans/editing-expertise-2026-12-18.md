@@ -23,7 +23,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
       that shows something stays, a sped-up shot counts as long as it plays, speech is not cut off at ten seconds.
 - [x] Trial on eight kinds of video with no paid calls (`lib/studioClips/evals/kinds.cases.ts`), three rounds. The last
       round's answers are kept (`kinds.answers.json`) and tested: what was asked for is what is cut.
-- [ ] Independent review and test pass.
+- [x] Second independent review (2026-12-18) failed it on twelve findings. Fixed, each with a test that repeats what went
+      wrong: paid designs are never lost to a dropped connection, a correction or a trim by hand; a design brought back
+      gets its own close check, and a check that was cut off is not waited for; every outcome is said on the make screen;
+      silences in somebody only talking go in every kind of video; a style typed on a remake wins; what the person said not
+      to show is remembered (`Edl.hides`) until they ask to see it.
+- [ ] Third independent review and test pass.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -35,4 +40,8 @@ was first opened in the editor now run for every video made, so they are also pa
 - Black and white per shot, and other looks a kind might want, are not something the cut can ask for yet.
 - The check can see footage laid over the talking but cannot take it off by itself.
 - "Use every clip" is the owner's rule and stays. A spare clip now goes before the ending or over the talking, never after it.
+  One exception, for Noah to decide: in a joke a spare clip is left out, and the notes name it, since anything added plays
+  between the set-up and the laugh.
+- Two saves in the same moment can still overwrite each other, as before this work.
+- A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

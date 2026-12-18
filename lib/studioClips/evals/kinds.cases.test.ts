@@ -14,7 +14,7 @@ import answers from "./kinds.answers.json";
 import { acctOf, clipsOf, KIND_CASES } from "./kinds.cases";
 
 const forEdlOf = (id: string): ClipForEdl[] => clipsOf(KIND_CASES.find((c) => c.id === id)!).map((x) => ({
-  id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words ?? null, silences: null, hasSpeech: Boolean(x.transcript), medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", seen: seenIn(x.card),
+  id: x.id, position: x.position, durationSec: x.durationSec, words: x.transcript?.words ?? null, silences: null, hasSpeech: Boolean(x.transcript), medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", seen: seenIn(x.card, x.transcript?.words),
 }));
 const cutOf = (id: string, change: (raw: RawEdl) => RawEdl = (r) => r) => {
   const c = KIND_CASES.find((x) => x.id === id)!, clips = forEdlOf(id);

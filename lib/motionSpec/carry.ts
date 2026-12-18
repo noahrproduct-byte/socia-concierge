@@ -59,6 +59,12 @@ export function footageOf(e: Edl): Edl {
 }
 /** One design wherever it sits: the drawing itself, not its place, its id or whether it was reviewed. */
 const sameAs = (s: EdlScene): string => { const { reviewed: _r, ...spec } = s.motion as { reviewed?: boolean }; void _r; return JSON.stringify([s.text, s.dur, spec]); };
+/** The same designs, however placed: what a review's one claim is for. */
+export function drawingsKey(designs: EdlScene[]): string {
+  let h = 5381;
+  for (const c of designs.map(sameAs).sort().join("|")) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  return `${designs.length}-${h.toString(36)}`;
+}
 const without = (pools: Shelved[], on: EdlScene[]): Shelved[] => { const have = new Set(on.map(sameAs)); return pools.map((p) => ({ ...p, scenes: p.scenes.filter((s) => !have.has(sameAs(s))) })); };
 const shelfOf = (pools: Shelved[]): { shelf?: Shelved[] } => { let room = SHELF_MAX; const shelf = pools.flatMap((p) => { const scenes = p.scenes.slice(0, Math.max(0, room)); room -= scenes.length; return scenes.length ? [{ ...p, scenes }] : []; }); return shelf.length ? { shelf } : {}; };
 /** The designs on a stored cut, as a shelf entry. */
@@ -90,15 +96,28 @@ export function withPaidDesigns(edl: Edl, stored: Edl, place: (bare: Edl, design
   return withRun(on, { ...same, state, ...(missing ? { lost: missing } : {}), ...shelfOf(left) });
 }
 
-/** SOCIA's own correction of the cut it is making: designs stay with their footage, one it took off is kept aside in
- *  case the correction is taken back, and one it puts back comes from there (keepDesigns). */
-export function correctedDesigns(edl: Edl, sent: EdlScene[] | undefined, stored: Edl): Edl {
-  const run = runOf(edl), shelf = runOf(stored)?.shelf ?? [], off = shelf.filter((p) => p.off), here = onCut(stored);
-  const scenes = keepDesigns(sent, edl.scenes, [...carriedDesigns(stored, edl), ...off.flatMap((p) => carriedDesigns({ ...p.from, scenes: p.scenes }, edl))]);
+/**
+ * The designs of a cut saved over the stored one. `socia`: SOCIA's own correction of the cut it is making; else a save
+ * of the person's. A design still on the cut sent stays with its footage, wherever that moved; where its footage no
+ * longer plays as it did it is kept aside, for the next make to take back (`lost` counts it, so it can be said). One
+ * the cut sent no longer has was taken off: by SOCIA, it is kept aside in case the correction is taken back (`off`); by
+ * the person, it is gone. `unseen`: the cut sent was made before the designs landed (their answer was lost on the way),
+ * so a design missing from it was never taken off by anyone.
+ */
+export function savedDesigns(edl: Edl, sent: EdlScene[] | undefined, stored: Edl, by: { socia: boolean; unseen?: boolean }): Edl {
+  const run = runOf(edl), all = runOf(stored)?.shelf ?? [], off = all.filter((p) => p.off), shelf = all.filter((p) => !p.off), here = onCut(stored);
+  const fits = (p: Shelved) => carriedDesigns({ ...p.from, scenes: p.scenes }, edl);
+  const carried = [...carriedDesigns(stored, edl), ...(by.socia ? off : shelf).flatMap(fits)];
+  // Told by its drawing and its words: where it sits and how long it stays may have changed with the cut.
+  const drawn = (s: EdlScene): string => { const { reviewed: _r, ...spec } = s.motion as { reviewed?: boolean }; void _r; return JSON.stringify([s.text, spec]); };
+  const asked = new Set((sent ?? []).filter((s) => s.motion).map(drawn)), wanted = (s: EdlScene) => Boolean(by.unseen) || asked.has(drawn(s));
+  const scenes = keepDesigns(by.unseen ? [...(sent ?? []), ...carriedDesigns(stored, edl)] : sent, edl.scenes, carried);
   const on: Edl = scenes ? { ...edl, scenes } : edl;
   if (!run) return on;
-  const { shelf: _s, ...same } = run; void _s;
-  return withRun(on, { ...same, ...shelfOf([...without([{ ...here, off: true }, ...off], designsIn(on)), ...shelf.filter((p) => !p.off)]) });
+  const { shelf: _s, lost: _l, ...same } = run; void [_s, _l];
+  const [gone] = without([here], designsIn(on)), kept = gone.scenes.filter(wanted), taken = gone.scenes.filter((s) => !wanted(s));
+  const put = without([{ ...here, scenes: kept }, ...(by.socia ? [{ ...here, scenes: taken, off: true as const }] : []), ...off, ...shelf], designsIn(on));
+  return withRun(on, { ...same, ...(kept.length ? { lost: kept.length } : run.lost && by.socia ? { lost: run.lost } : {}), ...shelfOf(put) });
 }
 
 /** A design's review that ended after its cut had moved on: each verdict reaches the design where it is now, on the cut or the shelf. */
@@ -106,7 +125,13 @@ export function lateVerdicts(stored: Edl, was: EdlScene[], now: (EdlScene | null
   const said = new Map(was.map((s, i) => [sameAs(s), now[i] ?? null]));
   const told = (s: EdlScene): EdlScene[] => { if (!s.motion || !said.has(sameAs(s))) return [s]; const v = said.get(sameAs(s)); return v ? [{ ...v, id: s.id, atSec: s.atSec }] : []; };
   const run = runOf(stored);
-  const shelf = (run?.shelf ?? []).map((p) => { const { due: _d, ...rest } = p; void _d; return { ...rest, scenes: p.scenes.flatMap(told) }; });
+  // Only the designs this review saw are no longer due one: another on the shelf, never looked at, still is.
+  const shelf = (run?.shelf ?? []).flatMap((p) => {
+    const { due: _d, ...rest } = p; void _d;
+    if (!p.due) return [{ ...rest, scenes: p.scenes.flatMap(told) }];
+    const heard = p.scenes.filter((s) => said.has(sameAs(s)));
+    return [{ ...rest, scenes: heard.flatMap(told) }, { ...p, scenes: p.scenes.filter((s) => !said.has(sameAs(s))) }].filter((x) => x.scenes.length);
+  });
   const out: Edl = stored.scenes ? { ...stored, scenes: stored.scenes.flatMap(told) } : stored;
   if (!run) return out;
   const { shelf: _s, ...same } = run; void _s;
