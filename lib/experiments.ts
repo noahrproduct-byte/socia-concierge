@@ -9,6 +9,8 @@
 import type { ItemOutcome } from "./planOutcomes";
 import type { Platform } from "./publishing/types";
 import { confidenceFor, type InsightDraft } from "./intel/insight";
+import type { VersionsRead } from "./experimentVersions";
+import type { VersionKey } from "./strategy";
 
 /** Settled, measured test posts needed before a verdict. */
 export const MIN_TESTS = 3;
@@ -18,7 +20,8 @@ export const FAILS_BELOW = 0.9;
 /** Days a post needs before a low number counts against it: the older posts it is compared with had longer to collect theirs. */
 export const LOW_AFTER_DAYS = 14;
 
-export type Verdict = "too_early" | "supported" | "not_supported" | "mixed" | "faded";
+/** "ahead" and "level" are for experiments with versions, read against each other (lib/experimentVersions.ts). */
+export type Verdict = "too_early" | "supported" | "not_supported" | "mixed" | "faded" | "ahead" | "level";
 
 export type ExperimentTest = {
   planId: string;
@@ -37,6 +40,10 @@ export type ExperimentTest = {
   uncounted?: true;
   /** Out, but its platform's numbers couldn't be read just now, so it may well have a result. */
   unread?: true;
+  /** The version of the experiment this post is, when it has versions. */
+  version?: VersionKey;
+  /** With versions: the post's number a week after it went out. */
+  week?: number;
 };
 
 /** One test post's result on each platform it went out on. */
@@ -63,6 +70,8 @@ export type ExperimentResult = {
   interpretation: string;
   nextAction: string;
   tests: ExperimentTest[];
+  /** Set when the experiment has versions: each one's posts and typical number, and which is ahead. */
+  versions?: VersionsRead;
 };
 
 const median = (xs: number[]): number | null => {
@@ -138,7 +147,7 @@ export function evaluateExperiment(tests: ExperimentTest[], now: Date = new Date
 /** One strategy experiment with its result (built by lib/experimentsLoad.ts). */
 export type ExperimentRow = { id: string; hypothesis: string; status: string; result: ExperimentResult };
 
-export const VERDICT_LABEL: Record<Verdict, string> = { too_early: "Too early", supported: "Supported", not_supported: "Not supported", mixed: "Mixed", faded: "Worked before, not lately" };
+export const VERDICT_LABEL: Record<Verdict, string> = { too_early: "Too early", supported: "Supported", not_supported: "Not supported", mixed: "Mixed", faded: "Worked before, not lately", ahead: "One version ahead", level: "Too close to call" };
 
 /** Results as evidence lines for the plan writer and Ask SOCIA. */
 export function experimentsEvidence(rows: { id: string; hypothesis: string; status: string; result: ExperimentResult }[]): string {
@@ -161,15 +170,16 @@ export const EXPERIMENTS_PRODUCER = "experiments";
 export function experimentInsights(rows: ExperimentRow[], now: Date): InsightDraft[] {
   return rows.filter((r) => r.result.verdict !== "too_early").map((r) => {
     const res = r.result;
-    const label = res.verdict === "supported" ? "supported" : res.verdict === "not_supported" ? "not supported" : res.verdict === "faded" ? "worked before, not lately" : "mixed so far";
+    const label = res.verdict === "supported" ? "supported" : res.verdict === "not_supported" ? "not supported" : res.verdict === "faded" ? "worked before, not lately" : res.verdict === "ahead" ? "has a version ahead" : res.verdict === "level" ? "too close to call" : "mixed so far";
+    const v = res.versions;
     return {
-      fingerprint: `experiment:${r.id}:${res.verdict}`,
+      fingerprint: `experiment:${r.id}:${res.verdict}${v?.ahead ? `:${v.ahead}` : ""}`,
       producer: EXPERIMENTS_PRODUCER,
       category: "performance" as const,
       platform: null,
       title: `Experiment ${label}: ${r.hypothesis.replace(/\.$/, "")}`,
       observation: res.interpretation.split(". ")[0] + ".",
-      metrics: [
+      metrics: v ? v.results.map((x) => ({ label: `Typical ${v.number}, ${x.label}`, value: x.typical, unit: "count" as const, basis: `${x.measured} posts, a week after posting` })) : [
         { label: "Median result", value: res.medianMultiplier, unit: "multiple" as const, basis: "test posts against your own median" },
         { label: "Test posts measured", value: res.measured, unit: "count" as const, basis: `${res.beat} above your median` },
       ],
@@ -182,11 +192,11 @@ export function experimentInsights(rows: ExperimentRow[], now: Date): InsightDra
       ],
       confidence: Math.min(70, confidenceFor(res.measured)),
       limitations: [
-        "Measured by the number SOCIA can read on each platform (interactions on Instagram and Facebook, views on YouTube), which may differ from the experiment's own measure.",
+        v ? `Measured by ${v.number} a week after posting, which may differ from the experiment's own measure.` : "Measured by the number SOCIA can read on each platform (interactions on Instagram and Facebook, views on YouTube), which may differ from the experiment's own measure.",
         `${res.measured} posts are a small sample.`,
       ],
       recommendation: { action: res.nextAction, why: res.interpretation.split(". ")[0] + ".", learning: "Whether the result holds as more posts test it.", href: "/plan/strategy" },
-      source: { rule: `experiment.verdict: >=${MIN_TESTS} settled tests, supported >=${SUPPORTS_AT}x median with 2/3 above, not supported <${FAILS_BELOW}x, faded when the last ${MIN_TESTS} fell below it`, data: [`${res.planned} planned, ${res.published} published, ${res.measured} measured`], retrievedAt: now.toISOString() },
+      source: { rule: v ? "experiment.versions: >=4 posts of each a week after posting, ahead >=1.2x the others' typical and clearly higher by rank test" : `experiment.verdict: >=${MIN_TESTS} settled tests, supported >=${SUPPORTS_AT}x median with 2/3 above, not supported <${FAILS_BELOW}x, faded when the last ${MIN_TESTS} fell below it`, data: [`${res.planned} planned, ${res.published} published, ${res.measured} measured`], retrievedAt: now.toISOString() },
     };
   });
 }

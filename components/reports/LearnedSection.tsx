@@ -3,7 +3,8 @@
 // rather than limited to the report's period. Renders nothing when there is
 // nothing yet.
 
-import { VERDICT_LABEL, type ExperimentRow } from "@/lib/experiments";
+import { MIN_PER_VERSION } from "@/lib/experimentVersions";
+import { MIN_TESTS, VERDICT_LABEL, type ExperimentRow } from "@/lib/experiments";
 
 export type Learned = { experiments: ExperimentRow[]; planLine: string | null };
 
@@ -22,7 +23,7 @@ export default function LearnedSection({ learned }: { learned: Learned }) {
         ))}
         {waiting > 0 && <li>{waiting} more {waiting === 1 ? "experiment is" : "experiments are"} still collecting test posts.</li>}
       </ul>
-      <p className="rep-empty">Each post is measured against the account&apos;s own median once its numbers settle; a result needs 3 settled test posts and is not a guarantee.</p>
+      <p className="rep-empty">Each post is measured against the account&apos;s own median once its numbers settle; a result needs {MIN_TESTS} settled test posts. An experiment with versions compares them with each other a week after each post, and needs {MIN_PER_VERSION} posts of each. No result is a guarantee.</p>
     </section>
   );
 }

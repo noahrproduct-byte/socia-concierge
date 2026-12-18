@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dropExperimentPosts } from "@/lib/growthEngine/store";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { clearLiveCache } from "@/lib/liveCache";
@@ -31,11 +32,21 @@ export async function POST() {
   const pagesOf = async (withWs: boolean) => {
     let q = ctx.client.from("facebook_connections").select("page_id").eq("user_id", ctx.ownerId);
     if (withWs && ctx.workspace) q = q.eq("workspace_id", ctx.workspace.id);
-    const { data } = await q;
+    const { data, error } = await q;
+    if (error) throw error;
     return ((data ?? []) as { page_id?: string | null }[]).map((r) => r.page_id);
   };
+  // Experiment test posts' numbers go before the connection that finds them; if that fails, nothing is removed yet.
+  const dropTests = (pages: (string | null | undefined)[]) => dropExperimentPosts(ctx.ownerId, "facebook", pages);
+  const failed = () => NextResponse.json({ error: "Couldn't disconnect right now. Try again." }, { status: 500 });
   if (ctx.workspace) {
-    const pages = await pagesOf(true).catch(() => []);
+    let pages: (string | null | undefined)[] = [];
+    try {
+      pages = await pagesOf(true);
+      await dropTests(pages);
+    } catch (e) {
+      if (!isMissingColumnError(e)) return failed();
+    }
     const { error } = await ctx.client
       .from("facebook_connections")
       .delete()
@@ -47,10 +58,17 @@ export async function POST() {
       return NextResponse.json({ ok: true });
     }
     // Only a missing workspace column widens the delete to every brand.
-    if (!isMissingColumnError(error)) return NextResponse.json({ error: "Couldn't disconnect right now. Try again." }, { status: 500 });
+    if (!isMissingColumnError(error)) return failed();
   }
-  const pages = await pagesOf(false).catch(() => []);
-  await ctx.client.from("facebook_connections").delete().eq("user_id", ctx.ownerId);
+  let pages: (string | null | undefined)[];
+  try {
+    pages = await pagesOf(false);
+    await dropTests(pages);
+  } catch {
+    return failed();
+  }
+  const { error } = await ctx.client.from("facebook_connections").delete().eq("user_id", ctx.ownerId);
+  if (error) return failed();
   await dropPlatformHistory(ctx.client, ctx.ownerId, "facebook", pages);
   clearLiveCache(ctx.ownerId);
   return NextResponse.json({ ok: true });

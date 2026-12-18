@@ -80,26 +80,40 @@ Business API, and whether a trial counts toward the 100-post limit.
 - **Standings:** collecting results; below your usual so far; promising, still early (fewer than six posts); confirmed
   so far (six or more); worked before, not lately; no clear answer; didn't work; ended early.
 
-**Added by stages 2 and 5, not true yet:**
+**Added by stage 2, for an experiment with versions (`lib/experimentVersions.ts`):**
 
-- **One question, one difference.** A test has an objective, one thing that changes (hook, topic, format, length or
-  story), and a list of what stays the same.
-- **Version against version.** No verdict before three settled posts for each version, compared with each other.
-- **Same age for tests too.** Test posts compared a week after posting, from the daily readings.
-- **Trials with trials.** Trial Reels compared only with other Trial Reels.
-- **Honest about cause.** Other things change in the same weeks. A result is a hint until the same question has been
-  answered twice.
+- **One question, one difference.** Two or three versions that differ in one thing (hook, topic, format, length or
+  story), and a sentence on what stays the same. Versions can't be changed once the experiment exists, because posts
+  already out were made as one of them. An experiment without versions is still compared with the account's usual.
+- **Version against version.** No verdict before **four** posts of each. The plan first said three; a simulation showed
+  that with three, and the rank test used for growth lines, two identical versions look like a winner in about one test
+  in five by the time eight of each are out. With four and a stricter rank test it is under one in ten.
+- **What "ahead" takes.** A typical post at least a fifth higher, and a difference wider than the posts' own spread.
+  Promising until six of each, then confirmed so far. Without that: too close to call, and after eight of each, use
+  whichever is easier to make.
+- **Same age.** Each post by its number a week after it went out (day 6 to 8.5): for Reels from `reel_history`, for
+  everything else from the new table, so other formats and platforms have no version result until its SQL has run.
+- **Only whole numbers, dated when they were read.** A day Instagram left out saves or shares is no reading, and posts
+  kept from an earlier sync never pass for today's.
+- **Trials with trials.** Trial Reels compared only with other Trial Reels, and one platform at a time.
+- **Honest about cause.** Other things change in the same weeks, so the words are "a hint, not proof".
 
-## 4. What the data model adds (stage 2, needs SQL)
+Still to come: the same question answered twice before a result counts as settled (stage 6).
 
-There is one idea of an experiment, not two. The strategy's experiment keeps its id and stays the place the customer
-edits. Two tables hold what it can't:
+## 4. What the data model adds (`supabase/growth-experiments.sql`, not run yet)
+
+There is one idea of an experiment, not two. The strategy's experiment keeps its id, holds its versions, and stays the
+place the customer edits; a plan post carries the experiment's id and the version's letter. Two tables hold what those
+can't. The daily refresh (`lib/intel/runIntel.ts`) fills them, with no new job and no AI call:
 
 - `growth_experiments`: brand, the strategy experiment's id, platform, objective, the one variable, what stays the
   same, versions (a short label, what it does, why it might work), planned posts for each version, status, the
-  approved credit limit, credits used, the result when it closed, the question it came from and the one it led to.
+  approved credit limit, credits used, the result, and the experiment it came from. The credit and "came from" columns
+  stay empty until stages 3 and 6.
 - `growth_experiment_posts`: experiment, version, the share or draft that carries it, the platform's post id, whether it
-  was a Trial Reel, and its numbers at day 1, 3, 7 and 14.
+  was a Trial Reel, and its numbers at day 1, 3, 7 and 14. Deleted before that account's connection
+  when it is disconnected, or when Meta asks; if that fails, the disconnect stops and says so, and Meta's request is
+  recorded as incomplete.
 
 Both follow `supabase/autopilot.sql`: the owner can read, only the server writes, workspace guard, safe to run twice.
 Closed experiments stay, so a question isn't asked again without a reason.
@@ -137,13 +151,14 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
 - [x] **1. Growth data and account intelligence.** `lib/growthEngine`: whether the account is growing by the numbers
       that fit its goal, where each experiment stands, what is worth testing next. In SOCIA Manager as "Are we growing?"
       in Results and an Experiments view, and in the conversation. No SQL, no AI call of its own, nothing published.
-- [ ] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
-      each other at the same age. Tested on made-up data and on past posts before any new post.
+- [x] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
+      each other at the same age. Tested on made-up data and on past posts before any new post. Built; waiting for Noah
+      to run the SQL.
 - [ ] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
       writer and editor. A check refuses near-identical versions. Costs AI credits.
 - [ ] **4. Test publishing.** Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
       test account, with Noah's word for each post.
-- [ ] **5. Collection and comparison.** Readings at day 1, 3, 7 and 14; Instagram's average watch time and skip rate
+- [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
       requested and checked on a real account; trials kept apart.
 - [ ] **6. Lasting learning.** Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
       stops holding is marked and tested again.
@@ -167,10 +182,18 @@ Analytics, the Dashboard, `lib/api/read.ts` and `lib/askContext.ts` still count 
 same post can show two figures, and the Manager's conversation can see both. Fixing it changes numbers customers already
 see, so it is its own change.
 
-Two smaller limits, for stage 2: when one platform's test post settles first, posts on another platform read as "not
-compared" until theirs do; and test posts deleted on YouTube itself read as "couldn't be read".
+Smaller limits. A Trial Reel that Instagram later shares with everyone is still read as a trial, so its week may hold
+both audiences; stage 4 must settle that before a trial counts. The daily refresh visits brands with Instagram or
+YouTube, so a brand with only Facebook or TikTok gets no kept readings. A brief failed read hides a stored experiment
+finding until the next refresh. `detectPlanResults` sends one alert per post even when the comparison couldn't be
+read. When one platform's test post settles first, posts on another platform read as "not compared" until theirs do;
+and test posts deleted on YouTube itself read as "couldn't be read".
 
 ## 10. Not claimed
 
 The screens haven't been opened on a real customer's account yet. Stage 1 was checked with tests and with sample data in
 `/dev/manager-lab`, and the live `reel_history` table was confirmed to hold the readings it compares (2026-12-18). Average watch time, skip rate and everything marked "documented" above has not been tried.
+
+Stage 2 was tried on made-up data, on a real database built from every SQL file, and read-only on the test account's
+past Reels: nine had a one-week reading, and splitting them at random into two versions named a winner 2.5% of the
+time. No customer has run a test with versions yet, and the two tables don't exist in production.

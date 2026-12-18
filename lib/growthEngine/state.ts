@@ -23,7 +23,7 @@ export const DOWN_AT = 0.8;
 export const SMALL_SAMPLE = 10;
 /** Reels are compared a week after posting, from the day's reading nearest to it. */
 export const AGE_DAYS = 7;
-const AGE_FROM = 6, AGE_TO = 8.5;
+export const AGE_FROM = 6, AGE_TO = 8.5;
 
 export type NumberId = "views" | "reach" | "shares" | "saves" | "comments" | "interactions";
 export const NUMBER_NAME: Record<NumberId, string> = { views: "views", reach: "reach", shares: "shares", saves: "saves", comments: "comments", interactions: "interactions" };
@@ -64,26 +64,31 @@ export function postNumbers(src: { ig?: IgMediaItem[] | null; fb?: FbPost[] | nu
   return out;
 }
 
-/** Each Reel's numbers about a week after it went out, from the reading nearest to that age. */
-export function atOneWeek(readings: ReelReading[]): Map<string, PostNumbers> {
-  const best = new Map<string, { off: number; r: ReelReading }>();
+/** Each Reel's reading nearest to a week after it went out; none when no reading falls around that day. */
+export function weekReadings<T extends Pick<ReelReading, "media_id" | "posted_at" | "retrieved_at">>(readings: T[]): Map<string, T> {
+  const best = new Map<string, { off: number; r: T }>();
   for (const r of readings) {
     const age = (Date.parse(r.retrieved_at) - Date.parse(r.posted_at)) / DAY;
     if (!(age >= AGE_FROM && age <= AGE_TO)) continue;
     const off = Math.abs(age - AGE_DAYS), had = best.get(r.media_id);
     if (!had || off < had.off) best.set(r.media_id, { off, r });
   }
-  return new Map([...best].map(([id, { r }]) => [id, { platform: "instagram" as const, id, at: r.posted_at, reel: true, numbers: { views: num(r.views), reach: num(r.reach), shares: num(r.shares), saves: num(r.saved), comments: num(r.comments) } }]));
+  return new Map([...best].map(([id, { r }]) => [id, r]));
+}
+
+/** Each Reel's numbers about a week after it went out. */
+export function atOneWeek(readings: ReelReading[]): Map<string, PostNumbers> {
+  return new Map([...weekReadings(readings)].map(([id, r]) => [id, { platform: "instagram" as const, id, at: r.posted_at, reel: true, numbers: { views: num(r.views), reach: num(r.reach), shares: num(r.shares), saves: num(r.saved), comments: num(r.comments) } }]));
 }
 
 /**
  * Whether a's values sit higher than b's by more than chance between posts allows: the Mann-Whitney rank test, one
- * sided at about one in twenty. One huge post counts as one post.
+ * sided at about one in twenty (z 1.645; a caller where either side may lead passes 1.96). One huge post counts as one.
  */
-export function clearlyHigher(a: number[], b: number[]): boolean {
+export function clearlyHigher(a: number[], b: number[], z = 1.645): boolean {
   const u = a.reduce((n, x) => n + b.reduce((m, y) => m + (x > y ? 1 : x === y ? 0.5 : 0), 0), 0);
   const sd = Math.sqrt((a.length * b.length * (a.length + b.length + 1)) / 12);
-  return u - (a.length * b.length) / 2 - 0.5 >= 1.645 * sd;
+  return u - (a.length * b.length) / 2 - 0.5 >= z * sd;
 }
 
 export type Direction = "up" | "down" | "steady" | "unclear";

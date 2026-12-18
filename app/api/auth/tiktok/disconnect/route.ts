@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dropExperimentPosts } from "@/lib/growthEngine/store";
 import { createClient } from "@/lib/supabase/server";
 import { revokeToken, ttAuthConfigured } from "@/lib/tiktokAuth";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
@@ -29,19 +30,27 @@ export async function POST() {
 
   // Best effort revoke of this workspace's token (one account per workspace);
   // a failed filter falls back to the owner-wide read.
-  /** The account whose daily history is removed with it. */
-  let openId: string | null = null;
+  let rows: { access_token?: string | null; open_id?: string | null }[] = [];
   try {
     const read = (withWs: boolean) => {
       let q = db.from("tiktok_connections").select("access_token, open_id").eq("user_id", ownerId);
       if (withWs && wsId) q = q.eq("workspace_id", wsId);
-      return q.maybeSingle();
+      return q;
     };
     let { data, error } = await read(true);
     if (error && wsId && isMissingColumnError(error)) ({ data, error } = await read(false));
-    const token = (data as { access_token?: string } | null)?.access_token;
-    openId = (data as { open_id?: string | null } | null)?.open_id ?? null;
-    if (token && ttAuthConfigured()) await revokeToken(token);
+    // Without the account's id its numbers couldn't be found again, so nothing is removed yet.
+    if (error) throw error;
+    rows = (data ?? []) as typeof rows;
+    // Its experiment test posts' numbers, before the connection that finds them.
+    await dropExperimentPosts(ownerId, "tiktok", rows.map((r) => r.open_id));
+  } catch {
+    return NextResponse.json({ error: "Couldn't disconnect right now. Try again." }, { status: 500 });
+  }
+  try {
+    for (const row of rows) {
+      if (row.access_token && ttAuthConfigured()) await revokeToken(row.access_token);
+    }
   } catch {
     // revoke is best effort
   }
@@ -63,7 +72,7 @@ export async function POST() {
     }
   }
   // Its daily history goes with it (privacy policy: disconnecting deletes it).
-  await dropPlatformHistory(db, ownerId, "tiktok", [openId]);
+  await dropPlatformHistory(db, ownerId, "tiktok", rows.map((r) => r.open_id));
 
   // Drop TikTok from the OWNER's profile platform list (best effort).
   try {

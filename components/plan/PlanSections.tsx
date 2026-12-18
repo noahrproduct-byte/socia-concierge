@@ -326,6 +326,7 @@ export function StrategySection({ data, strategy, goal }: { data: Deliverable; s
               <div className="cpl-item-meta">
                 <b>Test:</b> {x.test}
                 <br />
+                {x.versions && <><b>Versions:</b> {x.versions.map((v) => v.label).join(" against ")}<br /></>}
                 <b>Measured by:</b> {x.measure}
               </div>
             </div>

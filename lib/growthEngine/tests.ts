@@ -1,7 +1,8 @@
 // Growth engine: the strategy's experiments as the customer reads them (docs/plans/growth-engine-2026-12-18.md). The
 // verdict is lib/experiments.ts's; this says where each one stands in plain words, keeps a two-post lead apart from one
 // that held up, notices when something that worked stops working, and picks the next thing worth testing. Pure.
-import { MIN_TESTS, UNREAD_NEXT, type ExperimentRow, type ExperimentTest } from "../experiments";
+import { CONFIRM_PER_VERSION, MIN_PER_VERSION } from "../experimentVersions";
+import { MIN_TESTS, UNREAD_NEXT, type ExperimentResult, type ExperimentRow, type ExperimentTest } from "../experiments";
 import { GOAL_PLATFORM_NAME } from "../growth";
 import type { Opportunity } from "../intel/opportunities";
 import { fmtMultiplier } from "../multiplier";
@@ -21,20 +22,24 @@ const ageDays = (t: ExperimentTest, now: Date) => (t.publishedAt ? (now.getTime(
 /** The verdict is lib/experiments.ts's alone, so every page agrees; this splits it by how much is behind it and whether it ended. */
 export function standingOf(r: ExperimentRow["result"], status = "running"): Standing {
   switch (r.verdict) {
-    case "too_early": return status !== "running" ? "unfinished" : r.measured >= MIN_TESTS ? "behind" : "collecting";
+    case "too_early": return status !== "running" ? "unfinished" : !r.versions && r.measured >= MIN_TESTS ? "behind" : "collecting";
     case "supported": return r.measured >= CONFIRM_TESTS ? "confirmed" : "promising";
     case "faded": return "fading";
     case "mixed": return "inconclusive";
     case "not_supported": return "unsuccessful";
+    case "ahead": return Math.min(...(r.versions?.results ?? []).map((v) => v.measured)) >= CONFIRM_PER_VERSION ? "confirmed" : "promising";
+    case "level": return "inconclusive";
   }
 }
 
-export type TestPost = { title: string; day: string; state: "posted" | "waiting"; multiplier: number | null; early: boolean; /** Why there is no number, when one isn't on its way. */ note: string | null; url: string | null };
+export type TestPost = { title: string; day: string; state: "posted" | "waiting"; multiplier: number | null; early: boolean; /** Why there is no number, when one isn't on its way. */ note: string | null; url: string | null; /** With versions: which one it is, and its number a week after posting ("412 interactions"). */ version?: string; number?: string };
 export type TestView = {
   id: string; title: string; about: string | null; how: string; measure: string; standing: Standing;
   planned: number; posted: number; measured: number; needed: number;
   /** What the posts show, and what to do about it. */
   reading: string; next: string; posts: TestPost[];
+  /** The versions side by side, where it has them. */
+  versions?: { label: string; does: string; measured: number; typical: string | null; ahead: boolean }[]; same?: string;
 };
 export type NextTest = { title: string; seen: string; you: string; how: string };
 export type TestsView = { active: TestView[]; results: TestView[]; next: NextTest | null };
@@ -87,6 +92,20 @@ function nextOf(r: ExperimentRow["result"], standing: Standing, running: boolean
   }
 }
 
+/** An experiment with versions: its words are lib/experimentVersions.ts's, so every page says the same. */
+function versionsView(v: NonNullable<ExperimentResult["versions"]>, r: ExperimentResult, e: StrategyExperiment | undefined): Partial<TestView> & Pick<TestView, "reading" | "next" | "posts"> {
+  const count = (x: number) => `${Math.round(x).toLocaleString("en-US")} ${Math.round(x) === 1 ? v.number.slice(0, -1) : v.number}`;
+  return {
+    needed: MIN_PER_VERSION * v.results.length, reading: r.interpretation, next: r.nextAction, same: e?.same,
+    versions: v.results.map((x) => ({ label: x.label, does: x.does, measured: x.measured, typical: x.typical == null ? null : count(x.typical), ahead: v.ahead === x.key })),
+    posts: r.tests.map((t) => ({
+      title: t.title, day: t.day, state: t.state === "published" ? "posted" : "waiting", multiplier: null, early: t.early, url: t.permalink,
+      version: v.results.find((x) => x.key === t.version)?.label, ...(t.week != null ? { number: count(t.week) } : {}),
+      note: t.week != null ? null : t.early ? "a week isn't up yet" : t.uncounted ? (t.version ? "not compared" : "no version") : null,
+    })),
+  };
+}
+
 function viewOf(row: ExperimentRow, e: StrategyExperiment | undefined, now: Date): TestView {
   const r = row.result, running = row.status === "running", standing = standingOf(r, row.status);
   return {
@@ -94,6 +113,7 @@ function viewOf(row: ExperimentRow, e: StrategyExperiment | undefined, now: Date
     planned: r.planned, posted: r.published, measured: r.measured, needed: MIN_TESTS,
     reading: readingOf(r, standing, now), next: nextOf(r, standing, running, now),
     posts: r.tests.map((t) => ({ title: t.title, day: t.day, state: t.state === "published" ? "posted" : "waiting", multiplier: t.multiplier, early: t.early, note: t.unread ? "couldn't be read" : t.uncounted ? "not compared" : null, url: t.permalink })),
+    ...(r.versions ? versionsView(r.versions, r, e) : {}),
   };
 }
 
@@ -104,10 +124,10 @@ export function alreadyTested(o: Pick<Opportunity, "title">, tested: string[]): 
   return want.size > 0 && tested.some((t) => { const have = words(t); return [...want].every((w) => have.has(w)); });
 }
 
-export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment[], opportunities: Opportunity[], now: Date): TestsView {
+export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment[], opportunities: Opportunity[], now: Date, /** Questions tested before that the strategy no longer holds. */ past: string[] = []): TestsView {
   const views = rows.map((r) => viewOf(r, experiments.find((e) => e.id === r.id), now));
   const open = (v: TestView) => v.standing === "collecting" || v.standing === "behind";
-  const tested = experiments.flatMap((e) => [e.hypothesis, e.test]);
+  const tested = [...experiments.flatMap((e) => [e.hypothesis, e.test, ...(e.versions ?? []).map((v) => `${v.label} ${v.does}`)]), ...past];
   // Posting more often is a plan, not something one post can test against another.
   const o = [...opportunities].filter((x) => x.kind !== "cadence").sort((a, b) => b.strength - a.strength).find((x) => !alreadyTested(x, tested));
   return {

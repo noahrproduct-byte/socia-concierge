@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 15, 2026</p>
+      <p className="legal-date">Last updated: December 18, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -39,7 +39,9 @@ export default function PrivacyPage() {
           each Reel from its first 30 days, so SOCIA can read how a Reel grew
           and not only where it ended up. This includes collab posts you joined
           as a collaborator, with the posting account&apos;s username and the
-          post&apos;s totals. We publish only posts you schedule, and reply to a
+          post&apos;s totals. For a post of yours that tests one of your
+          experiments, on any connected account, we also keep its numbers from
+          1, 3, 7 and 14 days after posting. We publish only posts you schedule, and reply to a
           comment only when you approve the reply or, if you turn on automatic
           replies for a brand, with a short reply to praise and to questions,
           answered only from the brand profile you entered or with an
@@ -449,6 +451,11 @@ export default function PrivacyPage() {
         <li>
           A connected account&apos;s tokens, synced data and daily history, until
           you disconnect it (see below).
+        </li>
+        <li>
+          Your experiments (the question, the versions and the result), for as
+          long as your account exists. The numbers of their test posts go when
+          you disconnect the account they were posted on.
         </li>
         <li>
           Clips you upload to Content Studio, with their frames and audio,

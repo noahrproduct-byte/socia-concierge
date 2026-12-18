@@ -13,45 +13,73 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomBytes } from "node:crypto";
-import { dropPlatformHistory } from "./platformSnapshots";
+import { isMissing } from "./autopilot/server";
 import { dropCommenters } from "./contacts/server";
+import { dropExperimentPosts } from "./growthEngine/store";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
 export type DeletionResult = { removed: Record<string, number>; confirmationCode: string };
 
-async function count(q: PromiseLike<{ count: number | null; error: unknown }>): Promise<number> {
-  const r = await q;
-  return r.error ? 0 : (r.count ?? 0);
-}
-
 export async function deleteMetaUserData(supabase: Supa, platformUserId: string, source: "instagram" | "facebook" | "unknown"): Promise<DeletionResult> {
   const removed: Record<string, number> = {};
+  /** False when any step failed: the request is then recorded as incomplete, never as done. A table or column an older database doesn't have is nothing to remove. */
+  let complete = true;
+  const step = async (name: string, run: () => PromiseLike<number>): Promise<boolean> => {
+    try {
+      removed[name] = (removed[name] ?? 0) + (await run());
+      return true;
+    } catch (e) {
+      removed[name] ??= 0;
+      return isMissing(e) || (complete = false);
+    }
+  };
+  /** Rows deleted from a table where a column is one of these values. */
+  const drop = (table: string, column: string, values: string[], platform?: string) => step(table, async () => {
+    if (!values.length) return 0;
+    let q = supabase.from(table).delete({ count: "exact" }).in(column, values);
+    if (platform) q = q.eq("platform", platform);
+    const { count, error } = await q;
+    if (error) throw error;
+    return count ?? 0;
+  });
   const id = platformUserId.trim();
   if (!id) return { removed, confirmationCode: newCode() };
 
   // Instagram-scoped id: connections and the snapshots derived from them.
-  removed.instagram_connections = await count(supabase.from("instagram_connections").delete({ count: "exact" }).eq("ig_user_id", id));
-  removed.account_snapshots = await count(supabase.from("account_snapshots").delete({ count: "exact" }).eq("ig_user_id", id));
-  removed.reel_history = await count(supabase.from("reel_history").delete({ count: "exact" }).eq("ig_user_id", id));
-  removed.platform_snapshots = await dropPlatformHistory(supabase, null, "instagram", [id]);
+  await drop("instagram_connections", "ig_user_id", [id]);
+  await drop("account_snapshots", "ig_user_id", [id]);
+  await drop("reel_history", "ig_user_id", [id]);
+  await drop("platform_snapshots", "account_id", [id], "instagram");
+  // Experiment test posts' numbers (lib/growthEngine/store.ts).
+  await step("growth_experiment_posts", () => dropExperimentPosts(null, "instagram", [id], supabase));
   // People who commented on that account's posts, as SOCIA recorded them (lib/contacts).
-  removed.contacts = await dropCommenters(supabase, id, null).catch(() => 0);
+  await step("contacts", () => dropCommenters(supabase, id, null));
 
   // Facebook-scoped id: the Page connection captured with that user id.
-  // The column may not exist on older schemas; a failed filter counts as 0.
+  // The column may not exist on older schemas; there is then nothing to find.
   if (source !== "instagram") {
-    const { data: pages } = await supabase.from("facebook_connections").select("page_id").eq("fb_user_id", id).then((r) => r, () => ({ data: null }));
-    removed.facebook_connections = await count(supabase.from("facebook_connections").delete({ count: "exact" }).eq("fb_user_id", id));
-    removed.platform_snapshots = (removed.platform_snapshots ?? 0) + await dropPlatformHistory(supabase, null, "facebook", ((pages ?? []) as { page_id?: string | null }[]).map((p) => p.page_id));
+    let pageIds: string[] = [];
+    const found = await step("facebook_connections", async () => {
+      const { data, error } = await supabase.from("facebook_connections").select("page_id").eq("fb_user_id", id);
+      if (error) throw error;
+      pageIds = ((data ?? []) as { page_id?: string | null }[]).flatMap((p) => (p.page_id ? [p.page_id] : []));
+      return 0;
+    });
+    const history = await drop("platform_snapshots", "account_id", pageIds, "facebook");
+    const tests = await step("growth_experiment_posts", () => dropExperimentPosts(null, "facebook", pageIds, supabase));
+    if (found && history && tests) await drop("facebook_connections", "fb_user_id", [id]);
+    // The Page's id is what finds the rest, so its row stays until that is gone, without the tokens or anything synced.
+    else await supabase.from("facebook_connections").update({ access_token: null, pending_pages: null, profile: null, media: null, connection_status: "expired" }).eq("fb_user_id", id).then(() => null, () => null);
   }
 
   const confirmationCode = newCode();
+  if (!complete) console.error("Meta data deletion incomplete: some records could not be removed", { code: confirmationCode, source });
   try {
     await supabase.from("meta_deletion_requests").insert({
-      code: confirmationCode, platform: source, platform_user_id: id, removed, status: "completed",
-      requested_at: new Date().toISOString(), completed_at: new Date().toISOString(),
+      code: confirmationCode, platform: source, platform_user_id: id, removed, status: complete ? "completed" : "incomplete",
+      requested_at: new Date().toISOString(), completed_at: complete ? new Date().toISOString() : null,
     });
   } catch {
     /* the status table is optional; the deletion itself already happened */

@@ -13,6 +13,7 @@ import { noticeFor, readChanges, shapeAnswer, type ChangeCard, type ModelReply }
 import { followerChange, growthState, type PostNumbers } from "@/lib/growthEngine/state";
 import { testsView } from "@/lib/growthEngine/tests";
 import { evaluateExperiment, type ExperimentTest } from "@/lib/experiments";
+import { evaluateVersions } from "@/lib/experimentVersions";
 import type { ThreadMsg } from "@/lib/manager/thread";
 import { acceptDay, finishDay, newBuild, withIdea } from "@/lib/planSteps";
 import type { BuildSlot, Deliverable, GenerateInput, IdeaCard } from "@/lib/schema";
@@ -42,7 +43,9 @@ function brand(fresh: boolean): BrandState {
         frequency: { posts_per_week: 3, why: "What the time you said you have allows." },
         experiments: [{ id: "e0lab1", status: "running", started_at: now, hypothesis: "Posting at 7am brings more morning visits", test: "Post the bake at 7am for two weeks", measure: "profile visits before noon" },
           { id: "e0lab2", status: "running", started_at: now, dimension: "hook", hypothesis: "Opening on a question holds people longer than opening on the product", test: "Four Reels that open on a question, filmed the way you already film", measure: "views against your median" },
-          { id: "e0lab3", status: "done", started_at: now, dimension: "length", hypothesis: "Reels over 40 seconds do better than short ones", test: "Three longer Reels of the same process", measure: "views against your median" }],
+          { id: "e0lab3", status: "done", started_at: now, dimension: "length", hypothesis: "Reels over 40 seconds do better than short ones", test: "Three longer Reels of the same process", measure: "views against your median" },
+          { id: "e0lab4", status: "running", started_at: now, dimension: "topic", hypothesis: "Showing the people may do better than showing the bread", test: "Four Reels of each, same length and time of day", measure: "interactions", same: "Filmed in the shop, under 30 seconds, posted in the morning.",
+            versions: [{ key: "a", label: "The baker", does: "Opens on the person making it, talking." }, { key: "b", label: "The bread", does: "Opens on the loaf, no one in frame." }] }],
         priorities: ["Post the morning bake three days a week", "Answer every comment the same day"],
         milestones: [], based_on: ["Your answers in setup", "Your last 30 posts"], generated_at: now, edited_at: null,
       },
@@ -73,7 +76,9 @@ function growth(s: BrandState, fresh: boolean): ManagerData["growth"] {
   const state = growthState({ goal: fresh ? null : "local_customers", posts: own, readings: [], now, historyDays: 365, followers: fresh ? null : followerChange("instagram", [{ day: ago(28).slice(0, 10), followers: 1_188 }, { day: ago(0).slice(0, 10), followers: 1_240 }]) });
   const exps = fresh ? [] : s.detail.strategy?.experiments ?? [];
   const xs: Record<string, (number | null)[]> = { e0lab1: [1.3, null, null], e0lab2: [1.6, 1.3, 1.9, 1.4], e0lab3: [0.7, 0.8, 1.1] };
-  return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(tests(xs[e.id!] ?? []), now) })), exps, fresh ? [] : [{
+  const week: Record<string, number[]> = { a: [64, 71, 58, 80], b: [31, 42, 36, 27] };
+  const versioned = () => (["a", "b"] as const).flatMap((version) => tests([1, 1, 1, 1]).map((t, i) => ({ test: { ...t, version, multiplier: null }, weeks: [{ platform: "instagram" as const, trial: false, value: week[version][i], waiting: false }] })));
+  return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: e.versions ? evaluateVersions(versioned(), e.versions) : evaluateExperiment(tests(xs[e.id!] ?? []), now) })), exps, fresh ? [] : [{
     id: "hook:comparison", kind: "hook", title: "Try the comparison hook", observed: "9 recent Reels from 6 accounts in your niche open this way; their median is 2.1x their creators' usual (7 of 9 beat it).",
     you: "None of your last 16 posts opens this way.", why: "", how: "Put two things side by side in the first second (before and after, cheap and premium, yours and the usual way).", examples: [], strength: 1,
   }], now) };
