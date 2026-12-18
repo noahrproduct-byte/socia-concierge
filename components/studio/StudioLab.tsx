@@ -10,7 +10,8 @@
 // editor-loaded&music=cannot_verify or &music=not_available opens the cut's Sound panel with its music not served.
 // edit&fresh=1&made=pass | fixed | wrong | down: SOCIA watches the video it made (makeReviewClient.ts) on real frames, with
 // stand-in answers: nothing wrong, one fault corrected, faults it can't correct, or a check that fails.
-// edit&fresh=1&designs=1: SOCIA designs its animations while it makes the video (designMade.ts); &designs=down, the step fails.
+// edit&fresh=1&designs=1: SOCIA designs its animations while it makes the video (designMade.ts); &designs=down, the step fails;
+// &designs=late, it is still under way when SOCIA stops waiting; &designs=unchecked, its close check fails.
 // "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
@@ -148,6 +149,8 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       designSteps.push({ step: b.step, frames: b.frames?.length ?? 0 });
       (window as unknown as { __labDesigns?: unknown }).__labDesigns = designSteps;
       if (designs === "down") return json({ error: "Lab stand-in: the design step failed.", failed: true }, 502);
+      if (designs === "late") return json({ done: true, late: true });
+      if (designs === "unchecked" && b.step === "review") return json({ error: "Lab stand-in: the close check failed.", failed: true }, 502);
       const cut = freshBuild().edl as Edl;
       const scenes = b.step === "design" ? [...(cut.scenes ?? []), fx.LAB_DESIGN] : (cut.scenes ?? []).map((s) => (s.motion ? { ...s, motion: { ...s.motion, reviewed: true as const } } : s));
       freshEdl = { ...cut, scenes };
