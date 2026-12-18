@@ -78,6 +78,7 @@ import {
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
 import { designMade, designNotes, designWarnings, type DesignOutcome } from "./designMade";
+import { designsSeen } from "@/lib/motionSpec/carry";
 import { runOf } from "@/lib/motionSpec/run";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
@@ -763,9 +764,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (data.makeReview) {
         // SOCIA watches the whole video, corrects what is wrong and watches it again: a render that finished is not a
         // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
+        let last = kept; // the server's latest copy: the designs this screen has
         const r = await renderReviewed({ ...data, build, music, voice }, {
           asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
-          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make", over: "mine" }) })); return (j?.edl as Edl | undefined) ?? null; },
+          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make", over: "mine", seen: designsSeen(last) }) })); const now = (j?.edl as Edl | undefined) ?? null; if (now) last = now; return now; },
         });
         kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
         st = statsOf(kept); setStats(st); setStep(null);
@@ -775,7 +777,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const animated = data.designFirst ? (kept.scenes ?? []).filter((s) => s.motion).length : 0;
       if (animated) aiNotes.push(`${animated} animation${animated === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
       // A correction can shorten the footage under one: what it left out is on the cut's own record.
-      if (designed) aiNotes.push(...designNotes({ ...designed, lost: Math.max(designed.lost, runOf(kept)?.lost ?? 0) }, animated));
+      if (designed) { const lost = Math.max(designed.lost, runOf(kept)?.lost ?? 0); designed = { ...designed, lost, made: designed.made - (lost - designed.lost) }; }
+      if (designed) aiNotes.push(...designNotes(designed, animated));
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;

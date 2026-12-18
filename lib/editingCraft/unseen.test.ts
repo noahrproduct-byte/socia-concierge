@@ -2,7 +2,7 @@
 // second and fourth lists each hid the thing they ask for until 2026-12-18.
 import { describe, expect, it } from "vitest";
 import { hideRead } from "./read";
-import { askedToHide, hidesAfter } from "./unseen";
+import { askedToHide, hidesAfter, hidingAfter } from "./unseen";
 
 describe("what must not be seen", () => {
   it("is read in the ways people ask, on a phone or over two lines", () => {
@@ -41,5 +41,24 @@ describe("what must not be seen", () => {
     expect(hidesAfter(["dough"], "it's fine if the dough is in it")).toEqual(["dough"]);
     expect(hideRead({ hide: ["The Notebook", "a (wall) clock", "x", 4, "one two three four", "notebook"] })).toEqual(["notebook", "wall clock"]);
     expect(hideRead({ hide: "notebook" })).toEqual([]);
+  });
+  it("never takes a step in what is being made, or a question, for something to hide", () => {
+    for (const p of ["Show how I knead the dough, take out the bread and slice it", "mix the batter, cut out the cookies, bake them", "Renovation reel. We remove the tiles and paint the wall", "Show me remove the old tire and fit the new one",
+      "Show how to take the engine out", "Film me as I remove the mask", "Tutorial: remove the screws, open the laptop, show the battery", "why did you hide the dough?", "why did you hide the notebook?", "I hide the eggs, the kids find them", "we hide the eggs and they look"])
+      for (const change of [false, true]) expect([p, change, askedToHide(p, change)]).toEqual([p, change, []]);
+    // In the request a video is made from, these are steps; typed to change a video, they are asks.
+    for (const p of ["hide the dough", "Make it faster. Leave out the dough", "can you hide the dough"]) expect([p, askedToHide(p, false), askedToHide(p)]).toEqual([p, [], ["dough"]]);
+  });
+  it("hears the common ways of asking for something back", () => {
+    for (const p of ["I want to see the dough again", "put the dough back in", "let people see the dough", "stop hiding the dough", "the dough can be in it", "the dough is fine", "unhide the dough", "why did you hide the dough? show it, bring the dough back"]) expect([p, hidesAfter(["dough", "desk"], p)]).toEqual([p, ["desk"]]);
+  });
+  it("keeps what they asked to see since, when the first request is read again", () => {
+    const back = hidingAfter({ hides: ["notebook"], shows: [] }, "show the notebook again", []);
+    expect(back).toEqual({ hides: [], shows: ["notebook"] });
+    expect(hidingAfter(back, "faster", ["notebook"])).toEqual(back);
+    expect(hidingAfter(back, "hide the notebook", ["notebook"])).toEqual({ hides: ["notebook"], shows: [] });
+  });
+  it("names a thing the way a label would", () => {
+    expect(hideRead({ hide: ["John's notebook", "my mother\u2019s face"] })).toEqual(["john notebook", "mother face"]);
   });
 });

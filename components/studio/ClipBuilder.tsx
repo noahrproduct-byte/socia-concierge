@@ -44,7 +44,8 @@ import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/s
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { sampleComposition } from "./sampleComposition";
 import { reviewPicks } from "@/lib/motionSpec/review";
-import { designBasis, withSeenRun } from "@/lib/motionSpec/run";
+import { designsSeen } from "@/lib/motionSpec/carry";
+import { designBasis } from "@/lib/motionSpec/run";
 import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
 import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
@@ -425,6 +426,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const edlRef = useRef<Edl | null>(null);
   const dirtyRef = useRef(false);
   useEffect(() => { edlRef.current = edl; dirtyRef.current = dirty; }, [edl, dirty]);
+  // Every design this screen has shown. A save says so: one that was never on screen here (it landed while the person was
+  // editing, or while a save was under way) is not one they took off.
+  const designsShown = useRef(new Set<string>());
+  useEffect(() => { for (const k of designsSeen(edl)) designsShown.current.add(k); }, [edl]);
   const sourceCount = data?.sources?.length ?? 0;
   useEffect(() => {
     if (fixture || !data?.canEdit || !edl || lookTried.current || !sourceCount) return;
@@ -761,7 +766,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: withSeenRun(body, data?.build.edl), ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, seen: [...new Set([...designsShown.current, ...designsSeen(body)])], ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }

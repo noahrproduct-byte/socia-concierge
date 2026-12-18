@@ -1,0 +1,39 @@
+// White captions get a dark edge where the picture behind them is bright (a white hoodie, 2026-12-18), and only there.
+import { describe, expect, it } from "vitest";
+import { brightShare, bareWhite, edgedForLight, lightSamples } from "./captionLight";
+import { captionEdgeDrawn, CLEAN_STYLE } from "./style";
+import type { Edl, TranscriptWord } from "./types";
+
+const words: TranscriptWord[] = Array.from({ length: 40 }, (_, i) => ({ text: i % 8 === 7 ? "word." : "word", startMs: i * 400, endMs: i * 400 + 350, confidence: 1 }));
+const cut = (x: object = {}, style = CLEAN_STYLE) => ({ version: 1, fps: 30, width: 1080, height: 1920, captions: true, segments: [{ id: "s1", clipId: "a", in: 2, out: 14, role: "opener", note: "" }], text: [], audio: [], notes: [], broll: [], scenes: [], emphasis: [], style, read: { kind: "advice", carrier: "words", aim: "", why: "" }, ...x }) as unknown as Edl;
+const pixels = (...rgb: [number, number, number][]) => rgb.flatMap((p) => [...p, 255]);
+
+describe("white captions on a bright picture", () => {
+  it("get the dark edge for the whole video when enough of them are hard to read", () => {
+    const out = edgedForLight(cut(), [0.9, 0.6, 0, 0, 0, 0, 0, 0])!;
+    expect(captionEdgeDrawn(cut().style!)).toBe("shadow");
+    expect(captionEdgeDrawn(out.style!)).toBe("outline");
+    expect({ ...out, style: null }).toEqual({ ...cut(), style: null });
+  });
+  it("stay as they are on a dark picture, for one bright moment, or when nothing was seen", () => {
+    for (const shares of [[], [0, 0.1, 0.2], [1], [1, 0, 0, 0], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]]) expect([shares, edgedForLight(cut(), shares)]).toEqual([shares, null]);
+  });
+  it("leaves captions that have an edge or a box, a chosen plain look, no captions, and a cut whose kind was not read", () => {
+    const st = (c: object) => ({ ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, ...c } }) as typeof CLEAN_STYLE;
+    for (const e of [cut({}, st({ textBox: "outline" })), cut({}, st({ box: true })), cut({}, st({ textBox: "plain" })), cut({ captions: null })]) expect([bareWhite(e), edgedForLight(e, [1, 1, 1]), lightSamples(e, { a: words })]).toEqual([false, null, []]);
+    expect([edgedForLight(cut({ read: undefined }), [1, 1, 1]), lightSamples(cut({ read: undefined }), { a: words })]).toEqual([null, []]);
+  });
+  it("counts what white words are lost on: a white shirt, a pale wall, never skin or a street", () => {
+    expect(brightShare(pixels([245, 245, 245], [200, 195, 185], [190, 140, 115], [90, 95, 100]))).toBe(0.5);
+    expect(brightShare([])).toBe(0);
+  });
+  it("looks in the footage at the second that plays behind a caption, never under a cover or a graphic", () => {
+    const at = lightSamples(cut(), { a: words });
+    expect(at.length).toBeGreaterThan(3);
+    expect(at.length).toBeLessThanOrEqual(10);
+    expect(at.every((s) => s.clipId === "a" && s.clipSec >= 2 && s.clipSec <= 14)).toBe(true);
+    const under = lightSamples(cut({ broll: [], covers: [{ id: "c", clipId: "a", start: 2, end: 8, why: "x" }] }), { a: words });
+    expect(under.length).toBeGreaterThan(0);
+    expect(under.every((s) => s.clipSec >= 8)).toBe(true);
+  });
+});

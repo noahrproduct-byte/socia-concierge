@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateEdl } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
 import { hidesOf } from "@/lib/studioClips/oneClip";
-import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, savedBy, withSeenRun, type SavedBy } from "./run";
+import { designsSeen } from "./carry";
+import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
 
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
 const clip = { id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 8, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, card: null, transcript: null, facts: null, created_at: "2026-12-01" };
@@ -142,7 +143,7 @@ describe("SOCIA's corrections after watching the video it made", () => {
   it("the make screen says so on its corrections alone", () => {
     const src = readFileSync("components/studio/QuickEdit.tsx", "utf8");
     expect(src.match(/over: "mine"/g)).toHaveLength(1);
-    expect(src).toContain('JSON.stringify({ edl: e, by: "make", over: "mine" })');
+    expect(src).toContain('JSON.stringify({ edl: e, by: "make", over: "mine", seen: designsSeen(last) })');
   });
 });
 
@@ -381,6 +382,44 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
     expect(covers()).toEqual([]);
     talking = null;
   });
+  // The fourth independent review of 2026-12-18.
+  it("what they asked to hide is covered in every version made after it, each made from the screen's first cut", async () => {
+    more = []; const moment = (label: string, start: number, end: number) => ({ start, end, label, strength: "strong" });
+    talking = { ...clip, card: { subject: "desk", action: "writing", setting: "office", people: "one", moments: [moment("writing in a notebook", 1, 3), moment("dough beside the notebook", 5, 7)], speech: { present: false, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", note: "" } } };
+    stored();
+    const covers = async (asked: string) => { await again({ asked }); return ((row.edl as Edl).covers ?? []).map((c) => [c.start, c.end]); };
+    for (const asked of ["leave out the notebook", "leave out the notebook", "faster"]) expect([asked, await covers(asked)]).toEqual([asked, [[1, 3], [5, 7]]]);
+    // One thing seen again leaves what else is hidden covered, where both are in the picture.
+    expect(await covers("hide the dough")).toEqual([[1, 3], [5, 7]]);
+    expect(await covers("show the notebook again")).toEqual([[5, 7]]);
+    expect(hidesOf(row.edl as Edl)).toEqual(["dough"]);
+    talking = null;
+  });
+  it("a design a screen never had is not taken off by its save, whatever the cut's record said when it opened", async () => {
+    const opened: [string, Edl][] = [
+      ["no record yet", stored() as never ?? made()],
+      ["skipped", at("skipped") as unknown as Edl],
+      ["on the shelf", at("done", [], { shelf: [{ from: { segments: made().segments }, scenes: [design("paid")] }] }) as unknown as Edl],
+    ];
+    for (const [why, tab] of opened) for (const by of [undefined, "socia"] as const) {
+      stored({ edl: at("done", [design("paid")]) });
+      const seen = designsSeen(tab);
+      await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...structuredClone(tab), caption: "Mine" }, undefined, by, undefined, { seen });
+      expect([why, by, shown(), (row.edl as Edl).caption]).toEqual([why, by, ["paid"], "Mine"]);
+    }
+  });
+  it("a kind of video sent by the browser is never taken", async () => {
+    stored();
+    await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...made(), read: { kind: "food", carrier: "action", aim: "", why: "" } } as Edl);
+    expect((row.edl as Edl).read).toBeUndefined();
+  });
+  it("the editor says every design it has shown, and the make screen shows what went wrong with them beside the video", () => {
+    const editor = readFileSync("components/studio/ClipBuilder.tsx", "utf8"), make = readFileSync("components/studio/QuickEdit.tsx", "utf8");
+    expect(editor).toContain("for (const k of designsSeen(edl)) designsShown.current.add(k);");
+    expect(editor).toContain("seen: [...new Set([...designsShown.current, ...designsSeen(body)])]");
+    expect(make).toContain("designs: designed ? designWarnings(designed, animated) : []");
+    expect(make).toMatch(/result\.designs\.map\(/);
+  });
   it("a design that landed while another tab was open survives that tab's save, the person's or SOCIA's", async () => {
     for (const by of [undefined, "socia"] as const) {
       stored(); await again();
@@ -390,8 +429,7 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
       await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...otherTab, caption: "Mine" }, undefined, by);
       expect([by, shown(), (row.edl as Edl).caption]).toEqual([by, ["paid"], "Mine"]);
       // Taken off in a tab that has seen it, it is gone: an undo goes back to a cut from before, and says what it has seen.
-      const undone = withSeenRun(otherTab, row.edl as Edl);
-      await saveBuildEdl(db() as never, OWNER, null, "b-1", undone);
+      await saveBuildEdl(db() as never, OWNER, null, "b-1", otherTab, undefined, undefined, undefined, { seen: designsSeen(row.edl as Edl) });
       expect(shown()).toEqual([]);
       await again();
       expect(shown()).toEqual([]);

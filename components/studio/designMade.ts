@@ -15,7 +15,7 @@ import { sampleComposition } from "./sampleComposition";
  * made, and tried once only. refused: never started (a limit, a service that is off), in the server's words. dropped:
  * the connection was lost, and late: still at it when SOCIA stopped waiting; the server may still finish them on the stored video.
  */
-export type DesignOutcome = { why: "failed" | "before" | "refused" | "dropped" | "late" | null; said: string | null; /** designs of the last version this cut has no place for */ lost: number; /** one in the video was never looked at: its review failed, was lost, or could not see it */ unchecked: boolean; /** taken off by SOCIA's own close look at them */ removed: number; /** looked for, and nothing in the video needed one */ none: boolean };
+export type DesignOutcome = { why: "failed" | "before" | "refused" | "dropped" | "late" | null; said: string | null; /** designs of the last version this cut has no place for */ lost: number; /** one in the video was never looked at: its review failed, was lost, or could not see it */ unchecked: boolean; /** the designs on the video before anybody looked at them there */ made: number; /** looked for, and nothing in the video needed one */ none: boolean };
 
 /** The waits before asking again when the connection drops: a step on the server goes on without it. */
 const AGAIN_MS = [1000, 3000, 8000];
@@ -38,7 +38,7 @@ export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSi
   };
   let edl = data.build.edl!;
   const designs = (e: Edl) => (e.scenes ?? []).filter((s) => s.motion);
-  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: false, removed: 0, none: false, ...x });
+  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: false, made: 0, none: false, ...x });
   opts.onStep?.(designs(edl).length ? "Checking the animations" : "Designing the animations");
   const first = await step({ step: "design" });
   if (!first) return out({ why: "dropped" });
@@ -55,7 +55,7 @@ export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSi
     if (frames.length) { const seen = await step({ step: "review", frames }); edl = seen?.j.edl ?? edl; }
   }
   // The server marks each design its review looked at; one without the mark was seen by nobody.
-  return out({ unchecked: designs(edl).some((s) => !s.motion!.reviewed), removed: Math.max(0, drawn - designs(edl).length) });
+  return out({ unchecked: designs(edl).some((s) => !s.motion!.reviewed), made: drawn });
 }
 
 /** What somebody has to know before they post, said beside the video. `shown`: the designs in the finished video, counted there. */
@@ -66,7 +66,9 @@ export function designWarnings(o: DesignOutcome, shown: number): string[] {
     : o.why === "refused" ? `SOCIA didn't design animations for this video.${o.said ? ` ${o.said}` : ""}`
     : o.why === "dropped" ? "The connection was lost while the animations were being designed, so this video has none. If SOCIA finishes them, you'll see them when you open the video in the editor."
     : o.why === "late" ? "SOCIA was still designing the animations when it made this video, so it has none. If they get finished, you'll see them when you open the video in the editor."
-    : o.removed ? `SOCIA designed ${o.removed} animation${o.removed === 1 ? "" : "s"}, looked at ${o.removed === 1 ? "it" : "them"} on your video and took ${o.removed === 1 ? "it" : "them"} off, because ${o.removed === 1 ? "it" : "they"} didn't work there. This video has none.`
+    // Taken off by SOCIA's close look at them, or by its check of the finished video: none of them is left either way.
+    : o.made ? `SOCIA had ${o.made} animation${o.made === 1 ? "" : "s"} for this video and took ${o.made === 1 ? "it" : "them"} off, because ${o.made === 1 ? "it" : "they"} didn't work there. This video has none.`
+    : o.lost ? `${o.lost === 1 ? "The animation" : `The ${o.lost} animations`} from the last version didn't fit this cut, so this video has none.`
     : null;
   return [
     ...(why ? [why] : []),
@@ -76,9 +78,10 @@ export function designWarnings(o: DesignOutcome, shown: number): string[] {
 
 /** The rest of what SOCIA did about them, for its list. */
 export function designNotes(o: DesignOutcome, shown: number): string[] {
+  const off = shown ? Math.max(0, o.made - shown) : 0;
   return [
     ...(!shown && o.none ? ["SOCIA looked for a moment that needed an animation and found none in this video."] : []),
-    ...(shown && o.removed ? [`SOCIA took ${o.removed} animation${o.removed === 1 ? "" : "s"} off after looking at ${o.removed === 1 ? "it" : "them"} on your video.`] : []),
-    ...(o.lost ? [`${o.lost} animation${o.lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${o.lost === 1 ? "was" : "were"} left out.`] : []),
+    ...(off ? [`SOCIA took ${off} animation${off === 1 ? "" : "s"} off after looking at ${off === 1 ? "it" : "them"} on your video.`] : []),
+    ...(shown && o.lost ? [`${o.lost} animation${o.lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${o.lost === 1 ? "was" : "were"} left out.`] : []),
   ];
 }

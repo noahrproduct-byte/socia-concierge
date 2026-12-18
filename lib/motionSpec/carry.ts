@@ -59,12 +59,13 @@ export function footageOf(e: Edl): Edl {
 }
 /** One design wherever it sits: the drawing itself, not its place, its id or whether it was reviewed. */
 const sameAs = (s: EdlScene): string => { const { reviewed: _r, ...spec } = s.motion as { reviewed?: boolean }; void _r; return JSON.stringify([s.text, s.dur, spec]); };
+const hashed = (t: string): string => { let h = 5381; for (const c of t) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
 /** The same designs, however placed: what a review's one claim is for. */
-export function drawingsKey(designs: EdlScene[]): string {
-  let h = 5381;
-  for (const c of designs.map(sameAs).sort().join("|")) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
-  return `${designs.length}-${h.toString(36)}`;
-}
+export const drawingsKey = (designs: EdlScene[]): string => `${designs.length}-${hashed(designs.map(sameAs).sort().join("|"))}`;
+/** A design told by its drawing and its words: where it sits and how long it stays may have changed with the cut. */
+const drawn = (s: EdlScene): string => { const { reviewed: _r, ...spec } = s.motion as { reviewed?: boolean }; void _r; return JSON.stringify([s.text, spec]); };
+/** Which designs a screen has on the last copy of the cut the server gave it: sent with its save (savedDesigns `seen`). */
+export const designsSeen = (e: Edl | null | undefined): string[] => (e?.scenes ?? []).filter((s) => s.motion).map((s) => hashed(drawn(s)));
 const without = (pools: Shelved[], on: EdlScene[]): Shelved[] => { const have = new Set(on.map(sameAs)); return pools.map((p) => ({ ...p, scenes: p.scenes.filter((s) => !have.has(sameAs(s))) })); };
 const shelfOf = (pools: Shelved[]): { shelf?: Shelved[] } => { let room = SHELF_MAX; const shelf = pools.flatMap((p) => { const scenes = p.scenes.slice(0, Math.max(0, room)); room -= scenes.length; return scenes.length ? [{ ...p, scenes }] : []; }); return shelf.length ? { shelf } : {}; };
 /** The designs on a stored cut, as a shelf entry. */
@@ -101,18 +102,17 @@ export function withPaidDesigns(edl: Edl, stored: Edl, place: (bare: Edl, design
  * of the person's. A design still on the cut sent stays with its footage, wherever that moved; where its footage no
  * longer plays as it did it is kept aside, for the next make to take back (`lost` counts it, so it can be said). One
  * the cut sent no longer has was taken off: by SOCIA, it is kept aside in case the correction is taken back (`off`); by
- * the person, it is gone. `unseen`: the cut sent was made before the designs landed (their answer was lost on the way, or
- * it comes from a tab opened before),
- * so a design missing from it was never taken off by anyone.
+ * the person, it is gone. `seen`: the designs the screen had (designsSeen); one it never had (the
+ * answer was lost on the way, another tab made the video again) was never taken off by anyone. `unseen`: no list came,
+ * and the cut was made before any design landed.
  */
-export function savedDesigns(edl: Edl, sent: EdlScene[] | undefined, stored: Edl, by: { socia: boolean; unseen?: boolean }): Edl {
+export function savedDesigns(edl: Edl, sent: EdlScene[] | undefined, stored: Edl, by: { socia: boolean; seen?: string[]; unseen?: boolean }): Edl {
   const run = runOf(edl), all = runOf(stored)?.shelf ?? [], off = all.filter((p) => p.off), shelf = all.filter((p) => !p.off), here = onCut(stored);
   const fits = (p: Shelved) => carriedDesigns({ ...p.from, scenes: p.scenes }, edl);
   const carried = [...carriedDesigns(stored, edl), ...(by.socia ? off : shelf).flatMap(fits)];
-  // Told by its drawing and its words: where it sits and how long it stays may have changed with the cut.
-  const drawn = (s: EdlScene): string => { const { reviewed: _r, ...spec } = s.motion as { reviewed?: boolean }; void _r; return JSON.stringify([s.text, spec]); };
-  const asked = new Set((sent ?? []).filter((s) => s.motion).map(drawn)), wanted = (s: EdlScene) => Boolean(by.unseen) || asked.has(drawn(s));
-  const scenes = keepDesigns(by.unseen ? [...(sent ?? []), ...carriedDesigns(stored, edl)] : sent, edl.scenes, carried);
+  const unseen = (s: EdlScene) => (by.seen ? !by.seen.includes(hashed(drawn(s))) : Boolean(by.unseen));
+  const asked = new Set((sent ?? []).filter((s) => s.motion).map(drawn)), wanted = (s: EdlScene) => unseen(s) || asked.has(drawn(s));
+  const scenes = keepDesigns([...(sent ?? []), ...carriedDesigns(stored, edl).filter(unseen)], edl.scenes, carried);
   const on: Edl = scenes ? { ...edl, scenes } : edl;
   if (!run) return on;
   const { shelf: _s, lost: _l, ...same } = run; void [_s, _l];

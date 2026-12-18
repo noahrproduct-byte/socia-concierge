@@ -9,7 +9,11 @@ const REACH_SEC = 1.5;
 /** Left before the first word and after the last, so neither is clipped. */
 const ROOM_SEC = 0.08;
 
-const ends = (w: TranscriptWord) => /[.?!]["'”’)]*$/.test(w.text.trim());
+/** "Dr. Smith", "J. Cole" and "a.m." go on after their full stop. */
+const SHORTENED = /^["'“‘(]*(?:dr|mr|mrs|ms|prof|st|jr|sr|vs|etc|no|approx|inc|ltd|co|[a-z]|(?:[a-z]\.)+[a-z])\.$/i;
+const ends = (w: TranscriptWord) => /[.?!]["'”’)]*$/.test(w.text.trim()) && !SHORTENED.test(w.text.trim());
+/** Said in one breath: a word on its own after a silence is a line of its own ("Bye"), never a stray one. */
+const BREATH_SEC = 0.7;
 type Cut = { clipId: string; in: number; out: number; playsOn?: unknown };
 
 /** The same cuts, with one stray word of a neighbouring sentence left out at either end. Only with punctuation to read sentences from. */
@@ -21,12 +25,12 @@ export function wholeLines<S extends Cut>(segments: S[], wordsOf: (clipId: strin
     let from = s.in, to = s.out;
     const k = words.findIndex((w) => till(w) > from + 0.02), first = words[k], next = words[k + 1];
     // It starts inside a word, or just before one, that ends a sentence: the shot is for the sentence after it.
-    if (!s.playsOn && first && next && ends(first) && k > 0 && !ends(words[k - 1]) && at(first) < from + 0.1 && at(next) - from <= REACH_SEC && till(next) < to) from = Math.max(till(first), at(next) - ROOM_SEC);
+    if (!s.playsOn && first && next && ends(first) && k > 0 && !ends(words[k - 1]) && at(first) - till(words[k - 1]) < BREATH_SEC && at(first) < from + 0.1 && at(next) - from <= REACH_SEC && till(next) < to) from = Math.max(till(first), at(next) - ROOM_SEC);
     let l = -1;
     for (let j = 0; j < words.length && at(words[j]) < to - 0.02; j++) l = j;
-    const last = words[l], prev = words[l - 1];
+    const last = words[l], prev = words[l - 1], more = words[l + 1];
     // It ends inside a word that begins a sentence: the shot was over with the one before it.
-    if (!segments[i + 1]?.playsOn && last && prev && ends(prev) && !ends(last) && till(last) > to - 0.1 && to - till(prev) <= REACH_SEC && at(prev) > from) to = Math.min(at(last), till(prev) + ROOM_SEC);
+    if (!segments[i + 1]?.playsOn && last && prev && more && at(more) - till(last) < BREATH_SEC && ends(prev) && !ends(last) && till(last) > to - 0.1 && to - till(prev) <= REACH_SEC && at(prev) > from) to = Math.min(at(last), till(prev) + ROOM_SEC);
     return from === s.in && to === s.out ? s : { ...s, in: Math.round(from * 100) / 100, out: Math.round(to * 100) / 100 };
   });
 }

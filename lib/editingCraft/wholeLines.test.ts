@@ -28,6 +28,14 @@ describe("a shot of somebody talking", () => {
     expect(cut(5.5, 9.4, { playsOn: true }).in).toBe(5.5);
     expect(wholeLines([{ clipId: "a", in: 6.5, out: 8.5 }, { clipId: "a", in: 8.5, out: 9.4, playsOn: true }], () => WORDS)[0].out).toBe(8.5);
   });
+  it("knows a shortened word from the end of a sentence, and a word said on its own from a stray one", () => {
+    const dr = [word("with", 0, 0.3), word("Dr.", 0.35, 0.6), word("Smith", 0.65, 1), word("who", 1.05, 1.2), word("fixed", 1.2, 1.5), word("it.", 1.5, 1.7)];
+    expect(wholeLines([{ clipId: "a", in: 0, out: 0.98 }], () => dr)[0].out).toBe(0.98);
+    expect(wholeLines([{ clipId: "a", in: 0.36, out: 1.7 }], () => dr)[0].in).toBe(0.36);
+    const bye = [word("for", 0, 0.3), word("watching.", 0.35, 0.9), word("Bye", 1.2, 1.5)];
+    expect(wholeLines([{ clipId: "a", in: 0, out: 1.5 }], () => bye)[0].out).toBe(1.5);
+    expect(wholeLines([{ clipId: "a", in: 0, out: 1.5 }], () => [...bye, word("now", 4, 4.3)])[0].out).toBe(1.5);
+  });
   it("never empties a shot that is only that word", () => {
     expect(cut(5.42, 5.9)).toMatchObject({ in: 5.42, out: 5.9 });
   });

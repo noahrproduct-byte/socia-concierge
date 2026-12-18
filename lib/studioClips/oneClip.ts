@@ -73,19 +73,21 @@ export function hideTerms(prompt: string | null | undefined): string[] {
 
 /** What the person said not to show, kept on the cut so a later "make it faster" doesn't forget it. The server's own
  *  record, like motionRun: never taken from the browser (server.ts saveBuildEdl). */
-type Hiding = Edl & { hides?: string[] };
+type Hiding = Edl & { hides?: string[]; shows?: string[] };
 export const hidesOf = (e: Edl | null | undefined): string[] => (e as Hiding | null | undefined)?.hides ?? [];
 /** The same, or undefined where nothing was ever decided on this cut: an empty list says they asked to see it all again. */
 export const hidesKept = (e: Edl | null | undefined): string[] | undefined => (e as Hiding | null | undefined)?.hides;
-export const withHides = (e: Edl, hides: string[] | undefined): Edl => { const { hides: _h, ...rest } = e as Hiding; void _h; return (hides ? { ...rest, hides } : rest) as Edl; };
+/** Hidden before and asked for since (unseen.ts). */
+export const showsOf = (e: Edl | null | undefined): string[] => (e as Hiding | null | undefined)?.shows ?? [];
+export const withHides = (e: Edl, hides: string[] | undefined, shows: string[] = []): Edl => { const { hides: _h, shows: _s, ...rest } = e as Hiding; void [_h, _s]; return { ...rest, ...(hides ? { hides } : {}), ...(shows.length ? { shows } : {}) } as Edl; };
 const ASKED_WHY = "you asked not to show the ";
-/** The covers as what is hidden now has them: one over a thing they ask to see again goes, and things newly hidden (`added`) are covered. */
-export function coversAfter(edl: Edl, rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[], added: string[]): Edl {
-  const kept = (edl.covers ?? []).filter((c) => !c.why.startsWith(ASKED_WHY) || hides.some((t) => new RegExp(`\\b${t}s?\\b`).test(c.why.slice(ASKED_WHY.length))));
+/** The covers as what is hidden now has them: those over things nobody may see are worked out again, every time, since the make screen starts each version from its first cut. */
+export function coversAfter(edl: Edl, rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[]): Edl {
+  const had = edl.covers ?? [], kept = had.filter((c) => !c.why.startsWith(ASKED_WHY));
   let out = edl;
-  if (kept.length !== (edl.covers ?? []).length) { out = { ...edl, covers: kept }; if (!kept.length) delete out.covers; }
-  if (!added.length) return out;
-  return withCovers(out, new Map(rows.map((r) => [r.id, unusableSpans(r.card, added, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const).filter(([, v]) => v.length)));
+  if (kept.length !== had.length) { out = { ...edl, covers: kept }; if (!kept.length) delete out.covers; }
+  if (!hides.length) return out;
+  return withCovers(out, new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const).filter(([, v]) => v.length)));
 }
 
 const spoken = (words: TranscriptWord[] | null | undefined, a: number, b: number) => (words ?? []).filter((w) => w.endMs / 1000 > a && w.startMs / 1000 < b).length;
@@ -102,7 +104,8 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
     if (!(m.end > m.start) || m.label === "whole clip") continue;
     const label = m.label.toLowerCase();
     if (/\b(no|not|without)\b/.test(label)) continue;
-    const hit = terms.map((t) => new RegExp(`\\b${t}s?\\b`).exec(label)?.[0]).find(Boolean);
+    // A thing of several words is in the label when all of them are, in any order: "notebook page", "a page of the notebook".
+    const hit = terms.map((t) => { const found = t.split(" ").map((w) => new RegExp(`\\b${w}s?\\b`).exec(label)?.[0]); return found.every(Boolean) ? found.join(" ") : undefined; }).find(Boolean);
     if (hit) out.push({ start: lead(m.start), end: m.end, why: `${ASKED_WHY}${hit}` });
     else if (m.strength === "weak" && m.end - m.start >= 1 && spoken(words, m.start, m.end) >= 3) out.push({ start: lead(m.start), end: m.end, why: "the picture there can't be used while you talk" });
   }

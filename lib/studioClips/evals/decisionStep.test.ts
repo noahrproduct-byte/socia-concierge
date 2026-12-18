@@ -318,7 +318,7 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(harness).toContain("layOver(executed.edl, forEdl)");
     expect(build).toContain("const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);");
     expect(harness).toContain("const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);");
-    for (const line of ["Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, ", "edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));", "edl.cleanSound = true;"]) {
+    for (const line of ["Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, ", "edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound && !(edl.read && s.volume === 0) ? { ...s, volume: QUIET_ROOM_VOLUME } : s));", "edl.cleanSound = true;"]) {
       expect(build, line).toContain(line);
       expect(harness, line).toContain(line);
     }

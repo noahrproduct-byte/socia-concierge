@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { editSpeech } from "@/lib/studioClips/speech";
 import type { EdlSegment, TranscriptWord } from "@/lib/studioClips/types";
-import { seenIn, silenceShows } from "./silence";
+import { everyPauseOut, paceFor, seenIn, silenceShows } from "./silence";
 
 const say = (line: string, at: number): TranscriptWord[] => line.split(" ").map((text, i) => ({ text, startMs: Math.round((at + i * 0.31) * 1000), endMs: Math.round((at + i * 0.31 + 0.27) * 1000), confidence: 1 }));
 /** One take: a sentence, six seconds of nothing said, another sentence. */
@@ -29,6 +29,11 @@ describe("a silence in a video people watch for more than its words", () => {
   });
   it("goes when the person asks for every pause out", () => {
     expect(kept(read("screen_demo", "result"), "drags the post across the calendar", "cut out every pause", WORDS, { start: 4, end: 11.5 })).toBeLessThan(9);
+  });
+  it("hears the ask however it is put, and the opposite of it", () => {
+    for (const p of ["cut every pause", "take every pause out", "get rid of every pause", "remove all the silences", "delete all the pauses", "no pauses please", "no dead air", "jump cuts please", "lots of jump cuts", "Cut every pause longer than 0.1 seconds.", "without any gaps", "Don't make it long. Cut every pause"]) expect([p, everyPauseOut(p)]).toEqual([p, true]);
+    for (const p of ["don't cut out every pause", "no jump cuts please", "please don\u2019t remove all the pauses", "I don't want any jump cuts", "avoid jump cuts", "without jump cuts", "never take every pause out", "make it faster", "keep the pauses", "cut every pause. Actually, don't cut every pause", "cut the part where I pause", null]) expect([p, everyPauseOut(p)]).toEqual([p, false]);
+    expect([paceFor(read("food", "action"), "no jump cuts", "tight"), paceFor(undefined, "no jump cuts", "tight")]).toEqual(["tight", "jump"]);
   });
   it("stays where the model says the video needs it, whatever its moment is called or however much is said in it", () => {
     const quiet = [{ clipId: "a", start: 5.5, end: 10.7 }];

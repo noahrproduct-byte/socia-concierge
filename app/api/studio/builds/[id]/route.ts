@@ -31,6 +31,7 @@ export const runtime = "nodejs";
 //                    `by`: "make" or "socia" when SOCIA saves by itself (lib/motionSpec/run.ts runAfterSave)
 //                    `designs: "none"`: the make screen, when the person chose no graphics (STUDIO_CRAFT): none are designed for this video
 //                    `asked`: the make screen, what the person typed this time: footage they say not to show is kept out (STUDIO_CRAFT)
+//                    `seen`: the animations this screen has shown: one it never had is not taken off by its save (STUDIO_CRAFT)
 //                    `over: "mine"`: only where the stored cut is still the make screen's own; 409 when somebody changed it since
 //   The editor's "Remember this" (roadmap 7c, lib/editingLearning/rememberPrompt.ts): GET says whether it is offered
 //   (`remember`, the gate of lib/editingLearning/rememberGate.ts; absent where it is off); a PATCH that names things
@@ -76,7 +77,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown; over?: unknown; designs?: unknown; asked?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown; over?: unknown; designs?: unknown; asked?: unknown; seen?: unknown } | null;
   if (!body?.edl || !Array.isArray(body.edl.segments)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
@@ -107,7 +108,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ]);
         if (on) offers = found;
       }
-      : undefined, kinds.length ? undefined : savedBy(body.by), body.over === "mine" ? "mine" : undefined, { noDesigns: body.designs === "none", asked: typeof body.asked === "string" ? body.asked.slice(0, 4000) : null });
+      : undefined, kinds.length ? undefined : savedBy(body.by), body.over === "mine" ? "mine" : undefined, { ...(Array.isArray(body.seen) ? { seen: body.seen.filter((x): x is string => typeof x === "string" && x.length < 24).slice(0, 60) } : {}), noDesigns: body.designs === "none", asked: typeof body.asked === "string" ? body.asked.slice(0, 4000) : null });
     // The save that ends SOCIA's making of the video: its first one, with nothing changed by hand. Later saves are the person's edits.
     if (!manual && !kinds.length && build.historyLength === 1) {
       const sent = body.edl;

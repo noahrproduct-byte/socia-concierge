@@ -148,7 +148,7 @@ export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationS
     if (!(speaks && edl.read)) out.segments.forEach((s) => { delete s.sound; });
   } else {
     out.actionSound = true;
-    out.segments.forEach((s) => { if (!s.sound) s.volume = QUIET_ROOM_VOLUME; });
+    out.segments.forEach((s) => { if (!s.sound && !(edl.read && s.volume === 0)) s.volume = QUIET_ROOM_VOLUME; });
   }
   return out;
 }

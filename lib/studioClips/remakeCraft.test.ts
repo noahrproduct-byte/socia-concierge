@@ -2,6 +2,7 @@
 // the new version is heard by every step, and what they said not to show stays unseen. Third review, 2026-12-18.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountContext, EdlVariant } from "./analysis";
+import { technicalFindings } from "./finishedReview";
 import { hidesOf } from "./oneClip";
 import { edlDurationSec } from "./edl";
 import type { Edl, TranscriptWord } from "./types";
@@ -48,7 +49,8 @@ describe("made again", () => {
   it("a silent pour stays, and goes when they type that every pause should", async () => {
     const whole = edlDurationSec(await again("more energy"));
     expect(whole).toBeGreaterThan(12);
-    for (const ask of ["cut out every pause", "jump cuts please"]) expect([ask, edlDurationSec(await again(ask)) < whole - 4]).toEqual([ask, true]);
+    for (const ask of ["cut out every pause", "jump cuts please", "get rid of all the silences"]) expect([ask, edlDurationSec(await again(ask)) < whole - 4]).toEqual([ask, true]);
+    for (const ask of ["don't cut out every pause", "no jump cuts please"]) expect([ask, edlDurationSec(await again(ask))]).toEqual([ask, whole]);
   });
   it("what the brief said not to show stays covered in the main picture, until they ask to see it", async () => {
     const covered = (e: Edl) => (e.covers ?? []).some((c) => c.start <= 4 && c.end >= 10);
@@ -60,6 +62,30 @@ describe("made again", () => {
     answer = raw(read({ hide: ["notebook"] }));
     const later = await again("faster");
     expect([hidesOf(later), later.covers, variant?.hides]).toEqual([[], undefined, []]);
+  });
+  it("something only the model had read as hidden, and they asked to see, stays seen when the brief is read again", async () => {
+    answer = raw(read({ hide: ["sauce"] }));
+    row = { ...row, edl: { ...(row.edl as Edl), brief: { prompt: "Make a Reel. Keep our recipe private.", reference: null, referenceName: null }, hides: ["sauce"] } };
+    const covered = (e: Edl) => (e.covers ?? []).length > 0;
+    expect(covered(await again("slower"))).toBe(true);
+    answer = raw(read());
+    expect(hidesOf(await again("show the sauce again"))).toEqual([]);
+    answer = raw(read({ hide: ["sauce"] }));
+    const later = await again("faster");
+    expect([hidesOf(later), covered(later)]).toEqual([[], false]);
+    expect(hidesOf(await again("hide the sauce"))).toEqual(["sauce"]);
+  });
+  it("SOCIA's own repair covers what is hidden now, never what the first request said and they took back", async () => {
+    const clips = [{ id: "clip-a", position: 0, durationSec: 14, words, card: clip.card as never }];
+    const shown = (e: Edl) => technicalFindings(e, clips).some((f) => f.id.startsWith("footage-shown"));
+    const bare = (e: Edl): Edl => { const { covers: _c, ...rest } = e; void _c; return rest; };
+    expect(shown(bare(await again("faster")))).toBe(true);
+    expect(shown(await again("show the notebook again"))).toBe(false);
+  });
+  it("a shot ends with its sentence, not on the first word of the next one", async () => {
+    answer = { ...raw(read()), segments: [{ clipId: "clip-a", in: 0.1, out: 4, role: "opener", note: "" }, { clipId: "clip-a", in: 9.2, out: 13.2, role: "close", note: "" }] };
+    const last = words.filter((w) => w.endMs < 5000).at(-1)!;
+    expect((await again("faster")).segments[0].out).toBeLessThan(last.endMs / 1000 + 0.6);
   });
   it("what the model reads in other words is covered too", async () => {
     answer = raw(read({ hide: ["sauce"] }));
