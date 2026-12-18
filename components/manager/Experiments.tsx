@@ -14,7 +14,7 @@ type Growth = NonNullable<ManagerData["growth"]>;
 
 const MOVE: Record<Direction, string> = { up: "Up", down: "Down", steady: "About the same", unclear: "Not clear" };
 const MOVE_TONE: Record<Direction, string> = { up: "done", down: "ask", steady: "todo", unclear: "todo" };
-const TONE: Record<Standing, string> = { collecting: "todo", promising: "set", confirmed: "done", fading: "ask", inconclusive: "todo", unsuccessful: "off" };
+const TONE: Record<Standing, string> = { collecting: "todo", behind: "todo", promising: "set", confirmed: "done", fading: "ask", inconclusive: "todo", unsuccessful: "off", unfinished: "off" };
 
 /** Inside Results: the last four weeks against the four before. */
 export function GrowthPart({ g }: { g: Growth }) {
@@ -42,7 +42,7 @@ function Test({ t }: { t: TestView }) {
         <h3>{t.title}</h3>
         <span className={`mg-status is-${TONE[t.standing]}`}>{STANDING_LABEL[t.standing]}</span>
       </div>
-      {t.how && <p>{t.how.replace(/\.?\s*$/, ".")}</p>}
+      {(t.how || t.measure) && <p>{t.how && t.how.replace(/\.?\s*$/, ".")}{t.measure && ` Meant to be judged by ${t.measure.replace(/\.?\s*$/, ".")}`}</p>}
       <p>{t.reading}</p>
       <p className="mg-next">{t.next}</p>
       {t.posts.length > 0 && (
@@ -63,14 +63,14 @@ function Test({ t }: { t: TestView }) {
 }
 
 export function ExperimentsPart({ g, connected }: { g: ManagerData["growth"]; connected: boolean }) {
-  if (!g) return <section className="mg-part" aria-labelledby="mg-exp"><header className="mg-part-head"><h2 id="mg-exp">Experiments</h2></header><p>The experiments couldn&apos;t be read just now. Close this and open it again in a minute.</p></section>;
+  if (!g) return <section className="mg-part" aria-labelledby="mg-exp"><header className="mg-part-head"><h2 id="mg-exp">Experiments</h2></header><p>The experiments couldn&apos;t be read just now. Reload the page in a minute.</p></section>;
   const none = !g.active.length && !g.results.length;
   return (
     <>
       <section className="mg-part" aria-labelledby="mg-exp">
         <header className="mg-part-head">
           <h2 id="mg-exp">{none ? "Experiments" : "What we're testing"}</h2>
-          {!none && <p>Each test post is measured against your own usual post. Other things change in the same weeks, so a result is a strong hint, not proof.</p>}
+          {!none && <p>Each test post is compared with your own usual post. Instagram and Facebook count interactions: likes, comments, saves and shares. YouTube and TikTok count views. Other things change in the same weeks, so a result is a hint, not proof.</p>}
         </header>
         {g.active.length > 0 ? <ul className="mg-tests">{g.active.map((t) => <Test key={t.id} t={t} />)}</ul>
           : <p>{none ? "Nothing is being tested. Experiments are part of your strategy, and your weekly plan makes their test posts." : "No test is waiting for results."}</p>}
@@ -83,7 +83,7 @@ export function ExperimentsPart({ g, connected }: { g: ManagerData["growth"]; co
       )}
       {g.next && (
         <section className="mg-part" aria-labelledby="mg-exp-n">
-          <header className="mg-part-head"><h2 id="mg-exp-n">Worth testing next</h2><p>Seen on other accounts. Untested on yours.</p></header>
+          <header className="mg-part-head"><h2 id="mg-exp-n">Worth testing next</h2><p>Seen on other accounts. Not proven on yours.</p></header>
           <div className="mg-test"><h3>{g.next.title}</h3><p>{g.next.seen} {g.next.you}</p><p className="mg-next">{g.next.how}</p></div>
         </section>
       )}

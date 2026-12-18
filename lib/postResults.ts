@@ -35,6 +35,8 @@ export type MeasureSources = {
   youtubeRecent: YtVideo[] | null;
   /** The TikTok account's latest videos with their totals, as SOCIA's daily sync stored them (tiktok_connections.videos). */
   tiktok?: TtVideo[] | null;
+  /** Instagram media SOCIA published as Trial Reels: shown to a different audience, so never compared with the usual. */
+  trials?: ReadonlySet<string>;
 };
 
 export const EMPTY_SOURCES: MeasureSources = { instagram: null, facebook: null, youtube: null, youtubeRecent: null };
@@ -52,6 +54,8 @@ export type Measurement = {
   median: number | null;
   multiplier: number | null;
   sampleSize: number;
+  /** A Trial Reel: its number stands alone. */
+  trial?: true;
 };
 
 const unmeasured = (platform: Platform, externalPostId: string, metric: Measurement["metric"], med: number | null, sampleSize: number): Measurement => ({
@@ -67,12 +71,14 @@ const baseline = (xs: number[]): { median: number | null; sampleSize: number } =
 export function measureDestination(platform: Platform, externalPostId: string, sources: MeasureSources): Measurement {
   if (platform === "instagram") {
     const media = sources.instagram ?? [];
-    const dated = media.filter((m) => m.timestamp);
+    // The usual is the account's own normal posts: a collab post is another account's, and a Trial Reel has another audience.
+    const trial = sources.trials?.has(externalPostId) ?? false;
+    const dated = media.filter((m) => m.timestamp && !m.collab_owner && !(m.id && sources.trials?.has(m.id)));
     const b = baseline(dated.map(interactionsTotal));
     const hit = media.find((m) => m.id === externalPostId);
     if (!hit) return unmeasured(platform, externalPostId, "interactions", b.median, b.sampleSize);
     const value = interactionsTotal(hit);
-    return { platform, externalPostId, found: true, metric: "interactions", value, views: hit.insights?.views ?? null, median: b.median, multiplier: b.median ? value / b.median : null, sampleSize: b.sampleSize };
+    return { platform, externalPostId, found: true, metric: "interactions", value, views: hit.insights?.views ?? null, median: b.median, multiplier: b.median && !trial ? value / b.median : null, sampleSize: b.sampleSize, ...(trial ? { trial: true as const } : {}) };
   }
   if (platform === "facebook") {
     const posts = sources.facebook ?? [];
@@ -134,6 +140,9 @@ export function resultLine(m: Measurement, publishedAt: string | null, now: Date
   const early = h != null && h < SETTLE_HOURS;
   const when = early ? ` so far (${Math.max(1, Math.round((h ?? 0) / 24))} day${Math.round((h ?? 0) / 24) === 1 ? "" : "s"} after posting)` : "";
   const n = m.value.toLocaleString("en-US");
+  if (m.trial) {
+    return { text: `${n} ${unit}${when}. Instagram shows a Trial Reel to people who don't follow you first, so it isn't compared with your usual posts.`, short: `${n} ${unit}`, multiplier: null, early, measured: true };
+  }
   if (m.multiplier == null) {
     return {
       text: `${n} ${unit}${when}. SOCIA needs ${MIN_SAMPLE} ${name} posts before it can compare this with your median (${m.sampleSize} so far).`,

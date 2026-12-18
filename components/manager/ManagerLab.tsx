@@ -69,14 +69,14 @@ function growth(s: BrandState, fresh: boolean): ManagerData["growth"] {
   const now = new Date(), ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
   const views = [1_310, 2_140, 1_020, 1_880, 1_480, 1_360, 1_540, 1_250, 900, 1_010, 840, 1_120, 760, 980, 1_060, 890];
   const own: PostNumbers[] = fresh ? [] : views.map((v, i) => ({ platform: "instagram", id: `g${i}`, at: ago(4 + i * 3.4), reel: true, numbers: { views: v, shares: 8 + ((i * 5) % 7), saves: 6 + (i % 4), comments: 3 } }));
-  const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(50 - i * 6), day: DAYS[(i * 2) % 7], title: ["Why our crust cracks", "The loaf we throw away", "One dough, three breads", "What 5am sounds like", "The regular's order", "Last tray of the day"][i % 6], state: m == null ? "scheduled" : "published", platform: m == null ? null : "instagram", permalink: null, multiplier: m, early: false }));
+  const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(50 - i * 6), day: DAYS[(i * 2) % 7], title: ["Why our crust cracks", "The loaf we throw away", "One dough, three breads", "What 5am sounds like", "The regular's order", "Last tray of the day"][i % 6], state: m == null ? "scheduled" : "published", platform: m == null ? null : "instagram", permalink: null, multiplier: m, early: false, publishedAt: m == null ? null : ago(48 - i * 6) }));
   const state = growthState({ goal: fresh ? null : "local_customers", posts: own, readings: [], now, historyDays: 365, followers: fresh ? null : followerChange("instagram", [{ day: ago(28).slice(0, 10), followers: 1_188 }, { day: ago(0).slice(0, 10), followers: 1_240 }]) });
   const exps = fresh ? [] : s.detail.strategy?.experiments ?? [];
   const xs: Record<string, (number | null)[]> = { e0lab1: [1.3, null, null], e0lab2: [1.6, 1.3, 1.9, 1.4], e0lab3: [0.7, 0.8, 1.1] };
   return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(tests(xs[e.id!] ?? [])) })), exps, fresh ? [] : [{
     id: "hook:comparison", kind: "hook", title: "Try the comparison hook", observed: "9 recent Reels from 6 accounts in your niche open this way; their median is 2.1x their creators' usual (7 of 9 beat it).",
     you: "None of your last 16 posts opens this way.", why: "", how: "Put two things side by side in the first second (before and after, cheap and premium, yours and the usual way).", examples: [], strength: 1,
-  }]) };
+  }], now) };
 }
 
 function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData {

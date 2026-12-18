@@ -4,9 +4,10 @@
 
 import { scopeToWorkspace } from "./workspaces";
 import { loadPlanOutcomes } from "./planOutcomesLoad";
+import type { PlanOutcome } from "./planOutcomes";
 import type { Deliverable } from "./schema";
 import type { GrowthStrategy } from "./strategy";
-import { evaluateExperiment, type ExperimentRow, type ExperimentTest } from "./experiments";
+import { evaluateExperiment, experimentPlatform, type ExperimentRow, type ExperimentTest, type PlatformResult } from "./experiments";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -19,30 +20,33 @@ export type { ExperimentRow };
 export async function experimentResults(supabase: Supa, ownerId: string, workspaceId: string | null, strategy: GrowthStrategy | null | undefined, now = new Date()): Promise<ExperimentRow[]> {
   const exps = (strategy?.experiments ?? []).filter((e) => e.id);
   if (!exps.length) return [];
-  let plans: { id: string; data: Deliverable; created_at: string }[] = [];
-  try {
-    const { data, error } = await scopeToWorkspace(supabase.from("plans").select("id, data, created_at").eq("user_id", ownerId), workspaceId)
-      .order("created_at", { ascending: false }).limit(PLANS_BACK);
-    if (error) throw error;
-    plans = (data ?? []) as typeof plans;
-  } catch {
-    plans = [];
-  }
+  // A failed read is an error, never "no post has tested it": every caller shows nothing then.
+  const { data, error } = await scopeToWorkspace(supabase.from("plans").select("id, data, created_at").eq("user_id", ownerId), workspaceId)
+    .order("created_at", { ascending: false }).limit(PLANS_BACK);
+  if (error) throw error;
+  const plans = (data ?? []) as { id: string; data: Deliverable; created_at: string }[];
   const tagged = plans.filter((p) => (p.data?.weeklyPlan ?? []).some((it) => it.experiment));
-  const outcomes = tagged.length ? await loadPlanOutcomes(supabase, ownerId, workspaceId, tagged, now).catch(() => new Map()) : new Map();
-  const testsFor = new Map<string, ExperimentTest[]>();
+  const outcomes = tagged.length ? await loadPlanOutcomes(supabase, ownerId, workspaceId, tagged, now) : new Map<string, PlanOutcome>();
+  const testsFor = new Map<string, { test: ExperimentTest; results: PlatformResult[] }[]>();
   for (const p of tagged) {
     const o = outcomes.get(p.id);
     (p.data.weeklyPlan ?? []).forEach((it, i) => {
       if (!it.experiment || it.decision?.status === "rejected") return;
       const io = o?.items[i];
-      const t: ExperimentTest = {
+      const test: ExperimentTest = {
         planId: p.id, planCreatedAt: p.created_at, day: it.day, title: it.title || it.concept.slice(0, 80),
-        state: io?.state ?? "unscheduled", platform: io?.result?.platform ?? null, permalink: io?.permalink ?? null,
-        multiplier: io?.result?.measured ? io.result.multiplier : null, early: io?.result?.early ?? false,
+        state: io?.state ?? "unscheduled", platform: null, permalink: io?.permalink ?? null,
+        multiplier: null, early: false, publishedAt: io?.publishedAt ?? null,
       };
-      testsFor.set(it.experiment, [...(testsFor.get(it.experiment) ?? []), t]);
+      testsFor.set(it.experiment, [...(testsFor.get(it.experiment) ?? []), { test, results: io?.results ?? [] }]);
     });
   }
-  return exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(testsFor.get(e.id!) ?? []) }));
+  const settledOn = (id: string): ExperimentTest[] => {
+    const rows = testsFor.get(id) ?? [], on = experimentPlatform(rows.map((r) => r.results));
+    return rows.map(({ test, results }) => {
+      const r = results.find((x) => x.platform === on);
+      return r ? { ...test, platform: r.platform, multiplier: r.measured ? r.multiplier : null, early: r.early } : test;
+    });
+  };
+  return exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(settledOn(e.id!)) }));
 }

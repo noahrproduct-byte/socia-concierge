@@ -1,6 +1,6 @@
 // Growth engine, stage 1 (docs/plans/growth-engine-2026-12-18.md): whether the account is growing, read from its own
 // posts against its own earlier posts, by the numbers that fit the brand's goal. Every line is arithmetic over numbers
-// a platform reported. Posts are compared at the same age where SOCIA kept a Reel's daily numbers (lib/reelHistory.ts);
+// a platform reported. Reels are compared at the same age where SOCIA kept their daily numbers (lib/reelHistory.ts);
 // with running totals only, an older post has had longer to collect views, so a fall is never called one. Pure.
 import { GOAL_PLATFORM_NAME, type GoalPlatform, type MainGoalId } from "../growth";
 import type { FbPost } from "../facebookSync";
@@ -16,9 +16,11 @@ export const PERIOD_DAYS = 28;
 export const MIN_POSTS = 5;
 /** A typical number below this is too small for a rise or fall to mean anything (2 shares to 3 is noise). */
 export const MIN_TYPICAL = 5;
-/** The same lines an experiment is judged by (lib/experiments.ts): the size of the move, and two posts in three agreeing. */
+/** The size a move needs. It must also be wider than the posts' own spread (clearlyHigher). */
 export const UP_AT = 1.2;
 export const DOWN_AT = 0.8;
+/** Under this many posts in either period, the line says the sample is small. */
+export const SMALL_SAMPLE = 10;
 /** Reels are compared a week after posting, from the day's reading nearest to it. */
 export const AGE_DAYS = 7;
 const AGE_FROM = 6, AGE_TO = 8.5;
@@ -54,8 +56,8 @@ export function postNumbers(src: { ig?: IgMediaItem[] | null; fb?: FbPost[] | nu
   }
   for (const p of src.fb ?? []) {
     if (!p.id) continue;
-    const parts = [num(p.reactions), num(p.comments), num(p.shares)];
-    out.push({ platform: "facebook", id: p.id, at: p.created_time ?? null, reel: false, numbers: { comments: parts[1], shares: parts[2], interactions: parts.every((x) => x == null) ? null : parts.reduce<number>((a, x) => a + (x ?? 0), 0) } });
+    const reactions = num(p.reactions), comments = num(p.comments), shares = num(p.shares);
+    out.push({ platform: "facebook", id: p.id, at: p.created_time ?? null, reel: false, numbers: { comments, shares, interactions: reactions == null || comments == null ? null : reactions + comments + (shares ?? 0) } });
   }
   for (const v of src.yt ?? []) out.push({ platform: "youtube", id: v.videoId, at: v.publishedAt, reel: false, numbers: { views: num(v.views), comments: num(v.comments) } });
   for (const v of src.tt ?? []) out.push({ platform: "tiktok", id: v.id, at: v.createdAt, reel: false, numbers: { views: num(v.views), comments: num(v.comments), shares: num(v.shares) } });
@@ -72,6 +74,16 @@ export function atOneWeek(readings: ReelReading[]): Map<string, PostNumbers> {
     if (!had || off < had.off) best.set(r.media_id, { off, r });
   }
   return new Map([...best].map(([id, { r }]) => [id, { platform: "instagram" as const, id, at: r.posted_at, reel: true, numbers: { views: num(r.views), reach: num(r.reach), shares: num(r.shares), saves: num(r.saved), comments: num(r.comments) } }]));
+}
+
+/**
+ * Whether a's values sit higher than b's by more than chance between posts allows: the Mann-Whitney rank test, one
+ * sided at about one in twenty. One huge post counts as one post.
+ */
+export function clearlyHigher(a: number[], b: number[]): boolean {
+  const u = a.reduce((n, x) => n + b.reduce((m, y) => m + (x > y ? 1 : x === y ? 0.5 : 0), 0), 0);
+  const sd = Math.sqrt((a.length * b.length * (a.length + b.length + 1)) / 12);
+  return u - (a.length * b.length) / 2 - 0.5 >= 1.645 * sd;
 }
 
 export type Direction = "up" | "down" | "steady" | "unclear";
@@ -95,37 +107,40 @@ function compare(posts: PostNumbers[], number: NumberId, basis: Trend["basis"], 
   if (recent.length < MIN_POSTS || before.length < MIN_POSTS) return null;
   const a = median(recent)!, b = median(before)!;
   if (b < MIN_TYPICAL) return null;
-  const most = (n: number) => n * 3 >= recent.length * 2;
-  const up = a / b >= UP_AT && most(recent.filter((v) => v > b).length);
-  const lower = a / b <= DOWN_AT && most(recent.filter((v) => v < b).length);
-  // Between "steady" and a clear move: the typical number moved, but the posts disagree.
-  const moved = a / b >= UP_AT || a / b <= DOWN_AT;
-  const direction: Direction = up ? "up" : lower ? (basis === "same_age" ? "down" : "unclear") : moved ? "unclear" : "steady";
+  const up = a / b >= UP_AT && clearlyHigher(recent, before);
+  const lower = a / b <= DOWN_AT;
+  const fell = lower && basis === "same_age" && clearlyHigher(before, recent);
+  const direction: Direction = up ? "up" : fell ? "down" : lower || a / b >= UP_AT ? "unclear" : "steady";
   const platform = posts[0].platform, f = (n: number) => Math.round(n).toLocaleString("en-US");
-  const why = direction !== "unclear" ? "" : lower ? " The earlier posts have had longer to collect them, so this may not be a fall." : " The posts vary too much to call it.";
+  const why = direction !== "unclear" ? "" : lower && basis === "total" ? " The earlier posts have had longer to collect them, so this may not be a fall." : " The posts vary too much to call it.";
+  const small = Math.min(recent.length, before.length) < SMALL_SAMPLE ? ", a small sample" : "";
   const name = NUMBER_NAME[number], where = GOAL_PLATFORM_NAME[platform];
   const what = `${name[0].toUpperCase()}${name.slice(1)} on a typical ${where} ${basis === "same_age" ? "Reel, a week after posting" : "post"}`;
   return {
     platform, number, basis, recent: a, before: b, recentPosts: recent.length, beforePosts: before.length, direction,
-    line: `${what}: ${f(a)} lately, ${f(b)} in the four weeks before that (${recent.length} and ${before.length} posts).${why}`,
+    line: `${what}: ${f(a)} lately, ${f(b)} in the four weeks before that (${recent.length} and ${before.length} posts${small}).${why}`,
   };
 }
 
-/** How far the two periods are from being comparable, for the platform closest to it. */
-function gapFor(posts: PostNumbers[], now: Date): string {
-  if (!posts.length) return "SOCIA hasn't read any posts yet, so there's nothing to compare.";
+/** Why no two periods could be compared, for the platform closest to it. `readable` is the most posts a platform gives SOCIA, where that cut the eight weeks short. */
+function gapFor(posts: PostNumbers[], readable: Partial<Record<GoalPlatform, number>>, now: Date): string {
+  if (!posts.length) return "SOCIA hasn't read any posts of your own yet, so there's nothing to compare.";
   const by = new Map<GoalPlatform, [number, number]>();
+  let settling = 0;
   for (const p of posts) {
     const age = p.at ? now.getTime() - Date.parse(p.at) - SETTLE_HOURS * 3_600_000 : NaN;
+    if (age < 0) settling++;
     if (Number.isNaN(age) || age < 0 || age >= 2 * PERIOD_DAYS * DAY) continue;
     const c = by.get(p.platform) ?? [0, 0];
     c[age < PERIOD_DAYS * DAY ? 0 : 1]++;
     by.set(p.platform, c);
   }
   const [platform, c] = [...by].sort((a, b) => Math.min(...b[1]) - Math.min(...a[1]) || b[1][0] - a[1][0])[0] ?? [];
-  if (!platform || !c) return "Nothing was posted in the last eight weeks, so there's nothing to compare.";
-  if (c[0] >= MIN_POSTS && c[1] >= MIN_POSTS) return `The numbers on ${GOAL_PLATFORM_NAME[platform]} are still too small to compare one month with another.`;
-  return `SOCIA compares the last four weeks with the four before, from ${MIN_POSTS} posts in each. ${GOAL_PLATFORM_NAME[platform]} has ${c[0]} and ${c[1]}.`;
+  if (!platform || !c) return settling ? "Your newest posts need three days for their numbers to settle, and there's nothing older in the last eight weeks to compare them with." : "SOCIA sees no posts from the last eight weeks, so there's nothing to compare.";
+  const name = GOAL_PLATFORM_NAME[platform];
+  if (c[0] >= MIN_POSTS && c[1] >= MIN_POSTS) return `${name} reports too few numbers, or numbers too small, to compare one month with another.`;
+  if (readable[platform]) return `SOCIA compares the last four weeks with the four before. It can read only your latest ${readable[platform]} posts on ${name}, and you post often enough that they don't go back that far.`;
+  return `SOCIA compares the last four weeks with the four before, and needs ${MIN_POSTS} settled posts in each. On ${name} it has ${c[0]} and ${c[1]}.`;
 }
 
 export type FollowerChange = { platform: GoalPlatform; from: number; to: number; since: string; days: number };
@@ -138,21 +153,30 @@ export function followerChange(platform: GoalPlatform, days: { day: string; foll
   return span >= 7 ? { platform, from: first.followers, to: last.followers, since: first.day, days: span } : null;
 }
 
+/** The number of posts read, when a platform's limit stopped SOCIA short of the two periods; null otherwise. */
+export function cutShort(dates: (string | null | undefined)[], limit: number, now: Date): number | null {
+  if (dates.length < limit) return null;
+  const oldest = Math.min(...dates.flatMap((d) => (d ? [Date.parse(d)] : [])));
+  return now.getTime() - oldest < 2 * PERIOD_DAYS * DAY + SETTLE_HOURS * 3_600_000 ? dates.length : null;
+}
+
 export type GrowthState = { trends: Trend[]; followers: FollowerChange | null; limit: string | null; gap: string | null };
 
 /** At most this many numbers per platform, the goal's own first. */
 const PER_PLATFORM = 3;
 
-export function growthState(input: { goal: MainGoalId | null; posts: PostNumbers[]; readings: ReelReading[]; followers: FollowerChange | null; now: Date;
+export function growthState(input: { goal: MainGoalId | null; posts: PostNumbers[];
+  /** The account's own Reels' readings, Trial Reels already left out. */
+  readings: ReelReading[]; followers: FollowerChange | null; now: Date;
+  /** Platforms whose newest posts are all SOCIA can read, and how many that is (cutShort). */
+  readable?: Partial<Record<GoalPlatform, number>>;
   /** Days of analytics the plan includes: the two periods are only compared inside it. */
   historyDays: number }): GrowthState {
   const { watch, limit } = input.goal ? GOAL_WATCH[input.goal] : { watch: ["views", "shares", "saves"] as NumberId[], limit: null };
   if (input.historyDays < 2 * PERIOD_DAYS) {
     return { trends: [], followers: input.followers, limit, gap: `Comparing the last four weeks with the four before takes 56 days of analytics history. Your plan includes ${input.historyDays}.` };
   }
-  const week = atOneWeek(input.readings), own = new Set(input.posts.map((p) => p.id));
-  // Only readings of posts that are this account's own and not trials (postNumbers decides).
-  const aged = [...week.values()].filter((p) => own.has(p.id));
+  const aged = [...atOneWeek(input.readings).values()];
   const trends: Trend[] = [];
   for (const platform of ["instagram", "youtube", "tiktok", "facebook"] as const) {
     const posts = input.posts.filter((p) => p.platform === platform);
@@ -163,7 +187,7 @@ export function growthState(input: { goal: MainGoalId | null; posts: PostNumbers
     });
     trends.push(...rows.slice(0, PER_PLATFORM));
   }
-  return { trends, followers: input.followers, limit, gap: trends.length ? null : gapFor(input.posts, input.now) };
+  return { trends, followers: input.followers, limit, gap: trends.length ? null : gapFor(input.posts, input.readable ?? {}, input.now) };
 }
 
 export function followerLine(f: FollowerChange): string {

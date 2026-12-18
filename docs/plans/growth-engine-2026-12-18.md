@@ -62,19 +62,32 @@ Business API, and whether a trial counts toward the 100-post limit.
 
 ## 3. How a test is judged
 
+**From stage 1, with what SOCIA already stores:**
+
+- **One platform at a time.** A test is read on the platform where most of its posts have a result. Platforms are never
+  mixed, and a post that went out on several isn't judged by whichever did best.
+- **Own usual.** Every result is a multiple of the account's own median on that platform. Collab posts are another
+  account's and Trial Reels have another audience, so neither is part of the usual, and a Trial Reel isn't compared
+  with it.
+- **Named numbers.** Interactions on Instagram and Facebook, views on YouTube and TikTok. Where the test was meant to
+  be judged by something else, such as visits, the screen shows both.
+- **Low numbers wait.** Results are today's totals, so a newer post is at a disadvantage. "Didn't work" needs three posts
+  at least two weeks old. Until then it is "below your usual so far".
+- **Growth lines** need five posts in each period, a move of a fifth, and a difference wider than the posts' own spread
+  (a rank test at one in twenty). Under ten posts the line says the sample is small. Reels are compared a week after
+  posting where the daily readings exist; only then can SOCIA call a fall.
+- **Standings:** collecting results; below your usual so far; promising, still early (fewer than six posts); confirmed
+  so far (six or more); worked before, not lately; no clear answer; didn't work; ended early.
+
+**Added by stages 2 and 5, not true yet:**
+
 - **One question, one difference.** A test has an objective, one thing that changes (hook, topic, format, length or
   story), and a list of what stays the same.
-- **Same age.** Posts are compared a week after posting, from the daily readings. With totals only, SOCIA can report a
-  rise but never a fall, because older posts had longer to collect views.
-- **Own usual.** Every result is a multiple of the account's own median on that platform. Platforms are never pooled,
-  and a Trial Reel is only compared with other Trial Reels, because it is shown to different people.
-- **Enough posts.** No verdict before three settled posts for each version. A version leads when its median is at least
-  1.2 times the other's and two posts in three agree. Otherwise there is no clear answer.
-- **Standings:** collecting results; promising, still early (fewer than six posts); confirmed so far (six or more);
-  worked before, not lately; no clear answer; didn't work.
-- **Honest about cause.** Other things change in the same weeks. A result is "a strong hint, not proof" until the same
-  question has been answered twice.
-- **One viral post decides nothing.** Medians and the two-in-three rule already see to that.
+- **Version against version.** No verdict before three settled posts for each version, compared with each other.
+- **Same age for tests too.** Test posts compared a week after posting, from the daily readings.
+- **Trials with trials.** Trial Reels compared only with other Trial Reels.
+- **Honest about cause.** Other things change in the same weeks. A result is a hint until the same question has been
+  answered twice.
 
 ## 4. What the data model adds (stage 2, needs SQL)
 

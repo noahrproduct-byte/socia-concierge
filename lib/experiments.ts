@@ -30,7 +30,21 @@ export type ExperimentTest = {
   /** Settled result against the account's own median; null until measured and settled. */
   multiplier: number | null;
   early: boolean;
+  publishedAt?: string | null;
 };
+
+/** One test post's result on each platform it went out on. */
+export type PlatformResult = { platform: Platform; multiplier: number | null; early: boolean; measured: boolean };
+
+/**
+ * The platform an experiment is read on: the one most of its test posts have a settled result on. Results are never
+ * mixed across platforms, and a post that went out on several isn't judged by whichever did best.
+ */
+export function experimentPlatform(results: PlatformResult[][]): Platform | null {
+  const order: Platform[] = ["instagram", "youtube", "tiktok", "facebook"];
+  const score = (p: Platform) => results.flat().filter((r) => r.platform === p).reduce((n, r) => n + (r.measured && r.multiplier != null ? (r.early ? 10 : 1_000) : 1), 0);
+  return [...order].sort((a, b) => score(b) - score(a)).find((p) => score(p) > 0) ?? null;
+}
 
 export type ExperimentResult = {
   planned: number;

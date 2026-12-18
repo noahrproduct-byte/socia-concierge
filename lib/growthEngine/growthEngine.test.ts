@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { evaluateExperiment, type ExperimentTest } from "../experiments";
+import { evaluateExperiment, experimentPlatform, type ExperimentTest } from "../experiments";
+import { measureDestination, resultLine } from "../postResults";
 import type { Opportunity } from "../intel/opportunities";
 import { routeOf } from "../manager/route";
 import { wantsNumbers } from "../manager/converse";
 import { growthLines } from "./lines";
-import { atOneWeek, followerChange, growthState, postNumbers, type PostNumbers, type ReelReading } from "./state";
+import { atOneWeek, clearlyHigher, cutShort, followerChange, growthState, postNumbers, type PostNumbers, type ReelReading } from "./state";
 import { alreadyTested, standingOf, testsView } from "./tests";
 
 const NOW = new Date("2026-12-18T12:00:00.000Z");
@@ -20,12 +21,37 @@ describe("growthState", () => {
   it("calls growth when the typical post rose and most posts agree", () => {
     const [t] = state(set([1300, 1400, 1250, 1500, 1350], [1000, 950, 1050, 1000, 990])).trends;
     expect(t).toMatchObject({ number: "views", basis: "total", direction: "up", recent: 1350, before: 1000, recentPosts: 5, beforePosts: 5 });
-    expect(t.line).toContain("Views on a typical Instagram post: 1,350 lately, 1,000 in the four weeks before that (5 and 5 posts).");
+    expect(t.line).toContain("Views on a typical Instagram post: 1,350 lately, 1,000 in the four weeks before that (5 and 5 posts, a small sample).");
   });
 
   it("does not let one viral post look like growth", () => {
     const [t] = state(set([90_000, 1000, 980, 1010, 990], [1000, 950, 1050, 1000, 990])).trends;
     expect(t.direction).toBe("steady");
+  });
+
+  it("stays quiet about a move no wider than the posts' own spread", () => {
+    const [t] = state(set([1900, 700, 1500, 600, 1300], [1000, 1600, 500, 1800, 650])).trends;
+    expect(t.direction).not.toBe("up");
+    expect(clearlyHigher([6, 7, 8, 9, 10], [1, 2, 3, 4, 5])).toBe(true);
+    expect(clearlyHigher([3, 4, 5, 6, 7], [2, 3, 4, 5, 6])).toBe(false);
+  });
+
+  it("calls growth on an unchanged account about one time in twenty, not one in five", () => {
+    let seed = 7, ups = 0;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const post = () => Math.round(1000 * Math.exp(0.6 * Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd())));
+    const five = () => [post(), post(), post(), post(), post()];
+    for (let i = 0; i < 2000; i++) if (state(set(five(), five())).trends[0]?.direction === "up") ups++;
+    expect(ups / 2000).toBeLessThan(0.07);
+  });
+
+  it("gives the true reason when there is nothing to compare", () => {
+    expect(state(posts([[0.5, 10], [1, 10], [2, 10]])).gap).toContain("need three days for their numbers to settle");
+    const daily = posts(Array.from({ length: 20 }, (_, i): [number, number] => [i, 100]), { platform: "tiktok" });
+    expect(state(daily, { readable: { tiktok: 20 } }).gap).toContain("can read only your latest 20 posts on TikTok");
+    expect(cutShort(Array.from({ length: 20 }, (_, i) => ago(i)), 20, NOW)).toBe(20);
+    expect(cutShort([ago(1), ago(2)], 20, NOW)).toBeNull();
+    expect(cutShort(Array.from({ length: 20 }, (_, i) => ago(i * 5)), 20, NOW)).toBeNull();
   });
 
   it("never calls a fall from running totals, because older posts had longer", () => {
@@ -44,7 +70,7 @@ describe("growthState", () => {
   it("reads nothing into too few posts, missing numbers or tiny counts, and says what is short", () => {
     const few = state(posts([[5, 100], [9, 100], [35, 100]]));
     expect(few.trends).toEqual([]);
-    expect(few.gap).toContain("Instagram has 2 and 1");
+    expect(few.gap).toContain("On Instagram it has 2 and 1");
     expect(state(set([1, 2, 3, 2, 1], [1, 1, 2, 1, 1])).trends).toEqual([]);
     expect(state(posts([...recentAges, ...beforeAges].map((d): [number, null] => [d, null]))).trends).toEqual([]);
     expect(state([]).gap).toContain("hasn't read any posts");
@@ -70,6 +96,9 @@ describe("postNumbers", () => {
     expect(out.map((p) => p.id)).toEqual(["a", "f"]);
     expect(out[0].numbers).toMatchObject({ views: null, shares: null });
     expect(out[1].numbers.interactions).toBeNull();
+    const fb = (p: object) => postNumbers({ fb: [{ id: "f", ...p }] as never })[0].numbers.interactions;
+    expect(fb({ shares: 12 })).toBeNull();
+    expect(fb({ reactions: 4, comments: 1 })).toBe(5);
   });
 });
 
@@ -86,8 +115,8 @@ describe("atOneWeek and followerChange", () => {
   });
 });
 
-const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(90 - i * 7), day: "Monday", title: `Test ${i}`, state: m == null ? "scheduled" : "published", platform: "instagram", permalink: null, multiplier: m, early: false }));
-const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs)));
+const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(90 - i * 7), day: "Monday", title: `Test ${i}`, state: m == null ? "scheduled" : "published", platform: "instagram", permalink: null, multiplier: m, early: false, publishedAt: m == null ? null : ago(88 - i * 7) }));
+const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs)), NOW);
 
 describe("standingOf", () => {
   it("keeps an early lead apart from one that held up", () => {
@@ -97,24 +126,37 @@ describe("standingOf", () => {
     expect(standing([1.0, 1.1, 0.95])).toBe("inconclusive");
     expect(standing([0.6, 0.8, 0.7])).toBe("unsuccessful");
   });
+  it("doesn't hold a low number against a post that hasn't had time", () => {
+    const low = tests([0.6, 0.8, 0.7]).map((t, i) => ({ ...t, publishedAt: ago(4 + i) }));
+    expect(standingOf(evaluateExperiment(low), NOW)).toBe("behind");
+    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(low) }], [], [], NOW);
+    expect(v.active[0].next).toContain("Too soon to drop it");
+  });
   it("notices when something that worked stops working", () => {
     expect(standing([1.6, 1.5, 1.7, 1.4, 0.7, 0.6, 0.8])).toBe("fading");
   });
 });
 
 describe("the words for a test", () => {
-  const view = (xs: (number | null)[]) => { const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(tests(xs)) }], [], []); return v.active[0] ?? v.results[0]; };
+  const view = (xs: (number | null)[]) => { const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(tests(xs)) }], [], [], NOW); return v.active[0] ?? v.results[0]; };
   it("asks for no more posts than the verdict needs", () => {
     expect(view([1.3, null, null]).next).toBe("Post the 2 still waiting.");
     expect(view([1.3, null]).next).toBe("Post the 1 still waiting, then plan 1 more.");
     expect(view([1.3]).next).toBe("Plan 2 more. Your next weekly plan includes them.");
     const out = tests([1.3, 1.2, 1.4]); out[2] = { ...out[2], early: true };
-    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(out) }], [], []);
-    expect(v.active[0].next).toContain("Wait for the posted ones to settle");
+    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(out) }], [], [], NOW);
+    expect(v.active[0].next).toBe("Wait for the one already out to settle. That takes three days.");
+  });
+  it("counts what is already settling, and doesn't wait for numbers that won't come", () => {
+    const now = (d: number): ExperimentTest => ({ ...tests([null])[0], state: "published", publishedAt: ago(d) });
+    const next = (ts: ExperimentTest[]) => testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(ts) }], [], [], NOW).active[0];
+    expect(next([now(1), now(2)]).next).toBe("Plan 1 more. Your next weekly plan includes it.");
+    expect(next([now(40), now(41), now(42)]).next).toBe("Plan 3 more. Your next weekly plan includes them.");
+    expect(next([now(40), now(41), now(42)]).reading).toContain("3 test posts couldn't be measured");
   });
   it("never sounds sure about a few posts", () => {
-    expect(view([1.3, null]).reading).toBe("1 test post measured: 1.3× your usual. SOCIA needs 3 results before it reads anything into them.");
-    expect(view([1.5, 1.4, 1.6, 1.3]).reading).toBe("4 test posts measured. The typical one did 1.5× your usual, and 4 of 4 beat it.");
+    expect(view([1.3, null]).reading).toBe("1 test post measured on Instagram: 1.3× your usual interactions. SOCIA needs 3 results before it reads anything into them.");
+    expect(view([1.5, 1.4, 1.6, 1.3]).reading).toBe("4 test posts measured on Instagram. The typical one got 1.5× your usual interactions, and 4 of 4 beat it.");
     expect(view([1.5, 1.4, 1.6, 1.3]).next).toContain("2 more posts will show whether it holds");
   });
 });
@@ -124,7 +166,7 @@ describe("testsView", () => {
   const e = (id: string, hypothesis: string, status: "running" | "done" = "running") => ({ id, hypothesis, status, test: "", measure: "" });
   it("sorts tests into collecting and answered, and doesn't suggest one already asked", () => {
     const exps = [e("eaaa", "Question openings hold people"), e("ebbb", "Longer Reels do better", "done")];
-    const v = testsView([{ id: "eaaa", hypothesis: exps[0].hypothesis, status: "running", result: evaluateExperiment(tests([1.2, null])) }, { id: "ebbb", hypothesis: exps[1].hypothesis, status: "done", result: evaluateExperiment(tests([0.5, 0.6, 0.7])) }], exps, [opp("Try the question hook", 3), opp("Try the comparison hook", 1)]);
+    const v = testsView([{ id: "eaaa", hypothesis: exps[0].hypothesis, status: "running", result: evaluateExperiment(tests([1.2, null])) }, { id: "ebbb", hypothesis: exps[1].hypothesis, status: "done", result: evaluateExperiment(tests([0.5, 0.6, 0.7])) }], exps, [opp("Try the question hook", 3), opp("Try the comparison hook", 1)], NOW);
     expect(v.active.map((t) => t.id)).toEqual(["eaaa"]);
     expect(v.results.map((t) => [t.id, t.standing])).toEqual([["ebbb", "unsuccessful"]]);
     expect(v.next?.title).toBe("Try the comparison hook");
@@ -133,12 +175,41 @@ describe("testsView", () => {
   });
 });
 
+describe("tests that ended", () => {
+  const view = (status: string, xs: (number | null)[]) => testsView([{ id: "eaaa", hypothesis: "H", status, result: evaluateExperiment(tests(xs)) }], [], [], NOW);
+  it("asks for nothing more from them, and drops those nothing was posted for", () => {
+    expect(view("stopped", [1, 1.1, 0.95]).results[0].next).toContain("ended without an answer");
+    expect(view("stopped", [1.4, null]).results[0]).toMatchObject({ standing: "unfinished", next: "It ended before there were enough results to say." });
+    expect(view("done", [])).toMatchObject({ active: [], results: [] });
+  });
+});
+
+describe("what a result is compared with", () => {
+  const media = (id: string, like_count: number, o = {}) => ({ id, like_count, comments_count: 0, timestamp: ago(10), ...o });
+  const own = [1, 2, 3, 4, 5].map((i) => media(`o${i}`, 100));
+  const src = (o = {}) => ({ instagram: [...own, media("test", 150), ...[1, 2, 3, 4, 5, 6].map((i) => media(`c${i}`, 1_000, { collab_owner: "other" }))], facebook: null, youtube: null, youtubeRecent: null, ...o });
+  it("keeps collab posts and Trial Reels out of the usual", () => {
+    expect(measureDestination("instagram", "test", src()).multiplier).toBe(1.5);
+    expect(measureDestination("instagram", "o1", src({ trials: new Set(["test"]) })).sampleSize).toBe(5);
+  });
+  it("doesn't compare a Trial Reel with normal posts", () => {
+    const m = measureDestination("instagram", "test", src({ trials: new Set(["test"]) }));
+    expect(m).toMatchObject({ value: 150, multiplier: null, trial: true });
+    expect(resultLine(m, ago(10), NOW).text).toContain("isn't compared with your usual posts");
+  });
+  it("reads an experiment on one platform, not on whichever did best", () => {
+    const r = (platform: "instagram" | "youtube", multiplier: number) => ({ platform, multiplier, early: false, measured: true });
+    expect(experimentPlatform([[r("instagram", 0.7), r("youtube", 3)], [r("instagram", 0.8)], [r("instagram", 0.9)]])).toBe("instagram");
+    expect(experimentPlatform([[], []])).toBeNull();
+  });
+});
+
 describe("in the conversation", () => {
   it("tells SOCIA what is known, and that nothing is when nothing is", () => {
-    const empty = { ...state([]), ...testsView([], [], []) };
+    const empty = { ...state([]), ...testsView([], [], [], NOW) };
     const t = growthLines(empty);
     expect(t).toContain("No experiment has a result yet.");
-    expect(t).not.toMatch(/Growing\.|Falling\./);
+    expect(t).not.toMatch(/- Up\.|- Down\./);
     expect(growthLines(null)).toContain("couldn't be read");
   });
   it("sends growth questions to the manager with the numbers", () => {

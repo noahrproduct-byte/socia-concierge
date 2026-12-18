@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Deliverable } from "./schema";
 import type { ScheduledPost } from "./scheduling";
 import type { Platform } from "./publishing/types";
-import { loadDestinationRows, rowToDestination, type DestinationRow } from "./publishing/db";
+import { loadDestinationRows, rowToDestination, trialReelsByMedia, type DestinationRow } from "./publishing/db";
 import { deletedResultFromJson } from "./platformDelete/frozen";
 import { getIgSnapshot } from "./instagramSync";
 import { getFbSnapshot } from "./facebookSync";
@@ -76,7 +76,9 @@ export async function loadMeasureSources(supabase: Supa, ownerId: string, worksp
       : Promise.resolve(null),
     platforms.has("tiktok") ? storedTikTokVideos(supabase, ownerId, workspaceId).catch(() => null) : Promise.resolve(null),
   ]);
+  const trials = ig ? new Set((await trialReelsByMedia(supabase, ownerId, ig.media.flatMap((m) => (m.id ? [m.id] : [])))).keys()) : undefined;
   return {
+    trials,
     tiktok: tt,
     instagram: ig ? ig.media : null,
     facebook: fb?.status === "connected" ? fb.posts : null,
