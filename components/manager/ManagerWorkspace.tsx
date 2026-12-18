@@ -341,7 +341,7 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
           <>
             <header className="mg-hello">
               <p className="mg-kicker">Your social media manager{data.brand ? ` for ${data.brand}` : ""}</p>
-              <h1>{greeting}</h1>
+              <h1 className="mg-title">{greeting}</h1>
               {data.focus && <p className="mg-focus">{data.focus}</p>}
               {since && (
                 <p className="mg-since"><span>Since we last spoke on {shortDay(since.at)}:</span> {since.lines.join(" ")}</p>

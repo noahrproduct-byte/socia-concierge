@@ -25,7 +25,8 @@
 /* ---------------------------------------------------------------- greeting */
 .mg-hello { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-6); }
 .mg-kicker { margin: 0; font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink-3); }
-.mg-hello h1 {
+/* Three classes, so it wins over the app shell's `.s-shell .s-content h1` (two classes and a tag). */
+.mg .mg-hello .mg-title {
   margin: 0;
   font-family: var(--mg-serif);
   font-size: var(--mg-fs-hello);
