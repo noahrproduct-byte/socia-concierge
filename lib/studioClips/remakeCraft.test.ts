@@ -34,7 +34,7 @@ const db = () => ({
   storage: { from: () => ({ list: async () => ({ data: [], error: null }), createSignedUrls: async (p: string[]) => ({ data: p.map((x) => ({ path: x, signedUrl: `https://signed/${x}` })), error: null }) }) },
 });
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db() }));
-const { regenerateBuild } = await import("./server");
+const { regenerateBuild, saveBuildEdl } = await import("./server");
 
 const read = (x: object = {}) => ({ kind: "food", also: "", carrier: "action", aim: "TEST", why: "TEST", hide: [], quiet: [], ...x });
 const raw = (r: object) => ({ read: r, targetSec: { min: 10, max: 20 }, segments: [{ clipId: "clip-a", in: 0.1, out: 13.2, role: "opener", note: "" }], text: [], enhance: [], notes: [], caption: "", emphasis: [] });
@@ -109,5 +109,13 @@ describe("made again", () => {
   it("what the model reads in other words is covered too", async () => {
     answer = raw(read({ hide: ["sauce"] }));
     expect(hidesOf(await again("keep the recipe secret"))).toEqual(["notebook", "sauce"]);
+  });
+  it("a theme's footage over the talking is left out when this request hides it, through the make screen's save", async () => {
+    const broll = [{ id: "b1", clipId: "clip-a", in: 4.5, out: 7.5, at: 2.5 }, { id: "b2", clipId: "clip-a", in: 10.5, out: 12.5, at: 8 }];
+    const save = async (x: object) => { await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...(row.edl as Edl), broll } as Edl, undefined, "make", undefined, x); return row.edl as Edl; };
+    row = { ...row, edl: { ...(row.edl as Edl), brief: { ...(row.edl as Edl).brief!, prompt: "Make a Reel." } } };
+    expect((await save({ asked: "Make a Reel." })).broll).toHaveLength(2);
+    const e = await save({ asked: "Make a Reel. Don't show the notebook.", unseen: { hide: ["notebook"], show: [] } });
+    expect([hidesOf(e), (e.covers ?? []).length > 0, e.broll!.map((b) => b.in)]).toEqual([["notebook"], true, [10.5]]);
   });
 });

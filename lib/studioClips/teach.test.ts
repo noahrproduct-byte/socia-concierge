@@ -163,6 +163,11 @@ describe("one continuous stretch stays one shot", () => {
     // Too short to stand alone: it goes with the rest of its own shot. With nothing like it after, the shot before keeps its sound.
     expect(heard(joinContinuous(piece({}, 4.3), undefined, true))).toEqual([[0.2, 4, "off"], [4, 11, "normal"]]);
     expect(heard(joinContinuous(piece({ sound: true }, 4.3).slice(0, 2), undefined, true))).toEqual([[0.2, 4.3, "off"]]);
+    // A cut inside a word, moved off it on both sides (ninth review): the word stays with the shot that is heard, either way round.
+    const pair = (a: object, b: object, to: number) => [{ clipId: "c", in: 0.1, out: 3.5, ...a }, { clipId: "c", in: 3, out: to, ...b }], off = { volume: 0 };
+    expect(heard(joinContinuous(pair({}, off, 3.9), undefined, true))).toEqual([[0.1, 3.5, "normal"]]);
+    expect(heard(joinContinuous(pair({}, off, 6), undefined, true))).toEqual([[0.1, 3.5, "normal"], [3.5, 6, "off"]]);
+    expect(heard(joinContinuous(pair(off, {}, 6), undefined, true))).toEqual([[0.1, 3, "off"], [3, 6, "normal"]]);
     // Two that overlap: the first ends where the second starts.
     expect(heard(joinContinuous([{ clipId: "c", in: 0, out: 4, volume: 0 }, { clipId: "c", in: 3, out: 4.2 }], undefined, true))).toEqual([[0, 3, "off"], [3, 4.2, "normal"]]);
     expect(heard(joinContinuous([{ clipId: "c", in: 0.64, out: 1.95, sound: true }, { clipId: "c", in: 1.24, out: 2.33 }], undefined, true))).toEqual([[0.64, 1.24, "action"], [1.24, 2.33, "normal"]]);

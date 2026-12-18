@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoEdit, detectHook, dropRepeatTakes, joinContiguous, overlayBroll, paceBroll, pullHookToFront, trimSilences } from "./autoEdit";
+import { autoEdit, brollNotes, detectHook, dropRepeatTakes, joinContiguous, overlayBroll, paceBroll, pullHookToFront, trimSilences } from "./autoEdit";
 import { THEMES, themeById } from "./index";
 import type { ClipForEdl } from "../edl";
 import type { Edl, TranscriptWord } from "../types";
@@ -111,6 +111,14 @@ describe("a theme's re-cut and footage that must not be seen", () => {
     for (const b of part) expect(b.in).toBeGreaterThanOrEqual(to);
     const full = autoEdit(covered(0, 12), themeById("talking-head")!, { clips, words }).edl;
     expect((full.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+  });
+  it("does so on a one-clip cut too, whose kind is never read but which keeps what it hides", () => {
+    const full = autoEdit(covered(0, 12, { hides: ["notebook"] }), themeById("talking-head")!, { clips, words }).edl;
+    expect((full.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+  });
+  it("counts the footage over the speech as the saved cut has it", () => {
+    const n = ["2 B-roll shots laid over the speech.", "x"], e = (x: object) => ({ ...edl, ...x }) as Edl, b = { id: "b1", clipId: "broll1", in: 0, out: 2, at: 2.5 };
+    expect([brollNotes(n, e({ hides: ["notebook"], broll: [b] })), brollNotes(n, e({ hides: ["notebook"] })), brollNotes(n, e({}))]).toEqual([["1 B-roll shot laid over the speech.", "x"], ["x"], n]);
   });
   it("is as it was on a cut whose kind was not read", () => {
     const { covers: _c, ...was } = overlayBroll(covered(0, 12, {}), words, 3).edl; void _c;

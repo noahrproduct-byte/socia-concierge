@@ -94,11 +94,15 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       if (unlike && s.in <= prev.in) { out.push({ ...s }); continue; }
       // What is left of it once the shot before it has played. Too short to stand alone, it still keeps its sound: the shot
       // before ends where it starts, or it goes with the next piece of the same take that sounds like it.
-      const rest = s.out - Math.max(prev.out, s.in);
+      // Where the two overlap, the one that is heard has it: a word is never lost under a silent part.
+      if (unlike && heardAs(prev) === "off" && s.in < prev.out && s.in - prev.in >= HEARD_MIN_SEC) prev.out = s.in;
+      const rest = s.out - Math.max(prev.out, s.in), quiet = heardAs(s) === "off";
       if (unlike && rest < HEARD_MIN_SEC) {
-        if (s.out - s.in >= HEARD_MIN_SEC && s.in - prev.in >= HEARD_MIN_SEC) { prev.out = s.in; out.push({ ...s }); continue; }
+        if (!quiet && s.out - s.in >= HEARD_MIN_SEC && s.in - prev.in >= HEARD_MIN_SEC) { prev.out = s.in; out.push({ ...s }); continue; }
         const next = list[i + 1];
         if (next && next.clipId === s.clipId && heardAs(next) === heardAs(s) && next.in >= s.out && next.in - s.out <= PAUSE_BACK_SEC) { list[i + 1] = { ...next, in: Math.max(prev.out, s.in) }; continue; }
+        // A silent part with nothing left to see goes: joined, what was chosen not to be heard would be.
+        if (quiet) continue;
       }
       const why = apart(prev, s) ?? (unlike ? "move" : null);
       if (why && s.in > prev.in && rest >= (unlike ? HEARD_MIN_SEC : EDL_DEFAULTS.minSegmentSec)) {

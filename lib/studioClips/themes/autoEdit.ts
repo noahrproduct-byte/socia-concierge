@@ -18,6 +18,7 @@ import { varyJumpCuts } from "../jumpCuts";
 import { cleanPunches } from "../punch";
 import { findTakes } from "../takes";
 import { settleCut } from "../cutCheck";
+import { hidesKept, inSight } from "../oneClip";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
 import type { BrollItem, BuildSource, ClipStory, Edl, EdlSegment, TranscriptWord } from "../types";
@@ -148,16 +149,12 @@ export function paceBroll(edl: Edl, words: AutoEditContext["words"], brollSec: n
 export function overlayBroll(edl: Edl, words: AutoEditContext["words"], brollSec: number): { edl: Edl; placed: number } {
   const talking = edl.segments.filter((s) => speaks(s, words));
   // B-roll is drawn over the covers, so only what a cover leaves in sight may become B-roll; a shot covered all through
-  // stays in the main picture under its cover (a cut made with the craft guide, lib/editingCraft).
-  const inSight = (s: EdlSegment): EdlSegment | null => {
-    let parts = [{ in: s.in, out: s.out }];
-    for (const c of edl.read ? edl.covers ?? [] : []) if (c.clipId === s.clipId) parts = parts.flatMap((p) => (c.end <= p.in || c.start >= p.out ? [p] : [{ in: p.in, out: c.start }, { in: c.end, out: p.out }]));
-    const best = parts.reduce((a, b) => (b.out - b.in > a.out - a.in ? b : a));
-    return best.out - best.in >= MIN_CUT_SEC ? { ...s, ...best } : null;
-  };
-  const quiet = edl.segments.filter((s) => !speaks(s, words)), silent = quiet.flatMap((s) => inSight(s) ?? []);
+  // stays in the main picture under its cover. Where the craft guide is on: it read the cut, or keeps what it hides.
+  const covers = edl.read || hidesKept(edl) ? edl.covers ?? [] : [];
+  const seen = (s: EdlSegment) => (covers.some((c) => c.clipId === s.clipId) ? inSight(s, covers) : s);
+  const quiet = edl.segments.filter((s) => !speaks(s, words)), silent = quiet.flatMap((s) => { const x = seen(s); return x ? [{ ...s, in: x.in, out: x.out }] : []; });
   if (!talking.length || !silent.length) return { edl, placed: 0 };
-  const stay = edl.segments.filter((s) => talking.includes(s) || !inSight(s));
+  const stay = edl.segments.filter((s) => talking.includes(s) || !seen(s));
   const main = { ...edl, segments: stay.map((s, i) => ({ ...s, role: i === 0 ? ("opener" as const) : i === stay.length - 1 && stay.length >= 3 ? ("ending" as const) : ("body" as const) })) };
   const total = edlDurationSec(main);
   const broll: BrollItem[] = [];
@@ -262,6 +259,10 @@ export function twoActs(edl: Edl, clips: ClipForEdl[]): { edl: Edl; applied: boo
   return { edl: { ...edl, segments }, applied: true };
 }
 
+const brollNote = (n: number) => `${n} B-roll shot${n === 1 ? "" : "s"} laid over the speech.`;
+/** The notes with that count as the saved cut has it: the save leaves out footage that must not be seen (oneClip.ts overCovers). */
+export const brollNotes = (notes: string[], edl: Edl): string[] => notes.flatMap((n) => (!hidesKept(edl) || !/^\d+ B-roll shots? laid over the speech\.$/.test(n) ? [n] : edl.broll?.length ? [brollNote(edl.broll.length)] : []));
+
 export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEditResult {
   const notes: string[] = [];
   let out: Edl = edl;
@@ -287,7 +288,7 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   }
   if (theme.motion.alternateZoom) {
     const over = overlayBroll(out, ctx.words, theme.motion.brollSec);
-    if (over.placed) { out = over.edl; notes.push(`${over.placed} B-roll shot${over.placed === 1 ? "" : "s"} laid over the speech.`); }
+    if (over.placed) { out = over.edl; notes.push(brollNote(over.placed)); }
   }
   const paced = paceBroll(out, ctx.words, theme.motion.brollSec, theme.pacing.maxClipSec);
   if (paced.trimmed) { out = paced.edl; notes.push(`${paced.trimmed} shot${paced.trimmed === 1 ? "" : "s"} cut to the theme's beat.`); }

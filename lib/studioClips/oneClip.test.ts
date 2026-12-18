@@ -2,7 +2,7 @@
 // for an ad with graphics over the voice there. The free word cut showed the notebook for 30 s and spelled the brand
 // "Socia". These pin the routing, the covers and the spelling.
 import { describe, expect, it } from "vitest";
-import { gridAfter, GRID_NOTE, brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
+import { overCovers, GRID_NOTE, brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { revalidateEdl } from "./edl";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
@@ -137,10 +137,17 @@ describe("a cover takes in the pause before it, never a word being said (sentine
   it("keeps what is hidden out of the wall of clips, and says nothing of a wall it took off", () => {
     const rows = [{ id: "c", duration_s: 14, card: { moments: [{ start: 4, end: 10, label: "writing in a notebook", strength: "strong" }] } }] as never;
     const e = { grid: { cols: 2, rows: 1, sec: 4, tiles: [{ clipId: "c", in: 4 }, { clipId: "c", in: 0 }] }, notes: [`${GRID_NOTE}2 by 1 grid of your clips, like the reference.`, "x"] } as never;
-    expect(gridAfter(e, rows, ["notebook"]).grid!.tiles.every((t) => t.in + 4 <= 4 || t.in >= 10)).toBe(true);
-    expect([gridAfter(e, rows, []), gridAfter(e, rows, ["desk"])].every((x) => x === e)).toBe(true);
-    const all = [{ id: "c", duration_s: 6, card: { moments: [{ start: 0, end: 6, label: "writing in a notebook", strength: "strong" }] } }] as never, gone = gridAfter(e, all, ["notebook"]);
+    expect(overCovers(e, rows, ["notebook"]).grid!.tiles.every((t) => t.in + 4 <= 4 || t.in >= 10)).toBe(true);
+    expect([overCovers(e, rows, []), overCovers(e, rows, ["desk"])].every((x) => x === e)).toBe(true);
+    const all = [{ id: "c", duration_s: 6, card: { moments: [{ start: 0, end: 6, label: "writing in a notebook", strength: "strong" }] } }] as never, gone = overCovers(e, all, ["notebook"]);
     expect([gone.grid, gone.notes]).toEqual([undefined, ["x"]]);
+  });
+  it("keeps what is hidden out of footage laid over the talking, whoever laid it", () => {
+    const rows = [{ id: "c", duration_s: 14, card: { moments: [{ start: 0, end: 3.8, label: "notebook on the desk", strength: "strong" }] } }] as never;
+    const b = (from: number, to: number, clipId = "c") => ({ id: `${clipId}${from}`, clipId, in: from, out: to, at: 2.5 }), e = (...broll: object[]) => ({ broll, notes: [] }) as never;
+    expect(overCovers(e(b(0, 3), b(0.92, 3.92), b(3, 6), b(0, 3, "other")), rows, ["notebook"]).broll).toEqual([{ ...b(3, 6), in: 3.8 }, b(0, 3, "other")]);
+    expect("broll" in overCovers(e(b(0, 3)), rows, ["notebook"])).toBe(false);
+    const clear = e(b(5, 8)); expect(overCovers(clear, rows, ["notebook"])).toBe(clear);
   });
 });
 

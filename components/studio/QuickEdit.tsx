@@ -54,6 +54,7 @@ import { placeCut } from "@/lib/studioClips/placeCut";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { fitPlanGuide } from "@/lib/videoWorkspace";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
+import { brollNotes } from "@/lib/studioClips/themes/autoEdit";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { DEFAULT_THEME_ID, THEMES, themeById } from "@/lib/studioClips/themes";
@@ -796,7 +797,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setResult({
         creative: choice.creative, ref: choice.ref?.name ?? null, voice: Boolean(kept.voiceover?.on && kept.voiceover.lines.some((l) => l.path)), voiceNote,
         buildId: id, title, blob: out.blob, url, rawUrl: data.sources.length === 1 ? data.sources[0].url : null, stats: st, clips: data.sources.length, clipsUsed: used, picture: viaPicture.current, prompt: choice.prompt.trim(), fx: choice.fx,
-        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...leftOutNotes(out)], designs: designed ? designWarnings(designed, animated) : [], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
+        notes: [...brollNotes(cut.notes, kept), ...aiNotes, ...musicNotes, ...leftOutNotes(out)], designs: designed ? designWarnings(designed, animated) : [], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
       });
       setStage("done");
       onRunning?.(false);

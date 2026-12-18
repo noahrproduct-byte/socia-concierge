@@ -13,6 +13,7 @@
 import { clearGrid } from "./grid";
 import { outputSecAt } from "./outputTime";
 import { timeline, type Timeline } from "./timeline";
+import { MIN_CUT_SEC } from "./tracks";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
 import type { EdlScene } from "./scenes";
 
@@ -94,14 +95,30 @@ export function coversAfter(edl: Edl, rows: { id: string; card?: ClipCard | null
   return withCovers(out, new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const).filter(([, v]) => v.length)));
 }
 
-/** The wall of clips over the opening (grid.ts) without what is hidden: it is drawn over the covers, so they can't hide it there. */
-export function gridAfter(edl: Edl, rows: { id: string; duration_s?: number | null; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[]): Edl {
-  if (!edl.grid || !hides.length) return edl;
-  const spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const));
-  const grid = clearGrid(edl.grid, rows.map((r) => ({ id: r.id, durationSec: r.duration_s ?? 0 })), (id, from, to) => (spans.get(id) ?? []).some((s) => s.start < to && s.end > from));
-  if (grid === edl.grid) return edl;
-  if (grid) return { ...edl, grid };
-  const { grid: _g, ...rest } = edl; void _g;
+/** The longest part of a stretch of a clip that none of these reach, when it is long enough to be a shot. */
+export function inSight(s: { clipId: string; in: number; out: number }, hidden: { clipId: string; start: number; end: number }[]): { in: number; out: number } | null {
+  let parts = [{ in: s.in, out: s.out }];
+  for (const c of hidden) if (c.clipId === s.clipId) parts = parts.flatMap((p) => (c.end <= p.in || c.start >= p.out ? [p] : [{ in: p.in, out: c.start }, { in: c.end, out: p.out }]));
+  const best = parts.reduce((a, b) => (b.out - b.in > a.out - a.in ? b : a), { in: 0, out: 0 });
+  return best.out - best.in >= MIN_CUT_SEC ? { in: r2(best.in), out: r2(best.out) } : null;
+}
+
+/**
+ * What is drawn over the covers, which can't hide it there, without what is hidden: the wall of clips over the opening
+ * (grid.ts), and footage laid over the talking, whoever laid it (a theme lays its own before this request was read).
+ */
+export function overCovers(edl: Edl, rows: { id: string; duration_s?: number | null; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[]): Edl {
+  if ((!edl.grid && !edl.broll) || !hides.length) return edl;
+  const hidden = rows.flatMap((r) => unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY)).map((s) => ({ ...s, clipId: r.id })));
+  if (!hidden.length) return edl;
+  let out = edl;
+  const broll = edl.broll?.flatMap((b) => { const left = inSight(b, hidden); return !left ? [] : left.in === b.in && left.out === b.out ? [b] : [{ ...b, ...left }]; });
+  if (broll && (broll.length !== edl.broll!.length || broll.some((b, i) => b !== edl.broll![i]))) { out = { ...out, broll }; if (!broll.length) delete out.broll; }
+  if (!edl.grid) return out;
+  const grid = clearGrid(edl.grid, rows.map((r) => ({ id: r.id, durationSec: r.duration_s ?? 0 })), (id, from, to) => hidden.some((s) => s.clipId === id && s.start < to && s.end > from));
+  if (grid === edl.grid) return out;
+  if (grid) return { ...out, grid };
+  const { grid: _g, ...rest } = out; void _g;
   return { ...rest, notes: edl.notes.filter((n) => !n.startsWith(GRID_NOTE)) };
 }
 /** How the note about the wall of clips begins (server.ts): it goes when the wall does. */

@@ -61,7 +61,11 @@ shown, so the check never saw them. Footage could not play over someone talking 
   passed, 1 skipped). Fixed: a short piece of a take keeps its own sound; the caption edge looks where each caption is
   drawn; a wall of clips never shows what is hidden; a theme's re-cut never lays covered footage over the speech. Three
   small ones too: "again my notebook", a removed animation said twice, hiding words lost after a failed save.
-- [ ] Full suite on the fixes, ninth independent review, then qa.
+- [x] Ninth independent review (2026-12-18) failed 0e0d62c3 on three medium findings, none high (full suite there: passed,
+  16 files on a second run after the computer was overloaded). Fixed: one rule now keeps what is hidden out of everything
+  drawn over the covers, whoever laid it and on one-clip cuts too; a word is never lost under a silent part of its take.
+  Known, small: a pause brought back for a very short piece can bring back a repeated line its note says was taken out.
+- [ ] Full suite on the fixes, tenth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
