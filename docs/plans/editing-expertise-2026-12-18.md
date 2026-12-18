@@ -52,9 +52,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
 - [x] Sixth independent review (2026-12-18) failed c94bb314 (three high, three medium, three low; full suite there: 8,176
   passed, 1 skipped). Fixed: where a model answered, word rules add nothing; new words are read for a cut made like a
   reference too (one small extra call, only there and only when the words changed); the caption edge works on SOCIA's own
-  default again; covers over footage that plays come first; animations left out are counted once. Known limit: a model
-  that repeats the first request when it is told not to can still hide something asked back.
-- [ ] Full suite on the fixes, seventh independent review, then qa.
+  default again; covers over footage that plays come first; animations left out are counted once.
+- [x] Seventh independent review (2026-12-18) failed c41d4447 on three medium findings, none high (full suite there: 8,180
+  passed, 1 skipped). Fixed: something asked back is hidden again when the new words ask for it, which the model now
+  marks, so repeating the first request never does it; short and accented names ("my ID", "crème brûlée") are kept; two
+  sounds in one take are no longer called a stutter; three small ones about animations.
+- [ ] Full suite on the fixes, eighth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost

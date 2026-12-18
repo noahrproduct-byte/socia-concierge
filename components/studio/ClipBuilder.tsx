@@ -282,6 +282,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [musicRetry, setMusicRetry] = useState(false);
   // An edit left unsaved when the page closed (lib/studioClips/localDraft.ts), offered back once.
   const [localDraft, setLocalDraft] = useState<Edl | null>(null);
+  /** The animations that edit's screen had shown, read with it: an edit made since writes over both. */
+  const draftSeen = useRef<string[]>([]);
   useEffect(() => {
     if (fixture) return;
     let alive = true;
@@ -309,7 +311,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         edlRef.current = themed; setEdl(themed); setDirty(true);
       } else setEdl(loaded);
       const kept = readLocalDraft(buildId, j.build.edl);
-      if (kept) setLocalDraft(kept);
+      if (kept) { draftSeen.current = localDraftSeen(buildId); setLocalDraft(kept); }
     })();
     return () => { alive = false; };
   }, [buildId, fixture, loadTry]);
@@ -818,7 +820,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting]);
   // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
-  const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(localDraftSeen(buildId)); sociaWork(); commit(localDraft); setLocalDraft(null); } };
+  const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(draftSeen.current); sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);

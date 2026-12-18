@@ -1,3 +1,4 @@
+import { checkCut } from "./cutCheck";
 import { describe, expect, it } from "vitest";
 import { CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
 import { denseKeyframes } from "./facts";
@@ -154,6 +155,10 @@ describe("one continuous stretch stays one shot", () => {
     expect(joinContinuous(two(undefined, 0), undefined, true)).toHaveLength(2);
     expect(joinContinuous([{ clipId: "c", in: 0, out: 4, sound: true }, { clipId: "c", in: 4.2, out: 9 }], undefined, true).map((x) => Boolean(x.sound))).toEqual([true, false]);
     expect(joinContinuous([{ clipId: "c", in: 5, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }], undefined, true)).toHaveLength(2);
+    // Kept apart on purpose, so the check of the cut never calls it a stutter.
+    const e = (read: object | undefined) => ({ ...edl({ read } as never), segments: [{ id: "s1", clipId: "c", in: 0, out: 4.2, role: "opener", note: "", volume: 0 }, { id: "s2", clipId: "c", in: 4.2, out: 9, role: "ending", note: "" }] }) as never;
+    const stutters = (x: never) => checkCut(x, [{ id: "c", position: 0, durationSec: 20, words: null }] as never).findings.filter((f) => f.id === "stutter").length;
+    expect([stutters(e({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(e(undefined))]).toEqual([0, 1]);
     expect([joinContinuous(two(0, 0), undefined, true).length, joinContinuous(two(), undefined, true).length, joinContinuous(two(0)).length]).toEqual([1, 1, 1]);
   });
 });

@@ -32,11 +32,11 @@ function quietOf(v: unknown): Quiet[] {
     return end > start ? [{ clipId: x.clipId, start, end }] : [];
   }).slice(0, QUIET_MAX);
 }
-/** What a model says must not be seen (`hide`), or be seen again (`show`), as it named it: plain words only, they are matched against what SOCIA saw. */
+/** What a model says must not be seen (`hide`), or be seen again (`show`), as it named it: plain words only (an ID and a crème brûlée too), they are matched against what SOCIA saw. */
 export const toldOf = (v: unknown): { hide: string[]; show: string[] } => ({ hide: hideRead(v), show: hideRead({ hide: (v as { show?: unknown } | null | undefined)?.show }) });
 export function hideRead(v: unknown): string[] {
   const list = (v as { hide?: unknown } | null | undefined)?.hide;
-  return [...new Set((Array.isArray(list) ? list : []).flatMap((x) => { const t = typeof x === "string" ? x.toLowerCase().replace(/['\u2018\u2019\u02bc]s\b/g, "").replace(/[^a-z\s-]/g, " ").replace(/^\s*(the|a|an|my|our|your)\s+/, "").replace(/\s+/g, " ").trim() : ""; return t.length >= 3 && t.split(" ").length <= 3 ? [t] : []; }))].slice(0, 8);
+  return [...new Set((Array.isArray(list) ? list : []).flatMap((x) => { const t = typeof x === "string" ? x.normalize("NFC").toLowerCase().replace(/['\u2018\u2019\u02bc]s\b/g, "").replace(/[^\p{L}\s-]/gu, " ").replace(/^\s*(the|a|an|my|our|your)\s+/, "").replace(/\s+/g, " ").trim() : ""; return t.length >= 2 && !/^(?:it|me|us|we|he|in|on|at|of|to|my|no|so|up|is|or|an|as)$/.test(t) && t.replace(/^again /, "").split(" ").length <= 3 ? [t] : []; }))].slice(0, 8);
 }
 
 /** A read that can be used, bounded; undefined when it names no kind there is. */

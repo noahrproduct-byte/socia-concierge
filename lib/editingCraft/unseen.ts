@@ -5,7 +5,7 @@
 // "don't show the dough", so it is never lost when no model answered. Pure.
 
 /** Words that never name a thing in the picture. */
-const NOT_A_THING = new Set("the a an my our your his her their that this these those some any all part parts bit bits section it there camera phone footage shot shots clip clips video videos i me we he she they um ums uh uhs pause pauses silence silences filler fillers word words music sound audio voice background mistake mistakes take takes everyone everybody people someone anyone person".split(" "));
+const NOT_A_THING = new Set("the a an my our your his her their that this these those some us no so to any all part parts bit bits section it there camera phone footage shot shots clip clips video videos i me we he she they um ums uh uhs pause pauses silence silences filler fillers word words music sound audio voice background mistake mistakes take takes everyone everybody people someone anyone person".split(" "));
 /** Parts of an edit, never of the picture: "without captions" hides nothing that was filmed. */
 const NOT_FILMED = /^(caption|subtitle|text|title|line|graphic|animation|effect|transition|zoom|cut|voiceover|narration|song|beat|hashtag|emoji|logo|filter|fade|talking|intro|outro|stumble|retake|gap|dead|air|anything|everything|nothing|boring|slow|fast|faster|quick|stuff|thing|moment|scene|second|minute|time|noise|order|story|good|best|bad|hook|call|action|ending|beginning|opening|edit|fancy|motion|speed|black|white|color|colour|shaky|blurry|dark|style|template|sticker|border|frame|one|two|three|four|five|six|ten|first|last|shorter|longer)s?$/;
 /** A thing with one of these in it has a condition, an amount or a place to it: not a plain ask. */
@@ -33,7 +33,7 @@ function listed(rest: string, most: number): string[][] {
   }
   return out;
 }
-const isThing = (w: string) => w.length >= 3 && !NOT_A_THING.has(w) && !NOT_FILMED.test(w);
+const isThing = (w: string) => w.length >= 2 && !NOT_A_THING.has(w) && !NOT_FILMED.test(w);
 
 /** Plainly about what the video shows, and nothing else. */
 const DONT = /\b(?:(?:don't|do not|never)\s+(?:ever\s+)?(?:show|film|feature)|(?:don't|do not)\s+want\s+(?:to\s+(?:see|show)|(?:people|anyone|viewers|them)\s+to\s+see)|(?:don't|do not|never)\s+let\s+(?:people|anyone|anybody|them|viewers)\s+see|no\s+(?:shots?|footage|clips?|videos?|pictures?)\s+of|without\s+(?:showing|(?:any\s+)?shots?\s+of))\s+/g;
@@ -61,15 +61,17 @@ export type Seen = { hides: string[]; shows: string[] };
 export type Told = { hide: string[]; show: string[] };
 /**
  * What is hidden after they typed something. Only what is named is changed: a thing is shown again only by its own name
- * on the list ("pizza dough" never uncovers "pizza box"), and everything else stays as it was. `rereads`: the model read
- * the video's first request as well, so a thing they asked to see since stays seen unless these words speak of it.
+ * on the list ("pizza dough" never uncovers "pizza box"), and everything else stays as it was. `rereads`:
+ * the model read the older words too, so a thing they asked to see since is hidden once more only when it says so ("again
+ * notebook", as it is told to: analysis.ts), or when the new words say its name; never because the first request did.
  */
 export function hidingAfter(before: Seen, typed: string | null | undefined, told?: Told, rereads = false): Seen {
-  const said = new Set(plainTyped(typed).toLowerCase().split(/[^a-z]+/).map(single)), words = plainly(typed), last = new Map(words.map((x) => [x.thing, x]));
+  const said = new Set(plainTyped(typed).toLowerCase().split(/[^\p{L}]+/u).map(single)), bare = (t: string) => t.replace(/^again (?=.)/, "");
+  const last = new Map(plainly(typed).map((x) => [x.thing, x]));
   const show = new Set([...(told?.show ?? []), ...(told ? [] : [...last.values()].filter((x) => !x.hide).map((x) => x.whole))].map(same));
-  const back = (t: string) => rereads && !said.has(noun(t)) && before.shows.some((x) => noun(x) === noun(t));
+  const back = (t: string) => rereads && t === bare(t) && !said.has(noun(t)) && before.shows.some((x) => noun(x) === noun(t));
   // Where a model answered, its answer is the whole of it: the plain words are only for when none did.
-  const hide = told ? told.hide.filter((t) => !back(t)) : [...last.values()].filter((x) => x.hide).map((x) => x.thing);
+  const hide = told ? told.hide.filter((t) => !back(t)).map(bare) : [...last.values()].filter((x) => x.hide).map((x) => x.thing);
   const kept = before.hides.filter((t) => !show.has(same(t)));
   const hides = [...kept, ...hide].filter((t, i, all) => all.findIndex((x) => same(x) === same(t)) === i).slice(0, 12);
   return { hides, shows: [...new Set([...before.shows, ...before.hides])].filter((t) => !hides.some((h) => same(h) === same(t))).slice(0, 12) };

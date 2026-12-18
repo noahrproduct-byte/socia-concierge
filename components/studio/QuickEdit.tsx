@@ -77,7 +77,7 @@ import {
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
-import { designMade, designNotes, designWarnings, type DesignOutcome } from "./designMade";
+import { correctionsSaid, designMade, designNotes, designWarnings, uncheckedIn, type DesignOutcome } from "./designMade";
 import { designsSeen } from "@/lib/motionSpec/carry";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
@@ -772,6 +772,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (data.makeReview) {
         // SOCIA watches the whole video, corrects what is wrong and watches it again: a render that finished is not a
         // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
+        const drawn = kept;
         let last = kept; // the server's latest copy: the designs this screen has
         const r = await renderReviewed({ ...data, build, music, voice }, {
           asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
@@ -779,13 +780,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         });
         kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
         st = statsOf(kept); setStats(st); setStep(null);
-        if (verdict.fixed.length) aiNotes.push(`SOCIA watched the video and changed: ${verdict.fixed.slice(0, 8).join("; ")}.`);
+        const said = data.designFirst ? correctionsSaid(verdict.fixed, drawn, kept) : verdict.fixed;
+        if (said.length) aiNotes.push(`SOCIA watched the video and changed: ${said.slice(0, 8).join("; ")}.`);
       } else out = await renderBuild({ ...data, build, music, voice }, { signal, onProgress });
       // Counted on the video as it was rendered: SOCIA's check of it can take one off.
       const animated = data.designFirst ? (kept.scenes ?? []).filter((s) => s.motion).length : 0;
       if (animated) aiNotes.push(`${animated} animation${animated === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
       // A correction can shorten the footage under one: what it left out is on the cut's own record.
-      if (designed) aiNotes.push(...designNotes(designed, animated));
+      if (designed) { designed = { ...designed, unchecked: uncheckedIn(kept) }; aiNotes.push(...designNotes(designed, animated)); }
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;

@@ -93,6 +93,9 @@ export function coversAfter(edl: Edl, rows: { id: string; card?: ClipCard | null
   return withCovers(out, new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const).filter(([, v]) => v.length)));
 }
 
+/** A thing's word in a label, its plural too. `\\b` knows only unaccented letters, so a name with an accent has its own ends. */
+const named = (w: string) => (/^[a-z-]+$/.test(w) ? new RegExp(`\\b${w}s?\\b`) : new RegExp(`(?<!\\p{L})${w}s?(?!\\p{L})`, "u"));
+
 const spoken = (words: TranscriptWord[] | null | undefined, a: number, b: number) => (words ?? []).filter((w) => w.endMs / 1000 > a && w.startMs / 1000 < b).length;
 /**
  * The clip's stretches (clip seconds) that must not be shown: moments of what the prompt said not to show, and
@@ -105,10 +108,10 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
   const out: Span[] = [];
   for (const m of card.moments ?? []) {
     if (!(m.end > m.start) || m.label === "whole clip") continue;
-    const label = m.label.toLowerCase();
+    const label = m.label.normalize("NFC").toLowerCase();
     if (/\b(no|not|without)\b/.test(label)) continue;
     // A thing of several words is in the label when all of them are, in any order: "notebook page", "a page of the notebook".
-    const hit = terms.map((t) => { const found = t.split(" ").map((w) => new RegExp(`\\b${w}s?\\b`).exec(label)?.[0]); return found.every(Boolean) ? found.join(" ") : undefined; }).find(Boolean);
+    const hit = terms.map((t) => { const found = t.split(" ").map((w) => named(w).exec(label)?.[0]); return found.every(Boolean) ? found.join(" ") : undefined; }).find(Boolean);
     if (hit) out.push({ start: lead(m.start), end: m.end, why: `${ASKED_WHY}${hit}` });
     else if (m.strength === "weak" && m.end - m.start >= 1 && spoken(words, m.start, m.end) >= 3) out.push({ start: lead(m.start), end: m.end, why: "the picture there can't be used while you talk" });
   }

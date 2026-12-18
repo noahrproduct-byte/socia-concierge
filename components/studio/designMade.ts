@@ -17,6 +17,10 @@ import { sampleComposition } from "./sampleComposition";
  */
 export type DesignOutcome = { why: "failed" | "before" | "refused" | "dropped" | "late" | null; said: string | null; /** designs of the last version this cut has no place for */ lost: number; /** one in the video was never looked at: its review failed, was lost, or could not see it */ unchecked: boolean; /** the designs on the video before anybody looked at them there */ made: number; /** looked for, and nothing in the video needed one */ none: boolean };
 
+const designs = (e: Edl) => (e.scenes ?? []).filter((s) => s.motion);
+/** One in the video was never looked at: asked of the finished video, since one can land after SOCIA stopped waiting for it. */
+export const uncheckedIn = (e: Edl): boolean => designs(e).some((s) => !s.motion!.reviewed);
+
 /** The waits before asking again when the connection drops: a step on the server goes on without it. */
 const AGAIN_MS = [1000, 3000, 8000];
 
@@ -37,8 +41,7 @@ export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSi
     }
   };
   let edl = data.build.edl!;
-  const designs = (e: Edl) => (e.scenes ?? []).filter((s) => s.motion);
-  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: designs(edl).some((s) => !s.motion!.reviewed), made: designs(edl).length, none: false, ...x });
+  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: uncheckedIn(edl), made: designs(edl).length, none: false, ...x });
   opts.onStep?.(designs(edl).length ? "Checking the animations" : "Designing the animations");
   const first = await step({ step: "design" });
   if (!first) return out({ why: "dropped" });
@@ -55,7 +58,7 @@ export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSi
     if (frames.length) { const seen = await step({ step: "review", frames }); edl = seen?.j.edl ?? edl; }
   }
   // The server marks each design its review looked at; one without the mark was seen by nobody.
-  return out({ unchecked: designs(edl).some((s) => !s.motion!.reviewed), made: drawn });
+  return out({ made: drawn });
 }
 
 /** What somebody has to know before they post, said beside the video. `shown`: the designs in the finished video, counted there. */
@@ -73,6 +76,12 @@ export function designWarnings(o: DesignOutcome, shown: number): string[] {
     ...(why ? [why] : []),
     ...(shown && o.unchecked ? ["SOCIA couldn't check every animation up close. Look at them before you post."] : []),
   ];
+}
+
+/** SOCIA's corrections as said to the person: a designed animation it took off is in the count below (designNotes), so not here too. */
+export function correctionsSaid(fixed: string[], before: Edl, after: Edl): string[] {
+  const others = (e: Edl) => (e.scenes ?? []).filter((s) => !s.motion).length;
+  return others(before) === others(after) && designs(after).length < designs(before).length ? fixed.filter((f) => !/^(removed graphic \d+|removed the graphics|took off a graphic with its cut)$/.test(f)) : fixed;
 }
 
 /** The rest of what SOCIA did about them, for its list. */

@@ -130,5 +130,9 @@ describe("a cover takes in the pause before it, never a word being said (sentine
     const out = withCovers(e, spans);
     expect([out.covers!.length, uncoveredShown(out, spans)]).toEqual([60, []]);
   });
+  it("finds a thing with a short or an accented name in what SOCIA saw, and no word that only holds it", () => {
+    const card = { moments: ["holding his ID up", "a slide on the wall", "torching the cr\u00e8me br\u00fbl\u00e9e", "a br\u00fbl\u00e9eish crust"].map((label, i) => ({ start: i * 5, end: i * 5 + 4, label, strength: "strong" })) } as never;
+    expect([unusableSpans(card, ["id"]).map((x) => x.start), unusableSpans(card, ["cr\u00e8me br\u00fbl\u00e9e"]).map((x) => x.start), unusableSpans(card, ["br\u00fbl\u00e9e"]).map((x) => x.start)]).toEqual([[0], [10], [10]]);
+  });
 });
 

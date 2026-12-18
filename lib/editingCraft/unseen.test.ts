@@ -38,9 +38,12 @@ describe("what must not be seen", () => {
   });
   it("keeps what they asked to see since when the model reads the first request again, until they speak of it", () => {
     const back = now([], ["notebook"]);
-    expect(hidingAfter(back, "faster", told(["notebook"]), true)).toEqual(back);
+    expect(hidingAfter(back, null, told(["notebook"]), true)).toEqual(back);
     expect(hidingAfter(back, null, told(["red notebook"]), true).hides).toEqual([]);
+    // Hidden once more when the new words ask for it: the model marks it, or they say its name. A bare repeat of the first request is neither.
+    for (const p of ["no, hide it again", "my notes are private, don't let anyone see them"]) expect([p, hidingAfter(back, p, told(["again notebook"]), true)]).toEqual([p, now(["notebook"])]);
     expect(hidingAfter(back, "hide the notebook", told(["notebook"]), true)).toEqual(now(["notebook"]));
+    expect(hidingAfter(back, "faster", told(["notebook"]), true)).toEqual(back);
     // The words on the make screen are all there is: what they say there now is what counts.
     expect(hidingAfter(back, "keep my notes private", told(["notebook"]))).toEqual(now(["notebook"]));
   });
@@ -52,6 +55,8 @@ describe("what must not be seen", () => {
   });
   it("takes a model's names as plain words only", () => {
     expect(hideRead({ hide: ["The Notebook", "a (wall) clock", "x", 4, "one two three four", "notebook"] })).toEqual(["notebook", "wall clock"]);
+    expect(hideRead({ hide: ["my ID", "TV", "it", "Cr\u00e8me br\u00fbl\u00e9e"] })).toEqual(["id", "tv", "cr\u00e8me br\u00fbl\u00e9e"]);
+    expect([askedToHide("don't show my ID"), askedToHide("don't show us")]).toEqual([["id"], []]);
     expect(hideRead({ hide: ["John's notebook", "my mother\u2019s face"] })).toEqual(["john notebook", "mother face"]);
     expect(toldOf({ hide: "notebook", show: ["Dough"] })).toEqual(told([], ["dough"]));
     expect(toldOf(null)).toEqual(told());

@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("./renderBuild", () => ({ prepareRender: vi.fn(async (d: { build: { edl: unknown } }) => ({ edl: d.build.edl, withTracks: {} })) }));
 const sample = vi.fn();
 vi.mock("./sampleComposition", () => ({ sampleComposition: (...a: unknown[]) => sample(...a) }));
-import type { BuildPlayerData } from "@/lib/studioClips/types";
-import { designMade, designNotes, designWarnings } from "./designMade";
+import type { BuildPlayerData, Edl } from "@/lib/studioClips/types";
+import { correctionsSaid, designMade, designNotes, designWarnings, uncheckedIn } from "./designMade";
 
 const scene = (id: string, reviewed = false) => ({ id, kind: "line", text: id, atSec: 2, dur: 2, motion: { v: 1, why: id, ...(reviewed ? { reviewed: true } : {}) } });
 const cut = (...scenes: object[]) => ({ version: 1, fps: 30, segments: [], text: [], scenes });
@@ -68,6 +68,12 @@ it("says so when the connection is lost while they are being checked", async () 
   const r = await designMade(data, { again: [0] });
   expect(r.unchecked).toBe(true);
   expect(designWarnings(r, 1)[0]).toContain("before you post");
+});
+it("says an animation SOCIA took off once, and knows one that landed late was never looked at", () => {
+  const on = (...x: object[]) => cut(...x) as unknown as Edl, card = { id: "t", kind: "line", atSec: 1, dur: 1, text: "25%" } as never, fixed = ["removed graphic 1", "turned the music down"];
+  expect(correctionsSaid(fixed, on(scene("a")), on())).toEqual(["turned the music down"]);
+  expect([correctionsSaid(fixed, on(scene("a"), card), on(scene("a"))), correctionsSaid(fixed, on(scene("a")), on(scene("a")))]).toEqual([fixed, fixed]);
+  expect([uncheckedIn(on(scene("a"))), uncheckedIn(on(scene("a", true))), uncheckedIn(on())]).toEqual([true, false, false]);
 });
 it("counts those already on the cut when the step never answered, or was refused", async () => {
   const on = (lost: number, ...s: ReturnType<typeof scene>[]) => ({ build: { id: "b1", edl: { ...cut(...s), motionRun: { state: "done", at: "x", lost } } } }) as unknown as BuildPlayerData;

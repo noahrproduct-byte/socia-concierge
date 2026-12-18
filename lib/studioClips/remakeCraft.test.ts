@@ -87,6 +87,13 @@ describe("made again", () => {
     answer = raw(read({ show: ["notebook"] }));
     expect(shown(await again("show the notebook again"))).toBe(false);
   });
+  it("what they asked to see is hidden again when they say so, by name or not", async () => {
+    answer = raw(read({ show: ["notebook"] }));
+    expect(hidesOf(await again("show the notebook again"))).toEqual([]);
+    answer = raw(read({ hide: ["again notebook"] }));
+    const e = await again("no, hide it again");
+    expect([hidesOf(e), (e.covers ?? []).length > 0]).toEqual([["notebook"], true]);
+  });
   it("a shot chosen to play silent and the line right after it in the same take each keep their own sound", async () => {
     const heard = async (a: string, b: string) => { answer = { ...raw(read()), segments: [{ clipId: "clip-a", in: 0.1, out: 4, role: "opener", note: "", sound: a }, { clipId: "clip-a", in: 4.2, out: 13.2, role: "close", note: "", sound: b }] }; return (await again("faster")).segments.map((x) => [x.in < 4 ? "first" : "second", x.volume === 0]); };
     const first = await heard("off", "normal"), second = await heard("normal", "off");
