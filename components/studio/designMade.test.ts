@@ -4,7 +4,7 @@ vi.mock("./renderBuild", () => ({ prepareRender: vi.fn(async (d: { build: { edl:
 const sample = vi.fn();
 vi.mock("./sampleComposition", () => ({ sampleComposition: (...a: unknown[]) => sample(...a) }));
 import type { BuildPlayerData } from "@/lib/studioClips/types";
-import { designMade } from "./designMade";
+import { designMade, designNotes } from "./designMade";
 
 const scene = (id: string, reviewed = false) => ({ id, kind: "line", text: id, atSec: 2, dur: 2, motion: { v: 1, why: id, ...(reviewed ? { reviewed: true } : {}) } });
 const cut = (...scenes: object[]) => ({ version: 1, fps: 30, segments: [], text: [], scenes });
@@ -21,35 +21,57 @@ it("designs, looks at the drawn frames, and hands on the reviewed cut", async ()
   answers = [{ edl: cut(scene("a"), scene("b")) }, { edl: cut(scene("a", true)) }];
   const r = await designMade(data);
   expect(calls.map((c) => c.step)).toEqual(["design", "review"]);
-  expect(r).toMatchObject({ designed: 1, failed: false, lost: 0 });
+  expect(r).toMatchObject({ why: null, lost: 0, unchecked: false });
+  expect(r.edl.scenes).toHaveLength(1);
+  expect(designNotes(r, 1)).toEqual([]);
 });
-it("tells nothing to design from a design that failed, and never loses the video", async () => {
+const refuse = (body: object, status = 429) => vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status, json: async () => body } as never);
+const drop = (n: number) => { for (let i = 0; i < n; i++) vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network")); };
+it("says which it was: nothing worth designing, a failure now, one from before, or never started", async () => {
   answers = [{ done: true }];
-  expect(await designMade(data)).toMatchObject({ designed: 0, failed: false });
-  // Refused, or tried (here or in another tab) with nothing to show for it.
-  answers = [null];
-  expect(await designMade(data)).toEqual({ edl: data.build.edl, designed: 0, failed: true, lost: 0 });
+  expect(designNotes(await designMade(data), 0)).toEqual([]);
   answers = [{ done: true, failed: true }];
-  expect(await designMade(data)).toMatchObject({ designed: 0, failed: true });
+  expect(designNotes(await designMade(data), 0)).toEqual(["The animations couldn't be designed, so this video has none."]);
+  answers = [{ done: true, failed: "before" }];
+  expect(designNotes(await designMade(data), 0)[0]).toContain("when this video was first made");
+  refuse({ error: "You can design 6 an hour." });
+  const r = await designMade(data);
+  expect([r.why, designNotes(r, 0)]).toEqual(["refused", ["SOCIA didn't design animations for this video. You can design 6 an hour."]]);
+  refuse({ error: "x", failed: true }, 500);
+  expect(await designMade(data)).toMatchObject({ why: "failed" });
 });
-it("asks again when the connection drops, so the video has the animations the stored cut has", async () => {
+it("asks again when the connection drops, and waits for the design under way", async () => {
   answers = [{ edl: cut(scene("a", true)) }];
-  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network"));
-  expect(await designMade(data)).toMatchObject({ designed: 1, failed: false });
-  expect(calls.map((c) => c.step)).toEqual(["design"]);
+  drop(2);
+  expect((await designMade(data, { again: [0, 0] })).edl.scenes).toHaveLength(1);
+  answers = [{ done: true, failed: "before" }];
+  drop(1);
+  expect(await designMade(data, { again: [0] })).toMatchObject({ why: "failed" });
+});
+it("never calls a lost connection a failure: the server may still finish", async () => {
+  drop(3);
+  const r = await designMade(data, { again: [0, 0] });
+  expect(r.why).toBe("dropped");
+  expect(designNotes(r, 0)[0]).toContain("If SOCIA finishes them");
+});
+it("says so when the connection is lost while they are being checked", async () => {
+  answers = [{ edl: cut(scene("a")) }];
+  vi.mocked(sample).mockImplementationOnce(async () => { drop(2); return [{ t: 2, why: "x", data: "/9j/" }]; });
+  const r = await designMade(data, { again: [0] });
+  expect(r.unchecked).toBe(true);
+  expect(designNotes(r, 1)[0]).toContain("before you post");
 });
 it("counts the designs that came with a remade cut, and says how many had no place in it", async () => {
   answers = [{ done: true }];
   const edl = { ...cut(scene("a", true)), motionRun: { state: "done", at: "x", lost: 2 } };
-  expect(await designMade({ build: { id: "b1", edl } } as unknown as BuildPlayerData)).toMatchObject({ designed: 1, failed: false, lost: 2 });
+  const r = await designMade({ build: { id: "b1", edl } } as unknown as BuildPlayerData);
+  expect(designNotes(r, 1)).toEqual(["2 animations from the last version didn't fit this cut and were left out."]);
 });
-it("keeps the designs when the frames or the review fail", async () => {
+it("keeps the designs when the frames can't be drawn", async () => {
   answers = [{ edl: cut(scene("a")) }];
   sample.mockRejectedValueOnce(new Error("no canvas"));
-  expect(await designMade(data)).toMatchObject({ designed: 1 });
+  expect((await designMade(data)).edl.scenes).toHaveLength(1);
   expect(calls).toHaveLength(1);
-  answers = [{ edl: cut(scene("a")) }, null];
-  expect(await designMade(data)).toMatchObject({ designed: 1 });
 });
 it("stops when the person stops", async () => {
   const stop = new AbortController(); stop.abort();

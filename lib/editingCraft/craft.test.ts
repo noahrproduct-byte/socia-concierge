@@ -139,7 +139,8 @@ describe("the switch", () => {
     expect(off).toContain("First decide which genre"); expect(off).toContain("- Pace: for a POV");
     vi.stubEnv("STUDIO_CRAFT", "1");
     const on = await text();
-    for (const old of ["First decide which genre", "- Pace: for a POV", "The house style above sets the genre"]) expect(on).not.toContain(old);
+    for (const old of ["First decide which genre", "- Pace: for a POV", "The house style above sets the genre", "Pace to the brief: for a POV", "3 to 10 segments", "2 to 4 seconds on screen", "  - End on the brand: a logo"]) { expect(off).toContain(old); expect(on).not.toContain(old); }
+    for (const now of ["never after the moment the video should stop on", "a before and its after", "Show it while it is being said"]) { expect(on).toContain(now); expect(off).not.toContain(now); }
     expect(on).toContain("Length and pace: as this kind of video is edited"); expect(on).toContain("Never force a video into one:"); expect(on).toContain("What held across those shapes:");
     const props = (create.mock.calls.at(-1)![0] as { output_config: { format: { schema: { properties: { genre: { enum: string[] } } } } } }).output_config.format.schema.properties;
     expect(props.genre.enum).toContain("none");

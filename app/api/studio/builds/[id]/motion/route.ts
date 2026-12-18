@@ -16,6 +16,7 @@ import { explore, execute, exploreInput, motionScenes, motionSpecOn, placeMotion
 import { picked } from "@/lib/motionSpec/prompts";
 import { FRAMES_PER_MOMENT, REVIEW_MOMENTS } from "@/lib/motionSpec/review";
 import type { EdlScene } from "@/lib/studioClips/scenes";
+import type { Edl } from "@/lib/studioClips/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -62,6 +63,8 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
   const wsId = ctx.workspace?.id ?? null;
   const craft = craftOn(ctx.ownerId);
   const now = () => new Date().toISOString();
+  // Nothing more to do on this cut: what came of its design, for the make screen to say.
+  const over = (e: Edl, failed: true | "before") => ({ done: true, ...(runOf(e)?.failed ? { failed } : {}), ...(runOf(e)?.lost ? { lost: runOf(e)!.lost } : {}) });
   // Another request has the step: wait for the cut to move on (lib/motionSpec/run.ts), then hand back what it is.
   const waitPast = async (state: "wait" | "review") => {
     const started = Date.now();
@@ -74,7 +77,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       if (due === "design") { if (Date.now() - started > 20_000) break; continue; }
       if (due === state) continue;
       // Waiting on a design: its moments, now due their review, or nothing (it left the cut clean or failed).
-      if (state === "wait") return NextResponse.json(due === "review" ? { edl: cur.edl } : { done: true, ...(runOf(cur.edl)?.failed ? { failed: true } : {}) });
+      if (state === "wait") return NextResponse.json(due === "review" ? { edl: cur.edl } : over(cur.edl, true));
       // Waiting on a review: the reviewed cut.
       return NextResponse.json(runOf(cur.edl)?.state === "done" ? { edl: cur.edl } : { done: true });
     }
@@ -95,7 +98,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       if (due === "review") return NextResponse.json({ edl });
       if (due === "wait") return await waitPast("wait");
       // Never started, on a cut SOCIA made, unchecked and changed by nobody since (lib/studioClips/server.ts motionWanted).
-      if (due !== "design" || !data.motionDesign) return NextResponse.json({ done: true, ...(runOf(edl)?.failed ? { failed: true } : {}) });
+      if (due !== "design" || !data.motionDesign) return NextResponse.json(over(edl, "before"));
     } else if (due !== "review") return NextResponse.json({ done: true });
     const frames: MotionFrame[] = step === "review" ? framesOf(body?.frames) : [];
     if (step === "review" && !frames.length) return NextResponse.json({ error: "No frames of the designed moments were sent." }, { status: 400 });
@@ -128,13 +131,15 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
       const done: Executed[] = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
       if (!done.length && tried.length) throw (tried[0] as PromiseRejectedResult).reason;
       const scenes = motionScenes(done);
-      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }, words) : null;
-      // Moments were chosen and none came of it: every drawing was refused, or the cut changed meanwhile.
-      const failed = craft && !out && tried.length > 0;
-      if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(failed ? { failed: true } : {}) });
+      const out = scenes.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, scenes, clips), { state: "designed", at: now() }, words, craft ? { clips, made: scenes } : undefined) : null;
+      // Moments were chosen and none came of it: every drawing was refused.
+      const failed = craft && !scenes.length && tried.length > 0;
+      // The cut had moved on: the designs were kept aside for it, and the record says so (writeMotionScenes).
+      const aside = craft && !out && scenes.length > 0 ? (await loadBuildRow(ctx.client, ctx.ownerId, wsId, id))?.edl : null;
+      if (!out && !aside) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(failed ? { failed: true } : {}) });
       paying = false;
       cutAfter("Placed the designed moments", out ?? edl, done.map((d) => ({ at: d.moment.at, why: d.moment.why, made: Boolean(d.spec), tries: d.tries, errors: d.errors })));
-      return NextResponse.json({ ...(out ? { edl: out } : { done: true, ...(failed ? { failed: true } : {}) }), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
+      return NextResponse.json({ ...(out ? { edl: out } : aside ? over(aside, true) : { done: true, ...(failed ? { failed: true } : {}) }), made: out ? scenes.length : 0, moments: moments.map((m) => ({ at: m.at, end: m.end, why: m.why, pick: picked(m)?.idea ?? "leave the footage clean" })) });
     }
 
     // Review: what the frames show of each moment not reviewed yet; one revision where asked, the validator deciding.
@@ -145,17 +150,18 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     const seen = frames.flatMap((f) => { const s = inMoment(f); return s ? [{ ...f, seq: s.id }] : []; });
     const verdicts = seen.length ? await reviewMoments(due2, seen, Object.fromEntries(due2.map((s) => [s.id, s.motion!.why ?? ""])), call, x.craft?.draw) : [];
     // Revisions in parallel; one that fails leaves its moment as it was.
-    const next = (await Promise.all(designed.map(async (s): Promise<EdlScene | null> => {
+    const outcome = await Promise.all(designed.map(async (s): Promise<EdlScene | null> => {
       const v = verdicts.find((y) => y.id === s.id);
       if (!v || s.motion!.reviewed) return s;
       if (v.verdict === "remove") return null;
       const revised = v.verdict === "revise" ? await revise(s, v.note, x, call).catch(() => null) : null;
       const kept = revised ?? s;
       return { ...kept, motion: { ...kept.motion!, reviewed: true } };
-    }))).filter((s): s is EdlScene => s != null);
+    }));
+    const next = outcome.filter((s): s is EdlScene => s != null);
     // A removed moment leaves its stretch to the stage again (placeMotion's never-empty fill); the review replaces
     // no card (one over a moment now was put there since the design).
-    const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }, words) : null;
+    const out = verdicts.length ? await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, next, clips, { replace: false }), { state: "done", at: now() }, words, craft ? { clips, was: designed, now: outcome } : undefined) : null;
     if (!out) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now() });
     paying = false;
     cutAfter("Designed moments after their review", out ?? edl, { verdicts });
@@ -163,11 +169,12 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
   } catch (e) {
     // A step that failed after it started is over: it is never started (or paid for) again.
     if (paying) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "done", at: now(), ...(craft && step === "design" ? { failed: true } : {}) }).catch(() => undefined);
+    const tried = craft && paying ? { failed: true } : {};
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/motion", e);
-    if (kind !== "failed") return NextResponse.json({ error: AI_UNAVAILABLE_COPY[kind], kind }, { status: 503 });
+    if (kind !== "failed") return NextResponse.json({ error: AI_UNAVAILABLE_COPY[kind], kind, ...tried }, { status: 503 });
     console.error("[studio] motion spec:", e instanceof Error ? e.message : e);
-    return NextResponse.json({ error: step === "review" ? "SOCIA couldn't review the designed moments this time." : "SOCIA couldn't design the moments this time." }, { status: 500 });
+    return NextResponse.json({ error: step === "review" ? "SOCIA couldn't review the designed moments this time." : "SOCIA couldn't design the moments this time.", ...tried }, { status: 500 });
   }
 });
 

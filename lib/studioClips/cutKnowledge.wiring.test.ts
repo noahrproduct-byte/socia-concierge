@@ -1212,6 +1212,48 @@ describe("the decision record on the saved cut", () => {
     expect((updates[1].edl as Edl).decision!.classification).toEqual({ scheme: "edit_style", value: "calm", by: "person", basis: "asked" });
   });
 
+  // Independent review, 2026-12-18: a remake told the model the old guess "wins", whatever kind of video it read.
+  it("making a cut again keeps a style somebody asked for; one SOCIA guessed gives way to the kind of video (STUDIO_CRAFT)", async () => {
+    const read = { kind: "skit", also: null, carrier: "joke", aim: "laugh", why: "TEST a setup and a turn" };
+    h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, read }) }], usage: {} });
+    const p = projectFor(WS_A), db = fakeDb(p);
+    db.tables.studio_projects = [p as unknown as Row];
+    await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    const row = db.tables.studio_builds.at(-1)!, made = row.edl as Edl;
+    row.id = "b-test";
+    const again = async (edl: Edl, x: { directive: "faster" | "restyle"; style?: "calm" }) => {
+      row.edl = edl;
+      const updates: Row[] = [];
+      await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", acct: ACCT, ...x });
+      return { sent: sentTexts().at(-1)!, edl: updates[0].edl as Edl };
+    };
+    const wins = "this style wins";
+    expect((await again(made, { directive: "faster" })).sent).toContain(wins);
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    const guessed = await again(made, { directive: "faster" });
+    expect(guessed.sent).not.toContain(wins);
+    expect(guessed.edl.read?.kind).toBe("skit");
+    expect(guessed.edl.decision!.classification).toMatchObject({ scheme: "edit_style", value: guessed.edl.editStyle });
+    const asked = await again(made, { directive: "restyle", style: "calm" });
+    expect([asked.sent.includes(wins), asked.edl.editStyle]).toEqual([true, "calm"]);
+    // And that choice stands the next time.
+    const next = await again(asked.edl, { directive: "faster" });
+    expect([next.sent.includes(wins), next.edl.editStyle]).toEqual([true, "calm"]);
+  });
+
+  it("a whole joke of six seconds is not asked for again as far too short; anything shorter is, in the kind's words (STUDIO_CRAFT)", async () => {
+    const read = { kind: "skit", also: null, carrier: "joke", aim: "laugh", why: "TEST a setup and a turn" };
+    const cutOf = (sec: number) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, read, segments: [{ clipId: "clip-a", in: 0.4, out: 0.4 + sec }] }) }], usage: {} });
+    const calls = async (sec: number) => { h.create.mockClear(); cutOf(sec); await buildFromBrief(fakeDb().client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } }); return sentTexts(); };
+    expect(await calls(6)).toHaveLength(2);
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    expect(await calls(6)).toHaveLength(1);
+    const short = await calls(2);
+    expect(short).toHaveLength(2);
+    expect(short[1]).toContain("shows what this kind of video is for, whole");
+    expect(short[1]).not.toContain("that uses all the clips");
+  });
+
   it("making a cut again leaves who places the captions as it was: the person's place, the one they ask for now, or SOCIA; with the switch off a cut without either gets nothing new", async () => {
     const p = projectFor(WS_A), db = fakeDb(p);
     db.tables.studio_projects = [p as unknown as Row];

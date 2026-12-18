@@ -4,6 +4,7 @@
 // and still cut as "calm and premium". A style the person asked for always wins. Pure.
 import type { EditStyleId } from "@/lib/studioClips/profiles";
 import { KINDS, type Kind } from "./kinds";
+import { craftOn } from "./flag";
 import { cleanRead } from "./read";
 
 export type KindStyle = { id: EditStyleId; why: string; /** the house shapes (houseStyle.ts) this kind can be cut as */ genres: readonly string[] };
@@ -15,3 +16,6 @@ export function kindStyle(read: unknown): KindStyle | null {
   const kind: Kind = KINDS[r.kind], also: Kind | null = r.also ? KINDS[r.also] : null;
   return { id: kind.style, why: `of the kind of video it is: ${kind.label.toLowerCase()}`, genres: [...kind.genres, ...(also?.genres ?? [])] };
 }
+
+/** The shortest a cut may be before the model is asked again: with its kind read, a joke or a single action is whole at five seconds. Spread into the floor; nothing with no read. */
+export const kindFloor = (ownerId: string | null | undefined, read: unknown): number[] => (craftOn(ownerId) && cleanRead(read) ? [5] : []);

@@ -15,8 +15,14 @@ shown, so the check never saw them. Footage could not play over someone talking 
 - [x] Graphics, designer (explore, pick, draw, review) and the finished-video check all work from that answer.
 - [x] Designs are made and checked inside Make, before the video is checked and shown. "None" always wins and is free.
 - [x] Footage over someone talking, on the words it goes with (`lib/studioClips/overSpeech.ts`).
-- [x] Paid-for designs stay with their footage through corrections and "make it again" (`lib/motionSpec/carry.ts`).
-- [ ] Trial on eight kinds of video, guide off against on, with no paid calls (`lib/studioClips/evals/kinds.cases.ts`).
+- [x] Paid-for designs stay with their footage through corrections and "make it again". One that is not on the cut now is
+      on the cut's shelf (`motionRun.shelf`, `lib/motionSpec/carry.ts`) with the footage it was drawn for, and the next
+      make takes it back where it fits: after None, another frame shape, a correction taken back, or a late finish.
+- [x] "Make it again" keeps a style somebody asked for; one SOCIA guessed gives way to the kind of video.
+- [x] The steps after the model keep what it chose (`lib/editingCraft/silence.ts`, `lib/studioClips/pacing.ts`): a silence
+      that shows something stays, a sped-up shot counts as long as it plays, speech is not cut off at ten seconds.
+- [x] Trial on eight kinds of video with no paid calls (`lib/studioClips/evals/kinds.cases.ts`), three rounds. The last
+      round's answers are kept (`kinds.answers.json`) and tested: what was asked for is what is cut.
 - [ ] Independent review and test pass.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
@@ -28,4 +34,5 @@ was first opened in the editor now run for every video made, so they are also pa
 ## Not covered
 - Black and white per shot, and other looks a kind might want, are not something the cut can ask for yet.
 - The check can see footage laid over the talking but cannot take it off by itself.
+- "Use every clip" is the owner's rule and stays. A spare clip now goes before the ending or over the talking, never after it.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

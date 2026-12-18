@@ -85,7 +85,7 @@ export function ownWhatMoved(edl: Edl, stored: Edl | null | undefined): Edl {
 /** The cut model's field for it, and how it is told to use it. */
 export const OVER_SCHEMA = { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, in: { type: "number" }, out: { type: "number" }, said: { type: "string" } }, required: ["clipId", "in", "out", "said"] } } as const;
 
-export const OVER_RULES = `over: footage shown while someone keeps talking. Their voice plays on and only the picture changes, so the talk is never stopped to show something. Use it when another clip shows the very thing being said (the place, the product, the hands, the result), and to carry a join between two parts of one take.
+export const OVER_RULES = `over: footage shown while someone keeps talking. Their voice plays on and only the picture changes, so the talk is never stopped to show something. Use it when another clip shows the very thing being said (the place, the product, the hands, the result), and to carry a join between two parts of one take. Show it while it is being said, not only after they finish: more than about 10 seconds on one face, with a clip of what they are talking about left unused or kept for the end, needs a reason (a joke, a confession, a reaction that only works unbroken).
 - clipId, in, out: the footage, 1 to 5 seconds, from a clip other than the one talking. Its own sound is not heard.
 - said: the spoken words it comes on with, 3 to 8 of them, copied exactly from the transcript.
 - Stay on the face for a feeling, a joke, a claim that needs trust, and the opening line, unless what is named is stronger to see. Cut away for what the viewer wants to see, then come back.

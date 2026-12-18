@@ -10,30 +10,64 @@ import type { BuildPlayerData, Edl } from "@/lib/studioClips/types";
 import { prepareRender } from "./renderBuild";
 import { sampleComposition } from "./sampleComposition";
 
-/** `failed`: a design was tried and nothing came of it. `lost`: designs of the last version this cut has no place for. */
-export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSignal; onStep?: (s: string | null) => void } = {}): Promise<{ edl: Edl; designed: number; failed: boolean; lost: number }> {
-  const step = async (body: object): Promise<{ /** the request came back at all */ answered: boolean; failed: boolean; edl: Edl | null }> => {
-    const res = await fetch(`/api/studio/builds/${data.build.id}/motion`, { method: "POST", headers: { "content-type": "application/json" }, signal: opts.signal, body: JSON.stringify(body) }).catch(() => null);
-    if (opts.signal?.aborted) { const e = new Error("Stopped."); e.name = "AbortError"; throw e; }
-    const j = res?.ok ? ((await res.json().catch(() => null)) as { edl?: Edl; failed?: boolean } | null) : null;
-    return { answered: Boolean(res), failed: !j || Boolean(j.failed), edl: j?.edl ?? null };
+/**
+ * Why the video has no new designs. failed: tried now, and none came of it. before: tried when this video was first
+ * made, and tried once only. refused: never started (a limit, a service that is off), in the server's words. dropped:
+ * the connection was lost; the server may still finish them on the stored video.
+ */
+export type DesignOutcome = { why: "failed" | "before" | "refused" | "dropped" | null; said: string | null; /** designs of the last version this cut has no place for */ lost: number; /** the connection was lost while they were being checked */ unchecked: boolean };
+
+/** The waits before asking again when the connection drops: a step on the server goes on without it. */
+const AGAIN_MS = [1000, 3000, 8000];
+
+export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSignal; onStep?: (s: string | null) => void; again?: number[] } = {}): Promise<{ edl: Edl } & DesignOutcome> {
+  const stopped = () => { if (opts.signal?.aborted) { const e = new Error("Stopped."); e.name = "AbortError"; throw e; } };
+  type Answer = { edl?: Edl; failed?: true | "before"; lost?: number; error?: string };
+  /** The route's answer, or null when none came back. Asked again after a drop, it waits for the step under way. */
+  const step = async (body: object): Promise<{ ok: boolean; j: Answer; dropped: boolean } | null> => {
+    for (let n = 0; ; n++) {
+      stopped();
+      const res = await fetch(`/api/studio/builds/${data.build.id}/motion`, { method: "POST", headers: { "content-type": "application/json" }, signal: opts.signal, body: JSON.stringify(body) }).catch(() => null);
+      stopped();
+      const j = res ? ((await res.json().catch(() => null)) as Answer | null) : null;
+      if (res && j) return { ok: res.ok, j, dropped: n > 0 };
+      const wait = (opts.again ?? AGAIN_MS)[n];
+      if (wait == null) return null;
+      await new Promise((r) => setTimeout(r, wait));
+    }
   };
   let edl = data.build.edl!;
   const designs = (e: Edl) => (e.scenes ?? []).filter((s) => s.motion);
-  const lost = runOf(edl)?.lost ?? 0;
+  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: false, ...x });
   opts.onStep?.(designs(edl).length ? "Checking the animations" : "Designing the animations");
-  let first = await step({ step: "design" });
-  // The connection dropped: the server goes on without it, so asking again waits for that design instead of paying for
-  // another, and the video is not made without animations the stored cut has.
-  if (!first.answered) first = await step({ step: "design" });
-  if (!first.edl) return { edl, designed: designs(edl).length, failed: first.failed && !designs(edl).length, lost };
-  edl = first.edl;
+  const first = await step({ step: "design" });
+  if (!first) return out({ why: "dropped" });
+  if (!first.ok) return out(first.j.failed ? { why: "failed" } : { why: "refused", said: first.j.error ?? null });
+  // "before" after a drop is this same try, whose answer was lost on the way.
+  if (!first.j.edl) return out({ why: first.j.failed ? (first.j.failed === "before" && !first.dropped ? "before" : "failed") : null, ...(first.j.lost ? { lost: first.j.lost } : {}) });
+  edl = first.j.edl;
+  let unchecked = false;
   const picks = reviewPicks(designs(edl).filter((s) => !s.motion!.reviewed));
   if (picks.length) {
     opts.onStep?.("Checking the animations");
     const p = await prepareRender({ ...data, build: { ...data.build, edl } }).catch(() => null);
     const frames = p ? await sampleComposition(p.edl, p.withTracks, picks, opts.signal).catch(() => []) : [];
-    if (frames.length) edl = (await step({ step: "review", frames })).edl ?? edl;
+    if (frames.length) { const seen = await step({ step: "review", frames }); edl = seen?.j.edl ?? edl; unchecked = !seen; }
   }
-  return { edl, designed: designs(edl).length, failed: false, lost };
+  return out({ unchecked });
+}
+
+/** What the make screen says about it. `shown`: the designs in the finished video, counted there. */
+export function designNotes(o: DesignOutcome, shown: number): string[] {
+  const why = shown ? null
+    : o.why === "failed" ? "The animations couldn't be designed, so this video has none."
+    : o.why === "before" ? "The animations couldn't be designed when this video was first made, and SOCIA designs them once per video, so it has none."
+    : o.why === "refused" ? `SOCIA didn't design animations for this video.${o.said ? ` ${o.said}` : ""}`
+    : o.why === "dropped" ? "The connection was lost while the animations were being designed, so this video has none. If SOCIA finishes them, you'll see them when you open the video in the editor."
+    : null;
+  return [
+    ...(why ? [why] : []),
+    ...(shown && o.unchecked ? ["The connection was lost while SOCIA was checking the animations. Look at them before you post."] : []),
+    ...(o.lost ? [`${o.lost} animation${o.lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${o.lost === 1 ? "was" : "were"} left out.`] : []),
+  ];
 }

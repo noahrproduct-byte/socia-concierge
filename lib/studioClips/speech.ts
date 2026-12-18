@@ -244,7 +244,7 @@ function partOfMove<S>(piece: S, from: number, to: number): S {
  * the stretches to take out. The first piece keeps the shot's transition and
  * role; the pieces after it join with hard cuts (jump cuts).
  */
-export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "out" | "role" | "transition">>(segments: S[], words: Record<string, TranscriptWord[] | null | undefined>, pace: SpeechPace = "tight"): SpeechEditResult<S> {
+export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "out" | "role" | "transition">>(segments: S[], words: Record<string, TranscriptWord[] | null | undefined>, pace: SpeechPace = "tight", /** a silence that shows something stays (lib/editingCraft/silence.ts) */ shows: ((clipId: string, from: number, to: number) => boolean) | null = null): SpeechEditResult<S> {
   const minCut = pace === "jump" ? JUMP.minCutSec : SPEECH.minCutSec;
   const minPiece = pace === "jump" ? JUMP.minPieceSec : SPEECH.minPieceSec;
   const removed: { why: SpeechCutWhy; sec: number }[] = [];
@@ -255,7 +255,7 @@ export function editSpeech<S extends Pick<EdlSegment, "id" | "clipId" | "in" | "
     if ((s as { intent?: SegmentIntent }).intent?.pause) { out.push({ ...s }); continue; }
     const cuts = (cache.get(s.clipId) ?? cache.set(s.clipId, speechCuts(words[s.clipId], pace)).get(s.clipId)!)
       .map((c) => ({ ...c, start: Math.max(c.start, s.in), end: Math.min(c.end, s.out) }))
-      .filter((c) => c.end - c.start >= minCut);
+      .filter((c) => c.end - c.start >= minCut && !(c.why === "pause" && shows?.(s.clipId, c.start, c.end)));
     let pieceIn = s.in;
     const pieces: { in: number; out: number }[] = [];
     for (const c of cuts) {

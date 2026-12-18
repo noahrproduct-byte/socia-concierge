@@ -116,7 +116,7 @@ export const KINDS = {
     tell: "someone who uses a thing says what they think of it, filmed like a friend would",
     job: "be believed",
     story: "The doubt or the result in their own words, what happened, what they would tell a friend.",
-    cut: "Keep it close to how it was filmed: whole sentences, their real pauses, the product in use while they talk.",
+    cut: "Keep it close to how it was filmed: whole sentences and their real pauses. Their voice runs unbroken; the picture goes to the thing they talk about while they talk about it, then back to them.",
     text: "Plain captions. Their words exactly, never made stronger.",
     graphics: "Almost none. Real proof when it was given: a before photo, a screenshot. Polish costs belief.",
     sound: "Their voice as recorded, cleaned but not studio.",

@@ -103,6 +103,8 @@ export type ClipForEdl = {
   rmsDb: number | null;
   audioLevel: AudioFacts["level"] | null;
   hasSpeech: boolean;
+  /** Stretches its card saw something worth showing in (lib/editingCraft/silence.ts). Absent in the browser. */
+  seen?: { start: number; end: number }[];
   /** Measured brightness of the frames sampled through the clip (the cut check looks for black ones). Absent in the browser. */
   lumaSamples?: { t: number; luma: number }[] | null;
   /** Where the picture changes sharply inside the clip (a new shot in the same file). Absent in the browser. */

@@ -10,6 +10,7 @@ import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, sa
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
 const clip = { id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 8, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, card: null, transcript: null, facts: null, created_at: "2026-12-01" };
 let row: Record<string, unknown>;
+let talking: Record<string, unknown> | null = null, more: Record<string, unknown>[] = [];
 
 function db() {
   return {
@@ -20,7 +21,7 @@ function db() {
       q.update = (v: Record<string, unknown>) => { upd = v; return q; };
       q.then = (res: (v: unknown) => unknown) => {
         if (upd && table === "studio_builds") row = { ...row, ...upd };
-        return Promise.resolve({ data: table === "studio_builds" ? [row] : table === "studio_clips" ? [clip] : [], error: null }).then(res);
+        return Promise.resolve({ data: table === "studio_builds" ? [row] : table === "studio_clips" ? [talking ?? clip, ...more] : [], error: null }).then(res);
       };
       return q;
     },
@@ -28,7 +29,7 @@ function db() {
   };
 }
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db() }));
-const { buildPlayerData, saveBuildEdl, markMotionRun } = await import("@/lib/studioClips/server");
+const { buildPlayerData, saveBuildEdl, markMotionRun, markQc, writeMotionScenes } = await import("@/lib/studioClips/server");
 
 const made = () => validateEdl({ segments: [{ clipId: "clip-a", in: 0, out: 4 }] }, [{ id: "clip-a", position: 0, durationSec: 8, words: null, silences: null }] as never).edl;
 const stored = (extra: Record<string, unknown> = {}) => { row = { id: "b-1", project_id: "proj-1", user_id: OWNER, workspace_id: null, opportunity_idx: 1000, edl: made(), edl_history: [], guide: {}, caption: null, render_path: null, created_at: "2026-12-15", updated_at: "2026-12-15", ...extra }; };
@@ -147,7 +148,7 @@ describe("SOCIA's corrections after watching the video it made", () => {
 describe("designs made inside Make (STUDIO_CRAFT)", () => {
   const design = (id: string, atSec = 1, reviewed = true) => ({ id, kind: "line", text: id, atSec, dur: 2, motion: { v: 1, why: id, ...(reviewed ? { reviewed: true } : {}) } });
   const at = (state: string, scenes: object[] = [], extra: object = {}) => ({ ...made(), scenes, motionRun: { state, at: "x", ...extra } });
-  const again = async (opts: { none?: boolean; over?: "mine"; change?: Partial<Edl> } = {}) => saveBuildEdl(db() as never, OWNER, null, "b-1", { ...made(), ...opts.change }, undefined, "make", opts.over, opts.none);
+  const again = async (opts: { none?: boolean; over?: "mine"; change?: Partial<Edl>; asked?: string } = {}) => saveBuildEdl(db() as never, OWNER, null, "b-1", { ...made(), ...opts.change }, undefined, "make", opts.over, { noDesigns: opts.none, asked: opts.asked });
   const shown = () => ((row.edl as Edl).scenes ?? []).filter((s) => s.motion).map((s) => s.text);
   beforeEach(() => { vi.stubEnv("STUDIO_CRAFT", "1"); vi.stubEnv("STUDIO_MAKE_REVIEW", "1"); });
 
@@ -205,6 +206,99 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
     expect((await open()).designFirst).toBe(true);
     vi.stubEnv("STUDIO_RENDERED_REVIEW", "");
     expect((await open()).designFirst).toBeUndefined();
+  });
+  // What the independent review of 2026-12-18 found, each as it happened.
+  const write = (madeOn: Edl, designs: object[], state: "designed" | "done" = "designed", more: object = {}) => writeMotionScenes(db() as never, OWNER, null, "b-1", madeOn, designs as never, { state, at: "y" }, {}, { clips: [{ id: "clip-a", words: null, durationSec: 8 }], ...(state === "designed" ? { made: designs as never } : {}), ...more });
+  it("None, checked, then made again with SOCIA deciding: the earlier check does not stop the design", async () => {
+    await again({ none: true });
+    await markQc(db() as never, OWNER, null, "b-1", { v: 1, at: "x", looked: { frames: 1, sound: false }, safe: [], held: [] } as never);
+    await again();
+    expect((await open()).motionDesign).toBe(true);
+  });
+  it("a design finished after None was chosen is put aside, not shown, and comes back when graphics do", async () => {
+    await again();
+    const madeOn = row.edl as Edl;
+    await markMotionRun(db() as never, OWNER, null, "b-1", { state: "running", at: new Date().toISOString() });
+    await again({ none: true });
+    expect(await write(madeOn, [design("late", 1, false)])).toBeNull();
+    expect([shown(), runOf(row.edl as Edl)?.state, (await open()).motionDesign]).toEqual([[], "skipped", undefined]);
+    await again();
+    expect([shown(), motionDue(row.edl as Edl)]).toEqual([["late"], "review"]);
+  });
+  it("made again while its design is being made: the design goes on the new cut where it fits, and waits where it doesn't", async () => {
+    const line = [{ id: "t1", role: "opening", text: "New line", at: 0, end: 1 }] as never;
+    for (const fits of [true, false]) {
+      stored(); await again();
+      const madeOn = row.edl as Edl;
+      await markMotionRun(db() as never, OWNER, null, "b-1", { state: "running", at: new Date().toISOString() });
+      await again({ change: { text: line, ...(fits ? {} : { width: 1920, height: 1080 }) } });
+      expect((await open()).motionDesign).toBe(true); // it waits for the one under way
+      const out = await write(madeOn, [design("late", 1, false)]);
+      expect([Boolean(out), shown(), motionDue(row.edl as Edl)]).toEqual(fits ? [true, ["late"], "review"] : [false, [], null]);
+      if (!fits) { expect(runOf(row.edl as Edl)).toMatchObject({ state: "done", lost: 1 }); await again(); expect(shown()).toEqual(["late"]); }
+    }
+  });
+  it("never goes over a cut the person changed while it was being made", async () => {
+    await again();
+    const madeOn = row.edl as Edl;
+    await markMotionRun(db() as never, OWNER, null, "b-1", { state: "running", at: new Date().toISOString() });
+    await save(undefined, { segments: [{ ...madeOn.segments[0], out: 3.5 }] });
+    expect(await write(madeOn, [design("late", 1, false)])).toBeNull();
+    expect(shown()).toEqual([]);
+  });
+  it("a review that ends after None was chosen still counts: what it removed is gone, the rest is not reviewed again", async () => {
+    stored({ edl: at("designed", [design("good", 0.5, false), design("bad", 2.2, false)].map((d, i) => ({ ...d, dur: 1 + i * 0.1 }))) });
+    const madeOn = row.edl as Edl, was = madeOn.scenes!;
+    await again({ none: true });
+    await write(madeOn, [], "done", { was, now: [{ ...was[0], motion: { ...was[0].motion!, reviewed: true } }, null] });
+    await again();
+    expect([shown(), motionDue(row.edl as Edl)]).toEqual([["good"], null]);
+  });
+  it("comes back when the frame's shape does, and the remake that lost it says so", async () => {
+    stored({ edl: at("done", [design("paid")]) });
+    await again({ change: { width: 1080, height: 1080 } });
+    expect([shown(), runOf(row.edl as Edl)?.lost]).toEqual([[], 1]);
+    await again();
+    expect([shown(), runOf(row.edl as Edl)?.lost]).toEqual([["paid"], undefined]);
+  });
+  it("one SOCIA's correction took off comes back if the correction is taken back, and not with a remake", async () => {
+    for (const undone of [true, false]) {
+      stored(); await again();
+      const was = { ...(row.edl as Edl), scenes: [design("paid")] as never, motionRun: { state: "done", at: "x" } } as Edl;
+      row = { ...row, edl: was };
+      const { scenes: _s, ...bare } = was; void _s;
+      await again({ over: "mine", change: { ...bare, scenes: [] } });
+      expect(shown()).toEqual([]);
+      if (undone) await again({ over: "mine", change: was }); else await again();
+      expect(shown()).toEqual(undone ? ["paid"] : []);
+      if (undone) { await again(); expect(shown()).toEqual(["paid"]); }
+    }
+  });
+  it("a failed design is remembered through None, and never started again", async () => {
+    await again();
+    await markMotionRun(db() as never, OWNER, null, "b-1", { state: "done", at: "x", failed: true });
+    await again({ none: true }); await again();
+    expect(runOf(row.edl as Edl)).toMatchObject({ state: "done", failed: true });
+    expect((await open()).motionDesign).toBeUndefined();
+  });
+  it("footage the person says not to show when making it again is kept off the talking", async () => {
+    const say = "good morning this is our little shop and we make the dough here every single day for you".split(" ").map((text, i) => ({ text, startMs: i * 400, endMs: i * 400 + 350, confidence: 1 }));
+    const dough = { ...clip, id: "clip-b", position: 1, name: "b", card: { subject: "dough", action: "kneading", setting: "kitchen", people: "one", moments: [{ start: 0, end: 8, label: "kneading the dough", strength: "strong" }], speech: { present: false, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", notes: [] }, tags: [], openerCandidate: true, model: "x", createdAt: "x" } };
+    talking = { ...clip, transcript: { text: say.map((w) => w.text).join(" "), words: say } }; more = [dough];
+    const edl = { ...made(), segments: [{ id: "s1", clipId: "clip-a", in: 0, out: 7.5, role: "opener", note: "" }], broll: [{ clipId: "clip-b", in: 1, out: 3, at: 3.2, said: "we make the dough here" }] } as unknown as Edl;
+    const overs = () => ((row.edl as Edl).broll ?? []).map((b) => b.clipId);
+    stored({ edl });
+    await again({ change: edl });
+    expect(overs()).toEqual(["clip-b"]);
+    await again({ change: edl, asked: "Make it shorter and don't show the dough." });
+    expect(overs()).toEqual([]);
+    talking = null; more = [];
+  });
+  it("what is put aside stays off the history", async () => {
+    stored({ edl: at("done", [design("paid")]) });
+    await again({ none: true }); await again({ none: true });
+    expect(runOf(row.edl as Edl)?.shelf).toHaveLength(1);
+    expect((row.edl_history as Edl[]).some((e) => runOf(e)?.shelf)).toBe(false);
   });
   it("with the switch off, None and stored designs change nothing about a save", async () => {
     vi.stubEnv("STUDIO_CRAFT", "");

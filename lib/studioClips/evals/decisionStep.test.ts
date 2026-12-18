@@ -324,7 +324,7 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     }
     // decidedFloor's second call: the same floor, read from the same cut.
     const floor = body(server, "async function decidedFloor(");
-    for (const line of ["const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;", "const floor = Math.min(10, genreMin, footageSec * 0.5);", "footageSec >= 6 && len < floor"]) {
+    for (const line of ["const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;", "const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(", "footageSec >= 6 && len < floor"]) {
       expect(floor, line).toContain(line);
       expect(harness, line).toContain(line);
     }

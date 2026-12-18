@@ -11,15 +11,30 @@ import type { Edl } from "@/lib/studioClips/types";
  * done: finished, whether reviewed, left clean, or failed: a cut is designed once and never paid for twice.
  * skipped: the person chose no graphics for this video, so nothing is designed or shown; `was` is how far its design had
  * got before. Made again without that choice, it goes on from there.
- * failed: a design was tried and none came of it. lost: designs whose footage the cut no longer has, left out of it.
+ * failed: a design was tried and none came of it. lost: designs whose footage the last remake no longer has.
+ * shelf: designs paid for that are not on the cut as it stands (Shelved), so they are never lost and never paid for twice.
  */
-export type MotionRun = { state: "fresh" | "running" | "designed" | "done" | "skipped"; at: string; was?: "designed" | "done"; failed?: true; lost?: number };
+export type MotionRun = { state: "fresh" | "running" | "designed" | "done" | "skipped"; at: string; was?: "running" | "designed" | "done"; failed?: true; lost?: number; shelf?: Shelved[] };
+/**
+ * Designs put aside, with the cut they were drawn for (carry.ts footageOf): None was chosen, the footage or the frame's
+ * shape changed, or they were finished after the cut had moved on. The next make takes back what fits. due: their
+ * review is still to come. off: SOCIA's check of the finished video took them off; they come back only if SOCIA takes
+ * that correction back, never with a remake. What a design's own review or the person removed is never here.
+ */
+export type Shelved = { from: Edl; scenes: NonNullable<Edl["scenes"]>; due?: true; off?: true };
 
 /** A design step runs well inside the route's five minutes; one still "running" after this was cut off, and is over. */
 export const RUN_STALE_MS = 6 * 60_000;
 
 export const runOf = (e: Edl | null | undefined): MotionRun | undefined => (e as (Edl & { motionRun?: MotionRun }) | null | undefined)?.motionRun;
 export const withRun = (e: Edl, run: MotionRun): Edl => ({ ...e, motionRun: run }) as Edl;
+/** A version kept in the history: the shelf stays on the live cut alone. The same object when it has none. */
+export const withoutShelf = (e: Edl): Edl => { const run = runOf(e); if (!run?.shelf) return e; const { shelf: _s, ...rest } = run; void _s; return withRun(e, rest); };
+/** A step's news on the stored record: what is on the shelf stays, and the person's choice of no graphics stands. */
+export function stepped(stored: MotionRun | undefined, next: MotionRun): MotionRun {
+  if (stored?.state === "skipped" && next.state !== "skipped") return { ...stored, was: next.state === "fresh" ? "done" : next.state, ...(next.failed ? { failed: true } : {}) };
+  return stored?.shelf && !next.shelf ? { ...next, shelf: stored.shelf } : next;
+}
 /** The stored cut is the make screen's own last save: anything saved since, by a person or another step, takes the mark
  *  away, so a correction that comes back minutes later never goes over it (server.ts saveBuildEdl). Server's own, like motionRun. */
 type Marked = Edl & { motionRun?: MotionRun; makeSaved?: true };
@@ -55,8 +70,14 @@ export const savedBy = (v: unknown): SavedBy | undefined => (v === "make" || v =
 export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string, craft?: { none: boolean; correction: boolean }): MotionRun | undefined {
   if (craft && by === "make") {
     if (craft.correction) return stored;
-    if (craft.none) return stored?.state === "skipped" ? stored : stored || untouched ? { state: "skipped", at, ...(stored && stored.state !== "fresh" ? { was: stored.state === "designed" ? "designed" as const : "done" as const } : {}) } : undefined;
-    if (stored?.state === "skipped") return stored.was ? { state: stored.was, at } : { state: "fresh", at };
+    if (craft.none) {
+      if (!stored && !untouched) return undefined;
+      if (stored?.state === "skipped") return stored;
+      // One still being designed goes on (it is paid for) and is put on the shelf; its own start time says when it is over.
+      const was = stored && stored.state !== "fresh" ? stored.state : null;
+      return { state: "skipped", at: was === "running" ? stored!.at : at, ...(was ? { was } : {}), ...(stored?.failed ? { failed: true } : {}), ...(stored?.shelf ? { shelf: stored.shelf } : {}) };
+    }
+    if (stored?.state === "skipped") return { state: stored.was ?? "fresh", at: stored.was === "running" ? stored.at : at, ...(stored.failed ? { failed: true } : {}), ...(stored.shelf ? { shelf: stored.shelf } : {}) };
   }
   if (stored && stored.state !== "fresh") return stored;
   if (by === "make" && (stored || untouched)) return { state: "fresh", at };

@@ -77,7 +77,7 @@ import {
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
-import { designMade } from "./designMade";
+import { designMade, designNotes, type DesignOutcome } from "./designMade";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
@@ -712,7 +712,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
-      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}) }) });
+      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}), ...(designs && ask.trim() ? { asked: ask } : {}) }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.
@@ -745,10 +745,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
       }
       // SOCIA's own animations, designed for this kind of video, before it watches the video and shows it.
-      let designFailed = false, left = 0;
+      let designed: DesignOutcome | null = null;
       if (data.designFirst && choice.creative.graphics !== "off") {
         const d = await designMade({ ...data, build: { ...build, edl: kept }, music, voice }, { signal, onStep: setStep });
-        kept = d.edl; build = { ...build, edl: kept }; designFailed = d.failed; left = d.lost;
+        kept = d.edl; build = { ...build, edl: kept }; designed = d;
         setStep(null);
       } else if (designs && choice.creative.graphics === "auto") aiNotes.push("This clip was cut by its words, so no animations were designed for it. Say what you want to see in the prompt, or set Animated graphics to A few, and make it again.");
       const statsOf = (e: Edl) => quickStats(viaPicture.current ? rawOf(e, data.sources) : base.current!, e, wordsById);
@@ -773,8 +773,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // Counted on the video as it was rendered: SOCIA's check of it can take one off.
       const animated = data.designFirst ? (kept.scenes ?? []).filter((s) => s.motion).length : 0;
       if (animated) aiNotes.push(`${animated} animation${animated === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
-      else if (designFailed) aiNotes.push("The animations couldn't be designed, so this video has none.");
-      if (left) aiNotes.push(`${left} animation${left === 1 ? "" : "s"} from the last version didn't fit this cut and ${left === 1 ? "was" : "were"} left out.`);
+      if (designed) aiNotes.push(...designNotes(designed, animated));
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;

@@ -75,7 +75,7 @@ import { editSpeech, paceAsked, speechNote } from "../speech";
 import { linesAfterCut } from "../lineTiming";
 import { layOver } from "../overSpeech";
 import { craftOn } from "@/lib/editingCraft/flag";
-import { kindStyle } from "@/lib/editingCraft/style";
+import { kindFloor, kindStyle } from "@/lib/editingCraft/style";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -520,7 +520,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);
   const len = edlDurationSec(edl);
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
-  const floor = Math.min(10, genreMin, footageSec * 0.5);
+  const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(r.acct.ownerId, edl.read));
   const secondCall = footageSec >= 6 && len < floor;
   // Every distinct clip in the cut while there is room, and the cut long enough to be a post (buildFromBrief).
   const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) });
