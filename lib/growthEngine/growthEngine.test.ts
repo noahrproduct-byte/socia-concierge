@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import { evaluateExperiment, type ExperimentTest } from "../experiments";
+import type { Opportunity } from "../intel/opportunities";
+import { routeOf } from "../manager/route";
+import { wantsNumbers } from "../manager/converse";
+import { growthLines } from "./lines";
+import { atOneWeek, followerChange, growthState, postNumbers, type PostNumbers, type ReelReading } from "./state";
+import { alreadyTested, standingOf, testsView } from "./tests";
+
+const NOW = new Date("2026-12-18T12:00:00.000Z");
+const DAY = 86_400_000;
+const ago = (d: number) => new Date(NOW.getTime() - d * DAY).toISOString();
+/** Posts at these ages (days) with these views. */
+const posts = (rows: [number, number | null][], o: Partial<PostNumbers> = {}): PostNumbers[] => rows.map(([d, v], i) => ({ platform: "instagram", id: `p${i}-${d}`, at: ago(d), reel: true, numbers: { views: v }, ...o }));
+const recentAges = [5, 9, 13, 17, 21], beforeAges = [35, 39, 43, 47, 51];
+const set = (recent: number[], before: number[]) => posts([...recent.map((v, i): [number, number] => [recentAges[i], v]), ...before.map((v, i): [number, number] => [beforeAges[i], v])]);
+const state = (p: PostNumbers[], o: Partial<Parameters<typeof growthState>[0]> = {}) => growthState({ goal: "views", posts: p, readings: [], followers: null, now: NOW, historyDays: 365, ...o });
+
+describe("growthState", () => {
+  it("calls growth when the typical post rose and most posts agree", () => {
+    const [t] = state(set([1300, 1400, 1250, 1500, 1350], [1000, 950, 1050, 1000, 990])).trends;
+    expect(t).toMatchObject({ number: "views", basis: "total", direction: "up", recent: 1350, before: 1000, recentPosts: 5, beforePosts: 5 });
+    expect(t.line).toContain("Views on a typical Instagram post: 1,350 lately, 1,000 in the four weeks before that (5 and 5 posts).");
+  });
+
+  it("does not let one viral post look like growth", () => {
+    const [t] = state(set([90_000, 1000, 980, 1010, 990], [1000, 950, 1050, 1000, 990])).trends;
+    expect(t.direction).toBe("steady");
+  });
+
+  it("never calls a fall from running totals, because older posts had longer", () => {
+    const [t] = state(set([500, 450, 520, 480, 510], [1000, 950, 1050, 1000, 990])).trends;
+    expect(t.direction).toBe("unclear");
+    expect(t.line).toContain("may not be a fall");
+  });
+
+  it("compares Reels a week after posting when it kept the readings, and can then call a fall", () => {
+    const own = set([500, 450, 520, 480, 510], [1000, 950, 1050, 1000, 990]).map((p) => ({ ...p, at: ago((NOW.getTime() - Date.parse(p.at!)) / DAY + 5) }));
+    const readings: ReelReading[] = own.flatMap((p, i) => [3, 7.2, 20].map((age) => ({ media_id: p.id, posted_at: p.at!, retrieved_at: new Date(Date.parse(p.at!) + age * DAY).toISOString(), views: age === 7.2 ? (i < 5 ? 400 : 800) : 9_999, reach: null, comments: null, saved: null, shares: null })));
+    const [t] = state(own, { readings }).trends;
+    expect(t).toMatchObject({ basis: "same_age", recent: 400, before: 800, direction: "down" });
+  });
+
+  it("reads nothing into too few posts, missing numbers or tiny counts, and says what is short", () => {
+    const few = state(posts([[5, 100], [9, 100], [35, 100]]));
+    expect(few.trends).toEqual([]);
+    expect(few.gap).toContain("Instagram has 2 and 1");
+    expect(state(set([1, 2, 3, 2, 1], [1, 1, 2, 1, 1])).trends).toEqual([]);
+    expect(state(posts([...recentAges, ...beforeAges].map((d): [number, null] => [d, null]))).trends).toEqual([]);
+    expect(state([]).gap).toContain("hasn't read any posts");
+  });
+
+  it("stays inside the plan's analytics history", () => {
+    const s = state(set([1300, 1400, 1250, 1500, 1350], [1000, 950, 1050, 1000, 990]), { historyDays: 30 });
+    expect(s.trends).toEqual([]);
+    expect(s.gap).toContain("Your plan includes 30");
+  });
+
+  it("watches the goal's numbers and says what no platform reports", () => {
+    const p = set([1300, 1400, 1250, 1500, 1350], [1000, 950, 1050, 1000, 990]).map((x) => ({ ...x, numbers: { ...x.numbers, shares: 12, saves: 9 } }));
+    const s = state(p, { goal: "local_customers" });
+    expect(s.trends.map((t) => t.number)).toEqual(["views", "shares", "saves"]);
+    expect(s.limit).toContain("can't see who visited");
+  });
+});
+
+describe("postNumbers", () => {
+  it("leaves out collab posts and Trial Reels, and keeps unreported numbers null", () => {
+    const out = postNumbers({ ig: [{ id: "a", like_count: 3 }, { id: "b", collab_owner: "other" }, { id: "t" }], fb: [{ id: "f" }], yt: null, tt: null }, new Set(["t"]));
+    expect(out.map((p) => p.id)).toEqual(["a", "f"]);
+    expect(out[0].numbers).toMatchObject({ views: null, shares: null });
+    expect(out[1].numbers.interactions).toBeNull();
+  });
+});
+
+describe("atOneWeek and followerChange", () => {
+  it("takes the reading nearest seven days and skips Reels without one", () => {
+    const r = (media_id: string, age: number, views: number): ReelReading => ({ media_id, posted_at: ago(20), retrieved_at: ago(20 - age), views, reach: null, comments: null, saved: null, shares: null });
+    const m = atOneWeek([r("a", 6.2, 1), r("a", 7.1, 2), r("a", 8.4, 3), r("b", 2, 9)]);
+    expect(m.get("a")?.numbers.views).toBe(2);
+    expect(m.has("b")).toBe(false);
+  });
+  it("needs a week of follower counts", () => {
+    expect(followerChange("instagram", [{ day: "2026-12-15", followers: 10 }, { day: "2026-12-18", followers: 20 }])).toBeNull();
+    expect(followerChange("instagram", [{ day: "2026-12-18", followers: 20 }, { day: "2026-12-05", followers: null }, { day: "2026-12-08", followers: 12 }])).toMatchObject({ from: 12, to: 20, days: 10 });
+  });
+});
+
+const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(90 - i * 7), day: "Monday", title: `Test ${i}`, state: m == null ? "scheduled" : "published", platform: "instagram", permalink: null, multiplier: m, early: false }));
+const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs)));
+
+describe("standingOf", () => {
+  it("keeps an early lead apart from one that held up", () => {
+    expect(standing([1.5, null])).toBe("collecting");
+    expect(standing([1.5, 1.4, 1.6])).toBe("promising");
+    expect(standing([1.5, 1.4, 1.6, 1.3, 1.5, 1.4])).toBe("confirmed");
+    expect(standing([1.0, 1.1, 0.95])).toBe("inconclusive");
+    expect(standing([0.6, 0.8, 0.7])).toBe("unsuccessful");
+  });
+  it("notices when something that worked stops working", () => {
+    expect(standing([1.6, 1.5, 1.7, 1.4, 0.7, 0.6, 0.8])).toBe("fading");
+  });
+});
+
+describe("the words for a test", () => {
+  const view = (xs: (number | null)[]) => { const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(tests(xs)) }], [], []); return v.active[0] ?? v.results[0]; };
+  it("asks for no more posts than the verdict needs", () => {
+    expect(view([1.3, null, null]).next).toBe("Post the 2 still waiting.");
+    expect(view([1.3, null]).next).toBe("Post the 1 still waiting, then plan 1 more.");
+    expect(view([1.3]).next).toBe("Plan 2 more. Your next weekly plan includes them.");
+    const out = tests([1.3, 1.2, 1.4]); out[2] = { ...out[2], early: true };
+    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(out) }], [], []);
+    expect(v.active[0].next).toContain("Wait for the posted ones to settle");
+  });
+  it("never sounds sure about a few posts", () => {
+    expect(view([1.3, null]).reading).toBe("1 test post measured: 1.3× your usual. SOCIA needs 3 results before it reads anything into them.");
+    expect(view([1.5, 1.4, 1.6, 1.3]).reading).toBe("4 test posts measured. The typical one did 1.5× your usual, and 4 of 4 beat it.");
+    expect(view([1.5, 1.4, 1.6, 1.3]).next).toContain("2 more posts will show whether it holds");
+  });
+});
+
+describe("testsView", () => {
+  const opp = (title: string, strength: number): Opportunity => ({ id: title, kind: "hook", title, observed: "Seen.", you: "None.", why: "", how: "Try it.", examples: [], strength });
+  const e = (id: string, hypothesis: string, status: "running" | "done" = "running") => ({ id, hypothesis, status, test: "", measure: "" });
+  it("sorts tests into collecting and answered, and doesn't suggest one already asked", () => {
+    const exps = [e("eaaa", "Question openings hold people"), e("ebbb", "Longer Reels do better", "done")];
+    const v = testsView([{ id: "eaaa", hypothesis: exps[0].hypothesis, status: "running", result: evaluateExperiment(tests([1.2, null])) }, { id: "ebbb", hypothesis: exps[1].hypothesis, status: "done", result: evaluateExperiment(tests([0.5, 0.6, 0.7])) }], exps, [opp("Try the question hook", 3), opp("Try the comparison hook", 1)]);
+    expect(v.active.map((t) => t.id)).toEqual(["eaaa"]);
+    expect(v.results.map((t) => [t.id, t.standing])).toEqual([["ebbb", "unsuccessful"]]);
+    expect(v.next?.title).toBe("Try the comparison hook");
+    expect(alreadyTested({ title: "Cover latte art" }, ["Latte art videos get saved"])).toBe(true);
+    expect(alreadyTested({ title: "Cover latte art" }, [])).toBe(false);
+  });
+});
+
+describe("in the conversation", () => {
+  it("tells SOCIA what is known, and that nothing is when nothing is", () => {
+    const empty = { ...state([]), ...testsView([], [], []) };
+    const t = growthLines(empty);
+    expect(t).toContain("No experiment has a result yet.");
+    expect(t).not.toMatch(/Growing\.|Falling\./);
+    expect(growthLines(null)).toContain("couldn't be read");
+  });
+  it("sends growth questions to the manager with the numbers", () => {
+    for (const q of ["How are we growing?", "What experiments are running?", "What have we learned?", "What should we test next?", "Let's experiment with different hooks."]) {
+      expect(routeOf(q), q).toEqual({ to: "manager" });
+      expect(wantsNumbers(q), q).toBe(true);
+    }
+  });
+});

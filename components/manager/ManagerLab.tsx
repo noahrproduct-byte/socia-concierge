@@ -10,6 +10,9 @@ import ManagerWorkspace from "./ManagerWorkspace";
 import { commit, makeChange, undo, type BrandState, type ChangeField } from "@/lib/manager/changes";
 import { countsFrom, knowsFrom, likeTextFor, performanceFrom, refOf, sinceFrom, strategyFrom, type ManagerData, type PostView } from "@/lib/manager/overview";
 import { noticeFor, readChanges, shapeAnswer, type ChangeCard, type ModelReply } from "@/lib/manager/converse";
+import { followerChange, growthState, type PostNumbers } from "@/lib/growthEngine/state";
+import { testsView } from "@/lib/growthEngine/tests";
+import { evaluateExperiment, type ExperimentTest } from "@/lib/experiments";
 import type { ThreadMsg } from "@/lib/manager/thread";
 import { acceptDay, finishDay, newBuild, withIdea } from "@/lib/planSteps";
 import type { BuildSlot, Deliverable, GenerateInput, IdeaCard } from "@/lib/schema";
@@ -37,7 +40,9 @@ function brand(fresh: boolean): BrandState {
         audience: "People who live or work within a mile of the shop",
         pillars: [{ name: "How it's made", why: "Process clips are what people stop for on bakery accounts." }, { name: "Today's bake", why: "Tells people what to come in for." }],
         frequency: { posts_per_week: 3, why: "What the time you said you have allows." },
-        experiments: [{ id: "e0lab1", status: "running", started_at: now, hypothesis: "Posting at 7am brings more morning visits", test: "Post the bake at 7am for two weeks", measure: "profile visits before noon" }],
+        experiments: [{ id: "e0lab1", status: "running", started_at: now, hypothesis: "Posting at 7am brings more morning visits", test: "Post the bake at 7am for two weeks", measure: "profile visits before noon" },
+          { id: "e0lab2", status: "running", started_at: now, dimension: "hook", hypothesis: "Opening on a question holds people longer than opening on the product", test: "Four Reels that open on a question, filmed the way you already film", measure: "views against your median" },
+          { id: "e0lab3", status: "done", started_at: now, dimension: "length", hypothesis: "Reels over 40 seconds do better than short ones", test: "Three longer Reels of the same process", measure: "views against your median" }],
         priorities: ["Post the morning bake three days a week", "Answer every comment the same day"],
         milestones: [], based_on: ["Your answers in setup", "Your last 30 posts"], generated_at: now, edited_at: null,
       },
@@ -57,6 +62,21 @@ function posts(fresh: boolean): PostView[] {
     platform: "instagram", id: `ig${i}`, title, format, value, metricName: "views", thumb: null, url: null,
     date: new Date(Date.now() - (i * 2.6 + 0.6) * 86_400_000).toISOString(),
   }));
+}
+
+/** Sixteen Reels over eight weeks and three experiments, read by the engine's own code (lib/growthEngine). */
+function growth(s: BrandState, fresh: boolean): ManagerData["growth"] {
+  const now = new Date(), ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+  const views = [1_310, 2_140, 1_020, 1_880, 1_480, 1_360, 1_540, 1_250, 900, 1_010, 840, 1_120, 760, 980, 1_060, 890];
+  const own: PostNumbers[] = fresh ? [] : views.map((v, i) => ({ platform: "instagram", id: `g${i}`, at: ago(4 + i * 3.4), reel: true, numbers: { views: v, shares: 8 + ((i * 5) % 7), saves: 6 + (i % 4), comments: 3 } }));
+  const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(50 - i * 6), day: DAYS[(i * 2) % 7], title: ["Why our crust cracks", "The loaf we throw away", "One dough, three breads", "What 5am sounds like", "The regular's order", "Last tray of the day"][i % 6], state: m == null ? "scheduled" : "published", platform: m == null ? null : "instagram", permalink: null, multiplier: m, early: false }));
+  const state = growthState({ goal: fresh ? null : "local_customers", posts: own, readings: [], now, historyDays: 365, followers: fresh ? null : followerChange("instagram", [{ day: ago(28).slice(0, 10), followers: 1_188 }, { day: ago(0).slice(0, 10), followers: 1_240 }]) });
+  const exps = fresh ? [] : s.detail.strategy?.experiments ?? [];
+  const xs: Record<string, (number | null)[]> = { e0lab1: [1.3, null, null], e0lab2: [1.6, 1.3, 1.9, 1.4], e0lab3: [0.7, 0.8, 1.1] };
+  return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(tests(xs[e.id!] ?? [])) })), exps, fresh ? [] : [{
+    id: "hook:comparison", kind: "hook", title: "Try the comparison hook", observed: "9 recent Reels from 6 accounts in your niche open this way; their median is 2.1x their creators' usual (7 of 9 beat it).",
+    you: "None of your last 16 posts opens this way.", why: "", how: "Put two things side by side in the first second (before and after, cheap and premium, yours and the usual way).", examples: [], strength: 1,
+  }]) };
 }
 
 function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData {
@@ -96,6 +116,7 @@ function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData 
           { title: "Film another process Reel", why: "They get about twice your usual views.", evidence: "9 posts, last 28 days", href: "/create", cta: "Create" },
         ],
     knows: knowsFrom(s),
+    growth: growth(s, fresh),
     ...(() => {
       const ps = posts(fresh), performance = performanceFrom(ps);
       const week = fresh ? null : { waiting: { team: 1, plan: 1 } };
@@ -133,6 +154,7 @@ function scripted(message: string, post: PostView | null): ModelReply {
     const n = m.match(/(\d) (days|times|posts)/)![1];
     return { text: `Done. We'll plan ${n} posts a week from now on.`, changes: [{ field: "posts", value: n, quote: message, why: "You asked for it." }] };
   }
+  if (/experiment|test/.test(m)) return { text: "Opening on a question is promising: four posts, and all of them beat your usual. Longer Reels didn't work. The 7am test has one result so far and needs two more.", show: ["experiments"] };
   if (/perform|working|results/.test(m)) {
     return {
       text: "Your process Reels are doing best: about twice your usual views over the last 9. The counter photos get less than half.\n\nThe next thing to try is posting the morning bake earlier, before people leave for work.",

@@ -16,14 +16,12 @@ import type { YtVideo } from "./youtube";
 import type { TtVideo } from "./tiktokAuth";
 import { interactionsTotal } from "./engagement";
 import { fbPostEngagement } from "./metrics/facebook";
-import { median } from "./metrics";
+import { SETTLE_HOURS, median } from "./metrics";
 import type { Platform } from "./publishing/types";
 import { fmtMultiplier } from "./multiplier";
 
 /** Posts needed before a median is a defensible baseline. */
 export const MIN_SAMPLE = 5;
-/** Hours after publishing before a result is treated as settled. */
-export const SETTLE_HOURS = 72;
 
 /** What each platform exposes per post, from data SOCIA stores. */
 export type MeasureSources = {

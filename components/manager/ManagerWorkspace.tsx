@@ -2,7 +2,7 @@
 
 // SOCIA Manager: the customer's social media manager as one dark room with SOCIA at its centre (Noah's brief of
 // 2026-12-17, his JARVIS app as the reference). Nothing sits on the screen but the sphere, one line from the manager
-// and the input. Strategy, the week, results, what needs the customer and what SOCIA knows open on a stage when asked
+// and the input. Strategy, the week, results, experiments, what needs the customer and what SOCIA knows open on a stage when asked
 // for (a lens under the input, or the parts an answer points to) and close back to the sphere; no AI call opens one.
 // Each message still goes where it can be answered properly (lib/manager/route.ts): a plan to the Planner's engine,
 // a script or a schedule to Ask SOCIA's, the rest to the manager. Changes are shown as the server saved them, with
@@ -25,6 +25,7 @@ import { useSpeech } from "@/components/studio/useSpeech";
 import PlanRun, { type PlanMsgData } from "./PlanRun";
 import KnowsPanel from "./Knows";
 import { ProgressPart, RecommendationsPart, StrategyNotes, WeekPart } from "./Briefing";
+import { ExperimentsPart } from "./Experiments";
 import Notebook, { RefLine } from "./Notebook";
 import { Sphere, SPHERE_LABEL, WeekRing, type SphereState } from "./Sphere";
 
@@ -71,6 +72,7 @@ function suggestionsFor(d: ManagerData): string[] {
   const out = ["What's our strategy so far?"];
   out.push(d.week.when === "next" ? "What's planned for next week?" : "Give me my content plan for next week");
   if (d.connected.length) out.push("Why aren't our videos performing better?");
+  if (d.growth?.active.length || d.growth?.results.length) out.push("What have our experiments shown?");
   out.push(d.knows.remembered.length ? "What have I told you I don't want?" : "I don't like promotional videos");
   return out;
 }
@@ -137,12 +139,12 @@ function ChangeCardView({ c, canEdit, onApprove, onUndo, onDismiss }: {
   );
 }
 
-type ViewKind = "strategy" | "week" | "results" | "attention" | "memory" | "plan";
+type ViewKind = "strategy" | "week" | "results" | "experiments" | "attention" | "memory" | "plan";
 type View = { kind: ViewKind; msgId?: string };
-const VIEW_LABEL: Record<ViewKind, string> = { strategy: "Strategy", week: "This week", results: "Results", attention: "What needs you", memory: "What I know", plan: "The plan" };
-const LENSES: ViewKind[] = ["strategy", "week", "results", "attention", "memory"];
+const VIEW_LABEL: Record<ViewKind, string> = { strategy: "Strategy", week: "This week", results: "Results", experiments: "Experiments", attention: "What needs you", memory: "What I know", plan: "The plan" };
+const LENSES: ViewKind[] = ["strategy", "week", "results", "experiments", "attention", "memory"];
 /** The view an answer's card points to. */
-const CARD_VIEW: Record<string, ViewKind> = { strategy: "strategy", week: "week", progress: "results", performance: "results", recommendations: "attention", knows: "memory" };
+const CARD_VIEW: Record<string, ViewKind> = { strategy: "strategy", week: "week", progress: "results", performance: "results", experiments: "experiments", recommendations: "attention", knows: "memory" };
 
 export default function ManagerWorkspace({ initial, greeting: serverGreeting }: { initial: ManagerData; greeting: string }) {
   const [data, setData] = useState(initial);
@@ -260,6 +262,8 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
   useEffect(() => {
     if (view && focusStage.current) { focusStage.current = false; stageRef.current?.focus(); }
   }, [view]);
+  // Each view opens at its top, not where the one before it was left.
+  useEffect(() => { stageRef.current?.scrollTo({ top: 0 }); }, [view?.kind]);
   const close = useCallback(() => { setView(null); inputRef.current?.focus(); }, []);
 
   useEffect(() => {
@@ -529,6 +533,7 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
           {view?.kind === "strategy" && <><Notebook data={data} onEdit={() => open({ kind: "memory" })} /><StrategyNotes data={data} /></>}
           {view?.kind === "week" && <WeekPart data={data} onPlan={planWeek} />}
           {view?.kind === "results" && <ProgressPart data={data} onMore={moreLike} onUndo={undoEntry} />}
+          {view?.kind === "experiments" && <ExperimentsPart g={data.growth} connected={data.connected.length > 0} />}
           {view?.kind === "attention" && (
             <>
               <section className="mg-part" aria-labelledby="mg-att">

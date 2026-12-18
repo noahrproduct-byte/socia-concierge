@@ -294,6 +294,22 @@
 .mg-strategy-notes p { margin: 0; color: var(--ink-2); }
 .mg-strategy-notes .mg-source { grid-column: 1 / -1; }
 
+/* growth and experiments */
+.mg-growth { display: grid; gap: var(--sp-2); }
+.mg-growth h3, .mg-test h3 { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); text-wrap: balance; }
+.mg-growth p, .mg-test p { margin: 0; color: var(--ink-2); }
+.mg-test .mg-next { color: var(--ink); }
+.mg-growth .mg-source { color: var(--ink-3); }
+.mg-growth ul, .mg-tests, .mg-test ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.mg-growth li, .mg-test-head, .mg-test li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
+.mg-growth li { padding: var(--sp-2) 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mg-growth .mg-status, .mg-test-head .mg-status, .mg-test .mg-k { flex: none; white-space: nowrap; }
+.mg-tests { gap: var(--sp-8); }
+.mg-test { display: grid; gap: var(--sp-2); min-width: 0; }
+.mg-test summary { width: fit-content; color: var(--ink-3); font-size: var(--fs-nav); line-height: var(--lh-nav); cursor: pointer; }
+.mg-test summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-chip); }
+.mg-test li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--rule); font-size: var(--fs-nav); line-height: var(--lh-nav); }
+
 /* progress */
 .mg-goal { display: grid; gap: var(--sp-2); }
 .mg-goal p { margin: 0; }
