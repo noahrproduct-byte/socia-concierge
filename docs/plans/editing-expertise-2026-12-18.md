@@ -35,7 +35,16 @@ shown, so the check never saw them. Footage could not play over someone talking 
 - [x] From four real videos run through our own steps: a shot no longer opens on one stray word of the sentence before
   (`lib/editingCraft/wholeLines.ts`), and a marked sound stays in a cut where somebody also talks.
 - [x] What somebody has to know about the animations is said beside the finished video, not only in a closed list.
-- [ ] Fourth independent review and test pass.
+- [x] Fourth independent review (2026-12-18) failed it on thirteen findings. Fixed, each with a test: what is hidden is
+  covered again in every version, and what they asked to see since is remembered (`shows`); a step in a process ("take
+  out the bread") is never read as something to hide; SOCIA's own repairs use the same list; a screen says which
+  animations it has shown, so a save never takes off one it never had; "every pause out" is heard however it is put, and
+  so is its opposite; a shot marked silent stays silent; "Dr. Smith" is not the end of a sentence; the warning beside the
+  video counts every animation taken off.
+- [x] Seen in our own finished videos (2026-12-18): dead silence where no one speaks and there is no music (the place is
+  now kept low, and the finished file is checked for a hole), and white captions lost on a white shirt (SOCIA looks at
+  the picture behind them and gives them the dark edge, `captionLight.ts`).
+- [ ] Fifth independent review and test pass.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
