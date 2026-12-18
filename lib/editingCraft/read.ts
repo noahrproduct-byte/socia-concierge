@@ -16,6 +16,8 @@ export type VideoRead = {
   why: string;
   /** stretches where nobody speaks that the video needs for their picture (silence.ts) */
   quiet?: Quiet[];
+  /** they asked for every pause in the talking to go (silence.ts) */
+  pauses?: "out";
 };
 export type Quiet = { clipId: string; start: number; end: number };
 
@@ -30,7 +32,8 @@ function quietOf(v: unknown): Quiet[] {
     return end > start ? [{ clipId: x.clipId, start, end }] : [];
   }).slice(0, QUIET_MAX);
 }
-/** What the request says must not be seen, as the model named it: plain words only, they are matched against what SOCIA saw. */
+/** What a model says must not be seen (`hide`), or be seen again (`show`), as it named it: plain words only, they are matched against what SOCIA saw. */
+export const toldOf = (v: unknown): { hide: string[]; show: string[] } => ({ hide: hideRead(v), show: hideRead({ hide: (v as { show?: unknown } | null | undefined)?.show }) });
 export function hideRead(v: unknown): string[] {
   const list = (v as { hide?: unknown } | null | undefined)?.hide;
   return [...new Set((Array.isArray(list) ? list : []).flatMap((x) => { const t = typeof x === "string" ? x.toLowerCase().replace(/['\u2018\u2019\u02bc]s\b/g, "").replace(/[^a-z\s-]/g, " ").replace(/^\s*(the|a|an|my|our|your)\s+/, "").replace(/\s+/g, " ").trim() : ""; return t.length >= 3 && t.split(" ").length <= 3 ? [t] : []; }))].slice(0, 8);
@@ -41,7 +44,7 @@ export function cleanRead(v: unknown): VideoRead | undefined {
   const x = v as Partial<Record<keyof VideoRead, unknown>> | null | undefined;
   if (!x || typeof x !== "object" || !isKind(x.kind) || !isCarrier(x.carrier)) return undefined;
   const quiet = quietOf(x.quiet);
-  return { kind: x.kind, ...(isKind(x.also) && x.also !== x.kind ? { also: x.also } : {}), carrier: x.carrier, aim: words(x.aim), why: words(x.why), ...(quiet.length ? { quiet } : {}) };
+  return { kind: x.kind, ...(isKind(x.also) && x.also !== x.kind ? { also: x.also } : {}), carrier: x.carrier, aim: words(x.aim), why: words(x.why), ...(quiet.length ? { quiet } : {}), ...(x.pauses === "out" ? { pauses: "out" as const } : {}) };
 }
 
 /** The read's place in the cut's answer. First, so the kind is decided before any shot is chosen. */
@@ -54,9 +57,11 @@ export const READ_SCHEMA = {
     aim: { type: "string" },
     why: { type: "string" },
     hide: { type: "array", items: { type: "string" } },
+    show: { type: "array", items: { type: "string" } },
+    pauses: { type: "string", enum: ["natural", "out"] },
     quiet: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, start: { type: "number" }, end: { type: "number" } }, required: ["clipId", "start", "end"] } },
   },
-  required: ["kind", "also", "carrier", "aim", "why", "hide", "quiet"],
+  required: ["kind", "also", "carrier", "aim", "why", "hide", "show", "pauses", "quiet"],
 } as const;
 
 export function craftSchema<S extends { properties: Record<string, unknown>; required: readonly string[] }>(schema: S): S {

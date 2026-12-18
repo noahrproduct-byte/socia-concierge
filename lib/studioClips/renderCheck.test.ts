@@ -83,6 +83,9 @@ describe("watching the finished video", () => {
     expect(ids(judgeRender(plan, read(moving, { sound: gap(n - 20, n) }), told))).toEqual(["hole"]);
     expect(ids(judgeRender(plan, read(moving, { sound: gap(20, 28) }), told))).toEqual([]);
     expect(ids(judgeRender(plan, read(moving, { sound: gap(20, 40) }), { sound: true, music: false }))).toEqual([]);
+    // A quiet room turned down low is still a room.
+    const room = read(moving).sound!.map((w, i) => (i >= 20 && i < 40 ? { rmsDb: -68, peakDb: -60 } : w));
+    expect(ids(judgeRender(plan, read(moving, { sound: room }), told))).toEqual([]);
   });
   it("tells clipping and a quiet mix without calling them render faults", () => {
     const hot = read(moving, { sound: read(moving).sound!.map((w, i) => (i % 10 === 0 ? { rmsDb: -12, peakDb: 0 } : w)) });

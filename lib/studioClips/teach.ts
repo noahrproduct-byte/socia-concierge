@@ -72,7 +72,7 @@ export function editFrames<T extends { t: number }>(clips: { id: string; frames:
 export const CONTINUOUS_GAP_SEC = 0.75;
 
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
-export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean): S[] {
+export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
   const out: S[] = [];
   for (const s of segments) {
     const prev = out[out.length - 1];
@@ -82,7 +82,7 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
     if (prev && prev.clipId === s.clipId && gap < CONTINUOUS_GAP_SEC && s.out > prev.in && !(gap > 0 && keepApart?.(prev, s))) {
       // A part of the take that is its own shot on purpose stays one (lib/studioClips/director.ts): a cut chosen there
       // keeps what it skips; a move or a speed of its own starts where the part before it ends, so nothing is skipped.
-      const why = apart(prev, s);
+      const why = apart(prev, s) ?? (heardApart && (prev.volume === 0) !== (s.volume === 0) ? "move" : null);
       if (why && s.in > prev.in && s.out - Math.max(prev.out, s.in) >= EDL_DEFAULTS.minSegmentSec) {
         if (why === "move") prev.out = Math.max(prev.out, s.in);
         out.push({ ...s, in: Math.max(prev.out, s.in) });
@@ -113,7 +113,7 @@ type Brand = { location: string | null; website: string | null | undefined };
  *  - the action's sound goes up front only when no one is talking.
  */
 export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationSec: number; words: { startMs: number }[] | null }[], raw: { location?: unknown; cta?: unknown } | null | undefined): Edl {
-  const out: Edl = { ...edl, segments: joinContinuous(edl.segments.map((s) => ({ ...s }))) };
+  const out: Edl = { ...edl, segments: joinContinuous(edl.segments.map((s) => ({ ...s })), undefined, Boolean(edl.read)) };
   // Pieces joined, and below a last shot that starts sooner, take the lines with them.
   out.text = linesAfterCut(edl, out).map((t) => ({ ...t }));
   out.segments.forEach((s, i) => { s.id = `s${i + 1}`; if (i === 0) delete s.transition; });

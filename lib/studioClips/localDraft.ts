@@ -11,8 +11,9 @@ const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 /** The clips' signed links last an hour (lib/studioClips/storage.ts): they are signed again after this long. */
 export const SOURCE_REFRESH_MS = 50 * 60 * 1000;
 
-export function writeLocalDraft(buildId: string, edl: Edl): void {
-  try { localStorage.setItem(KEY(buildId), JSON.stringify({ at: Date.now(), edl })); } catch { /* no storage */ }
+/** `seen`: the animations the screen had shown when the edit was kept (carry.ts designsSeen): one that landed since was never taken off in it. */
+export function writeLocalDraft(buildId: string, edl: Edl, seen: string[] = []): void {
+  try { localStorage.setItem(KEY(buildId), JSON.stringify({ at: Date.now(), edl, seen })); } catch { /* no storage */ }
 }
 
 export function clearLocalDraft(buildId: string): void {
@@ -32,6 +33,11 @@ export function readLocalDraft(buildId: string, current: Edl, now = Date.now()):
   } catch {
     return null;
   }
+}
+
+/** The animations that edit's screen had shown; none when it doesn't say. */
+export function localDraftSeen(buildId: string): string[] {
+  try { const j = JSON.parse(localStorage.getItem(KEY(buildId)) ?? "null") as { seen?: unknown } | null; return Array.isArray(j?.seen) ? j.seen.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
 }
 
 // ---- an export in flight ----

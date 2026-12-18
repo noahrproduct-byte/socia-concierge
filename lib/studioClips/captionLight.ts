@@ -21,10 +21,10 @@ const LOOKS = 10, WIDTH = 160, BUDGET_MS = 8000;
 
 export type LightSample = { clipId: string; clipSec: number };
 
-/** Whether these captions are white words with only a soft shadow around them: the ones a bright picture hides. "Plain", no edge at all, is somebody's choice and stays. */
+/** Whether these captions are white words with only a soft shadow around them: the ones a bright picture hides. An edge chosen for the captions (saved with the brand, or set in the editor), the soft shadow too, is somebody's choice and stays. */
 export function bareWhite(edl: Edl): boolean {
   const st = edl.style;
-  return Boolean(edl.captions && st && captionStyle(st.captions.preset).mark !== "motion" && st.captions.preset !== "boxed" && captionEdgeDrawn(st) === "shadow");
+  return Boolean(edl.captions && st && st.captions.textBox == null && captionStyle(st.captions.preset).mark !== "motion" && st.captions.preset !== "boxed" && captionEdgeDrawn(st) === "shadow");
 }
 
 /** The moments to look at: the middle of captions spread over the video, where footage of the cut is what shows behind them. */
@@ -71,7 +71,7 @@ export async function edgeWhereBright(edl: Edl, sources: Pick<BuildSource, "clip
     const v = document.createElement("video");
     v.crossOrigin = "anonymous"; v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = src.url;
     try {
-      await new Promise<void>((ok, bad) => { v.onloadeddata = () => ok(); v.onerror = () => bad(new Error("load")); });
+      await new Promise<void>((ok, bad) => { v.onloadeddata = () => ok(); v.onerror = () => bad(new Error("load")); setTimeout(() => bad(new Error("slow")), Math.max(0, until - performance.now())); });
       const k = Math.max(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
       for (const s of samples.filter((x) => x.clipId === clipId)) {
         if (signal?.aborted || performance.now() > until) break;

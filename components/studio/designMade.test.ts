@@ -24,11 +24,11 @@ it("designs, looks at the drawn frames, and hands on the reviewed cut", async ()
   expect(r).toMatchObject({ why: null, lost: 0, unchecked: false, made: 2 });
   expect(r.edl.scenes).toHaveLength(1);
   expect(designWarnings(r, 1)).toEqual([]);
-  expect(designNotes(r, 1)).toEqual(["SOCIA took 1 animation off after looking at it on your video."]);
+  expect(designNotes(r, 1)).toEqual(["1 animation was left out: it didn't work on your footage, or the part it was drawn for was cut."]);
 });
 it("says so when its own look took every one off, and when it found nothing that needed one", async () => {
   answers = [{ edl: cut(scene("a"), scene("b")) }, { edl: cut() }];
-  expect(designWarnings(await designMade(data), 0)).toEqual(["SOCIA had 2 animations for this video and took them off, because they didn't work there. This video has none."]);
+  expect(designWarnings(await designMade(data), 0)).toEqual(["The 2 animations for this video aren't in it: they didn't work on your footage, or the part they were drawn for was cut. This video has none."]);
   answers = [{ done: true, made: 0, moments: [{ at: 1 }] }];
   const r = await designMade(data);
   expect([designWarnings(r, 0), designNotes(r, 0)]).toEqual([[], ["SOCIA looked for a moment that needed an animation and found none in this video."]]);
@@ -73,17 +73,17 @@ it("counts the designs that came with a remade cut, and says how many had no pla
   answers = [{ done: true }];
   const edl = { ...cut(scene("a", true)), motionRun: { state: "done", at: "x", lost: 2 } };
   const r = await designMade({ build: { id: "b1", edl } } as unknown as BuildPlayerData);
-  expect(designNotes(r, 1)).toEqual(["2 animations from the last version didn't fit this cut and were left out."]);
+  expect(designNotes(r, 1)).toEqual(["2 animations were left out: they didn't work on your footage, or the part they were drawn for was cut."]);
 });
 it("says so beside the video when SOCIA's last check took off what its first look kept, or when nothing from the last version fits", async () => {
   answers = [{ edl: cut(scene("a"), scene("b"), scene("c")) }, { edl: cut(scene("a", true), scene("b", true)) }];
   const r = await designMade(data);
-  expect(designWarnings(r, 0)).toEqual(["SOCIA had 3 animations for this video and took them off, because they didn't work there. This video has none."]);
+  expect(designWarnings(r, 0)).toEqual(["The 3 animations for this video aren't in it: they didn't work on your footage, or the part they were drawn for was cut. This video has none."]);
   expect(designNotes(r, 0)).toEqual([]);
-  expect(designNotes(r, 1)).toEqual(["SOCIA took 2 animations off after looking at them on your video."]);
+  expect(designNotes(r, 1)).toEqual(["2 animations were left out: they didn't work on your footage, or the part they were drawn for was cut."]);
   answers = [{ done: true, lost: 2 }];
   const none = await designMade(data);
-  expect(designWarnings(none, 0)).toEqual(["The 2 animations from the last version didn't fit this cut, so this video has none."]);
+  expect(designWarnings(none, 0)).toEqual(["The 2 animations for this video aren't in it: they didn't work on your footage, or the part they were drawn for was cut. This video has none."]);
 });
 it("says so when one was never looked at, whatever stopped it: a failed review, frames that can't be drawn, or an earlier make", async () => {
   const said = async () => designWarnings(await designMade(data, { again: [] }), 1);

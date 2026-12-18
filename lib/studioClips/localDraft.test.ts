@@ -1,6 +1,6 @@
 // BUG-10: an unsaved edit survives a reload.
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearLocalDraft, readLocalDraft, writeLocalDraft } from "./localDraft";
+import { clearLocalDraft, localDraftSeen, readLocalDraft, writeLocalDraft } from "./localDraft";
 import type { Edl } from "./types";
 
 const base: Edl = { version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 5, max: 10 }, segments: [{ id: "s1", clipId: "c1", in: 0, out: 3, role: "opener", note: "" }], text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [] };
@@ -24,9 +24,16 @@ describe("local draft", () => {
     writeLocalDraft("b4", { ...base, segments: [] });
     expect(readLocalDraft("b4", base)).toBeNull();
   });
+  it("says which animations its screen had shown, and none for an edit kept before it did", () => {
+    writeLocalDraft("b6", { ...base, caption: "x" }, ["m1", "m2"]);
+    expect(localDraftSeen("b6")).toEqual(["m1", "m2"]);
+    writeLocalDraft("b7", { ...base, caption: "x" });
+    expect([localDraftSeen("b7"), localDraftSeen("never kept")]).toEqual([[], []]);
+  });
   it("is safe without storage", () => {
     (globalThis as { localStorage?: unknown }).localStorage = undefined;
     expect(() => writeLocalDraft("b5", base)).not.toThrow();
     expect(readLocalDraft("b5", base)).toBeNull();
+    expect(localDraftSeen("b5")).toEqual([]);
   });
 });

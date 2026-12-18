@@ -313,7 +313,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   const min = EDL_DEFAULTS.minSegmentSec;
 
   let segments = edl.segments.map((s) => ({ ...s }));
-  const joined = joinContinuous(segments, (prev, s) => speechJump(byId.get(s.clipId)?.words, prev.out, s.in));
+  const joined = joinContinuous(segments, (prev, s) => speechJump(byId.get(s.clipId)?.words, prev.out, s.in), Boolean(edl.read));
   if (joined.length < segments.length) {
     fixed.push(`joined ${segments.length - joined.length} piece${segments.length - joined.length === 1 ? "" : "s"} of the same shot back together so the picture doesn't stutter`);
     segments = joined;
@@ -354,7 +354,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       prev.out = r2(s.in - CHECK.sameTakeGapSec);
       fixed.push(`${label(prev.clipId)} ends at ${fmtClock(prev.out)}, so the last shot doesn't jump a second inside one moving shot`);
       smooth.push(s);
-    } else if (apart(prev, s)) {
+    } else if (apart(prev, s) || (edl.read && (prev.volume === 0) !== (s.volume === 0))) {
       // Two parts with their own moves, chosen for a reason: the take plays through and each keeps its own.
       prev.out = s.in;
       fixed.push(`played ${label(s.clipId)} through to ${fmtClock(s.in)} instead of skipping a second inside it`);

@@ -19,7 +19,9 @@ Decide what kind of video this is before anything else, from the footage, the wo
 - read.carrier: what the viewer stays for in THIS video: ${Object.entries(CARRIERS).map(([id, what]) => `"${id}" (${what})`).join(", ")}.
 - read.aim: who it is for and what it should leave them with, in one sentence. Never a fact nobody gave you.
 - read.why: what you saw, heard or read that says so.
-- read.hide: what the person says must not be seen, each as the one or two words this footage's notes use for it ("notebook", "kitchen"), or [] when they say nothing of the kind. Read what they mean: "don't cut out the dough", "don't show the dough for too long" and "skip straight to the dough" hide nothing.
+- read.hide: what the person says must not be seen, each as the one or two words this footage's notes use for it ("notebook", "kitchen"), or [] when they say nothing of the kind. Read what they mean: "don't cut out the dough", "don't show the dough for too long" and "skip straight to the dough" hide nothing, and neither does a step in what is made ("take out the bread and slice it").
+- read.show: when you are told what was not to be shown before this change, the things on that list they now ask to see, each exactly as it is named there. Else [].
+- read.pauses: "out" only when they ask for every pause or silence in the talking to go, or for jump cuts, however they put it. "natural" when they don't, and when they ask for the opposite ("no jump cuts", "keep the pauses").
 - read.quiet: the stretches where nobody speaks that this video needs for what they show, each with its clip and clip seconds: the stare before the laugh, the pour between two sentences, the drag across the screen. Other silences between words are shortened or cut out as dead air, so one you want and don't name can be lost. [] when nobody speaks, or when every pause is only a pause.
 Then edit it the way that kind is edited. The house shapes above give usual numbers; where those, or a general rule, and the kind's own way disagree, the kind wins, and the request wins over both.
 

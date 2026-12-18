@@ -148,4 +148,10 @@ describe("one continuous stretch stays one shot", () => {
     const out = joinContinuous([seg("a", 1, 3), { ...seg("b", 3.1, 5), clipId: "other" }]);
     expect(out).toHaveLength(2);
   });
+  it("keeps a shot chosen to play silent apart from the one that is heard beside it, only where the kind was read", () => {
+    const two = (a?: number, b?: number) => [{ clipId: "c", in: 0, out: 4, ...(a === 0 ? { volume: 0 } : {}) }, { clipId: "c", in: 4.2, out: 9, ...(b === 0 ? { volume: 0 } : {}) }];
+    expect(joinContinuous(two(0), undefined, true)).toEqual([{ clipId: "c", in: 0, out: 4.2, volume: 0 }, { clipId: "c", in: 4.2, out: 9 }]);
+    expect(joinContinuous(two(undefined, 0), undefined, true)).toHaveLength(2);
+    expect([joinContinuous(two(0, 0), undefined, true).length, joinContinuous(two(), undefined, true).length, joinContinuous(two(0)).length]).toEqual([1, 1, 1]);
+  });
 });

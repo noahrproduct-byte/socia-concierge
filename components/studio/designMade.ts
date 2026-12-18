@@ -44,7 +44,7 @@ export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSi
   if (!first) return out({ why: "dropped" });
   if (!first.ok) return out(first.j.failed ? { why: "failed" } : { why: "refused", said: first.j.error ?? null });
   // "before" after a drop is this same try, whose answer was lost on the way.
-  if (!first.j.edl) return out({ why: first.j.failed ? (first.j.failed === "before" && !first.dropped ? "before" : "failed") : first.j.late ? "late" : null, ...(first.j.lost ? { lost: first.j.lost } : {}), none: !first.j.failed && !first.j.late && Array.isArray(first.j.moments) && !designs(edl).length });
+  if (!first.j.edl) return out({ made: designs(edl).length, why: first.j.failed ? (first.j.failed === "before" && !first.dropped ? "before" : "failed") : first.j.late ? "late" : null, ...(first.j.lost ? { lost: first.j.lost } : {}), none: !first.j.failed && !first.j.late && Array.isArray(first.j.moments) && !designs(edl).length });
   edl = first.j.edl;
   const drawn = designs(edl).length;
   const picks = reviewPicks(designs(edl).filter((s) => !s.motion!.reviewed));
@@ -66,9 +66,8 @@ export function designWarnings(o: DesignOutcome, shown: number): string[] {
     : o.why === "refused" ? `SOCIA didn't design animations for this video.${o.said ? ` ${o.said}` : ""}`
     : o.why === "dropped" ? "The connection was lost while the animations were being designed, so this video has none. If SOCIA finishes them, you'll see them when you open the video in the editor."
     : o.why === "late" ? "SOCIA was still designing the animations when it made this video, so it has none. If they get finished, you'll see them when you open the video in the editor."
-    // Taken off by SOCIA's close look at them, or by its check of the finished video: none of them is left either way.
-    : o.made ? `SOCIA had ${o.made} animation${o.made === 1 ? "" : "s"} for this video and took ${o.made === 1 ? "it" : "them"} off, because ${o.made === 1 ? "it" : "they"} didn't work there. This video has none.`
-    : o.lost ? `${o.lost === 1 ? "The animation" : `The ${o.lost} animations`} from the last version didn't fit this cut, so this video has none.`
+    // However each was lost (SOCIA's close look, its check of the finished video, a trim of its footage): one true number.
+    : o.made + o.lost ? `${o.made + o.lost === 1 ? "The animation for this video isn't" : `The ${o.made + o.lost} animations for this video aren't`} in it: ${o.made + o.lost === 1 ? "it" : "they"} didn't work on your footage, or the part ${o.made + o.lost === 1 ? "it was" : "they were"} drawn for was cut. This video has none.`
     : null;
   return [
     ...(why ? [why] : []),
@@ -78,10 +77,9 @@ export function designWarnings(o: DesignOutcome, shown: number): string[] {
 
 /** The rest of what SOCIA did about them, for its list. */
 export function designNotes(o: DesignOutcome, shown: number): string[] {
-  const off = shown ? Math.max(0, o.made - shown) : 0;
+  const left = shown ? Math.max(0, o.made + o.lost - shown) : 0;
   return [
     ...(!shown && o.none ? ["SOCIA looked for a moment that needed an animation and found none in this video."] : []),
-    ...(off ? [`SOCIA took ${off} animation${off === 1 ? "" : "s"} off after looking at ${off === 1 ? "it" : "them"} on your video.`] : []),
-    ...(shown && o.lost ? [`${o.lost} animation${o.lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${o.lost === 1 ? "was" : "were"} left out.`] : []),
+    ...(left ? [`${left} animation${left === 1 ? " was" : "s were"} left out: ${left === 1 ? "it" : "they"} didn't work on your footage, or the part ${left === 1 ? "it was" : "they were"} drawn for was cut.`] : []),
   ];
 }

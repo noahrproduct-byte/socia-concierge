@@ -10,7 +10,7 @@ const REACH_SEC = 1.5;
 const ROOM_SEC = 0.08;
 
 /** "Dr. Smith", "J. Cole" and "a.m." go on after their full stop. */
-const SHORTENED = /^["'“‘(]*(?:dr|mr|mrs|ms|prof|st|jr|sr|vs|etc|no|approx|inc|ltd|co|[a-z]|(?:[a-z]\.)+[a-z])\.$/i;
+const SHORTENED = /^["'“‘(]*(?:dr|mr|mrs|ms|prof|st|jr|sr|vs|etc|approx|inc|ltd|co|[a-z]|(?:[a-z]\.)+[a-z])\.$/i;
 const ends = (w: TranscriptWord) => /[.?!]["'”’)]*$/.test(w.text.trim()) && !SHORTENED.test(w.text.trim());
 /** Said in one breath: a word on its own after a silence is a line of its own ("Bye"), never a stray one. */
 const BREATH_SEC = 0.7;

@@ -73,7 +73,7 @@ import { isGraphicsLost, renderErrorCopy } from "@/lib/studioClips/renderErrors"
 import { emphasisLabels, pickEmphasis } from "@/lib/studioClips/emphasis";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
 import { bestMomentFor } from "@/lib/studioClips/rank";
-import { readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
+import { localDraftSeen, readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
 import ThemesPanel from "./ThemesPanel";
 import EffectsPanel from "./EffectsPanel";
 import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
@@ -808,7 +808,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // closes, so a reload or a closed tab never loses work; an export in progress warns too.
   useEffect(() => {
     if (fixture) return;
-    if (dirty && edl) writeLocalDraft(buildId, edl);
+    if (dirty && edl) writeLocalDraft(buildId, edl, [...new Set([...designsShown.current, ...designsSeen(edl)])]);
   }, [dirty, edl, buildId, fixture]);
   const exporting = exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error" && exp.phase !== "review";
   useEffect(() => {
@@ -818,7 +818,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting]);
   // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
-  const takeLocalDraft = () => { if (localDraft) { sociaWork(); commit(localDraft); setLocalDraft(null); } };
+  const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(localDraftSeen(buildId)); sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);

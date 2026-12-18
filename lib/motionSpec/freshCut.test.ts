@@ -150,7 +150,7 @@ describe("SOCIA's corrections after watching the video it made", () => {
 describe("designs made inside Make (STUDIO_CRAFT)", () => {
   const design = (id: string, atSec = 1, reviewed = true) => ({ id, kind: "line", text: id, atSec, dur: 2, motion: { v: 1, why: id, ...(reviewed ? { reviewed: true } : {}) } });
   const at = (state: string, scenes: object[] = [], extra: object = {}) => ({ ...made(), scenes, motionRun: { state, at: "x", ...extra } });
-  const again = async (opts: { none?: boolean; over?: "mine"; change?: Partial<Edl>; asked?: string } = {}) => saveBuildEdl(db() as never, OWNER, null, "b-1", { ...made(), ...opts.change }, undefined, "make", opts.over, { noDesigns: opts.none, asked: opts.asked });
+  const again = async (opts: { none?: boolean; over?: "mine"; change?: Partial<Edl>; asked?: string; unseen?: { hide: string[]; show: string[] } } = {}) => saveBuildEdl(db() as never, OWNER, null, "b-1", { ...made(), ...opts.change }, undefined, "make", opts.over, { noDesigns: opts.none, asked: opts.asked, unseen: opts.unseen });
   const shown = () => ((row.edl as Edl).scenes ?? []).filter((s) => s.motion).map((s) => s.text);
   beforeEach(() => { vi.stubEnv("STUDIO_CRAFT", "1"); vi.stubEnv("STUDIO_MAKE_REVIEW", "1"); });
 
@@ -374,11 +374,11 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
     more = []; talking = { ...clip, card: { subject: "desk", action: "writing", setting: "office", people: "one", moments: [{ start: 1, end: 3, label: "writing in a notebook", strength: "strong" }, { start: 5, end: 7, label: "the window", strength: "strong" }], speech: { present: false, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", notes: [] }, tags: [], openerCandidate: true, model: "x", createdAt: "x" } };
     stored();
     const covers = () => ((row.edl as Edl).covers ?? []).map((c) => [c.start, c.end]);
-    await again({ asked: "leave out the notebook" });
+    await again({ asked: "leave out the notebook", unseen: { hide: ["notebook"], show: [] } });
     expect(covers()).toEqual([[1, 3]]);
-    await again({ change: row.edl as Edl, asked: "don't cut out the window" });
+    await again({ change: row.edl as Edl, asked: "don't cut out the window", unseen: { hide: [], show: [] } });
     expect(covers()).toEqual([[1, 3]]);
-    await again({ change: row.edl as Edl, asked: "show the notebook again" });
+    await again({ change: row.edl as Edl, asked: "people can see the notebook now", unseen: { hide: [], show: ["notebook"] } });
     expect(covers()).toEqual([]);
     talking = null;
   });
@@ -387,11 +387,20 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
     more = []; const moment = (label: string, start: number, end: number) => ({ start, end, label, strength: "strong" });
     talking = { ...clip, card: { subject: "desk", action: "writing", setting: "office", people: "one", moments: [moment("writing in a notebook", 1, 3), moment("dough beside the notebook", 5, 7)], speech: { present: false, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", note: "" } } };
     stored();
-    const covers = async (asked: string) => { await again({ asked }); return ((row.edl as Edl).covers ?? []).map((c) => [c.start, c.end]); };
-    for (const asked of ["leave out the notebook", "leave out the notebook", "faster"]) expect([asked, await covers(asked)]).toEqual([asked, [[1, 3], [5, 7]]]);
+    const covers = async (asked: string, hide: string[] = [], show: string[] = []) => { await again({ asked, unseen: { hide, show } }); return ((row.edl as Edl).covers ?? []).map((c) => [c.start, c.end]); };
+    for (const asked of ["leave out the notebook", "leave out the notebook", "faster"]) expect([asked, await covers(asked, asked === "faster" ? [] : ["notebook"])]).toEqual([asked, [[1, 3], [5, 7]]]);
     // One thing seen again leaves what else is hidden covered, where both are in the picture.
-    expect(await covers("hide the dough")).toEqual([[1, 3], [5, 7]]);
-    expect(await covers("show the notebook again")).toEqual([[5, 7]]);
+    expect(await covers("hide the dough", ["dough"])).toEqual([[1, 3], [5, 7]]);
+    expect(await covers("show the notebook again", [], ["notebook"])).toEqual([[5, 7]]);
+    expect(hidesOf(row.edl as Edl)).toEqual(["dough"]);
+    // The first request sent again as it was never hides what they asked to see since; new words about it do.
+    row.edl = { ...(row.edl as Edl), brief: { prompt: "Don't show the notebook. Keep it short.", reference: null, referenceName: null } };
+    expect(await covers("Don't show the notebook. Keep it short.", ["notebook"])).toEqual([[5, 7]]);
+    row.edl = { ...(row.edl as Edl), brief: { prompt: "Don't show the notebook. Keep it short.", reference: null, referenceName: null } };
+    expect(await covers("No notebook, please.", ["notebook"])).toEqual([[1, 3], [5, 7]]);
+    await covers("show the notebook again", [], ["notebook"]);
+    // The model's reading was lost: what they typed is never guessed at, and what was hidden stays hidden.
+    await again({ asked: "take out the notebook and slice it" });
     expect(hidesOf(row.edl as Edl)).toEqual(["dough"]);
     talking = null;
   });

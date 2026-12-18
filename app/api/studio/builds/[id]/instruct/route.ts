@@ -7,6 +7,8 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMiss
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import type { InstructClip } from "@/lib/studioClips/instruct";
 import { runInstruct } from "@/lib/studioClips/instructRun";
+import { craftOn } from "@/lib/editingCraft/flag";
+import { hidesOf } from "@/lib/studioClips/oneClip";
 import { playlistForEdit } from "@/lib/music/tracks";
 import { noteLesson } from "@/lib/studioClips/lessons";
 import type { Edl } from "@/lib/studioClips/types";
@@ -29,7 +31,7 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
   if (forbidden) return forbidden;
   // typed: the person's own words when the instruction carries more (the editor's settings); "" when SOCIA wrote the request.
   // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now).
-  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first"; chip?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first"; chip?: boolean; /** the make screen: all the person typed for this video, read for footage they don't want seen (STUDIO_CRAFT) */ own?: string } | null;
   const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
   if (!instruction || !body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "Say what to change, in a sentence or two." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
@@ -52,7 +54,9 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
     // Only SOCIA's own step while the video is being made ("first"): what a person asks for later is their edit.
     if (body.noRemake === "first") recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: data.build.projectId, buildId: id });
     cutReceived(body.edl, { instruction });
-    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "" });
+    const own = body.noRemake === "first" && typeof body.own === "string" && craftOn(ctx.ownerId) ? body.own.trim() : "";
+    const unseen = own ? { typed: own, hidden: hidesOf(data.build.edl), shows: [...cards.values()].flatMap((c) => (c?.moments ?? []).map((m) => m.label)) } : undefined;
+    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "" });
     cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
     if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);

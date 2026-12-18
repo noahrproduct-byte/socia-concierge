@@ -1,6 +1,7 @@
 // Make it again with the craft guide on (regenerateBuild, the model's answer stood in for): what the person types for
 // the new version is heard by every step, and what they said not to show stays unseen. Third review, 2026-12-18.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { soundAnswer } from "@/lib/editingCraft/read";
 import type { AccountContext, EdlVariant } from "./analysis";
 import { technicalFindings } from "./finishedReview";
 import { hidesOf } from "./oneClip";
@@ -8,7 +9,7 @@ import { edlDurationSec } from "./edl";
 import type { Edl, TranscriptWord } from "./types";
 
 let answer: object = {}, variant: EdlVariant | undefined;
-vi.mock("./analysis", async (real) => ({ ...(await real<typeof import("./analysis")>()), opportunityEdl: async (_o: unknown, _c: unknown, _a: unknown, v?: EdlVariant) => { variant = v; return { raw: structuredClone(answer), model: "TEST" }; } }));
+vi.mock("./analysis", async (real) => ({ ...(await real<typeof import("./analysis")>()), opportunityEdl: async (_o: unknown, _c: unknown, _a: unknown, v?: EdlVariant) => { variant = v; return { raw: soundAnswer(structuredClone(answer) as { segments: object[] }), model: "TEST" }; } }));
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
 const say = (line: string, at: number): TranscriptWord[] => line.split(" ").map((text, i) => ({ text, startMs: Math.round((at + i * 0.31) * 1000), endMs: Math.round((at + i * 0.31 + 0.27) * 1000), confidence: 1 }));
 const words = [...say("We make the sauce here every single morning before anyone is up.", 0.2), ...say("And then it goes straight over the noodles for you.", 10)];
@@ -49,13 +50,16 @@ describe("made again", () => {
   it("a silent pour stays, and goes when they type that every pause should", async () => {
     const whole = edlDurationSec(await again("more energy"));
     expect(whole).toBeGreaterThan(12);
-    for (const ask of ["cut out every pause", "jump cuts please", "get rid of all the silences"]) expect([ask, edlDurationSec(await again(ask)) < whole - 4]).toEqual([ask, true]);
-    for (const ask of ["don't cut out every pause", "no jump cuts please"]) expect([ask, edlDurationSec(await again(ask))]).toEqual([ask, whole]);
+    answer = raw(read({ pauses: "out" }));
+    expect(edlDurationSec(await again("get rid of every silence"))).toBeLessThan(whole - 4);
+    answer = raw(read());
+    for (const ask of ["don't cut out every pause", "I hate jump cuts"]) expect([ask, edlDurationSec(await again(ask))]).toEqual([ask, whole]);
   });
   it("what the brief said not to show stays covered in the main picture, until they ask to see it", async () => {
     const covered = (e: Edl) => (e.covers ?? []).some((c) => c.start <= 4 && c.end >= 10);
     const first = await again("make it faster");
     expect([hidesOf(first), covered(first), variant?.hides]).toEqual([["notebook"], true, ["notebook"]]);
+    answer = raw(read({ show: ["notebook"] }));
     const seen = await again("show the notebook again");
     expect([hidesOf(seen), seen.covers]).toEqual([[], undefined]);
     // The brief still says it; the model reading it again does not bring it back.
@@ -68,8 +72,8 @@ describe("made again", () => {
     row = { ...row, edl: { ...(row.edl as Edl), brief: { prompt: "Make a Reel. Keep our recipe private.", reference: null, referenceName: null }, hides: ["sauce"] } };
     const covered = (e: Edl) => (e.covers ?? []).length > 0;
     expect(covered(await again("slower"))).toBe(true);
-    answer = raw(read());
-    expect(hidesOf(await again("show the sauce again"))).toEqual([]);
+    answer = raw(read({ show: ["sauce"] }));
+    expect(hidesOf(await again("people can see the sauce now"))).toEqual([]);
     answer = raw(read({ hide: ["sauce"] }));
     const later = await again("faster");
     expect([hidesOf(later), covered(later)]).toEqual([[], false]);
@@ -80,7 +84,15 @@ describe("made again", () => {
     const shown = (e: Edl) => technicalFindings(e, clips).some((f) => f.id.startsWith("footage-shown"));
     const bare = (e: Edl): Edl => { const { covers: _c, ...rest } = e; void _c; return rest; };
     expect(shown(bare(await again("faster")))).toBe(true);
+    answer = raw(read({ show: ["notebook"] }));
     expect(shown(await again("show the notebook again"))).toBe(false);
+  });
+  it("a shot chosen to play silent and the line right after it in the same take each keep their own sound", async () => {
+    const heard = async (a: string, b: string) => { answer = { ...raw(read()), segments: [{ clipId: "clip-a", in: 0.1, out: 4, role: "opener", note: "", sound: a }, { clipId: "clip-a", in: 4.2, out: 13.2, role: "close", note: "", sound: b }] }; return (await again("faster")).segments.map((x) => [x.in < 4 ? "first" : "second", x.volume === 0]); };
+    const first = await heard("off", "normal"), second = await heard("normal", "off");
+    for (const [who, silent] of first) expect([who, silent]).toEqual([who, who === "first"]);
+    for (const [who, silent] of second) expect([who, silent]).toEqual([who, who === "second"]);
+    expect([new Set(first.map((x) => x[0])).size, new Set(second.map((x) => x[0])).size]).toEqual([2, 2]);
   });
   it("a shot ends with its sentence, not on the first word of the next one", async () => {
     answer = { ...raw(read()), segments: [{ clipId: "clip-a", in: 0.1, out: 4, role: "opener", note: "" }, { clipId: "clip-a", in: 9.2, out: 13.2, role: "close", note: "" }] };

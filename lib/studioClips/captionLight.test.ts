@@ -20,7 +20,7 @@ describe("white captions on a bright picture", () => {
   });
   it("leaves captions that have an edge or a box, a chosen plain look, no captions, and a cut whose kind was not read", () => {
     const st = (c: object) => ({ ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, ...c } }) as typeof CLEAN_STYLE;
-    for (const e of [cut({}, st({ textBox: "outline" })), cut({}, st({ box: true })), cut({}, st({ textBox: "plain" })), cut({ captions: null })]) expect([bareWhite(e), edgedForLight(e, [1, 1, 1]), lightSamples(e, { a: words })]).toEqual([false, null, []]);
+    for (const e of [cut({}, st({ textBox: "outline" })), cut({}, st({ box: true })), cut({}, st({ textBox: "plain" })), cut({}, st({ textBox: "none" })), cut({ captions: null })]) expect([bareWhite(e), edgedForLight(e, [1, 1, 1]), lightSamples(e, { a: words })]).toEqual([false, null, []]);
     expect([edgedForLight(cut({ read: undefined }), [1, 1, 1]), lightSamples(cut({ read: undefined }), { a: words })]).toEqual([null, []]);
   });
   it("counts what white words are lost on: a white shirt, a pale wall, never skin or a street", () => {

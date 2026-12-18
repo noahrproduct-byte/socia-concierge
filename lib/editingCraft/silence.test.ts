@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { editSpeech } from "@/lib/studioClips/speech";
 import type { EdlSegment, TranscriptWord } from "@/lib/studioClips/types";
-import { everyPauseOut, paceFor, seenIn, silenceShows } from "./silence";
+import { paceFor, seenIn, silenceShows } from "./silence";
 
 const say = (line: string, at: number): TranscriptWord[] => line.split(" ").map((text, i) => ({ text, startMs: Math.round((at + i * 0.31) * 1000), endMs: Math.round((at + i * 0.31 + 0.27) * 1000), confidence: 1 }));
 /** One take: a sentence, six seconds of nothing said, another sentence. */
@@ -28,19 +28,21 @@ describe("a silence in a video people watch for more than its words", () => {
     expect(kept(read("food", "action"), "slices the pizza", null, WORDS, { start: 4.5, end: 10.9 })).toBeGreaterThan(13);
   });
   it("goes when the person asks for every pause out", () => {
-    expect(kept(read("screen_demo", "result"), "drags the post across the calendar", "cut out every pause", WORDS, { start: 4, end: 11.5 })).toBeLessThan(9);
+    expect(kept({ ...read("screen_demo", "result"), pauses: "out" }, "drags the post across the calendar", "cut out every pause", WORDS, { start: 4, end: 11.5 })).toBeLessThan(9);
   });
-  it("hears the ask however it is put, and the opposite of it", () => {
-    for (const p of ["cut every pause", "take every pause out", "get rid of every pause", "remove all the silences", "delete all the pauses", "no pauses please", "no dead air", "jump cuts please", "lots of jump cuts", "Cut every pause longer than 0.1 seconds.", "without any gaps", "Don't make it long. Cut every pause"]) expect([p, everyPauseOut(p)]).toEqual([p, true]);
-    for (const p of ["don't cut out every pause", "no jump cuts please", "please don\u2019t remove all the pauses", "I don't want any jump cuts", "avoid jump cuts", "without jump cuts", "never take every pause out", "make it faster", "keep the pauses", "cut every pause. Actually, don't cut every pause", "cut the part where I pause", null]) expect([p, everyPauseOut(p)]).toEqual([p, false]);
-    expect([paceFor(read("food", "action"), "no jump cuts", "tight"), paceFor(undefined, "no jump cuts", "tight")]).toEqual(["tight", "jump"]);
+  it("every pause goes when the model read that ask, or the setting says so, and never on a word alone", () => {
+    const line = "Make it fun.\n\nCut every pause longer than 0.1 seconds.", out = { ...read("food", "action"), pauses: "out" };
+    expect([paceFor(out, "take every pause out", "tight"), paceFor(read("food", "action"), line, "natural")]).toEqual(["jump", "jump"]);
+    for (const p of ["I hate jump cuts", "remove the jump cuts", "why did you cut all the pauses?", "trim it and leave all pauses", null]) expect([p, paceFor(read("food", "action"), p, "tight")]).toEqual([p, "tight"]);
+    // A cut whose kind was not read goes by the older words, as it always did.
+    expect([paceFor(undefined, "no jump cuts", "tight"), paceFor(undefined, "faster", "natural")]).toEqual(["jump", "natural"]);
   });
   it("stays where the model says the video needs it, whatever its moment is called or however much is said in it", () => {
     const quiet = [{ clipId: "a", start: 5.5, end: 10.7 }];
     for (const [kind, carrier, label] of [["skit", "joke", "man stares at the spraying sink"], ["food", "action", "explains and ices the cake"], ["advice", "words", "talks to the camera"]]) {
       expect([label, kept({ ...read(kind, carrier), quiet }, label) > 13]).toEqual([label, true]);
       expect([label, kept({ ...read(kind, carrier), quiet: [{ ...quiet[0], clipId: "b" }] }, label) < 9]).toEqual([label, true]);
-      expect([label, kept({ ...read(kind, carrier), quiet }, label, "cut out every pause") < 9]).toEqual([label, true]);
+      expect([label, kept({ ...read(kind, carrier), quiet, pauses: "out" }, label, "cut out every pause") < 9]).toEqual([label, true]);
     }
   });
 });

@@ -41,6 +41,8 @@ export const RENDER = {
   dropoutSec: 0.4,
   /** with no music, this long without any sound is told: it plays as a broken video */
   holeSec: 1.2,
+  /** nothing recorded at all: a room turned down low is quiet, never a hole */
+  holeDb: -80,
   /** a window whose sample peak reaches this is at full scale */
   fullScaleDb: -0.1,
   /** more windows at full scale than this is clipping */
@@ -153,7 +155,7 @@ export function judgeRender(plan: RenderPlan, read: FileRead, expect: { sound: b
       const need = Math.round(RENDER.holeSec / RENDER.windowSec), holes: [number, number][] = [];
       let from = -1;
       [...sound, null].forEach((w, i) => {
-        if (w && w.rmsDb <= RENDER.silentDb) { if (from < 0) from = i; return; }
+        if (w && w.rmsDb <= RENDER.holeDb) { if (from < 0) from = i; return; }
         if (from >= 0 && i - from >= need) holes.push([from * RENDER.windowSec, i * RENDER.windowSec]);
         from = -1;
       });

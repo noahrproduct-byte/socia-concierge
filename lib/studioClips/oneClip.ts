@@ -125,6 +125,8 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** The covers a cut needs for those stretches, in clip time, one per stretch of a clip the cut plays. */
+/** Every showing of a hidden thing is covered, in a video of many clips too (a cut made without the craft guide keeps its old limit, withCovers). */
+const COVERS_MAX = 40;
 export function coversFor(edl: Edl, spans: Map<string, Span[]>): EdlCover[] {
   const used = new Set(edl.segments.map((s) => s.clipId));
   return [...spans].filter(([id]) => used.has(id)).flatMap(([clipId, list]) => list.map((u) => ({ clipId, start: r2(u.start), end: r2(u.end), why: u.why }))).map((c, i) => ({ id: `cover-${i + 1}`, ...c }));
@@ -169,7 +171,7 @@ export function uncoveredShown(edl: Edl, spans: Map<string, Span[]>): { at: numb
 export function withCovers(edl: Edl, spans: Map<string, Span[]>): Edl {
   const add = coversFor(edl, spans).filter((n) => !(edl.covers ?? []).some((c) => c.clipId === n.clipId && c.start <= n.start && c.end >= n.end));
   if (!add.length) return edl;
-  return { ...edl, covers: [...(edl.covers ?? []), ...add].slice(0, 12).map((c, i) => ({ ...c, id: `cover-${i + 1}` })) };
+  return { ...edl, covers: [...(edl.covers ?? []), ...add].slice(0, edl.read ? COVERS_MAX : 12).map((c, i) => ({ ...c, id: `cover-${i + 1}` })) };
 }
 
 // ------------------------------------------------------------------ the brand's own spelling ----
@@ -240,7 +242,7 @@ export function coverNote(edl: Edl): string {
 /** Covers from anywhere (the browser, stored JSON), bounded, for clips the cut still has; undefined when none. */
 export function sanitizeCovers(v: unknown, clipIds: Set<string>): EdlCover[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const out = v.slice(0, 12).flatMap((c, i) => {
+  const out = v.slice(0, COVERS_MAX).flatMap((c, i) => {
     const o = c as Partial<EdlCover> | null;
     if (!o || typeof o.clipId !== "string" || !clipIds.has(o.clipId) || typeof o.start !== "number" || typeof o.end !== "number" || !Number.isFinite(o.start) || !Number.isFinite(o.end)) return [];
     const start = Math.max(0, o.start), end = Math.max(0, o.end);

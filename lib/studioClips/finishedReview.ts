@@ -35,7 +35,7 @@ import { clipLabel, type ClipCard, type Edl, type TranscriptWord } from "./types
 /** What must not be seen on this cut: as it stands now where the kind of video was read, since they may have asked to see it again; else from its request. */
 const hiddenOn = (edl: Edl): string[] => {
   const asked = edl.brief ? storedAskedOf(edl.brief) : null;
-  return edl.read ? hidesKept(edl) ?? askedToHide(asked, false) : hideTerms(asked);
+  return edl.read ? hidesKept(edl) ?? askedToHide(asked) : hideTerms(asked);
 };
 
 export type ReviewClip = {

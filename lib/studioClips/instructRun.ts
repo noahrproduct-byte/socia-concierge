@@ -6,21 +6,22 @@
 import { perUserLimit } from "@/lib/rateLimit";
 import { asksNumberEach, numberEachShot } from "./numberedPick";
 import { applyOps, describeCut, keepSaidFinals, type InstructClip } from "./instruct";
-import { opsFor } from "./instructModel";
+import { opsFor, type UnseenAsk } from "./instructModel";
+import type { Told } from "@/lib/editingCraft/unseen";
 import type { PlaylistTrack } from "./audioOps";
 import { askedGraphics } from "./askedGraphics";
 import type { Edl, RegenerateDirective } from "./types";
 
-export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; regenerateAsk?: string; changed: boolean };
+export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; regenerateAsk?: string; changed: boolean; /** what the model read about footage that must not be seen, when it was asked */ unseen?: Told };
 
 /**
  * One request carried out on a cut. `typed` is the person's own words when the instruction carries more, "" when SOCIA
  * wrote the request (then no graphics are made); `noRemake` when this cut can't be made again from here. */
-export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first"; playlist?: PlaylistTrack[]; /** the person asked for this on their finished cut: where they put the captions is theirs */ person?: boolean }): Promise<InstructRun> {
+export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first"; unseen?: UnseenAsk; playlist?: PlaylistTrack[]; /** the person asked for this on their finished cut: where they put the captions is theirs */ person?: boolean }): Promise<InstructRun> {
     const clips = args.clips;
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
-    const { ops, reply, rejected } = await opsFor(instruction, description, args.ownerId);
+    const { ops, reply, rejected, unseen } = await opsFor(instruction, description, args.ownerId, args.unseen);
     const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person ? args.typed ?? instruction : undefined, request: args.noRemake === "first" });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
     const done = [...result.done];
@@ -75,5 +76,5 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     }
     // The model's reply was written before the graphics were tried: when they weren't made, the reply says so instead.
     const said = graphicsLeft ? (done.length ? "Done, except what is listed below." : "Nothing changed: see below.") : reply || (done.length ? "Done." : "Nothing changed.");
-    return { edl, reply: said, done, skipped, regenerate, ...(regenerate && result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && Boolean(ops.length) };
+    return { edl, reply: said, done, skipped, regenerate, ...(regenerate && result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && Boolean(ops.length), ...(unseen ? { unseen } : {}) };
 }
