@@ -44,7 +44,7 @@ import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/s
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { sampleComposition } from "./sampleComposition";
 import { reviewPicks } from "@/lib/motionSpec/review";
-import { designBasis } from "@/lib/motionSpec/run";
+import { designBasis, withSeenRun } from "@/lib/motionSpec/run";
 import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
 import { mixTrackIds, moveClip, removeClip, splitClip, tidyMix, trimClip } from "@/lib/studioClips/audioMix";
@@ -761,7 +761,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: withSeenRun(body, data?.build.edl), ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }

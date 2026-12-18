@@ -39,8 +39,12 @@ export function seenIn(card: { moments?: { start: number; end: number; label: st
 export function silenceShows(read: unknown, clips: Pick<ClipForEdl, "id" | "seen">[], /** what the person asked for */ asked?: string | null): ((clipId: string, from: number, to: number) => boolean) | null {
   const r = cleanRead(read);
   if (!r || (asked && ASKS_EVERY_PAUSE.test(asked))) return null;
+  const within = (list: { start: number; end: number }[], from: number, to: number) => list.some((m) => Math.min(m.end, to) - Math.max(m.start, from) >= (to - from) * 0.6);
+  // The model saw the footage and says which silences the video needs: a stare between two lines, a pour somebody talks
+  // at both ends of. What a moment's label and its share of speech can tell only adds to that.
+  const needed = (clipId: string, from: number, to: number) => within((r.quiet ?? []).filter((q) => q.clipId === clipId), from, to);
   const kind: Kind = KINDS[r.kind], also: Kind | null = r.also ? KINDS[r.also] : null;
-  if (kind.carrier === "words" && r.carrier === "words" && (also?.carrier ?? "words") === "words") return null;
+  if (kind.carrier === "words" && r.carrier === "words" && (also?.carrier ?? "words") === "words") return r.quiet?.length ? needed : null;
   const seen = new Map(clips.map((c) => [c.id, c.seen ?? []]));
-  return (clipId, from, to) => (seen.get(clipId) ?? []).some((m) => Math.min(m.end, to) - Math.max(m.start, from) >= (to - from) * 0.6);
+  return (clipId, from, to) => needed(clipId, from, to) || within(seen.get(clipId) ?? [], from, to);
 }

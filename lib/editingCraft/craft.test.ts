@@ -144,6 +144,18 @@ describe("the switch", () => {
     expect(on).toContain("Length and pace: as this kind of video is edited"); expect(on).toContain("Never force a video into one:"); expect(on).toContain("What held across those shapes:");
     const props = (create.mock.calls.at(-1)![0] as { output_config: { format: { schema: { properties: { genre: { enum: string[] } } } } } }).output_config.format.schema.properties;
     expect(props.genre.enum).toContain("none");
+    // SOCIA's own ask was told to every customer; an ad nobody asks in had two rules for its ending (2026-12-18).
+    expect(off).toContain("comment SOCIA for early access"); expect(on).not.toContain("early access");
+    for (const now of ["an ad whose ask nobody says out loud", "read.hide: what the person says must not be seen", "read.quiet: the stretches where nobody speaks"]) { expect(on).toContain(now); expect(off).not.toContain(now); }
+  });
+  it("with it on, what is heard of each shot is one answer of three, and off stays a yes or no", async () => {
+    create.mockReset(); create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ segments: ["normal", "action", "off"].map((sound) => ({ clipId: "a", in: 0, out: 1, sound })) }) }], usage: {} });
+    const go = async () => { const { raw } = await opportunityEdl(FIXTURE_OPP, FIXTURE_CLIPS, FIXTURE_ACCT, undefined, FIXTURE_BRIEF, null, undefined); const p = create.mock.calls.at(-1)![0] as { output_config: { format: { schema: { properties: { segments: { items: { properties: { sound: object } } } } } } } }; return { raw, sound: p.output_config.format.schema.properties.segments.items.properties.sound }; };
+    expect((await go()).sound).toEqual({ type: "boolean" });
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    const on = await go();
+    expect(on.sound).toEqual({ type: "string", enum: ["normal", "action", "off"] });
+    expect(on.raw.segments.map((s) => [s.sound, s.volume])).toEqual([[false, undefined], [true, undefined], [false, 0]]);
   });
 });
 

@@ -101,7 +101,8 @@ export function withPaidDesigns(edl: Edl, stored: Edl, place: (bare: Edl, design
  * of the person's. A design still on the cut sent stays with its footage, wherever that moved; where its footage no
  * longer plays as it did it is kept aside, for the next make to take back (`lost` counts it, so it can be said). One
  * the cut sent no longer has was taken off: by SOCIA, it is kept aside in case the correction is taken back (`off`); by
- * the person, it is gone. `unseen`: the cut sent was made before the designs landed (their answer was lost on the way),
+ * the person, it is gone. `unseen`: the cut sent was made before the designs landed (their answer was lost on the way, or
+ * it comes from a tab opened before),
  * so a design missing from it was never taken off by anyone.
  */
 export function savedDesigns(edl: Edl, sent: EdlScene[] | undefined, stored: Edl, by: { socia: boolean; unseen?: boolean }): Edl {

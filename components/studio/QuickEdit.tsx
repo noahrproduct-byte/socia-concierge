@@ -77,13 +77,13 @@ import {
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
-import { designMade, designNotes, type DesignOutcome } from "./designMade";
+import { designMade, designNotes, designWarnings, type DesignOutcome } from "./designMade";
 import { runOf } from "@/lib/motionSpec/run";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
 type Stage = "setup" | "upload" | "words" | "picture" | "cut" | "render" | "check" | "done" | "error";
-type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
+type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; /** what to know about its animations before posting (designMade.ts) */ designs: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
 /** Create post for a saved draft; "now" opens it set to Publish now (still confirmed there). */
 const createHref = (postId: string, next: "schedule" | "now") => `/create?post=${encodeURIComponent(postId)}${next === "now" ? "&intent=now" : ""}`;
 
@@ -783,7 +783,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setResult({
         creative: choice.creative, ref: choice.ref?.name ?? null, voice: Boolean(kept.voiceover?.on && kept.voiceover.lines.some((l) => l.path)), voiceNote,
         buildId: id, title, blob: out.blob, url, rawUrl: data.sources.length === 1 ? data.sources[0].url : null, stats: st, clips: data.sources.length, clipsUsed: used, picture: viaPicture.current, prompt: choice.prompt.trim(), fx: choice.fx,
-        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...leftOutNotes(out)], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
+        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...leftOutNotes(out)], designs: designed ? designWarnings(designed, animated) : [], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
       });
       setStage("done");
       onRunning?.(false);
@@ -1244,6 +1244,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             <motion.h2 id="qe-done" {...rise(1)}>{v?.state === "needs_work" ? <>Your video needs <em>more work.</em></> : v?.state === "not_checked" ? <>Your video is <em>made, not checked.</em></> : <>Your video is <em>ready.</em></>}</motion.h2>
             <motion.p className="qe-meta" {...rise(2)}>{result.title} · {result.width} × {result.height} · {(result.blob.size / 1048576).toFixed(1)} MB · {lookName}{result.music ? ` · ${result.music}` : ""}</motion.p>
             {v && <MakeVerdictNote verdict={v} />}
+            {result.designs.map((w) => <p key={w} className="qe-err" role="status"><AlertTriangle size={14} aria-hidden /><span>{w}</span></p>)}
             <motion.dl className="qe-tiles" {...rise(3)}>
               <div><dt>{result.picture ? "Footage to video" : "Runtime"}</dt><dd>{result.picture ? <><s>{clock(s.rawSec)}</s> {clock(s.cutSec)}</> : <><s>{secs(s.rawSec)}</s> {secs(s.cutSec)}</>}</dd></div>
               {result.picture

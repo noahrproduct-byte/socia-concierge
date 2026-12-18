@@ -144,7 +144,8 @@ export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationS
   const speaks = cutSpeaks(out.segments, Object.fromEntries(clips.map((c) => [c.id, c.words])));
   if (speaks || !out.segments.some((s) => s.sound)) {
     delete out.actionSound;
-    out.segments.forEach((s) => { delete s.sound; });
+    // Where the kind of video was read, the sound was decided shot by shot: the thud of a fall stays in a cut where somebody also talks.
+    if (!(speaks && edl.read)) out.segments.forEach((s) => { delete s.sound; });
   } else {
     out.actionSound = true;
     out.segments.forEach((s) => { if (!s.sound) s.volume = QUIET_ROOM_VOLUME; });

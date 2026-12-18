@@ -109,6 +109,12 @@ describe("the action's own sound", () => {
     expect(out.segments.every((s) => s.sound === undefined && s.volume === undefined)).toBe(true);
     expect(teachEdit(edl({ segments: [seg("s1", 1, 5)] }), brand, clips, null).actionSound).toBeUndefined();
   });
+  it("stays on the shots it was marked on where the kind of video was read: the thud of a fall, in a cut where somebody also talks", () => {
+    const words = Array.from({ length: 20 }, (_, i) => ({ startMs: 1000 + i * 200 }));
+    const out = teachEdit(edl({ read: { kind: "day", carrier: "action", aim: "", why: "" } }), brand, [{ id: "c", durationSec: 35, words }], null);
+    expect(out.actionSound).toBeUndefined();
+    expect(out.segments.map((s) => [s.sound, s.volume])).toEqual([[undefined, undefined], [true, undefined], [undefined, undefined]]);
+  });
 });
 
 describe("one continuous stretch stays one shot", () => {

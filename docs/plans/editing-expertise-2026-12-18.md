@@ -28,7 +28,14 @@ shown, so the check never saw them. Footage could not play over someone talking 
       gets its own close check, and a check that was cut off is not waited for; every outcome is said on the make screen;
       silences in somebody only talking go in every kind of video; a style typed on a remake wins; what the person said not
       to show is remembered (`Edl.hides`) until they ask to see it.
-- [ ] Third independent review and test pass.
+- [x] Third independent review (2026-12-18) failed it on eight findings. Fixed, each with a test that repeats what went
+  wrong. What must not be seen, which silences matter and what is heard of each shot are now answers of the cut model
+  (`read.hide`, `read.quiet`, a shot's `sound`), which read the request and saw the footage. A strict word check
+  (`lib/editingCraft/unseen.ts`) covers the saves that call no model, and never hides something on an unclear sentence.
+- [x] From four real videos run through our own steps: a shot no longer opens on one stray word of the sentence before
+  (`lib/editingCraft/wholeLines.ts`), and a marked sound stays in a cut where somebody also talks.
+- [x] What somebody has to know about the animations is said beside the finished video, not only in a closed list.
+- [ ] Fourth independent review and test pass.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost

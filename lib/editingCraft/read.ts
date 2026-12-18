@@ -14,16 +14,34 @@ export type VideoRead = {
   aim: string;
   /** what in the footage, the words or the request says so */
   why: string;
+  /** stretches where nobody speaks that the video needs for their picture (silence.ts) */
+  quiet?: Quiet[];
 };
+export type Quiet = { clipId: string; start: number; end: number };
 
 const AIM_MAX = 200;
 const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, AIM_MAX) : "");
+
+const QUIET_MAX = 12;
+function quietOf(v: unknown): Quiet[] {
+  return (Array.isArray(v) ? v : []).flatMap((x: Partial<Record<keyof Quiet, unknown>> | null) => {
+    if (!x || typeof x.clipId !== "string" || !x.clipId || typeof x.start !== "number" || typeof x.end !== "number" || !Number.isFinite(x.start) || !Number.isFinite(x.end)) return [];
+    const start = Math.max(0, Math.round(x.start * 100) / 100), end = Math.round(x.end * 100) / 100;
+    return end > start ? [{ clipId: x.clipId, start, end }] : [];
+  }).slice(0, QUIET_MAX);
+}
+/** What the request says must not be seen, as the model named it: plain words only, they are matched against what SOCIA saw. */
+export function hideRead(v: unknown): string[] {
+  const list = (v as { hide?: unknown } | null | undefined)?.hide;
+  return [...new Set((Array.isArray(list) ? list : []).flatMap((x) => { const t = typeof x === "string" ? x.toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/^\s*(the|a|an|my|our|your)\s+/, "").replace(/\s+/g, " ").trim() : ""; return t.length >= 3 && t.split(" ").length <= 3 ? [t] : []; }))].slice(0, 8);
+}
 
 /** A read that can be used, bounded; undefined when it names no kind there is. */
 export function cleanRead(v: unknown): VideoRead | undefined {
   const x = v as Partial<Record<keyof VideoRead, unknown>> | null | undefined;
   if (!x || typeof x !== "object" || !isKind(x.kind) || !isCarrier(x.carrier)) return undefined;
-  return { kind: x.kind, ...(isKind(x.also) && x.also !== x.kind ? { also: x.also } : {}), carrier: x.carrier, aim: words(x.aim), why: words(x.why) };
+  const quiet = quietOf(x.quiet);
+  return { kind: x.kind, ...(isKind(x.also) && x.also !== x.kind ? { also: x.also } : {}), carrier: x.carrier, aim: words(x.aim), why: words(x.why), ...(quiet.length ? { quiet } : {}) };
 }
 
 /** The read's place in the cut's answer. First, so the kind is decided before any shot is chosen. */
@@ -35,12 +53,22 @@ export const READ_SCHEMA = {
     carrier: { type: "string", enum: Object.keys(CARRIERS) },
     aim: { type: "string" },
     why: { type: "string" },
+    hide: { type: "array", items: { type: "string" } },
+    quiet: { type: "array", items: { type: "object", additionalProperties: false, properties: { clipId: { type: "string" }, start: { type: "number" }, end: { type: "number" } }, required: ["clipId", "start", "end"] } },
   },
-  required: ["kind", "also", "carrier", "aim", "why"],
+  required: ["kind", "also", "carrier", "aim", "why", "hide", "quiet"],
 } as const;
 
 export function craftSchema<S extends { properties: Record<string, unknown>; required: readonly string[] }>(schema: S): S {
   // A video that is none of the nine house shapes says so, instead of taking the nearest (houseStyle.ts).
   const genre = schema.properties.genre as { enum?: readonly string[] } | undefined;
-  return { ...schema, properties: { read: READ_SCHEMA, ...schema.properties, ...(genre?.enum ? { genre: { ...genre, enum: [...genre.enum, "none"] } } : {}), over: OVER_SCHEMA }, required: ["read", ...schema.required, "over"] };
+  const segments = schema.properties.segments as { items?: { properties?: Record<string, unknown> } } | undefined;
+  // What is heard of each shot is one answer of three, so "not heard" can be said (soundAnswer).
+  const heard = segments?.items?.properties?.sound ? { segments: { ...segments, items: { ...segments.items, properties: { ...segments.items.properties, sound: { type: "string", enum: ["normal", "action", "off"] } } } } } : {};
+  return { ...schema, properties: { read: READ_SCHEMA, ...schema.properties, ...heard, ...(genre?.enum ? { genre: { ...genre, enum: [...genre.enum, "none"] } } : {}), over: OVER_SCHEMA }, required: ["read", ...schema.required, "over"] };
+}
+
+/** What the model said is heard of each shot, in the cut's own terms: "action" keeps the shot's real sound up, "off" plays it silent (its words are then neither heard nor captioned). */
+export function soundAnswer<R extends { segments: { sound?: unknown }[] }>(raw: R): R {
+  return { ...raw, segments: raw.segments.map((s) => (typeof s.sound === "string" ? { ...s, sound: s.sound === "action", ...(s.sound === "off" ? { volume: 0 } : {}) } : s)) };
 }

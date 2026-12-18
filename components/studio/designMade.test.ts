@@ -4,7 +4,7 @@ vi.mock("./renderBuild", () => ({ prepareRender: vi.fn(async (d: { build: { edl:
 const sample = vi.fn();
 vi.mock("./sampleComposition", () => ({ sampleComposition: (...a: unknown[]) => sample(...a) }));
 import type { BuildPlayerData } from "@/lib/studioClips/types";
-import { designMade, designNotes } from "./designMade";
+import { designMade, designNotes, designWarnings } from "./designMade";
 
 const scene = (id: string, reviewed = false) => ({ id, kind: "line", text: id, atSec: 2, dur: 2, motion: { v: 1, why: id, ...(reviewed ? { reviewed: true } : {}) } });
 const cut = (...scenes: object[]) => ({ version: 1, fps: 30, segments: [], text: [], scenes });
@@ -21,22 +21,30 @@ it("designs, looks at the drawn frames, and hands on the reviewed cut", async ()
   answers = [{ edl: cut(scene("a"), scene("b")) }, { edl: cut(scene("a", true)) }];
   const r = await designMade(data);
   expect(calls.map((c) => c.step)).toEqual(["design", "review"]);
-  expect(r).toMatchObject({ why: null, lost: 0, unchecked: false });
+  expect(r).toMatchObject({ why: null, lost: 0, unchecked: false, removed: 1 });
   expect(r.edl.scenes).toHaveLength(1);
-  expect(designNotes(r, 1)).toEqual([]);
+  expect(designWarnings(r, 1)).toEqual([]);
+  expect(designNotes(r, 1)).toEqual(["SOCIA took 1 animation off after looking at it on your video."]);
+});
+it("says so when its own look took every one off, and when it found nothing that needed one", async () => {
+  answers = [{ edl: cut(scene("a"), scene("b")) }, { edl: cut() }];
+  expect(designWarnings(await designMade(data), 0)).toEqual(["SOCIA designed 2 animations, looked at them on your video and took them off, because they didn't work there. This video has none."]);
+  answers = [{ done: true, made: 0, moments: [{ at: 1 }] }];
+  const r = await designMade(data);
+  expect([designWarnings(r, 0), designNotes(r, 0)]).toEqual([[], ["SOCIA looked for a moment that needed an animation and found none in this video."]]);
 });
 const refuse = (body: object, status = 429) => vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status, json: async () => body } as never);
 const drop = (n: number) => { for (let i = 0; i < n; i++) vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network")); };
 it("says which it was: nothing worth designing, a failure now, one from before, or never started", async () => {
   answers = [{ done: true }];
-  expect(designNotes(await designMade(data), 0)).toEqual([]);
+  expect(designWarnings(await designMade(data), 0)).toEqual([]);
   answers = [{ done: true, failed: true }];
-  expect(designNotes(await designMade(data), 0)).toEqual(["The animations couldn't be designed, so this video has none."]);
+  expect(designWarnings(await designMade(data), 0)).toEqual(["The animations couldn't be designed, so this video has none."]);
   answers = [{ done: true, failed: "before" }];
-  expect(designNotes(await designMade(data), 0)[0]).toContain("when this video was first made");
+  expect(designWarnings(await designMade(data), 0)[0]).toContain("when this video was first made");
   refuse({ error: "You can design 6 an hour." });
   const r = await designMade(data);
-  expect([r.why, designNotes(r, 0)]).toEqual(["refused", ["SOCIA didn't design animations for this video. You can design 6 an hour."]]);
+  expect([r.why, designWarnings(r, 0)]).toEqual(["refused", ["SOCIA didn't design animations for this video. You can design 6 an hour."]]);
   refuse({ error: "x", failed: true }, 500);
   expect(await designMade(data)).toMatchObject({ why: "failed" });
 });
@@ -52,14 +60,14 @@ it("never calls a lost connection a failure: the server may still finish", async
   drop(3);
   const r = await designMade(data, { again: [0, 0] });
   expect(r.why).toBe("dropped");
-  expect(designNotes(r, 0)[0]).toContain("If SOCIA finishes them");
+  expect(designWarnings(r, 0)[0]).toContain("If SOCIA finishes them");
 });
 it("says so when the connection is lost while they are being checked", async () => {
   answers = [{ edl: cut(scene("a")) }];
   vi.mocked(sample).mockImplementationOnce(async () => { drop(2); return [{ t: 2, why: "x", data: "/9j/" }]; });
   const r = await designMade(data, { again: [0] });
   expect(r.unchecked).toBe(true);
-  expect(designNotes(r, 1)[0]).toContain("before you post");
+  expect(designWarnings(r, 1)[0]).toContain("before you post");
 });
 it("counts the designs that came with a remade cut, and says how many had no place in it", async () => {
   answers = [{ done: true }];
@@ -68,7 +76,7 @@ it("counts the designs that came with a remade cut, and says how many had no pla
   expect(designNotes(r, 1)).toEqual(["2 animations from the last version didn't fit this cut and were left out."]);
 });
 it("says so when one was never looked at, whatever stopped it: a failed review, frames that can't be drawn, or an earlier make", async () => {
-  const said = async () => designNotes(await designMade(data, { again: [] }), 1);
+  const said = async () => designWarnings(await designMade(data, { again: [] }), 1);
   answers = [{ edl: cut(scene("a")) }];
   sample.mockImplementationOnce(async () => { refuse({ error: "x" }, 500); return [{ t: 2, why: "x", data: "/9j/" }]; });
   expect(await said()).toEqual(["SOCIA couldn't check every animation up close. Look at them before you post."]);
@@ -79,7 +87,7 @@ it("says so when one was never looked at, whatever stopped it: a failed review, 
 });
 it("says when SOCIA stopped waiting for a design still being made", async () => {
   answers = [{ done: true, late: true }];
-  expect(designNotes(await designMade(data), 0)[0]).toContain("still designing");
+  expect(designWarnings(await designMade(data), 0)[0]).toContain("still designing");
 });
 it("keeps the designs when the frames can't be drawn", async () => {
   answers = [{ edl: cut(scene("a")) }];

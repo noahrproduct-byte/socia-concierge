@@ -43,6 +43,9 @@ export const asMakeSave = (e: Edl): Edl => ({ ...e, makeSaved: true }) as Edl;
 const withoutMark = (e: Edl): Edl => { const { makeSaved: _m, ...rest } = e as Marked; return rest as Edl; };
 /** A correction of SOCIA's that came after somebody else changed the cut: not saved. */
 export class CutChanged extends Error { constructor() { super("This video was changed since, so SOCIA's correction wasn't saved."); } }
+/** A cut to save from the editor says how far its design had got in the copy this tab last had from the server, not in the
+ *  version an undo went back to: so the server can tell a design taken off from one this tab never saw (carry.ts savedDesigns). */
+export const withSeenRun = (e: Edl, last: Edl | null | undefined): Edl => { const run = runOf(last); return run ? withRun(e, run) : e; };
 /** The cut alone, without the server's records of who saved it and how far its design has got. */
 export const withoutRun = (e: Edl): Edl => { const { motionRun: _r, ...rest } = withoutMark(e) as Marked; return rest as Edl; };
 
@@ -77,9 +80,10 @@ export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefi
       if (stored?.state === "skipped") return stored;
       // One still being designed goes on (it is paid for) and is put on the shelf; its own start time says when it is over.
       const was = stored && stored.state !== "fresh" ? stored.state : null;
-      return { state: "skipped", at: was === "running" ? stored!.at : at, ...(was ? { was } : {}), ...(stored?.failed ? { failed: true } : {}), ...(stored?.shelf ? { shelf: stored.shelf } : {}) };
+      // So does a review under way or cut off: told a new start, the next request waited out a review that had ended long ago.
+      return { state: "skipped", at: was === "running" || was === "designed" ? stored!.at : at, ...(was ? { was } : {}), ...(stored?.failed ? { failed: true } : {}), ...(stored?.shelf ? { shelf: stored.shelf } : {}) };
     }
-    if (stored?.state === "skipped") return { state: stored.was ?? "fresh", at: stored.was === "running" ? stored.at : at, ...(stored.failed ? { failed: true } : {}), ...(stored.shelf ? { shelf: stored.shelf } : {}) };
+    if (stored?.state === "skipped") return { state: stored.was ?? "fresh", at: stored.was === "running" || stored.was === "designed" ? stored.at : at, ...(stored.failed ? { failed: true } : {}), ...(stored.shelf ? { shelf: stored.shelf } : {}) };
   }
   if (stored && stored.state !== "fresh") return stored;
   if (by === "make" && (stored || untouched || craft?.able)) return { state: "fresh", at };

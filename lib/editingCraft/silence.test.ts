@@ -30,4 +30,12 @@ describe("a silence in a video people watch for more than its words", () => {
   it("goes when the person asks for every pause out", () => {
     expect(kept(read("screen_demo", "result"), "drags the post across the calendar", "cut out every pause", WORDS, { start: 4, end: 11.5 })).toBeLessThan(9);
   });
+  it("stays where the model says the video needs it, whatever its moment is called or however much is said in it", () => {
+    const quiet = [{ clipId: "a", start: 5.5, end: 10.7 }];
+    for (const [kind, carrier, label] of [["skit", "joke", "man stares at the spraying sink"], ["food", "action", "explains and ices the cake"], ["advice", "words", "talks to the camera"]]) {
+      expect([label, kept({ ...read(kind, carrier), quiet }, label) > 13]).toEqual([label, true]);
+      expect([label, kept({ ...read(kind, carrier), quiet: [{ ...quiet[0], clipId: "b" }] }, label) < 9]).toEqual([label, true]);
+      expect([label, kept({ ...read(kind, carrier), quiet }, label, "cut out every pause") < 9]).toEqual([label, true]);
+    }
+  });
 });

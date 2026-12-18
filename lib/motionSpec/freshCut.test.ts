@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateEdl } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
 import { hidesOf } from "@/lib/studioClips/oneClip";
-import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
+import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, savedBy, withSeenRun, type SavedBy } from "./run";
 
 const OWNER = "aaaaaaaa-0000-4000-8000-000000000001";
 const clip = { id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 8, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, card: null, transcript: null, facts: null, created_at: "2026-12-01" };
@@ -358,6 +358,50 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
     await save(undefined, { caption: "Mine", hides: [] } as never);
     expect(hidesOf(row.edl as Edl)).toEqual(["dough"]);
     expect(await asks("ok, show the dough again")).toEqual([]);
+  });
+  // The third independent review of 2026-12-18: each sequence as it went wrong.
+  it("what the brief asked to hide and they asked to see since stays seen", async () => {
+    const edl = { ...made(), brief: { prompt: "Make it fun. Don't show the dough.", reference: null, referenceName: null } } as unknown as Edl;
+    stored({ edl });
+    const asks = async (asked?: string) => { await again({ change: edl, ...(asked ? { asked } : {}) }); return hidesOf(row.edl as Edl); };
+    expect(await asks()).toEqual(["dough"]);
+    expect(await asks("ok, show the dough again")).toEqual([]);
+    expect(await asks("faster")).toEqual([]);
+    expect(await asks("never show the dough")).toEqual(["dough"]);
+  });
+  it("what they ask not to see when making it again is covered where it plays, and uncovered when they ask for it back", async () => {
+    more = []; talking = { ...clip, card: { subject: "desk", action: "writing", setting: "office", people: "one", moments: [{ start: 1, end: 3, label: "writing in a notebook", strength: "strong" }, { start: 5, end: 7, label: "the window", strength: "strong" }], speech: { present: false, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", notes: [] }, tags: [], openerCandidate: true, model: "x", createdAt: "x" } };
+    stored();
+    const covers = () => ((row.edl as Edl).covers ?? []).map((c) => [c.start, c.end]);
+    await again({ asked: "leave out the notebook" });
+    expect(covers()).toEqual([[1, 3]]);
+    await again({ change: row.edl as Edl, asked: "don't cut out the window" });
+    expect(covers()).toEqual([[1, 3]]);
+    await again({ change: row.edl as Edl, asked: "show the notebook again" });
+    expect(covers()).toEqual([]);
+    talking = null;
+  });
+  it("a design that landed while another tab was open survives that tab's save, the person's or SOCIA's", async () => {
+    for (const by of [undefined, "socia"] as const) {
+      stored(); await again();
+      await markMotionRun(db() as never, OWNER, null, "b-1", { state: "running", at: new Date().toISOString() });
+      const otherTab = structuredClone(row.edl as Edl);
+      await write(row.edl as Edl, [design("paid", 1, false)]);
+      await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...otherTab, caption: "Mine" }, undefined, by);
+      expect([by, shown(), (row.edl as Edl).caption]).toEqual([by, ["paid"], "Mine"]);
+      // Taken off in a tab that has seen it, it is gone: an undo goes back to a cut from before, and says what it has seen.
+      const undone = withSeenRun(otherTab, row.edl as Edl);
+      await saveBuildEdl(db() as never, OWNER, null, "b-1", undone);
+      expect(shown()).toEqual([]);
+      await again();
+      expect(shown()).toEqual([]);
+    }
+  });
+  it("a review cut off long ago keeps its start through None and back, so nothing waits for it", async () => {
+    const long = new Date(Date.now() - 3600_000).toISOString();
+    stored({ edl: { ...at("designed", [design("a", 1, false)]), motionRun: { state: "designed", at: long } } as Edl });
+    await again({ none: true }); await again();
+    expect(runOf(row.edl as Edl)).toMatchObject({ state: "designed", at: long });
   });
   it("what is put aside stays off the history", async () => {
     stored({ edl: at("done", [design("paid")]) });

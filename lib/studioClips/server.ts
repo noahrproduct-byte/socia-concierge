@@ -2,7 +2,10 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
-import { askedToHide, coverAndSpell, hidesAfter, hidesOf, mustNotShow, plainTyped, withHides } from "./oneClip";
+import { coverAndSpell, coversAfter, hidesKept, hidesOf, mustNotShow, withHides } from "./oneClip";
+import { askedToHide, hidesAfter, plainTyped } from "@/lib/editingCraft/unseen";
+import { hideRead } from "@/lib/editingCraft/read";
+import { wholeLines } from "@/lib/editingCraft/wholeLines";
 import { asksKeepAll, keepEveryWord } from "./keepWords";
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { mixForNewCut, mixTrackIds, sanitizeAudioMix } from "./audioMix";
@@ -670,19 +673,21 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (storedRun) (edl as Edl & { motionRun?: MotionRun }).motionRun = storedRun;
   delete (edl as Edl & { makeSaved?: true }).makeSaved;
   if (by === "make" && (makeReviewOn(ownerId) || craft)) Object.assign(edl, asMakeSave(edl));
+  // What must not be seen: from the request the cut was made from, and from what they typed when making it again. Its
+  // covers change first, so a design is carried over the picture as it will be.
+  const hidden = craft ? hidesNow(row.edl) : [], hides = craft ? hidesAfter(hidden, made.asked) : hidesOf(row.edl);
+  if (craft && by === "make" && !over) replaceCut(edl, coversAfter(edl, rows, hides, hides.filter((t) => !hidden.includes(t))));
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
   if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
   // SOCIA correcting the video it is making, or the person changing it: the designs go with the footage they were drawn
   // for (lib/motionSpec/carry.ts). The cut sent says, by its own record, whether it was made before they had landed.
-  if ((over || by !== "make") && row.edl && craft) replaceCut(edl, savedDesigns(edl, edited.scenes, row.edl, { socia: Boolean(over), unseen: Boolean(over) && ["fresh", "running"].includes(runOf(edited)?.state ?? "") }));
+  if ((over || by !== "make") && row.edl && craft) replaceCut(edl, savedDesigns(edl, edited.scenes, row.edl, { socia: Boolean(over), unseen: ["fresh", "running"].includes(runOf(edited)?.state ?? "") }));
   // The same video made again: the designs already paid for come with it, in this one save, so nothing can stop between.
   if (by === "make" && !over && craft && row.edl) replaceCut(edl, withPaidDesigns(edl, row.edl, placeOn(forEdl)));
   // Footage over the talking goes back on its words: the look and the person's instructions moved the shots since.
-  // What must not be seen: from the request the cut was made from, and from what they typed when making it again.
-  const hides = craft ? hidesAfter(hidesNow(row.edl), made.asked) : hidesOf(row.edl);
   if (craft && by === "make") replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
   else if (edl.broll) replaceCut(edl, ownWhatMoved(edl, row.edl));
-  replaceCut(edl, withHides(edl, hides));
+  replaceCut(edl, withHides(edl, craft ? hidesToKeep(row.edl, hides) : hidesKept(row.edl)));
   // What kind of video it is was decided when the cut was made, and stays the server's.
   if (row.edl?.read) edl.read = row.edl.read; else delete edl.read;
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
@@ -699,7 +704,9 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
 }
 
 /** What the person has said not to show in this video, its request included, where nothing was kept yet. */
-const hidesNow = (e: Edl | null | undefined): string[] => [...new Set([...hidesOf(e), ...askedToHide(e?.brief ? storedAskedOf(e.brief) : null)])];
+const hidesNow = (e: Edl | null | undefined): string[] => hidesKept(e) ?? askedToHide(e?.brief ? storedAskedOf(e.brief) : null);
+/** The list to store: an empty one too where something was hidden before, so its request never hides it again. */
+const hidesToKeep = (stored: Edl | null | undefined, hides: string[]): string[] | undefined => (hides.length || hidesKept(stored) || hidesNow(stored).length ? hides : undefined);
 
 /** Designs put on a cut that has none of them (lib/motionSpec/server.ts placeMotion); a line one would sit on gives way. */
 const placeOn = (clips: { id: string; words?: TranscriptWord[] | null; durationSec: number }[]) => (bare: Edl, designs: EdlScene[]): Edl =>
@@ -742,11 +749,13 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const guessed: StylePick | null = !craftOn(ownerId) || pick?.basis === "asked" ? null : pick ?? (styleGuessed(row.edl) ? { id: style, why: "the last version was cut that way", basis: "footage" } : null);
   // This cut's model calls, for its record's cost (lib/studioClips/evals/cutCost.ts): the calls of this version only.
   const calls = usageList();
-  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}) }, brief ? briefText(brief) : null, null, guessed ? undefined : style, { onUsage: calls.add });
+  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}), ...(craftOn(ownerId) && hidesToKeep(row.edl, []) ? { hides: hidesNow(row.edl) } : {}) }, brief ? briefText(brief) : null, null, guessed ? undefined : style, { onUsage: calls.add });
   const forEdl = rows.map(toClipForEdl);
   // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
   const person = brief ? storedAskedOf(brief) : null;
-  const edl = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, guessed ?? pick, Boolean(brief), person);
+  // What they typed for this version counts as the brief does: "cut out every pause" was not passed on.
+  const said = brief ? settingsOf(brief) : null, askedNow = craftOn(ownerId) && args.ask ? [said, args.ask].filter(Boolean).join(". ") : said;
+  const edl = shaped(raw, forEdl, acct, askedNow, style, guessed ?? pick, Boolean(brief), person);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
   // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
   edl.style = row.edl.style ?? CAPCUT_STYLE;
@@ -786,8 +795,12 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
     const kept: Edl = { ...edl, captionPlaces: { from, at: {}, ...(own ? { own: true as const } : { held: true as const, ...(asked ? { asked: true as const } : {}) }) } };
     Object.assign(edl, next && !(own && next === from) ? preferPlace(kept, next) : keepOwn(kept));
   }
-  const craft = craftOn(ownerId), hides = craft ? hidesAfter(hidesNow(row.edl), args.ask) : hidesOf(row.edl);
-  replaceCut(edl, withHides(layOver(edl, forEdl, craft ? mustNotShow(rows, null, hides) : mustNotShow(rows, [person, args.ask].filter(Boolean).join(". "))), hides));
+  // What must not be seen: as it stood, with what they typed now and what the model read in it. Something the brief
+  // hid and they asked to see since stays seen.
+  const craft = craftOn(ownerId), hidden = craft ? hidesNow(row.edl) : [], shown = craft && brief ? askedToHide(storedAskedOf(brief)).filter((t) => !hidden.includes(t)) : [];
+  const hides = craft ? hidesAfter(hidden, args.ask, edl.read ? hidesOf(edl).filter((t) => !shown.includes(t)) : undefined) : hidesOf(row.edl);
+  if (craft) replaceCut(edl, coverAndSpell(edl, rows, plainTyped(person), acct.brandName, hides));
+  replaceCut(edl, withHides(layOver(edl, forEdl, craft ? mustNotShow(rows, null, hides) : mustNotShow(rows, [person, args.ask].filter(Boolean).join(". "))), craft ? hidesToKeep(row.edl, hides) : hidesKept(row.edl)));
   if (craftOn(ownerId)) keepRemadeDesigns(edl, row, forEdl);
   offFaces(ownerId, edl, ordered);
   withRecord(edl, () => remadeRecord({ brief, pick: guessed ? styleMade(edl, guessed) : pick, kept: guessed || pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
@@ -1191,8 +1204,11 @@ export async function buildFromBrief(client: Supa, args: {
   // every step that moves shots, before the checks, which look for any frame of it still shown.
   // Any step since that took words out again (a length band, a style's pace): they go back in.
   keepWords();
-  replaceCut(edl, coverAndSpell(edl, usable, craftOn(ownerId) ? plainTyped(prompt) : prompt, acct.brandName));
-  replaceCut(edl, layOver(edl, forEdl, craftOn(ownerId) ? mustNotShow(usable, null, askedToHide(prompt)) : mustNotShow(usable, prompt)));
+  // With the craft guide: what the model read in the request, and what it plainly says.
+  const hides = craftOn(ownerId) ? hidesAfter([], prompt, hidesOf(edl)) : undefined;
+  replaceCut(edl, coverAndSpell(edl, usable, hides ? plainTyped(prompt) : prompt, acct.brandName, hides));
+  replaceCut(edl, layOver(edl, forEdl, hides ? mustNotShow(usable, null, hides) : mustNotShow(usable, prompt)));
+  if (hides) replaceCut(edl, withHides(edl, hides.length ? hides : undefined));
   cutAfter("Covered footage, numbers and spellings", edl);
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
   // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
@@ -1308,6 +1324,8 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
     // keeps the one it has: no pick); and a house shape that is not that kind's does not shape it (lib/editingCraft/style.ts).
     if (pick && pick.basis !== "asked") { pick = { id: kind.id, why: kind.why, basis: "footage" }; style = kind.id; }
     if (raw.genre && !kind.genres.includes(raw.genre)) raw = { ...raw, genre: undefined };
+    const words = new Map(forEdl.map((c) => [c.id, c.words]));
+    raw = { ...raw, segments: wholeLines(raw.segments, (id) => words.get(id)) };
   }
   const opts = { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) };
   let valid = validateEdl(raw, forEdl, opts).edl;
@@ -1333,6 +1351,9 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // Footage the model wants over the talking, on its words; placed again when the cut is finished and at each save SOCIA makes of it (saveBuildEdl).
   const over = cleanOver(raw.over, forEdl);
   if (over.length) replaceCut(edl, layOver({ ...edl, broll: over }, forEdl));
+  // What the model read the request as hiding: kept with the cut, and covered once its shots are final.
+  const unseen = kind ? hideRead(raw.read) : [];
+  if (unseen.length) replaceCut(edl, withHides(edl, unseen));
   if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
   return edl;
 }
