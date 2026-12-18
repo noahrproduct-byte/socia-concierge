@@ -47,7 +47,7 @@
 .gs-chip { padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .gs-v-supported { border-color: transparent; background: var(--positive-bg); color: var(--positive-ink); }
 .gs-v-not_supported { border-color: transparent; background: var(--surface-hover); color: var(--ink-2); }
-.gs-v-mixed { border-color: transparent; background: var(--warning-bg); color: var(--warning-ink); }
+.gs-v-mixed, .gs-v-faded { border-color: transparent; background: var(--warning-bg); color: var(--warning-ink); }
 .gs-exp-counts { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
 .gs-card .gs-tests { list-style: none; padding: 0; gap: var(--sp-1); }
 .gs-tests li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); }

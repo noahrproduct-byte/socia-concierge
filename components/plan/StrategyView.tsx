@@ -17,7 +17,7 @@ import "./strategy.css";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const dateLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-export default function StrategyView({ initial, experiments = [], canManage }: { initial: GrowthStrategy | null; experiments?: ExperimentRow[]; canManage: boolean }) {
+export default function StrategyView({ initial, experiments = [], canManage }: { initial: GrowthStrategy | null; /** null: the results couldn't be read. */ experiments?: ExperimentRow[] | null; canManage: boolean }) {
   const router = useRouter();
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -155,7 +155,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
           {s.experiments.length ? (
             <ul className="gs-exp">
               {s.experiments.map((e) => {
-                const r = experiments.find((x) => x.id === e.id)?.result;
+                const r = experiments?.find((x) => x.id === e.id)?.result;
                 const status = e.status ?? "running";
                 return (
                   <li key={e.id ?? e.hypothesis}>
@@ -177,11 +177,11 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             <p className="gs-exp-counts">{r.planned} planned, {r.published} published, {r.measured} measured{r.medianMultiplier != null ? `; median ${r.medianMultiplier}x your median` : ""}</p>
                             <p>{r.interpretation}</p>
                           </>
-                        ) : <p className="gs-sub">Nothing yet. No test post has been published{r?.planned ? `; ${r.planned} ${r.planned === 1 ? "is" : "are"} planned` : ""}.</p>}
+                        ) : !experiments ? <p className="gs-sub">SOCIA couldn&apos;t read the results just now. Reload the page in a minute.</p> : <p className="gs-sub">Nothing yet. No test post has been published{r?.planned ? `; ${r.planned} ${r.planned === 1 ? "is" : "are"} planned` : ""}.</p>}
                       </div>
                       <div>
                         <small>What we&apos;ll try next</small>
-                        <p>{r && r.published > 0 ? r.nextAction : "Make the first test posts from your weekly plan. SOCIA reads them once their numbers settle."}</p>
+                        <p>{!experiments ? "This needs the results too." : r && r.published > 0 ? r.nextAction : "Make the first test posts from your weekly plan. SOCIA reads them once their numbers settle."}</p>
                       </div>
                     </div>
                     {r && (
@@ -191,7 +191,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             {r.tests.slice(0, 6).map((t, i) => (
                               <li key={i}>
                                 {t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : <span>{t.title}</span>}
-                                <small>{t.day}, {t.state === "published" ? (t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
+                                <small>{t.day}, {t.state === "published" ? (t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
                               </li>
                             ))}
                           </ul>

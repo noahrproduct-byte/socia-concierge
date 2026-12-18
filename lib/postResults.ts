@@ -16,14 +16,12 @@ import type { YtVideo } from "./youtube";
 import type { TtVideo } from "./tiktokAuth";
 import { interactionsTotal } from "./engagement";
 import { fbPostEngagement } from "./metrics/facebook";
-import { median } from "./metrics";
+import { SETTLE_HOURS, median } from "./metrics";
 import type { Platform } from "./publishing/types";
 import { fmtMultiplier } from "./multiplier";
 
 /** Posts needed before a median is a defensible baseline. */
 export const MIN_SAMPLE = 5;
-/** Hours after publishing before a result is treated as settled. */
-export const SETTLE_HOURS = 72;
 
 /** What each platform exposes per post, from data SOCIA stores. */
 export type MeasureSources = {
@@ -37,6 +35,8 @@ export type MeasureSources = {
   youtubeRecent: YtVideo[] | null;
   /** The TikTok account's latest videos with their totals, as SOCIA's daily sync stored them (tiktok_connections.videos). */
   tiktok?: TtVideo[] | null;
+  /** Instagram media SOCIA published as Trial Reels: shown to a different audience, so never compared with the usual. */
+  trials?: ReadonlySet<string>;
 };
 
 export const EMPTY_SOURCES: MeasureSources = { instagram: null, facebook: null, youtube: null, youtubeRecent: null };
@@ -54,6 +54,10 @@ export type Measurement = {
   median: number | null;
   multiplier: number | null;
   sampleSize: number;
+  /** Not one of the account's own normal posts, so its number stands alone. */
+  apart?: "trial" | "collab";
+  /** The platform's numbers couldn't be read at all, which says nothing about this post. */
+  unread?: true;
 };
 
 const unmeasured = (platform: Platform, externalPostId: string, metric: Measurement["metric"], med: number | null, sampleSize: number): Measurement => ({
@@ -67,14 +71,25 @@ const baseline = (xs: number[]): { median: number | null; sampleSize: number } =
 
 /** One published destination against the platform data in `sources`. */
 export function measureDestination(platform: Platform, externalPostId: string, sources: MeasureSources): Measurement {
+  const m = measured(platform, externalPostId, sources);
+  return m.multiplier == null && !m.apart && unreadable(platform, sources) ? { ...m, unread: true } : m;
+}
+
+/** Nothing came back for the platform: a failed read, or an account that is no longer connected. */
+const unreadable = (platform: Platform, s: MeasureSources): boolean =>
+  platform === "youtube" ? !Object.keys(s.youtube ?? {}).length || !s.youtubeRecent?.length : s[platform] == null;
+
+function measured(platform: Platform, externalPostId: string, sources: MeasureSources): Measurement {
   if (platform === "instagram") {
     const media = sources.instagram ?? [];
-    const dated = media.filter((m) => m.timestamp);
+    // The usual is the account's own normal posts: a collab post is another account's, and a Trial Reel has another audience.
+    const dated = media.filter((m) => m.timestamp && !m.collab_owner && !(m.id && sources.trials?.has(m.id)));
     const b = baseline(dated.map(interactionsTotal));
     const hit = media.find((m) => m.id === externalPostId);
     if (!hit) return unmeasured(platform, externalPostId, "interactions", b.median, b.sampleSize);
     const value = interactionsTotal(hit);
-    return { platform, externalPostId, found: true, metric: "interactions", value, views: hit.insights?.views ?? null, median: b.median, multiplier: b.median ? value / b.median : null, sampleSize: b.sampleSize };
+    const apart = sources.trials?.has(externalPostId) ? "trial" as const : hit.collab_owner ? "collab" as const : null;
+    return { platform, externalPostId, found: true, metric: "interactions", value, views: hit.insights?.views ?? null, median: b.median, multiplier: b.median && !apart ? value / b.median : null, sampleSize: b.sampleSize, ...(apart ? { apart } : {}) };
   }
   if (platform === "facebook") {
     const posts = sources.facebook ?? [];
@@ -116,6 +131,10 @@ export type ResultLine = {
   early: boolean;
   /** false while the platform has not reported this post yet. */
   measured: boolean;
+  /** A Trial Reel or a collab post: a number, never a comparison. */
+  apart?: "trial" | "collab";
+  /** The platform's numbers couldn't be read, so there may be a result SOCIA doesn't have. */
+  unread?: true;
   /** Set when the post was deleted from the platform through SOCIA; the line is then frozen. */
   deletedAt?: string | null;
 };
@@ -130,12 +149,19 @@ export function resultLine(m: Measurement, publishedAt: string | null, now: Date
     const text = m.platform === "tiktok"
       ? "TikTok results can't be matched to this post yet."
       : `${name} hasn't reported this post yet. SOCIA measures it against your median once the numbers arrive.`;
-    return { text, short: "measuring", multiplier: null, early: false, measured: false };
+    return { text, short: "measuring", multiplier: null, early: false, measured: false, ...(m.unread ? { unread: true as const } : {}) };
   }
   const h = hoursSince(publishedAt, now);
   const early = h != null && h < SETTLE_HOURS;
   const when = early ? ` so far (${Math.max(1, Math.round((h ?? 0) / 24))} day${Math.round((h ?? 0) / 24) === 1 ? "" : "s"} after posting)` : "";
   const n = m.value.toLocaleString("en-US");
+  if (m.apart) {
+    const why = m.apart === "trial" ? "Instagram shows a Trial Reel to people who don't follow you first" : "Another account posted this one with you";
+    return { text: `${n} ${unit}${when}. ${why}, so it isn't compared with your usual posts.`, short: `${n} ${unit}`, multiplier: null, early, measured: true, apart: m.apart };
+  }
+  if (m.multiplier == null && m.unread) {
+    return { text: `${n} ${unit}${when}. SOCIA couldn't read your other ${name} posts just now, so there's nothing to compare it with yet.`, short: `${n} ${unit}`, multiplier: null, early, measured: true, unread: true };
+  }
   if (m.multiplier == null) {
     return {
       text: `${n} ${unit}${when}. SOCIA needs ${MIN_SAMPLE} ${name} posts before it can compare this with your median (${m.sampleSize} so far).`,

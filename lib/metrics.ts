@@ -23,6 +23,9 @@ export type PostLike = {
 export const engagementOf = (p: PostLike): number =>
   (p.like_count ?? 0) + (p.comments_count ?? 0);
 
+/** Hours after posting before a post's number is treated as settled. */
+export const SETTLE_HOURS = 72;
+
 /** Statistical median. null for an empty sample. */
 export function median(xs: number[]): number | null {
   if (!xs.length) return null;

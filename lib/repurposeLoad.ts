@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { scopeToWorkspace } from "./workspaces";
 import { formatOf } from "./overview";
 import { loadDestinationsLite } from "./planOutcomesLoad";
-import { loadPickerAccountsDetailed } from "./publishing/db";
+import { loadPickerAccountsDetailed, trialReelsByMedia } from "./publishing/db";
 import { availabilityFor } from "./publishing/capabilities";
 import { measureDestination, type MeasureSources } from "./postResults";
 import { youtubeRecentUploads, youtubeVideoStats } from "./youtubeData";
@@ -118,6 +118,7 @@ async function gather(client: Supa, ownerId: string, wsId: string | null, input:
   const sources: MeasureSources = {
     instagram: igMedia, facebook: fbPosts,
     youtube: yt?.value.videos ?? null, youtubeRecent: ytRecent,
+    trials: new Set((await trialReelsByMedia(client, ownerId, (igMedia ?? []).flatMap((m) => (m.id ? [m.id] : [])))).keys()),
   };
 
   // A post deleted from its platform through SOCIA is not a repost candidate.

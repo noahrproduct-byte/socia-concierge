@@ -3,7 +3,7 @@
 // platform reported; what isn't known is left out or said to be missing. Pure and client-safe; lib/manager/load.ts reads.
 import { FIELDS, SECTION_LABEL, fieldSpec, postsNow, valueOf, type BrandState, type FieldId, type SectionId } from "./changes";
 import { readMemory, type LogEntry, type PostRef, type Remembered } from "./memory";
-import { running, type GrowthStrategy } from "../strategy";
+import type { GrowthStrategy } from "../strategy";
 import type { WorkRow, NextAction, LearningLine } from "../intel/overview";
 import { GOAL_PLATFORM_NAME, type GoalPlatform } from "../growth";
 import type { AccountSample } from "../intel/accountSample";
@@ -14,6 +14,8 @@ import { planStatus, type PlanStatus } from "../planStage";
 import { weekMade } from "../planWeek";
 import { planWeekStart, type Rec } from "../dailyRecs";
 import { weekdayIndex } from "../scheduling";
+import type { GrowthState } from "../growthEngine/state";
+import type { TestsView } from "../growthEngine/tests";
 
 const DAY = 86_400_000;
 
@@ -28,8 +30,6 @@ export type StrategyView = {
   priorities: string[];
   working: string[];
   workingGap: string | null;
-  /** What may change: experiments under way. */
-  testing: { title: string; how: string; measure: string }[];
   basedOn: string[];
   updatedAt: string | null;
 };
@@ -87,6 +87,8 @@ export type ManagerData = {
   performance: PerformanceView;
   counts: CountsView;
   since: SinceView;
+  /** Whether the account is growing and what is being tested (lib/growthEngine). Null when it couldn't be read. */
+  growth: (GrowthState & TestsView) | null;
 };
 
 /** What SOCIA knows, as the editable fields, each with its saved value or the words for an empty one. */
@@ -126,7 +128,6 @@ export function strategyFrom(s: BrandState, works: WorkRow[], gap: string | null
     priorities: st?.priorities ?? [],
     working: works.filter((w) => w.multiple > 1).slice(0, 3).map((w) => `${w.format}s get ${w.multiple}x your median ${w.metric} on ${GOAL_PLATFORM_NAME[w.platform]} (${w.posts} posts)`),
     workingGap: works.some((w) => w.multiple > 1) ? null : gap,
-    testing: st ? running(st).map((e) => ({ title: e.hypothesis, how: e.test, measure: e.measure })) : [],
     basedOn: st?.based_on ?? [],
     updatedAt: st ? st.edited_at ?? st.generated_at : null,
   };

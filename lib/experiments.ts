@@ -15,8 +15,10 @@ export const MIN_TESTS = 3;
 /** Median result (against the account's own median) that supports a hypothesis, or fails to. */
 export const SUPPORTS_AT = 1.2;
 export const FAILS_BELOW = 0.9;
+/** Days a post needs before a low number counts against it: the older posts it is compared with had longer to collect theirs. */
+export const LOW_AFTER_DAYS = 14;
 
-export type Verdict = "too_early" | "supported" | "not_supported" | "mixed";
+export type Verdict = "too_early" | "supported" | "not_supported" | "mixed" | "faded";
 
 export type ExperimentTest = {
   planId: string;
@@ -30,7 +32,25 @@ export type ExperimentTest = {
   /** Settled result against the account's own median; null until measured and settled. */
   multiplier: number | null;
   early: boolean;
+  publishedAt?: string | null;
+  /** Out, but never going to have a result here: it went out on another platform only, or is a Trial Reel or collab post. */
+  uncounted?: true;
+  /** Out, but its platform's numbers couldn't be read just now, so it may well have a result. */
+  unread?: true;
 };
+
+/** One test post's result on each platform it went out on. */
+export type PlatformResult = { platform: Platform; multiplier: number | null; early: boolean; measured: boolean; apart?: "trial" | "collab"; unread?: true };
+
+/**
+ * The platform an experiment is read on: the one most of its test posts have a settled result on. Results are never
+ * mixed across platforms, and a post that went out on several isn't judged by whichever did best.
+ */
+export function experimentPlatform(results: PlatformResult[][]): Platform | null {
+  const order: Platform[] = ["instagram", "youtube", "tiktok", "facebook"];
+  const score = (p: Platform) => results.flat().filter((r) => r.platform === p && !r.apart).reduce((n, r) => n + (r.measured && r.multiplier != null ? (r.early ? 10 : 1_000) : 1), 0);
+  return [...order].sort((a, b) => score(b) - score(a)).find((p) => score(p) > 0) ?? null;
+}
 
 export type ExperimentResult = {
   planned: number;
@@ -51,17 +71,36 @@ const median = (xs: number[]): number | null => {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+/** Every test post with its result on the experiment's one platform. Until a result settles there is no such platform, and each post keeps its own. */
+export function onOnePlatform(rows: { test: ExperimentTest; results: PlatformResult[] }[]): ExperimentTest[] {
+  const settled = rows.some((x) => x.results.some((r) => r.measured && r.multiplier != null && !r.early));
+  const on = settled ? experimentPlatform(rows.map((r) => r.results)) : null;
+  return rows.map(({ test, results }) => {
+    const r = results.find((x) => !x.apart && (on == null || x.platform === on));
+    if (results.some((x) => x.unread) && r?.multiplier == null) return { ...test, unread: true as const };
+    if (!r) return results.length ? { ...test, uncounted: true as const } : test;
+    return { ...test, platform: r.platform, multiplier: r.measured ? r.multiplier : null, early: r.early };
+  });
+}
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+export const UNREAD_NEXT = "Check that the account is still connected, then look again later.";
+
 /** The verdict and its plain reading, from the test posts' settled results. */
-export function evaluateExperiment(tests: ExperimentTest[]): ExperimentResult {
+export function evaluateExperiment(tests: ExperimentTest[], now: Date = new Date()): ExperimentResult {
   const published = tests.filter((t) => t.state === "published");
-  const settled = published.filter((t) => t.multiplier != null && !t.early).map((t) => t.multiplier!);
+  const done = published.filter((t) => t.multiplier != null && !t.early);
+  const settled = done.map((t) => t.multiplier!);
   const med = median(settled);
   const beat = settled.filter((m) => m > 1).length;
   const base = { planned: tests.length, published: published.length, measured: settled.length, medianMultiplier: med != null ? r1(med) : null, beat, tests };
 
+  const unread = published.filter((t) => t.unread).length;
+  if (settled.length < MIN_TESTS && unread) {
+    return { ...base, verdict: "too_early", interpretation: `SOCIA couldn't read the numbers for ${plural(unread, "test post")} just now.`, nextAction: UNREAD_NEXT };
+  }
   if (settled.length < MIN_TESTS) {
     const need = MIN_TESTS - settled.length;
     return {
@@ -75,11 +114,22 @@ export function evaluateExperiment(tests: ExperimentTest[]): ExperimentResult {
         : `Plan ${plural(need, "more test post")}; the next weekly plan includes them.`,
     };
   }
+  const old = (t: ExperimentTest) => Boolean(t.publishedAt) && now.getTime() - Date.parse(t.publishedAt!) >= LOW_AFTER_DAYS * 86_400_000;
   const head = `${plural(settled.length, "test post")} measured: median ${r1(med!)}x your median, ${beat} of ${settled.length} above it.`;
+  // Enough posts to split: the earlier ones beat the usual, and the last three, with time behind them, fell below it.
+  const inOrder = [...done].sort((a, b) => (a.publishedAt ?? a.planCreatedAt).localeCompare(b.publishedAt ?? b.planCreatedAt));
+  const last = inOrder.slice(-MIN_TESTS), typical = (ts: ExperimentTest[]) => median(ts.map((t) => t.multiplier!))!;
+  if (done.length >= MIN_TESTS * 2 && last.every(old) && typical(inOrder.slice(0, -MIN_TESTS)) >= SUPPORTS_AT && typical(last) < FAILS_BELOW) {
+    return { ...base, verdict: "faded", interpretation: `${head} The earlier ones beat the usual, but the typical one of the last ${MIN_TESTS} fell below it.`, nextAction: "Leave it out of the next plan, then try it once more with one thing changed." };
+  }
   if (med! >= SUPPORTS_AT && beat * 3 >= settled.length * 2) {
     return { ...base, verdict: "supported", interpretation: `${head} That supports the hypothesis for your account, though ${settled.length} posts are a small sample and other things changed too.`, nextAction: "Make it a regular part of your plan, and keep measuring it against your median." };
   }
   if (med! < FAILS_BELOW) {
+    const fair = done.filter(old).map((t) => t.multiplier!);
+    if (fair.length < MIN_TESTS || median(fair)! >= FAILS_BELOW) {
+      return { ...base, verdict: "too_early", interpretation: `${head} Below the usual so far, but newer posts have had less time to collect numbers than the older ones they are compared with.`, nextAction: "Give the test posts two weeks before deciding." };
+    }
     return { ...base, verdict: "not_supported", interpretation: `${head} That doesn't support the hypothesis for your account so far.`, nextAction: "Stop this test, or change one thing about it and run it again." };
   }
   return { ...base, verdict: "mixed", interpretation: `${head} Mixed: not a clear lead or a clear miss.`, nextAction: "Run two more test posts before deciding." };
@@ -88,7 +138,7 @@ export function evaluateExperiment(tests: ExperimentTest[]): ExperimentResult {
 /** One strategy experiment with its result (built by lib/experimentsLoad.ts). */
 export type ExperimentRow = { id: string; hypothesis: string; status: string; result: ExperimentResult };
 
-export const VERDICT_LABEL: Record<Verdict, string> = { too_early: "Too early", supported: "Supported", not_supported: "Not supported", mixed: "Mixed" };
+export const VERDICT_LABEL: Record<Verdict, string> = { too_early: "Too early", supported: "Supported", not_supported: "Not supported", mixed: "Mixed", faded: "Worked before, not lately" };
 
 /** Results as evidence lines for the plan writer and Ask SOCIA. */
 export function experimentsEvidence(rows: { id: string; hypothesis: string; status: string; result: ExperimentResult }[]): string {
@@ -111,7 +161,7 @@ export const EXPERIMENTS_PRODUCER = "experiments";
 export function experimentInsights(rows: ExperimentRow[], now: Date): InsightDraft[] {
   return rows.filter((r) => r.result.verdict !== "too_early").map((r) => {
     const res = r.result;
-    const label = res.verdict === "supported" ? "supported" : res.verdict === "not_supported" ? "not supported" : "mixed so far";
+    const label = res.verdict === "supported" ? "supported" : res.verdict === "not_supported" ? "not supported" : res.verdict === "faded" ? "worked before, not lately" : "mixed so far";
     return {
       fingerprint: `experiment:${r.id}:${res.verdict}`,
       producer: EXPERIMENTS_PRODUCER,
@@ -136,7 +186,7 @@ export function experimentInsights(rows: ExperimentRow[], now: Date): InsightDra
         `${res.measured} posts are a small sample.`,
       ],
       recommendation: { action: res.nextAction, why: res.interpretation.split(". ")[0] + ".", learning: "Whether the result holds as more posts test it.", href: "/plan/strategy" },
-      source: { rule: `experiment.verdict: >=${MIN_TESTS} settled tests, supported >=${SUPPORTS_AT}x median with 2/3 above, not supported <${FAILS_BELOW}x`, data: [`${res.planned} planned, ${res.published} published, ${res.measured} measured`], retrievedAt: now.toISOString() },
+      source: { rule: `experiment.verdict: >=${MIN_TESTS} settled tests, supported >=${SUPPORTS_AT}x median with 2/3 above, not supported <${FAILS_BELOW}x, faded when the last ${MIN_TESTS} fell below it`, data: [`${res.planned} planned, ${res.published} published, ${res.measured} measured`], retrievedAt: now.toISOString() },
     };
   });
 }

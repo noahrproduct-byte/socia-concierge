@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { evaluateExperiment, experimentsEvidence, type ExperimentTest } from "./experiments";
+import { evaluateExperiment, experimentInsights, experimentsEvidence, type ExperimentTest } from "./experiments";
 import { applyEdits, normalizeStrategy, strategyLines, running } from "./strategy";
 import { normalizePlanItem } from "./planItems";
 import { buildUserPrompt } from "./prompt";
 
-const t = (multiplier: number | null, over: Partial<ExperimentTest> = {}): ExperimentTest => ({ planId: "p", planCreatedAt: "2026-10-01", day: "Friday", title: "Staff Reel", state: "published", platform: "instagram", permalink: null, multiplier, early: false, ...over });
+const t = (multiplier: number | null, over: Partial<ExperimentTest> = {}): ExperimentTest => ({ planId: "p", planCreatedAt: "2026-10-01", day: "Friday", title: "Staff Reel", state: "published", platform: "instagram", permalink: null, multiplier, early: false, publishedAt: "2026-10-03T12:00:00Z", ...over });
 
 describe("an experiment's verdict is arithmetic over settled results", () => {
   it("is too early under three settled posts, and says what to do", () => {
@@ -24,6 +24,28 @@ describe("an experiment's verdict is arithmetic over settled results", () => {
   it("is not supported below 0.9x, and mixed in between", () => {
     expect(evaluateExperiment([t(0.5), t(0.8), t(1.1)]).verdict).toBe("not_supported");
     expect(evaluateExperiment([t(1.0), t(1.1), t(0.95)]).verdict).toBe("mixed");
+  });
+
+  it("gives low results two weeks before calling them, in every place that reads the verdict", () => {
+    const now = new Date("2026-10-20T12:00:00Z"), fresh = { publishedAt: "2026-10-15T12:00:00Z" };
+    const r = evaluateExperiment([t(0.6, fresh), t(0.8, fresh), t(0.7, fresh)], now);
+    expect(r.verdict).toBe("too_early");
+    expect(r.nextAction).toBe("Give the test posts two weeks before deciding.");
+    expect(evaluateExperiment([t(0.6), t(0.8), t(0.7)], now).verdict).toBe("not_supported");
+    expect(evaluateExperiment([t(0.6, { publishedAt: null }), t(0.8), t(0.7)], now).verdict).toBe("too_early");
+    expect(evaluateExperiment([t(1.6, fresh), t(1.3, fresh), t(1.4, fresh)], now).verdict).toBe("supported");
+  });
+
+  it("says when something that worked has stopped, and advises the same thing everywhere", () => {
+    const at = (day: number) => ({ publishedAt: `2026-10-${String(day).padStart(2, "0")}T12:00:00Z` }), now = new Date("2026-11-20T12:00:00Z");
+    for (const good of [6, 4, 3]) {
+      const r = evaluateExperiment([...Array.from({ length: good }, (_, i) => t(1.6, at(i + 1))), t(0.7, at(20)), t(0.6, at(21)), t(0.8, at(22))], now);
+      expect(r.verdict).toBe("faded");
+      const row = { id: "eabc1", hypothesis: "H", status: "running", result: r };
+      expect(experimentsEvidence([row])).toContain("Worked before, not lately");
+      expect(experimentsEvidence([row])).toContain("Leave it out of the next plan");
+      expect(experimentInsights([row], now)[0].title).toBe("Experiment worked before, not lately: H");
+    }
   });
 
   it("reads as evidence lines with the id, status and next step", () => {
@@ -64,7 +86,7 @@ describe("experiments carry ids from the strategy to the plan's test posts", () 
   });
 });
 
-import { experimentInsights, EXPERIMENTS_PRODUCER } from "./experiments";
+import { EXPERIMENTS_PRODUCER } from "./experiments";
 import { cleanDraft } from "./intel/insight";
 import { recentLearning } from "./intel/overview";
 

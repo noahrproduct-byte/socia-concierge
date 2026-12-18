@@ -8,6 +8,7 @@ import { ArrowRight } from "lucide-react";
 import type { ManagerData, Recommendation } from "@/lib/manager/overview";
 import { dayDate, weekLabel } from "./PlanRun";
 import { CountsRow, PerformanceChart, type SaveLike } from "./Performance";
+import { GrowthPart } from "./Experiments";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -77,7 +78,7 @@ export function RecommendationsPart({ items, title = "My recommendations" }: { i
   );
 }
 
-/** What's working and what's being tested, under the strategy. */
+/** What's working, under the strategy. What is being tested has its own view (Experiments.tsx). */
 export function StrategyNotes({ data }: { data: ManagerData }) {
   const s = data.strategy;
   return (
@@ -86,12 +87,6 @@ export function StrategyNotes({ data }: { data: ManagerData }) {
             <h3>What&apos;s working</h3>
             {s.working.length ? <ul>{s.working.map((w) => <li key={w}>{w}</li>)}</ul> : <p>{s.workingGap ?? "Connect an account and SOCIA compares your posts with your own usual."}</p>}
           </div>
-          {s.testing.length > 0 && (
-            <div>
-              <h3>What we&apos;re testing</h3>
-              <ul>{s.testing.map((t) => <li key={t.title}>{t.title}<small>{t.how.replace(/\.?\s*$/, ".")} Measured by {t.measure.replace(/\.$/, "")}.</small></li>)}</ul>
-            </div>
-          )}
           {s.basedOn.length > 0 && <p className="mg-source">Written from: {s.basedOn.join("; ")}.</p>}
         </div>
   );
@@ -108,6 +103,7 @@ export function ProgressPart({ data, onMore, onUndo, chart = true }: { data: Man
       </header>
       <CountsRow c={data.counts} />
       {chart && data.performance && <PerformanceChart p={data.performance} canEdit={data.canEdit} onMore={onMore} onUndo={onUndo} />}
+      {data.growth && p.platforms.length > 0 && <GrowthPart g={data.growth} />}
       {g && (
         <div className="mg-goal">
           <p><b>{g.label}</b>{g.current ? `: ${g.current} of ${g.target}` : `: target ${g.target}`}{g.due ? ` by ${g.due}` : ""}</p>
