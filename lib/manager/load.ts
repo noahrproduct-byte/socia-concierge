@@ -24,6 +24,7 @@ import { isTimeZone } from "../weeklyPlanJob";
 import type { ScheduledPost } from "../scheduling";
 import type { Deliverable } from "../schema";
 import type { TtVideo } from "../tiktokAuth";
+import { loadGrowth } from "../growthEngine/load";
 import { mayEdit, readState } from "./store";
 import { countsFrom, focusFrom, knowsFrom, performanceFrom, postsFrom, progressFrom, recommendationsFrom, sinceFrom, strategyFrom, weekFrom, type ManagerData, type PostView, type ProgressView } from "./overview";
 import { threadTitle } from "./thread";
@@ -101,10 +102,12 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
   const wanted = opts.tz ?? state.detail.timezone ?? read.src.profile?.brand_detail?.timezone ?? null;
   const tz = wanted && isTimeZone(wanted) ? wanted : "UTC";
   const plan = plans[0] ?? null;
-  const [outcome, labels, destinations] = await Promise.all([
+  const [outcome, labels, destinations, growth] = await Promise.all([
     plan?.data?.weeklyPlan?.length ? loadPlanOutcome(client, owner, wsId, plan as Parameters<typeof loadPlanOutcome>[3], now).catch(() => null) : Promise.resolve(null),
     captionlessLabels(client, owner, sched).catch(() => new Map<string, string>()),
     recsOn ? destinationOutcomes(client, owner, sched.filter((p) => p.status === "failed").map((p) => p.id)) : Promise.resolve(undefined),
+    loadGrowth(ctx, ent, read.src, { goal: state.detail.growth?.main_goal ?? null, strategy: state.detail.strategy?.v === 1 ? state.detail.strategy : null })
+      .catch((e) => { console.error("[manager] growth", (e as Error)?.message ?? e); return null; }),
   ]);
   const upcoming = sched.filter((p) => Date.parse(p.scheduled_at) > now.getTime() && ["scheduled", "publishing"].includes(p.status)).slice(0, 4)
     .map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption) === "(no caption)" ? labels.get(p.id) ?? "Untitled post" : displayTitle(p.caption) }));
@@ -137,6 +140,7 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
     posts: posts.slice(0, 12), performance,
     counts: countsFrom({ drafts, approvals: Boolean(role), scheduled: sched.filter((p) => Date.parse(p.scheduled_at) > now.getTime() && p.status === "scheduled").length, week, progress }),
     since: sinceFrom(lastSeen, posts, performance, now),
+    growth,
   };
 }
 

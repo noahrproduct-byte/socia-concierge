@@ -439,7 +439,7 @@ export async function stampPostWorkspace(supabase: Supa, ownerId: string, worksp
  * choice made at submission. Only SOCIA's own record; a trial made in the
  * Instagram app is unknown here, and nothing says whether one was shared.
  */
-export async function trialReelsByMedia(supabase: Supa, ownerId: string, mediaIds: string[]): Promise<Map<string, TrialShare>> {
+export async function trialReelsByMedia(supabase: Supa, ownerId: string, mediaIds: string[], opts: { /** Throw when the record can't be read, for a caller that must not mistake a trial for a normal post. */ strict?: boolean } = {}): Promise<Map<string, TrialShare>> {
   const out = new Map<string, TrialShare>();
   if (!mediaIds.length) return out;
   try {
@@ -450,12 +450,13 @@ export async function trialReelsByMedia(supabase: Supa, ownerId: string, mediaId
       .eq("platform", "instagram")
       .eq("status", "published")
       .in("external_post_id", mediaIds.slice(0, 300));
-    if (error || !data) return out;
+    if (error || !data) throw error ?? new Error("no data");
     for (const r of data as { external_post_id: string | null; settings: DestinationSettings | null }[]) {
       const share = r.external_post_id ? trialOf("instagram", r.settings) : null;
       if (share) out.set(r.external_post_id!, share);
     }
-  } catch {
+  } catch (e) {
+    if (opts.strict) throw e;
     // no labels: the posts still render
   }
   return out;

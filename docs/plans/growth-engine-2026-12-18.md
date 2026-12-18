@@ -1,0 +1,176 @@
+# Growth engine (2026-12-18)
+
+Noah's brief: SOCIA's job isn't only to manage social media, it is to grow it. It analyses, proposes a test, makes the
+versions, publishes with permission, measures, learns, and uses what it learned. It lives inside SOCIA Manager, not in
+a new dashboard.
+
+The loop is: analyse, find, hypothesise, create, test, measure, learn, improve, repeat. Most of its parts already
+exist. This plan joins them and adds the four that are missing.
+
+## 1. What exists and what is missing
+
+| Area | Exists today | Missing for this brief |
+|---|---|---|
+| Autopilot (`lib/autopilot`) | Off, Suggest and Auto create; weekly and monthly credit limits; drafts only, never publishes; learns from three results or more, platforms kept apart | Making versions for an experiment; experiment limits |
+| Publishing (`lib/publishing`) | Instagram, Facebook, YouTube and TikTok, with a capability list per platform and checks before posting | A link from a post to the experiment version it carries |
+| Instagram permissions | Publishing, comments and insights, checked when an account connects | Nothing |
+| Trial Reels (`lib/igPublish.ts`) | Publishes real Trial Reels. Never falls back to a normal post. A real one went out on 2026-10-17 | Reading how a trial did apart from normal Reels |
+| TikTok | Direct posting since 2026-11-26; totals per video | No watch time or retention exists in the API SOCIA uses |
+| YouTube | Publishing; analytics with watch time and average percentage viewed | Retention per video isn't read yet |
+| Analytics | Every post against the account's own median (`lib/postResults.ts`); one reading a day of each Reel for 30 days (`reel_history`) | Until stage 1, nothing read `reel_history`. Average watch time and skip rate aren't requested |
+| Content generation | Plans, ideas, scripts and captions, all reading what the brand knows | Versions that differ in exactly one thing |
+| Editing intelligence | The story editor, music, captions, and SOCIA's check of its own videos | Nothing new: versions go through the same editor and the same check |
+| SOCIA Manager (`lib/manager`) | Conversation, briefing, results, memory, changes with undo | Growth and experiments (stage 1 adds the reading) |
+| Memory | Strategy experiments with ids, verdicts on them (`lib/experiments.ts`), the finding store (`lib/intel`), remembered preferences | A record of each version, and a history that outlives the last plans |
+| Credits | One monthly balance, a price per action, the cost ledger | A budget for experiments inside that balance |
+
+**The one real gap in the method:** a plan's test posts carry the experiment's id, but not which option they test.
+"Question hook against bold claim" is judged today as "these posts against the usual", which can't say which of the two
+did better. Stage 2 fixes that first.
+
+## 2. Platform capability matrix
+
+"Used for real" means SOCIA has done it on a live account. "Documented" means the platform's own page says so, read on
+2026-12-18 (as a model's summary of the page), and SOCIA hasn't tried it. "Not found" means it isn't on the pages we
+could read, which is not proof that it doesn't exist.
+
+| | Instagram | Facebook | YouTube | TikTok |
+|---|---|---|---|---|
+| Publish through SOCIA | Used for real | Built | Built | Used for real |
+| An official test post | **Trial Reel: used for real.** Shown to people who don't follow the account first | Not found | "Test and compare" is for titles and thumbnails, in YouTube Studio on a computer only, not for Shorts. No API found | Not found for normal posts |
+| Who may use it | Not in the developer pages. Instagram's answer when publishing is the check | | | |
+| Ending the trial | At publishing, choose "by hand in the Instagram app" or "by itself if it does well". No API to end one or read its status was found | | | |
+| Numbers per post | Views, reach, likes, comments, saves, shares: used. Average watch time and 3-second skip rate: documented, not requested yet (skip rate is marked in development) | Reactions, comments, shares: used. Plays, replays, average watch time and a retention graph for Reels: documented, not requested | Views and comments: used. Watch time and average percentage viewed: used in Analytics. Retention curve: documented, not requested | Views, likes, comments, shares. Nothing on watch time, saves or reach |
+| Follows or profile visits from one Reel | Not available for Reels | Followers gained per video: documented | Subscribers gained per video: documented, used in Analytics | Not available |
+| Delay | Up to 48 hours | Not stated | 48 to 72 hours | Not stated |
+| Publishing limit | 100 posts in 24 hours (one page says 50 for carousels) | 30 in 24 hours | 100 uploads a day for the whole SOCIA project | About 15 a day for each creator, shared with other apps |
+| Publishing without asking each time | Not forbidden on the pages read. High-frequency and repetitive posting is | Same rules as Instagram | **Needs the person's specific, express consent** | **Needs express consent before each video is sent**, with a preview and their own privacy choice |
+| Near-identical videos | Only the original is recommended. Repeated unoriginal posts can stop an account being recommended | Same | Repetitive, mass-produced videos can't earn money | Reused material isn't eligible for For You |
+
+Couldn't be read: the Instagram Help Centre page on Trial Reels (who is eligible), TikTok's support pages, TikTok's
+Business API, and whether a trial counts toward the 100-post limit.
+
+### What follows from the matrix
+
+1. **Instagram is the only platform with a real test post.** Trial Reels are used there and named as such.
+2. **Everywhere else, a test is a normal public post, and SOCIA says so.** The best supported method: post the versions
+   on different days at a similar time, and compare each at the same age with the account's usual.
+3. **Posting without asking each time can only ever be for Instagram and Facebook.** On TikTok and YouTube the person
+   approves every post, at every autonomy level.
+4. **Versions must really differ.** The same video with another first line is the near-duplicate that platforms stop
+   recommending. A version gets its own opening shot and its own cut.
+
+## 3. How a test is judged
+
+**From stage 1, with what SOCIA already stores:**
+
+- **One platform at a time.** A test is read on the platform where most of its posts have a result. Platforms are never
+  mixed, and a post that went out on several isn't judged by whichever did best.
+- **Own usual.** Every result is a multiple of the account's own median on that platform. Collab posts are another
+  account's and Trial Reels have another audience, so neither is part of the usual, and a Trial Reel isn't compared
+  with it.
+- **Named numbers.** Interactions on Instagram and Facebook, views on YouTube and TikTok. Where the test was meant to
+  be judged by something else, such as visits, the screen shows both.
+- **Low numbers wait.** Results are today's totals, so a newer post is at a disadvantage. "Didn't work" needs three posts
+  at least two weeks old. Until then it is "below your usual so far". The rule sits in `lib/experiments.ts`, so the
+  Strategy page, reports, the plan writer and the Manager all give the same answer.
+- **Growth lines** need five posts in each period, a move of a fifth, and a difference wider than the posts' own spread
+  (a rank test at one in twenty). Under ten posts the line says the sample is small. Reels are compared a week after
+  posting where the daily readings exist; only then can SOCIA call a fall.
+- **Standings:** collecting results; below your usual so far; promising, still early (fewer than six posts); confirmed
+  so far (six or more); worked before, not lately; no clear answer; didn't work; ended early.
+
+**Added by stages 2 and 5, not true yet:**
+
+- **One question, one difference.** A test has an objective, one thing that changes (hook, topic, format, length or
+  story), and a list of what stays the same.
+- **Version against version.** No verdict before three settled posts for each version, compared with each other.
+- **Same age for tests too.** Test posts compared a week after posting, from the daily readings.
+- **Trials with trials.** Trial Reels compared only with other Trial Reels.
+- **Honest about cause.** Other things change in the same weeks. A result is a hint until the same question has been
+  answered twice.
+
+## 4. What the data model adds (stage 2, needs SQL)
+
+There is one idea of an experiment, not two. The strategy's experiment keeps its id and stays the place the customer
+edits. Two tables hold what it can't:
+
+- `growth_experiments`: brand, the strategy experiment's id, platform, objective, the one variable, what stays the
+  same, versions (a short label, what it does, why it might work), planned posts for each version, status, the
+  approved credit limit, credits used, the result when it closed, the question it came from and the one it led to.
+- `growth_experiment_posts`: experiment, version, the share or draft that carries it, the platform's post id, whether it
+  was a Trial Reel, and its numbers at day 1, 3, 7 and 14.
+
+Both follow `supabase/autopilot.sql`: the owner can read, only the server writes, workspace guard, safe to run twice.
+Closed experiments stay, so a question isn't asked again without a reason.
+
+Four kinds of knowledge stay apart everywhere, in the data and in the words: what a platform says about itself, what
+this account's posts did, what was seen on other accounts, and what is only a guess.
+
+## 5. Autonomy
+
+| Level | What SOCIA does | What the person does |
+|---|---|---|
+| Suggest | Proposes tests and says why | Decides, makes and posts |
+| Help me test | Makes the versions as drafts | Approves each post before it goes out |
+| Run tests for me | Makes and schedules tests inside the limits, on Instagram and Facebook | Agrees once to the platforms, content types, posts a week, credits a month and Trial Reels or normal posts; can pause at any time |
+
+"Run tests for me" is off until the person turns it on, and the screen that turns it on lists each limit. Pause stops
+anything not yet posted. It stops by itself when the credit limit is reached, a post fails twice, or a version falls
+well below the usual. It never buys followers, fakes engagement, repeats a near-identical video, or posts anything the
+settings don't cover.
+
+Settings extend Autopilot's row for the brand. Not a second settings page.
+
+## 6. Cost
+
+- Analysis, comparison, verdicts and "what to test next" are arithmetic over saved data. **No AI cost.**
+- Versions are the cost: an animated video costs SOCIA about $0.26 and an edit of the customer's own clips about $0.02,
+  plus writing (estimates in `lib/credits/config.ts`). Clips are only read once.
+- A test shows its price in credits before it starts and reserves nothing without approval. Its limit sits inside the
+  plan's monthly credits.
+- One running test at a time on each platform, two for a brand.
+- Readings at day 1, 3, 7 and 14 use the daily job that already runs. No new recurring AI cost.
+
+## 7. Stages
+
+- [x] **1. Growth data and account intelligence.** `lib/growthEngine`: whether the account is growing by the numbers
+      that fit its goal, where each experiment stands, what is worth testing next. In SOCIA Manager as "Are we growing?"
+      in Results and an Experiments view, and in the conversation. No SQL, no AI call of its own, nothing published.
+- [ ] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
+      each other at the same age. Tested on made-up data and on past posts before any new post.
+- [ ] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
+      writer and editor. A check refuses near-identical versions. Costs AI credits.
+- [ ] **4. Test publishing.** Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
+      test account, with Noah's word for each post.
+- [ ] **5. Collection and comparison.** Readings at day 1, 3, 7 and 14; Instagram's average watch time and skip rate
+      requested and checked on a real account; trials kept apart.
+- [ ] **6. Lasting learning.** Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
+      stops holding is marked and tested again.
+- [ ] **7. Autonomy and controls.** The three levels, the limits, pause, notices.
+- [ ] **8. In SOCIA Manager.** Start, approve, pause and change a test from the conversation.
+
+Each stage ships on its own and is tested before the next one starts.
+
+## 8. Decisions for Noah
+
+1. The SQL for stage 2 (two tables).
+2. The first real test: which account, and approval for each post. Nothing goes out before that.
+3. The AI credits for a first real run of stage 3, and one real Manager conversation.
+4. Which plan gets which autonomy level. Suggested: Suggest wherever Manager is, "Help me test" from Growth, "Run tests
+   for me" on Pro and up.
+
+## 9. Known difference in "your usual"
+
+Experiments, the Calendar, repurposing and Autopilot leave collab posts and Trial Reels out of the account's usual.
+Analytics, the Dashboard, `lib/api/read.ts` and `lib/askContext.ts` still count them, so on accounts that have them the
+same post can show two figures, and the Manager's conversation can see both. Fixing it changes numbers customers already
+see, so it is its own change.
+
+Two smaller limits, for stage 2: when one platform's test post settles first, posts on another platform read as "not
+compared" until theirs do; and test posts deleted on YouTube itself read as "couldn't be read".
+
+## 10. Not claimed
+
+The screens haven't been opened on a real customer's account yet. Stage 1 was checked with tests and with sample data in
+`/dev/manager-lab`, and the live `reel_history` table was confirmed to hold the readings it compares (2026-12-18). Average watch time, skip rate and everything marked "documented" above has not been tried.

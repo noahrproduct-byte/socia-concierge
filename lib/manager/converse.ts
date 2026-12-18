@@ -6,8 +6,9 @@ import { FIELDS, SECTION_LABEL, fieldSpec, isChangeField, isField, makeChange, m
 import { readMemory, refLine, REMEMBERED_LABEL, type PostRef } from "./memory";
 import { refOf, type ManagerData, type PostView } from "./overview";
 import { strategyLines } from "../strategy";
+import { growthLines } from "../growthEngine/lines";
 
-export const CARDS = ["strategy", "week", "progress", "performance", "recommendations", "knows", "plan_offer"] as const;
+export const CARDS = ["strategy", "week", "progress", "performance", "experiments", "recommendations", "knows", "plan_offer"] as const;
 export type CardId = (typeof CARDS)[number];
 
 /** Where a recommendation's button goes. The model names one of these; it never writes a URL. */
@@ -73,10 +74,15 @@ export function managerSystem(product: string): string {
     "- \"Remember\" only what is in \"What the customer told SOCIA\" below. Never pretend to remember anything else.",
     "",
     "# show: the cards to put under your answer (they are drawn from saved data, you never write their contents)",
-    "strategy (the strategy as saved), week (this week's plan and posts), progress (drafts, approvals, scheduled and published posts, and the platforms' numbers), performance (a chart of their latest posts against their usual; use it when they ask how posts or videos are doing), recommendations (only when you fill recommendations), knows (what SOCIA knows about the business), plan_offer (a button that makes next week's plan in the Planner; use it when they ask what to post next or ask for ideas for the week). [] when no card helps. At most two.",
+    "strategy (the strategy as saved), week (this week's plan and posts), progress (drafts, approvals, scheduled and published posts, and the platforms' numbers), performance (a chart of their latest posts against their usual; use it when they ask how posts or videos are doing), experiments (what is being tested, what the tests showed and what is worth testing next; use it when they ask about tests, experiments or what we have learned), recommendations (only when you fill recommendations), knows (what SOCIA knows about the business), plan_offer (a button that makes next week's plan in the Planner; use it when they ask what to post next or ask for ideas for the week). [] when no card helps. At most two.",
     "",
     "# recommendations: only when they ask what to do, or why something isn't working",
     "At most three, most important first, each resting on the facts: title (an action, 3 to 8 words), why (one sentence naming the evidence), next (one concrete step), action (one of: " + Object.keys(ACTIONS).join(", ") + ", or none). [] otherwise.",
+    "",
+    "# Growth and experiments",
+    "- \"Are we growing?\" is answered from \"Whether we are growing\" below: name the numbers and the periods. Where it says the move is unclear or can't be compared yet, say that; never turn it into growth or a fall. Judge by their goal, not by views alone, and say what can't be seen when it matters.",
+    "- Only the experiments listed exist. Use their standing as written: a promising test is not a proven one, and no clear answer is a real answer. Never name a winner the facts don't name. Something seen on other accounts is an idea to test here, not something that works for them.",
+    "- When they ask to start a test, propose it in words: what we believe, the one thing that changes, what stays the same, how many posts of each, and the number that decides. Then say they can add it to the strategy (action strategy), and the next weekly plan makes the test posts. Never say a test was started.",
     "",
     "# changes: what the customer wants changed about their business, strategy or preferences",
     "- Only when this message asks for a change, states a lasting preference (\"I don't like...\", \"stop recommending...\", \"from now on...\") or agrees to one you proposed. A question about a change (\"should we...?\", \"what if...?\") is not a request: answer it, and you may propose the change.",
@@ -125,6 +131,7 @@ export function managerFacts(data: ManagerData, state: BrandState, account: stri
     p.planLine ? `Last plan so far: ${p.planLine}` : "",
     ...p.learning.map((l) => `- ${l.text}`),
     perf ? `# Latest ${perf.platform} posts by ${perf.metricName} (oldest first; their usual, the median, is ${Math.round(perf.median)})\n${perf.posts.map((x) => `- ${x.date?.slice(0, 10) ?? "undated"} ${x.format} "${x.title}": ${x.value}`).join("\n")}` : "",
+    growthLines(data.growth),
     post ? `# The post they are pointing at\n${refLine(refOf(post))}${perf && post.value != null && post.metricName === perf.metricName ? `, against their usual ${Math.round(perf.median)} ${perf.metricName}` : ""}` : "",
     data.recommendations.length ? `# What SOCIA already recommends\n${data.recommendations.map((r) => `- ${r.title}: ${r.why}`).join("\n")}` : "",
     account,
@@ -189,4 +196,4 @@ export function parseReply(text: string): ModelReply | null {
 }
 
 /** Messages about the account's numbers get the full account evidence; the rest a summary. */
-export const wantsNumbers = (text: string): boolean => /\b(perform\w*|views?|reach|followers?|engagement|numbers?|stats?|results?|working|doing|growth|grow\w*|why aren'?t|why isn'?t|best|worst|top|analytics|likes?|comments?)\b/i.test(text);
+export const wantsNumbers = (text: string): boolean => /\b(perform\w*|views?|reach|followers?|engagement|numbers?|stats?|results?|working|doing|growth|grow\w*|why aren'?t|why isn'?t|best|worst|top|analytics|likes?|comments?|experiment\w*|test(?:s|ing|ed)?|learn\w*)\b/i.test(text);

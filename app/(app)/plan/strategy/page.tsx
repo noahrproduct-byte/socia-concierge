@@ -23,7 +23,7 @@ export default async function StrategyPage() {
   const ctx = await resolveContext(supabase, user.id);
   const strategy = await readStrategy(ctx).catch(() => null);
   // Each experiment's test posts and what they show (lib/experiments.ts).
-  const experiments = await experimentResults(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy).catch(() => []);
+  const experiments = await experimentResults(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy).catch(() => null);
   // A new or low-data account gets the starter panel: how much history there is, and what's still unanswered.
   const [readiness, profile, admired, opportunities] = await Promise.all([
     loadReadiness(ctx).catch(() => null),
