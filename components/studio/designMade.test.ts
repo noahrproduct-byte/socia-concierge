@@ -69,6 +69,15 @@ it("says so when the connection is lost while they are being checked", async () 
   expect(r.unchecked).toBe(true);
   expect(designWarnings(r, 1)[0]).toContain("before you post");
 });
+it("counts those already on the cut when the step never answered, or was refused", async () => {
+  const on = (lost: number, ...s: ReturnType<typeof scene>[]) => ({ build: { id: "b1", edl: { ...cut(...s), motionRun: { state: "done", at: "x", lost } } } }) as unknown as BuildPlayerData;
+  drop(3);
+  const r = await designMade(on(2, scene("a", true)), { again: [0, 0] });
+  expect([r.why, designNotes(r, 1)]).toEqual(["dropped", ["2 animations were left out: they didn't work on your footage, or the part they were drawn for was cut."]]);
+  refuse({ error: "You can design 6 an hour." });
+  const no = await designMade(on(0, scene("a")), { again: [] });
+  expect([no.why, designNotes(no, 1), designWarnings(no, 1)]).toEqual(["refused", [], ["SOCIA couldn't check every animation up close. Look at them before you post."]]);
+});
 it("counts the designs that came with a remade cut, and says how many had no place in it", async () => {
   answers = [{ done: true }];
   const edl = { ...cut(scene("a", true)), motionRun: { state: "done", at: "x", lost: 2 } };

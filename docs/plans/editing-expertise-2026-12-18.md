@@ -49,7 +49,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
   reads the person's words (the cut model, or the make screen's instruct step) answers what to hide, what to show again
   and whether every pause goes; the code only applies it. The word reader keeps one plain way of asking, for when no
   model answered. No extra model calls. How well the real model reads these requests is untested: it needs a paid run.
-- [ ] Sixth independent review, then qa. Full suite on c94bb314: 8,176 passed, 1 skipped.
+- [x] Sixth independent review (2026-12-18) failed c94bb314 (three high, three medium, three low; full suite there: 8,176
+  passed, 1 skipped). Fixed: where a model answered, word rules add nothing; new words are read for a cut made like a
+  reference too (one small extra call, only there and only when the words changed); the caption edge works on SOCIA's own
+  default again; covers over footage that plays come first; animations left out are counted once. Known limit: a model
+  that repeats the first request when it is told not to can still hide something asked back.
+- [ ] Full suite on the fixes, seventh independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost

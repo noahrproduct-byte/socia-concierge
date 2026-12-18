@@ -2,7 +2,7 @@
 // for an ad with graphics over the voice there. The free word cut showed the notebook for 30 s and spelled the brand
 // "Socia". These pin the routing, the covers and the spelling.
 import { describe, expect, it } from "vitest";
-import { brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans } from "./oneClip";
+import { brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { revalidateEdl } from "./edl";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
@@ -122,6 +122,13 @@ describe("a cover takes in the pause before it, never a word being said (sentine
   it("a word said across the start, or no words at all: it starts where it was read", () => {
     expect(unusableSpans(moment, [], [w(9.6, 10.3), ...talk.slice(1)])[0].start).toBe(10);
     expect(unusableSpans(card([{ start: 10, end: 14, label: "the notebook", strength: "good" }]), ["notebook"], [])[0].start).toBe(10);
+  });
+  it("covers every showing in a video of many clips, however many moments the clips hold that never play", () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    const e = { version: 1, fps: 30, width: 1080, height: 1920, read: { kind: "food", carrier: "action", aim: "", why: "" }, segments: ids.map((clipId, i) => ({ id: `s${i}`, clipId, in: 16, out: 18, role: "body", note: "" })), text: [], notes: [], audio: [] } as unknown as Edl;
+    const spans = new Map(ids.map((id) => [id, [0, 4, 8, 12, 16].map((start) => ({ start, end: start + 3, why: "x" }))]));
+    const out = withCovers(e, spans);
+    expect([out.covers!.length, uncoveredShown(out, spans)]).toEqual([60, []]);
   });
 });
 
