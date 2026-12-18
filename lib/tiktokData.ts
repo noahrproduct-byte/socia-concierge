@@ -113,7 +113,8 @@ export async function syncTikTok(
   if (profile) Object.assign(patch, profileColumns(profile));
   // Each video keeps today's first-sync counts as its base (lib/tiktokDaily.ts).
   const observed = videos && previous !== undefined ? observeDay(previous, videos, profile?.likes, now) : null;
-  if (videos) patch.videos = previous !== undefined ? carryBases(previous, videos, now, profile?.likes) : videos;
+  // Each also carries when it was read: last_synced_at moves on a profile read alone.
+  if (videos) patch.videos = (previous !== undefined ? carryBases(previous, videos, now, profile?.likes) : videos).map((v) => ({ ...v, readAt: patch.last_synced_at }));
   // Stored as TikTok sent them; readers treat this pattern as "not reported".
   // Logged (no tokens, no ids) so the cause can be checked in the server logs.
   if (videos && ttCountsWithheld(profile?.likes, videos)) {
@@ -133,16 +134,22 @@ export async function syncTikTok(
  * when every video reports 0 views: that is TikTok withholding them, not real zeros (see ttCountsWithheld).
  */
 export async function storedTikTokVideos(supabase: SupabaseClient, userId: string, workspaceId?: string | null): Promise<TtVideo[]> {
+  return (await storedTikTok(supabase, userId, workspaceId)).videos;
+}
+
+/** The same videos with the account they belong to and when TikTok reported them (null when the sync didn't note it). */
+export async function storedTikTok(supabase: SupabaseClient, userId: string, workspaceId?: string | null): Promise<{ videos: TtVideo[]; account: string | null; at: string | null }> {
+  const none = { videos: [], account: null, at: null };
   try {
     const wsId = workspaceId !== undefined ? workspaceId : (await workspacesEnabled(supabase)) ? await activeWorkspaceId(supabase, userId) : null;
-    let q = supabase.from("tiktok_connections").select("videos, likes_count").eq("user_id", userId);
+    let q = supabase.from("tiktok_connections").select("videos, likes_count, open_id").eq("user_id", userId);
     if (wsId) q = q.eq("workspace_id", wsId);
     const { data } = await q.limit(1);
-    const row = ((data as { videos?: unknown; likes_count?: number | null }[] | null) ?? [])[0];
-    if (!row || !Array.isArray(row.videos)) return [];
+    const row = ((data as { videos?: unknown; likes_count?: number | null; open_id?: string | null }[] | null) ?? [])[0];
+    if (!row || !Array.isArray(row.videos)) return none;
     // Withheld counts (lib/metrics/tiktok.ts ttCountsWithheld) come back as not reported, never as zeros.
-    return trustedTtVideos(row).videos.filter((v) => v && typeof v.id === "string");
+    return { videos: trustedTtVideos(row).videos.filter((v) => v && typeof v.id === "string"), account: row.open_id ?? null, at: (row.videos[0] as { readAt?: string } | undefined)?.readAt ?? null };
   } catch {
-    return [];
+    return none;
   }
 }

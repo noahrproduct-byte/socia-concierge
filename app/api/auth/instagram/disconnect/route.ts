@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { dropCommenters } from "@/lib/contacts/server";
+import { dropExperimentPosts } from "@/lib/growthEngine/store";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { clearLiveCache } from "@/lib/liveCache";
@@ -52,13 +53,17 @@ export async function POST(req: Request) {
       scoped = false;
       ({ data, error } = await read(false));
     }
+    // Without the account's id its numbers couldn't be found again, so nothing is removed yet. (An older schema without is_active goes on.)
+    if (error && !isMissingColumnError(error)) throw error;
     const rows = (data ?? []) as { ig_user_id: string | null; is_active?: boolean | null }[];
     // A given id, or a workspace's (single) row, names the target exactly;
     // otherwise it is the active row, else every row (single-row world).
     const target = body?.ig_user_id || scoped ? rows : rows.some((r) => r.is_active) ? rows.filter((r) => r.is_active) : rows;
     for (const r of target) if (r.ig_user_id) gone.push(r.ig_user_id);
+    // Its experiment test posts' numbers, before the connection that finds them.
+    await dropExperimentPosts(ownerId, "instagram", gone);
   } catch {
-    /* older schema without is_active: the deletes below still run */
+    return NextResponse.json({ error: "Couldn't disconnect right now. Try again." }, { status: 500 });
   }
   const dropSnapshots = async () => {
     for (const id of gone) {

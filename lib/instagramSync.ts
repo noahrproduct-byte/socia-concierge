@@ -54,6 +54,8 @@ export type IgSnapshot = {
   profile_picture_url: string | null;
   media: IgMediaItem[];
   last_synced_at: string | null;
+  /** When Instagram last answered the posts read. Null when the last sync kept the posts it already had, or nobody noted it. */
+  media_read_at?: string | null;
   /** false = the token lacks insights permission (reconnect needed);
    *  null = not checked yet. */
   insights_ok: boolean | null;
@@ -260,6 +262,7 @@ function toSnapshot(
     profile_picture_url: (profile.profile_picture_url as string) ?? null,
     media,
     last_synced_at: syncedAt,
+    media_read_at: (profile.media_read_at as string | null | undefined) ?? null,
   };
 }
 
@@ -447,9 +450,12 @@ async function syncInstagramImpl(supabase: Supa, userId: string, workspaceId?: s
     checked_at: now,
   };
 
+  // Kept posts are not today's: whoever dates a post's numbers (lib/planOutcomesLoad.ts) needs to know.
+  (fresh.profile as Record<string, unknown>).media_read_at = fetched.media ? now : null;
+
   // Today's numbers for each recent Reel, kept so its growth can be read later
   // (lib/reelHistory.ts). Before collab posts are merged in: those are not this account's.
-  await recordReelHistory(supabase, userId, igId ?? null, fresh.media);
+  if (fetched.media) await recordReelHistory(supabase, userId, igId ?? null, fresh.media);
 
   // Collab posts this account joined (another account posted them). Added
   // after the insights pass: their insights belong to the account that posted.
@@ -638,6 +644,7 @@ async function getIgSnapshotImpl(supabase: Supa, userId: string, workspaceId?: s
       null,
     media: Array.isArray(row.media) ? (row.media as IgMediaItem[]) : [],
     last_synced_at: row.last_synced_at ?? null,
+    media_read_at: ((row.profile as Record<string, unknown> | null)?.media_read_at as string | null | undefined) ?? null,
   };
 }
 

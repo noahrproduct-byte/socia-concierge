@@ -64,7 +64,7 @@ Rules:
 - weeklyPlan[].predictedPerformance is a label of at most five words (for example "High confidence", "Above your median", "Experiment"). Ranges, caveats and what to measure belong in rationale.
 - Cite only numbers that appear in the evidence you were given. If a figure is not there, do not invent one; say what is missing and reason from what is.
 - Match the account's brand voice when it is provided, and tailor everything to the account's niche.
-- Every weeklyPlan item has an experiment field: the id of the running experiment it tests (from the strategy), or an empty string.
+- Every weeklyPlan item has an experiment field: the id of the running experiment it tests (from the strategy), or an empty string. It also has a version field: when that experiment lists versions, the letter of the one this post is ("a", "b" or "c"); otherwise an empty string. A post is one version only and differs from the others in that one thing; keep everything the experiment says stays the same.
 - Every weeklyPlan item also carries: title (a working title, at most 8 words); purpose (which strategy pillar or priority it serves, or the goal when there is no strategy); audience (who it is for, in a few words); platform (one connected platform: Instagram, Facebook, YouTube or TikTok; the primary platform when unsure); direction (for a filmed post, where to film and what the camera does, shot by shot, in one to three sentences that follow the filming directions rule below; look and pacing come after); production (what it takes to make: people, gear and roughly how long, within the resources given; never more equipment, editing skill or help than they said they have); successMetric (the one number that says whether it worked, and only one SOCIA measures: on Instagram and Facebook "Interactions against your median" (likes, comments, saves and shares together), on YouTube "Views against your median"; name it that way and add a target only when the evidence supports one, for example "Interactions against your median: aim for 1.5x, your best Reels did 2x"). beats: the video as 3 or 4 timed beats in order, for a storyboard: label (2 to 4 words, like "The problem", "The fix", "The result", "The ending"), from and to (whole seconds; the first starts at 0, each starts where the last ended, the whole length fits the format), show (one sentence: what is on screen, following the filming directions rule for a filmed post), and say (the actual words spoken or written in that beat, in the account's voice: a script the person can read out, not a description of one; "" for a beat with no words).
 - Every weeklyPlan item also has: cta (the one action the post asks the viewer to take, written as the viewer would read it, tied to the goal: for a business the customer action, otherwise follow, save or comment; never more than one), and editing (one or two sentences on how to cut it: the length of the opening shot, where to cut, captions on screen, pacing; within the editing skill the person said they have, and "No editing: one take" when they don't edit).
 - Every weeklyPlan item has fromIdea: the number of the person's own idea it makes, from the list of videos they want to make, or 0 for an idea of yours.
@@ -105,7 +105,7 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
   if (strategy) {
     parts.push(`\n# The account's growth strategy (written with SOCIA and kept by the user; build the week from it)`);
     parts.push(strategy);
-    parts.push(`${input.onCamera != null ? "Spread" : `Plan ${brand!.strategy!.frequency.posts_per_week} posts this week, the strategy's pace, even where the general rule says 5 to 7. Spread`} them across the content pillars, include a running experiment's test when one is due, and say in each post's rationale which pillar or priority it serves. A post that tests a running experiment carries that experiment's id in its experiment field; every other post has an empty experiment field.`);
+    parts.push(`${input.onCamera != null ? "Spread" : `Plan ${brand!.strategy!.frequency.posts_per_week} posts this week, the strategy's pace, even where the general rule says 5 to 7. Spread`} them across the content pillars, include a running experiment's test when one is due, and say in each post's rationale which pillar or priority it serves. A post that tests a running experiment carries that experiment's id in its experiment field; every other post has an empty experiment field. Where the experiment has versions, plan the same number of posts of each, taking turns on different days.`);
   }
 
   if (evidence?.goalsBlock) {
@@ -131,7 +131,7 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
     parts.push(evidence.readinessBlock);
     if (evidence.stage && evidence.stage !== "established") {
       parts.push(`This is a starter plan. SOCIA doesn't know yet what works for this account, so the week is built to find out:
-- Each post tests one running experiment (put its id in "experiment"), and the week covers each running experiment with posts for both of its options, so they can be compared.
+- Each post tests one running experiment (put its id in "experiment"), and over the weeks each experiment gets the same number of posts for each of its versions (the version field), so they can be compared.
 - Concepts, hooks and beats are original for this account. A pattern from the niche may shape a post; name it in the evidence as seen on other accounts, never as proof it will work here, and never copy their content.
 - Every post is complete enough to make without asking: the hook, the beats (the storyboard), the filming direction, the editing and the CTA, inside the person's stated time, gear and editing skill.
 - Post on the person's posting days and only as often as their target; plan filming on their filming days. Never suggest posting daily unless they chose seven days.
@@ -179,7 +179,7 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
 
   if (evidence?.experimentsBlock) {
     parts.push(`\n# How the strategy's experiments are going`);
-    parts.push(`(Each test post measured against the account's own median once its numbers settle; 3 settled posts are needed for a verdict.)`);
+    parts.push(`(Each test post measured against the account's own median once its numbers settle; 3 settled posts are needed for a verdict. Where an experiment has versions, they are compared with each other a week after each post, and each needs 4.)`);
     parts.push(evidence.experimentsBlock);
     parts.push(`Follow each experiment's next step: plan the missing test posts for one still too early or mixed, build a supported one into the week as a regular post, and don't test a running experiment that isn't supported again unless something about it changes. Never present a result as more certain than it says.`);
   }

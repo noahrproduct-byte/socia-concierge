@@ -17,6 +17,8 @@ export type ItemState = "unscheduled" | "draft" | "scheduled" | "publishing" | "
 export type DestinationLite = {
   postId: string;
   platform: Platform;
+  /** The connected account SOCIA published it to. */
+  accountId?: string | null;
   status: string;
   externalPostId: string | null;
   publishedAt: string | null;
@@ -52,7 +54,7 @@ export type ItemOutcome = {
   publishedAt: string | null;
   permalink: string | null;
   /** Per published destination, the measurement (empty until something is published). */
-  results: Array<ResultLine & { platform: Platform }>;
+  results: Array<ResultLine & { platform: Platform; /** The platform's own id for the post, and when it went out there. */ externalId?: string; publishedAt?: string | null; /** Whose numbers they are, and when SOCIA read them. */ account?: string | null; readAt?: string | null }>;
   /** The headline result: the best measured multiplier, else the first measured line, else null. */
   result: (ResultLine & { platform: Platform }) | null;
   /** Posted outside SOCIA and marked by the person: "platform" when linked to the account's own post, else "manual". */
@@ -127,6 +129,14 @@ export function publishedDestinations(post: ScheduledPost, dests: DestinationLit
   return out;
 }
 
+/** Whose number it is and when it was read. YouTube answers for any public video, so one that isn't known to be this account's gets no date, and is never kept. */
+function readFrom(p: Platform, s: MeasureSources, id: string, accountId?: string | null) {
+  const from = s.from?.[p];
+  if (!from) return {};
+  if (p !== "youtube") return { account: from.account, readAt: from.at };
+  return { account: accountId ?? null, readAt: accountId || s.youtubeRecent?.some((v) => v.videoId === id) ? from.at : null };
+}
+
 export function buildPlanOutcome(
   plan: { id: string; data: Deliverable; created_at: string },
   posts: ScheduledPost[],
@@ -162,13 +172,13 @@ export function buildPlanOutcome(
       const linkKey = mark.mediaId ? `${plat}:${mark.mediaId}` : null;
       const fresh = linkKey ? !seen.has(linkKey) : false;
       if (linkKey) seen.add(linkKey);
-      const results = mark.source === "platform" && mark.mediaId && fresh ? [{ platform: plat, ...destinationLine({ platform: plat, externalPostId: mark.mediaId, publishedAt: at }, sources, now) }] : [];
+      const results = mark.source === "platform" && mark.mediaId && fresh ? [{ platform: plat, externalId: mark.mediaId, publishedAt: at, ...readFrom(plat, sources, mark.mediaId), ...destinationLine({ platform: plat, externalPostId: mark.mediaId, publishedAt: at }, sources, now) }] : [];
       return { ...base, state: "published" as const, manual: mark.source, ...(linkKey && !fresh ? { duplicate: true } : {}), postId: null, scheduledAt: null, publishedAt: at, permalink: mark.url ?? null, results, result: results.find((r) => r.measured) ?? null };
     }
     const dests = byPost.get(post.id) ?? [];
     const state = stateOf(post, dests);
     const published = publishedDestinations(post, dests);
-    const results = published.map((d) => ({ platform: d.platform, ...destinationLine({ ...d, externalPostId: d.externalPostId! }, sources, now) }));
+    const results = published.map((d) => ({ platform: d.platform, externalId: d.externalPostId!, publishedAt: d.publishedAt, ...readFrom(d.platform, sources, d.externalPostId!, d.accountId), ...destinationLine({ ...d, externalPostId: d.externalPostId! }, sources, now) }));
     const measured = results.filter((r) => r.measured);
     const best = measured.filter((r) => r.multiplier != null).sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0))[0] ?? measured[0] ?? results[0] ?? null;
     const publishedAt = published.map((d) => d.publishedAt).filter((x): x is string => Boolean(x)).sort()[0] ?? (post.status === "published" ? post.updated_at : null);

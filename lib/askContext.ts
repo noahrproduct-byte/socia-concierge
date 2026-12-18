@@ -242,7 +242,7 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
   // What the experiments have shown so far (lib/experiments.ts), on the pages where it guides a decision.
   if (wantFull && (ctx.page === "plan" || ctx.page === "global" || ctx.page === "dashboard")) {
     const ex = experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, profile?.brand_detail?.strategy).catch(() => []));
-    if (ex) parts.push(`# The strategy's experiments and how they're going (each test post against the account's own median; 3 settled posts before a verdict)`, ex);
+    if (ex) parts.push(`# The strategy's experiments and how they're going (each test post against the account's own median; 3 settled posts before a verdict; one with versions compares them with each other a week after each post, 4 posts each)`, ex);
   }
 
   if (ctx.page === "plan") {
