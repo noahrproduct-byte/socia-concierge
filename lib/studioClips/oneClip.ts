@@ -73,7 +73,10 @@ export function hideTerms(prompt: string | null | undefined): string[] {
 
 /** What the person said not to show, kept on the cut so a later "make it faster" doesn't forget it. The server's own
  *  record, like motionRun: never taken from the browser (server.ts saveBuildEdl). */
-type Hiding = Edl & { hides?: string[]; shows?: string[] };
+type Hiding = Edl & { hides?: string[]; shows?: string[]; said?: string };
+/** The text this video was last made from, as they typed it: sent again unchanged, it says nothing new. The server's own. */
+export const saidOf = (e: Edl | null | undefined): string | undefined => (e as Hiding | null | undefined)?.said ?? e?.brief?.prompt?.trim();
+export const withSaid = (e: Edl, said: string | undefined): Edl => { const { said: _s, ...rest } = e as Hiding; void _s; return { ...rest, ...(said && said !== e.brief?.prompt?.trim() ? { said } : {}) } as Edl; };
 export const hidesOf = (e: Edl | null | undefined): string[] => (e as Hiding | null | undefined)?.hides ?? [];
 /** The same, or undefined where nothing was ever decided on this cut: an empty list says they asked to see it all again. */
 export const hidesKept = (e: Edl | null | undefined): string[] | undefined => (e as Hiding | null | undefined)?.hides;
@@ -126,7 +129,7 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** The covers a cut needs for those stretches, in clip time, one per stretch of a clip the cut plays. */
 /** Every showing of a hidden thing is covered, in a video of many clips too (a cut made without the craft guide keeps its old limit, withCovers). */
-const COVERS_MAX = 40;
+const COVERS_MAX = 60;
 export function coversFor(edl: Edl, spans: Map<string, Span[]>): EdlCover[] {
   const used = new Set(edl.segments.map((s) => s.clipId));
   return [...spans].filter(([id]) => used.has(id)).flatMap(([clipId, list]) => list.map((u) => ({ clipId, start: r2(u.start), end: r2(u.end), why: u.why }))).map((c, i) => ({ id: `cover-${i + 1}`, ...c }));
@@ -171,7 +174,10 @@ export function uncoveredShown(edl: Edl, spans: Map<string, Span[]>): { at: numb
 export function withCovers(edl: Edl, spans: Map<string, Span[]>): Edl {
   const add = coversFor(edl, spans).filter((n) => !(edl.covers ?? []).some((c) => c.clipId === n.clipId && c.start <= n.start && c.end >= n.end));
   if (!add.length) return edl;
-  return { ...edl, covers: [...(edl.covers ?? []), ...add].slice(0, edl.read ? COVERS_MAX : 12).map((c, i) => ({ ...c, id: `cover-${i + 1}` })) };
+  // Those over footage the cut plays come first, so a limit never leaves one of them out.
+  const plays = (c: { clipId: string; start: number; end: number }) => edl.segments.some((s) => s.clipId === c.clipId && s.in < c.end && s.out > c.start);
+  const all = [...(edl.covers ?? []), ...add], ordered = edl.read && all.length > COVERS_MAX ? [...all.filter(plays), ...all.filter((c) => !plays(c))] : all;
+  return { ...edl, covers: ordered.slice(0, edl.read ? COVERS_MAX : 12).map((c, i) => ({ ...c, id: `cover-${i + 1}` })) };
 }
 
 // ------------------------------------------------------------------ the brand's own spelling ----

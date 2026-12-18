@@ -403,6 +403,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   /** The cut before any look went on it (the whole clip, or SOCIA's cut from the picture): another look starts from it again. */
   const base = useRef<Edl | null>(null);
   const viaPicture = useRef(false);
+  /** What the person had typed when a model last read it for what must not be seen (the cut's own, or the instruct step's). */
+  const readOwn = useRef<string | null>(null);
   /** The sound this screen put in the cut last, so a go without music takes it out again. */
   const musicIn = useRef<string | null>(null);
   const urls = useRef<string[]>([]);
@@ -479,6 +481,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const j = await json(res);
       const id = (j?.build as { id?: unknown } | undefined)?.id;
       if (!res?.ok || typeof id !== "string") throw fail(j, "SOCIA couldn't make the cut from these clips. Try again.");
+      readOwn.current = (choice.helper ? choice.helper.before : choice.prompt).trim();
       setStep(null);
       return id;
     };
@@ -668,11 +671,13 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const instruction = viaPicture.current
         ? (choice.ref ? "" : ask)
         : composeBrief(ask, { ...choice.creative, captions: "style", transition: "style" }, 600 - NOT_PICTURES.length);
-      if (instruction) {
+      // A cut made like a reference takes no instructions here, but new words can still say what must not be seen.
+      const unread = !instruction && Boolean(own && made.read) && own !== readOwn.current;
+      if (instruction || unread) {
         setStep("Following your instructions");
-        const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: graphicsAsked ? instruction.slice(0, 600) : instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made, typed: graphicsAsked ? ask : "", noRemake: "first", ...(own ? { own } : {}) }) });
+        const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: unread ? "" : graphicsAsked ? instruction.slice(0, 600) : instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made, typed: graphicsAsked ? ask : "", noRemake: "first", ...(own ? { own } : {}) }) });
         const j = await json(res);
-        if (res?.ok) unseen = j?.unseen ?? null;
+        if (res?.ok) { unseen = j?.unseen ?? null; if (own) readOwn.current = own; }
         const done = Array.isArray(j?.done) ? (j.done as unknown[]).filter((d): d is string => typeof d === "string") : [];
         if (res?.ok && j?.changed && j.edl) {
           // The pictures and their layout stay as made; a change of cuts moves them with their words.

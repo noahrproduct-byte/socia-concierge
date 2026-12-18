@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateEdl } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
-import { hidesOf } from "@/lib/studioClips/oneClip";
+import { hidesOf, withHides } from "@/lib/studioClips/oneClip";
 import { designsSeen } from "./carry";
 import { afterChange, CutChanged, isMakeSave, motionDue, runAfterSave, runOf, savedBy, type SavedBy } from "./run";
 
@@ -393,12 +393,16 @@ describe("designs made inside Make (STUDIO_CRAFT)", () => {
     expect(await covers("hide the dough", ["dough"])).toEqual([[1, 3], [5, 7]]);
     expect(await covers("show the notebook again", [], ["notebook"])).toEqual([[5, 7]]);
     expect(hidesOf(row.edl as Edl)).toEqual(["dough"]);
-    // The first request sent again as it was never hides what they asked to see since; new words about it do.
-    row.edl = { ...(row.edl as Edl), brief: { prompt: "Don't show the notebook. Keep it short.", reference: null, referenceName: null } };
-    expect(await covers("Don't show the notebook. Keep it short.", ["notebook"])).toEqual([[5, 7]]);
-    row.edl = { ...(row.edl as Edl), brief: { prompt: "Don't show the notebook. Keep it short.", reference: null, referenceName: null } };
-    expect(await covers("No notebook, please.", ["notebook"])).toEqual([[1, 3], [5, 7]]);
-    await covers("show the notebook again", [], ["notebook"]);
+    // The text this video was last made from, sent again as it was, never hides what they asked to see since (in the
+    // editor); typed again after other words, it is a new ask, and does.
+    const first = "Don't show the notebook. Keep it short.";
+    stored();
+    expect(await covers(first, ["notebook"])).toEqual([[1, 3], [5, 7]]);
+    row.edl = withHides(row.edl as Edl, [], ["notebook"]);
+    expect(await covers(first, ["notebook"])).toEqual([]);
+    expect(await covers("show the notebook again", [], ["notebook"])).toEqual([]);
+    expect(await covers(first, ["notebook"])).toEqual([[1, 3], [5, 7]]);
+    await covers("hide the dough, show the notebook", ["dough"], ["notebook"]);
     // The model's reading was lost: what they typed is never guessed at, and what was hidden stays hidden.
     await again({ asked: "take out the notebook and slice it" });
     expect(hidesOf(row.edl as Edl)).toEqual(["dough"]);

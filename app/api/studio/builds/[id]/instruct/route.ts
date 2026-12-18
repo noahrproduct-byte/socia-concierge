@@ -5,8 +5,9 @@ import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
-import type { InstructClip } from "@/lib/studioClips/instruct";
+import { describeCut, type InstructClip } from "@/lib/studioClips/instruct";
 import { runInstruct } from "@/lib/studioClips/instructRun";
+import { opsFor } from "@/lib/studioClips/instructModel";
 import { craftOn } from "@/lib/editingCraft/flag";
 import { hidesOf } from "@/lib/studioClips/oneClip";
 import { playlistForEdit } from "@/lib/music/tracks";
@@ -33,7 +34,9 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
   // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now).
   const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first"; chip?: boolean; /** the make screen: all the person typed for this video, read for footage they don't want seen (STUDIO_CRAFT) */ own?: string } | null;
   const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
-  if (!instruction || !body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "Say what to change, in a sentence or two." }, { status: 400 });
+  // The person's words read only for what must not be seen: no change of the cut was asked for here.
+  const only = !instruction && body?.noRemake === "first" && typeof body.own === "string" && Boolean(body.own.trim()) && craftOn(ctx.ownerId);
+  if ((!instruction && !only) || !body?.edl || !Array.isArray(body.edl.segments) || !Array.isArray(body.edl.text)) return NextResponse.json({ error: "Say what to change, in a sentence or two." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   const limited = await perUserLimit(ctx.ownerId, "studio_instruct", 60, "edit instructions");
   if (limited) return limited;
@@ -56,6 +59,10 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
     cutReceived(body.edl, { instruction });
     const own = body.noRemake === "first" && typeof body.own === "string" && craftOn(ctx.ownerId) ? body.own.trim() : "";
     const unseen = own ? { typed: own, hidden: hidesOf(data.build.edl), shows: [...cards.values()].flatMap((c) => (c?.moments ?? []).map((m) => m.label)) } : undefined;
+    if (only) {
+      const { unseen: told } = await opsFor("Change nothing in the cut: ops is []. Answer only what is asked below.", describeCut(body.edl, clips), ctx.ownerId, unseen);
+      return NextResponse.json({ edl: body.edl, reply: "", done: [], skipped: [], regenerate: null, changed: false, ...(told ? { unseen: told } : {}) });
+    }
     const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "" });
     cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).

@@ -239,6 +239,9 @@ function savedCaptionEdge(pkg: CutKnowledge): Ctx["captionEdge"] {
   return r?.rank && r.editorValue?.field === "style.captions.textBox" ? { rank: r.rank, value: r.editorValue.value } : null;
 }
 
+/** Whether the brand saved the soft shadow as its caption edge: every cut draws it anyway, so nothing else says it was chosen. */
+export const savedSoftEdge = (pkg: CutKnowledge): boolean => savedCaptionEdge(pkg)?.value === "none";
+
 /** The Style tab's names for the caption edge (components/studio/ClipBuilder.tsx, Caption edge). */
 const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
 /**

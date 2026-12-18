@@ -1,6 +1,8 @@
 // White captions get a dark edge where the picture behind them is bright (a white hoodie, 2026-12-18), and only there.
 import { describe, expect, it } from "vitest";
 import { brightShare, bareWhite, edgedForLight, lightSamples } from "./captionLight";
+import { asNewCut } from "./newCut";
+import { withDefaultTheme } from "./server";
 import { captionEdgeDrawn, CLEAN_STYLE } from "./style";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -20,8 +22,12 @@ describe("white captions on a bright picture", () => {
   });
   it("leaves captions that have an edge or a box, a chosen plain look, no captions, and a cut whose kind was not read", () => {
     const st = (c: object) => ({ ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, ...c } }) as typeof CLEAN_STYLE;
-    for (const e of [cut({}, st({ textBox: "outline" })), cut({}, st({ box: true })), cut({}, st({ textBox: "plain" })), cut({}, st({ textBox: "none" })), cut({ captions: null })]) expect([bareWhite(e), edgedForLight(e, [1, 1, 1]), lightSamples(e, { a: words })]).toEqual([false, null, []]);
+    for (const e of [cut({}, st({ textBox: "outline" })), cut({}, st({ box: true })), cut({}, st({ textBox: "plain" })), cut({ edgeChosen: true }), cut({ captions: null })]) expect([bareWhite(e), edgedForLight(e, [1, 1, 1]), lightSamples(e, { a: words })]).toEqual([false, null, []]);
     expect([edgedForLight(cut({ read: undefined }), [1, 1, 1]), lightSamples(cut({ read: undefined }), { a: words })]).toEqual([null, []]);
+  });
+  it("works on a cut as SOCIA makes it, whose captions carry the default edge", () => {
+    const e = asNewCut(withDefaultTheme(cut({ targetSec: { min: 10, max: 20 } }), [], null));
+    expect([e.style!.captions.textBox, bareWhite(e), captionEdgeDrawn(edgedForLight(e, [1, 1, 1])!.style!)]).toEqual(["none", true, "outline"]);
   });
   it("counts what white words are lost on: a white shirt, a pale wall, never skin or a street", () => {
     expect(brightShare(pixels([245, 245, 245], [200, 195, 185], [190, 140, 115], [90, 95, 100]))).toBe(0.5);

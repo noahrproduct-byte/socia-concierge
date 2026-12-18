@@ -18,7 +18,7 @@ export const plainTyped = (typed: string | null | undefined): string => (typed ?
 const single = (w: string) => (w.length > 3 && !w.endsWith("ss") ? w.replace(/s$/, "") : w);
 
 /** The things listed at the start of `rest`, each as its words; nothing from the first one that is not plainly a thing. */
-function listed(rest: string): string[][] {
+function listed(rest: string, most: number): string[][] {
   const out: string[][] = [];
   const said = rest.split(/[.;:!?]|\s(?:but|instead|because|so|then|since)\b|\s-\s/)[0];
   const items = said.split(/\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor)\s+/);
@@ -27,8 +27,8 @@ function listed(rest: string): string[][] {
     while (TAIL.test(item)) item = item.replace(TAIL, "");
     item = item.replace(/\b(?:front|back|inside|outside|side|top|bottom|rest|state|clips?|shots?|footage|parts?) of (?=the |my |our |your |any )/, "");
     const det = DET.test(`${item} `), bare = item.replace(DET, "").trim(), words = bare.split(/\s+/).filter(Boolean);
-    // After the first, a thing has its own "the", or is one word: "the dough, add music" lists one thing.
-    if (!words.length || words.length > 3 || /[^a-z\s-]/.test(bare) || NOT_PLAIN.test(bare) || (i > 0 && !det && words.length > 1)) break;
+    // After the first, a thing has its own "the", or is one word before a last "or": "the dough, add music" lists one thing.
+    if (!words.length || words.length > most || /[^a-z\s-]/.test(bare) || NOT_PLAIN.test(bare) || (i > 0 && !det && (words.length > 1 || !/\b(?:and|or|nor)\b/.test(said)))) break;
     out.push(words);
   }
   return out;
@@ -44,10 +44,10 @@ const asks = (p: string, i: number) => /^[^.;!?]*\?/.test(p.slice(i));
 /** What their words plainly say, in the order they say it: the last word on a thing counts. */
 function plainly(typed: string | null | undefined): { thing: string; whole: string; hide: boolean }[] {
   const p = plainTyped(typed).toLowerCase();
-  const at = (re: RegExp, hide: boolean) => [...p.matchAll(re)].filter((m) => !asks(p, m.index) && (hide || !/\b(?:don't|do not|never|not|without|why|did)\s+(?:\S+\s+){0,3}$/.test(p.slice(0, m.index)))).map((m) => ({ i: m.index, hide, list: listed(p.slice(m.index + m[0].length)) }));
+  const at = (re: RegExp, hide: boolean) => [...p.matchAll(re)].filter((m) => !asks(p, m.index) && (hide || !/\b(?:don't|do not|never|not|without|why|did)\s+(?:\S+\s+){0,3}$/.test(p.slice(0, m.index)))).map((m) => ({ i: m.index, hide, list: listed(p.slice(m.index + m[0].length), hide ? 1 : 3) }));
   return [...at(DONT, true), ...at(SHOW, false)].sort((a, b) => a.i - b.i).flatMap((x) => x.list.flatMap((w) => { const t = w.at(-1)!; return isThing(t) ? [{ thing: single(t), whole: w.map(single).join(" "), hide: x.hide }] : []; }));
 }
-/** The things a request plainly asks not to show. The thing itself is the last word of its name: "the red truck" hides trucks, never everything red. */
+/** The things a request plainly asks not to show, each named in one word: what "the cake half finished" or "the red truck" means is not for a rule to say. */
 export function askedToHide(typed: string | null | undefined): string[] {
   const last = new Map(plainly(typed).map((x) => [x.thing, x.hide]));
   return [...last].filter(([, hide]) => hide).map(([t]) => t).slice(0, 6);
@@ -68,9 +68,9 @@ export function hidingAfter(before: Seen, typed: string | null | undefined, told
   const said = new Set(plainTyped(typed).toLowerCase().split(/[^a-z]+/).map(single)), words = plainly(typed), last = new Map(words.map((x) => [x.thing, x]));
   const show = new Set([...(told?.show ?? []), ...(told ? [] : [...last.values()].filter((x) => !x.hide).map((x) => x.whole))].map(same));
   const back = (t: string) => rereads && !said.has(noun(t)) && before.shows.some((x) => noun(x) === noun(t));
-  const hide = [...(told?.hide ?? []).filter((t) => !back(t)), ...[...last.values()].filter((x) => x.hide && !show.has(same(x.thing))).map((x) => x.thing)];
+  // Where a model answered, its answer is the whole of it: the plain words are only for when none did.
+  const hide = told ? told.hide.filter((t) => !back(t)) : [...last.values()].filter((x) => x.hide).map((x) => x.thing);
   const kept = before.hides.filter((t) => !show.has(same(t)));
-  // The plain words add nothing to a thing the model named more exactly ("notebook" and "red notebook").
-  const hides = [...kept, ...hide].filter((t, i, all) => all.findIndex((x) => same(x) === same(t)) === i && !(all.some((x) => x !== t && x.includes(" ") && noun(x) === t) && !before.hides.includes(t) && !(told?.hide ?? []).includes(t))).slice(0, 12);
+  const hides = [...kept, ...hide].filter((t, i, all) => all.findIndex((x) => same(x) === same(t)) === i).slice(0, 12);
   return { hides, shows: [...new Set([...before.shows, ...before.hides])].filter((t) => !hides.some((h) => same(h) === same(t))).slice(0, 12) };
 }

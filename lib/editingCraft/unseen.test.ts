@@ -12,12 +12,13 @@ describe("what must not be seen", () => {
     for (const p of ["don\u2019t show the dough", "Make it shorter\ndon't show the dough\nadd music", "no shots of the dough please", "dont show the dough", "I don't want to see the dough", "never show the dough again", "don't show the dough, add music", "don't show the baker's dough", "don't show the dough because it's messy", "without showing the dough"])
       expect([p, askedToHide(p)]).toEqual([p, ["dough"]]);
     expect(askedToHide("Don't show the kitchen, the staff or the bathroom")).toEqual(["kitchen", "staff", "bathroom"]);
-    expect(askedToHide("don't show the red truck")).toEqual(["truck"]);
+    expect(askedToHide("Don't show the kitchen, staff or bathroom. Show the food")).toEqual(["kitchen", "staff", "bathroom"]);
+    for (const p of ["Don't show the kitchen, my kids love pizza", "Don't show the kitchen, the chef cooks outside"]) expect([p, askedToHide(p)]).toEqual([p, ["kitchen"]]);
   });
   it("is never guessed at from anything less plain: that is the model's to read", () => {
     for (const p of ["Don't cut out the dough", "skip straight to the dough", "don't show the dough for too long", "don't show the dough when I'm talking", "don't show the dough first", "don't just show the dough", "don't use the same clip twice", "no text, without music or effects",
       "Show how I knead the dough, take out the bread and slice it", "Renovation reel. We remove the tiles and paint the wall", "Show me remove the old tire and fit the new one", "Show how I make pizza without the oven. Make it faster", "Hide the eggs, then the kids find them. Make it faster", "show me opening the box, but not the lid",
-      "Cut the cake, hide the knife, serve it", "why did you hide the dough?", "how come you never show the dough?", "Don't show the dough. Ok, show the dough again"]) expect([p, askedToHide(p)]).toEqual([p, []]);
+      "Cut the cake, hide the knife, serve it", "why did you hide the dough?", "how come you never show the dough?", "Don't show the dough. Ok, show the dough again", "don't show the red truck", "Don't show the cake half finished", "never show the food cold", "don't show the customers eating"]) expect([p, askedToHide(p)]).toEqual([p, []]);
   });
   it("takes what the model read, and changes only what it names", () => {
     expect(hidingAfter(now(["desk"]), "leave the dough out of it", told(["dough"]))).toEqual(now(["desk", "dough"]));
@@ -43,9 +44,11 @@ describe("what must not be seen", () => {
     // The words on the make screen are all there is: what they say there now is what counts.
     expect(hidingAfter(back, "keep my notes private", told(["notebook"]))).toEqual(now(["notebook"]));
   });
-  it("says a thing once, as the model named it", () => {
+  it("adds nothing to what the model answered, and says a thing once", () => {
     expect(hidingAfter(now([]), "don't show the notebook", told(["red notebook"])).hides).toEqual(["red notebook"]);
     expect(hidingAfter(now(["notebook"]), "never show the notebook", told(["notebook"])).hides).toEqual(["notebook"]);
+    expect(hidingAfter(now([]), "Don't show the kitchen, only the garden", told()).hides).toEqual([]);
+    expect(hidingAfter(now([]), "Show the new kitchen. Don't show the old kitchen", told(["old cabinets"])).hides).toEqual(["old cabinets"]);
   });
   it("takes a model's names as plain words only", () => {
     expect(hideRead({ hide: ["The Notebook", "a (wall) clock", "x", 4, "one two three four", "notebook"] })).toEqual(["notebook", "wall clock"]);

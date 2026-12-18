@@ -392,6 +392,7 @@ export type Edl = {
   /** B-roll over the main picture (its sound stays off): the talking-head themes place it, the person moves it. */
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
+  /** The brand saved the soft shadow for its captions: SOCIA never puts another edge on them (captionLight.ts, STUDIO_CRAFT). */ edgeChosen?: true;
   captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition>; /** one place a shot (placeShots.ts): a caption that would sit on a graphic there steps aside for it */ held?: true; /** with held: `from` is the place their request asked for, tried first in every shot */ asked?: true; /** the person said where they go: SOCIA leaves them there */ own?: true };
   /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
   scenes?: EdlScene[];

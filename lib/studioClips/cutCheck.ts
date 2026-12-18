@@ -24,7 +24,7 @@ import { joinedPunches } from "./punch";
 import type { ClipForEdl } from "./edl";
 import { EDL_DEFAULTS } from "./edl";
 import { timeline } from "./timeline";
-import { joinContinuous, CONTINUOUS_GAP_SEC, END_CARD_SEC } from "./teach";
+import { heardAs, joinContinuous, CONTINUOUS_GAP_SEC, END_CARD_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
 import { linesAfterCut } from "./lineTiming";
@@ -354,7 +354,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       prev.out = r2(s.in - CHECK.sameTakeGapSec);
       fixed.push(`${label(prev.clipId)} ends at ${fmtClock(prev.out)}, so the last shot doesn't jump a second inside one moving shot`);
       smooth.push(s);
-    } else if (apart(prev, s) || (edl.read && (prev.volume === 0) !== (s.volume === 0))) {
+    } else if (apart(prev, s) || (edl.read && heardAs(prev) !== heardAs(s))) {
       // Two parts with their own moves, chosen for a reason: the take plays through and each keeps its own.
       prev.out = s.in;
       fixed.push(`played ${label(s.clipId)} through to ${fmtClock(s.in)} instead of skipping a second inside it`);

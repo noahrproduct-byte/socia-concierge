@@ -71,6 +71,9 @@ export function editFrames<T extends { t: number }>(clips: { id: string; frames:
  */
 export const CONTINUOUS_GAP_SEC = 0.75;
 
+/** What is heard of a shot: nothing, what happens in it up front, or its sound as it is. */
+export const heardAs = (s: { volume?: number; sound?: boolean }): "off" | "action" | "normal" => (s.volume === 0 ? "off" : s.sound ? "action" : "normal");
+
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
 export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
   const out: S[] = [];
@@ -82,7 +85,10 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
     if (prev && prev.clipId === s.clipId && gap < CONTINUOUS_GAP_SEC && s.out > prev.in && !(gap > 0 && keepApart?.(prev, s))) {
       // A part of the take that is its own shot on purpose stays one (lib/studioClips/director.ts): a cut chosen there
       // keeps what it skips; a move or a speed of its own starts where the part before it ends, so nothing is skipped.
-      const why = apart(prev, s) ?? (heardApart && (prev.volume === 0) !== (s.volume === 0) ? "move" : null);
+      const unlike = heardApart && heardAs(prev) !== heardAs(s);
+      // Footage running backwards with another sound is another shot: joined, what is said in it would be lost.
+      if (unlike && s.in <= prev.in) { out.push({ ...s }); continue; }
+      const why = apart(prev, s) ?? (unlike ? "move" : null);
       if (why && s.in > prev.in && s.out - Math.max(prev.out, s.in) >= EDL_DEFAULTS.minSegmentSec) {
         if (why === "move") prev.out = Math.max(prev.out, s.in);
         out.push({ ...s, in: Math.max(prev.out, s.in) });

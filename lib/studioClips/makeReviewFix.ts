@@ -106,7 +106,8 @@ export function applyOwnFixes(edl: Edl, ops: EditOp[], clips: InstructClip[], au
   const set = settled(lines, r2(end));
   for (const t of set.off) gone.push(`took off "${t.slice(0, 60)}": its moment was cut and the next line needs the time`);
   const next: Edl = { ...b.edl, text: set.text };
-  if (next.scenes) next.scenes = next.scenes.flatMap((x) => { if (x.atSec == null) return [x]; const to = at(x.atSec, x.dur); if (to == null) { gone.push("took off a graphic with its cut"); return []; } return [{ ...x, atSec: to }]; });
+  // A designed animation is counted with the others by the make screen (designMade.ts), never said twice.
+  if (next.scenes) next.scenes = next.scenes.flatMap((x) => { if (x.atSec == null) return [x]; const to = at(x.atSec, x.dur); if (to == null) { if (!(x.motion && b.edl.read)) gone.push("took off a graphic with its cut"); return []; } return [{ ...x, atSec: to }]; });
   if (next.broll) next.broll = next.broll.flatMap((x) => { const to = at(x.at, 1); return to == null ? [] : [{ ...x, at: to }]; });
   if (next.audioMix) next.audioMix = { ...next.audioMix, clips: next.audioMix.clips.flatMap((c) => { if (c.src.kind !== "sfx") return [c]; const to = at(c.at, c.dur); return to == null ? [] : [{ ...c, at: to }]; }) };
   // Each line is on its own shot now. One that came on close to the new cut is not sent over it: only its end is fitted.

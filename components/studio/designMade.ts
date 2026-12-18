@@ -38,13 +38,13 @@ export async function designMade(data: BuildPlayerData, opts: { signal?: AbortSi
   };
   let edl = data.build.edl!;
   const designs = (e: Edl) => (e.scenes ?? []).filter((s) => s.motion);
-  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: false, made: 0, none: false, ...x });
+  const out = (x: Partial<DesignOutcome>) => ({ edl, why: null, said: null, lost: runOf(edl)?.lost ?? 0, unchecked: designs(edl).some((s) => !s.motion!.reviewed), made: designs(edl).length, none: false, ...x });
   opts.onStep?.(designs(edl).length ? "Checking the animations" : "Designing the animations");
   const first = await step({ step: "design" });
   if (!first) return out({ why: "dropped" });
   if (!first.ok) return out(first.j.failed ? { why: "failed" } : { why: "refused", said: first.j.error ?? null });
   // "before" after a drop is this same try, whose answer was lost on the way.
-  if (!first.j.edl) return out({ made: designs(edl).length, why: first.j.failed ? (first.j.failed === "before" && !first.dropped ? "before" : "failed") : first.j.late ? "late" : null, ...(first.j.lost ? { lost: first.j.lost } : {}), none: !first.j.failed && !first.j.late && Array.isArray(first.j.moments) && !designs(edl).length });
+  if (!first.j.edl) return out({ why: first.j.failed ? (first.j.failed === "before" && !first.dropped ? "before" : "failed") : first.j.late ? "late" : null, ...(first.j.lost ? { lost: first.j.lost } : {}), none: !first.j.failed && !first.j.late && Array.isArray(first.j.moments) && !designs(edl).length });
   edl = first.j.edl;
   const drawn = designs(edl).length;
   const picks = reviewPicks(designs(edl).filter((s) => !s.motion!.reviewed));

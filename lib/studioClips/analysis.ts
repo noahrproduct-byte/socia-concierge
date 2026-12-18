@@ -386,7 +386,7 @@ const DIRECTIVE_TEXT: Record<RegenerateDirective, string> = {
   asked: "Make the change the person asked for, quoted below, and keep everything else about the cut that it does not touch.",
 };
 
-export type EdlVariant = { directive: RegenerateDirective; previous: Edl; /** the person's own words for an "asked" change */ ask?: string; /** what they have said not to show, as it stands (STUDIO_CRAFT) */ hides?: string[] };
+export type EdlVariant = { directive: RegenerateDirective; previous: Edl; /** the person's own words for an "asked" change */ ask?: string; /** what they have said not to show, as it stands (STUDIO_CRAFT) */ hides?: string[]; /** and what they asked to see again since */ shows?: string[] };
 
 /**
  * How a cut from the person's own brief is made, on top of the general rules.
@@ -428,7 +428,7 @@ export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct:
   const look = decide && Boolean(opts.lookAsks);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
-    ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}${variant.ask ? `\nThe person asked, in their own words: """${variant.ask.slice(0, 400)}"""` : ""}${variant.hides ? `\nNot to be shown, as it stood before this change: ${variant.hides.join(", ") || "nothing; anything the brief asked not to show, they have since asked to see"}. In read.hide give what must not be seen after it.` : ""}`
+    ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}${variant.ask ? `\nThe person asked, in their own words: """${variant.ask.slice(0, 400)}"""` : ""}${variant.hides ? `\nNot to be shown, as it stood before this change: ${variant.hides.join(", ") || "nothing"}. It stays that way unless this change says otherwise.${variant.shows?.length ? ` They have since asked to see these, whatever the brief says: ${variant.shows.join(", ")}.` : ""} In read.hide give only what this change itself newly asks not to show, never what the brief said before it.` : ""}`
     : "";
   const system = `You are cutting ONE short-form vertical post (1080×1920) from the clips given, as an edit decision list another editor could follow exactly. ${HONESTY}
 

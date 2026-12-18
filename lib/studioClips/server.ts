@@ -2,7 +2,7 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
-import { coverAndSpell, coversAfter, hidesKept, hidesOf, mustNotShow, showsOf, withHides } from "./oneClip";
+import { coverAndSpell, coversAfter, hidesKept, hidesOf, mustNotShow, saidOf, showsOf, withHides, withSaid } from "./oneClip";
 import { askedToHide, hidingAfter, plainTyped, type Seen, type Told } from "@/lib/editingCraft/unseen";
 import { toldOf } from "@/lib/editingCraft/read";
 import { wholeLines } from "@/lib/editingCraft/wholeLines";
@@ -75,7 +75,7 @@ import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type KnowledgeNotRead, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { footageFormat, requestRecordOf, sourcesOf, type FilledInputs } from "@/lib/editingKnowledge/cutInputs";
 import { myStyleLinksFor } from "@/lib/editingDna/referenceVideosServer";
-import { personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
+import { personalizeEdl, personalizeNote, savedSoftEdge, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, parsedRecord, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision, DecisionCost } from "@/lib/creativeDecision/types";
 import type { EditingContextPackage } from "@/lib/editingKnowledge/types";
@@ -675,8 +675,8 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (by === "make" && (makeReviewOn(ownerId) || craft)) Object.assign(edl, asMakeSave(edl));
   // What must not be seen: from the request the cut was made from, and from what they typed when making it again. Its
   // covers change first, so a design is carried over the picture as it will be.
-  // The text the video was first made from, sent again as it was, says nothing new: what they asked to see since stays seen.
-  const sameText = Boolean(made.asked && made.asked.trim() === row.edl?.brief?.prompt?.trim());
+  // The text the video was last made from, sent again as it was, says nothing new: what they asked to see since stays seen.
+  const sameText = Boolean(made.asked && made.asked.trim() === saidOf(row.edl));
   const seen: Seen = craft ? hidingAfter(hidesNow(row.edl), sameText ? null : made.asked, made.unseen, sameText) : { hides: hidesOf(row.edl), shows: [] }, hides = seen.hides;
   if (craft && (by === "make" || over)) replaceCut(edl, coversAfter(edl, rows, hides));
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
@@ -690,6 +690,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (craft && by === "make") replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
   else if (edl.broll) replaceCut(edl, ownWhatMoved(edl, row.edl));
   replaceCut(edl, withHides(edl, craft ? hidesToKeep(row.edl, hides) : hidesKept(row.edl), craft ? seen.shows : showsOf(row.edl)));
+  if (craft) replaceCut(edl, withSaid(edl, made.asked?.trim() || saidOf(row.edl)));
   // What kind of video it is was decided when the cut was made, and stays the server's.
   if (row.edl?.read) edl.read = row.edl.read; else delete edl.read;
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
@@ -751,7 +752,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const guessed: StylePick | null = !craftOn(ownerId) || pick?.basis === "asked" ? null : pick ?? (styleGuessed(row.edl) ? { id: style, why: "the last version was cut that way", basis: "footage" } : null);
   // This cut's model calls, for its record's cost (lib/studioClips/evals/cutCost.ts): the calls of this version only.
   const calls = usageList();
-  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}), ...(craftOn(ownerId) && hidesToKeep(row.edl, []) ? { hides: hidesNow(row.edl).hides } : {}) }, brief ? briefText(brief) : null, null, guessed ? undefined : style, { onUsage: calls.add });
+  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}), ...(craftOn(ownerId) && hidesToKeep(row.edl, []) ? { hides: hidesNow(row.edl).hides, ...(showsOf(row.edl).length ? { shows: showsOf(row.edl) } : {}) } : {}) }, brief ? briefText(brief) : null, null, guessed ? undefined : style, { onUsage: calls.add });
   const forEdl = rows.map(toClipForEdl);
   // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
   const person = brief ? storedAskedOf(brief) : null;
@@ -801,6 +802,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const craft = craftOn(ownerId), seen: Seen = craft ? hidingAfter(hidesNow(row.edl), args.ask, edl.read ? { hide: hidesOf(edl), show: showsOf(edl) } : undefined, true) : { hides: hidesOf(row.edl), shows: showsOf(row.edl) }, hides = seen.hides;
   if (craft) replaceCut(edl, coverAndSpell(edl, rows, plainTyped(person), acct.brandName, hides));
   replaceCut(edl, withHides(layOver(edl, forEdl, craft ? mustNotShow(rows, null, hides) : mustNotShow(rows, [person, args.ask].filter(Boolean).join(". "))), craft ? (edl.read ? hides : hidesToKeep(row.edl, hides)) : hidesKept(row.edl), seen.shows));
+  if (craft) replaceCut(edl, withSaid(edl, saidOf(row.edl)));
   if (craftOn(ownerId)) keepRemadeDesigns(edl, row, forEdl);
   offFaces(ownerId, edl, ordered);
   withRecord(edl, () => remadeRecord({ brief, pick: guessed ? styleMade(edl, guessed) : pick, kept: guessed || pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
@@ -1166,6 +1168,7 @@ export async function buildFromBrief(client: Supa, args: {
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
   const { edl: mine, done } = personalized(themed, lookKept ? null : knowledge, forEdl, decided?.settings.keyWords ?? undefined, planned);
   Object.assign(edl, asNewCut(mine, { brief: asked }));
+  if (edl.read && !lookKept && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   // With the decision step, what the person's words ask of the captions, the key words and the graphics, done where the

@@ -21,10 +21,10 @@ const LOOKS = 10, WIDTH = 160, BUDGET_MS = 8000;
 
 export type LightSample = { clipId: string; clipSec: number };
 
-/** Whether these captions are white words with only a soft shadow around them: the ones a bright picture hides. An edge chosen for the captions (saved with the brand, or set in the editor), the soft shadow too, is somebody's choice and stays. */
+/** Whether these captions are white words with only a soft shadow around them: the ones a bright picture hides. "Plain" is somebody's choice and stays, and so does a soft shadow the brand saved (edgeChosen). */
 export function bareWhite(edl: Edl): boolean {
   const st = edl.style;
-  return Boolean(edl.captions && st && st.captions.textBox == null && captionStyle(st.captions.preset).mark !== "motion" && st.captions.preset !== "boxed" && captionEdgeDrawn(st) === "shadow");
+  return Boolean(edl.captions && st && !edl.edgeChosen && captionStyle(st.captions.preset).mark !== "motion" && st.captions.preset !== "boxed" && captionEdgeDrawn(st) === "shadow");
 }
 
 /** The moments to look at: the middle of captions spread over the video, where footage of the cut is what shows behind them. */
