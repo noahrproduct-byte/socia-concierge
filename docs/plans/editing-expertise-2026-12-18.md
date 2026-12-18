@@ -57,7 +57,11 @@ shown, so the check never saw them. Footage could not play over someone talking 
   passed, 1 skipped). Fixed: something asked back is hidden again when the new words ask for it, which the model now
   marks, so repeating the first request never does it; short and accented names ("my ID", "crème brûlée") are kept; two
   sounds in one take are no longer called a stutter; three small ones about animations.
-- [ ] Full suite on the fixes, eighth independent review, then qa.
+- [x] Eighth independent review (2026-12-18) failed 7d209e64 on four medium findings, none high (full suite there: 8,183
+  passed, 1 skipped). Fixed: a short piece of a take keeps its own sound; the caption edge looks where each caption is
+  drawn; a wall of clips never shows what is hidden; a theme's re-cut never lays covered footage over the speech. Three
+  small ones too: "again my notebook", a removed animation said twice, hiding words lost after a failed save.
+- [ ] Full suite on the fixes, ninth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost

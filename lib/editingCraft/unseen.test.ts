@@ -44,6 +44,7 @@ describe("what must not be seen", () => {
     for (const p of ["no, hide it again", "my notes are private, don't let anyone see them"]) expect([p, hidingAfter(back, p, told(["again notebook"]), true)]).toEqual([p, now(["notebook"])]);
     expect(hidingAfter(back, "hide the notebook", told(["notebook"]), true)).toEqual(now(["notebook"]));
     expect(hidingAfter(back, "faster", told(["notebook"]), true)).toEqual(back);
+    expect(toldOf({ hide: ["again my notebook", "again the red notebook", " The  desk"] }).hide).toEqual(["again notebook", "again red notebook", "desk"]);
     // The words on the make screen are all there is: what they say there now is what counts.
     expect(hidingAfter(back, "keep my notes private", told(["notebook"]))).toEqual(now(["notebook"]));
   });

@@ -147,9 +147,18 @@ export function paceBroll(edl: Edl, words: AutoEditContext["words"], brollSec: n
  */
 export function overlayBroll(edl: Edl, words: AutoEditContext["words"], brollSec: number): { edl: Edl; placed: number } {
   const talking = edl.segments.filter((s) => speaks(s, words));
-  const silent = edl.segments.filter((s) => !speaks(s, words));
+  // B-roll is drawn over the covers, so only what a cover leaves in sight may become B-roll; a shot covered all through
+  // stays in the main picture under its cover (a cut made with the craft guide, lib/editingCraft).
+  const inSight = (s: EdlSegment): EdlSegment | null => {
+    let parts = [{ in: s.in, out: s.out }];
+    for (const c of edl.read ? edl.covers ?? [] : []) if (c.clipId === s.clipId) parts = parts.flatMap((p) => (c.end <= p.in || c.start >= p.out ? [p] : [{ in: p.in, out: c.start }, { in: c.end, out: p.out }]));
+    const best = parts.reduce((a, b) => (b.out - b.in > a.out - a.in ? b : a));
+    return best.out - best.in >= MIN_CUT_SEC ? { ...s, ...best } : null;
+  };
+  const quiet = edl.segments.filter((s) => !speaks(s, words)), silent = quiet.flatMap((s) => inSight(s) ?? []);
   if (!talking.length || !silent.length) return { edl, placed: 0 };
-  const main = { ...edl, segments: talking.map((s, i) => ({ ...s, role: i === 0 ? ("opener" as const) : i === talking.length - 1 && talking.length >= 3 ? ("ending" as const) : ("body" as const) })) };
+  const stay = edl.segments.filter((s) => talking.includes(s) || !inSight(s));
+  const main = { ...edl, segments: stay.map((s, i) => ({ ...s, role: i === 0 ? ("opener" as const) : i === stay.length - 1 && stay.length >= 3 ? ("ending" as const) : ("body" as const) })) };
   const total = edlDurationSec(main);
   const broll: BrollItem[] = [];
   let at = BROLL_FIRST_SEC, n = 0;

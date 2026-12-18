@@ -6,8 +6,10 @@ import { seek } from "./lookAtCut";
 import { luminance } from "./captionContrast";
 import { clipSecAt } from "./motion";
 import { coverSpans } from "./oneClip";
-import { captionBands } from "./placeShots";
-import { captionEdgeDrawn, captionStyle } from "./style";
+import { placeOf } from "./placement";
+import { captionBands, clearOfCards, heldPlaces } from "./placeShots";
+import type { HeadClip } from "./heads";
+import { captionEdgeDrawn, captionStyle, type CaptionPosition } from "./style";
 import { captionPages, FPS, timeline } from "./timeline";
 import type { BuildSource, Edl, TranscriptWord } from "./types";
 
@@ -19,7 +21,7 @@ const BAND_SHARE = 0.35;
 const PAGES_SHARE = 0.2;
 const LOOKS = 10, WIDTH = 160, BUDGET_MS = 8000;
 
-export type LightSample = { clipId: string; clipSec: number };
+export type LightSample = { clipId: string; clipSec: number; /** where that caption is drawn: SOCIA may have moved it off a face */ place: CaptionPosition };
 
 /** Whether these captions are white words with only a soft shadow around them: the ones a bright picture hides. "Plain" is somebody's choice and stays, and so does a soft shadow the brand saved (edgeChosen). */
 export function bareWhite(edl: Edl): boolean {
@@ -28,15 +30,16 @@ export function bareWhite(edl: Edl): boolean {
 }
 
 /** The moments to look at: the middle of captions spread over the video, where footage of the cut is what shows behind them. */
-export function lightSamples(edl: Edl, words: Record<string, TranscriptWord[] | null | undefined>): LightSample[] {
+export function lightSamples(edl: Edl, words: Record<string, TranscriptWord[] | null | undefined>, heads: HeadClip[] = []): LightSample[] {
   if (!edl.read || !bareWhite(edl)) return [];
   const spec = captionStyle(edl.style!.captions.preset);
   const over = [...coverSpans(edl).map((c) => [c.at, c.end]), ...(edl.broll ?? []).map((b) => [b.at, b.at + (b.out - b.in)]), ...(edl.scenes ?? []).filter((s) => s.atSec != null).map((s) => [s.atSec!, s.atSec! + s.dur])];
-  const mids = captionPages(edl, words, FPS, spec.pageMs, spec.maxWords).map((p) => (p.from + p.durationInFrames / 2) / FPS).filter((t) => !over.some(([a, b]) => t >= a && t <= b));
+  const track = edl.style!.captions.position;
+  const mids = clearOfCards(captionPages(edl, words, FPS, spec.pageMs, spec.maxWords), edl, words, heldPlaces(edl, heads, words)).map((p) => ({ t: (p.from + p.durationInFrames / 2) / FPS, place: p.place ?? placeOf(edl, p.key) ?? track })).filter(({ t }) => !over.some(([a, b]) => t >= a && t <= b));
   const step = Math.max(1, mids.length / LOOKS), tl = timeline(edl);
-  return Array.from({ length: Math.min(LOOKS, mids.length) }, (_, i) => mids[Math.floor(i * step)]).flatMap((sec) => {
+  return Array.from({ length: Math.min(LOOKS, mids.length) }, (_, i) => mids[Math.floor(i * step)]).flatMap(({ t: sec, place }) => {
     const s = tl.segments.find((x) => sec >= x.startSec && sec < x.startSec + x.durationFrames / FPS);
-    return s ? [{ clipId: s.clipId, clipSec: clipSecAt(s, Math.round((sec - s.startSec) * FPS)) }] : [];
+    return s ? [{ clipId: s.clipId, clipSec: clipSecAt(s, Math.round((sec - s.startSec) * FPS)), place }] : [];
   });
 }
 
@@ -57,10 +60,10 @@ export function edgedForLight(edl: Edl, shares: number[]): Edl | null {
 }
 
 /** Looks at the footage behind the captions, in the browser; null when nothing needed changing or it couldn't be seen. */
-export async function edgeWhereBright(edl: Edl, sources: Pick<BuildSource, "clipId" | "url" | "words">[], signal?: AbortSignal): Promise<{ edl: Edl; note: string } | null> {
-  const samples = lightSamples(edl, Object.fromEntries(sources.map((s) => [s.clipId, s.words])));
+export async function edgeWhereBright(edl: Edl, sources: (Pick<BuildSource, "clipId" | "url" | "words"> & HeadClip)[], signal?: AbortSignal): Promise<{ edl: Edl; note: string } | null> {
+  const samples = lightSamples(edl, Object.fromEntries(sources.map((s) => [s.clipId, s.words])), sources);
   if (!samples.length || typeof document === "undefined") return null;
-  const band = captionBands(edl)[edl.style!.captions.position], until = performance.now() + BUDGET_MS;
+  const bands = captionBands(edl), until = performance.now() + BUDGET_MS;
   const canvas = document.createElement("canvas"), W = WIDTH, H = Math.round((WIDTH * edl.height) / edl.width);
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d", { willReadFrequently: true }), shares: number[] = [];
@@ -77,7 +80,7 @@ export async function edgeWhereBright(edl: Edl, sources: Pick<BuildSource, "clip
         if (signal?.aborted || performance.now() > until) break;
         await seek(v, Math.min(s.clipSec, Math.max(0, v.duration - 0.05)));
         ctx.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
-        const top = Math.max(0, Math.floor(band.top * H)), tall = Math.max(1, Math.min(H - top, Math.ceil((band.bottom - band.top) * H)));
+        const band = bands[s.place], top = Math.max(0, Math.floor(band.top * H)), tall = Math.max(1, Math.min(H - top, Math.ceil((band.bottom - band.top) * H)));
         shares.push(brightShare(ctx.getImageData(Math.round(W * 0.15), top, Math.round(W * 0.7), tall).data));
       }
     } catch { /* this clip could not be read here: not looked at */ } finally { v.removeAttribute("src"); v.load(); }

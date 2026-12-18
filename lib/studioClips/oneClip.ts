@@ -10,6 +10,7 @@
 // in the clip's own time, so trims and moves keep them on the footage they hide. And the brand's own spelling
 // ("SOCIA", not "Socia") is kept in captions, text and graphics. Pure.
 
+import { clearGrid } from "./grid";
 import { outputSecAt } from "./outputTime";
 import { timeline, type Timeline } from "./timeline";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
@@ -92,6 +93,19 @@ export function coversAfter(edl: Edl, rows: { id: string; card?: ClipCard | null
   if (!hides.length) return out;
   return withCovers(out, new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const).filter(([, v]) => v.length)));
 }
+
+/** The wall of clips over the opening (grid.ts) without what is hidden: it is drawn over the covers, so they can't hide it there. */
+export function gridAfter(edl: Edl, rows: { id: string; duration_s?: number | null; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[]): Edl {
+  if (!edl.grid || !hides.length) return edl;
+  const spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const));
+  const grid = clearGrid(edl.grid, rows.map((r) => ({ id: r.id, durationSec: r.duration_s ?? 0 })), (id, from, to) => (spans.get(id) ?? []).some((s) => s.start < to && s.end > from));
+  if (grid === edl.grid) return edl;
+  if (grid) return { ...edl, grid };
+  const { grid: _g, ...rest } = edl; void _g;
+  return { ...rest, notes: edl.notes.filter((n) => !n.startsWith(GRID_NOTE)) };
+}
+/** How the note about the wall of clips begins (server.ts): it goes when the wall does. */
+export const GRID_NOTE = "SOCIA laid the opening out as a ";
 
 /** A thing's word in a label, its plural too. `\\b` knows only unaccented letters, so a name with an accent has its own ends. */
 const named = (w: string) => (/^[a-z-]+$/.test(w) ? new RegExp(`\\b${w}s?\\b`) : new RegExp(`(?<!\\p{L})${w}s?(?!\\p{L})`, "u"));

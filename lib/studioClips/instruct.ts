@@ -445,8 +445,11 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         if (!ids.length) { skipped.push(op.index === "all" ? "there are no graphics on the cut" : `there is no graphic ${op.index} (the cut has ${order.length})`); break; }
         const hit = new Set(ids);
         if (op.op === "graphic_remove") {
+          // A designed animation is named as one, so it is never counted as a graphic too (designMade.ts correctionsSaid).
+          const went = (out.scenes ?? []).filter((g) => hit.has(g.id)), drawn = out.read ? went.filter((g) => g.motion).length : 0;
           out = { ...out, scenes: (out.scenes ?? []).filter((g) => !hit.has(g.id)) };
-          done.push(op.index === "all" ? "removed the graphics" : `removed graphic ${op.index}`);
+          if (drawn < went.length) done.push(op.index === "all" ? "removed the graphics" : `removed graphic ${op.index}`);
+          if (drawn) done.push(drawn === 1 ? "took off an animation" : `took off ${drawn} animations`);
           break;
         }
         let changed = 0;

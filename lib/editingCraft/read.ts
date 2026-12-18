@@ -36,7 +36,7 @@ function quietOf(v: unknown): Quiet[] {
 export const toldOf = (v: unknown): { hide: string[]; show: string[] } => ({ hide: hideRead(v), show: hideRead({ hide: (v as { show?: unknown } | null | undefined)?.show }) });
 export function hideRead(v: unknown): string[] {
   const list = (v as { hide?: unknown } | null | undefined)?.hide;
-  return [...new Set((Array.isArray(list) ? list : []).flatMap((x) => { const t = typeof x === "string" ? x.normalize("NFC").toLowerCase().replace(/['\u2018\u2019\u02bc]s\b/g, "").replace(/[^\p{L}\s-]/gu, " ").replace(/^\s*(the|a|an|my|our|your)\s+/, "").replace(/\s+/g, " ").trim() : ""; return t.length >= 2 && !/^(?:it|me|us|we|he|in|on|at|of|to|my|no|so|up|is|or|an|as)$/.test(t) && t.replace(/^again /, "").split(" ").length <= 3 ? [t] : []; }))].slice(0, 8);
+  return [...new Set((Array.isArray(list) ? list : []).flatMap((x) => { const t = typeof x === "string" ? x.normalize("NFC").toLowerCase().replace(/['\u2018\u2019\u02bc]s\b/g, "").replace(/[^\p{L}\s-]/gu, " ").replace(/\s+/g, " ").trim().replace(/^(again )?(?:the|a|an|my|our|your) /, "$1") : ""; return t.length >= 2 && !/^(?:it|me|us|we|he|in|on|at|of|to|my|no|so|up|is|or|an|as)$/.test(t) && t.replace(/^again /, "").split(" ").length <= 3 ? [t] : []; }))].slice(0, 8);
 }
 
 /** A read that can be used, bounded; undefined when it names no kind there is. */

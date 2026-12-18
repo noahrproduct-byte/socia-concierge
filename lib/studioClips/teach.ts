@@ -74,11 +74,15 @@ export const CONTINUOUS_GAP_SEC = 0.75;
 /** What is heard of a shot: nothing, what happens in it up front, or its sound as it is. */
 export const heardAs = (s: { volume?: number; sound?: boolean }): "off" | "action" | "normal" => (s.volume === 0 ? "off" : s.sound ? "action" : "normal");
 
+/** A piece of a take with a sound of its own stays a shot of its own from this long: a word said before a pause is one. */
+const HEARD_MIN_SEC = 0.5;
+/** A pause taken out of a take comes back, up to this long, for a piece too short to stand alone. */
+const PAUSE_BACK_SEC = 3;
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
 export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
-  const out: S[] = [];
-  for (const s of segments) {
-    const prev = out[out.length - 1];
+  const out: S[] = [], list = segments.slice();
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], prev = out[out.length - 1];
     const gap = prev ? s.in - prev.out : Infinity;
     // Same clip, and either a skip too small to read as a new shot or the footage running backwards.
     // A deliberate jump cut in someone's speech (a pause or a mistake taken out) stays apart.
@@ -88,13 +92,21 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       const unlike = heardApart && heardAs(prev) !== heardAs(s);
       // Footage running backwards with another sound is another shot: joined, what is said in it would be lost.
       if (unlike && s.in <= prev.in) { out.push({ ...s }); continue; }
+      // What is left of it once the shot before it has played. Too short to stand alone, it still keeps its sound: the shot
+      // before ends where it starts, or it goes with the next piece of the same take that sounds like it.
+      const rest = s.out - Math.max(prev.out, s.in);
+      if (unlike && rest < HEARD_MIN_SEC) {
+        if (s.out - s.in >= HEARD_MIN_SEC && s.in - prev.in >= HEARD_MIN_SEC) { prev.out = s.in; out.push({ ...s }); continue; }
+        const next = list[i + 1];
+        if (next && next.clipId === s.clipId && heardAs(next) === heardAs(s) && next.in >= s.out && next.in - s.out <= PAUSE_BACK_SEC) { list[i + 1] = { ...next, in: Math.max(prev.out, s.in) }; continue; }
+      }
       const why = apart(prev, s) ?? (unlike ? "move" : null);
-      if (why && s.in > prev.in && s.out - Math.max(prev.out, s.in) >= EDL_DEFAULTS.minSegmentSec) {
+      if (why && s.in > prev.in && rest >= (unlike ? HEARD_MIN_SEC : EDL_DEFAULTS.minSegmentSec)) {
         if (why === "move") prev.out = Math.max(prev.out, s.in);
         out.push({ ...s, in: Math.max(prev.out, s.in) });
         continue;
       }
-      const sound = Boolean(prev.sound || s.sound);
+      const sound = Boolean(prev.sound || (s.sound && !unlike));
       const merged = { ...prev, out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
       // Where it would have cut stays as a punch-in, so the take keeps its rhythm (lib/studioClips/punch.ts).
       const punches = joinedPunches(prev, s, prev.out);

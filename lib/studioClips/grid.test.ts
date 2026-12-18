@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLayout, gridFromClips, sanitizeGrid } from "./grid";
+import { cleanLayout, clearGrid, gridFromClips, sanitizeGrid } from "./grid";
 
 const clip = (id: string, position: number, durationSec: number, starts: number[] = []) => ({ id, position, durationSec, moments: starts.map((s) => ({ start: s, end: s + 2, label: "", strength: "strong" as const, why: "" })) });
 
@@ -26,5 +26,16 @@ describe("a reference laid out as a grid", () => {
     const ok = { cols: 2, rows: 1, sec: 4, tiles: [{ clipId: "a", in: 1 }, { clipId: "a", in: 99 }] };
     expect(sanitizeGrid(ok, d, 9)).toEqual({ cols: 2, rows: 1, sec: 4, tiles: [{ clipId: "a", in: 1 }, { clipId: "a", in: 9.7 }] });
     expect(sanitizeGrid({ ...ok, tiles: [{ clipId: "gone", in: 0 }, { clipId: "a", in: 0 }] }, d, 9)).toBeNull();
+  });
+  it("never shows what is hidden in a tile", () => {
+    const hidden = (id: string, from: number, to: number) => id === "a" && from < 10 && to > 4, d = [{ id: "a", durationSec: 14 }, { id: "b", durationSec: 9 }];
+    const g = { cols: 2, rows: 2, sec: 4, tiles: [4, 0, 7, 3.5].map((t) => ({ clipId: "a", in: t })) };
+    const out = clearGrid(g, d, hidden)!;
+    expect(out.tiles[1]).toEqual({ clipId: "a", in: 0 });
+    for (const t of out.tiles) expect([t, hidden(t.clipId, t.in, t.in + 4)]).toEqual([t, false]);
+    // Hidden all through one clip: the other is shown. Hidden everywhere: no wall.
+    expect(clearGrid(g, d, (id) => id === "a")!.tiles.every((t) => t.clipId === "b")).toBe(true);
+    expect(clearGrid(g, d, () => true)).toBeNull();
+    expect(clearGrid(g, d, () => false)).toBe(g);
   });
 });

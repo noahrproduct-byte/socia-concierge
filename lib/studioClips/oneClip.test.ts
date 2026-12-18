@@ -2,7 +2,7 @@
 // for an ad with graphics over the voice there. The free word cut showed the notebook for 30 s and spelled the brand
 // "Socia". These pin the routing, the covers and the spelling.
 import { describe, expect, it } from "vitest";
-import { brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
+import { gridAfter, GRID_NOTE, brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { revalidateEdl } from "./edl";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
@@ -133,6 +133,14 @@ describe("a cover takes in the pause before it, never a word being said (sentine
   it("finds a thing with a short or an accented name in what SOCIA saw, and no word that only holds it", () => {
     const card = { moments: ["holding his ID up", "a slide on the wall", "torching the cr\u00e8me br\u00fbl\u00e9e", "a br\u00fbl\u00e9eish crust"].map((label, i) => ({ start: i * 5, end: i * 5 + 4, label, strength: "strong" })) } as never;
     expect([unusableSpans(card, ["id"]).map((x) => x.start), unusableSpans(card, ["cr\u00e8me br\u00fbl\u00e9e"]).map((x) => x.start), unusableSpans(card, ["br\u00fbl\u00e9e"]).map((x) => x.start)]).toEqual([[0], [10], [10]]);
+  });
+  it("keeps what is hidden out of the wall of clips, and says nothing of a wall it took off", () => {
+    const rows = [{ id: "c", duration_s: 14, card: { moments: [{ start: 4, end: 10, label: "writing in a notebook", strength: "strong" }] } }] as never;
+    const e = { grid: { cols: 2, rows: 1, sec: 4, tiles: [{ clipId: "c", in: 4 }, { clipId: "c", in: 0 }] }, notes: [`${GRID_NOTE}2 by 1 grid of your clips, like the reference.`, "x"] } as never;
+    expect(gridAfter(e, rows, ["notebook"]).grid!.tiles.every((t) => t.in + 4 <= 4 || t.in >= 10)).toBe(true);
+    expect([gridAfter(e, rows, []), gridAfter(e, rows, ["desk"])].every((x) => x === e)).toBe(true);
+    const all = [{ id: "c", duration_s: 6, card: { moments: [{ start: 0, end: 6, label: "writing in a notebook", strength: "strong" }] } }] as never, gone = gridAfter(e, all, ["notebook"]);
+    expect([gone.grid, gone.notes]).toEqual([undefined, ["x"]]);
   });
 });
 

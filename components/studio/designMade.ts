@@ -79,10 +79,7 @@ export function designWarnings(o: DesignOutcome, shown: number): string[] {
 }
 
 /** SOCIA's corrections as said to the person: a designed animation it took off is in the count below (designNotes), so not here too. */
-export function correctionsSaid(fixed: string[], before: Edl, after: Edl): string[] {
-  const others = (e: Edl) => (e.scenes ?? []).filter((s) => !s.motion).length;
-  return others(before) === others(after) && designs(after).length < designs(before).length ? fixed.filter((f) => !/^(removed graphic \d+|removed the graphics|took off a graphic with its cut)$/.test(f)) : fixed;
-}
+export const correctionsSaid = (fixed: string[]): string[] => fixed.filter((f) => !/^took off (an|\d+) animations?( with its cut)?$/.test(f));
 
 /** The rest of what SOCIA did about them, for its list. */
 export function designNotes(o: DesignOutcome, shown: number): string[] {

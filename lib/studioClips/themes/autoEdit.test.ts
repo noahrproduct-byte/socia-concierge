@@ -98,6 +98,26 @@ describe("B-roll", () => {
   });
 });
 
+describe("a theme's re-cut and footage that must not be seen", () => {
+  const read = { kind: "advice", carrier: "words", aim: "", why: "" };
+  const silent = edl.segments.find((x) => x.clipId === "broll1")!;
+  const covered = (start: number, end: number, x: object = { read }) => ({ ...edl, ...x, covers: [{ id: "c", clipId: "broll1", start, end, why: "you asked not to show the notebook" }] }) as Edl;
+  it("leaves a covered shot under its cover, and lays only what is in sight over the speech", () => {
+    const all = overlayBroll(covered(0, 12), words, 3).edl;
+    expect(all.segments.some((x) => x.clipId === "broll1")).toBe(true);
+    expect((all.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+    const to = silent.in + (silent.out - silent.in) / 2, part = overlayBroll(covered(0, to), words, 1).edl.broll!.filter((b) => b.clipId === "broll1");
+    expect(part.length).toBeGreaterThan(0);
+    for (const b of part) expect(b.in).toBeGreaterThanOrEqual(to);
+    const full = autoEdit(covered(0, 12), themeById("talking-head")!, { clips, words }).edl;
+    expect((full.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+  });
+  it("is as it was on a cut whose kind was not read", () => {
+    const { covers: _c, ...was } = overlayBroll(covered(0, 12, {}), words, 3).edl; void _c;
+    expect(was).toEqual(overlayBroll(edl, words, 3).edl);
+  });
+});
+
 describe("autoEdit", () => {
   it("the Bold Hook theme captions, trims, hooks and paces; the Talking Head theme overlays", () => {
     const bold = autoEdit(edl, themeById("bold-hook")!, { clips, words });

@@ -16,7 +16,7 @@ const MEASURE_MS = 20_000;
 /** The places, then the captions' edge where they ended up (captionLight.ts). */
 export async function placeCut(edl: Edl, sources: Parameters<typeof placed>[1], signal?: AbortSignal, direct = false): ReturnType<typeof placed> {
   const out = await placed(edl, sources, signal, direct);
-  const lit = await edgeWhereBright(out.edl, sources, signal).catch(() => null);
+  const lit = await edgeWhereBright(out.edl, sources.map((s) => (out.heads?.[s.clipId] ? { ...s, heads: out.heads[s.clipId] } : s)), signal).catch(() => null);
   return lit ? { ...out, edl: lit.edl, notes: [...out.notes, lit.note] } : out;
 }
 

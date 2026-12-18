@@ -640,7 +640,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const aiNotes: string[] = [];
       // What the person typed themselves, and what SOCIA's reading of it says must not be seen.
       const own = (choice.helper ? choice.helper.before : choice.prompt).trim();
-      let unseen: unknown = null;
+      let unseen: unknown = null, heard = false;
       // The look settings the person or SOCIA set: on the cut through its theme, the way the editor's own tabs change it.
       const patch = themePatch(choice.creative);
       if (patch && made.theme) made = setThemeOverride(made, patch, { words: wordsById });
@@ -677,7 +677,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         setStep("Following your instructions");
         const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: unread ? "" : graphicsAsked ? instruction.slice(0, 600) : instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made, typed: graphicsAsked ? ask : "", noRemake: "first", ...(own ? { own } : {}) }) });
         const j = await json(res);
-        if (res?.ok) { unseen = j?.unseen ?? null; if (own) readOwn.current = own; }
+        if (res?.ok) { unseen = j?.unseen ?? null; heard = true; }
         const done = Array.isArray(j?.done) ? (j.done as unknown[]).filter((d): d is string => typeof d === "string") : [];
         if (res?.ok && j?.changed && j.edl) {
           // The pictures and their layout stay as made; a change of cuts moves them with their words.
@@ -725,6 +725,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}), ...(own ? { asked: own } : {}), ...(unseen ? { unseen } : {}) }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
+      // Read only once it is kept: a save that failed has them read again on the next try.
+      if (own && heard) readOwn.current = own;
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.
       let build = sj as unknown as StudioBuild;
       let kept = build.edl as Edl;
@@ -772,7 +774,6 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (data.makeReview) {
         // SOCIA watches the whole video, corrects what is wrong and watches it again: a render that finished is not a
         // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
-        const drawn = kept;
         let last = kept; // the server's latest copy: the designs this screen has
         const r = await renderReviewed({ ...data, build, music, voice }, {
           asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
@@ -780,7 +781,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         });
         kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
         st = statsOf(kept); setStats(st); setStep(null);
-        const said = data.designFirst ? correctionsSaid(verdict.fixed, drawn, kept) : verdict.fixed;
+        const said = data.designFirst ? correctionsSaid(verdict.fixed) : verdict.fixed;
         if (said.length) aiNotes.push(`SOCIA watched the video and changed: ${said.slice(0, 8).join("; ")}.`);
       } else out = await renderBuild({ ...data, build, music, voice }, { signal, onProgress });
       // Counted on the video as it was rendered: SOCIA's check of it can take one off.

@@ -1,6 +1,6 @@
 import { checkCut } from "./cutCheck";
 import { describe, expect, it } from "vitest";
-import { CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
+import { heardAs, CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
 import { denseKeyframes } from "./facts";
 import { revalidateEdl, type ClipForEdl } from "./edl";
 import type { Edl } from "./types";
@@ -155,6 +155,17 @@ describe("one continuous stretch stays one shot", () => {
     expect(joinContinuous(two(undefined, 0), undefined, true)).toHaveLength(2);
     expect(joinContinuous([{ clipId: "c", in: 0, out: 4, sound: true }, { clipId: "c", in: 4.2, out: 9 }], undefined, true).map((x) => Boolean(x.sound))).toEqual([true, false]);
     expect(joinContinuous([{ clipId: "c", in: 5, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }], undefined, true)).toHaveLength(2);
+    // A word said before a pause is a short piece: it keeps its own sound, whatever the shot before it plays (eighth review).
+    const piece = (b: object, to = 4.57) => [{ clipId: "c", in: 0.2, out: 4, volume: 0 }, { clipId: "c", in: 4, out: to, ...b }, { clipId: "c", in: 5.38, out: 11, ...b }];
+    const heard = (x: { in: number; out: number; volume?: number; sound?: boolean }[]) => x.map((s) => [s.in, s.out, heardAs(s)]);
+    expect(heard(joinContinuous(piece({}), undefined, true))).toEqual([[0.2, 4, "off"], [4, 4.57, "normal"], [5.38, 11, "normal"]]);
+    expect(heard(joinContinuous(piece({ sound: true }), undefined, true))).toEqual([[0.2, 4, "off"], [4, 4.57, "action"], [5.38, 11, "action"]]);
+    // Too short to stand alone: it goes with the rest of its own shot. With nothing like it after, the shot before keeps its sound.
+    expect(heard(joinContinuous(piece({}, 4.3), undefined, true))).toEqual([[0.2, 4, "off"], [4, 11, "normal"]]);
+    expect(heard(joinContinuous(piece({ sound: true }, 4.3).slice(0, 2), undefined, true))).toEqual([[0.2, 4.3, "off"]]);
+    // Two that overlap: the first ends where the second starts.
+    expect(heard(joinContinuous([{ clipId: "c", in: 0, out: 4, volume: 0 }, { clipId: "c", in: 3, out: 4.2 }], undefined, true))).toEqual([[0, 3, "off"], [3, 4.2, "normal"]]);
+    expect(heard(joinContinuous([{ clipId: "c", in: 0.64, out: 1.95, sound: true }, { clipId: "c", in: 1.24, out: 2.33 }], undefined, true))).toEqual([[0.64, 1.24, "action"], [1.24, 2.33, "normal"]]);
     // Kept apart on purpose, so the check of the cut never calls it a stutter.
     const e = (read: object | undefined) => ({ ...edl({ read } as never), segments: [{ id: "s1", clipId: "c", in: 0, out: 4.2, role: "opener", note: "", volume: 0 }, { id: "s2", clipId: "c", in: 4.2, out: 9, role: "ending", note: "" }] }) as never;
     const stutters = (x: never) => checkCut(x, [{ id: "c", position: 0, durationSec: 20, words: null }] as never).findings.filter((f) => f.id === "stutter").length;

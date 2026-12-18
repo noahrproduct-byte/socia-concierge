@@ -70,9 +70,8 @@ it("says so when the connection is lost while they are being checked", async () 
   expect(designWarnings(r, 1)[0]).toContain("before you post");
 });
 it("says an animation SOCIA took off once, and knows one that landed late was never looked at", () => {
-  const on = (...x: object[]) => cut(...x) as unknown as Edl, card = { id: "t", kind: "line", atSec: 1, dur: 1, text: "25%" } as never, fixed = ["removed graphic 1", "turned the music down"];
-  expect(correctionsSaid(fixed, on(scene("a")), on())).toEqual(["turned the music down"]);
-  expect([correctionsSaid(fixed, on(scene("a"), card), on(scene("a"))), correctionsSaid(fixed, on(scene("a")), on(scene("a")))]).toEqual([fixed, fixed]);
+  const on = (...x: object[]) => cut(...x) as unknown as Edl;
+  expect(correctionsSaid(["took off an animation", "took off 2 animations", "took off an animation with its cut", "removed graphic 3", "turned the music down"])).toEqual(["removed graphic 3", "turned the music down"]);
   expect([uncheckedIn(on(scene("a"))), uncheckedIn(on(scene("a", true))), uncheckedIn(on())]).toEqual([true, false, false]);
 });
 it("counts those already on the cut when the step never answered, or was refused", async () => {

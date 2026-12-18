@@ -5,7 +5,9 @@ import { BRAND_CAPTION_EDGE_ID } from "@/lib/editingKnowledge/existingStyle";
 import { savedSoftEdge } from "@/lib/editingKnowledge/personalize";
 import { asNewCut } from "./newCut";
 import { withDefaultTheme } from "./server";
-import { captionEdgeDrawn, CLEAN_STYLE } from "./style";
+import { captionEdgeDrawn, captionStyle, CLEAN_STYLE } from "./style";
+import { heldPlaces } from "./placeShots";
+import { captionPages, FPS } from "./timeline";
 import type { Edl, TranscriptWord } from "./types";
 
 const words: TranscriptWord[] = Array.from({ length: 40 }, (_, i) => ({ text: i % 8 === 7 ? "word." : "word", startMs: i * 400, endMs: i * 400 + 350, confidence: 1 }));
@@ -47,5 +49,15 @@ describe("white captions on a bright picture", () => {
     const under = lightSamples(cut({ broll: [], covers: [{ id: "c", clipId: "a", start: 2, end: 8, why: "x" }] }), { a: words });
     expect(under.length).toBeGreaterThan(0);
     expect(under.every((s) => s.clipSec >= 8)).toBe(true);
+  });
+  it("looks where each caption is drawn: the place SOCIA moved it to, not the track's", () => {
+    const track = cut().style!.captions.position, places = (e: Edl, heads?: Parameters<typeof lightSamples>[2]) => [...new Set(lightSamples(e, { a: words }, heads).map((s) => s.place))];
+    expect(places(cut())).toEqual([track]);
+    const keys = captionPages(cut(), { a: words }, FPS, captionStyle(cut().style!.captions.preset).pageMs, captionStyle(cut().style!.captions.preset).maxWords).map((p) => p.key);
+    expect(places(cut({ captionPlaces: { from: track, at: Object.fromEntries(keys.map((k) => [k, "top"])) } }))).toEqual(["top"]);
+    expect(places(cut({ captionPlaces: { from: "top", at: {}, own: true } }))).toEqual(["top"]);
+    // Placed shot by shot: the place is worked out from the head in the clip, as the video draws it.
+    const held = cut({ captionPlaces: { from: track, at: {}, held: true } }), head = [{ clipId: "a", width: 1080, height: 1920, heads: [2, 5, 8, 11, 14].map((t) => ({ t, top: 0.5, bottom: 0.85 })) }] as never;
+    expect(places(held, head)).toEqual([...new Set(heldPlaces(held, head, { a: words })!.map((x) => x ?? track))]);
   });
 });

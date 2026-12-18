@@ -2,7 +2,7 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
-import { coverAndSpell, coversAfter, hidesKept, hidesOf, mustNotShow, saidOf, showsOf, withHides, withSaid } from "./oneClip";
+import { coverAndSpell, coversAfter, gridAfter, GRID_NOTE, hidesKept, hidesOf, mustNotShow, saidOf, showsOf, withHides, withSaid } from "./oneClip";
 import { askedToHide, hidingAfter, plainTyped, type Seen, type Told } from "@/lib/editingCraft/unseen";
 import { toldOf } from "@/lib/editingCraft/read";
 import { wholeLines } from "@/lib/editingCraft/wholeLines";
@@ -678,7 +678,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The text the video was last made from, sent again as it was, says nothing new: what they asked to see since stays seen.
   const sameText = Boolean(made.asked && made.asked.trim() === saidOf(row.edl));
   const seen: Seen = craft ? hidingAfter(hidesNow(row.edl), sameText ? null : made.asked, made.unseen, sameText) : { hides: hidesOf(row.edl), shows: [] }, hides = seen.hides;
-  if (craft && (by === "make" || over)) replaceCut(edl, coversAfter(edl, rows, hides));
+  if (craft && (by === "make" || over)) replaceCut(edl, gridAfter(coversAfter(edl, rows, hides), rows, hides));
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
   if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
   // SOCIA correcting the video it is making, or the person changing it: the designs go with the footage they were drawn
@@ -800,7 +800,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   }
   // What must not be seen: as it stood, with what they typed now and what the model read in it.
   const craft = craftOn(ownerId), seen: Seen = craft ? hidingAfter(hidesNow(row.edl), args.ask, edl.read ? { hide: hidesOf(edl), show: showsOf(edl) } : undefined, true) : { hides: hidesOf(row.edl), shows: showsOf(row.edl) }, hides = seen.hides;
-  if (craft) replaceCut(edl, coverAndSpell(edl, rows, plainTyped(person), acct.brandName, hides));
+  if (craft) replaceCut(edl, gridAfter(coverAndSpell(edl, rows, plainTyped(person), acct.brandName, hides), rows, hides));
   replaceCut(edl, withHides(layOver(edl, forEdl, craft ? mustNotShow(rows, null, hides) : mustNotShow(rows, [person, args.ask].filter(Boolean).join(". "))), craft ? (edl.read ? hides : hidesToKeep(row.edl, hides)) : hidesKept(row.edl), seen.shows));
   if (craft) replaceCut(edl, withSaid(edl, saidOf(row.edl)));
   if (craftOn(ownerId)) keepRemadeDesigns(edl, row, forEdl);
@@ -1162,7 +1162,7 @@ export async function buildFromBrief(client: Supa, args: {
     if (reference.breakdown.captions && usable.some((r) => r.transcript?.words?.length)) edl.captions = { source: "transcript" };
     // A reference built as a wall of clips gets one too, from this project's own clips (lib/studioClips/grid.ts).
     const grid = reference.breakdown.layout ? gridFromClips(reference.breakdown.layout, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), edlDurationSec(edl)) : null;
-    if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
+    if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `${GRID_NOTE}${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
@@ -1211,7 +1211,7 @@ export async function buildFromBrief(client: Supa, args: {
   replaceCut(edl, coverAndSpell(edl, usable, hides ? plainTyped(prompt) : prompt, acct.brandName, hides));
   replaceCut(edl, layOver(edl, forEdl, hides ? mustNotShow(usable, null, hides) : mustNotShow(usable, prompt)));
   // Kept even when there is nothing: what the model read in the request is the answer, never its words read again later.
-  if (hides) replaceCut(edl, withHides(edl, hides.length || edl.read ? hides : undefined));
+  if (hides) replaceCut(edl, withHides(gridAfter(edl, usable, hides), hides.length || edl.read ? hides : undefined));
   if (edl.read && !lookKept && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   cutAfter("Covered footage, numbers and spellings", edl);
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
