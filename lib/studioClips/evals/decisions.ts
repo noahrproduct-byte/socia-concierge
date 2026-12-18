@@ -583,7 +583,7 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const notes = edl.notes.filter((n) => !JOIN_NOTE.test(n));
   const replace = (re: RegExp, line: string) => { if (!line) return; for (let i = notes.length - 1; i >= 0; i--) if (re.test(notes[i])) notes.splice(i, 1); notes.push(line); };
   replace(SPEECH_NOTE, speechNote(spoken.removed));
-  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted));
+  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted, quiet.low));
   const joinLine = joinsNote(joins);
   if (joinLine) notes.push(joinLine);
   // An opening line ends with its shot rather than flashing onto the next one.

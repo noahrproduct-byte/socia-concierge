@@ -8,6 +8,7 @@
 //   frozen    a shot holds still after its join before it starts moving: it
 //             loaded late (what made Noah's transitions "not smooth", 2026-11-06)
 //   silent    the video has no sound though the cut has music or speech
+//   hole      no sound at all for a while in the middle of a cut with no music (only where the kind of video was read)
 //   dropout   the sound stops and comes back in the middle
 //   clipping  the sound hits full scale (crackles on phone speakers)
 //   level     the sound is far quieter or louder than a post should be
@@ -38,6 +39,8 @@ export const RENDER = {
   silentDb: -60,
   /** a gap of silence this long between sound is a dropout */
   dropoutSec: 0.4,
+  /** with no music, this long without any sound is told: it plays as a broken video */
+  holeSec: 1.2,
   /** a window whose sample peak reaches this is at full scale */
   fullScaleDb: -0.1,
   /** more windows at full scale than this is clipping */
@@ -76,7 +79,7 @@ export type FrameRead = { frame: number; grey: Float32Array };
 export type SoundRead = { rmsDb: number; peakDb: number }[];
 export type FileRead = { durationSec: number | null; width: number | null; height: number | null; frames: FrameRead[]; sound: SoundRead | null };
 
-export type RenderFindingId = "length" | "size" | "black" | "frozen" | "silent" | "dropout" | "clipping" | "level";
+export type RenderFindingId = "length" | "size" | "black" | "frozen" | "silent" | "hole" | "dropout" | "clipping" | "level";
 export type RenderFinding = { id: RenderFindingId; detail: string; atSec: number | null; fault: boolean };
 export type RenderReport = { findings: RenderFinding[]; line: string; levelDb: number | null; /** the measured sound, kept for the review of the exported video */ sound?: SoundRead };
 
@@ -90,7 +93,7 @@ export function frameDiff(a: Float32Array, b: Float32Array): number {
 }
 
 /** What the file shows, judged against the cut it was made from. */
-export function judgeRender(plan: RenderPlan, read: FileRead, expect: { sound: boolean; music: boolean }): RenderReport {
+export function judgeRender(plan: RenderPlan, read: FileRead, expect: { sound: boolean; music: boolean; holes?: boolean }): RenderReport {
   const findings: RenderFinding[] = [];
   const at = (frame: number) => frame / plan.fps;
   const clock = (sec: number) => fmtClock(sec);
@@ -146,6 +149,16 @@ export function judgeRender(plan: RenderPlan, read: FileRead, expect: { sound: b
         }
       }
     }
+    if (expect.holes && !expect.music) {
+      const need = Math.round(RENDER.holeSec / RENDER.windowSec), holes: [number, number][] = [];
+      let from = -1;
+      [...sound, null].forEach((w, i) => {
+        if (w && w.rmsDb <= RENDER.silentDb) { if (from < 0) from = i; return; }
+        if (from >= 0 && i - from >= need) holes.push([from * RENDER.windowSec, i * RENDER.windowSec]);
+        from = -1;
+      });
+      if (holes.length) findings.push({ id: "hole", atSec: holes[0][0], fault: false, detail: `There is no sound at all ${holes.slice(0, 3).map(([a, b]) => `from ${clock(a)} to ${clock(b)}`).join(" and ")}. Add music, or turn those clips up in Look & sound.` });
+    }
     const full = sound.filter((w) => w.peakDb >= RENDER.fullScaleDb).length;
     if (full > RENDER.clipWindows) findings.push({ id: "clipping", atSec: null, fault: false, detail: `The sound hits full scale in ${full} places, which crackles on phone speakers. Lower the music or the clip volume in Look & sound.` });
     // Average level: power mean of the windows with sound.
@@ -157,7 +170,7 @@ export function judgeRender(plan: RenderPlan, read: FileRead, expect: { sound: b
   const ok = [
     !findings.some((f) => f.id === "length" || f.id === "size") ? "the right length and size" : "",
     !findings.some((f) => f.id === "black" || f.id === "frozen") ? (plan.joins ? `no black or frozen frames at its ${plan.joins} join${plan.joins === 1 ? "" : "s"}` : "no black or frozen frames") : "",
-    levelDb != null && !findings.some((f) => f.id === "clipping" || f.id === "dropout") ? `sound clear of clipping at an average of ${levelDb} dB` : "",
+    levelDb != null && !findings.some((f) => f.id === "clipping" || f.id === "dropout" || f.id === "hole") ? `sound clear of clipping at an average of ${levelDb} dB` : "",
   ].filter(Boolean);
   const line = findings.length
     ? `SOCIA watched the finished video and found ${findings.length} thing${findings.length === 1 ? "" : "s"}${ok.length ? `; otherwise ${ok.join(", ")}` : ""}.`
