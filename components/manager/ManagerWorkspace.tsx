@@ -1,13 +1,14 @@
 "use client";
 
-// SOCIA Manager: the customer's social media manager in one place. It opens on a briefing drawn from saved data (no
-// AI call), with the conversation one line away. Each message goes where it can be answered properly
+// SOCIA Manager: the customer's social media manager in one place, laid out as a desk. The conversation and the
+// briefing (drawn from saved data, no AI call) on the left; the notebook with the strategy and everything the
+// customer told SOCIA on the right, always open, so a saved change lands in front of them. Each message goes where it can be answered properly
 // (lib/manager/route.ts): a plan to the Planner's engine, a script or a schedule to Ask SOCIA's, the rest to the
 // manager. Changes are shown as the server saved them, with Undo; the conversation is kept for next time.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUp, ArrowLeft, Check, Undo2, X, Pencil } from "lucide-react";
-import type { ManagerData, Knows, StrategyView } from "@/lib/manager/overview";
+import { ArrowUp, ArrowLeft, Check, Undo2, X, Pencil, ImageIcon } from "lucide-react";
+import type { ManagerData, Knows, PostView, StrategyView } from "@/lib/manager/overview";
 import type { ChangeCard, ManagerAnswer } from "@/lib/manager/converse";
 import type { ChangeField } from "@/lib/manager/changes";
 import { routeOf } from "@/lib/manager/route";
@@ -20,7 +21,9 @@ import PlanNotice from "@/components/PlanNotice";
 import { Button, Drawer, Textarea } from "@/components/system";
 import PlanRun, { type PlanMsgData } from "./PlanRun";
 import KnowsPanel from "./Knows";
-import { ProgressPart, RecommendationsPart, StrategyPart, WeekPart } from "./Briefing";
+import { PerformancePart, ProgressPart, RecommendationsPart, StrategyPart, WeekPart } from "./Briefing";
+import Notebook, { RefLine } from "./Notebook";
+import { instrumentSerif } from "@/components/fonts/instrumentSerif";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const localDay = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -32,8 +35,8 @@ function greetingFor(tz: string, name: string | null): string {
 }
 
 /** Reads the manager's streamed answer: its text as it is written, then the whole answer. */
-async function managerApi(messages: { role: "user" | "assistant"; content: string }[], tz: string, onText: (t: string) => void) {
-  const res = await fetch("/api/manager/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, tz }) });
+async function managerApi(messages: { role: "user" | "assistant"; content: string }[], tz: string, onText: (t: string) => void, post: { platform: string; id: string } | null = null) {
+  const res = await fetch("/api/manager/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, tz, ...(post ? { post } : {}) }) });
   if (!res.ok || !res.body || !(res.headers.get("content-type") ?? "").includes("ndjson")) {
     const j = await res.json().catch(() => ({}));
     if (isPlanError(j)) return { planError: j as PlanError };
@@ -69,6 +72,22 @@ function suggestionsFor(d: ManagerData): string[] {
   return out;
 }
 
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const PLATFORM: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+
+/** A post as a small picture and its title; the picture is left out when the platform's link no longer loads. */
+function PostThumb({ p }: { p: PostView }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <span className="mg-thumb">
+      {p.thumb && !broken
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={p.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+        : <span className="mg-thumb-none" aria-hidden>{p.format}</span>}
+    </span>
+  );
+}
+
 function ChangeCardView({ c, canEdit, onApprove, onUndo, onDismiss }: {
   c: ChangeCard; canEdit: boolean;
   onApprove: (c: ChangeCard, value: string) => Promise<string | null>; onUndo: (c: ChangeCard) => Promise<string | null>; onDismiss: (c: ChangeCard) => void;
@@ -97,6 +116,7 @@ function ChangeCardView({ c, canEdit, onApprove, onUndo, onDismiss }: {
           <span className="mg-now">{c.to ?? c.value}</span>
         </div>
       )}
+      {c.ref && <RefLine r={c.ref} />}
       {c.why && !editing && <p className="mg-why">{c.why}</p>}
       {c.note && <p className="mg-why">{c.note}</p>}
       {error && <p className="mg-error" role="alert">{error}</p>}
@@ -127,6 +147,8 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
   const [tz, setTz] = useState("UTC");
   const [today, setToday] = useState(initial.today);
   const [applied, setAppliedMap] = useState<Record<string, string>>({});
+  const [picking, setPicking] = useState(false);
+  const [about, setAbout] = useState<PostView | null>(null);
   const fresh = useRef(new Set<string>());
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -164,9 +186,9 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
     setData((d) => ({ ...d, knows: k, ...(s ? { strategy: { ...s, working: d.strategy.working, workingGap: d.strategy.workingGap } } : {}) }));
   };
 
-  const saveField = useCallback(async (field: ChangeField, value: string, from: "chat" | "edit" = "edit"): Promise<{ error: string | null; entryId?: string; from?: string | null; to?: string | null }> => {
+  const saveField = useCallback(async (field: ChangeField, value: string, from: "chat" | "edit" = "edit", post: { platform: string; id: string } | null = null): Promise<{ error: string | null; entryId?: string; from?: string | null; to?: string | null }> => {
     try {
-      const res = await fetch("/api/manager/changes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save", field, value, from }) });
+      const res = await fetch("/api/manager/changes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save", field, value, from, ...(post ? { post } : {}) }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) return { error: j.same ? "That's already what SOCIA has saved." : j.error ?? "It couldn't be saved. Nothing was changed." };
       patchKnows(j.knows, j.strategy);
@@ -182,6 +204,8 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
       return null;
     } catch { return "SOCIA couldn't be reached. Nothing was changed."; }
   }, []);
+  /** "More like this" on a post: a like that keeps the post, saved without a model call. */
+  const moreLike = useCallback((p: PostView) => saveField("like", "", "edit", { platform: p.platform, id: p.id }), [saveField]);
 
   const updateChange = (msgId: string, key: string, patch: Partial<ChangeCard>) =>
     write((m) => m.map((x) => {
@@ -193,17 +217,19 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
   const send = async (raw: string) => {
     const q = raw.trim();
     if (!q || busy || thread == null) return;
-    setText(""); setMode("talk"); setBusy(true);
+    const post = about;
+    setText(""); setAbout(null); setPicking(false); setMode("talk"); setBusy(true);
     const last = [...thread].reverse().find((m) => m.role !== "user" && m.role !== "note");
     const lastAsk = last?.role === "ask" ? (last.data as { answer?: AskAnswer })?.answer : null;
-    const route = routeOf(q, { hasWork: Boolean(lastAsk?.draft) });
-    const user: ThreadMsg = { id: newId(), role: "user", text: q, at: new Date().toISOString() };
+    // A message about one of their posts is the manager's: it is the one that can see the post and keep it.
+    const route = post ? { to: "manager" as const } : routeOf(q, { hasWork: Boolean(lastAsk?.draft) });
+    const user: ThreadMsg = { id: newId(), role: "user", text: q, at: new Date().toISOString(), ...(post ? { data: { post } } : {}) };
     write((m) => [...m, user]);
     try {
       if (route.to === "plan") {
         const id = newId();
         fresh.current.add(id);
-        write((m) => [...m, { id, role: "plan", text: "", at: new Date().toISOString(), data: { week: route.week ?? "next" } satisfies PlanMsgData }]);
+        write((m) => [...m, { id, role: "plan", text: "", at: new Date().toISOString(), data: { week: ("week" in route ? route.week : undefined) ?? "next" } satisfies PlanMsgData }]);
       } else if (route.to === "ask") {
         // Ask SOCIA's engine, with the pieces it wrote earlier in this conversation as its history.
         const history: AskMessage[] = [...thread, user].filter((m) => m.role === "user" || m.role === "ask").slice(-12)
@@ -217,9 +243,12 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
         }
       } else {
         const history = [...thread, user].filter((m) => m.role === "user" || m.role === "manager" || m.role === "ask").slice(-10)
-          .map((m) => ({ role: m.role === "user" ? "user" as const : "assistant" as const, content: m.text }));
+          .map((m) => {
+            const p = m.role === "user" ? (m.data as { post?: PostView } | undefined)?.post : null;
+            return { role: m.role === "user" ? "user" as const : "assistant" as const, content: p ? `(About their ${PLATFORM[p.platform] ?? p.platform} ${p.format} "${p.title}") ${m.text}` : m.text };
+          });
         setLive("");
-        const r = await managerApi(history, tz, (t) => setLive(t));
+        const r = await managerApi(history, tz, (t) => setLive(t), post ? { platform: post.platform, id: post.id } : null);
         if ("planError" in r) write((m) => [...m, { id: newId(), role: "note", text: r.planError.error, at: new Date().toISOString(), data: { planError: r.planError } }]);
         else {
           patchKnows(r.knows, r.strategy);
@@ -239,122 +268,172 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
     if (res?.ok) { setThread([]); setMode("briefing"); }
   };
 
-  const suggestions = useMemo(() => suggestionsFor(data), [data]);
+  const suggestions = useMemo(() => (about ? ["Make more like this", "What worked in this one?", "Don't make posts like this"] : suggestionsFor(data)), [data, about]);
   const hasThread = (thread?.length ?? 0) > 0;
   const lastAt = hasThread ? thread![thread!.length - 1].at : null;
+  const planWeek = (w: "this" | "next") => void send(w === "this" ? "Make my content plan for this week" : "Give me my content plan for next week");
 
   const composer = (
-    <form className={`mg-composer${mode === "talk" ? " is-docked" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-      <label htmlFor="mg-input" className="mg-visually-hidden">Message SOCIA</label>
-      <textarea
-        id="mg-input" ref={inputRef} rows={mode === "talk" ? 1 : 2} value={text} maxLength={4000}
-        placeholder={mode === "talk" ? "Reply to SOCIA" : "Ask about your strategy, your week or your results, or tell SOCIA what to change"}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
-      />
-      <button type="submit" className="mg-send" disabled={!text.trim() || busy || thread == null} aria-label="Send"><ArrowUp size={16} aria-hidden /></button>
-    </form>
+    <div className={`mg-compose${mode === "talk" ? " is-docked" : ""}`}>
+      {picking && data.posts.length > 0 && (
+        <div className="mg-pick" role="group" aria-label="Your latest posts">
+          <p>Which post? SOCIA reads its format, subject and numbers.</p>
+          <ul>
+            {data.posts.map((p) => (
+              <li key={`${p.platform}:${p.id}`}>
+                <button type="button" aria-pressed={about?.id === p.id} onClick={() => { setAbout(p); setPicking(false); inputRef.current?.focus(); }}>
+                  <PostThumb p={p} />
+                  <span className="mg-pick-title">{p.title}</span>
+                  <small>{PLATFORM[p.platform]} {p.format}{p.date ? `, ${shortDay(p.date)}` : ""}{p.value != null && p.metricName ? `, ${p.value.toLocaleString("en-US")} ${p.metricName}` : ""}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <form className="mg-composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+        {about && (
+          <p className="mg-about">
+            <PostThumb p={about} />
+            <span>About your {PLATFORM[about.platform]} {about.format} <b>{about.title}</b></span>
+            <button type="button" className="mg-icon" onClick={() => setAbout(null)} aria-label="Remove the post"><X size={14} aria-hidden /></button>
+          </p>
+        )}
+        <label htmlFor="mg-input" className="mg-visually-hidden">Message SOCIA</label>
+        <textarea
+          id="mg-input" ref={inputRef} rows={mode === "talk" ? 1 : 2} value={text} maxLength={4000}
+          placeholder={about ? "What about this post? For example: make more like this" : mode === "talk" ? "Reply to SOCIA" : "Ask about your strategy, your week or your results, or tell me what to change"}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
+        />
+        <div className="mg-composer-actions">
+          {data.posts.length > 0 && (
+            <button type="button" className="mg-icon" aria-expanded={picking} onClick={() => setPicking((v) => !v)} aria-label="Point at one of your posts" title="Point at one of your posts">
+              <ImageIcon size={16} aria-hidden />
+            </button>
+          )}
+          <button type="submit" className="mg-send" disabled={!text.trim() || busy || thread == null} aria-label="Send"><ArrowUp size={16} aria-hidden /></button>
+        </div>
+      </form>
+      {(mode === "briefing" || about) && (
+        <div className="mg-suggest" aria-label="Things to ask">
+          {suggestions.map((s) => <button key={s} type="button" className="mg-chip" disabled={busy || thread == null} onClick={() => void send(s)}>{s}</button>)}
+        </div>
+      )}
+    </div>
   );
 
   const cardsFor = (a: ManagerAnswer) => a.cards.map((c) => {
     if (c === "strategy") return <StrategyPart key={c} data={data} full={false} />;
-    if (c === "week") return <WeekPart key={c} data={data} onPlan={(w) => void send(w === "this" ? "Make my content plan for this week" : "Give me my content plan for next week")} />;
-    if (c === "progress") return <ProgressPart key={c} data={data} />;
+    if (c === "week") return <WeekPart key={c} data={data} onPlan={planWeek} />;
+    if (c === "progress") return <ProgressPart key={c} data={data} chart={!a.cards.includes("performance")} onMore={moreLike} onUndo={undoEntry} />;
+    if (c === "performance") return <PerformancePart key={c} data={data} onMore={moreLike} onUndo={undoEntry} />;
     if (c === "recommendations") return <RecommendationsPart key={c} items={data.recommendations} title="What I'd do next" />;
     if (c === "knows") return <button key={c} type="button" className="s-btn s-btn--secondary s-btn--sm" onClick={() => setKnowsOpen(true)}>Open what SOCIA knows</button>;
-    return <button key={c} type="button" className="s-btn s-btn--primary s-btn--sm" disabled={busy} onClick={() => void send("Give me my content plan for next week")}>Make next week&apos;s plan</button>;
+    return <button key={c} type="button" className="s-btn s-btn--primary s-btn--sm" disabled={busy} onClick={() => planWeek("next")}>Make next week&apos;s plan</button>;
   });
 
+  const since = data.since;
   return (
-    <div className={`mg mg--${mode}`}>
-      {mode === "briefing" ? (
-        <>
-          <header className="mg-hello">
-            <p className="mg-kicker">Your social media manager{data.brand ? ` for ${data.brand}` : ""}</p>
-            <h1>{greeting}</h1>
-            {data.focus && <p className="mg-focus">{data.focus}</p>}
-          </header>
-          {composer}
-          <div className="mg-suggest" aria-label="Things to ask">
-            {suggestions.map((s) => <button key={s} type="button" className="mg-chip" disabled={busy || thread == null} onClick={() => void send(s)}>{s}</button>)}
-          </div>
-          <div className="mg-quiet">
-            {hasThread && (
-              <button type="button" className="mg-link" onClick={() => setMode("talk")}>
-                Continue our conversation<span>{lastAt ? `, last message ${new Date(lastAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</span>
-              </button>
-            )}
-            <button type="button" className="mg-link" onClick={() => setKnowsOpen(true)}>What SOCIA knows about {data.brand ?? "your business"}</button>
-          </div>
-          <div className="mg-briefing">
-            <WeekPart data={data} onPlan={(w) => void send(w === "this" ? "Make my content plan for this week" : "Give me my content plan for next week")} />
-            <RecommendationsPart items={data.recommendations} />
-            <StrategyPart data={data} />
-            <ProgressPart data={data} />
-          </div>
-        </>
-      ) : (
-        <>
-          <header className="mg-talk-head">
-            <button type="button" className="mg-link" onClick={() => { setMode("briefing"); refresh(); }}><ArrowLeft size={14} aria-hidden /> Briefing</button>
-            <div className="mg-row">
-              <button type="button" className="mg-link" onClick={() => setKnowsOpen(true)}>What SOCIA knows</button>
-              {hasThread && <button type="button" className="mg-link" disabled={busy} onClick={() => void startOver()}>Start a new conversation</button>}
+    <div className={`mg mg--${mode} ${instrumentSerif.variable}`}>
+      <div className="mg-main">
+        {mode === "briefing" ? (
+          <>
+            <header className="mg-hello">
+              <p className="mg-kicker">Your social media manager{data.brand ? ` for ${data.brand}` : ""}</p>
+              <h1>{greeting}</h1>
+              {data.focus && <p className="mg-focus">{data.focus}</p>}
+              {since && (
+                <p className="mg-since"><span>Since we last spoke on {shortDay(since.at)}:</span> {since.lines.join(" ")}</p>
+              )}
+            </header>
+            {composer}
+            <div className="mg-quiet">
+              {hasThread && (
+                <button type="button" className="mg-link" onClick={() => setMode("talk")}>
+                  Continue our conversation<span>{lastAt ? `, last message ${shortDay(lastAt)}` : ""}</span>
+                </button>
+              )}
+              <button type="button" className="mg-link mg-phone-only" onClick={() => setKnowsOpen(true)}>What SOCIA knows about {data.brand ?? "your business"}</button>
             </div>
-          </header>
-          {threadError && <p className="mg-note" role="status">Your earlier conversation couldn&apos;t be loaded. New messages are still saved.</p>}
-          <ol className="mg-thread" aria-live="polite">
-            {(thread ?? []).map((m, i) => {
-              const latest = i === thread!.length - 1;
-              if (m.role === "user") return <li key={m.id} className="mg-msg is-user"><p>{m.text}</p></li>;
-              if (m.role === "note") {
-                const pe = (m.data as { planError?: PlanError } | undefined)?.planError;
-                return <li key={m.id} className="mg-msg is-note">{pe && isPlanError(pe) ? <PlanNotice error={pe} compact /> : <p className="mg-error">{m.text}</p>}</li>;
-              }
-              if (m.role === "plan") {
-                const d = (m.data ?? { week: "next" }) as PlanMsgData;
+            <div className="mg-briefing">
+              <WeekPart data={data} onPlan={planWeek} />
+              <ProgressPart data={data} onMore={moreLike} onUndo={undoEntry} />
+              <RecommendationsPart items={data.recommendations} />
+            </div>
+          </>
+        ) : (
+          <>
+            <header className="mg-talk-head">
+              <button type="button" className="mg-link" onClick={() => { setMode("briefing"); refresh(); }}><ArrowLeft size={14} aria-hidden /> Briefing</button>
+              <div className="mg-row">
+                <button type="button" className="mg-link mg-phone-only" onClick={() => setKnowsOpen(true)}>Our strategy</button>
+                {hasThread && <button type="button" className="mg-link" disabled={busy} onClick={() => void startOver()}>Start a new conversation</button>}
+              </div>
+            </header>
+            {threadError && <p className="mg-note" role="status">Your earlier conversation couldn&apos;t be loaded. New messages are still saved.</p>}
+            <ol className="mg-thread" aria-live="polite">
+              {(thread ?? []).map((m, i) => {
+                const latest = i === thread!.length - 1;
+                if (m.role === "user") {
+                  const p = (m.data as { post?: PostView } | undefined)?.post;
+                  return (
+                    <li key={m.id} className="mg-msg is-user">
+                      {p && <p className="mg-about is-sent"><PostThumb p={p} /><span>About your {PLATFORM[p.platform] ?? p.platform} {p.format} <b>{p.title}</b></span></p>}
+                      <p>{m.text}</p>
+                    </li>
+                  );
+                }
+                if (m.role === "note") {
+                  const pe = (m.data as { planError?: PlanError } | undefined)?.planError;
+                  return <li key={m.id} className="mg-msg is-note">{pe && isPlanError(pe) ? <PlanNotice error={pe} compact /> : <p className="mg-error">{m.text}</p>}</li>;
+                }
+                if (m.role === "plan") {
+                  const d = (m.data ?? { week: "next" }) as PlanMsgData;
+                  return (
+                    <li key={m.id} className="mg-msg is-socia">
+                      <PlanRun data={d} fresh={fresh.current.has(m.id)} today={today} tz={tz} onChange={(nd) => patchMsg(m.id, nd)} onFinished={refresh} />
+                    </li>
+                  );
+                }
+                if (m.role === "ask") {
+                  const a = (m.data as { answer?: AskAnswer } | undefined)?.answer;
+                  return (
+                    <li key={m.id} className="mg-msg is-socia">
+                      {a ? <AnswerView a={a} applied={applied} setApplied={(k, v) => setAppliedMap((x) => ({ ...x, [k]: v }))} onAsk={latest ? (t) => void send(t) : undefined} /> : <p>{m.text}</p>}
+                    </li>
+                  );
+                }
+                const a = (m.data as { answer?: ManagerAnswer } | undefined)?.answer;
                 return (
                   <li key={m.id} className="mg-msg is-socia">
-                    <PlanRun data={d} fresh={fresh.current.has(m.id)} today={today} tz={tz} onChange={(nd) => patchMsg(m.id, nd)} onFinished={refresh} />
+                    {(a?.text ?? m.text).split(/\n{2,}/).map((p, k) => <p key={k}>{p}</p>)}
+                    {a?.notice && <p className="mg-notice" role="status">{a.notice}</p>}
+                    {a?.changes.map((c) => (
+                      <ChangeCardView
+                        key={c.key} c={c} canEdit={data.canEdit}
+                        onApprove={async (cc, v) => { const r = await saveField(cc.field, v, "chat", cc.ref ? { platform: cc.ref.platform, id: cc.ref.id } : null); if (!r.error) updateChange(m.id, cc.key, { state: "saved", entryId: r.entryId, from: r.from ?? cc.from, to: r.to ?? v, value: v }); return r.error; }}
+                        onUndo={async (cc) => { const e = await undoEntry(cc.entryId!); if (!e) updateChange(m.id, cc.key, { state: "undone" }); return e; }}
+                        onDismiss={(cc) => updateChange(m.id, cc.key, { state: "dismissed" })}
+                      />
+                    ))}
+                    {a && a.recommendations.length > 0 && <RecommendationsPart items={a.recommendations} title="What I'd do" />}
+                    {a && a.cards.length > 0 && <div className="mg-cards">{cardsFor(a)}</div>}
                   </li>
                 );
-              }
-              if (m.role === "ask") {
-                const a = (m.data as { answer?: AskAnswer } | undefined)?.answer;
-                return (
-                  <li key={m.id} className="mg-msg is-socia">
-                    {a ? <AnswerView a={a} applied={applied} setApplied={(k, v) => setAppliedMap((x) => ({ ...x, [k]: v }))} onAsk={latest ? (t) => void send(t) : undefined} /> : <p>{m.text}</p>}
-                  </li>
-                );
-              }
-              const a = (m.data as { answer?: ManagerAnswer } | undefined)?.answer;
-              return (
-                <li key={m.id} className="mg-msg is-socia">
-                  {(a?.text ?? m.text).split(/\n{2,}/).map((p, k) => <p key={k}>{p}</p>)}
-                  {a?.notice && <p className="mg-notice" role="status">{a.notice}</p>}
-                  {a?.changes.map((c) => (
-                    <ChangeCardView
-                      key={c.key} c={c} canEdit={data.canEdit}
-                      onApprove={async (cc, v) => { const r = await saveField(cc.field, v, "chat"); if (!r.error) updateChange(m.id, cc.key, { state: "saved", entryId: r.entryId, from: r.from ?? cc.from, to: r.to ?? v, value: v }); return r.error; }}
-                      onUndo={async (cc) => { const e = await undoEntry(cc.entryId!); if (!e) updateChange(m.id, cc.key, { state: "undone" }); return e; }}
-                      onDismiss={(cc) => updateChange(m.id, cc.key, { state: "dismissed" })}
-                    />
-                  ))}
-                  {a && a.recommendations.length > 0 && <RecommendationsPart items={a.recommendations} title="What I'd do" />}
-                  {a && a.cards.length > 0 && <div className="mg-cards">{cardsFor(a)}</div>}
+              })}
+              {busy && (
+                <li className="mg-msg is-socia is-live" aria-busy>
+                  {live ? live.split(/\n{2,}/).map((p, k) => <p key={k}>{p}</p>) : <p className="mg-thinking" role="status">SOCIA is reading your account</p>}
                 </li>
-              );
-            })}
-            {busy && (
-              <li className="mg-msg is-socia is-live" aria-busy>
-                {live ? live.split(/\n{2,}/).map((p, k) => <p key={k}>{p}</p>) : <p className="mg-thinking" role="status">SOCIA is reading your account</p>}
-              </li>
-            )}
-          </ol>
-          <div ref={endRef} />
-          {composer}
-        </>
-      )}
+              )}
+            </ol>
+            <div ref={endRef} />
+            {composer}
+          </>
+        )}
+      </div>
+      <Notebook data={data} onEdit={() => setKnowsOpen(true)} />
       <Drawer open={knowsOpen} onOpenChange={setKnowsOpen} title="What SOCIA knows" width={560}>
         <KnowsPanel
           knows={data.knows} canEdit={data.canEdit}

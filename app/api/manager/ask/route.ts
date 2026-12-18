@@ -14,9 +14,9 @@ import { requireUsage } from "@/lib/planGuard";
 import { getEntitlements } from "@/lib/entitlements";
 import { buildAskEvidence } from "@/lib/askContext";
 import { productBlock } from "@/lib/socia/productKnowledge";
-import { loadManager } from "@/lib/manager/load";
+import { loadManager, postKey } from "@/lib/manager/load";
 import { readState, saveChange, mayEdit } from "@/lib/manager/store";
-import { knowsFrom, strategyFrom } from "@/lib/manager/overview";
+import { knowsFrom, refOf, strategyFrom } from "@/lib/manager/overview";
 import { managerFacts, managerSchema, managerSystem, noticeFor, parseReply, readChanges, shapeAnswer, wantsNumbers, type ChangeCard, type ManagerAnswer } from "@/lib/manager/converse";
 
 export const runtime = "nodejs";
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   const ctx = await resolveContext(supabase, user.id);
 
-  let body: { messages?: Msg[]; tz?: string };
+  let body: { messages?: Msg[]; tz?: string; post?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid request." }, { status: 400 }); }
   const messages = (Array.isArray(body.messages) ? body.messages : [])
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
@@ -80,7 +80,10 @@ export async function POST(req: Request) {
 
   const now = new Date();
   const today = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: tz }).format(now);
-  const facts = managerFacts(data, state, account, today);
+  // The post the customer pointed at: only one SOCIA read from their own account, never what the browser describes.
+  const key = postKey(body.post);
+  const post = key ? data.posts.find((p) => p.platform === key.platform && p.id === key.id) ?? null : null;
+  const facts = managerFacts(data, state, account, today, post);
   const convo: Msg[] = messages.map((m, i) => (i === messages.length - 1 ? { role: "user", content: `${facts}\n\n# The customer's message\n${m.content}` } : m));
   const stable = managerSystem(productBlock());
   const model = modelFor("manager");
@@ -144,13 +147,13 @@ export async function POST(req: Request) {
       }
 
       // What the reply proposes, read against the brand as saved: some are saved now, the rest wait for the customer.
-      const read = readChanges(reply, state, latest.content, now);
+      const read = readChanges(reply, state, latest.content, now, post ? refOf(post) : null);
       const changes: ChangeCard[] = [...read.refused];
       let saved = 0;
       let after = state;
       for (const c of read.now) {
         if (!mayEdit(ctx)) { changes.push({ ...c, state: "refused", note: "Only the brand's owner or an admin can change this." }); continue; }
-        const r = await saveChange(ctx, c.field, c.value, "chat").catch((e) => ({ ok: false as const, why: (e as Error)?.message ?? "error", status: 500 }));
+        const r = await saveChange(ctx, c.field, c.value, "chat", now, c.ref ?? null).catch((e) => ({ ok: false as const, why: (e as Error)?.message ?? "error", status: 500 }));
         if (r.ok) { saved++; after = r.state; changes.push({ ...c, state: "saved", entryId: r.entry.id, from: r.entry.from, to: r.entry.to }); }
         else if (!("same" in r && r.same)) changes.push({ ...c, state: "refused", note: "It couldn't be saved just now. Nothing was changed." });
       }

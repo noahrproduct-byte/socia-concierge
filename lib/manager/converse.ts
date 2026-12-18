@@ -3,11 +3,11 @@
 // (lib/manager/changes.ts maySaveNow), cards are drawn from saved data, and any sentence that says something was done
 // when nothing was is caught here. Pure and client-safe: the types are shared with the screen.
 import { FIELDS, SECTION_LABEL, fieldSpec, isChangeField, isField, makeChange, maySaveNow, valueOf, type BrandState, type ChangeField } from "./changes";
-import { readMemory, REMEMBERED_LABEL } from "./memory";
-import type { ManagerData } from "./overview";
+import { readMemory, refLine, REMEMBERED_LABEL, type PostRef } from "./memory";
+import { refOf, type ManagerData, type PostView } from "./overview";
 import { strategyLines } from "../strategy";
 
-export const CARDS = ["strategy", "week", "progress", "recommendations", "knows", "plan_offer"] as const;
+export const CARDS = ["strategy", "week", "progress", "performance", "recommendations", "knows", "plan_offer"] as const;
 export type CardId = (typeof CARDS)[number];
 
 /** Where a recommendation's button goes. The model names one of these; it never writes a URL. */
@@ -33,6 +33,8 @@ export type ManagerRec = { title: string; why: string; next: string; href: strin
 export type ChangeCard = {
   key: string; field: ChangeField; label: string; from: string | null; to: string | null; value: string; why: string;
   state: "saved" | "approve" | "refused" | "same" | "undone" | "dismissed"; entryId?: string; note?: string;
+  /** The post the customer pointed at, kept with a like, dislike or rule. */
+  ref?: PostRef;
 };
 
 export type ManagerAnswer = { text: string; cards: CardId[]; recommendations: ManagerRec[]; changes: ChangeCard[]; notice: string | null };
@@ -71,7 +73,7 @@ export function managerSystem(product: string): string {
     "- \"Remember\" only what is in \"What the customer told SOCIA\" below. Never pretend to remember anything else.",
     "",
     "# show: the cards to put under your answer (they are drawn from saved data, you never write their contents)",
-    "strategy (the strategy as saved), week (this week's plan and posts), progress (published posts and real numbers), recommendations (only when you fill recommendations), knows (what SOCIA knows about the business), plan_offer (a button that makes next week's plan in the Planner; use it when they ask what to post next or ask for ideas for the week). [] when no card helps. At most two.",
+    "strategy (the strategy as saved), week (this week's plan and posts), progress (drafts, approvals, scheduled and published posts, and the platforms' numbers), performance (a chart of their latest posts against their usual; use it when they ask how posts or videos are doing), recommendations (only when you fill recommendations), knows (what SOCIA knows about the business), plan_offer (a button that makes next week's plan in the Planner; use it when they ask what to post next or ask for ideas for the week). [] when no card helps. At most two.",
     "",
     "# recommendations: only when they ask what to do, or why something isn't working",
     "At most three, most important first, each resting on the facts: title (an action, 3 to 8 words), why (one sentence naming the evidence), next (one concrete step), action (one of: " + Object.keys(ACTIONS).join(", ") + ", or none). [] otherwise.",
@@ -82,6 +84,7 @@ export function managerSystem(product: string): string {
     "- \"Post more often\" names no number: propose one from the facts (one more day than now is a fair step) with quote \"\".",
     "- A dislike of a kind of content is a dislike (\"talking-head videos\"), not a rewrite of the strategy. Content direction, positioning, audience, goals, pillars and priorities are changes of course: propose them with a clear why; the customer approves them.",
     "- Never propose a change the customer didn't ask for or agree with, except as a clearly labelled suggestion when they ask how to improve.",
+    "- When they point at one of their posts (\"make more like this\", \"I don't want this again\"), the post is under \"The post they are pointing at\". Say in one sentence what you take from it (its format, subject and how it did, from the facts), and save a like or dislike that names what to repeat or avoid in plain words (\"behind-the-scenes Reels of the morning bake\"), not the post's title. The post is kept with it.",
     "",
     "# Fields",
     ...FIELDS.map((f) => `- ${f.id}: ${SECTION_LABEL[f.section]}, ${f.label}${f.options ? ` (options: ${f.options({ niche: null, brand_name: null, goals: null, detail: {} }).map((o) => o.label).join("; ")})` : ""}`),
@@ -92,9 +95,10 @@ export function managerSystem(product: string): string {
 }
 
 /** The facts for this turn: the saved business, strategy, week and numbers, and the account evidence. */
-export function managerFacts(data: ManagerData, state: BrandState, account: string, now: string): string {
+export function managerFacts(data: ManagerData, state: BrandState, account: string, now: string, post: PostView | null = null): string {
   const m = readMemory(state.detail.manager);
-  const told = (m.remembered ?? []).map((r) => `- ${REMEMBERED_LABEL[r.kind]}: ${r.text}`);
+  const told = (m.remembered ?? []).map((r) => `- ${REMEMBERED_LABEL[r.kind]}: ${r.text}${r.ref ? ` (pointing at ${refLine(r.ref)})` : ""}`);
+  const perf = data.performance;
   const log = [...(m.log ?? [])].reverse().slice(0, 6).map((l) => `- ${l.at.slice(0, 10)}: ${l.label} ${l.from ?? "(empty)"} -> ${l.to ?? "(empty)"}${l.undone ? " (undone)" : ""}`);
   const w = data.week, p = data.progress;
   return [
@@ -120,6 +124,8 @@ export function managerFacts(data: ManagerData, state: BrandState, account: stri
     p.goal ? `Main goal: ${p.goal.label}, target ${p.goal.target}${p.goal.current ? `, now ${p.goal.current}` : ""}${p.goal.note ? ` (${p.goal.note})` : ""}.` : "",
     p.planLine ? `Last plan so far: ${p.planLine}` : "",
     ...p.learning.map((l) => `- ${l.text}`),
+    perf ? `# Latest ${perf.platform} posts by ${perf.metricName} (oldest first; their usual, the median, is ${Math.round(perf.median)})\n${perf.posts.map((x) => `- ${x.date?.slice(0, 10) ?? "undated"} ${x.format} "${x.title}": ${x.value}`).join("\n")}` : "",
+    post ? `# The post they are pointing at\n${refLine(refOf(post))}${perf && post.value != null && post.metricName === perf.metricName ? `, against their usual ${Math.round(perf.median)} ${perf.metricName}` : ""}` : "",
     data.recommendations.length ? `# What SOCIA already recommends\n${data.recommendations.map((r) => `- ${r.title}: ${r.why}`).join("\n")}` : "",
     account,
   ].filter(Boolean).join("\n");
@@ -132,7 +138,7 @@ const DONE = /\b(?:i(?:'ve| have)?|we(?:'ve| have)?|socia(?: has)?)\s+(?:just\s+
 export const claimsDone = (text: string): boolean => DONE.test(text);
 
 /** The model's changes, read against the brand: each is ready to save now, waiting for approval, or refused. */
-export function readChanges(reply: ModelReply, state: BrandState, message: string, now: Date): { now: ChangeCard[]; ask: ChangeCard[]; refused: ChangeCard[] } {
+export function readChanges(reply: ModelReply, state: BrandState, message: string, now: Date, ref: PostRef | null = null): { now: ChangeCard[]; ask: ChangeCard[]; refused: ChangeCard[] } {
   const out = { now: [] as ChangeCard[], ask: [] as ChangeCard[], refused: [] as ChangeCard[] };
   const seen = new Set<string>();
   (reply.changes ?? []).slice(0, 4).forEach((c, i) => {
@@ -140,9 +146,10 @@ export function readChanges(reply: ModelReply, state: BrandState, message: strin
     if (!isChangeField(field) || seen.has(field)) return;
     seen.add(field);
     const value = clean(c.value, 1_500), why = clean(c.why, 300);
-    const made = makeChange(state, field, value, now, `p${i}`);
+    const keeps = ref && (field === "like" || field === "dislike" || field === "rule") ? ref : null;
+    const made = makeChange(state, field, value, now, `p${i}`, keeps);
     const label = isField(field) ? fieldSpec(field).label : field === "forget" ? "Forget" : REMEMBERED_LABEL[field];
-    const card: ChangeCard = { key: `${field}:${i}`, field, label: made.ok ? made.label : label, from: made.ok ? made.from : null, to: made.ok ? made.to : value, value, why, state: "approve" };
+    const card: ChangeCard = { key: `${field}:${i}`, field, label: made.ok ? made.label : label, from: made.ok ? made.from : null, to: made.ok ? made.to : value, value, why, state: "approve", ...(keeps ? { ref: keeps } : {}) };
     if (!made.ok) {
       if (made.same) return; // already so: nothing to show
       out.refused.push({ ...card, state: "refused", note: made.why });

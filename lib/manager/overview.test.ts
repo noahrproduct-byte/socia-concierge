@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, type PostView, type ProgressView, type WeekView } from "./overview";
+import { commit, makeChange, undo, type BrandState } from "./changes";
+import { managerLines, readMemory, readRef } from "./memory";
+import { readChanges } from "./converse";
+import { brandContext } from "../prompt";
+import type { AccountSample } from "../intel/accountSample";
+
+const NOW = new Date("2026-12-17T12:00:00.000Z");
+const DAY = 86_400_000;
+const at = (daysAgo: number) => new Date(NOW.getTime() - daysAgo * DAY).toISOString();
+
+const post = (i: number, value: number | null, o: Partial<PostView> = {}): PostView => ({
+  platform: "instagram", id: `p${i}`, title: `Post ${i}`, date: at(i * 2), format: "Reel", value, metricName: value == null ? null : "views", thumb: null, url: null, ...o,
+});
+const base = (): BrandState => ({ niche: "Bakery", brand_name: "Northside", goals: null, detail: {} });
+
+describe("postsFrom", () => {
+  it("puts the newest first and adds pictures and links by platform and id", () => {
+    const sample: AccountSample = {
+      facts: [],
+      posts: [
+        { platform: "instagram", id: "a", date: at(5), format: "Reel", text: "Old one. Second sentence", metric: { name: "views", value: 10 } },
+        { platform: "instagram", id: "b", date: at(1), format: "Photo", text: "", metric: null },
+      ],
+    };
+    const out = postsFrom(sample, new Map([["instagram:a", { thumb: "https://x/a.jpg", url: "https://instagram.com/p/a" }]]));
+    expect(out.map((p) => p.id)).toEqual(["b", "a"]);
+    expect(out[0]).toMatchObject({ title: "Untitled photo", value: null, metricName: null, thumb: null });
+    expect(out[1]).toMatchObject({ title: "Old one", value: 10, thumb: "https://x/a.jpg", url: "https://instagram.com/p/a" });
+  });
+});
+
+describe("performanceFrom", () => {
+  it("is null with fewer than three comparable posts", () => {
+    expect(performanceFrom([post(1, 100), post(2, 200), post(3, null)])).toBeNull();
+  });
+
+  it("keeps one platform and one number, oldest first, against their median", () => {
+    const ps = [post(1, 300), post(2, 100), post(3, 900), post(4, 200), post(5, 50, { platform: "youtube" })];
+    const p = performanceFrom(ps)!;
+    expect(p.platform).toBe("Instagram");
+    expect(p.metricName).toBe("views");
+    expect(p.posts.map((x) => x.id)).toEqual(["p4", "p3", "p2", "p1"]);
+    expect(p.median).toBe(250);
+    expect(p.best.id).toBe("p3");
+  });
+
+  it("never mixes views with interactions", () => {
+    const ps = [post(1, 300), post(2, 100), post(3, 5, { metricName: "interactions" }), post(4, 6, { metricName: "interactions" })];
+    expect(performanceFrom(ps)).toBeNull();
+  });
+});
+
+describe("sinceFrom", () => {
+  const ps = [post(0.5, 2_000, { date: at(0.5) }), post(1, 300), post(3, 400), post(4, 500), post(5, 450)];
+  const perf = performanceFrom(ps);
+
+  it("says nothing without a last visit or within six hours of it", () => {
+    expect(sinceFrom(null, ps, perf, NOW)).toBeNull();
+    expect(sinceFrom(new Date(NOW.getTime() - 3_600_000).toISOString(), ps, perf, NOW)).toBeNull();
+  });
+
+  it("counts what went out since and compares the best with the usual", () => {
+    const s = sinceFrom(at(2.5), ps, perf, NOW)!;
+    expect(s.posts.map((p) => p.id)).toEqual(["p0.5", "p1"]);
+    expect(s.lines[0]).toBe("2 posts went out.");
+    expect(s.lines[1]).toBe('"Post 0.5" has 2,000 views so far, above your usual 450.');
+  });
+
+  it("says when nothing went out", () => {
+    expect(sinceFrom(at(0.3), ps, perf, NOW)!.lines).toEqual(["Nothing new has gone out since then."]);
+  });
+});
+
+describe("countsFrom", () => {
+  const week = { waiting: { team: 2, plan: 0 } } as WeekView;
+  const progress = { published: null, range: "Last 30 days" } as ProgressView;
+  it("leaves out what can't be counted: approvals without an approval step, posts the platforms didn't report", () => {
+    expect(countsFrom({ drafts: 3, scheduled: 1, approvals: false, week, progress })).toEqual({ drafts: 3, waiting: null, scheduled: 1, posted: null, postedRange: "Last 30 days" });
+    expect(countsFrom({ drafts: null, scheduled: 0, approvals: true, week, progress: { ...progress, published: 9 } })).toMatchObject({ drafts: null, waiting: 2, posted: 9 });
+  });
+});
+
+describe("a like that keeps a post", () => {
+  const p = post(1, 2_140, { title: "The 6am queue", url: "https://www.instagram.com/reel/x", date: "2026-12-14T07:00:00.000Z" });
+
+  it("names the post in plain words when the button is pressed", () => {
+    expect(likeTextFor(p)).toBe('More Reels like "The 6am queue"');
+    expect(likeTextFor({ ...p, format: "post" })).toBe('More posts like "The 6am queue"');
+  });
+
+  it("is saved with the post, read back safely, printed for every writer, and undone", () => {
+    const s = base();
+    const made = makeChange(s, "like", likeTextFor(p), NOW, "c1", refOf(p));
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    const { state, entry } = commit(s, made, "edit", NOW, "e1");
+    const m = readMemory(state.detail.manager);
+    expect(m.remembered?.[0].ref).toEqual({ platform: "instagram", id: "p1", title: "The 6am queue", date: "2026-12-14", format: "Reel", url: "https://www.instagram.com/reel/x", metric: "2,140 views" });
+    const lines = managerLines(state.detail.manager).join("\n");
+    expect(lines).toContain('the example they pointed at: their Instagram Reel "The 6am queue" (Dec 14, 2,140 views)');
+    expect(brandContext(state.detail)).toContain('their Instagram Reel "The 6am queue"');
+    const back = undo(state, entry.id, NOW);
+    expect(back.ok).toBe(true);
+    if (back.ok) expect(readMemory(back.state.detail.manager).remembered ?? []).toEqual([]);
+  });
+
+  it("the same words about the same post are already saved", () => {
+    const s = base();
+    const one = makeChange(s, "like", "Reels like this", NOW, "c1", refOf(p));
+    if (!one.ok) throw new Error("not saved");
+    const saved = commit(s, one, "edit", NOW, "e1").state;
+    const again = makeChange(saved, "like", "Reels like this", NOW, "c2", refOf(p));
+    expect(again.ok).toBe(false);
+  });
+
+  it("drops a stored post that isn't one, and links that aren't web links", () => {
+    expect(readRef({ platform: "instagram", id: "x" })).toBeNull();
+    expect(readRef({ platform: "instagram", id: "x", title: "T", url: "javascript:alert(1)" })).toMatchObject({ url: null, format: "post" });
+  });
+
+  it("a like the model proposes from that message carries the post; other changes don't", () => {
+    const reply = { text: "Understood.", changes: [
+      { field: "like", value: "Reels of the morning queue", quote: "make more like this", why: "You said so." },
+      { field: "posts", value: "4", quote: "", why: "One more day." },
+    ] };
+    const r = readChanges(reply, base(), "make more like this", NOW, refOf(p));
+    const like = [...r.now, ...r.ask].find((c) => c.field === "like")!;
+    const posts = [...r.now, ...r.ask].find((c) => c.field === "posts")!;
+    expect(like.ref?.id).toBe("p1");
+    expect(posts.ref).toBeUndefined();
+  });
+});

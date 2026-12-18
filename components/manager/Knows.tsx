@@ -8,6 +8,7 @@ import type { Knows, KnownField } from "@/lib/manager/overview";
 import type { ChangeField } from "@/lib/manager/changes";
 import { REMEMBERED_LABEL, type LogEntry } from "@/lib/manager/memory";
 import { Button, Input, Select, Textarea, Checkbox } from "@/components/system";
+import { RefLine } from "./Notebook";
 
 export type SaveFn = (field: ChangeField, value: string) => Promise<string | null>;
 export type UndoFn = (id: string) => Promise<string | null>;
@@ -113,7 +114,7 @@ export default function KnowsPanel({ knows, canEdit, onSave, onUndo }: { knows: 
             {knows.remembered.map((r) => (
               <li key={r.id}>
                 <span className="mg-k">{REMEMBERED_LABEL[r.kind]}</span>
-                <span>{r.text}</span>
+                <span>{r.text}{r.ref && <RefLine r={r.ref} />}</span>
                 {canEdit && <Button size="sm" variant="ghost" busy={busy === r.id} disabled={busy != null} onClick={() => void forget(r.text, r.id)}>Forget</Button>}
               </li>
             ))}

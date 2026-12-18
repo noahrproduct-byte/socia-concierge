@@ -2,10 +2,11 @@
 // what went out and how it did, and what to do next. Every line is a saved value, a count of real rows or a number a
 // platform reported; what isn't known is left out or said to be missing. Pure and client-safe; lib/manager/load.ts reads.
 import { FIELDS, SECTION_LABEL, fieldSpec, postsNow, valueOf, type BrandState, type FieldId, type SectionId } from "./changes";
-import { readMemory, type LogEntry, type Remembered } from "./memory";
+import { readMemory, type LogEntry, type PostRef, type Remembered } from "./memory";
 import { running, type GrowthStrategy } from "../strategy";
 import type { WorkRow, NextAction, LearningLine } from "../intel/overview";
-import { GOAL_PLATFORM_NAME } from "../growth";
+import { GOAL_PLATFORM_NAME, type GoalPlatform } from "../growth";
+import type { AccountSample } from "../intel/accountSample";
 import type { PlatformSummary } from "../metrics/allPlatforms";
 import type { Deliverable } from "../schema";
 import type { PlanOutcome } from "../planOutcomes";
@@ -59,6 +60,16 @@ export type ProgressView = {
 
 export type Recommendation = { title: string; why: string; evidence: string | null; href: string; cta: string };
 
+/** One of the brand's own posts as its platform reported it. `value` is the platform's headline number for it. */
+export type PostView = { platform: GoalPlatform; id: string; title: string; date: string | null; format: string; value: number | null; metricName: string | null; thumb: string | null; url: string | null };
+/** The latest posts on the brand's busiest platform against its own usual (the median). Null with fewer than three. */
+export type PerformanceView = { platform: string; metricName: string; posts: PostView[]; median: number; best: PostView } | null;
+/** The work in hand, every one a count of real rows; null where it can't be read. */
+/** `waiting` is null when the brand has no approval step (the workflow is off or not in the plan). */
+export type CountsView = { drafts: number | null; waiting: number | null; scheduled: number; posted: number | null; postedRange: string };
+/** What happened since the customer last talked to their manager. */
+export type SinceView = { at: string; posts: PostView[]; lines: string[] } | null;
+
 export type ManagerData = {
   brand: string | null;
   firstName: string | null;
@@ -71,6 +82,11 @@ export type ManagerData = {
   progress: ProgressView;
   recommendations: Recommendation[];
   knows: Knows;
+  /** The brand's latest posts, newest first, for pointing SOCIA at one. */
+  posts: PostView[];
+  performance: PerformanceView;
+  counts: CountsView;
+  since: SinceView;
 };
 
 /** What SOCIA knows, as the editable fields, each with its saved value or the words for an empty one. */
@@ -205,4 +221,67 @@ export function focusFrom(week: WeekView, strategy: StrategyView, connected: num
   if (strategy.priorities[0]) return `Our first priority: ${strategy.priorities[0].replace(/[.\s]+$/, "")}.`;
   if (!connected) return "Connect an account and SOCIA can work from your real numbers.";
   return "There's no plan for this week yet. Ask for one whenever you're ready.";
+}
+
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The sample's posts with their pictures and links, newest first. `extra` is keyed "platform:id". */
+export function postsFrom(sample: AccountSample, extra: Map<string, { thumb: string | null; url: string | null }>): PostView[] {
+  return [...sample.posts]
+    .sort((a, b) => (b.date ? Date.parse(b.date) : 0) - (a.date ? Date.parse(a.date) : 0))
+    .map((p) => {
+      const e = extra.get(`${p.platform}:${p.id}`);
+      return { platform: p.platform, id: p.id, title: p.text ? p.text.split(/[.!?\n]/)[0].slice(0, 80).trim() || p.text.slice(0, 80) : `Untitled ${p.format.toLowerCase()}`, date: p.date, format: p.format, value: p.metric?.value ?? null, metricName: p.metric?.name ?? null, thumb: e?.thumb ?? null, url: e?.url ?? null };
+    });
+}
+
+const middle = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y), m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+
+/** The busiest platform's last twelve posts that report the same number, oldest first, against their median. */
+export function performanceFrom(posts: PostView[]): PerformanceView {
+  const by = new Map<string, PostView[]>();
+  for (const p of posts) if (p.value != null && p.metricName) by.set(`${p.platform}|${p.metricName}`, [...(by.get(`${p.platform}|${p.metricName}`) ?? []), p]);
+  const [key, list] = [...by.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+  if (!key || !list || list.length < 3) return null;
+  const [platform, metricName] = key.split("|");
+  const last = list.slice(0, 12).reverse();
+  const median = middle(last.map((p) => p.value!));
+  const best = [...last].sort((a, b) => b.value! - a.value!)[0];
+  return { platform: GOAL_PLATFORM_NAME[platform as GoalPlatform] ?? platform, metricName, posts: last, median, best };
+}
+
+/** Posts that went out after `lastSeen`, and one line on how the best of them is doing against the usual. */
+export function sinceFrom(lastSeen: string | null, posts: PostView[], perf: PerformanceView, now: Date): SinceView {
+  if (!lastSeen || Number.isNaN(Date.parse(lastSeen)) || now.getTime() - Date.parse(lastSeen) < 6 * 3_600_000) return null;
+  const after = posts.filter((p) => p.date && Date.parse(p.date) > Date.parse(lastSeen));
+  const lines: string[] = [];
+  if (!after.length) lines.push("Nothing new has gone out since then.");
+  else {
+    lines.push(`${plural(after.length, "post")} went out.`);
+    const comparable = perf ? after.filter((p) => p.value != null && p.metricName === perf.metricName && GOAL_PLATFORM_NAME[p.platform] === perf.platform) : [];
+    const top = comparable.sort((a, b) => b.value! - a.value!)[0];
+    if (top && perf) {
+      const fresh = top.date && now.getTime() - Date.parse(top.date) < 3 * DAY ? " so far" : "";
+      const vs = top.value! >= perf.median * 1.15 ? `above your usual ${fmt(perf.median)}` : top.value! <= perf.median * 0.85 ? `below your usual ${fmt(perf.median)}` : `about your usual`;
+      lines.push(`"${top.title}" has ${fmt(top.value!)} ${perf.metricName}${fresh}, ${vs}.`);
+    }
+  }
+  return { at: lastSeen, posts: after.slice(0, 4), lines };
+}
+
+/** Drafts, approvals, scheduled and posted, from rows SOCIA holds and what the platforms report. */
+export function countsFrom(input: { drafts: number | null; scheduled: number; approvals: boolean; week: WeekView; progress: ProgressView }): CountsView {
+  return { drafts: input.drafts, waiting: input.approvals ? input.week.waiting.team : null, scheduled: input.scheduled, posted: input.progress.published, postedRange: input.progress.range };
+}
+
+/** A post as a like or dislike keeps it: what it was and how it did when the customer pointed at it. */
+export function refOf(p: PostView): PostRef {
+  return { platform: p.platform, id: p.id, title: p.title, date: p.date ? p.date.slice(0, 10) : null, format: p.format, url: p.url, metric: p.value != null && p.metricName ? `${fmt(p.value)} ${p.metricName}` : null };
+}
+
+/** The words saved for "more like this" on a post, when the customer pressed the button instead of writing them. */
+export function likeTextFor(p: PostView): string {
+  const kind = p.format.toLowerCase() === "post" ? "posts" : `${p.format}s`;
+  return `More ${kind} like "${p.title.slice(0, 100)}"`;
 }
