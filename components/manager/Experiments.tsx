@@ -62,7 +62,7 @@ function Test({ t }: { t: TestView }) {
   );
 }
 
-export function ExperimentsPart({ g, connected }: { g: ManagerData["growth"]; connected: boolean }) {
+export function ExperimentsPart({ g, connected, canEdit }: { g: ManagerData["growth"]; connected: boolean; canEdit: boolean }) {
   if (!g) return <section className="mg-part" aria-labelledby="mg-exp"><header className="mg-part-head"><h2 id="mg-exp">Experiments</h2></header><p>The experiments couldn&apos;t be read just now. Reload the page in a minute.</p></section>;
   const none = !g.active.length && !g.results.length;
   return (
@@ -87,7 +87,7 @@ export function ExperimentsPart({ g, connected }: { g: ManagerData["growth"]; co
           <div className="mg-test"><h3>{g.next.title}</h3><p>{g.next.seen} {g.next.you}</p><p className="mg-next">{g.next.how}</p></div>
         </section>
       )}
-      {connected ? <Link className="mg-more" href="/plan/strategy">Change the experiments in your strategy <ArrowRight size={13} aria-hidden /></Link>
+      {connected ? <Link className="mg-more" href="/plan/strategy">{canEdit ? "Change the experiments in your strategy" : "See the experiments in your strategy"} <ArrowRight size={13} aria-hidden /></Link>
         : <Link className="mg-more" href="/settings#accounts">Connect an account <ArrowRight size={13} aria-hidden /></Link>}
     </>
   );

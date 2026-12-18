@@ -533,7 +533,7 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
           {view?.kind === "strategy" && <><Notebook data={data} onEdit={() => open({ kind: "memory" })} /><StrategyNotes data={data} /></>}
           {view?.kind === "week" && <WeekPart data={data} onPlan={planWeek} />}
           {view?.kind === "results" && <ProgressPart data={data} onMore={moreLike} onUndo={undoEntry} />}
-          {view?.kind === "experiments" && <ExperimentsPart g={data.growth} connected={data.connected.length > 0} />}
+          {view?.kind === "experiments" && <ExperimentsPart g={data.growth} connected={data.connected.length > 0} canEdit={data.canEdit} />}
           {view?.kind === "attention" && (
             <>
               <section className="mg-part" aria-labelledby="mg-att">

@@ -235,6 +235,11 @@ describe("what a result is compared with", () => {
     expect(v.reading).toContain("couldn't read the numbers for 3 test posts just now");
     expect(v.next).toBe("Check that the account is still connected, then look again later.");
     expect(experimentsEvidence([row])).not.toMatch(/Plan \d/);
+    // YouTube's two reads fail apart: the video's own views came back, the posts to compare it with didn't.
+    const half = resultLine(measureDestination("youtube", "v1", src({ youtube: { v1: { videoId: "v1", views: 900 } }, youtubeRecent: [] })), ago(20), NOW);
+    expect(half).toMatchObject({ measured: true, unread: true, multiplier: null });
+    expect(half.text).not.toMatch(/needs \d+ YouTube posts/);
+    expect(onOnePlatform([{ test, results: [{ platform: "youtube", ...half }] }])[0].unread).toBe(true);
     // A post the platform simply hasn't reported isn't a failed read.
     expect(measureDestination("instagram", "new", src()).unread).toBeUndefined();
   });

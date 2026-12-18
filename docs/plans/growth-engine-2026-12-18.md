@@ -167,6 +167,9 @@ Analytics, the Dashboard, `lib/api/read.ts` and `lib/askContext.ts` still count 
 same post can show two figures, and the Manager's conversation can see both. Fixing it changes numbers customers already
 see, so it is its own change.
 
+Two smaller limits, for stage 2: when one platform's test post settles first, posts on another platform read as "not
+compared" until theirs do; and test posts deleted on YouTube itself read as "couldn't be read".
+
 ## 10. Not claimed
 
 The screens haven't been opened on a real customer's account yet. Stage 1 was checked with tests and with sample data in

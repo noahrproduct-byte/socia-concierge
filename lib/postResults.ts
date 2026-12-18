@@ -159,6 +159,9 @@ export function resultLine(m: Measurement, publishedAt: string | null, now: Date
     const why = m.apart === "trial" ? "Instagram shows a Trial Reel to people who don't follow you first" : "Another account posted this one with you";
     return { text: `${n} ${unit}${when}. ${why}, so it isn't compared with your usual posts.`, short: `${n} ${unit}`, multiplier: null, early, measured: true, apart: m.apart };
   }
+  if (m.multiplier == null && m.unread) {
+    return { text: `${n} ${unit}${when}. SOCIA couldn't read your other ${name} posts just now, so there's nothing to compare it with yet.`, short: `${n} ${unit}`, multiplier: null, early, measured: true, unread: true };
+  }
   if (m.multiplier == null) {
     return {
       text: `${n} ${unit}${when}. SOCIA needs ${MIN_SAMPLE} ${name} posts before it can compare this with your median (${m.sampleSize} so far).`,

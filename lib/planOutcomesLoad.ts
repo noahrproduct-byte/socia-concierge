@@ -75,7 +75,7 @@ export async function loadMeasureSources(supabase: Supa, ownerId: string, worksp
       ? cachedLive(ownerId, ["yt-results", workspaceId, [...youtubeIds].sort().join(",")], async () => {
           const [videos, recent] = await Promise.all([youtubeVideoStats(supabase, ownerId, youtubeIds, workspaceId ?? undefined), youtubeRecentUploads(supabase, ownerId, 25, workspaceId ?? undefined)]);
           return { videos, recent };
-        }, (v) => Object.keys(v.videos).length > 0 || v.recent.length > 0).catch(() => null)
+        }, (v) => Object.keys(v.videos).length > 0 && v.recent.length > 0).catch(() => null)
       : Promise.resolve(null),
     platforms.has("tiktok") ? storedTikTokVideos(supabase, ownerId, workspaceId).catch(() => null) : Promise.resolve(null),
   ]);
