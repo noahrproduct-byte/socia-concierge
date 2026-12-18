@@ -6,7 +6,7 @@ import { updateWorkspace } from "../workspaces";
 import { syncPostingTarget } from "../postingStreakLoad";
 import type { BrandDetail } from "../profile";
 import { commit, makeChange, undo, type BrandState, type ChangeField } from "./changes";
-import type { ChangeVia, LogEntry } from "./memory";
+import type { ChangeVia, LogEntry, PostRef } from "./memory";
 
 const COLS = "niche, brand_name, goals, brand_detail";
 type Row = { niche: string | null; brand_name: string | null; goals: string | null; brand_detail: BrandDetail | null };
@@ -44,10 +44,10 @@ async function afterSave(ctx: Ctx, before: BrandState, after: BrandState) {
   if (now && now !== was) await syncPostingTarget(ctx, now).catch((e) => console.error("[manager] posting target:", (e as Error)?.message ?? e));
 }
 
-export async function saveChange(ctx: Ctx, field: ChangeField, value: string, via: ChangeVia, now = new Date()): Promise<Saved> {
+export async function saveChange(ctx: Ctx, field: ChangeField, value: string, via: ChangeVia, now = new Date(), ref?: PostRef | null): Promise<Saved> {
   if (!mayEdit(ctx)) return { ok: false, why: forbiddenCopy("manage_workspace"), status: 403 };
   const before = await readState(ctx);
-  const made = makeChange(before, field, value, now, newId(now));
+  const made = makeChange(before, field, value, now, newId(now), ref);
   if (!made.ok) return { ok: false, why: made.why, same: made.same, status: made.same ? 200 : 422 };
   const { state, entry } = commit(before, made, via, now, newId(now));
   if (!(await writeState(ctx, state))) return { ok: false, why: "It couldn't be saved just now. Nothing was changed. Try again.", status: 500 };

@@ -6,7 +6,7 @@
 import { CONTENT_FORMATS, type ContentFormat } from "../routine";
 import { MAIN_GOALS, mainGoalLabel, mainGoalsFor, type MainGoalId } from "../growth";
 import type { BrandDetail } from "../profile";
-import { DIRECTION_MAX, LOG_MAX, REMEMBERED_LABEL, REMEMBER_TEXT, UNDO_MAX, readMemory, remember, sameThing, tidy, type ChangeVia, type LogEntry, type Patch, type Remembered, type RememberedKind } from "./memory";
+import { DIRECTION_MAX, LOG_MAX, REMEMBERED_LABEL, REMEMBER_TEXT, UNDO_MAX, readMemory, remember, sameThing, tidy, type ChangeVia, type LogEntry, type Patch, type PostRef, type Remembered, type RememberedKind } from "./memory";
 
 /** The brand as saved: its own columns and its details. */
 export type BrandState = { niche: string | null; brand_name: string | null; goals: string | null; detail: BrandDetail };
@@ -156,7 +156,8 @@ export function kindNamed(text: string): ContentFormat | null {
 }
 
 /** The patches for one field, or why it can't be saved. Values arrive as text, from the model or a form. */
-export function makeChange(s: BrandState, field: ChangeField, raw: string, now: Date, id: string): Made | Refused {
+/** `ref`: the brand's own post the customer pointed at, kept with a like, dislike or rule. */
+export function makeChange(s: BrandState, field: ChangeField, raw: string, now: Date, id: string, ref?: PostRef | null): Made | Refused {
   const patches: Patch[] = [];
   const put = (path: string, value: unknown) => { const was = getPath(s, path); if (!eq(was, value)) patches.push({ path, was: was ?? null, now: value ?? null }); };
   const d = s.detail, text = typeof raw === "string" ? raw : "";
@@ -167,8 +168,8 @@ export function makeChange(s: BrandState, field: ChangeField, raw: string, now: 
     const t = tidy(text, REMEMBER_TEXT);
     if (!t) return { ok: false, why: "There was nothing to remember." };
     const list = readMemory(d.manager).remembered ?? [];
-    if (list.some((r) => r.kind === field && sameThing(r.text, t))) return { ok: false, why: "That's already saved.", same: true };
-    const next = remember(list, field as RememberedKind, t, now, id);
+    if (list.some((r) => r.kind === field && sameThing(r.text, t) && (r.ref?.id ?? null) === (ref?.id ?? null))) return { ok: false, why: "That's already saved.", same: true };
+    const next = remember(list, field as RememberedKind, t, now, id, ref);
     for (const gone of list.filter((r) => !next.some((n) => n.id === r.id))) patches.push({ path: REMEMBERED + gone.id, was: gone, now: null });
     patches.push({ path: REMEMBERED + id, was: null, now: next.find((r) => r.id === id) ?? null });
     const kind = field === "dislike" ? kindNamed(t) : null;

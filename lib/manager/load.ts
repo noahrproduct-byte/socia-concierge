@@ -25,7 +25,18 @@ import type { ScheduledPost } from "../scheduling";
 import type { Deliverable } from "../schema";
 import type { TtVideo } from "../tiktokAuth";
 import { mayEdit, readState } from "./store";
-import { focusFrom, knowsFrom, progressFrom, recommendationsFrom, strategyFrom, weekFrom, type ManagerData, type ProgressView } from "./overview";
+import { countsFrom, focusFrom, knowsFrom, performanceFrom, postsFrom, progressFrom, recommendationsFrom, sinceFrom, strategyFrom, weekFrom, type ManagerData, type PostView, type ProgressView } from "./overview";
+import { threadTitle } from "./thread";
+
+/** Each post's picture and link, keyed "platform:id" as the account sample names them. */
+function pictures(src: Read["src"]): Map<string, { thumb: string | null; url: string | null }> {
+  const out = new Map<string, { thumb: string | null; url: string | null }>();
+  (src.ig?.media ?? []).forEach((m, i) => out.set(`instagram:${m.id ?? `ig${i}`}`, { thumb: m.thumbnail_url ?? (m.media_type === "VIDEO" ? null : m.media_url ?? null), url: m.permalink ?? null }));
+  (src.yt?.topVideos ?? []).forEach((v) => out.set(`youtube:${v.videoId}`, { thumb: v.thumb ?? null, url: `https://www.youtube.com/watch?v=${v.videoId}` }));
+  videosOf(src).forEach((v) => out.set(`tiktok:${v.id}`, { thumb: v.cover ?? null, url: v.url ?? null }));
+  (src.fb?.snap.posts ?? []).forEach((p, i) => out.set(`facebook:${p.id ?? `fb${i}`}`, { thumb: p.full_picture ?? null, url: p.permalink_url ?? null }));
+  return out;
+}
 
 const DAY = 86_400_000;
 type PlanRow = { id: string; data: Deliverable; created_at: string };
@@ -66,7 +77,7 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
   const role = approvalRole(ctx, checkFeature(ent, "approval_workflow").ok);
   const svc = role ? createServiceClient() : null;
   const recsOn = canUseFeature(ent, "daily_recommendations");
-  const [state, read, goals, active, ended, sched, plans, waitingTeam, tracked, comments, studio] = await Promise.all([
+  const [state, read, goals, active, ended, sched, plans, waitingTeam, tracked, comments, studio, drafts, lastSeen] = await Promise.all([
     readState(ctx),
     readNow(ctx, ent),
     listGoals(ctx).then((r) => r.goals, () => [] as Goal[]),
@@ -80,6 +91,11 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
     competitorScopeId(client, wsId ?? undefined).then((id) => listTracked(client, owner, "handle", { workspaceId: id })).then((l) => l.length, () => 1),
     recsOn && canUseFeature(ent, "comment_replies") ? loadWaitingComments(client, owner, wsId) : Promise.resolve(null),
     recsOn && canUseFeature(ent, "build_from_clips") ? loadStudioNext(client, owner, wsId) : Promise.resolve(null),
+    scopeToWorkspace(client.from("scheduled_posts").select("id", { count: "exact", head: true }).eq("user_id", owner).eq("status", "draft"), wsId)
+      .then((r: { count: number | null; error: unknown }) => (r.error ? null : r.count ?? 0), () => null),
+    // When this person last talked to their manager (their own conversation row).
+    client.from("conversations").select("updated_at").eq("user_id", ctx.viewerId).eq("title", threadTitle(wsId)).order("updated_at", { ascending: false }).limit(1)
+      .then((r: { data: { updated_at: string }[] | null }) => r.data?.[0]?.updated_at ?? null, () => null),
   ]);
   const now = read.src.now;
   const wanted = opts.tz ?? state.detail.timezone ?? read.src.profile?.brand_detail?.timezone ?? null;
@@ -94,9 +110,11 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
     .map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption) === "(no caption)" ? labels.get(p.id) ?? "Untitled post" : displayTitle(p.caption) }));
 
   const sample = sampleOf(read.src), works = whatWorks(sample);
+  const posts = postsFrom(sample, pictures(read.src)), performance = performanceFrom(posts);
   const connected = read.rows.filter((r) => r.connected).map((r) => r.platform as GoalPlatform);
   const week = weekFrom({ plan, outcome, upcoming, teamWaiting: waitingTeam, now, tz });
   const strategy = strategyFrom(state, works, connected.length ? worksGap(sample) : null);
+  const progress = progressFrom({ rows: read.rows, range: read.src.rangeLabel, outcome, goal: goalView(goals, read), learning: recentLearning({ planOutcome: null, planAt: null, active, ended, now }) });
   const today = recsOn
     ? dailyRecommendations(todayFacts({ plan, scheduled: sched, igMedia: read.src.ig?.media ?? null, fbPosts: read.src.fb?.snap.posts ?? null, ttVideos: read.src.tt ? videosOf(read.src) : null, comments, studio, now: now.getTime(), outcomes: destinations }), now, tz).recs
     : [];
@@ -113,8 +131,24 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
     today: new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now),
     focus: focusFrom(week, strategy, connected.length),
     strategy, week,
-    progress: progressFrom({ rows: read.rows, range: read.src.rangeLabel, outcome, goal: goalView(goals, read), learning: recentLearning({ planOutcome: null, planAt: null, active, ended, now }) }),
+    progress,
     recommendations: recommendationsFrom(today, actions, week),
     knows: knowsFrom(state),
+    posts: posts.slice(0, 12), performance,
+    counts: countsFrom({ drafts, approvals: Boolean(role), scheduled: sched.filter((p) => Date.parse(p.scheduled_at) > now.getTime() && p.status === "scheduled").length, week, progress }),
+    since: sinceFrom(lastSeen, posts, performance, now),
   };
+}
+
+/** One of the brand's own recent posts, as SOCIA read it from the platform; null when it isn't among them. */
+export async function findPost(ctx: Ctx, ent: Entitlements, platform: string, id: string): Promise<PostView | null> {
+  const read = await readNow(ctx, ent);
+  return postsFrom(sampleOf(read.src), pictures(read.src)).find((p) => p.platform === platform && p.id === id) ?? null;
+}
+
+/** The {platform, id} a request names, or null. */
+export function postKey(v: unknown): { platform: string; id: string } | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  return typeof o.platform === "string" && typeof o.id === "string" && /^(instagram|facebook|youtube|tiktok)$/.test(o.platform) && o.id.length > 0 && o.id.length <= 80 ? { platform: o.platform, id: o.id } : null;
 }

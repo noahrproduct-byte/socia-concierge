@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import type { ManagerData, Recommendation } from "@/lib/manager/overview";
 import { dayDate, weekLabel } from "./PlanRun";
+import { CountsRow, PerformanceChart, type SaveLike } from "./Performance";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -124,15 +125,17 @@ export function StrategyPart({ data, full = true }: { data: ManagerData; full?: 
   );
 }
 
-export function ProgressPart({ data }: { data: ManagerData }) {
+export function ProgressPart({ data, onMore, onUndo, chart = true }: { data: ManagerData; onMore?: SaveLike; onUndo?: (id: string) => Promise<string | null>; chart?: boolean }) {
   const p = data.progress;
   const g = p.goal;
   return (
     <section className="mg-part" aria-labelledby="mg-progress">
       <header className="mg-part-head">
         <h2 id="mg-progress">Our progress</h2>
-        <p>{p.platforms.length ? `${p.range}, as your accounts report it.` : "Connect an account and your real numbers appear here."}</p>
+        <p>{p.platforms.length ? `The work in hand, and ${p.range.toLowerCase()} as your accounts report it.` : "The work in hand. Connect an account and your real numbers appear here too."}</p>
       </header>
+      <CountsRow c={data.counts} />
+      {chart && data.performance && <PerformanceChart p={data.performance} canEdit={data.canEdit} onMore={onMore} onUndo={onUndo} />}
       {g && (
         <div className="mg-goal">
           <p><b>{g.label}</b>{g.current ? `: ${g.current} of ${g.target}` : `: target ${g.target}`}{g.due ? ` by ${g.due}` : ""}</p>
@@ -171,4 +174,11 @@ export function ProgressPart({ data }: { data: ManagerData }) {
       {p.platforms.length > 0 ? <Link className="mg-more" href="/analytics">Open Analytics <ArrowRight size={13} aria-hidden /></Link> : <Link className="mg-more" href="/settings#accounts">Connect an account <ArrowRight size={13} aria-hidden /></Link>}
     </section>
   );
+}
+
+/** The chart on its own, as a card under an answer. */
+export function PerformancePart({ data, onMore, onUndo }: { data: ManagerData; onMore?: SaveLike; onUndo?: (id: string) => Promise<string | null> }) {
+  return data.performance
+    ? <PerformanceChart p={data.performance} canEdit={data.canEdit} onMore={onMore} onUndo={onUndo} />
+    : <div className="mg-empty"><p>{data.connected.length ? "SOCIA needs at least three recent posts with numbers to compare them." : "Connect an account and your posts' numbers appear here."}</p></div>;
 }

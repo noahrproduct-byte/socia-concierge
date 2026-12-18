@@ -8,7 +8,7 @@
 import { useRef } from "react";
 import ManagerWorkspace from "./ManagerWorkspace";
 import { commit, makeChange, undo, type BrandState, type ChangeField } from "@/lib/manager/changes";
-import { knowsFrom, strategyFrom, type ManagerData } from "@/lib/manager/overview";
+import { countsFrom, knowsFrom, likeTextFor, performanceFrom, refOf, sinceFrom, strategyFrom, type ManagerData, type PostView } from "@/lib/manager/overview";
 import { noticeFor, readChanges, shapeAnswer, type ChangeCard, type ModelReply } from "@/lib/manager/converse";
 import type { ThreadMsg } from "@/lib/manager/thread";
 import { acceptDay, finishDay, newBuild, withIdea } from "@/lib/planSteps";
@@ -43,6 +43,20 @@ function brand(fresh: boolean): BrandState {
       },
     } as BrandState["detail"],
   };
+}
+
+/** The brand's latest posts as a platform would report them, newest first. */
+function posts(fresh: boolean): PostView[] {
+  if (fresh) return [];
+  const list: [string, string, number][] = [
+    ["Three loaves, one dough", "Reel", 1_310], ["The 6am queue", "Reel", 2_140], ["What's on the counter", "Carousel", 640], ["Scoring close up", "Reel", 1_020],
+    ["Shaping in silence", "Reel", 1_880], ["Friday specials", "Photo", 410], ["The first loaf out", "Reel", 980], ["Regulars' order", "Reel", 760],
+    ["Croissant lamination", "Reel", 1_540], ["Closing time", "Photo", 380],
+  ];
+  return list.map(([title, format, value], i) => ({
+    platform: "instagram", id: `ig${i}`, title, format, value, metricName: "views", thumb: null, url: null,
+    date: new Date(Date.now() - (i * 2.6 + 0.6) * 86_400_000).toISOString(),
+  }));
 }
 
 function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData {
@@ -82,12 +96,28 @@ function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData 
           { title: "Film another process Reel", why: "They get about twice your usual views.", evidence: "9 posts, last 28 days", href: "/create", cta: "Create" },
         ],
     knows: knowsFrom(s),
+    ...(() => {
+      const ps = posts(fresh), performance = performanceFrom(ps);
+      const week = fresh ? null : { waiting: { team: 1, plan: 1 } };
+      return {
+        posts: ps, performance,
+        counts: countsFrom({ drafts: fresh ? 0 : 2, scheduled: fresh ? 0 : 1, approvals: !fresh, week: (week ?? { waiting: { team: 0, plan: 0 } }) as ManagerData["week"], progress: { published: fresh ? null : 11, range: "Last 28 days" } as ManagerData["progress"] }),
+        since: fresh ? null : sinceFrom(new Date(Date.now() - 4 * 86_400_000).toISOString(), ps, performance, new Date()),
+      };
+    })(),
   };
 }
 
 /** Stands in for the model: what it might say to a message. Everything after this is the real code. */
-function scripted(message: string): ModelReply {
+function scripted(message: string, post: PostView | null): ModelReply {
   const m = message.toLowerCase();
+  if (post && /more like/.test(m)) {
+    return { text: `That one is a ${post.format} of the bake as it happens, and it got ${post.value?.toLocaleString("en-US")} ${post.metricName}, well above your usual. I'll lean the plans towards that.`, changes: [{ field: "like", value: `${post.format}s that show the bake as it happens, filmed close`, quote: message, why: "You pointed at it." }] };
+  }
+  if (post && /don'?t make/.test(m)) {
+    return { text: `Understood: no more posts like "${post.title}".`, changes: [{ field: "dislike", value: `${post.format}s like "${post.title}"`, quote: message, why: "You pointed at it." }] };
+  }
+  if (post) return { text: `"${post.title}" got ${post.value?.toLocaleString("en-US")} ${post.metricName}. It shows the work, close and early, which is what your best posts have in common.`, show: ["performance"] };
   if (/don'?t (like|want)/.test(m)) {
     const what = message.replace(/^.*?don'?t (like|want)\s*/i, "").replace(/[.!]+$/, "");
     return { text: `Understood. I'll leave ${what} out of plans, scripts and edits from now on.`, changes: [{ field: "dislike", value: what, quote: message, why: "You said so." }] };
@@ -106,7 +136,7 @@ function scripted(message: string): ModelReply {
   if (/perform|working|results/.test(m)) {
     return {
       text: "Your process Reels are doing best: about twice your usual views over the last 9. The counter photos get less than half.\n\nThe next thing to try is posting the morning bake earlier, before people leave for work.",
-      show: ["progress"],
+      show: ["performance"],
       recommendations: [{ title: "Post the bake at 7am", why: "Your viewers are most active before 8.", next: "Schedule Wednesday's Reel for 7am.", action: "calendar" }],
     };
   }
@@ -145,7 +175,9 @@ function install(fresh: boolean, canEdit: boolean) {
         state = r.state;
         return json({ entry: r.entry, knows: knowsFrom(state), strategy: strategyFrom(state, [], null) });
       }
-      const made = makeChange(state, body.field as ChangeField, body.value, new Date(), id());
+      const post = body.post ? posts(fresh).find((x) => x.platform === body.post.platform && x.id === body.post.id) ?? null : null;
+      if (body.post && !post) return json({ error: "That post isn't among the latest SOCIA read from your account. Nothing was changed." }, 404);
+      const made = makeChange(state, body.field as ChangeField, body.value || (post ? likeTextFor(post) : ""), new Date(), id(), post ? refOf(post) : null);
       if (!made.ok) return json({ error: made.why, same: made.same }, made.same ? 409 : 400);
       const c = commit(state, made, body.from === "chat" ? "chat" : "edit", new Date(), id());
       state = c.state;
@@ -153,13 +185,14 @@ function install(fresh: boolean, canEdit: boolean) {
     }
     if (p === "/api/manager/ask") {
       const latest = body.messages[body.messages.length - 1]?.content ?? "";
-      const reply = scripted(latest);
-      const read = readChanges(reply, state, latest, new Date());
+      const post = body.post ? posts(fresh).find((x) => x.platform === body.post.platform && x.id === body.post.id) ?? null : null;
+      const reply = scripted(latest, post);
+      const read = readChanges(reply, state, latest, new Date(), post ? refOf(post) : null);
       const changes: ChangeCard[] = [...read.refused];
       let saved = 0;
       for (const c of read.now) {
         if (!canEdit) { changes.push({ ...c, state: "refused", note: "Only the brand's owner or an admin can change this." }); continue; }
-        const made = makeChange(state, c.field, c.value, new Date(), id());
+        const made = makeChange(state, c.field, c.value, new Date(), id(), c.ref ?? null);
         if (!made.ok) continue;
         const done = commit(state, made, "chat", new Date(), id());
         state = done.state; saved++;
