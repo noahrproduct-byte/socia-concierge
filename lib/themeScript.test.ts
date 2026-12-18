@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCRIPT } from "./themeScript";
-import { THEME_COLOR, isLightOnly, resolveAppearance } from "./appearance";
+import { THEME_COLOR, isDarkOnly, isLightOnly, resolveAppearance } from "./appearance";
 
 /** Runs the head script against a fake page and returns what it painted. */
 function paint(opts: { saved?: string | null; path: string; deviceDark?: boolean }) {
@@ -46,6 +46,14 @@ describe("theme script", () => {
       expect(paint({ saved: "dark", path }).theme, path).toBe("light");
     }
     expect(paint({ saved: "dark", path: "/plan/calendar" }).theme).toBe("dark");
+  });
+
+  it("keeps SOCIA Manager dark whatever the choice, and only it", () => {
+    expect(paint({ saved: "light", path: "/manager" }).theme).toBe("dark");
+    expect(paint({ saved: "system", path: "/manager", deviceDark: false }).theme).toBe("dark");
+    expect(paint({ saved: "light", path: "/managers" }).theme).toBe("light");
+    expect(isDarkOnly("/manager")).toBe(true);
+    expect(isDarkOnly("/plan")).toBe(false);
   });
 });
 

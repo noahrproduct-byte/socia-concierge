@@ -1,104 +1,99 @@
-/* SOCIA Manager, laid out as a desk: the conversation and the briefing in a readable column, the notebook with the
-   strategy beside it, always open. Tokens only (app/styles/tokens.css), plus the manager's one mark of its own: the
-   greeting set large in Instrument Serif (components/fonts), like a note from a person. One gold mark for the first
-   priority. One entrance on load (the greeting, then the composer), none with reduced motion. */
+/* SOCIA Manager: one dark room with SOCIA at its centre (Noah's brief of 2026-12-17, his JARVIS app as the
+   reference). The page wears the app's dark tokens in every theme (lib/appearance.ts isDarkOnly, painted by the theme script and ThemeProvider). On screen: the
+   sphere in its week ring, one line from the manager, the input and the lenses. A view opens on a stage beside the
+   conversation (a sheet on narrow screens) and closes back to the sphere. Tokens only. The light is the sphere's
+   (Sphere.tsx, a canvas): no CSS gradients, glows, blur or looping animation here. Motion: the sphere resizing
+   between the room and the conversation, and the stage arriving; none of it with reduced motion. */
 
 .mg {
-  --mg-serif: var(--font-instrument-serif), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  --mg-fs-hello: 44px; --mg-lh-hello: 48px;
-  --mg-book: 320px;
-  display: grid;
-  grid-template-columns: minmax(0, 680px) var(--mg-book);
-  justify-content: center;
-  align-items: start;
-  gap: var(--sp-16);
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: var(--sp-10) 0 var(--sp-16);
-  color: var(--ink);
-}
-.mg-main { min-width: 0; }
-.mg .mg-phone-only { display: none; }
-
-.mg-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-/* ---------------------------------------------------------------- greeting */
-.mg-hello { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-6); }
-.mg-kicker { margin: 0; font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink-3); }
-.mg-hello h1 {
-  margin: 0;
-  font-family: var(--mg-serif);
-  font-size: var(--mg-fs-hello);
-  line-height: var(--mg-lh-hello);
-  font-weight: var(--fw-regular);
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-.mg-since {
-  margin: var(--sp-3) 0 0;
-  padding-left: var(--sp-3);
-  border-left: 2px solid var(--border-strong);
-  color: var(--ink-2);
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-  max-width: 62ch;
-  text-wrap: pretty;
-}
-.mg-since span { color: var(--ink); font-weight: var(--fw-medium); }
-
-@media (prefers-reduced-motion: no-preference) {
-  .mg--briefing .mg-hello > *, .mg--briefing .mg-compose { transition: opacity var(--t-dialog) var(--ease-out), translate var(--t-dialog) var(--ease-out); }
-  .mg--briefing .mg-hello > :nth-child(2) { transition-delay: calc(var(--t-press) / 2); }
-  .mg--briefing .mg-hello > :nth-child(3) { transition-delay: var(--t-press); }
-  .mg--briefing .mg-hello > :nth-child(4) { transition-delay: var(--t-menu); }
-  .mg--briefing .mg-compose { transition-delay: var(--t-panel); }
-  @starting-style {
-    .mg--briefing .mg-hello > *, .mg--briefing .mg-compose { opacity: 0; translate: 0 6px; }
-  }
-}
-.mg-focus { margin: 0; font-size: var(--fs-lead); line-height: var(--lh-lead); color: var(--ink-2); text-wrap: pretty; max-width: 60ch; }
-
-/* ---------------------------------------------------------------- composer */
-.mg-compose { display: grid; gap: var(--sp-3); }
-.mg-composer {
+  --orb: min(400px, 46vh, 82vw);
   position: relative;
   display: grid;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  background: var(--surface);
-  border-radius: var(--r-panel);
-  box-shadow: var(--shadow-ring);
-  transition: box-shadow var(--t-menu) var(--ease-out);
+  grid-template-columns: minmax(0, 720px);
+  justify-content: center;
+  gap: var(--sp-10);
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--sp-4) 0 var(--sp-8);
+  color: var(--ink);
 }
-.mg-composer:focus-within { box-shadow: var(--shadow-float); }
-.mg-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.mg-composer-actions .mg-send { margin-left: auto; }
-.mg-composer textarea {
-  flex: 1;
+.mg-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mg-field { min-width: 0; display: flex; flex-direction: column; }
+.mg--home .mg-field { min-height: calc(100dvh - var(--headbar-h) - var(--sp-16)); }
+
+/* ---------------------------------------------------------------- the presence */
+.mg-presence { display: grid; justify-items: center; gap: var(--sp-5); margin: auto 0; padding: var(--sp-6) 0; }
+.mg-orb { position: relative; width: var(--orb); aspect-ratio: 1; cursor: text; }
+.mg-sphere-canvas { display: block; width: 100%; height: 100%; }
+.mg-voice { display: grid; justify-items: center; gap: var(--sp-2); text-align: center; }
+.mg-state { margin: 0; min-height: var(--lh-body); color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); font-variant-numeric: tabular-nums; }
+.mg-line { margin: 0; max-width: 44ch; color: var(--ink); font-family: var(--font-heading); font-size: var(--fs-lead); line-height: var(--lh-lead); font-weight: var(--fw-regular); letter-spacing: var(--tr-title); text-wrap: balance; }
+
+/* The week around the sphere. Only its rim takes a pointer; the same view is under "This week" for keyboards. */
+.mg-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mg-ring-hit { fill: none; stroke: transparent; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
+.mg-ring-line { fill: none; stroke: var(--border); stroke-width: 1; transition: stroke var(--t-menu) var(--ease-out); }
+.mg-ring-hit:hover + .mg-ring-line { stroke: var(--border-strong); }
+.mg-ring-tick { fill: var(--ink-disabled); }
+.mg-ring-day { fill: var(--ink-3); font-family: var(--font); font-size: 12px; }
+.mg-ring .is-today .mg-ring-tick { fill: var(--accent); }
+.mg-ring .is-today .mg-ring-day { fill: var(--ink); }
+.mg-ring-post { fill: var(--ground); stroke: var(--chart-series); stroke-width: 1.5; }
+.mg-ring-post.is-set { fill: var(--accent-subtle); }
+.mg-ring-post.is-done { fill: var(--chart-series); }
+
+/* In the conversation the sphere is a small presence at the head of it, its line beside it. */
+.mg--talk { --orb: 64px; }
+.mg--talk .mg-presence { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-6); padding: 0; }
+.mg--talk .mg-voice { justify-items: start; text-align: left; }
+.mg--talk .mg-orb { cursor: default; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mg-orb { transition: width var(--t-panel) var(--ease-move); }
+  .mg-presence { transition: opacity var(--t-dialog) var(--ease-out); }
+  @starting-style { .mg-presence { opacity: 0; } }
+}
+
+/* ---------------------------------------------------------------- the input and the lenses */
+.mg-dock { display: grid; gap: var(--sp-3); width: 100%; max-width: 680px; margin: 0 auto; }
+.mg--talk .mg-dock { position: sticky; bottom: 0; z-index: var(--z-sticky); padding: var(--sp-3) 0 var(--sp-4); background: var(--ground); }
+.mg-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  transition: border-color var(--t-menu) var(--ease-out);
+}
+.mg-input:focus-within { border-color: var(--accent-line); }
+.mg-input textarea {
+  flex: 1 1 0;
   min-width: 0;
+  min-height: 0;
+  max-height: 168px;
   resize: none;
   border: 0;
-  outline: none;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-2);
   background: transparent;
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-section);
   line-height: var(--lh-section);
-  padding: var(--sp-1) var(--sp-1) 0;
-  min-height: 0; /* the app-wide 78px floor for text boxes (app/globals.css) would make the docked line three lines tall */
-  max-height: 200px;
-  field-sizing: content;
 }
-.mg-composer textarea::placeholder { color: var(--ink-3); }
-/* The global focus ring would draw a box inside the box: the composer shows focus as a whole instead. */
-.mg-composer textarea:focus, .mg-composer textarea:focus-visible { outline: none; box-shadow: none; }
-.mg-composer:has(textarea:focus-visible) { box-shadow: var(--shadow-float), 0 0 0 1px var(--ink-3); }
+.mg-input textarea::placeholder { color: var(--ink-3); }
+/* The global focus ring would draw a box inside the box: the input shows focus on its edge instead. */
+.mg-input textarea:focus, .mg-input textarea:focus-visible { outline: none; box-shadow: none; }
+.mg-input > .mg-about { flex: 1 0 100%; }
 .mg-send {
   flex: none;
-  display: inline-grid;
+  display: grid;
   place-items: center;
-  width: var(--control-h);
-  height: var(--control-h);
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
   border: 0;
   border-radius: var(--r-pill);
   background: var(--action);
@@ -107,23 +102,32 @@
 }
 .mg-send:hover:not(:disabled) { background: var(--action-hover); }
 .mg-send:disabled { background: var(--surface-hover); color: var(--ink-disabled); cursor: default; }
-.mg-send:focus-visible, .mg-chip:focus-visible, .mg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mg-input .mg-icon { width: var(--control-h-lg); height: var(--control-h-lg); }
+.mg-icon.is-on { color: var(--accent-ink); background: var(--accent-subtle); }
+.mg-send:focus-visible, .mg-chip:focus-visible, .mg-link:focus-visible, .mg-lens:focus-visible, .mg-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Docked under the conversation, the composer is one line: the post button, the text, send. */
-.mg-compose.is-docked .mg-composer { grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; column-gap: var(--sp-2); }
-.mg-compose.is-docked .mg-composer > .mg-about { grid-column: 1 / -1; order: -2; }
-.mg-compose.is-docked .mg-composer textarea { grid-column: 2; padding-bottom: var(--sp-1); }
-.mg-compose.is-docked .mg-composer-actions { display: contents; }
-.mg-compose.is-docked .mg-composer-actions > .mg-icon { grid-column: 1; order: -1; }
-.mg-compose.is-docked .mg-composer-actions > .mg-send { grid-column: 3; }
-.mg-compose.is-docked {
-  position: sticky;
-  bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
-  margin-top: var(--sp-6);
-  z-index: 2;
+.mg-lenses { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-5); }
+.mg-lens {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-nav);
+  line-height: var(--lh-nav);
+  cursor: pointer;
+  text-decoration: underline 1px transparent;
+  text-underline-offset: 6px;
+  transition: color var(--t-menu) var(--ease-out), text-decoration-color var(--t-menu) var(--ease-out);
 }
-
-.mg-suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.mg-lens:hover { color: var(--ink); }
+.mg-lens[aria-pressed="true"] { color: var(--ink); text-decoration-color: var(--accent); }
+.mg-lens-n { min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--surface-raised); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); text-align: center; font-variant-numeric: tabular-nums; }
+.mg-suggest { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* pointing at a post */
 .mg-icon {
@@ -221,7 +225,7 @@
 .mg-part-head { display: grid; gap: var(--sp-1); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--rule); }
 .mg-part-head h2 { margin: 0; font-family: var(--font-heading); font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: var(--tr-title); }
 .mg-part-head p { margin: 0; color: var(--ink-3); font-size: var(--fs-body); }
-.mg-cards .mg-part-head h2, .mg-msg.is-socia .mg-part-head h2 { font-size: var(--fs-section); line-height: var(--lh-section); }
+.mg-msg.is-socia .mg-part-head h2 { font-size: var(--fs-section); line-height: var(--lh-section); }
 
 .mg-more { display: inline-flex; align-items: center; gap: var(--sp-1); width: fit-content; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); text-decoration: none; }
 .mg-more:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -282,7 +286,7 @@
 .mg-nums tbody th { width: auto; }
 .mg-strategy-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-6); }
 .mg-strategy-notes h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.mg-strategy-notes ul { margin: 0; padding-left: var(--sp-4); display: grid; gap: var(--sp-2); color: var(--ink-2); }
+.mg-strategy-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); color: var(--ink-2); }
 .mg-strategy-notes li small { display: block; color: var(--ink-3); font-size: var(--fs-nav); }
 .mg-strategy-notes p { margin: 0; color: var(--ink-2); }
 .mg-strategy-notes .mg-source { grid-column: 1 / -1; }
@@ -294,14 +298,9 @@
 .mg-meter { height: 6px; border-radius: var(--r-pill); background: var(--surface-hover); overflow: hidden; }
 .mg-meter span { display: block; height: 100%; background: var(--chart-series); border-radius: var(--r-pill); }
 
-/* ---------------------------------------------------------------- conversation */
-.mg--talk { padding-top: var(--sp-6); }
-.mg--talk .mg-main { display: flex; flex-direction: column; min-height: calc(100dvh - var(--sp-16) * 2); }
-.mg--talk .mg-compose { margin-top: auto; }
-.mg--talk .mg-main > .mg-thread + div { flex: none; height: var(--sp-6); }
-.mg-talk-head .mg-row { gap: var(--sp-2) var(--sp-4); }
+/* ---------------------------------------------------------------- the conversation */
 .mg-talk-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-6); }
-.mg-thread { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-6); }
+.mg-thread { list-style: none; margin: 0 0 var(--sp-6); padding: 0; display: grid; gap: var(--sp-8); }
 .mg-msg { display: grid; gap: var(--sp-3); min-width: 0; }
 .mg-msg p { margin: 0; text-wrap: pretty; }
 .mg-msg.is-user { justify-items: end; }
@@ -310,22 +309,91 @@
   padding: var(--sp-2) var(--sp-4);
   border-radius: var(--r-panel);
   background: var(--surface-raised);
+  color: var(--ink);
   white-space: pre-wrap;
 }
 .mg-msg.is-socia { font-size: var(--fs-section); line-height: var(--lh-section); }
 .mg-msg.is-socia .mg-part, .mg-msg.is-socia .ask-answer { font-size: var(--fs-body); line-height: var(--lh-body); }
-.mg-thinking { color: var(--ink-3); }
 .mg-notice { color: var(--warning-ink); font-size: var(--fs-body); }
-.mg-cards { display: grid; gap: var(--sp-6); padding: var(--sp-4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
-.mg-cards:has(> button:only-child) { padding: 0; background: none; box-shadow: none; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .mg-thread > .mg-msg:last-child { animation: mg-in var(--t-panel) var(--ease-out); }
+.mg-opens { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.mg-open {
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-nav);
+  cursor: pointer;
+  transition: color var(--t-menu) var(--ease-out), border-color var(--t-menu) var(--ease-out);
 }
-@keyframes mg-in { from { opacity: 0; transform: translateY(4px); } }
+.mg-open:hover { color: var(--ink); border-color: var(--ink-3); }
+.mg-open[aria-pressed="true"] { color: var(--ink); border-color: var(--accent-line); }
+.mg-open.is-act { background: var(--action); border-color: var(--action); color: var(--on-action); }
+
+/* ---------------------------------------------------------------- the stage */
+.mg-stage {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-width: 0;
+  padding: var(--sp-8);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  outline: none;
+}
+.mg-stage[hidden] { display: none; }
+/* The close button sits in the corner; each view names itself in its own heading. */
+.mg-stage-bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; height: 0; margin: calc(var(--sp-3) * -1) calc(var(--sp-3) * -1) 0 0; }
+.mg-stage-body > :first-child .mg-part-head, .mg-stage-body > :first-child.mg-part-head { padding-right: var(--sp-10); }
+.mg-stage-body { display: grid; gap: var(--sp-10); min-width: 0; }
+.mg-stage-body > div[hidden] { display: none; }
+.mg-stage .mg-median span { background: var(--surface); }
+/* On the stage, space alone separates a heading from what it heads. */
+.mg-stage .mg-part-head { padding-bottom: 0; border-bottom: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .mg-stage { transition: opacity var(--t-panel) var(--ease-out), translate var(--t-panel) var(--ease-move); }
+  @starting-style { .mg-stage { opacity: 0; translate: var(--sp-4) 0; } }
+}
+
+/* Wide screens, in conversation with no view open: SOCIA stays large on the left, the conversation beside it. */
+@media (min-width: 1080px) {
+  .mg--talk:not(.has-view) { grid-template-columns: minmax(0, 1120px); --orb: min(280px, 36vh); }
+  .mg--talk:not(.has-view) .mg-field { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 640px); column-gap: var(--sp-16); align-items: start; }
+  .mg--talk:not(.has-view) .mg-field > * { grid-column: 2; }
+  .mg--talk:not(.has-view) .mg-presence {
+    grid-column: 1;
+    grid-row: 1 / span 6;
+    position: sticky;
+    top: calc(var(--headbar-h) + var(--sp-16));
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    margin: 0;
+  }
+  .mg--talk:not(.has-view) .mg-voice { justify-items: center; text-align: center; }
+}
+
+/* Wide screens: with a view open, the conversation (or the room) takes a column and the view the rest. */
+@media (min-width: 1080px) {
+  .mg.has-view { grid-template-columns: minmax(360px, 420px) minmax(0, 1fr); --orb: min(280px, 34vh); }
+  .mg--talk.has-view { --orb: 56px; }
+  .mg.has-view .mg-dock { max-width: none; }
+  .mg.has-view .mg-lenses { justify-content: flex-start; }
+  .mg.has-view .mg-stage { position: sticky; top: calc(var(--headbar-h) + var(--sp-6)); max-height: calc(100dvh - var(--headbar-h) - var(--sp-12)); overflow-y: auto; }
+}
+
+/* Narrow screens: the view is a sheet over the room. */
+@media (max-width: 1079px) {
+  .mg-stage { position: fixed; inset: var(--sp-2); top: calc(var(--headbar-h) + var(--sp-3)); z-index: var(--z-drawer); overflow-y: auto; padding: var(--sp-5) var(--sp-5) var(--sp-8); box-shadow: var(--shadow-float); }
+  @media (prefers-reduced-motion: no-preference) { @starting-style { .mg-stage { opacity: 0; translate: 0 var(--sp-6); } } }
+}
 
 /* a change SOCIA made or proposes */
-.mg-change { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-ring); font-size: var(--fs-body); line-height: var(--lh-body); }
+.mg-change { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: transparent; font-size: var(--fs-body); line-height: var(--lh-body); }
 .mg-change-head { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semibold); }
 .mg-change-head span { font-weight: var(--fw-regular); color: var(--ink-3); }
 .mg-change.is-saved .mg-change-head { color: var(--positive-ink); }
@@ -386,7 +454,6 @@
 .mg-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-chip); }
 .mg-median { position: absolute; left: 0; right: 0; z-index: 1; border-top: 1px dashed var(--ink-3); pointer-events: none; }
 .mg-median span { position: absolute; right: 0; bottom: 2px; padding: 0 var(--sp-1); background: var(--ground); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
-.mg-cards .mg-median span { background: var(--surface); }
 .mg-tip {
   position: absolute;
   top: 0;
@@ -417,24 +484,10 @@
 .mg-saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--positive-ink); }
 .mg-saved .mg-link { font-size: var(--fs-body); }
 
-/* ---------------------------------------------------------------- the notebook */
-.mg-book {
-  position: sticky;
-  top: calc(var(--headbar-h) + var(--sp-8));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-6);
-  max-height: calc(100dvh - var(--headbar-h) - var(--sp-16));
-  overflow-y: auto;
-  padding: var(--sp-6);
-  border-radius: var(--r-panel);
-  background: var(--surface);
-  box-shadow: var(--shadow-ring);
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-}
+/* ---------------------------------------------------------------- the strategy view (Notebook.tsx) */
+.mg-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); font-size: var(--fs-body); line-height: var(--lh-body); }
 .mg-book-head { display: grid; gap: var(--sp-1); }
-.mg-book-head h2 { margin: 0; font-family: var(--mg-serif); font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-regular); }
+.mg-book-head h2 { margin: 0; font-family: var(--font-heading); font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: var(--tr-title); }
 .mg-book-head p { margin: 0; color: var(--ink-3); font-size: var(--fs-nav); line-height: var(--lh-nav); }
 .mg-book p.mg-na { margin: 0; }
 .mg-book-rows { margin: 0; display: grid; gap: var(--sp-1); }
@@ -461,30 +514,29 @@
 .mg-ref { display: block; color: var(--ink-3); font-size: var(--fs-nav); line-height: var(--lh-nav); }
 .mg-ref small { display: block; font-size: var(--fs-meta); line-height: var(--lh-meta); }
 
-/* One column below 1080px: the notebook follows the briefing, and in the conversation it opens from the header. */
-@media (max-width: 1079px) {
-  .mg { grid-template-columns: minmax(0, 1fr); max-width: 720px; gap: var(--sp-12); }
-  .mg-book { position: static; max-height: none; overflow: visible; }
-  .mg--talk .mg-book { display: none; }
-  .mg .mg-phone-only { display: inline-flex; }
-}
-
 /* ---------------------------------------------------------------- phones */
 @media (max-width: 720px) {
-  .mg { --mg-fs-hello: 34px; --mg-lh-hello: 40px; padding: var(--sp-6) 0 var(--sp-10); }
-  .mg-book { padding: var(--sp-4); }
-  .mg-focus { font-size: var(--fs-section); line-height: var(--lh-section); }
+  .mg { --orb: min(300px, 40vh, 78vw); padding-top: var(--sp-2); }
+  .mg--talk { --orb: 48px; }
+  .mg-line { font-size: var(--fs-section); line-height: var(--lh-section); }
+  .mg-lenses { gap: var(--sp-1) var(--sp-3); }
+  .mg-input { gap: 0; padding: var(--sp-1); }
+  .mg-input .mg-icon { width: 40px; }
+  .mg-input textarea { padding: var(--sp-2) var(--sp-1); }
+  .mg-ring-day { font-size: 14px; }
   .mg-day, .mg-plan-day { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); }
   .mg-day-when, .mg-plan-when { grid-column: 1 / -1; }
   .mg-table tbody th { width: 38%; }
   .mg-knows-row { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
   .mg-told li, .mg-log li { grid-template-columns: minmax(0, 1fr) auto; }
   .mg-told li .mg-k, .mg-log li .mg-k { grid-column: 1 / -1; }
-  .mg-msg.is-user p { max-width: 92%; }
+  .mg-msg.is-user p:not(.mg-about) { max-width: 92%; }
 }
 
 /* Below 900px the five destinations sit in a tab bar fixed to the foot of the screen (app/styles/shell.css):
-   the docked composer stays above it. */
+   the input stays above it, and so does the end of a sheet. */
 @media (max-width: 900px) {
-  .mg-compose.is-docked { bottom: calc(var(--control-h-lg) + var(--sp-3) + env(safe-area-inset-bottom, 0px) + var(--sp-2)); }
+  .mg--talk .mg-dock { padding-bottom: calc(var(--control-h-lg) + var(--sp-3) + env(safe-area-inset-bottom, 0px) + var(--sp-4)); }
+  .mg--home .mg-field { min-height: calc(100dvh - var(--headbar-h) - var(--control-h-lg) - var(--sp-16)); }
+  .mg-stage { bottom: calc(var(--control-h-lg) + var(--sp-3) + env(safe-area-inset-bottom, 0px) + var(--sp-2)); }
 }

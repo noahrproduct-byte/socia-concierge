@@ -52,10 +52,10 @@ export function WeekPart({ data, onPlan }: { data: ManagerData; onPlan?: (week: 
   );
 }
 
-export function RecommendationsPart({ items, title = "My recommendations" }: { items: (Recommendation | { title: string; why: string; next?: string; href: string | null; cta: string | null; evidence?: string | null })[]; title?: string }) {
+export function RecommendationsPart({ items, title = "My recommendations" }: { items: (Recommendation | { title: string; why: string; next?: string; href: string | null; cta: string | null; evidence?: string | null })[]; title?: string | null }) {
   return (
-    <section className="mg-part" aria-labelledby="mg-recs">
-      <header className="mg-part-head"><h2 id="mg-recs">{title}</h2></header>
+    <section className="mg-part" aria-labelledby={title ? "mg-recs" : undefined} aria-label={title ? undefined : "Recommendations"}>
+      {title && <header className="mg-part-head"><h2 id="mg-recs">{title}</h2></header>}
       {items.length ? (
         <ol className="mg-recs">
           {items.map((r, i) => (
@@ -77,35 +77,10 @@ export function RecommendationsPart({ items, title = "My recommendations" }: { i
   );
 }
 
-export function StrategyPart({ data, full = true }: { data: ManagerData; full?: boolean }) {
+/** What's working and what's being tested, under the strategy. */
+export function StrategyNotes({ data }: { data: ManagerData }) {
   const s = data.strategy;
-  const updated = s.updatedAt ? new Date(s.updatedAt).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : null;
   return (
-    <section className="mg-part" aria-labelledby="mg-strategy">
-      <header className="mg-part-head">
-        <h2 id="mg-strategy">Our strategy</h2>
-        <p>{s.saved ? `What we agreed${updated ? `, last changed ${updated}` : ""}.` : "No written strategy yet. These are the things you've told SOCIA."}</p>
-      </header>
-      {s.rows.length ? (
-        <table className="mg-table">
-          <thead><tr><th scope="col">Category</th><th scope="col">Current strategy</th></tr></thead>
-          <tbody>
-            {s.rows.map((r) => (
-              <tr key={r.field}>
-                <th scope="row">{r.label}</th>
-                <td>{r.value}{full && r.why && <small>{r.why}</small>}</td>
-              </tr>
-            ))}
-            {s.pillars.length > 0 && (
-              <tr><th scope="row">Content pillars</th><td><ul>{s.pillars.map((p) => <li key={p.name}><b>{p.name}</b>{full && p.why && <small>{p.why}</small>}</li>)}</ul></td></tr>
-            )}
-            {full && s.priorities.length > 0 && (
-              <tr><th scope="row">Priorities</th><td><ul>{s.priorities.map((p) => <li key={p}>{p}</li>)}</ul></td></tr>
-            )}
-          </tbody>
-        </table>
-      ) : <div className="mg-empty"><p>Tell SOCIA your goal, who you want to reach and how often you can post, and it appears here.</p></div>}
-      {full && (
         <div className="mg-strategy-notes">
           <div>
             <h3>What&apos;s working</h3>
@@ -119,9 +94,6 @@ export function StrategyPart({ data, full = true }: { data: ManagerData; full?: 
           )}
           {s.basedOn.length > 0 && <p className="mg-source">Written from: {s.basedOn.join("; ")}.</p>}
         </div>
-      )}
-      <Link className="mg-more" href="/plan/strategy">{s.saved ? "Open the full strategy" : "Write our strategy"} <ArrowRight size={13} aria-hidden /></Link>
-    </section>
   );
 }
 
@@ -177,8 +149,3 @@ export function ProgressPart({ data, onMore, onUndo, chart = true }: { data: Man
 }
 
 /** The chart on its own, as a card under an answer. */
-export function PerformancePart({ data, onMore, onUndo }: { data: ManagerData; onMore?: SaveLike; onUndo?: (id: string) => Promise<string | null> }) {
-  return data.performance
-    ? <PerformanceChart p={data.performance} canEdit={data.canEdit} onMore={onMore} onUndo={onUndo} />
-    : <div className="mg-empty"><p>{data.connected.length ? "SOCIA needs at least three recent posts with numbers to compare them." : "Connect an account and your posts' numbers appear here."}</p></div>;
-}

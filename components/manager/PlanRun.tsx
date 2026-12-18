@@ -32,19 +32,21 @@ async function json<T>(res: Response): Promise<T & { error?: string }> {
   return (await res.json().catch(() => ({}))) as T & { error?: string };
 }
 
-export default function PlanRun({ data, fresh, today, tz, onChange, onFinished }: {
+export default function PlanRun({ data, fresh, today, tz, onChange, onFinished, onWorking }: {
   data: PlanMsgData; fresh: boolean; today: string; tz: string;
   /** Keeps what the conversation stores about this plan (its id and week) up to date. */
   onChange: (d: PlanMsgData) => void;
   onFinished: () => void;
+  /** True while SOCIA is starting the plan or writing a day, so the manager can show it is making the plan. */
+  onWorking?: (on: boolean) => void;
 }) {
   const [plan, setPlan] = useState<Deliverable | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(data.error ?? null);
   const stop = useRef(Boolean(data.stopped));
   const started = useRef(false);
-  const keep = useRef({ data, onChange, onFinished });
-  keep.current = { data, onChange, onFinished };
+  const keep = useRef({ data, onChange, onFinished, onWorking });
+  keep.current = { data, onChange, onFinished, onWorking };
 
   const update = (d: Partial<PlanMsgData>) => keep.current.onChange({ ...keep.current.data, ...d });
 
@@ -107,6 +109,9 @@ export default function PlanRun({ data, fresh, today, tz, onChange, onFinished }
     return () => clearTimeout(t);
   }, [writing, plan, data.planId]);
 
+  const working = busy != null || writing;
+  useEffect(() => { keep.current.onWorking?.(working); }, [working]);
+  useEffect(() => () => keep.current.onWorking?.(false), []);
   const done = Boolean(plan && !stillBuilding(plan) && (plan.weeklyPlan?.length ?? 0) > 0);
   const announced = useRef(false);
   useEffect(() => { if (done && fresh && !announced.current) { announced.current = true; keep.current.onFinished(); } }, [done, fresh]);
