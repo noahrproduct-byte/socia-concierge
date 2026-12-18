@@ -94,3 +94,43 @@ keeps a post was refused (the stored post came back with its fields in another o
 
 Not run: a real conversation on a real account (spends Ask SOCIA credits; Noah's call), real post pictures from
 Instagram in the picker (the lab has none; links that stop loading fall back to the format name).
+
+# Intelligence redesign (2026-12-17, branch socia-manager-intelligence)
+
+Noah's brief "Complete SOCIA Manager redesign: from dashboard to AI intelligence system", with his JARVIS app
+screenshot as the reference (a dotted particle sphere in a hairline ring, one state word, the conversation beside
+it). Visual and interaction change only: every capability, route, permission and credit rule stays as it is.
+
+Decisions
+- **Dark in every theme.** The manager sets the app's dark tokens on `<html>` while it is open and restores the
+  person's theme when they leave, so the headbar, drawers and pickers match. Near-black ground from the dark tokens.
+- **The sphere is SOCIA's.** Canvas, no library, adapted from Noah's own JARVIS `Orb.tsx`. It moves only to show what
+  is really happening: idle (slow, dim), listening (the person is typing or the microphone is on), thinking (waiting
+  for the first word), reading your post (waiting, with a post attached), writing (the answer is streaming), making
+  the plan (the Planner engine is writing days), saving (a change is being saved), ready (a short beat after an
+  answer or a save). Reduced motion: drawn once, still, colour still changes. Recorded as exception 18.1 in the
+  anti-slop standard.
+- **A week ring, not a decoration.** The hairline ring around the sphere carries the plan's week: one tick per day,
+  a dot per planned post (filled when posted, ring when planned), today marked. Focusable, opens the week.
+- **Nothing permanent but the sphere, one sentence and the input.** Strategy, this week, results, what needs you
+  and what SOCIA knows open as views on a stage when asked for (a lens under the input, or the cards an answer
+  points to), and close back to the sphere. No AI call to open a view; views are the same parts, restyled.
+- **The conversation moves to a column** when a view is open (desktop), the stage is a sheet on the phone.
+- **Voice** uses the browser's own speech recognition (`components/studio/useSpeech.ts`), shown only where the
+  browser has it. No new services.
+
+Steps
+- [x] Sphere + week ring + state model.
+- [x] Workspace rewrite: home, conversation, stage views, lenses, voice, theme.
+- [x] Restyle the parts for the stage; PlanRun reports when it is working.
+- [x] Lab fixtures; exception written into the standard.
+- [ ] Checks: types, lint, tests, lab browser (desktop, phone, keyboard, reduced motion), real conversation on
+      Salvo's Pizza (Noah asked for real conversations in the brief; any saved test change is undone).
+
+Landed 2026-12-18 (branch socia-manager-intelligence). The dark room is a theme rule, not a component effect:
+`isDarkOnly` in lib/appearance.ts, painted by the head script and ThemeProvider (the provider repainted over a
+component effect). On wide screens the conversation sits beside a large sphere; a view opens beside the conversation.
+On narrow screens a view is a sheet, and an answer's view waits behind its button so it never covers the reply.
+Checks done in the lab: desktop and phone, every view, a saved preference with Undo, a plan built on the stage,
+keyboard (focus into a view, Escape back to the input). Reduced motion is held still in code (one draw per state);
+not toggled in the browser here. Still owed: a real conversation on Salvo's Pizza (paid AI; local key has no credit).

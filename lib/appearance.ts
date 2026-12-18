@@ -30,4 +30,11 @@ export const resolveAppearance = (a: Appearance, systemDark: boolean): Resolved 
 export const LIGHT_ONLY_PATTERN = "^/($|pricing|privacy|terms|data-deletion|login|signup|forgot-password|reset-password|auth|l/|invite|oauth)";
 export const isLightOnly = (pathname: string): boolean => new RegExp(LIGHT_ONLY_PATTERN).test(pathname);
 
+/**
+ * Pages that are dark whatever the choice: SOCIA Manager, one dark room with SOCIA at its centre (Noah, 2026-12-17),
+ * and its dev lab. The theme script repeats this pattern as a string too.
+ */
+export const DARK_ONLY_PATTERN = "^/(manager|dev/manager-lab)(/|$)";
+export const isDarkOnly = (pathname: string): boolean => new RegExp(DARK_ONLY_PATTERN).test(pathname);
+
 export const APPEARANCE_LABEL: Record<Appearance, string> = { light: "Light", dark: "Dark", system: "System" };

@@ -9,7 +9,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { APPEARANCE_KEY, DEFAULT_APPEARANCE, THEME_COLOR, isAppearance, isLightOnly, resolveAppearance, type Appearance, type Resolved } from "@/lib/appearance";
+import { APPEARANCE_KEY, DEFAULT_APPEARANCE, THEME_COLOR, isAppearance, isDarkOnly, isLightOnly, resolveAppearance, type Appearance, type Resolved } from "@/lib/appearance";
 export { isAppearance, type Appearance, type Resolved } from "@/lib/appearance";
 
 /** Paint the theme on <html>: data attribute (tokens), `dark` class (Tailwind
@@ -52,6 +52,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // The public site keeps its light design whatever the choice (lib/appearance.ts isLightOnly).
   const pathname = usePathname() ?? "/";
   const lightOnly = isLightOnly(pathname);
+  // SOCIA Manager is dark whatever the choice (lib/appearance.ts isDarkOnly).
+  const darkOnly = isDarkOnly(pathname);
 
   // The saved choice, after hydration.
   useEffect(() => {
@@ -63,8 +65,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // Paint what the page should show: again after hydration, on every choice, and on moving between the app and the public site.
   useEffect(() => {
-    if (ready) applyResolved(lightOnly ? "light" : resolved);
-  }, [ready, resolved, lightOnly]);
+    if (ready) applyResolved(lightOnly ? "light" : darkOnly ? "dark" : resolved);
+  }, [ready, resolved, lightOnly, darkOnly]);
 
   // System: follow the device while the page is open.
   useEffect(() => {
