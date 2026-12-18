@@ -1,6 +1,7 @@
 // The edit decision list: validated and snapped from the model's proposal,
 // then rendered as a plain-language edit guide. The same EDL feeds the Player
 // in Phase B, so the guide and the preview can never disagree.
+import { cleanRead } from "@/lib/editingCraft/read";
 import { sanitizeCovers, sanitizeSpellings } from "./oneClip";
 import { sanitizeAudioMix } from "./audioMix";
 import { cleanPunches } from "./punch";
@@ -129,6 +130,10 @@ export type RawEdl = {
   emphasis?: unknown;
   /** house-style genre the model classified the post as */
   genre?: string;
+  /** what kind of video the model took it for (lib/editingCraft/read.ts), asked for only with that switch on */
+  read?: unknown;
+  /** footage to show while someone keeps talking (lib/studioClips/overSpeech.ts), asked for only with that switch on */
+  over?: unknown;
   /**
    * The decision step's reading of the person's own words (lib/creativeDecision/answer.ts), asked for only with
    * CREATIVE_DECISION_ENGINE=1. Read by decide.ts alone, tolerantly; never copied into the cut (validateEdl builds the
@@ -481,6 +486,8 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
   const style = sanitizeStyle(raw.style);
   if (style) edl.style = style;
   if (isHouseGenre(raw.genre)) edl.genre = raw.genre;
+  const read = cleanRead(raw.read);
+  if (read) edl.read = read;
   return { edl, warnings };
 }
 
@@ -517,6 +524,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   }
   // The house-style genre travels with the cut: its pacing caps still apply after a person's edit.
   if (isHouseGenre(edited.genre)) r.edl.genre = edited.genre;
+  const read = cleanRead(edited.read);
+  if (read) r.edl.read = read;
   // The theme and the person's overrides on it (bounded when it is resolved), the lower third's words, the B-roll.
   if (edited.theme && isThemeId(edited.theme.id)) r.edl.theme = { id: edited.theme.id, ...(edited.theme.overrides && typeof edited.theme.overrides === "object" ? { overrides: edited.theme.overrides } : {}) };
   if (edited.lowerThird && typeof edited.lowerThird === "object") {

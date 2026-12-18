@@ -35,7 +35,8 @@ export function onScreen(edl: Edl, words: Record<string, InstructClip["words"]>)
   return (t) => [
     ...edl.text.flatMap((l, i) => (l.text.trim() && t >= l.at && t < l.end ? [`text line ${i + 1} "${l.text.replace(/\s+/g, " ").slice(0, 80)}"`] : [])),
     ...scenes.flatMap((g, i) => (t >= g.from / edl.fps && t < (g.from + g.durationInFrames) / edl.fps ? [`graphic ${i + 1} (${g.scene.fx ?? g.scene.kind})${sceneWords(g.scene)}`] : [])),
-    ...(covers.some((c) => t >= c.at && t < c.end) ? ["the footage is covered, so what is drawn here is all the viewer sees"] : []),
+    ...(edl.broll ?? []).flatMap((b) => (t >= b.at && t < b.at + b.out - b.in ? ["other footage, shown over the person talking"] : [])),
+    ...(covers.some((c) => t >= c.at && t < c.end) && !(edl.broll ?? []).some((b) => t >= b.at && t < b.at + b.out - b.in) ? ["the footage is covered, so what is drawn here is all the viewer sees"] : []),
   ];
 }
 

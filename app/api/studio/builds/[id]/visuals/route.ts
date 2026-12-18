@@ -10,6 +10,9 @@ import { buildPlayerData } from "@/lib/studioClips/server";
 import { effectAt, sceneSpans, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { MAX_EFFECTS, isSceneFx } from "@/lib/studioClips/sceneFx";
 import { picturesFor } from "@/lib/studioClips/visualsModel";
+import { craftOn } from "@/lib/editingCraft/flag";
+import { graphicsCraft } from "@/lib/editingCraft/guide";
+import { cleanRead } from "@/lib/editingCraft/read";
 import { numbersEveryShot } from "@/lib/studioClips/numberedPick";
 import type { Edl } from "@/lib/studioClips/types";
 
@@ -48,7 +51,7 @@ export const POST = withSteps("visuals", async (req: Request, { params }: { para
     if (!said.length || numbersEveryShot(body.edl)) return NextResponse.json({ scenes: body.edl.scenes ?? [], pictures: 0, effects: 0 });
     const wanted = (Array.isArray(body.wanted) ? body.wanted : []).filter(isSceneFx).filter((v, i, a) => a.indexOf(v) === i).slice(0, MAX_EFFECTS);
     // Where the footage is covered (oneClip.ts), the graphics are the picture: the model is told where.
-    const pictures = await picturesFor(said, prompt + coverNote(body.edl) + headNote(body.edl, data.sources), ctx.ownerId, wanted, Boolean(body.edl.logo?.src));
+    const pictures = await picturesFor(said, prompt + coverNote(body.edl) + headNote(body.edl, data.sources), ctx.ownerId, wanted, Boolean(body.edl.logo?.src), undefined, craftOn(ctx.ownerId) ? graphicsCraft(cleanRead(body.edl.read)) : undefined);
     let scenes = pictures.length ? withPictures(body.edl, pictures, words) : body.edl.scenes ?? [];
     // An effect the person picked is always used: where the model left one out, it goes on the first
     // free moment of the video, with its words from what is said there.

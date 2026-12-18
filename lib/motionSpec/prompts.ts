@@ -32,6 +32,8 @@ export type ExploreInput = {
   look: { name: string; accent: string; font: string };
   spellings: string[];
   durationSec: number;
+  /** SOCIA's own guide to this kind of video (lib/editingCraft/guide.ts): for choosing the moments, and for drawing one */
+  craft?: { choose: string; draw: string };
 };
 
 const t1 = (n: number) => n.toFixed(1);
@@ -70,6 +72,7 @@ export function exploreMessage(x: ExploreInput): string {
     x.replaceable?.length ? `SOCIA's older cards over the covered footage (a moment you design replaces any it overlaps; one you leave stays): ${x.replaceable.map((e) => `${t1(e.at)} to ${t1(e.end)} ${e.what}`).join("; ")}` : "",
     x.existing.length ? `Graphics already in the cut: ${x.existing.map((e) => `${t1(e.at)} to ${t1(e.end)} ${e.what}`).join("; ")}` : "No graphics are in the cut yet.",
     `What is said, in video seconds:\n${transcriptLines(x.words).join("\n")}`,
+    x.craft ? `From SOCIA's own editing guide, not from the person:\n${x.craft.choose}` : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -130,7 +133,7 @@ function shuffled<T>(list: T[], seed: string): T[] {
 }
 
 /** What the blind pick is shown: each moment's words and its concepts shuffled under new labels (1, 2, 3). */
-export function pickMessage(moments: Moment[], x: Pick<ExploreInput, "words" | "covered" | "asked" | "durationSec">): { message: string; labels: Record<string, string>[] } {
+export function pickMessage(moments: Moment[], x: Pick<ExploreInput, "words" | "covered" | "asked" | "durationSec" | "craft">): { message: string; labels: Record<string, string>[] } {
   const labels: Record<string, string>[] = [];
   const parts = moments.map((m, i) => {
     const order = shuffled(m.concepts, `${m.at}:${m.concepts.map((c) => c.idea).join("|")}`);
@@ -139,7 +142,7 @@ export function pickMessage(moments: Moment[], x: Pick<ExploreInput, "words" | "
     const said = x.words.filter((w) => w.at >= m.at - 0.1 && w.at < m.end).map((w) => w.text).join(" ");
     return [`Moment ${i + 1}: ${t1(m.at)} to ${t1(m.end)} s, ${covered ? "over covered footage (the dark field)" : "on camera"}.${m.why ? ` ${m.why}` : ""}`, `Said: "${said}"`, ...order.map((c, k) => `${k + 1}. ${c.idea}`)].join("\n");
   });
-  const head = [x.asked.trim() ? `What the person asked for: """${x.asked.trim().slice(0, 600)}"""` : "", `The video is ${t1(x.durationSec)} s long.`].filter(Boolean).join("\n");
+  const head = [x.asked.trim() ? `What the person asked for: """${x.asked.trim().slice(0, 600)}"""` : "", `The video is ${t1(x.durationSec)} s long.`, x.craft ? `From SOCIA's own editing guide, not from the person:\n${x.craft.choose}` : ""].filter(Boolean).join("\n");
   return { message: `${head}\n\n${parts.join("\n\n")}`, labels };
 }
 
@@ -195,12 +198,13 @@ Design like a senior motion designer: one idea, clear hierarchy, motion that car
 Answer with JSON only: {"spec":{...}}`;
 
 /** What execute is given for one moment. */
-export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; /** the head band is the assumed middle, not a measurement */ headAssumed?: boolean; look: ExploreInput["look"]; spellings: string[] };
+export type ExecuteInput = { concept: string; why: string; at: number; end: number; words: HeardWord[]; covered: boolean; head: Band | null; /** the head band is the assumed middle, not a measurement */ headAssumed?: boolean; look: ExploreInput["look"]; spellings: string[]; craft?: string };
 
 export function executeMessage(x: ExecuteInput, errors?: string[], revision?: { spec: unknown; note: string }): string {
   return [
     `The concept: ${x.concept}`,
     x.why ? `Why this moment: ${x.why}` : "",
+    x.craft ?? "",
     `The moment runs ${t1(x.at)} to ${t1(x.end)} s in the video: dur is at most ${(x.end - x.at).toFixed(2)} s. ${x.covered ? "It is over covered footage: the dark field, no picture." : "The person is on camera."}`,
     !x.covered ? (x.head && x.headAssumed ? `The head's position was not measured: keep every layer above ${x.head.top.toFixed(2)} or below ${x.head.bottom.toFixed(2)} of the frame's height.` : x.head ? `The head is ${x.head.top.toFixed(2)} to ${x.head.bottom.toFixed(2)} of the frame's height: keep every layer above or below it.` : "The head's position was not measured: keep layers to y 0.1 to 0.3 or 0.66 to 0.8.") : "",
     `The look: ${x.look.name}, accent ${x.look.accent}.${x.spellings.length ? ` The brand is spelled ${x.spellings.join(", ")}.` : ""}`,

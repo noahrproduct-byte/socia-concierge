@@ -192,6 +192,12 @@ export function coverAndSpell(edl: Edl, rows: { id: string; card?: ClipCard | nu
   return spellings.length ? spelled({ ...covered, spellings }) : covered;
 }
 
+/** Whether a stretch of a clip holds footage that must not be seen: for footage about to be laid over the talking. */
+export function mustNotShow(rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], prompt?: string | null): (clipId: string, from: number, to: number) => boolean {
+  const terms = hideTerms(prompt ?? null), spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, terms, r.transcript?.words)] as const));
+  return (clipId, from, to) => (spans.get(clipId) ?? []).some((s) => s.start < to && s.end > from);
+}
+
 /** The brand's spelling applied to the cut's text lines, graphics and post caption (captions apply it as they draw). */
 export function spelled(edl: Edl): Edl {
   const names = edl.spellings ?? [];

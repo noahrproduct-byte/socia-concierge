@@ -312,8 +312,10 @@ describe("the harness and buildFromBrief compose the decision step the same way"
 
   it("the cut is filled, finished and asked for again exactly as the server does it", () => {
     // fillCut to the brief's floor, then finishCut on the filled segments, then the quiet shots' volume.
-    expect(build).toContain("fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) })");
-    expect(harness).toContain("fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() })");
+    expect(build).toContain("fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set([...takes.repeats.keys(), ...(edl.broll ?? []).map((b) => b.clipId)]) })");
+    expect(harness).toContain("fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) })");
+    expect(build).toContain("replaceCut(edl, settleOver(edl, forEdl, mustNotShow(usable, prompt)));");
+    expect(harness).toContain("settleOver(executed.edl, forEdl)");
     expect(build).toContain("const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);");
     expect(harness).toContain("const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);");
     for (const line of ["Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, ", "edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));", "edl.cleanSound = true;"]) {

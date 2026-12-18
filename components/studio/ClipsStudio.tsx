@@ -37,7 +37,7 @@ import QuickEdit from "./QuickEdit";
 import { measureHeads } from "@/lib/studioClips/measureHeads";
 import NicheScanCard from "@/components/NicheScanCard";
 
-type Meta = { limits: { clipsPerProject: number; footageMinutes: number; uploadMb: number }; usage: UsageSnapshot | null; transcription: boolean; autoBuild: boolean };
+type Meta = { limits: { clipsPerProject: number; footageMinutes: number; uploadMb: number }; usage: UsageSnapshot | null; transcription: boolean; autoBuild: boolean; designs: boolean };
 
 // The video builder pulls in Remotion; load it only when a post is opened for building.
 const ClipBuilder = dynamic(() => import("./ClipBuilder"), { ssr: false, loading: () => <div className="ov-card st-progress"><ul><li className="on"><i />Opening the video builder</li></ul></div> });
@@ -119,7 +119,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const j = await res.json().catch(() => null);
     if (res.status === 503 && j?.migration) { setMigration(j.error); return; }
     if (!res.ok) { setNotice(j?.error ?? "Couldn't load your projects."); return; }
-    setMeta({ limits: j.limits, usage: j.usage ?? null, transcription: Boolean(j.transcription), autoBuild: Boolean(j.features?.autoBuild) });
+    setMeta({ limits: j.limits, usage: j.usage ?? null, transcription: Boolean(j.transcription), autoBuild: Boolean(j.features?.autoBuild), designs: Boolean(j.features?.designs) });
     setProjects(j.projects ?? []);
   }, []);
 
@@ -579,7 +579,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             projectId={project?.id ?? null}
             understood={footageUnderstood(project)}
             canTranscribe={meta ? meta.transcription : null}
-            canPicture={meta ? meta.autoBuild : null}
+            canPicture={meta ? meta.autoBuild : null} designs={Boolean(meta?.designs)}
             drag={drag}
             onPick={(files) => incoming(files)}
             onRemove={(c) => void removeClip(c)}

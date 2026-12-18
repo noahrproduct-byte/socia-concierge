@@ -9,8 +9,9 @@ import type { Edl } from "@/lib/studioClips/types";
  * gone with the first save that is not SOCIA's own.
  * running: a design step holds the cut (since `at`). designed: its moments are written and their review is due.
  * done: finished, whether reviewed, left clean, or failed: a cut is designed once and never paid for twice.
+ * skipped: the person chose no graphics for this video, so nothing was designed. Made again, it may be.
  */
-export type MotionRun = { state: "fresh" | "running" | "designed" | "done"; at: string };
+export type MotionRun = { state: "fresh" | "running" | "designed" | "done" | "skipped"; at: string };
 
 /** A design step runs well inside the route's five minutes; one still "running" after this was cut off, and is over. */
 export const RUN_STALE_MS = 6 * 60_000;
@@ -48,7 +49,7 @@ export const savedBy = (v: unknown): SavedBy | undefined => (v === "make" || v =
  * person's takes it away. A design that has started, finished or failed keeps its record through every save.
  */
 export function runAfterSave(stored: MotionRun | undefined, by: SavedBy | undefined, untouched: boolean, at: string): MotionRun | undefined {
-  if (stored && stored.state !== "fresh") return stored;
+  if (stored && stored.state !== "fresh" && !(stored.state === "skipped" && by === "make")) return stored;
   if (by === "make" && (stored || untouched)) return { state: "fresh", at };
   return by === "socia" ? stored : undefined;
 }

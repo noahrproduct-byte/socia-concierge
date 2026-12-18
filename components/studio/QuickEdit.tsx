@@ -72,11 +72,12 @@ import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
 import {
-  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch, wantsPictures,
+  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, startCreative, styleSettings, themePatch, drawsPictures, wantsPictures,
   type Creative, type CreativeKey,
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
+import { designMade } from "./designMade";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
@@ -158,7 +159,7 @@ function markPlanLeft(projectId: string) {
   } catch { /* storage off: it stays out for this visit */ }
 }
 
-export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, cardOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
+export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, designs = false, drag, onPick, onRemove, understand, hookLineOf, cardOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
   viewerId: string;
   /** the clips as ClipsStudio tracks them (their measuring and upload); empty before anything is added */
   locals: LocalClip[];
@@ -171,6 +172,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   canTranscribe: boolean | null;
   /** the plan includes a cut made by SOCIA from what is in the clips (several clips, a reference, a voiceover); null: not known yet */
   canPicture: boolean | null;
+  /** SOCIA designs the animations while it makes the video, so it can decide whether there are any */
+  designs?: boolean;
   /** a file is being dragged over the page */
   drag: boolean;
   onPick: (files: File[]) => void;
@@ -350,10 +353,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     reference: ref ? { durationSec: ref.durationSec, cuts: ref.cuts, speech: Boolean(ref.words?.length) } : null,
     clips: footageCount ? { count: footageCount } : null,
   }), [prompt, promptIsSocias, handed?.style, ref, footageCount]);
-  const creative: Creative = settingsInForce(rec.creative, mine);
+  const creative: Creative = settingsInForce(startCreative(rec.creative, designs), mine);
   const setSetting = <K extends CreativeKey>(k: K, v: Creative[K]) => setMine((m) => ({ ...m, [k]: v }));
   const resetSettings = () => { setMine({}); setLookPicked(false); };
-  const scenesOn = creative.graphics !== "off";
+  const scenesOn = drawsPictures(creative.graphics);
 
   // ---- the voiceover (components/studio/VoiceoverAsk.tsx) --------------------------
   const [voiceOn, setVoiceOn] = useState(false);
@@ -626,7 +629,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         musicIn.current = null;
       }
       setStep(null);
-      const scenes = choice.creative.graphics !== "off";
+      const scenes = drawsPictures(choice.creative.graphics);
       const opts = { scenes, behind: choice.behind, split: choice.split, skin: choice.skin, sound: choice.sound, beat: followBeat ? beat : null, moments };
       const cut = viaPicture.current ? quickLook(start, chosen, data.sources, opts) : quickCut(start, chosen, data.sources, opts);
       let made = cut.edl;
@@ -740,6 +743,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         // Made again without a voiceover: the one this cut has is switched off (it stays with the cut, to switch back on in the editor).
         const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false, by: "make" }) });
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
+      }
+      // SOCIA's own animations, designed for this kind of video, before it watches the video and shows it.
+      if (data.designFirst) {
+        const d = await designMade({ ...data, build: { ...build, edl: kept }, music, voice }, { none: choice.creative.graphics === "off", signal, onStep: setStep });
+        kept = d.edl; build = { ...build, edl: kept };
+        if (d.designed) aiNotes.push(`${d.designed} animation${d.designed === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
+        else if (d.failed) aiNotes.push("The animations couldn't be designed this time, so this video has none.");
+        setStep(null);
       }
       const statsOf = (e: Edl) => quickStats(viaPicture.current ? rawOf(e, data.sources) : base.current!, e, wordsById);
       let st = statsOf(kept);
@@ -883,7 +894,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const fxBox = (disabled: boolean) => (
     <details className="qe-fx" open={fxPick.length > 0 || undefined}>
-      <summary>Motion effects <span>{!scenesOn ? "None. Set Animated graphics to A few or Lots to use them." : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
+      <summary>Motion effects <span>{!scenesOn ? `${creative.graphics === "auto" ? "SOCIA decides" : "None"}. Set Animated graphics to A few or Lots to choose your own.` : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
       <EffectTiles on={fxPick} disabled={disabled || !scenesOn} onPress={toggleFx} />
       <small>Pick up to four. Each is used once, on the moment it fits best. Pick none and SOCIA decides.</small>
     </details>
@@ -948,7 +959,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       </div>
       {chips("pace", "Editing pace", PACES)}
       {chips("focus", "What leads", FOCUSES)}
-      {chips("graphics", "Animated graphics", GRAPHICS)}
+      {chips("graphics", "Animated graphics", designs ? GRAPHICS : GRAPHICS.filter(([id]) => id !== "auto"))}
       {chips("durationSec", "Length", DURATIONS.map((d) => [d, d ? `${d} s` : "SOCIA decides"] as const))}
       <label className="qe-check"><input type="checkbox" checked={scenesOn && soundOn} disabled={disabled || !scenesOn} onChange={(e) => pickSound(e.target.checked)} /> Sound effects: a short sound as each graphic lands</label>
       {fxBox(disabled)}

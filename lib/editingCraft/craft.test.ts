@@ -1,0 +1,136 @@
+// One guide to every kind of video, read by every creative step: whole, resting on sources that exist, and absent from
+// every request while its switch is off.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const create = vi.fn();
+vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: (...a: unknown[]) => create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
+vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
+import * as seed from "@/lib/editingKnowledge/seed/techniques";
+import { FORMATS } from "@/lib/editingKnowledge/style";
+import { exploreMessage, executeMessage, pickMessage, type ExploreInput } from "@/lib/motionSpec/prompts";
+import { opportunityEdl } from "@/lib/studioClips/analysis";
+import { revalidateEdl, validateEdl } from "@/lib/studioClips/edl";
+import { HOUSE_PACING } from "@/lib/studioClips/houseStyle";
+import { makeReviewMessage } from "@/lib/studioClips/makeReviewModel";
+import { FIXTURE_ACCT, FIXTURE_BRIEF, FIXTURE_CLIPS, FIXTURE_OPP } from "@/lib/studioClips/opportunityEdl.fixtures";
+import { EDIT_STYLES } from "@/lib/studioClips/profiles";
+import { picturesFor } from "@/lib/studioClips/visualsModel";
+import { craftOn } from "./flag";
+import { CUT_CRAFT, designCraft, graphicsCraft, reviewCraft } from "./guide";
+import { CARRIERS, KIND_IDS, KINDS, type Kind } from "./kinds";
+import { cleanRead, type VideoRead } from "./read";
+
+const READ: VideoRead = { kind: "skit", carrier: "joke", aim: "Make pizza workers laugh.", why: "Two people act out a bit." };
+const library = new Set(Object.values(seed).flatMap((v) => (Array.isArray(v) ? (v as { technique?: { id: string } }[]).flatMap((x) => (x.technique ? [x.technique.id] : [])) : [])));
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the table", () => {
+  it("rests only on techniques the library has and Reels the study numbered", () => {
+    expect(library.size).toBeGreaterThan(200);
+    for (const id of KIND_IDS) {
+      const k = KINDS[id];
+      expect(k.from.techniques.filter((t) => !library.has(t)), id).toEqual([]);
+      expect(k.from.reels.filter((n) => n < 1 || n > 94), id).toEqual([]);
+      expect(k.from.techniques.length + k.from.reels.length, id).toBeGreaterThan(0);
+      if (!k.from.reels.length) expect((k as Kind).judgement, id).toBeTruthy();
+    }
+  });
+  it("covers every content format, house genre and editing style there is", () => {
+    const all = KIND_IDS.map((id) => KINDS[id]);
+    expect(FORMATS.filter((f) => !all.some((k) => (k.formats as readonly string[]).includes(f)))).toEqual([]);
+    expect(Object.keys(HOUSE_PACING).filter((g) => !all.some((k) => (k.genres as readonly string[]).includes(g)))).toEqual([]);
+    expect(Object.keys(EDIT_STYLES).filter((s) => !all.some((k) => k.style === s))).toEqual([]);
+    expect(Object.keys(CARRIERS).filter((c) => !all.some((k) => k.carrier === c))).toEqual([]);
+  });
+  it("says how each kind is told apart, made and got wrong", () => {
+    for (const id of KIND_IDS) {
+      const k = KINDS[id];
+      for (const t of [k.label, k.tell, k.job, k.story, k.cut, k.text, k.graphics, k.sound]) expect(t.length, id).toBeGreaterThan(4);
+      expect(k.faults.length, id).toBeGreaterThanOrEqual(3);
+      expect(CUT_CRAFT).toContain(`${id} (${k.label})`);
+    }
+  });
+});
+
+describe("the read", () => {
+  it("is kept whole, bounded, and refused when it names no kind", () => {
+    expect(cleanRead(READ)).toEqual(READ);
+    expect(cleanRead({ ...READ, also: "skit" })).toEqual(READ);
+    expect(cleanRead({ ...READ, also: "" })).toEqual(READ);
+    expect(cleanRead({ ...READ, also: "food" })).toEqual({ ...READ, also: "food" });
+    expect(cleanRead({ ...READ, aim: "x".repeat(900) })!.aim).toHaveLength(200);
+    for (const bad of [null, "skit", {}, { ...READ, kind: "nope" }, { ...READ, carrier: "nope" }, { ...READ, kind: "toString" }]) expect(cleanRead(bad)).toBeUndefined();
+  });
+  it("stays on the cut through making and saving", () => {
+    const clips = [{ id: "a", position: 0, durationSec: 20, words: null, silences: null, hasSpeech: false }] as unknown as Parameters<typeof validateEdl>[1];
+    const { edl } = validateEdl({ segments: [{ clipId: "a", in: 0, out: 6 }], text: [], read: READ } as unknown as Parameters<typeof validateEdl>[0], clips);
+    expect(edl.read).toEqual(READ);
+    expect(revalidateEdl(edl, clips).edl.read).toEqual(READ);
+    const { read: _r, ...plain } = edl; void _r;
+    expect("read" in revalidateEdl(plain as typeof edl, clips).edl).toBe(false);
+  });
+});
+
+describe("the switch", () => {
+  it("is off unless it is on for everyone or for this account", () => {
+    expect(craftOn("me")).toBe(false);
+    vi.stubEnv("STUDIO_CRAFT", "accounts"); vi.stubEnv("STUDIO_CRAFT_ACCOUNTS", "you, me");
+    expect([craftOn("me"), craftOn("them"), craftOn(null)]).toEqual([true, false, false]);
+    vi.stubEnv("STUDIO_CRAFT", "1");
+    expect(craftOn(null)).toBe(true);
+  });
+  describe("the cut", () => {
+    beforeEach(() => { create.mockReset(); create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ segments: [] }) }], usage: {} }); });
+    const asked = async () => { await opportunityEdl(FIXTURE_OPP, FIXTURE_CLIPS, FIXTURE_ACCT, undefined, FIXTURE_BRIEF, null, "talking"); return create.mock.calls.at(-1)![0] as { system: unknown; output_config: { format: { schema: { properties: Record<string, unknown>; required: string[] } } } }; };
+    it("is asked for neither the kind nor footage over speech with it off", async () => {
+      const p = await asked();
+      expect(JSON.stringify(p)).not.toMatch(/How professionals edit each kind|shown while someone keeps talking/);
+      expect(p.output_config.format.schema.properties).not.toHaveProperty("read");
+      expect(p.output_config.format.schema.properties).not.toHaveProperty("over");
+    });
+    it("decides the kind first with it on, in the same one call", async () => {
+      vi.stubEnv("STUDIO_CRAFT", "1");
+      const p = await asked();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(p.system)).toContain("How professionals edit each kind of video");
+      expect(Object.keys(p.output_config.format.schema.properties)[0]).toBe("read");
+      expect(p.output_config.format.schema.required).toEqual(expect.arrayContaining(["read", "over"]));
+    });
+  });
+  it("leaves the graphics request as it was without a guide, and adds it apart from the person's words with one", async () => {
+    create.mockReset(); create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: "{}" }], usage: {} });
+    const said = [{ text: "hello", key: "a:0", sec: 0 }];
+    await picturesFor(said, "make it fun", "me");
+    await picturesFor(said, "make it fun", "me", [], false, undefined, graphicsCraft(READ));
+    const [off, on] = create.mock.calls.map((c) => (c[0] as { messages: { content: string }[] }).messages[0].content);
+    expect(on.startsWith(off)).toBe(true);
+    expect(on.slice(off.length)).toMatch(/^\n\nFrom SOCIA's own editing guide, not from the person editing:/);
+  });
+  it("leaves the designer's messages and the final check as they were without one", () => {
+    const x: ExploreInput = { asked: "", words: [], shots: [], covered: [], existing: [], look: { name: "n", accent: "#fff", font: "f" }, spellings: [], durationSec: 10 };
+    const craft = { choose: graphicsCraft(READ), draw: designCraft(READ) };
+    expect(exploreMessage(x)).not.toContain("editing guide");
+    expect(exploreMessage({ ...x, craft })).toContain("Make pizza workers laugh.");
+    expect(JSON.stringify(pickMessage([], x))).not.toContain("editing guide");
+    expect(JSON.stringify(pickMessage([], { ...x, craft }))).toContain("editing guide");
+    void executeMessage; void makeReviewMessage;
+  });
+});
+
+describe("every later step", () => {
+  it("is told the kind, its own part of the guide, and what ruins it, for every kind", () => {
+    for (const kind of KIND_IDS) {
+      const read: VideoRead = { kind, carrier: KINDS[kind].carrier, aim: "A.", why: "B" }, k = KINDS[kind];
+      expect(graphicsCraft(read)).toContain(k.graphics);
+      expect(designCraft(read)).toContain(k.graphics);
+      for (const f of k.faults) { expect(graphicsCraft(read)).toContain(f); expect(reviewCraft(read)).toContain(f); }
+    }
+  });
+  it("decides the kind itself, from all of them, where the cut holds none", () => {
+    for (const t of [graphicsCraft(null), reviewCraft(undefined)]) for (const id of KIND_IDS) expect(t).toContain(KINDS[id].label);
+    expect(designCraft(null)).toBe("");
+  });
+  it("speaks for both kinds where a video is two", () => {
+    const t = reviewCraft({ ...READ, also: "food" });
+    expect(t).toContain(KINDS.food.faults[0]); expect(t).toContain(KINDS.skit.faults[0]);
+  });
+});

@@ -25,7 +25,7 @@ import { VOICE_WPS } from "./voiceover";
 
 export const PACES = [["auto", "SOCIA decides"], ["calm", "Calm"], ["steady", "Steady"], ["fast", "Fast"]] as const;
 export const FOCUSES = [["auto", "SOCIA decides"], ["person", "The person talking"], ["screen", "The product or screen"], ["balanced", "Both"]] as const;
-export const GRAPHICS = [["off", "None"], ["some", "A few"], ["lots", "Lots"]] as const;
+export const GRAPHICS = [["auto", "SOCIA decides"], ["off", "None"], ["some", "A few"], ["lots", "Lots"]] as const;
 export const COLOURS = [["style", "The style's own"], ["natural", "Natural"], ["warm", "Warm"], ["cinematic", "Cinematic"], ["bright", "Bright and punchy"]] as const;
 export const DURATIONS = [0, 15, 30, 45, 60] as const;
 /** What plays under the cut. "match" and "similar" use the reference's measured music (lib/music/referenceMusic.ts). */
@@ -70,7 +70,13 @@ export const DEFAULT_CREATIVE: Creative = {
  * only when graphics are on (the graphics control or a chosen style turned them on; they start off) and the clips
  * have words to draw from. Pure.
  */
-export const wantsPictures = (c: Pick<Creative, "graphics">, anyWords: boolean): boolean => c.graphics !== "off" && anyWords;
+export const wantsPictures = (c: Pick<Creative, "graphics">, anyWords: boolean): boolean => drawsPictures(c.graphics) && anyWords;
+
+/** The picture graphics were asked for. "SOCIA decides" asks for none of them: its own designer chooses what the kind of video needs (lib/editingCraft), and may choose nothing. */
+export const drawsPictures = (g: Graphics): boolean => g === "some" || g === "lots";
+
+/** The settings before the person touches them. Where SOCIA designs its graphics while it makes the video (`designs`, STUDIO_CRAFT), it decides whether there are any. */
+export const startCreative = (rec: Partial<Creative>, designs: boolean): Partial<Creative> => (designs ? { graphics: "auto", ...rec } : rec);
 
 /** Colour grades, from the shipped themes (cinematic and energetic) and two plain ones. Letterbox off: it would crop a vertical video. */
 const GRADES: Record<Exclude<Colour, "style">, Record<string, number>> = {

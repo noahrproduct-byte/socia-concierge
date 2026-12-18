@@ -7,7 +7,11 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { rateHit } from "@/lib/oauth/runtime";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, isOwnCutIdx, loadBuildRow, markMotionRun, writeMotionScenes } from "@/lib/studioClips/server";
-import { motionDue, runOf } from "@/lib/motionSpec/run";
+import { isMakeSave, motionDue, runOf } from "@/lib/motionSpec/run";
+import { carriedDesigns } from "@/lib/motionSpec/carry";
+import { craftOn } from "@/lib/editingCraft/flag";
+import { designCraft, graphicsCraft } from "@/lib/editingCraft/guide";
+import { cleanRead } from "@/lib/editingCraft/read";
 import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import { explore, execute, exploreInput, motionScenes, motionSpecOn, placeMotion, reviewMoments, revise, type Executed, type MotionFrame } from "@/lib/motionSpec/server";
 import { picked } from "@/lib/motionSpec/prompts";
@@ -25,6 +29,8 @@ export const maxDuration = 300;
 // POST { step: "review", frames: [{ t, why, data, seq? }] } -> { edl, verdicts } | { off: true } | { done: true }
 //   Frames of each designed moment, drawn from the composition in the editor: one review, keep, remove or one
 //   revision each, written the same way. A moment is reviewed once.
+// POST { step: "skip" } -> { done: true }: the person chose no graphics for this video.
+// With by: "make" the make screen runs the steps itself, before SOCIA's check of the finished video (STUDIO_CRAFT).
 // Where the cut has got to is on it (lib/motionSpec/run.ts): a design runs once, a reload or second tab waits for it
 // and takes its result, and a design whose review is due is reviewed even after a reload. A step that fails is over:
 // the cut is never designed (or paid for) twice; the automatic check then runs as it would without designs.
@@ -50,9 +56,9 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
   if (!motionSpecOn(ctx.ownerId)) return NextResponse.json({ off: true });
-  const body = (await req.json().catch(() => null)) as { step?: unknown; frames?: unknown } | null;
-  const step = body?.step === "review" ? "review" : body?.step === "design" ? "design" : null;
-  if (!step) return NextResponse.json({ error: "Say which step: design or review." }, { status: 400 });
+  const body = (await req.json().catch(() => null)) as { step?: unknown; frames?: unknown; by?: unknown } | null;
+  const step = body?.step === "review" ? "review" : body?.step === "design" ? "design" : body?.step === "skip" ? "skip" : null;
+  if (!step) return NextResponse.json({ error: "Say which step: design, review or skip." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
   const wsId = ctx.workspace?.id ?? null;
   const now = () => new Date().toISOString();
@@ -84,7 +90,21 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     // SOCIA's own cut only (the person's own cuts are never designed over), for both steps.
     if (isOwnCutIdx(row.opportunity_idx)) return NextResponse.json({ done: true });
     const due = motionDue(edl);
+    // The person chose no graphics: nothing is designed, now or when the video is opened in the editor. Free.
+    if (step === "skip") {
+      if (due === "design" && data.motionDesign) await markMotionRun(ctx.client, ctx.ownerId, wsId, id, { state: "skipped", at: now() });
+      return NextResponse.json({ done: true });
+    }
     if (step === "design") {
+      // Made again after it was designed: the designs already paid for go back on the footage they were drawn for. Free.
+      if (due == null && body?.by === "make" && craftOn(ctx.ownerId) && isMakeSave(edl) && runOf(edl)?.state === "done") {
+        const was = (edl.scenes ?? []).some((s) => s.motion) ? null : [...(row.edl_history ?? [])].reverse().find((h) => (h.scenes ?? []).some((s) => s.motion));
+        const back = was ? carriedDesigns(was, edl) : [];
+        if (!back.length) return NextResponse.json({ done: true });
+        const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
+        const out = await writeMotionScenes(ctx.client, ctx.ownerId, wsId, id, edl, placeMotion(edl, back, clips), { state: "done", at: now() }, Object.fromEntries(clips.map((c) => [c.id, c.words])));
+        return NextResponse.json(out ? { edl: out, made: back.length } : { done: true });
+      }
       // Designed already (a reload between the steps): the editor goes on to the review. Under way: wait for it.
       if (due === "review") return NextResponse.json({ edl });
       if (due === "wait") return await waitPast("wait");
@@ -109,7 +129,8 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
 
     const clips = data.sources.map((s) => ({ id: s.clipId, words: s.words ?? null, durationSec: s.durationSec }));
     const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
-    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "", heads: headSpans(edl, data.sources) });
+    const read = cleanRead(edl.read);
+    const x = exploreInput(edl, clips, { asked: edl.brief ? storedAskedOf(edl.brief) ?? "" : "", heads: headSpans(edl, data.sources), ...(craftOn(ctx.ownerId) ? { craft: { choose: graphicsCraft(read), draw: designCraft(read) } } : {}) });
     const call = { ownerId: ctx.ownerId };
 
     if (step === "design") {
@@ -132,7 +153,7 @@ export const POST = withSteps("motion_design", async (req: Request, { params }: 
     // Frames are matched to moments by time (ids are the stored cut's, and a save renumbers them).
     const inMoment = (f: MotionFrame) => due2.find((s) => f.t >= s.atSec! - 0.05 && f.t <= s.atSec! + s.dur + 0.05);
     const seen = frames.flatMap((f) => { const s = inMoment(f); return s ? [{ ...f, seq: s.id }] : []; });
-    const verdicts = seen.length ? await reviewMoments(due2, seen, Object.fromEntries(due2.map((s) => [s.id, s.motion!.why ?? ""])), call) : [];
+    const verdicts = seen.length ? await reviewMoments(due2, seen, Object.fromEntries(due2.map((s) => [s.id, s.motion!.why ?? ""])), call, x.craft?.draw) : [];
     // Revisions in parallel; one that fails leaves its moment as it was.
     const next = (await Promise.all(designed.map(async (s): Promise<EdlScene | null> => {
       const v = verdicts.find((y) => y.id === s.id);

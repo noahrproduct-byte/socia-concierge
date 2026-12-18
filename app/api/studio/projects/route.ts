@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getEntitlements, getUsage, canUseFeature } from "@/lib/entitlements";
 import { requireFeature } from "@/lib/planGuard";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
-import { listProjects, createProject, copyClipsInto, studioLimits } from "@/lib/studioClips/server";
+import { listProjects, createProject, copyClipsInto, studioLimits, designFirstOn } from "@/lib/studioClips/server";
 import { transcriptionConfigured } from "@/lib/transcribe";
 import { errorResponse } from "@/lib/dbError";
 import { withCredits } from "@/lib/credits/usage";
@@ -23,7 +23,7 @@ export async function GET() {
     return NextResponse.json({
       projects, limits: studioLimits(ent), usage: usage.content_build, transcription: transcriptionConfigured(),
       // Make This Video (Phase B) is a Growth/Pro feature; the UI shows a plan note otherwise.
-      features: { autoBuild: canUseFeature(ent, "auto_build") }, videoBuilds: usage.video_builds,
+      features: { autoBuild: canUseFeature(ent, "auto_build"), ...(designFirstOn(ctx.ownerId) ? { designs: true } : {}) }, videoBuilds: usage.video_builds,
     });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

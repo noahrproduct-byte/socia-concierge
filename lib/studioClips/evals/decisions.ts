@@ -73,6 +73,7 @@ import { QUIET_ROOM_VOLUME } from "../teach";
 import { clipLabel } from "../types";
 import { editSpeech, paceAsked, speechNote } from "../speech";
 import { linesAfterCut } from "../lineTiming";
+import { settleOver } from "../overSpeech";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -520,7 +521,7 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   const floor = Math.min(10, genreMin, footageSec * 0.5);
   const secondCall = footageSec >= 6 && len < floor;
   // Every distinct clip in the cut while there is room, and the cut long enough to be a post (buildFromBrief).
-  const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() });
+  const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(r.clips.find((x) => x.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
   edl.text = linesAfterCut(edl, { ...edl, segments: filled.segments });
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, settingsOf(r.parts)));
@@ -539,7 +540,8 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   Object.assign(edl, asNewCut(mine, { brief: askedOf(r.parts) }));
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const executed = executeDecided(edl, decided, words, knowledge?.pkg ?? null);
-  const out = executed.edl;
+  // server.ts: footage over the talking on its words for the last time (overSpeech.ts).
+  const out = settleOver(executed.edl, forEdl);
   // server.ts afterAsks: the plan made again over the same package with the look asks on the ladder; a record only.
   const afterAsks = r.planned && knowledge && executed.asked?.length ? afterAsksEntry(r.planned, planTechniques({ pkg: { ...knowledge.pkg, decisions: decisionsAfterAsks(knowledge.pkg.decisions, executed.asked) }, classification: { style: r.before ?? null, format: r.filled?.format ?? null }, footage: footageForRetrieval({ clips: decideClipsOf(offered) }).counts, objective: Boolean(r.filled?.objective), lookKept: false, personSpoke: personSaid(r.parts) || Boolean(r.parts.expanded?.trim()) }), executed.asked.length) : null;
   if (afterAsks) executed.properties.push(afterAsks);
