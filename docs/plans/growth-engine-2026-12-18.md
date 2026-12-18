@@ -72,7 +72,8 @@ Business API, and whether a trial counts toward the 100-post limit.
 - **Named numbers.** Interactions on Instagram and Facebook, views on YouTube and TikTok. Where the test was meant to
   be judged by something else, such as visits, the screen shows both.
 - **Low numbers wait.** Results are today's totals, so a newer post is at a disadvantage. "Didn't work" needs three posts
-  at least two weeks old. Until then it is "below your usual so far".
+  at least two weeks old. Until then it is "below your usual so far". The rule sits in `lib/experiments.ts`, so the
+  Strategy page, reports, the plan writer and the Manager all give the same answer.
 - **Growth lines** need five posts in each period, a move of a fifth, and a difference wider than the posts' own spread
   (a rank test at one in twenty). Under ten posts the line says the sample is small. Reels are compared a week after
   posting where the daily readings exist; only then can SOCIA call a fall.

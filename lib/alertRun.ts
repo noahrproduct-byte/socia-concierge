@@ -25,6 +25,7 @@ import { recentPlanOutcomes, loadDestinationsLite } from "./planOutcomesLoad";
 import { measureDestination, resultLine, PLATFORM_NAME } from "./postResults";
 import { igBreakoutPosts, fbBreakoutPosts, ttBreakoutPosts } from "./breakoutPosts";
 import type { FbPost } from "./facebookSync";
+import { trialReelsByMedia } from "./publishing/db";
 import type { Platform } from "./publishing/types";
 import { recordAlerts, alertsEnabled } from "./alerts";
 import { getEntitlements, canUseFeature, type Entitlements } from "./entitlements";
@@ -271,7 +272,7 @@ async function crossPlatformFor(svc: Supa, userId: string, workspaceId: string |
     const posts = (data ?? []) as { id: string; caption: string | null }[];
     if (posts.length) {
       const dests = await loadDestinationsLite(svc, posts.map((p) => p.id));
-      const sources = { instagram: igMedia.length ? igMedia : null, facebook: fbPosts.length ? fbPosts : null, youtube: null, youtubeRecent: null };
+      const sources = { instagram: igMedia.length ? igMedia : null, facebook: fbPosts.length ? fbPosts : null, youtube: null, youtubeRecent: null, trials: new Set((await trialReelsByMedia(svc, userId, igMedia.flatMap((m) => (m.id ? [m.id] : [])))).keys()) };
       const items: CrossPlatformItem[] = [];
       for (const p of posts) {
         const published = dests.filter((d) => d.postId === p.id && d.status === "published" && d.externalPostId && !d.deletedAt && (d.platform === "instagram" || d.platform === "facebook"));

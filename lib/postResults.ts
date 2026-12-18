@@ -54,8 +54,8 @@ export type Measurement = {
   median: number | null;
   multiplier: number | null;
   sampleSize: number;
-  /** A Trial Reel: its number stands alone. */
-  trial?: true;
+  /** Not one of the account's own normal posts, so its number stands alone. */
+  apart?: "trial" | "collab";
 };
 
 const unmeasured = (platform: Platform, externalPostId: string, metric: Measurement["metric"], med: number | null, sampleSize: number): Measurement => ({
@@ -72,13 +72,13 @@ export function measureDestination(platform: Platform, externalPostId: string, s
   if (platform === "instagram") {
     const media = sources.instagram ?? [];
     // The usual is the account's own normal posts: a collab post is another account's, and a Trial Reel has another audience.
-    const trial = sources.trials?.has(externalPostId) ?? false;
     const dated = media.filter((m) => m.timestamp && !m.collab_owner && !(m.id && sources.trials?.has(m.id)));
     const b = baseline(dated.map(interactionsTotal));
     const hit = media.find((m) => m.id === externalPostId);
     if (!hit) return unmeasured(platform, externalPostId, "interactions", b.median, b.sampleSize);
     const value = interactionsTotal(hit);
-    return { platform, externalPostId, found: true, metric: "interactions", value, views: hit.insights?.views ?? null, median: b.median, multiplier: b.median && !trial ? value / b.median : null, sampleSize: b.sampleSize, ...(trial ? { trial: true as const } : {}) };
+    const apart = sources.trials?.has(externalPostId) ? "trial" as const : hit.collab_owner ? "collab" as const : null;
+    return { platform, externalPostId, found: true, metric: "interactions", value, views: hit.insights?.views ?? null, median: b.median, multiplier: b.median && !apart ? value / b.median : null, sampleSize: b.sampleSize, ...(apart ? { apart } : {}) };
   }
   if (platform === "facebook") {
     const posts = sources.facebook ?? [];
@@ -120,6 +120,8 @@ export type ResultLine = {
   early: boolean;
   /** false while the platform has not reported this post yet. */
   measured: boolean;
+  /** A Trial Reel or a collab post: a number, never a comparison. */
+  apart?: "trial" | "collab";
   /** Set when the post was deleted from the platform through SOCIA; the line is then frozen. */
   deletedAt?: string | null;
 };
@@ -140,8 +142,9 @@ export function resultLine(m: Measurement, publishedAt: string | null, now: Date
   const early = h != null && h < SETTLE_HOURS;
   const when = early ? ` so far (${Math.max(1, Math.round((h ?? 0) / 24))} day${Math.round((h ?? 0) / 24) === 1 ? "" : "s"} after posting)` : "";
   const n = m.value.toLocaleString("en-US");
-  if (m.trial) {
-    return { text: `${n} ${unit}${when}. Instagram shows a Trial Reel to people who don't follow you first, so it isn't compared with your usual posts.`, short: `${n} ${unit}`, multiplier: null, early, measured: true };
+  if (m.apart) {
+    const why = m.apart === "trial" ? "Instagram shows a Trial Reel to people who don't follow you first" : "Another account posted this one with you";
+    return { text: `${n} ${unit}${when}. ${why}, so it isn't compared with your usual posts.`, short: `${n} ${unit}`, multiplier: null, early, measured: true, apart: m.apart };
   }
   if (m.multiplier == null) {
     return {

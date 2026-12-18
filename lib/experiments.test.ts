@@ -4,7 +4,7 @@ import { applyEdits, normalizeStrategy, strategyLines, running } from "./strateg
 import { normalizePlanItem } from "./planItems";
 import { buildUserPrompt } from "./prompt";
 
-const t = (multiplier: number | null, over: Partial<ExperimentTest> = {}): ExperimentTest => ({ planId: "p", planCreatedAt: "2026-10-01", day: "Friday", title: "Staff Reel", state: "published", platform: "instagram", permalink: null, multiplier, early: false, ...over });
+const t = (multiplier: number | null, over: Partial<ExperimentTest> = {}): ExperimentTest => ({ planId: "p", planCreatedAt: "2026-10-01", day: "Friday", title: "Staff Reel", state: "published", platform: "instagram", permalink: null, multiplier, early: false, publishedAt: "2026-10-03T12:00:00Z", ...over });
 
 describe("an experiment's verdict is arithmetic over settled results", () => {
   it("is too early under three settled posts, and says what to do", () => {
@@ -24,6 +24,16 @@ describe("an experiment's verdict is arithmetic over settled results", () => {
   it("is not supported below 0.9x, and mixed in between", () => {
     expect(evaluateExperiment([t(0.5), t(0.8), t(1.1)]).verdict).toBe("not_supported");
     expect(evaluateExperiment([t(1.0), t(1.1), t(0.95)]).verdict).toBe("mixed");
+  });
+
+  it("gives low results two weeks before calling them, in every place that reads the verdict", () => {
+    const now = new Date("2026-10-20T12:00:00Z"), fresh = { publishedAt: "2026-10-15T12:00:00Z" };
+    const r = evaluateExperiment([t(0.6, fresh), t(0.8, fresh), t(0.7, fresh)], now);
+    expect(r.verdict).toBe("too_early");
+    expect(r.nextAction).toBe("Give the test posts two weeks before deciding.");
+    expect(evaluateExperiment([t(0.6), t(0.8), t(0.7)], now).verdict).toBe("not_supported");
+    expect(evaluateExperiment([t(0.6, { publishedAt: null }), t(0.8), t(0.7)], now).verdict).toBe("too_early");
+    expect(evaluateExperiment([t(1.6, fresh), t(1.3, fresh), t(1.4, fresh)], now).verdict).toBe("supported");
   });
 
   it("reads as evidence lines with the id, status and next step", () => {

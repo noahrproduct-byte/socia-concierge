@@ -51,11 +51,12 @@ export async function loadGrowth(ctx: Ctx, ent: Entitlements, src: Sources, bran
   ]);
   // Every Instagram post this reads, checked against SOCIA's own record of trials.
   const trials = new Set((await trialReelsByMedia(ctx.client, ctx.ownerId, [...new Set([...media.flatMap((m) => (m.id ? [m.id] : [])), ...rows.map((r) => r.media_id)])], { strict: true })).keys());
-  const yt = uploads.length ? uploads : src.yt?.topVideos ?? [], fb = src.fb?.snap.posts ?? [];
+  // Uploads that couldn't be read are left out: the caller's six newest can't stand for the channel.
+  const yt = uploads, fb = src.fb?.snap.posts ?? [];
   const tt = src.tt ? trustedTtVideos(src.tt as Parameters<typeof trustedTtVideos>[0]).videos : [];
   const readable = {
-    instagram: cutShort(media.map((m) => m.timestamp), READS.instagram, now) ?? undefined,
-    youtube: cutShort(yt.map((v) => v.publishedAt), uploads.length ? READS.youtube : 1, now) ?? undefined,
+    instagram: cutShort(media.filter((m) => !m.collab_owner).map((m) => m.timestamp), READS.instagram, now) ?? undefined,
+    youtube: cutShort(yt.map((v) => v.publishedAt), READS.youtube, now) ?? undefined,
     tiktok: cutShort(tt.map((v) => v.createdAt), READS.tiktok, now) ?? undefined,
     facebook: cutShort(fb.map((p) => p.created_time), READS.facebook, now) ?? undefined,
   };

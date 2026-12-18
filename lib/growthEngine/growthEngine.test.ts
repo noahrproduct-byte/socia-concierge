@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateExperiment, experimentPlatform, type ExperimentTest } from "../experiments";
+import { evaluateExperiment, experimentPlatform, onOnePlatform, experimentsEvidence, type ExperimentTest } from "../experiments";
 import { measureDestination, resultLine } from "../postResults";
 import type { Opportunity } from "../intel/opportunities";
 import { routeOf } from "../manager/route";
@@ -116,7 +116,7 @@ describe("atOneWeek and followerChange", () => {
 });
 
 const tests = (xs: (number | null)[]): ExperimentTest[] => xs.map((m, i) => ({ planId: `p${i}`, planCreatedAt: ago(90 - i * 7), day: "Monday", title: `Test ${i}`, state: m == null ? "scheduled" : "published", platform: "instagram", permalink: null, multiplier: m, early: false, publishedAt: m == null ? null : ago(88 - i * 7) }));
-const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs)), NOW);
+const standing = (xs: (number | null)[]) => standingOf(evaluateExperiment(tests(xs), NOW), NOW);
 
 describe("standingOf", () => {
   it("keeps an early lead apart from one that held up", () => {
@@ -128,9 +128,15 @@ describe("standingOf", () => {
   });
   it("doesn't hold a low number against a post that hasn't had time", () => {
     const low = tests([0.6, 0.8, 0.7]).map((t, i) => ({ ...t, publishedAt: ago(4 + i) }));
-    expect(standingOf(evaluateExperiment(low), NOW)).toBe("behind");
-    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(low) }], [], [], NOW);
+    expect(standingOf(evaluateExperiment(low, NOW), NOW)).toBe("behind");
+    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(low, NOW) }], [], [], NOW);
     expect(v.active[0].next).toContain("Too soon to drop it");
+    // The Strategy page, the plan writer and the Manager's evidence read the same verdict.
+    expect(experimentsEvidence([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(low, NOW) }])).not.toMatch(/Not supported|Stop this test/);
+    // Once the person ends it, it isn't shown as running.
+    const ended = testsView([{ id: "eaaa", hypothesis: "H", status: "stopped", result: evaluateExperiment(low, NOW) }], [], [], NOW);
+    expect(ended.active).toEqual([]);
+    expect(ended.results[0]).toMatchObject({ standing: "unfinished", next: "It ended below your usual, before the posts had two weeks to collect numbers." });
   });
   it("notices when something that worked stops working", () => {
     expect(standing([1.6, 1.5, 1.7, 1.4, 0.7, 0.6, 0.8])).toBe("fading");
@@ -138,21 +144,21 @@ describe("standingOf", () => {
 });
 
 describe("the words for a test", () => {
-  const view = (xs: (number | null)[]) => { const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(tests(xs)) }], [], [], NOW); return v.active[0] ?? v.results[0]; };
+  const view = (xs: (number | null)[]) => { const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(tests(xs), NOW) }], [], [], NOW); return v.active[0] ?? v.results[0]; };
   it("asks for no more posts than the verdict needs", () => {
     expect(view([1.3, null, null]).next).toBe("Post the 2 still waiting.");
     expect(view([1.3, null]).next).toBe("Post the 1 still waiting, then plan 1 more.");
     expect(view([1.3]).next).toBe("Plan 2 more. Your next weekly plan includes them.");
     const out = tests([1.3, 1.2, 1.4]); out[2] = { ...out[2], early: true };
-    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(out) }], [], [], NOW);
+    const v = testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(out, NOW) }], [], [], NOW);
     expect(v.active[0].next).toBe("Wait for the one already out to settle. That takes three days.");
   });
   it("counts what is already settling, and doesn't wait for numbers that won't come", () => {
     const now = (d: number): ExperimentTest => ({ ...tests([null])[0], state: "published", publishedAt: ago(d) });
-    const next = (ts: ExperimentTest[]) => testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(ts) }], [], [], NOW).active[0];
+    const next = (ts: ExperimentTest[]) => testsView([{ id: "eaaa", hypothesis: "H", status: "running", result: evaluateExperiment(ts, NOW) }], [], [], NOW).active[0];
     expect(next([now(1), now(2)]).next).toBe("Plan 1 more. Your next weekly plan includes it.");
     expect(next([now(40), now(41), now(42)]).next).toBe("Plan 3 more. Your next weekly plan includes them.");
-    expect(next([now(40), now(41), now(42)]).reading).toContain("3 test posts couldn't be measured");
+    expect(next([now(40), now(41), now(42)]).reading).toContain("3 test posts aren't counted");
   });
   it("never sounds sure about a few posts", () => {
     expect(view([1.3, null]).reading).toBe("1 test post measured on Instagram: 1.3× your usual interactions. SOCIA needs 3 results before it reads anything into them.");
@@ -176,7 +182,7 @@ describe("testsView", () => {
 });
 
 describe("tests that ended", () => {
-  const view = (status: string, xs: (number | null)[]) => testsView([{ id: "eaaa", hypothesis: "H", status, result: evaluateExperiment(tests(xs)) }], [], [], NOW);
+  const view = (status: string, xs: (number | null)[]) => testsView([{ id: "eaaa", hypothesis: "H", status, result: evaluateExperiment(tests(xs), NOW) }], [], [], NOW);
   it("asks for nothing more from them, and drops those nothing was posted for", () => {
     expect(view("stopped", [1, 1.1, 0.95]).results[0].next).toContain("ended without an answer");
     expect(view("stopped", [1.4, null]).results[0]).toMatchObject({ standing: "unfinished", next: "It ended before there were enough results to say." });
@@ -194,8 +200,23 @@ describe("what a result is compared with", () => {
   });
   it("doesn't compare a Trial Reel with normal posts", () => {
     const m = measureDestination("instagram", "test", src({ trials: new Set(["test"]) }));
-    expect(m).toMatchObject({ value: 150, multiplier: null, trial: true });
+    expect(m).toMatchObject({ value: 150, multiplier: null, apart: "trial" });
     expect(resultLine(m, ago(10), NOW).text).toContain("isn't compared with your usual posts");
+  });
+  it("gives a collab post no comparison, so nothing can call it a winner", () => {
+    const m = measureDestination("instagram", "c1", src());
+    expect(m).toMatchObject({ value: 1_000, multiplier: null, apart: "collab" });
+    expect(resultLine(m, ago(10), NOW).text).toContain("Another account posted this one with you");
+  });
+  it("tells a post that is settling from one that will never count", () => {
+    const test = { ...tests([null])[0], state: "published" as const, publishedAt: ago(1) };
+    const r = (platform: "instagram" | "youtube", o: object) => ({ platform, multiplier: null, early: false, measured: true, ...o });
+    const [settling, trial] = onOnePlatform([{ test, results: [r("instagram", { multiplier: 0.4, early: true })] }, { test, results: [r("instagram", { apart: "trial", early: true })] }]);
+    expect(settling).toMatchObject({ platform: "instagram", early: true });
+    expect(settling.uncounted).toBeUndefined();
+    expect(trial.uncounted).toBe(true);
+    const mixed = onOnePlatform([{ test, results: [r("instagram", { multiplier: 1.2 })] }, { test, results: [r("youtube", { multiplier: 3, early: true })] }]);
+    expect(mixed[1]).toMatchObject({ uncounted: true, multiplier: null });
   });
   it("reads an experiment on one platform, not on whichever did best", () => {
     const r = (platform: "instagram" | "youtube", multiplier: number) => ({ platform, multiplier, early: false, measured: true });

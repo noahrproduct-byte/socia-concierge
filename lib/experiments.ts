@@ -15,6 +15,8 @@ export const MIN_TESTS = 3;
 /** Median result (against the account's own median) that supports a hypothesis, or fails to. */
 export const SUPPORTS_AT = 1.2;
 export const FAILS_BELOW = 0.9;
+/** Days a post needs before a low number counts against it: the older posts it is compared with had longer to collect theirs. */
+export const LOW_AFTER_DAYS = 14;
 
 export type Verdict = "too_early" | "supported" | "not_supported" | "mixed";
 
@@ -31,10 +33,12 @@ export type ExperimentTest = {
   multiplier: number | null;
   early: boolean;
   publishedAt?: string | null;
+  /** Out, but never going to have a result here: it went out on another platform only, or is a Trial Reel or collab post. */
+  uncounted?: true;
 };
 
 /** One test post's result on each platform it went out on. */
-export type PlatformResult = { platform: Platform; multiplier: number | null; early: boolean; measured: boolean };
+export type PlatformResult = { platform: Platform; multiplier: number | null; early: boolean; measured: boolean; apart?: "trial" | "collab" };
 
 /**
  * The platform an experiment is read on: the one most of its test posts have a settled result on. Results are never
@@ -65,13 +69,24 @@ const median = (xs: number[]): number | null => {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+/** Every test post with its result on the experiment's one platform. Until one settles, with the result still on its way. */
+export function onOnePlatform(rows: { test: ExperimentTest; results: PlatformResult[] }[]): ExperimentTest[] {
+  const on = experimentPlatform(rows.map((r) => r.results));
+  return rows.map(({ test, results }) => {
+    const r = results.find((x) => !x.apart && (on == null || x.platform === on));
+    if (!r) return results.length ? { ...test, uncounted: true as const } : test;
+    return { ...test, platform: r.platform, multiplier: r.measured ? r.multiplier : null, early: r.early };
+  });
+}
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** The verdict and its plain reading, from the test posts' settled results. */
-export function evaluateExperiment(tests: ExperimentTest[]): ExperimentResult {
+export function evaluateExperiment(tests: ExperimentTest[], now: Date = new Date()): ExperimentResult {
   const published = tests.filter((t) => t.state === "published");
-  const settled = published.filter((t) => t.multiplier != null && !t.early).map((t) => t.multiplier!);
+  const done = published.filter((t) => t.multiplier != null && !t.early);
+  const settled = done.map((t) => t.multiplier!);
   const med = median(settled);
   const beat = settled.filter((m) => m > 1).length;
   const base = { planned: tests.length, published: published.length, measured: settled.length, medianMultiplier: med != null ? r1(med) : null, beat, tests };
@@ -94,6 +109,10 @@ export function evaluateExperiment(tests: ExperimentTest[]): ExperimentResult {
     return { ...base, verdict: "supported", interpretation: `${head} That supports the hypothesis for your account, though ${settled.length} posts are a small sample and other things changed too.`, nextAction: "Make it a regular part of your plan, and keep measuring it against your median." };
   }
   if (med! < FAILS_BELOW) {
+    const fair = done.filter((t) => t.publishedAt && now.getTime() - Date.parse(t.publishedAt) >= LOW_AFTER_DAYS * 86_400_000).map((t) => t.multiplier!);
+    if (fair.length < MIN_TESTS || median(fair)! >= FAILS_BELOW) {
+      return { ...base, verdict: "too_early", interpretation: `${head} Below the usual so far, but newer posts have had less time to collect numbers than the older ones they are compared with.`, nextAction: "Give the test posts two weeks before deciding." };
+    }
     return { ...base, verdict: "not_supported", interpretation: `${head} That doesn't support the hypothesis for your account so far.`, nextAction: "Stop this test, or change one thing about it and run it again." };
   }
   return { ...base, verdict: "mixed", interpretation: `${head} Mixed: not a clear lead or a clear miss.`, nextAction: "Run two more test posts before deciding." };

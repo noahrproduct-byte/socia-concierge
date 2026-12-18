@@ -33,6 +33,9 @@ const toLite = (r: DestinationRow): DestinationLite => ({
   deletedResult: rowToDestination(r).deletedResult ?? null,
 });
 
+/** strict: a read that fails throws, for a caller that would otherwise report "nothing posted". */
+export type ReadOptions = { strict?: boolean };
+
 /** Destination rows for these posts; none when the table is missing or unreadable. */
 export async function loadDestinationsLite(supabase: Supa, postIds: string[]): Promise<DestinationLite[]> {
   if (!postIds.length) return [];
@@ -62,7 +65,7 @@ function needsOf(posts: ScheduledPost[], dests: DestinationLite[]): { platforms:
  * published post are read; Instagram and Facebook come from the stored
  * snapshots, YouTube from the owner's channel (cached briefly).
  */
-export async function loadMeasureSources(supabase: Supa, ownerId: string, workspaceId: string | null, posts: ScheduledPost[], dests: DestinationLite[]): Promise<MeasureSources> {
+export async function loadMeasureSources(supabase: Supa, ownerId: string, workspaceId: string | null, posts: ScheduledPost[], dests: DestinationLite[], opts: ReadOptions = {}): Promise<MeasureSources> {
   const { platforms, youtubeIds } = needsOf(posts, dests);
   if (!platforms.size) return EMPTY_SOURCES;
   const [ig, fb, yt, tt] = await Promise.all([
@@ -76,7 +79,7 @@ export async function loadMeasureSources(supabase: Supa, ownerId: string, worksp
       : Promise.resolve(null),
     platforms.has("tiktok") ? storedTikTokVideos(supabase, ownerId, workspaceId).catch(() => null) : Promise.resolve(null),
   ]);
-  const trials = ig ? new Set((await trialReelsByMedia(supabase, ownerId, ig.media.flatMap((m) => (m.id ? [m.id] : [])))).keys()) : undefined;
+  const trials = ig ? new Set((await trialReelsByMedia(supabase, ownerId, ig.media.flatMap((m) => (m.id ? [m.id] : [])), opts)).keys()) : undefined;
   return {
     trials,
     tiktok: tt,
@@ -111,29 +114,32 @@ export function resultsForPosts(posts: ScheduledPost[], dests: DestinationLite[]
 type PlanRow = { id: string; data: Deliverable; created_at: string };
 
 /** Outcomes for several plans at once (the history list, the dashboard). */
-export async function loadPlanOutcomes(supabase: Supa, ownerId: string, workspaceId: string | null, plans: PlanRow[], now: Date = new Date()): Promise<Map<string, PlanOutcome>> {
+export async function loadPlanOutcomes(supabase: Supa, ownerId: string, workspaceId: string | null, plans: PlanRow[], now: Date = new Date(), opts: ReadOptions = {}): Promise<Map<string, PlanOutcome>> {
   const out = new Map<string, PlanOutcome>();
   if (!plans.length) return out;
   let posts: ScheduledPost[] = [];
   try {
     // Only this brand's posts count toward its plans, whatever plan id a post carries.
-    const { data } = await scopeToWorkspace(supabase
+    const { data, error } = await scopeToWorkspace(supabase
       .from("scheduled_posts")
       .select("*")
       .eq("user_id", ownerId)
       .in("plan_id", plans.map((p) => p.id))
       .neq("status", "cancelled"), workspaceId)
       .limit(500);
+    if (error) throw error;
     posts = (data ?? []) as ScheduledPost[];
-  } catch {
+  } catch (e) {
+    if (opts.strict) throw e;
     posts = [];
   }
-  const dests = await loadDestinationsLite(supabase, posts.map((p) => p.id));
+  const ids = posts.map((p) => p.id);
+  const dests = opts.strict && ids.length ? (await loadDestinationRows(supabase, ids)).map(toLite) : await loadDestinationsLite(supabase, ids);
   // Posts the person linked from their own account (Already posted) are measured like SOCIA's own.
   const linked: DestinationLite[] = plans.flatMap((pl) => (pl.data.weeklyPlan ?? []).flatMap((it) => (it.posted?.source === "platform" && it.posted.mediaId
     ? [{ postId: `posted:${pl.id}`, platform: it.posted.platform ?? ("instagram" as const), status: "published", externalPostId: it.posted.mediaId, publishedAt: it.posted.publishedAt ?? it.posted.at, permalink: it.posted.url ?? null }]
     : [])));
-  const sources = await loadMeasureSources(supabase, ownerId, workspaceId, posts, [...dests, ...linked]);
+  const sources = await loadMeasureSources(supabase, ownerId, workspaceId, posts, [...dests, ...linked], opts);
   // Oldest first, sharing what was learned: a post linked from two plans counts for the first one only.
   const learned = new Set<string>();
   for (const plan of [...plans].sort((a, b) => a.created_at.localeCompare(b.created_at))) out.set(plan.id, buildPlanOutcome(plan, posts, dests, sources, now, learned));

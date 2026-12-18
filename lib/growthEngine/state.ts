@@ -153,7 +153,7 @@ export function followerChange(platform: GoalPlatform, days: { day: string; foll
   return span >= 7 ? { platform, from: first.followers, to: last.followers, since: first.day, days: span } : null;
 }
 
-/** The number of posts read, when a platform's limit stopped SOCIA short of the two periods; null otherwise. */
+/** The number of the account's own posts read, when a platform's limit stopped SOCIA short of the two periods; null otherwise. */
 export function cutShort(dates: (string | null | undefined)[], limit: number, now: Date): number | null {
   if (dates.length < limit) return null;
   const oldest = Math.min(...dates.flatMap((d) => (d ? [Date.parse(d)] : [])));

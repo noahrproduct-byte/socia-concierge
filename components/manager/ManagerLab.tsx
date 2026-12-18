@@ -73,7 +73,7 @@ function growth(s: BrandState, fresh: boolean): ManagerData["growth"] {
   const state = growthState({ goal: fresh ? null : "local_customers", posts: own, readings: [], now, historyDays: 365, followers: fresh ? null : followerChange("instagram", [{ day: ago(28).slice(0, 10), followers: 1_188 }, { day: ago(0).slice(0, 10), followers: 1_240 }]) });
   const exps = fresh ? [] : s.detail.strategy?.experiments ?? [];
   const xs: Record<string, (number | null)[]> = { e0lab1: [1.3, null, null], e0lab2: [1.6, 1.3, 1.9, 1.4], e0lab3: [0.7, 0.8, 1.1] };
-  return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(tests(xs[e.id!] ?? [])) })), exps, fresh ? [] : [{
+  return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(tests(xs[e.id!] ?? []), now) })), exps, fresh ? [] : [{
     id: "hook:comparison", kind: "hook", title: "Try the comparison hook", observed: "9 recent Reels from 6 accounts in your niche open this way; their median is 2.1x their creators' usual (7 of 9 beat it).",
     you: "None of your last 16 posts opens this way.", why: "", how: "Put two things side by side in the first second (before and after, cheap and premium, yours and the usual way).", examples: [], strength: 1,
   }], now) };

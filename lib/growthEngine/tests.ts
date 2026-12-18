@@ -1,7 +1,7 @@
 // Growth engine: the strategy's experiments as the customer reads them (docs/plans/growth-engine-2026-12-18.md). The
 // verdict is lib/experiments.ts's; this says where each one stands in plain words, keeps a two-post lead apart from one
 // that held up, notices when something that worked stops working, and picks the next thing worth testing. Pure.
-import { FAILS_BELOW, MIN_TESTS, SUPPORTS_AT, type ExperimentRow, type ExperimentTest } from "../experiments";
+import { FAILS_BELOW, LOW_AFTER_DAYS, MIN_TESTS, SUPPORTS_AT, type ExperimentRow, type ExperimentTest } from "../experiments";
 import { GOAL_PLATFORM_NAME } from "../growth";
 import type { Opportunity } from "../intel/opportunities";
 import { median } from "../metrics";
@@ -10,8 +10,6 @@ import { DIMENSION_LABEL, type StrategyExperiment } from "../strategy";
 
 /** Settled test posts before a supported result is called confirmed rather than promising. */
 export const CONFIRM_TESTS = 6;
-/** Days a post needs before a low number counts against it: the older posts it is compared with had longer to collect theirs. */
-export const LOW_AFTER_DAYS = 14;
 const DAY = 86_400_000;
 
 export type Standing = "collecting" | "behind" | "promising" | "confirmed" | "fading" | "inconclusive" | "unsuccessful" | "unfinished";
@@ -24,17 +22,14 @@ const ageDays = (t: ExperimentTest, now: Date) => (t.publishedAt ? (now.getTime(
 const settled = (ts: ExperimentTest[]) => ts.filter((t) => t.state === "published" && t.multiplier != null && !t.early);
 
 export function standingOf(r: ExperimentRow["result"], now: Date, status = "running"): Standing {
-  if (r.verdict === "too_early") return status === "running" ? "collecting" : "unfinished";
+  if (r.verdict === "too_early") return status !== "running" ? "unfinished" : r.measured >= MIN_TESTS ? "behind" : "collecting";
   const done = settled(r.tests).sort((a, b) => (a.publishedAt ?? a.planCreatedAt).localeCompare(b.publishedAt ?? b.planCreatedAt));
   const typical = (ts: ExperimentTest[]) => median(ts.map((t) => t.multiplier!)) ?? 0;
-  const old = (ts: ExperimentTest[]) => ts.filter((t) => ageDays(t, now) >= LOW_AFTER_DAYS);
   // Enough posts to split: the earlier ones beat the usual, and the last three, with time behind them, fell below it.
   const last = done.slice(-MIN_TESTS);
-  if (done.length >= MIN_TESTS * 2 && old(last).length === last.length && typical(done.slice(0, -MIN_TESTS)) >= SUPPORTS_AT && typical(last) < FAILS_BELOW) return "fading";
+  if (done.length >= MIN_TESTS * 2 && last.every((t) => ageDays(t, now) >= LOW_AFTER_DAYS) && typical(done.slice(0, -MIN_TESTS)) >= SUPPORTS_AT && typical(last) < FAILS_BELOW) return "fading";
   if (r.verdict === "supported") return r.measured >= CONFIRM_TESTS ? "confirmed" : "promising";
-  if (r.verdict === "mixed") return "inconclusive";
-  const fair = old(done);
-  return fair.length >= MIN_TESTS && typical(fair) < FAILS_BELOW ? "unsuccessful" : "behind";
+  return r.verdict === "mixed" ? "inconclusive" : "unsuccessful";
 }
 
 export type TestPost = { title: string; day: string; state: "posted" | "waiting"; multiplier: number | null; early: boolean; url: string | null };
@@ -55,23 +50,23 @@ function countedOn(r: ExperimentRow["result"]): { on: string; what: string } {
   return { on: p ? ` on ${GOAL_PLATFORM_NAME[p]}` : "", what: p === "youtube" || p === "tiktok" ? "views" : "interactions" };
 }
 
-/** Posts already out whose number is still moving, and posts out long enough that no number is coming. */
+/** Posts already out whose number is still moving, and posts out that will have nothing to compare. */
 function waitingFor(r: ExperimentRow["result"], now: Date): { settling: number; unmeasured: number } {
   const open = r.tests.filter((t) => t.state === "published" && (t.early || t.multiplier == null));
   // Three days to settle, and up to two more for the platform to report it.
-  const settling = open.filter((t) => t.early || (t.publishedAt != null && ageDays(t, now) < 5)).length;
+  const settling = open.filter((t) => !t.uncounted && (t.early || (t.publishedAt != null && ageDays(t, now) < 5))).length;
   return { settling, unmeasured: open.length - settling };
 }
 
 /** What the posts show, without more certainty than their number allows. */
 function readingOf(r: ExperimentRow["result"], standing: Standing, now: Date): string {
   const { on, what } = countedOn(r), { unmeasured } = waitingFor(r, now);
-  const missed = unmeasured ? ` ${posts(unmeasured)} couldn't be measured.` : "";
+  const missed = unmeasured ? ` ${posts(unmeasured)} ${unmeasured === 1 ? "isn't" : "aren't"} counted: there's nothing to compare${on}.` : "";
   if (standing === "fading") return `The earlier test posts beat your usual ${what}${on}. The typical one of the last ${MIN_TESTS} fell below it.`;
   if (!r.measured) return `${r.planned ? "No test post has a settled result yet." : "No post has tested it yet."}${missed}`;
   const did = `${fmtMultiplier(r.medianMultiplier ?? 0)} your usual ${what}`;
   const so = r.measured === 1 ? `1 test post measured${on}: ${did}.` : `${posts(r.measured)} measured${on}. The typical one got ${did}, and ${r.beat} of ${r.measured} beat it.`;
-  const short = standing === "collecting" || standing === "unfinished" ? ` SOCIA needs ${MIN_TESTS} results before it reads anything into them.` : "";
+  const short = r.measured < MIN_TESTS ? ` SOCIA needs ${MIN_TESTS} results before it reads anything into them.` : "";
   return `${so}${short}${missed}`;
 }
 
@@ -90,7 +85,7 @@ function nextOf(r: ExperimentRow["result"], standing: Standing, running: boolean
     case "fading": return "Leave it out of the next plan, then try it once more with one thing changed.";
     case "inconclusive": return running ? "Post two more before deciding." : "It ended without an answer. If you run it again, change one thing.";
     case "unsuccessful": return running ? "Stop this test, or change one thing about it and run it again." : "Leave it out, unless you change one thing about it.";
-    case "unfinished": return "It ended before there were enough results to say.";
+    case "unfinished": return r.measured < MIN_TESTS ? "It ended before there were enough results to say." : "It ended below your usual, before the posts had two weeks to collect numbers.";
   }
 }
 

@@ -7,7 +7,7 @@ import { loadPlanOutcomes } from "./planOutcomesLoad";
 import type { PlanOutcome } from "./planOutcomes";
 import type { Deliverable } from "./schema";
 import type { GrowthStrategy } from "./strategy";
-import { evaluateExperiment, experimentPlatform, type ExperimentRow, type ExperimentTest, type PlatformResult } from "./experiments";
+import { evaluateExperiment, onOnePlatform, type ExperimentRow, type ExperimentTest, type PlatformResult } from "./experiments";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -20,13 +20,13 @@ export type { ExperimentRow };
 export async function experimentResults(supabase: Supa, ownerId: string, workspaceId: string | null, strategy: GrowthStrategy | null | undefined, now = new Date()): Promise<ExperimentRow[]> {
   const exps = (strategy?.experiments ?? []).filter((e) => e.id);
   if (!exps.length) return [];
-  // A failed read is an error, never "no post has tested it": every caller shows nothing then.
+  // A failed read is an error, never "no post has tested it": the caller decides what to say.
   const { data, error } = await scopeToWorkspace(supabase.from("plans").select("id, data, created_at").eq("user_id", ownerId), workspaceId)
     .order("created_at", { ascending: false }).limit(PLANS_BACK);
   if (error) throw error;
   const plans = (data ?? []) as { id: string; data: Deliverable; created_at: string }[];
   const tagged = plans.filter((p) => (p.data?.weeklyPlan ?? []).some((it) => it.experiment));
-  const outcomes = tagged.length ? await loadPlanOutcomes(supabase, ownerId, workspaceId, tagged, now) : new Map<string, PlanOutcome>();
+  const outcomes = tagged.length ? await loadPlanOutcomes(supabase, ownerId, workspaceId, tagged, now, { strict: true }) : new Map<string, PlanOutcome>();
   const testsFor = new Map<string, { test: ExperimentTest; results: PlatformResult[] }[]>();
   for (const p of tagged) {
     const o = outcomes.get(p.id);
@@ -41,12 +41,5 @@ export async function experimentResults(supabase: Supa, ownerId: string, workspa
       testsFor.set(it.experiment, [...(testsFor.get(it.experiment) ?? []), { test, results: io?.results ?? [] }]);
     });
   }
-  const settledOn = (id: string): ExperimentTest[] => {
-    const rows = testsFor.get(id) ?? [], on = experimentPlatform(rows.map((r) => r.results));
-    return rows.map(({ test, results }) => {
-      const r = results.find((x) => x.platform === on);
-      return r ? { ...test, platform: r.platform, multiplier: r.measured ? r.multiplier : null, early: r.early } : test;
-    });
-  };
-  return exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(settledOn(e.id!)) }));
+  return exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: evaluateExperiment(onOnePlatform(testsFor.get(e.id!) ?? []), now) }));
 }
