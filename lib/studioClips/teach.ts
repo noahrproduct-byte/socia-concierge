@@ -95,14 +95,27 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       // What is left of it once the shot before it has played. Too short to stand alone, it still keeps its sound: the shot
       // before ends where it starts, or it goes with the next piece of the same take that sounds like it.
       // Where the two overlap, the one that is heard has it: a word is never lost under a silent part.
-      if (unlike && heardAs(prev) === "off" && s.in < prev.out && s.in - prev.in >= HEARD_MIN_SEC) prev.out = s.in;
+      if (unlike && heardAs(prev) === "off" && s.in < prev.out) {
+        // With too little of the silent part left before it, the heard one takes its place.
+        if (s.in - prev.in < HEARD_MIN_SEC) { out.pop(); i--; continue; }
+        prev.out = s.in;
+      }
       const rest = s.out - Math.max(prev.out, s.in), quiet = heardAs(s) === "off";
       if (unlike && rest < HEARD_MIN_SEC) {
+        // All of it plays, and is heard, in the part before it.
+        if (heardAs(prev) !== "off" && s.out <= prev.out) continue;
         if (!quiet && s.out - s.in >= HEARD_MIN_SEC && s.in - prev.in >= HEARD_MIN_SEC) { prev.out = s.in; out.push({ ...s }); continue; }
         const next = list[i + 1];
         if (next && next.clipId === s.clipId && heardAs(next) === heardAs(s) && next.in >= s.out && next.in - s.out <= PAUSE_BACK_SEC) { list[i + 1] = { ...next, in: Math.max(prev.out, s.in) }; continue; }
         // A silent part with nothing left to see goes: joined, what was chosen not to be heard would be.
         if (quiet) continue;
+        // A word or two said right after a silent part: it starts a moment sooner instead, so it is long enough and heard.
+        const from = Math.round((s.out - HEARD_MIN_SEC) * 100) / 100;
+        if (heardAs(prev) === "off") {
+          if (from - prev.in >= HEARD_MIN_SEC) { prev.out = from; out.push({ ...s, in: from }); continue; }
+          // Both are slivers: the one that is heard takes the place of the silent one.
+          list[i] = { ...s, in: Math.max(prev.in, from) }; out.pop(); i--; continue;
+        }
       }
       const why = apart(prev, s) ?? (unlike ? "move" : null);
       if (why && s.in > prev.in && rest >= (unlike ? HEARD_MIN_SEC : EDL_DEFAULTS.minSegmentSec)) {
@@ -111,7 +124,8 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
         continue;
       }
       const sound = Boolean(prev.sound || (s.sound && !unlike));
-      const merged = { ...prev, out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
+      // Where the footage goes back to before the first part, the take plays from there, with all that is said in it.
+      const merged = { ...prev, ...(heardApart ? { in: Math.min(prev.in, s.in) } : {}), out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
       // Where it would have cut stays as a punch-in, so the take keeps its rhythm (lib/studioClips/punch.ts).
       const punches = joinedPunches(prev, s, prev.out);
       if (punches.length) merged.punches = punches; else delete merged.punches;

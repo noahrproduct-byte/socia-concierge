@@ -65,7 +65,11 @@ shown, so the check never saw them. Footage could not play over someone talking 
   16 files on a second run after the computer was overloaded). Fixed: one rule now keeps what is hidden out of everything
   drawn over the covers, whoever laid it and on one-clip cuts too; a word is never lost under a silent part of its take.
   Known, small: a pause brought back for a very short piece can bring back a repeated line its note says was taken out.
-- [ ] Full suite on the fixes, tenth independent review, then qa.
+- [x] Full suite on 9472c35e: passed, 8 files on a second run after the computer was overloaded. Tenth independent review
+  (2026-12-18) failed it on two medium findings, none high, both words lost when a shot was moved. Fixed as one rule: where
+  the kind was read, no repair may take out a word that is heard (cutCheck.ts losesWords), held by a test on 3,000 made-up
+  cuts (180,000 more tried once). With the switch off, 60,000 made-up cuts came out the same as on main.
+- [ ] Full suite on the fixes, eleventh independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
