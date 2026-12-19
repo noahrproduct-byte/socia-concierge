@@ -88,7 +88,8 @@ shown, so the check never saw them. Footage could not play over someone talking 
   (themes/autoEdit.ts): a step that would take out a heard word is not taken, the opening line is one that is heard, and it is
   not said again later. Saving now also looks at every shot of a take, not only the neighbours. The wide check now follows
   every word from made to saved, saved twice, changed and re-cut.
-- [ ] Full suite on the fixes, fourteenth independent review, then qa.
+- [x] Full suite on 7b4793f0: 8,207 passed, 1 skipped.
+- [ ] Fourteenth independent review (of 7b4793f0), then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
