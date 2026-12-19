@@ -82,7 +82,8 @@ shown, so the check never saw them. Footage could not play over someone talking 
   (edl.ts validateEdl, by the checker's own rule for a jump, now in teach.ts), with a wrong sound note after a theme re-cut. The wide check now also saves, saves again, changes and
   re-cuts in a theme: no stutter and no word said twice at any of those steps in 20,000 made-up edits (main leaves 697
   stutters), and the same as on main at every step with the switch off.
-- [ ] Full suite on the fixes, thirteenth independent review, then qa.
+- [x] Full suite on 534daa52: 8,204 passed, 1 skipped.
+- [ ] Thirteenth independent review (of 534daa52), then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
