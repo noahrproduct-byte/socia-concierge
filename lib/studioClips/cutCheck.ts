@@ -27,6 +27,7 @@ import { timeline } from "./timeline";
 import { heardAs, joinContinuous, jumpsInTake, CONTINUOUS_GAP_SEC, END_CARD_SEC, TAKE_GAP_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
+import { losesWords, repeatsWords, saysElsewhere, type Heard } from "./heardWords";
 import { linesAfterCut } from "./lineTiming";
 import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
 import { presetOf, charCount } from "@/lib/textPresets";
@@ -69,23 +70,7 @@ export const CHECK = {
   joinMaxSec: 7,
 } as const;
 
-export { jumpsInTake };
-
-/**
- * Whether changing these shots takes out a word that is heard now and is heard nowhere else after it. Every repair below
- * asks this before it moves a shot, where the kind of video was read (STUDIO_CRAFT): a tidier picture is never worth a
- * missing word.
- */
-export function losesWords(before: Heard[], after: Heard[], byId: Map<string, ClipForEdl>): boolean {
-  const heardIn = (list: Heard[], id: string, t: number) => list.some((s) => s.clipId === id && s.volume !== 0 && t >= s.in && t <= s.out);
-  return [...new Set(before.map((s) => s.clipId))].some((id) => byId.get(id)?.words?.some((w) => heardIn(before, id, mid(w)) && !heardIn(after, id, mid(w))));
-}
-/** Whether a word is heard more times after these changes than before them. */
-export function repeatsWords(before: Heard[], after: Heard[], byId: Map<string, ClipForEdl>): boolean {
-  const times = (list: Heard[], id: string, t: number) => list.filter((s) => s.clipId === id && s.volume !== 0 && t >= s.in && t <= s.out).length;
-  return [...new Set(after.map((s) => s.clipId))].some((id) => byId.get(id)?.words?.some((w) => times(after, id, mid(w)) > Math.max(1, times(before, id, mid(w)))));
-}
-type Heard = Pick<EdlSegment, "clipId" | "in" | "out" | "volume">;
+export { jumpsInTake, losesWords, repeatsWords };
 
 /** The name of each check, as the editor lists what it found. */
 export const CHECK_LABEL: Record<CheckId, string> = {
@@ -396,8 +381,11 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     // A muted shot has no sentence to finish.
     if (s.volume === 0) return;
     const c = byId.get(s.clipId);
+    // What another shot of the clip says, or shows without its sound on purpose, is not said here too (STUDIO_CRAFT).
+    if (edl.read && s.voiceTail && saysElsewhere(s, s.out + s.voiceTail, segments, byId)) { delete s.voiceTail; fixed.push(`${label(s.clipId)} stops where its shot ends, so nothing is heard twice`); }
     const end = sentenceEnd(c, { in: s.in, out: s.out + (s.voiceTail ?? 0) });
     if (end == null || end - s.out > CHECK.sentenceReachSec) return;
+    if (edl.read && saysElsewhere(s, end, segments, byId)) return;
     const next = segments[i + 1];
     const tail = r2(end - s.out);
     const nextWords = next ? byId.get(next.clipId)?.words : null;

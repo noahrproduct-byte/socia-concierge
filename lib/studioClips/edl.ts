@@ -19,6 +19,7 @@ import { cleanVolume, isCaptionStyleId, keepOwn, sanitizeStyle, type CaptionPosi
 import { cutSpeaks } from "../music/taste";
 import { cleanEndCard, heardAs, jumpsInTake, CONTINUOUS_GAP_SEC } from "./teach";
 import { speechJump } from "./speech";
+import { losesWords } from "./heardWords";
 import { isEditStyle } from "./profiles";
 import { sanitizeGrid } from "./grid";
 import { readEmphasis } from "@/lib/clipper/emphasis";
@@ -450,8 +451,11 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
   // Length: shorten body segments from the end until the cut fits the target.
   let total = edlDurationSec({ segments });
   if (total > target.max) {
+    // A finished cut being saved is over by a hair, from its ends moved onto words: it is not worth a word (STUDIO_CRAFT).
+    const whole = opts.meets ? segments.map((s) => ({ ...s })) : null;
     total = trimToMax(segments, byId, target.max);
-    warnings.push(`trimmed to ${total}s to fit the ${target.max}s target`);
+    if (whole && losesWords(whole, segments, byId)) { segments.splice(0, segments.length, ...whole); total = edlDurationSec({ segments }); }
+    else warnings.push(`trimmed to ${total}s to fit the ${target.max}s target`);
   }
   const notes = [...(raw.notes ?? []).map((n) => n.trim()).filter(Boolean)];
   if (total < target.min) notes.push(`This cut runs ${total}s, under the recommended ${target.min}s. Add another moment or let a clip breathe longer.`);

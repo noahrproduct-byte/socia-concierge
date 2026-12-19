@@ -18,7 +18,8 @@ import { alignToBeats, type Beat } from "../beats";
 import { varyJumpCuts } from "../jumpCuts";
 import { cleanPunches } from "../punch";
 import { findTakes } from "../takes";
-import { losesWords, repeatsWords, settleCut } from "../cutCheck";
+import { settleCut } from "../cutCheck";
+import { losesWords, repeatsWords } from "../heardWords";
 import { hidesKept, inSight } from "../oneClip";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
@@ -291,7 +292,7 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
     const alreadyFirst = hook && hook.segmentIndex === 0 && Math.abs(out.segments[0].in - hook.start) < 0.3;
     // The spoken hook opens the cut; the theme never writes it on screen (pullHookToFront).
     const opened = hook && !alreadyFirst ? pullHookToFront(out, hook) : null;
-    if (hook && opened && keepsWords(opened)) { out = opened; notes.push(`Opens on “${hook.text}”.`); }
+    if (hook && opened && keepsWords(opened) && !(edl.read && opened === out)) { out = opened; notes.push(`Opens on “${hook.text}”.`); }
   }
   if (theme.motion.alternateZoom) {
     const over = overlayBroll(out, ctx.words, theme.motion.brollSec);
