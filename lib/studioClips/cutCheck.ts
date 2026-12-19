@@ -80,6 +80,11 @@ export function losesWords(before: Heard[], after: Heard[], byId: Map<string, Cl
   const heardIn = (list: Heard[], id: string, t: number) => list.some((s) => s.clipId === id && s.volume !== 0 && t >= s.in && t <= s.out);
   return [...new Set(before.map((s) => s.clipId))].some((id) => byId.get(id)?.words?.some((w) => heardIn(before, id, mid(w)) && !heardIn(after, id, mid(w))));
 }
+/** Whether a word is heard more times after these changes than before them. */
+export function repeatsWords(before: Heard[], after: Heard[], byId: Map<string, ClipForEdl>): boolean {
+  const times = (list: Heard[], id: string, t: number) => list.filter((s) => s.clipId === id && s.volume !== 0 && t >= s.in && t <= s.out).length;
+  return [...new Set(after.map((s) => s.clipId))].some((id) => byId.get(id)?.words?.some((w) => times(after, id, mid(w)) > Math.max(1, times(before, id, mid(w)))));
+}
 type Heard = Pick<EdlSegment, "clipId" | "in" | "out" | "volume">;
 
 /** The name of each check, as the editor lists what it found. */

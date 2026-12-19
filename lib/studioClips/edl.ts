@@ -201,13 +201,14 @@ const playsOn = (segs: { clipId: string; in: number; out: number; intent?: unkno
 };
 
 type Span = { clipId: string; in: number; out: number; volume?: number; sound?: boolean };
-/** Two shots in a row of one clip that share more footage as moved than they did, or whose skip reads as a glitch and did not. */
+/** Seconds of a clip two shots both play (under 0: none). */
+const sharedSec = (p: Span, q: Span) => Math.min(p.out, q.out) - Math.max(p.in, q.in);
+/** Two shots in a row of one clip whose skip reads as a glitch as moved, and did not. */
 const movedInto = (was: [Span | undefined, Span], now: [Span | undefined, Span], clip: ClipForEdl): boolean => {
   const [a, b] = was, [x, y] = now;
   if (!a || !x || a.clipId !== b.clipId || x.clipId !== y.clipId) return false;
-  const shared = (p: Span, q: Span) => Math.min(p.out, q.out) - Math.max(p.in, q.in);
   const glitch = (p: Span, q: Span) => { const gap = q.in - p.out; return jumpsInTake(p, q, clip) || (gap > 0.02 && gap < CONTINUOUS_GAP_SEC && heardAs(p) === heardAs(q) && !speechJump(clip.words, p.out, q.in)); };
-  return shared(x, y) > Math.max(0, shared(a, b)) + 0.001 || (glitch(x, y) && !glitch(a, b));
+  return glitch(x, y) && !glitch(a, b);
 };
 
 /**
@@ -395,6 +396,8 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
 
   // Segments: known clips, snapped, long enough.
   const segments: EdlSegment[] = [];
+  /** Where each shot given ended up, by its place in the cut given. */
+  const placed = new Map<number, Span>();
   const directed = raw.segments.some((s) => s.intent || s.playsOn || s.chosen);
   raw.segments.forEach((s, i) => {
     const clip = byId.get(s.clipId);
@@ -409,7 +412,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     // Nor into the shot beside it, or close enough to it to look like a glitch: then it stays as it was.
     if (opts.meets) {
       const was = { ...s, in: stays(s.in), out: stays(s.out) }, moved = { ...s, in: inT, out: outT }, next = raw.segments[i + 1];
-      if (movedInto([raw.segments[i - 1], was], [segments.at(-1), moved], clip) || (next && movedInto([was, next], [moved, next], clip))) { inT = was.in; outT = was.out; }
+      // Nor onto footage any other shot of the take plays, wherever that shot is in the cut: a word there would be said twice.
+      const grows = raw.segments.some((o, j) => j !== i && o.clipId === s.clipId && sharedSec(moved, placed.get(j) ?? o) > Math.max(0, sharedSec(was, o)) + 0.001);
+      if (grows || movedInto([raw.segments[i - 1], was], [segments.at(-1), moved], clip) || (next && movedInto([was, next], [moved, next], clip))) { inT = was.in; outT = was.out; }
     }
     // One of two such parts trimmed inside a word, or run on into the other: what is said there stays on one side, not both.
     // So does a word that lies across any other cut in a take of the director's (with it off, a save does as it always did).
@@ -420,6 +425,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       else if (inT - before.in >= EDL_DEFAULTS.minSegmentSec) before.out = inT;
     }
     if (opts.saved ? r2(outT - inT) < EDL_DEFAULTS.minSavedSec : outT - inT < EDL_DEFAULTS.minSegmentSec) { warnings.push(`segment ${i + 1} is too short after snapping`); return; }
+    placed.set(i, { clipId: s.clipId, in: inT, out: outT });
     const frame = cleanFrame(s.frame);
     // The model's note may say the shot plays without its own sound ("mute the chatter; music only"): then it does.
     const volume = cleanVolume(s.volume) ?? (/\b(mute|muted|music only|no sound|without (its|the) sound)\b/i.test(s.note ?? "") ? 0 : undefined);

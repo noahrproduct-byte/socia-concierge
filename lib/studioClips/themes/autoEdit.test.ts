@@ -161,6 +161,21 @@ describe("joinContiguous", () => {
     expect(out.segments.map((s) => [s.id, s.in, s.out])).toEqual([["a", 0, 4], ["c", 5, 7], ["d", 7, 9]]);
     expect(joinContiguous(edl)).toBe(edl);
   });
+  it("where the kind was read, a silent part and one that is heard stay two, in every theme", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"];
+    const at = (id: string, a: number, b: number, more: object = {}) => ({ id, clipId: "talk", in: a, out: b, role: "body" as const, note: "", ...more });
+    const e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], out: 3 }, at("a", 0.2, 3.1), at("b", 3.1, 6.2, { volume: 0 }), at("c", 6.2, 10.2)] };
+    const said = (x: Edl) => talk.filter((t) => x.segments.some((s) => s.clipId === "talk" && s.volume !== 0 && (t.startMs + t.endMs) / 2000 >= s.in && (t.startMs + t.endMs) / 2000 <= s.out)).map((t) => t.text).join(" ");
+    expect(joinContiguous(e).segments).toHaveLength(4);
+    for (const theme of THEMES) expect([theme.id, said(autoEdit(e, theme, { clips, words }).edl)]).toEqual([theme.id, said(e)]);
+    // With the kind not read they join as they always did.
+    expect(joinContiguous({ ...e, read: undefined }).segments).toHaveLength(2);
+  });
+  it("where the kind was read, the line that opens the cut is not said again later", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], line = (from: number, n: number) => Array.from({ length: n }, (_, i) => w(i === n - 1 ? "two." : "word", from + i * 0.3, from + i * 0.3 + 0.26));
+    const c = { ...clips[0], words: [...line(0.6, 9), ...line(5.4, 3), ...line(7, 4)] }, e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], clipId: "broll1", in: 1.6, out: 5.4, volume: 0 }, { id: "x", clipId: "talk", in: 0.4, out: 8.3, role: "ending", note: "" }] };
+    for (const theme of THEMES) { const out = autoEdit(e, theme, { clips: [c, ...clips.slice(1)], words: { ...words, talk: c.words } }).edl; expect([theme.id, c.words.filter((x) => out.segments.filter((s) => s.clipId === "talk" && s.volume !== 0 && (x.startMs + x.endMs) / 2000 >= s.in && (x.startMs + x.endMs) / 2000 <= s.out).length !== 1)]).toEqual([theme.id, []]); }
+  });
 });
 
 describe("dropRepeatTakes", () => {

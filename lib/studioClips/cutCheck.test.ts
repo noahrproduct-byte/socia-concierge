@@ -238,6 +238,11 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     // With the kind not read the end goes to where the words stop, as it always did.
     expect(saved({ ...made, read: undefined }).segments[0].out).toBeLessThan(end + 0.12);
   });
+  it("saving does not say a word in two shots of a take with another shot between them", () => {
+    const c = one("a", 0, [...say("We put in", 8.5), { text: "everything.", startMs: 9470, endMs: 9910, confidence: 1 }]);
+    const cut = edl([shot("a", 8.5, 9.61), shot("a", 1, 1.7), shot("a", 9.61, 12)], { read }), times = (e: Edl) => e.segments.filter((s) => s.in <= 9.69 && s.out >= 9.69).length;
+    expect([times(revalidateEdl(cut, [c]).edl), times(revalidateEdl({ ...cut, read: undefined }, [c]).edl)]).toEqual([1, 2]);
+  });
   it("a take that goes back to its start is not shown twice in a row", () => {
     const c = one("a", 0, say(LINE, 0.5)), run = (...segs: Edl["segments"]) => { const r = settleCut(edl(segs, { read }), [c]); return [r.edl.segments.map((s) => [s.in, s.out, s.volume === 0]), heard(r.edl, c), r.left.map((f) => f.id)]; };
     // Both heard: once, from the start. The first one silent: it gives up what the second one shows.
