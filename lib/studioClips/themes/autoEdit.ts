@@ -87,10 +87,12 @@ export function trimSilences(edl: Edl, words: AutoEditContext["words"], threshol
 export type Hook = { clipId: string; start: number; end: number; text: string; segmentIndex: number };
 
 /** The strongest spoken line in the cut: the first short sentence with a number, a question or a hook word; else the first short sentence. */
-export function detectHook(edl: Pick<Edl, "segments">, words: AutoEditContext["words"]): Hook | null {
+export function detectHook(edl: Pick<Edl, "segments" | "read">, words: AutoEditContext["words"]): Hook | null {
   let fallback: Hook | null = null;
   for (let i = 0; i < edl.segments.length; i++) {
     const s = edl.segments[i];
+    // A line nobody hears opens nothing (STUDIO_CRAFT: shots are chosen to play silent there).
+    if (edl.read && s.volume === 0) continue;
     const ws = wordsIn(s, words);
     if (ws.length < 3) continue;
     for (const [a, b] of sentences(ws)) {

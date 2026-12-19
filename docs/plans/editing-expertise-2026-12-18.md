@@ -76,14 +76,19 @@ shown, so the check never saw them. Footage could not play over someone talking 
   trimmed so short that it was dropped, and a take that went back to its start was shown twice.
   On 20,000 made-up edits with the switch off, the cut, its notes and a change made afterwards are the same as on main. With
   it on, none comes out empty or with a stutter left, and 19 one-word lines are lost where main loses 383 (the speech step
-  trims a lone word before a long pause, as on main).
+  trims a lone word before a long pause; main can keep it where the shot started earlier).
 - [x] Full suite on be1d3ec0: 8,201 passed, 1 skipped. Twelfth independent review failed it on one medium finding: saving moved
   one side of the point where two parts of a take meet, so a word could be said twice. Fixed where every save goes through
   (edl.ts validateEdl, by the checker's own rule for a jump, now in teach.ts), with a wrong sound note after a theme re-cut. The wide check now also saves, saves again, changes and
   re-cuts in a theme: no stutter and no word said twice at any of those steps in 20,000 made-up edits (main leaves 697
   stutters), and the same as on main at every step with the switch off.
 - [x] Full suite on 534daa52: 8,204 passed, 1 skipped.
-- [ ] Thirteenth independent review (of 534daa52), then qa.
+- [x] Thirteenth independent review failed 534daa52 on one high finding: a re-cut in a theme joined a silent part of a take to
+  a heard one, so a spoken line went silent (or a silent one was heard). Fixed with a rule for the whole re-cut
+  (themes/autoEdit.ts): a step that would take out a heard word is not taken, the opening line is one that is heard, and it is
+  not said again later. Saving now also looks at every shot of a take, not only the neighbours. The wide check now follows
+  every word from made to saved, saved twice, changed and re-cut.
+- [ ] Full suite on the fixes, fourteenth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
