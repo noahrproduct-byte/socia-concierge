@@ -46,6 +46,8 @@ describe("a shot of somebody talking", () => {
   it("never makes a shot too short to be kept: it would take the whole shot out of the video", () => {
     expect(cut(5.42, 7.2)).toMatchObject({ in: 5.42, out: 7.2 });
     expect(cut(7.14, 8.5)).toMatchObject({ in: 7.14, out: 8.5 });
+    // One short already is left as it is.
+    expect(cut(7.4, 8.5)).toMatchObject({ in: 7.4, out: 8.5 });
   });
   it("never empties a shot that is only that word", () => {
     expect(cut(5.42, 5.9)).toMatchObject({ in: 5.42, out: 5.9 });

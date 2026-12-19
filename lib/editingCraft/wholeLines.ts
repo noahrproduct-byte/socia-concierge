@@ -16,8 +16,8 @@ const ends = (w: TranscriptWord) => /[.?!]["'”’)]*$/.test(w.text.trim()) && 
 const BREATH_SEC = 0.7;
 /** The next shot picks the take up this soon and is heard too: a sentence across the two is one sentence, with no stray word in it. */
 const ON_SEC = 0.75;
-/** Shorter than this a shot is not kept (edl.ts minSegmentSec): a stray word stays rather than take its shot with it. */
-const LEAST_SEC = 0.8;
+/** A shot under 0.8 s is not kept (edl.ts minSegmentSec), and its ends still move onto words and pauses after this: a stray word stays rather than take its shot with it. */
+const LEAST_SEC = 1.3;
 type Cut = { clipId: string; in: number; out: number; playsOn?: unknown; volume?: number };
 const goesOn = (a: Cut | undefined, b: Cut | undefined) => Boolean(a && b && a.clipId === b.clipId && a.volume !== 0 && b.volume !== 0 && b.in > a.in && Math.abs(b.in - a.out) < ON_SEC);
 
@@ -36,6 +36,6 @@ export function wholeLines<S extends Cut>(segments: S[], wordsOf: (clipId: strin
     const last = words[l], prev = words[l - 1], more = words[l + 1];
     // It ends inside a word that begins a sentence: the shot was over with the one before it.
     if (!segments[i + 1]?.playsOn && !goesOn(s, segments[i + 1]) && last && prev && more && at(more) - till(last) < BREATH_SEC && ends(prev) && !ends(last) && till(last) > to - 0.1 && to - till(prev) <= REACH_SEC && at(prev) > from) to = Math.min(at(last), till(prev) + ROOM_SEC);
-    return (from === s.in && to === s.out) || (to - from < LEAST_SEC && s.out - s.in >= LEAST_SEC) ? s : { ...s, in: Math.round(from * 100) / 100, out: Math.round(to * 100) / 100 };
+    return (from === s.in && to === s.out) || to - from < LEAST_SEC ? s : { ...s, in: Math.round(from * 100) / 100, out: Math.round(to * 100) / 100 };
   });
 }

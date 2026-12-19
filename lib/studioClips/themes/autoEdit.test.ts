@@ -116,6 +116,12 @@ describe("a theme's re-cut and footage that must not be seen", () => {
     const full = autoEdit(covered(0, 12, { hides: ["notebook"] }), themeById("talking-head")!, { clips, words }).edl;
     expect((full.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
   });
+  it("says the camera sound is turned down where it is only turned down", () => {
+    const run = (x: object) => autoEdit({ ...edl, ...x } as Edl, themeById("editorial")!, { clips, words }), read = { kind: "day", carrier: "words", aim: "", why: "" };
+    const line = (x: object) => run(x).notes.find((n) => n.startsWith("Camera sound")), quiet = (x: object) => run(x).edl.segments.filter((s) => s.volume != null).map((s) => s.volume);
+    expect([line({ read })?.slice(0, 28), quiet({ read }).every((v) => v! > 0)]).toEqual(["Camera sound is turned down ", true]);
+    expect([line({})?.slice(0, 23), quiet({}).every((v) => v === 0)]).toEqual(["Camera sound stays off ", true]);
+  });
   it("counts the footage over the speech as the saved cut has it", () => {
     const n = ["2 B-roll shots laid over the speech.", "x"], e = (x: object) => ({ ...edl, ...x }) as Edl, b = { id: "b1", clipId: "broll1", in: 0, out: 2, at: 2.5 };
     expect([brollNotes(n, e({ hides: ["notebook"], broll: [b] })), brollNotes(n, e({ hides: ["notebook"] })), brollNotes(n, e({}))]).toEqual([["1 B-roll shot laid over the speech.", "x"], ["x"], n]);

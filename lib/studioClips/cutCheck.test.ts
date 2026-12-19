@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkCut, endOpeningWithShot, fitTextToShots, losesWords, repairCut, sentenceEnd, settleCut } from "./cutCheck";
-import type { ClipForEdl } from "./edl";
+import { revalidateEdl, type ClipForEdl } from "./edl";
 import type { Edl } from "./types";
 
 const w = (text: string, a: number, b: number) => ({ text, startMs: a * 1000, endMs: b * 1000, confidence: 1 });
@@ -223,6 +223,21 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     const r = settleCut(edl([shot("a", 2.45, 7.04, { id: "s1" }), shot("b", 0.53, 5.73, { id: "s2" }), shot("a", 6.6, 7.04, { id: "s3" })]), [c, b]);
     expect(r.fixed).toEqual(["left out a 0.4 s piece of Clip 1, too short to see", "took out a moment that was already shown"]);
   });
+  it("saving leaves the point where two parts of a take meet: moved to a pause on one side, a word was said twice", () => {
+    const c = { ...one("a", 0, [...say("We make the sauce here every single morning.", 0.2), ...say("Watch this bit go over the noodles for you now.", 3.2)]), silences: [{ start: 2.65, end: 3.2 }] };
+    const at = (x: object) => revalidateEdl(edl([shot("a", 0.1, 3.47), shot("a", 3.47, 6.26, { sound: true })], x), [c]).edl.segments.map((s) => [s.in, s.out]);
+    expect(at({ read })).toEqual([[0.1, 3.47], [3.47, 6.26]]);
+    // With the kind not read a save does as it always did.
+    expect(at({})[1][0]).toBeLessThan(3.47);
+  });
+  it("saving does not widen a small skip into one that looks like a glitch", () => {
+    const c = { ...one("a", 0, say("We make it here.", 2.6)), silences: [] as { start: number; end: number }[] };
+    const end = c.words!.at(-1)!.endMs / 1000; c.silences.push({ start: end, end: 12 });
+    const made = edl([shot("a", 2.6, end + 0.12, { sound: true }), shot("a", end + 0.8, 9, { volume: 0 })], { read }), saved = (e: Edl) => revalidateEdl(e, [c]).edl;
+    expect([checkCut(made, [c]).findings.filter((f) => f.id === "jump"), checkCut(saved(made), [c]).findings.filter((f) => f.id === "jump")]).toEqual([[], []]);
+    // With the kind not read the end goes to where the words stop, as it always did.
+    expect(saved({ ...made, read: undefined }).segments[0].out).toBeLessThan(end + 0.12);
+  });
   it("a take that goes back to its start is not shown twice in a row", () => {
     const c = one("a", 0, say(LINE, 0.5)), run = (...segs: Edl["segments"]) => { const r = settleCut(edl(segs, { read }), [c]); return [r.edl.segments.map((s) => [s.in, s.out, s.volume === 0]), heard(r.edl, c), r.left.map((f) => f.id)]; };
     // Both heard: once, from the start. The first one silent: it gives up what the second one shows.
@@ -232,11 +247,14 @@ describe("no repair takes out a word that is heard, where the kind of video was 
   it("holds on thousands of made-up cuts, whatever is silent in them", () => {
     let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, r = (a: number, b: number) => Math.round((a + rnd() * (b - a)) * 100) / 100;
     for (let k = 0; k < 3000; k++) {
-      const clips = ["a", "b"].map((id, position) => { const long = r(6, 20), words: ReturnType<typeof say> = []; let t = r(0, 3); while (t < long - 0.6) { const d = r(0.15, 0.5); words.push({ text: rnd() < 0.2 ? "w." : "w", startMs: Math.round(t * 1000), endMs: Math.round((t + d) * 1000), confidence: 1 }); t += d + (rnd() < 0.15 ? r(0.5, 3) : 0.05); } return { ...one(id, position, words), durationSec: long }; });
+      const clips = ["a", "b"].map((id, position) => { const long = r(6, 20), words: ReturnType<typeof say> = []; let t = r(0, 3); while (t < long - 0.6) { const d = r(0.15, 0.5); words.push({ text: rnd() < 0.2 ? "w." : "w", startMs: Math.round(t * 1000), endMs: Math.round((t + d) * 1000), confidence: 1 }); t += d + (rnd() < 0.15 ? r(0.5, 3) : 0.05); } const silences = words.flatMap((x, i) => { const from = i ? words[i - 1].endMs / 1000 : 0, to = x.startMs / 1000; return to - from > 0.3 ? [{ start: from, end: to }] : []; }); return { ...one(id, position, words), durationSec: long, silences }; });
       const segments: Edl["segments"] = []; let t = r(0, 4);
-      for (let i = 0, n = 2 + Math.floor(rnd() * 4); i < n; i++) { const same = rnd() < 0.6, from = same ? Math.max(0, t + (rnd() < 0.5 ? 0 : r(-4, 3))) : r(0, 14), x = rnd(), c = clips[same || rnd() < 0.5 ? 0 : 1]; t = Math.min(c.durationSec, from + r(0.3, 6)); if (t - from < 0.3) continue; segments.push(shot(c.id, from, t, { id: `s${i + 1}`, ...(x < 0.35 ? { volume: 0 } : x < 0.5 ? { sound: true } : {}) })); }
+      for (let i = 0, n = 2 + Math.floor(rnd() * 4); i < n; i++) { const same = rnd() < 0.6, from = same ? Math.max(0, Math.round((t + (rnd() < 0.5 ? 0 : r(-4, 3))) * 100) / 100) : r(0, 14), x = rnd(), c = clips[same || rnd() < 0.5 ? 0 : 1]; t = Math.min(c.durationSec, Math.round((from + r(0.3, 6)) * 100) / 100); if (t - from < 0.3) continue; segments.push(shot(c.id, from, t, { id: `s${i + 1}`, ...(x < 0.35 ? { volume: 0 } : x < 0.5 ? { sound: true } : {}) })); }
       const now = settleCut(edl(segments, { read }), clips).edl.segments;
       if (losesWords(segments, now, new Map(clips.map((c) => [c.id, c])))) expect({ segments, now }).toBe("every word still heard");
+      // Nor does saving it move a shot back into the one before it.
+      const glitches = (e: Edl) => checkCut(e, clips).findings.filter((f) => f.id === "stutter" || f.id === "jump").length, made = edl(now, { read }), saved = revalidateEdl(made, clips).edl;
+      if (glitches(saved) > glitches(made)) expect({ now, saved: saved.segments }).toBe("saved as it was made");
     }
   });
 });

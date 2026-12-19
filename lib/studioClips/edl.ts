@@ -17,7 +17,8 @@ import { resolveTheme } from "./themes/apply";
 import { finishSteps, sanitizeFinish } from "./finish";
 import { cleanVolume, isCaptionStyleId, keepOwn, sanitizeStyle, type CaptionPosition } from "./style";
 import { cutSpeaks } from "../music/taste";
-import { cleanEndCard } from "./teach";
+import { cleanEndCard, heardAs, jumpsInTake, CONTINUOUS_GAP_SEC } from "./teach";
+import { speechJump } from "./speech";
 import { isEditStyle } from "./profiles";
 import { sanitizeGrid } from "./grid";
 import { readEmphasis } from "@/lib/clipper/emphasis";
@@ -194,9 +195,19 @@ export function snapTime(t: number, clip: ClipForEdl, edge: "in" | "out", saved 
 }
 
 /** Parts `i - 1` and `i` are one take played through, as two shots on purpose: for a reason (director.ts `apart`), or made so for one that is gone since (`playsOn`). */
-const playsOn = (segs: { clipId: string; in: number; out: number; intent?: unknown; playsOn?: unknown }[], i: number): boolean => {
+const playsOn = (segs: { clipId: string; in: number; out: number; intent?: unknown; playsOn?: unknown }[], i: number, /** any two parts that meet: a finished cut whose kind was read */ any = false): boolean => {
   const a = segs[i - 1], b = segs[i];
-  return Boolean(a && b) && a.clipId === b.clipId && Math.abs(b.in - a.out) <= 0.02 && (b.playsOn === true || apart({ intent: cleanIntent(a.intent) }, { intent: cleanIntent(b.intent) }) !== null);
+  return Boolean(a && b) && a.clipId === b.clipId && Math.abs(b.in - a.out) <= 0.02 && (any || b.playsOn === true || apart({ intent: cleanIntent(a.intent) }, { intent: cleanIntent(b.intent) }) !== null);
+};
+
+type Span = { clipId: string; in: number; out: number; volume?: number; sound?: boolean };
+/** Two shots in a row of one clip that share more footage as moved than they did, or whose skip reads as a glitch and did not. */
+const movedInto = (was: [Span | undefined, Span], now: [Span | undefined, Span], clip: ClipForEdl): boolean => {
+  const [a, b] = was, [x, y] = now;
+  if (!a || !x || a.clipId !== b.clipId || x.clipId !== y.clipId) return false;
+  const shared = (p: Span, q: Span) => Math.min(p.out, q.out) - Math.max(p.in, q.in);
+  const glitch = (p: Span, q: Span) => { const gap = q.in - p.out; return jumpsInTake(p, q, clip) || (gap > 0.02 && gap < CONTINUOUS_GAP_SEC && heardAs(p) === heardAs(q) && !speechJump(clip.words, p.out, q.in)); };
+  return shared(x, y) > Math.max(0, shared(a, b)) + 0.001 || (glitch(x, y) && !glitch(a, b));
 };
 
 /**
@@ -377,7 +388,7 @@ export function plainArrows(text: string): string {
     .trim();
 }
 
-export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean; /** a finished cut being saved: its short shots stay */ saved?: boolean; /** the person typed an arrow themselves: SOCIA's lines keep theirs */ arrowsAsked?: boolean } = {}): { edl: Edl; warnings: string[] } {
+export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean; /** a finished cut being saved: its short shots stay */ saved?: boolean; /** and where a take plays from one shot into the next, the point between them stays (STUDIO_CRAFT) */ meets?: boolean; /** the person typed an arrow themselves: SOCIA's lines keep theirs */ arrowsAsked?: boolean } = {}): { edl: Edl; warnings: string[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const warnings: string[] = [];
   const target = opts.targetSec ?? (raw.targetSec && raw.targetSec.min > 0 && raw.targetSec.max >= raw.targetSec.min ? { min: Math.round(raw.targetSec.min), max: Math.round(raw.targetSec.max) } : EDL_DEFAULTS.targetSec);
@@ -390,11 +401,16 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
     if (!clip) { warnings.push(`segment ${i + 1} refers to an unknown clip`); return; }
     // Where a take plays on into its next part, the point between them stays: moved to either side of a word, it would be said twice.
     const stays = (t: number) => r2(clamp(t, 0, clip.durationSec));
-    let inT = playsOn(raw.segments, i) ? stays(s.in) : snapTime(Math.min(s.in, s.out), clip, "in", opts.saved);
-    let outT = playsOn(raw.segments, i + 1) ? stays(s.out) : snapTime(Math.max(s.in, s.out), clip, "out", opts.saved);
+    let inT = playsOn(raw.segments, i, opts.meets) ? stays(s.in) : snapTime(Math.min(s.in, s.out), clip, "in", opts.saved);
+    let outT = playsOn(raw.segments, i + 1, opts.meets) ? stays(s.out) : snapTime(Math.max(s.in, s.out), clip, "out", opts.saved);
     // A cut being saved keeps the short shots it has: a phrase between two pauses, one the person asked to be short.
     // Moving its ends onto words or pauses never makes one too short to keep.
     if (opts.saved && outT - inT < EDL_DEFAULTS.minSegmentSec && stays(Math.max(s.in, s.out)) - stays(Math.min(s.in, s.out)) > outT - inT) { inT = stays(Math.min(s.in, s.out)); outT = stays(Math.max(s.in, s.out)); }
+    // Nor into the shot beside it, or close enough to it to look like a glitch: then it stays as it was.
+    if (opts.meets) {
+      const was = { ...s, in: stays(s.in), out: stays(s.out) }, moved = { ...s, in: inT, out: outT }, next = raw.segments[i + 1];
+      if (movedInto([raw.segments[i - 1], was], [segments.at(-1), moved], clip) || (next && movedInto([was, next], [moved, next], clip))) { inT = was.in; outT = was.out; }
+    }
     // One of two such parts trimmed inside a word, or run on into the other: what is said there stays on one side, not both.
     // So does a word that lies across any other cut in a take of the director's (with it off, a save does as it always did).
     const before = segments.at(-1), rawBefore = raw.segments[i - 1];
@@ -514,7 +530,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.
     notes: edited.notes.filter((n) => !/^This cut runs/.test(n) && !STYLE_LENGTH_NOTE.test(n)),
   };
-  const r = validateEdl(raw, clips, { saved: true });
+  const read = cleanRead(edited.read);
+  const r = validateEdl(raw, clips, { saved: true, ...(read ? { meets: true } : {}) });
   // Captions are derived from speech; an explicit "off" from the person is kept, and so is an explicit "on"
   // while any clip in the cut (or the voiceover) has words to show: a person who turned captions on for a
   // short line or a voiced cut keeps them on every save.
@@ -526,7 +543,6 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   }
   // The house-style genre travels with the cut: its pacing caps still apply after a person's edit.
   if (isHouseGenre(edited.genre)) r.edl.genre = edited.genre;
-  const read = cleanRead(edited.read);
   if (read) r.edl.read = read;
   // The theme and the person's overrides on it (bounded when it is resolved), the lower third's words, the B-roll.
   if (edited.theme && isThemeId(edited.theme.id)) r.edl.theme = { id: edited.theme.id, ...(edited.theme.overrides && typeof edited.theme.overrides === "object" ? { overrides: edited.theme.overrides } : {}) };

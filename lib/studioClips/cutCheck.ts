@@ -24,7 +24,7 @@ import { joinedPunches } from "./punch";
 import type { ClipForEdl } from "./edl";
 import { EDL_DEFAULTS } from "./edl";
 import { timeline } from "./timeline";
-import { heardAs, joinContinuous, CONTINUOUS_GAP_SEC, END_CARD_SEC } from "./teach";
+import { heardAs, joinContinuous, jumpsInTake, CONTINUOUS_GAP_SEC, END_CARD_SEC, TAKE_GAP_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
 import { linesAfterCut } from "./lineTiming";
@@ -64,19 +64,12 @@ export const CHECK = {
    * 2026-11-12: "repeated parts/glitches in the video and audio"). Either one
    * continuous stretch, or this far apart.
    */
-  sameTakeGapSec: 2.5,
+  sameTakeGapSec: TAKE_GAP_SEC,
   /** Two pieces joined into one continuous stretch may run this long; past it the later piece goes. */
   joinMaxSec: 7,
 } as const;
 
-/** Whether the clip changes shot (a sharp scene change) between two moments: then a short skip is a real cut. */
-const sceneBetween = (c: ClipForEdl | undefined, a: number, b: number): boolean => Boolean(c?.sceneCuts?.some((t) => t > a - 0.05 && t < b + 0.05));
-
-/** A skip inside one moving shot that reads as a glitch: same clip, a little ahead, no change of shot, nobody's speech edited there. */
-export function jumpsInTake(prev: { clipId: string; out: number }, s: { clipId: string; in: number }, c: ClipForEdl | undefined): boolean {
-  const gap = s.in - prev.out;
-  return prev.clipId === s.clipId && gap >= CONTINUOUS_GAP_SEC && gap < CHECK.sameTakeGapSec && !sceneBetween(c, prev.out, s.in) && !speechJump(c?.words, prev.out, s.in);
-}
+export { jumpsInTake };
 
 /**
  * Whether changing these shots takes out a word that is heard now and is heard nowhere else after it. Every repair below

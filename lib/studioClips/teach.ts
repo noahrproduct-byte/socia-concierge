@@ -5,7 +5,8 @@
 // the action up front with steady music under it. These rules are the parts
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
 import { apart, type SegmentIntent } from "./director";
-import { EDL_DEFAULTS } from "./edl";
+import { EDL_DEFAULTS, type ClipForEdl } from "./edl";
+import { speechJump } from "./speech";
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
 import { linesAfterCut } from "./lineTiming";
@@ -70,6 +71,17 @@ export function editFrames<T extends { t: number }>(clips: { id: string; frames:
  * join ("the cuts, the transitions aren't smooth at all").
  */
 export const CONTINUOUS_GAP_SEC = 0.75;
+/** Closer than this in one moving shot, a skip ahead reads as a glitch (cutCheck.ts CHECK.sameTakeGapSec). */
+export const TAKE_GAP_SEC = 2.5;
+
+/** Whether the clip changes shot (a sharp scene change) between two moments: then a short skip is a real cut. */
+const sceneBetween = (c: ClipForEdl | undefined, a: number, b: number): boolean => Boolean(c?.sceneCuts?.some((t) => t > a - 0.05 && t < b + 0.05));
+
+/** A skip inside one moving shot that reads as a glitch: same clip, a little ahead, no change of shot, nobody's speech edited there. */
+export function jumpsInTake(prev: { clipId: string; out: number }, s: { clipId: string; in: number }, c: ClipForEdl | undefined): boolean {
+  const gap = s.in - prev.out;
+  return prev.clipId === s.clipId && gap >= CONTINUOUS_GAP_SEC && gap < TAKE_GAP_SEC && !sceneBetween(c, prev.out, s.in) && !speechJump(c?.words, prev.out, s.in);
+}
 
 /** What is heard of a shot: nothing, what happens in it up front, or its sound as it is. */
 export const heardAs = (s: { volume?: number; sound?: boolean }): "off" | "action" | "normal" => (s.volume === 0 ? "off" : s.sound ? "action" : "normal");

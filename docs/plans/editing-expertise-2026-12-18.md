@@ -77,7 +77,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
   On 20,000 made-up edits with the switch off, the cut, its notes and a change made afterwards are the same as on main. With
   it on, none comes out empty or with a stutter left, and 19 one-word lines are lost where main loses 383 (the speech step
   trims a lone word before a long pause, as on main).
-- [ ] Full suite on the fixes, twelfth independent review, then qa.
+- [x] Full suite on be1d3ec0: 8,201 passed, 1 skipped. Twelfth independent review failed it on one medium finding: saving moved
+  one side of the point where two parts of a take meet, so a word could be said twice. Fixed where every save goes through
+  (edl.ts validateEdl, by the checker's own rule for a jump, now in teach.ts), with a wrong sound note after a theme re-cut. The wide check now also saves, saves again, changes and
+  re-cuts in a theme: no stutter and no word said twice at any of those steps in 20,000 made-up edits (main leaves 697
+  stutters), and the same as on main at every step with the switch off.
+- [ ] Full suite on the fixes, thirteenth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
