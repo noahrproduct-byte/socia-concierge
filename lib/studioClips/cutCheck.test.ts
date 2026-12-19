@@ -206,12 +206,35 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     const c = one("a", 0, say(LINE, 2)), b = one("b", 1, []), r = settleCut(edl([shot("a", 3, 5, { volume: 0 }), shot("b", 1, 4), shot("a", 1.8, 9)], { read }), [c, b]);
     expect([heard(r.edl, c), r.edl.segments.length, r.left.filter((f) => f.id === "repeat")]).toEqual([LINE, 3, []]);
   });
+  it("the last word of a clip that ends on it keeps its shot", () => {
+    const c = { ...one("a", 0, [...say("This is how we make the sauce every single day.", 0.4), ...say("Bye.", 4.05)]), durationSec: 4.4 };
+    for (const segs of [[shot("a", 0.4, 3.51), shot("a", 4.01, 4.4)], [shot("a", 0.4, 4, { volume: 0 }), shot("a", 4, 4.4)]]) {
+      const r = settleCut(edl(segs, { read }), [c]);
+      expect([heard(r.edl, c).endsWith("Bye."), r.left.filter((f) => f.id === "short")]).toEqual([true, []]);
+    }
+  });
+  it("what it worked out is what comes back: an overlap is taken out, not shown twice", () => {
+    const c = one("a", 0, say(LINE, 6.5)), b = one("b", 1, []);
+    const r = settleCut(edl([shot("b", 1, 4), shot("a", 2, 6, { volume: 0 }), shot("a", 4.5, 12), shot("b", 8, 12)], { read }), [c, b]);
+    expect([r.edl.segments.map((s) => [s.clipId, s.in, s.out]), r.left]).toEqual([[["b", 1, 4], ["a", 2, 4.5], ["a", 4.5, 12], ["b", 8, 12]], []]);
+  });
+  it("where the kind was not read, the note about a repeat is said as before, even when the shot went for being short", () => {
+    const c = { ...one("a", 0, []), durationSec: 7.04 }, b = { ...one("b", 1, []), durationSec: 6.43 };
+    const r = settleCut(edl([shot("a", 2.45, 7.04, { id: "s1" }), shot("b", 0.53, 5.73, { id: "s2" }), shot("a", 6.6, 7.04, { id: "s3" })]), [c, b]);
+    expect(r.fixed).toEqual(["left out a 0.4 s piece of Clip 1, too short to see", "took out a moment that was already shown"]);
+  });
+  it("a take that goes back to its start is not shown twice in a row", () => {
+    const c = one("a", 0, say(LINE, 0.5)), run = (...segs: Edl["segments"]) => { const r = settleCut(edl(segs, { read }), [c]); return [r.edl.segments.map((s) => [s.in, s.out, s.volume === 0]), heard(r.edl, c), r.left.map((f) => f.id)]; };
+    // Both heard: once, from the start. The first one silent: it gives up what the second one shows.
+    expect(run(shot("a", 2, 4.2, { sound: true }), shot("a", 0.4, 3))).toEqual([[[0.4, 4.2, false]], LINE, []]);
+    expect(run(shot("a", 0.6, 9, { volume: 0 }), shot("a", 0.4, 4.2))).toEqual([[[4.2, 9, true], [0.4, 4.2, false]], LINE, []]);
+  });
   it("holds on thousands of made-up cuts, whatever is silent in them", () => {
     let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, r = (a: number, b: number) => Math.round((a + rnd() * (b - a)) * 100) / 100;
     for (let k = 0; k < 3000; k++) {
-      const clips = ["a", "b"].map((id, position) => { const words: ReturnType<typeof say> = []; let t = r(0, 3); while (t < 19) { const d = r(0.15, 0.5); words.push({ text: rnd() < 0.2 ? "w." : "w", startMs: Math.round(t * 1000), endMs: Math.round((t + d) * 1000), confidence: 1 }); t += d + (rnd() < 0.15 ? r(0.5, 3) : 0.05); } return one(id, position, words); });
+      const clips = ["a", "b"].map((id, position) => { const long = r(6, 20), words: ReturnType<typeof say> = []; let t = r(0, 3); while (t < long - 0.6) { const d = r(0.15, 0.5); words.push({ text: rnd() < 0.2 ? "w." : "w", startMs: Math.round(t * 1000), endMs: Math.round((t + d) * 1000), confidence: 1 }); t += d + (rnd() < 0.15 ? r(0.5, 3) : 0.05); } return { ...one(id, position, words), durationSec: long }; });
       const segments: Edl["segments"] = []; let t = r(0, 4);
-      for (let i = 0, n = 2 + Math.floor(rnd() * 4); i < n; i++) { const same = rnd() < 0.6, from = same ? Math.max(0, Math.min(17, t + (rnd() < 0.5 ? 0 : r(-4, 3)))) : r(0, 14), x = rnd(); t = Math.min(20, from + r(0.3, 6)); segments.push(shot(same || rnd() < 0.5 ? "a" : "b", from, t, { id: `s${i + 1}`, ...(x < 0.35 ? { volume: 0 } : x < 0.5 ? { sound: true } : {}) })); }
+      for (let i = 0, n = 2 + Math.floor(rnd() * 4); i < n; i++) { const same = rnd() < 0.6, from = same ? Math.max(0, t + (rnd() < 0.5 ? 0 : r(-4, 3))) : r(0, 14), x = rnd(), c = clips[same || rnd() < 0.5 ? 0 : 1]; t = Math.min(c.durationSec, from + r(0.3, 6)); if (t - from < 0.3) continue; segments.push(shot(c.id, from, t, { id: `s${i + 1}`, ...(x < 0.35 ? { volume: 0 } : x < 0.5 ? { sound: true } : {}) })); }
       const now = settleCut(edl(segments, { read }), clips).edl.segments;
       if (losesWords(segments, now, new Map(clips.map((c) => [c.id, c])))) expect({ segments, now }).toBe("every word still heard");
     }

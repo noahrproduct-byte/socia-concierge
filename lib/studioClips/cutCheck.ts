@@ -223,7 +223,7 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
 
   segs.forEach((s, i) => {
     const prev = segs[i - 1];
-    if (prev && prev.clipId === s.clipId && s.in - prev.out < CONTINUOUS_GAP_SEC && s.out > prev.in && !(s.in >= prev.out - 0.02 && (apart(prev, s) || (edl.read && heardAs(prev) !== heardAs(s)) || (s.playsOn && s.in - prev.out <= 0.02))) && !speechJump(byId.get(s.clipId)?.words, prev.out, s.in)) {
+    if (prev && prev.clipId === s.clipId && s.in - prev.out < CONTINUOUS_GAP_SEC && s.out > prev.in && !(s.in >= prev.out - 0.02 && (apart(prev, s) || (edl.read && (heardAs(prev) !== heardAs(s) || s.in - prev.out <= 0.02)) || (s.playsOn && s.in - prev.out <= 0.02))) && !speechJump(byId.get(s.clipId)?.words, prev.out, s.in)) {
       const skip = s.in - prev.out;
       findings.push({ id: "stutter", segmentId: s.id, detail: skip >= 0
         ? `At ${at(i)} ${label(s.clipId)} skips only ${skip.toFixed(1)} s ahead, so the picture jumps. Join the two into one shot.`
@@ -342,14 +342,11 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   // The same moment twice: the later showing gives up the part already seen. The last shot is never dropped.
   const keep: EdlSegment[] = [];
   segments.forEach((s, i) => {
-    for (const o of [...keep]) {
+    for (const o of keep) {
       if (o.clipId !== s.clipId || Math.min(o.out, s.out) - Math.max(o.in, s.in) < CHECK.repeatSec) continue;
       const left = s.out > o.out && s.out - o.out >= min ? [{ ...s, in: o.out }] : s.in < o.in && o.in - s.in >= min ? [{ ...s, out: o.in }] : [];
-      if (loses([s], [...keep, ...left])) {
-        // Words are only heard in this showing, so it stays whole. A silent one right before it, all of it in here, goes.
-        if (o === keep[keep.length - 1] && o.volume === 0 && s.in <= o.in && s.out >= o.out) { keep.pop(); fixed.push(`${label(s.clipId)} no longer replays a moment already shown`); }
-        continue;
-      }
+      // Words that are only heard in this showing: it stays whole.
+      if (loses([s], [...keep, ...left])) continue;
       if (s.out > o.out && s.out - o.out >= min) { s.in = r2(o.out); fixed.push(`${label(s.clipId)} no longer replays a moment already shown`); }
       else if (s.in < o.in && o.in - s.in >= min) { s.out = r2(o.in); fixed.push(`${label(s.clipId)} no longer replays a moment already shown`); }
       else if (i < segments.length - 1) { fixed.push(`took out a second showing of ${label(s.clipId)} ${fmtClock(s.in)} to ${fmtClock(s.out)}`); return; }
@@ -361,19 +358,20 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   // A skip of a second or two inside one moving shot reads as a glitch. In order of what keeps most:
   // start the later piece far enough on; play the two through as one stretch; or leave the later piece out.
   const smooth: EdlSegment[] = [];
+  const far = CHECK.sameTakeGapSec + (edl.read ? 0.01 : 0);
   segments.forEach((s, idx) => {
     const isLast = idx === segments.length - 1;
     const prev = smooth[smooth.length - 1];
     const c = byId.get(s.clipId);
     if (!prev || s.intent?.join || !jumpsInTake(prev, s, c)) { smooth.push(s); return; }
-    const later = r2(prev.out + CHECK.sameTakeGapSec);
+    const later = r2(prev.out + far);
     if (s.out - later >= Math.max(min, 1) && !loses([s], [...smooth, { ...s, in: later }])) {
       s.in = later;
       fixed.push(`${label(s.clipId)} skips further on at ${fmtClock(later)}, so one moving shot doesn't jump like a glitch`);
       smooth.push(s);
-    } else if (isLast && s.in - CHECK.sameTakeGapSec - prev.in >= Math.max(min, 1) && !loses([prev], [...smooth.slice(0, -1), { ...prev, out: s.in - CHECK.sameTakeGapSec }])) {
+    } else if (isLast && s.in - far - prev.in >= Math.max(min, 1) && !loses([prev], [...smooth.slice(0, -1), { ...prev, out: s.in - far }])) {
       // The ending stays: the shot before it ends sooner instead.
-      prev.out = r2(s.in - CHECK.sameTakeGapSec);
+      prev.out = r2(s.in - far);
       fixed.push(`${label(prev.clipId)} ends at ${fmtClock(prev.out)}, so the last shot doesn't jump a second inside one moving shot`);
       smooth.push(s);
     } else if (apart(prev, s) || (edl.read && heardAs(prev) !== heardAs(s))) {
@@ -465,12 +463,12 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
         if (!shorts.includes(s.id)) { segments.push(s); return; }
         const clip = byId.get(s.clipId);
         const isEdge = i === 0 || i === cur.segments.length - 1;
-        // A word that is only said here keeps its shot, made just long enough to see.
-        if (!isEdge && edl.read && clip && losesWords([s], cur.segments.filter((x) => x !== s), byId)) {
-          const out = r2(Math.min(clip.durationSec, s.in + CHECK.shortSec + 0.1)), start = r2(Math.max(0, Math.min(s.in, out - CHECK.shortSec - 0.1)));
-          segments.push({ ...s, in: start, out }); fixed.push(`${label(s.clipId)} runs on so it can be seen`); return;
-        }
         if (isEdge && clip && clip.durationSec - s.in >= CHECK.shortSec + 0.3) { segments.push({ ...s, out: r2(Math.min(clip.durationSec, s.in + Math.max(CHECK.shortSec + 0.3, 1))) }); fixed.push(`${label(s.clipId)} runs on so it can be seen`); }
+        // A word that is only said here keeps its shot, made just long enough to see.
+        else if (edl.read && clip && losesWords([s], [...segments, ...cur.segments.slice(i + 1)], byId)) {
+          const out = r2(Math.min(clip.durationSec, s.in + CHECK.shortSec + 0.1)), start = r2(Math.max(0, Math.min(s.in, out - CHECK.shortSec - 0.1)));
+          segments.push({ ...s, in: start, out }); fixed.push(`${label(s.clipId)} runs on so it can be seen`);
+        }
         else if (cur.segments.length > 1) fixed.push(`left out a ${(s.out - s.in).toFixed(1)} s piece of ${label(s.clipId)}, too short to see`);
         else segments.push(s);
       });
@@ -489,7 +487,7 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       const without = list.filter((x) => x !== s);
       return repeats.has(s.id) && !(edl.read && losesWords([s], without, byId)) ? without : list;
     }, cur.segments);
-    if (once.length < cur.segments.length) {
+    if (edl.read ? once.length < cur.segments.length : repeats.size > 0 && cur.segments.length > 1) {
       cur = { ...cur, segments: once };
       fixed.push("took out a moment that was already shown");
     }

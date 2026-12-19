@@ -69,7 +69,15 @@ shown, so the check never saw them. Footage could not play over someone talking 
   (2026-12-18) failed it on two medium findings, none high, both words lost when a shot was moved. Fixed as one rule: where
   the kind was read, no repair may take out a word that is heard (cutCheck.ts losesWords), held by a test on 3,000 made-up
   cuts (180,000 more tried once). With the switch off, 60,000 made-up cuts came out the same as on main.
-- [ ] Full suite on the fixes, eleventh independent review, then qa.
+- [x] Full suite on f5707ddb: 8,195 passed, 1 skipped. Eleventh independent review (2026-12-18) failed it: with the switch
+  off a clause was missing from one note in rare cuts (the comparison above looked at the repairs, not the whole edit), the
+  last word of a clip could go with its short shot, and an overlap that was worked out was not used. Fixed. A wider check of
+  whole edits then found more, also fixed: a sentence across two shots of a take lost its edge word, a shot could be
+  trimmed so short that it was dropped, and a take that went back to its start was shown twice.
+  On 20,000 made-up edits with the switch off, the cut, its notes and a change made afterwards are the same as on main. With
+  it on, none comes out empty or with a stutter left, and 19 one-word lines are lost where main loses 383 (the speech step
+  trims a lone word before a long pause, as on main).
+- [ ] Full suite on the fixes, twelfth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost

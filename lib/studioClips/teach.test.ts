@@ -154,7 +154,10 @@ describe("one continuous stretch stays one shot", () => {
     expect(joinContinuous(two(0), undefined, true)).toEqual([{ clipId: "c", in: 0, out: 4.2, volume: 0 }, { clipId: "c", in: 4.2, out: 9 }]);
     expect(joinContinuous(two(undefined, 0), undefined, true)).toHaveLength(2);
     expect(joinContinuous([{ clipId: "c", in: 0, out: 4, sound: true }, { clipId: "c", in: 4.2, out: 9 }], undefined, true).map((x) => Boolean(x.sound))).toEqual([true, false]);
-    expect(joinContinuous([{ clipId: "c", in: 5, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }], undefined, true)).toHaveLength(2);
+    expect(joinContinuous([{ clipId: "c", in: 5, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }], undefined, true)).toEqual([{ clipId: "c", in: 6, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }]);
+    // The same the other way round: the silent one shows only what is new, or goes.
+    expect(joinContinuous([{ clipId: "c", in: 5, out: 8 }, { clipId: "c", in: 4, out: 10, volume: 0 }], undefined, true)).toEqual([{ clipId: "c", in: 5, out: 8 }, { clipId: "c", in: 8, out: 10, volume: 0 }]);
+    expect(joinContinuous([{ clipId: "c", in: 5, out: 8 }, { clipId: "c", in: 4, out: 8.3, volume: 0 }], undefined, true)).toEqual([{ clipId: "c", in: 5, out: 8 }]);
     // A word said before a pause is a short piece: it keeps its own sound, whatever the shot before it plays (eighth review).
     const piece = (b: object, to = 4.57) => [{ clipId: "c", in: 0.2, out: 4, volume: 0 }, { clipId: "c", in: 4, out: to, ...b }, { clipId: "c", in: 5.38, out: 11, ...b }];
     const heard = (x: { in: number; out: number; volume?: number; sound?: boolean }[]) => x.map((s) => [s.in, s.out, heardAs(s)]);
@@ -165,6 +168,13 @@ describe("one continuous stretch stays one shot", () => {
     expect(heard(joinContinuous(piece({}, 4.3), undefined, true))).toEqual([[0.2, 4, "off"], [4, 11, "normal"]]);
     expect(heard(joinContinuous(piece({ sound: true }, 4.3).slice(0, 2), undefined, true))).toEqual([[0.2, 3.8, "off"], [3.8, 4.3, "action"]]);
     expect(heard(joinContinuous([{ clipId: "c", in: 0, out: 0.49, volume: 0 }, { clipId: "c", in: 0.49, out: 0.92 }], undefined, true))).toEqual([[0.42, 0.92, "normal"]]);
+    // Whatever the decimals, the piece is long enough to be a shot (eleventh review: 8.37 - 7.87 is a hair under half a second).
+    const last = joinContinuous([{ clipId: "c", in: 2.37, out: 7.97, volume: 0 }, { clipId: "c", in: 7.97, out: 8.37 }], undefined, true)[1];
+    expect(last.out - last.in).toBeGreaterThanOrEqual(0.5);
+    // What it was given is left as it was, so whoever asked can see what changed.
+    const given = [{ clipId: "c", in: 2, out: 6, volume: 0 }, { clipId: "c", in: 4.5, out: 12 }], kept = structuredClone(given);
+    expect(heard(joinContinuous(given, undefined, true))).toEqual([[2, 4.5, "off"], [4.5, 12, "normal"]]);
+    expect(given).toEqual(kept);
     // A cut inside a word, moved off it on both sides (ninth review): the word stays with the shot that is heard, either way round.
     const pair = (a: object, b: object, to: number) => [{ clipId: "c", in: 0.1, out: 3.5, ...a }, { clipId: "c", in: 3, out: to, ...b }], off = { volume: 0 };
     expect(heard(joinContinuous(pair({}, off, 3.9), undefined, true))).toEqual([[0.1, 3.5, "normal"]]);
@@ -177,6 +187,9 @@ describe("one continuous stretch stays one shot", () => {
     const e = (read: object | undefined) => ({ ...edl({ read } as never), segments: [{ id: "s1", clipId: "c", in: 0, out: 4.2, role: "opener", note: "", volume: 0 }, { id: "s2", clipId: "c", in: 4.2, out: 9, role: "ending", note: "" }] }) as never;
     const stutters = (x: never) => checkCut(x, [{ id: "c", position: 0, durationSec: 20, words: null }] as never).findings.filter((f) => f.id === "stutter").length;
     expect([stutters(e({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(e(undefined))]).toEqual([0, 1]);
+    // Nor two that play straight on with the same sound, as when a person mutes the second one.
+    const muted = (read?: object) => ({ ...(e(read) as Edl), segments: (e(read) as Edl).segments.map((x) => ({ ...x, volume: 0 })) }) as never;
+    expect([stutters(muted({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(muted())]).toEqual([0, 1]);
     expect([joinContinuous(two(0, 0), undefined, true).length, joinContinuous(two(), undefined, true).length, joinContinuous(two(0)).length]).toEqual([1, 1, 1]);
   });
 });

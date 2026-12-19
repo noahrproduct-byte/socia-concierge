@@ -36,6 +36,17 @@ describe("a shot of somebody talking", () => {
     expect(wholeLines([{ clipId: "a", in: 0, out: 1.5 }], () => bye)[0].out).toBe(1.5);
     expect(wholeLines([{ clipId: "a", in: 0, out: 1.5 }], () => [...bye, word("now", 4, 4.3)])[0].out).toBe(1.5);
   });
+  it("leaves a sentence that runs across two heard shots of one take whole, but not one that runs into a silent shot", () => {
+    const two = (at: number, x: object = {}, y: object = {}) => wholeLines([{ clipId: "a", in: 5.1, out: at, ...x }, { clipId: "a", in: at, out: 9.4, ...y }], () => WORDS).map((s) => [s.in, s.out]);
+    expect(two(8.6)).toEqual([[5.1, 8.6], [8.6, 9.4]]);
+    expect(two(5.42)).toEqual([[5.1, 5.42], [5.42, 9.4]]);
+    expect(two(8.6, {}, { volume: 0 })[0]).toEqual([5.1, 7.88]);
+    expect(two(5.42, { volume: 0 })[1]).toEqual([6.5, 9.4]);
+  });
+  it("never makes a shot too short to be kept: it would take the whole shot out of the video", () => {
+    expect(cut(5.42, 7.2)).toMatchObject({ in: 5.42, out: 7.2 });
+    expect(cut(7.14, 8.5)).toMatchObject({ in: 7.14, out: 8.5 });
+  });
   it("never empties a shot that is only that word", () => {
     expect(cut(5.42, 5.9)).toMatchObject({ in: 5.42, out: 5.9 });
   });
