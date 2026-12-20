@@ -9,6 +9,9 @@ import { StepError } from "@/lib/planSteps";
 import { startStepPlan } from "@/lib/planStepsServer";
 import { planInputsFor, isTimeZone } from "@/lib/weeklyPlanJob";
 import { getIgSnapshot } from "@/lib/instagramSync";
+import { getEntitlements } from "@/lib/entitlements";
+import { readNow } from "@/lib/briefingLoad";
+import { biggestPlatform, type PlanPlatform } from "@/lib/planPlatform";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { planWeekStart } from "@/lib/dailyRecs";
 import { weekMade } from "@/lib/planWeek";
@@ -23,7 +26,8 @@ export const maxDuration = 120;
 // same two-a-week limit and the same review. The screen then accepts each day through /api/plan/steps.
 //   POST { week: "this" | "next" | null, today: "YYYY-MM-DD", tz, force? }
 //     -> { existing: { id, monday } }   a plan for that week is already there (unless force)
-//     -> { plan, monday, usage }
+//     -> { plan, monday, platform, usage }
+// The plan is for the brand's biggest connected audience (lib/planPlatform.ts), and `platform` says which and why.
 const DAY = 86_400_000;
 const iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
 
@@ -54,11 +58,16 @@ export async function POST(req: Request) {
     }
     const limited = await perUserLimit(user.id, "plan_steps", 120, "plan steps", ctx.ownerId);
     if (limited) return limited;
-    const snap = await getIgSnapshot(ctx.client, ctx.ownerId, wsId).catch(() => null);
+    const [snap, biggest] = await Promise.all([
+      getIgSnapshot(ctx.client, ctx.ownerId, wsId).catch(() => null),
+      // The same counts the briefing shows. Unreadable: the plan keeps the platform chosen for the account.
+      getEntitlements(ctx.client, ctx.ownerId).then((ent) => readNow(ctx, ent)).then((r) => biggestPlatform(r.rows)).catch(() => null),
+    ]);
     const inputs = await planInputsFor(ctx.client, ctx.ownerId, ctx.workspace, snap && snap.followers_count != null ? snap : null);
     if (!inputs) return NextResponse.json({ error: "SOCIA needs your business name or niche first. Add it under What SOCIA knows, then ask again." }, { status: 400 });
-    const started = await startStepPlan(ctx, { ...inputs.input, ...(monday ? { weekOf: monday } : {}) }, now);
-    return NextResponse.json({ plan: started.plan, monday: iso(planWeekStart(weekMade(started.plan), tz)), usage: started.usage });
+    const platform: PlanPlatform = biggest ?? { name: inputs.input.platform, why: null, audience: null, audienceLabel: null };
+    const started = await startStepPlan(ctx, { ...inputs.input, platform: platform.name, ...(monday ? { weekOf: monday } : {}) }, now);
+    return NextResponse.json({ plan: started.plan, monday: iso(planWeekStart(weekMade(started.plan), tz)), platform, usage: started.usage });
   } catch (e) {
     if (e instanceof StepError) {
       const body = (e as StepError & { body?: Record<string, unknown> }).body;

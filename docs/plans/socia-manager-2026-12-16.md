@@ -158,5 +158,8 @@ in the Planner, nothing was scheduled or published.
 Fixed: the reasons showed internal codes (an experiment's id, "P13"); the progress line stood at "6 of 6 are written"
 for 50 seconds while the week's summary was written; a "Saved" card stayed after its preference was removed with Forget.
 
-Open, for Noah: the plan was written for YouTube (364 subscribers) and not Instagram (12,074 followers), because the
-Manager takes the first platform in the account-wide saved list. The Planner's form starts from the same one but shows it.
+The plan was written for YouTube (364 subscribers) and not Instagram (12,074 followers), because the Manager took the
+first platform in the account-wide saved list. Noah's decision, 2026-12-20: a plan from the Manager is for the brand's
+biggest connected audience (`biggestPlatform` in `lib/planPlatform.ts`), and the plan says which platform and why. When
+no count can be read it keeps the account's choice. The automatic Monday plan, the plan after onboarding and the
+Planner's form still start from the account's list. Naming a platform in the message isn't read yet.
