@@ -4,6 +4,7 @@
 // checks happen in the callers; this only produces and stores the plan.
 import { cleanEvidenceSplit, normalizePlanItem, withItemIds } from "./planItems";
 import { planHeadline } from "./planHeadline";
+import { plainRead, plainReason, postNames } from "./plainReason";
 import { pickFilmRef, pickRef } from "./trendSignals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { anthropic, modelFor, effortFor } from "./anthropic";
@@ -69,6 +70,13 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   // The Reel to film from must be made the way a person films (talking, screen, footage, a skit): an animated
   // or slides Reel is never a filming example, whatever the model picked (2026-11-23).
   const filmRef = p.animated ? null : pickFilmRef((p as { filmReference?: unknown }).filmReference, proven, evidence?.provenStyles ?? {});
+  // What the customer reads names the post, never its code. The evidence list keeps them: it shows each post by its code.
+  const names = postNames(own);
+  const say = (s: string) => (typeof s === "string" ? plainReason(s, { names }) : s);
+  const show = <S extends string | undefined>(s: S) => (typeof s === "string" ? plainReason(s, { names, bracketedOnly: true }) : s) as S;
+  Object.assign(rest, { concept: show(rest.concept), direction: show(rest.direction), production: show(rest.production), rationale: say(rest.rationale), evidence: say(rest.evidence) });
+  if (rest.purpose) rest.purpose = say(rest.purpose);
+  if (rest.successMetric) rest.successMetric = say(rest.successMetric);
   return normalizePlanItem({ ...rest, ref: pickRef(p.reference, proven) ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
 }
 
@@ -126,6 +134,7 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
   const data = parsePlanJson(text) as Deliverable | null;
   if (!data) throw new PlanGenerationError("parse", "Could not parse the model's response. Try again.");
   data.headline = planHeadline(data.headline);
+  Object.assign(data, plainRead(data, postNames(evidence?.ownPosts)));
   // Posts made from the person's own ideas are marked as theirs; an idea no post was made from is kept to say so.
   const ideas = cleanIdeas(input.ideas);
   const marked = markIdeaPosts((data.weeklyPlan ?? []) as (Deliverable["weeklyPlan"][number] & { fromIdea?: unknown })[], ideas);

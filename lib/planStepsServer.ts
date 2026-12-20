@@ -12,6 +12,7 @@ import { SYSTEM, buildUserPrompt } from "@/lib/prompt";
 import { deliverableSchema, type BuildSlot, type Deliverable, type GenerateInput, type IdeaCard, type PlanBuild, type SavedPlan } from "@/lib/schema";
 import { polishItem, savePlan } from "@/lib/planGenerate";
 import { referenceFor, referenceNumbered } from "@/lib/planReferences";
+import { plainRead, postNames } from "./plainReason";
 import { planHeadline } from "@/lib/planHeadline";
 import { withItemIds } from "@/lib/planItems";
 import { requireUsage } from "@/lib/planGuard";
@@ -282,14 +283,17 @@ async function writeWeekRead(ctx: Ctx, planId: string, given: Bundle | null): Pr
     const bundle = given ?? (await bundleFor(ctx, claimed.data.build!.input));
     const raw = (await stepCall(ctx.ownerId, "week read", bundle.context, auditTask(claimed.data.build!), auditSchema(deliverableSchema), "plan_step_review")) as Partial<Deliverable>;
     const general = !bundle.evidence?.competitorsBlock;
-    await patchPlan(ctx, planId, (d) => ({
-      ...d,
-      headline: planHeadline(raw.headline ?? ""),
+    const read = plainRead({
       auditSummary: raw.auditSummary ?? "",
       strengths: raw.strengths ?? [],
       problems: raw.problems ?? [],
       topFixes: raw.topFixes ?? [],
       competitorInsights: (raw.competitorInsights ?? []).map((c) => ({ ...c, basis: c.basis === "general" || general ? ("general" as const) : ("measured" as const) })),
+    }, postNames(bundle.evidence?.ownPosts));
+    await patchPlan(ctx, planId, (d) => ({
+      ...d,
+      headline: planHeadline(raw.headline ?? ""),
+      ...read,
       build: { ...d.build!, audit: "done" },
     }));
   } catch (e) {

@@ -9,9 +9,6 @@ import { StepError } from "@/lib/planSteps";
 import { startStepPlan } from "@/lib/planStepsServer";
 import { planInputsFor, isTimeZone } from "@/lib/weeklyPlanJob";
 import { getIgSnapshot } from "@/lib/instagramSync";
-import { getEntitlements } from "@/lib/entitlements";
-import { readNow } from "@/lib/briefingLoad";
-import { biggestPlatform, type PlanPlatform } from "@/lib/planPlatform";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { planWeekStart } from "@/lib/dailyRecs";
 import { weekMade } from "@/lib/planWeek";
@@ -58,16 +55,11 @@ export async function POST(req: Request) {
     }
     const limited = await perUserLimit(user.id, "plan_steps", 120, "plan steps", ctx.ownerId);
     if (limited) return limited;
-    const [snap, biggest] = await Promise.all([
-      getIgSnapshot(ctx.client, ctx.ownerId, wsId).catch(() => null),
-      // The same counts the briefing shows. Unreadable: the plan keeps the platform chosen for the account.
-      getEntitlements(ctx.client, ctx.ownerId).then((ent) => readNow(ctx, ent)).then((r) => biggestPlatform(r.rows)).catch(() => null),
-    ]);
+    const snap = await getIgSnapshot(ctx.client, ctx.ownerId, wsId).catch(() => null);
     const inputs = await planInputsFor(ctx.client, ctx.ownerId, ctx.workspace, snap && snap.followers_count != null ? snap : null);
     if (!inputs) return NextResponse.json({ error: "SOCIA needs your business name or niche first. Add it under What SOCIA knows, then ask again." }, { status: 400 });
-    const platform: PlanPlatform = biggest ?? { name: inputs.input.platform, why: null, audience: null, audienceLabel: null };
-    const started = await startStepPlan(ctx, { ...inputs.input, platform: platform.name, ...(monday ? { weekOf: monday } : {}) }, now);
-    return NextResponse.json({ plan: started.plan, monday: iso(planWeekStart(weekMade(started.plan), tz)), platform, usage: started.usage });
+    const started = await startStepPlan(ctx, { ...inputs.input, ...(monday ? { weekOf: monday } : {}) }, now);
+    return NextResponse.json({ plan: started.plan, monday: iso(planWeekStart(weekMade(started.plan), tz)), platform: inputs.platform, usage: started.usage });
   } catch (e) {
     if (e instanceof StepError) {
       const body = (e as StepError & { body?: Record<string, unknown> }).body;

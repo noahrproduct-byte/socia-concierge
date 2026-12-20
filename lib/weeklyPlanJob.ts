@@ -33,7 +33,8 @@ import { alertsEnabled, recordAlerts } from "./alerts";
 import { planReadyAlert, planReminderAlert } from "./alertDetectors";
 import type { GenerateInput } from "./schema";
 import { startingMix } from "./planMixLoad";
-import { primaryPlatform } from "./planPlatform";
+import { primaryPlatform, type PlanPlatform } from "./planPlatform";
+import { biggestConnected } from "./planPlatformLoad";
 import { openGate, type Gate } from "./backgroundAi/load";
 import type { RunCounts } from "./backgroundAi/rule";
 
@@ -110,18 +111,20 @@ export function comingWeekLabel(now: Date, tz: string): string {
 // Inputs shared with the plan after onboarding
 // ---------------------------------------------------------------------------
 
-export type PlanInputs = { input: GenerateInput; brand: BrandDetail | null; evidence: Evidence; snap: IgSnapshot | null };
+export type PlanInputs = { input: GenerateInput; brand: BrandDetail | null; evidence: Evidence; snap: IgSnapshot | null; /** Which platform the plan is for, and why. */ platform: PlanPlatform };
 
 /** What a plan for this brand is written from: the brand's profile and strategy, and the evidence SOCIA holds. Null when there is nothing to name the account by. */
 export async function planInputsFor(svc: Supa, ownerId: string, ws: Workspace | null, snap: IgSnapshot | null): Promise<PlanInputs | null> {
   const wsId = ws?.id ?? null;
   const brandWs = brandWorkspace({ workspace: ws });
-  const profile = await getProfile(svc, ownerId, brandWs).catch(() => null);
+  const [profile, biggest] = await Promise.all([getProfile(svc, ownerId, brandWs).catch(() => null), biggestConnected(svc, ownerId, ws)]);
+  // The brand's biggest connected audience (Noah, 2026-12-20). The list a person chose is one per account, so it
+  // only decides when no count can be read.
+  const platform: PlanPlatform = biggest ?? { name: primaryPlatform(profile?.platforms, { instagramConnected: Boolean(snap) }), why: null, audience: null, audienceLabel: null };
   const input: GenerateInput = {
     clientHandle: (brandWs?.brand_name || profile?.brand_name || snap?.name || (snap?.username ? `@${snap.username}` : "")) ?? "",
     niche: (brandWs?.niche || profile?.niche) ?? "",
-    // The platform the person chose (lib/planPlatform.ts), not always Instagram.
-    platform: primaryPlatform(profile?.platforms, { instagramConnected: Boolean(snap) }),
+    platform: platform.name,
     brandVoice: "",
     recentPosts: "",
     competitors: "",
@@ -133,7 +136,7 @@ export async function planInputsFor(svc: Supa, ownerId: string, ws: Workspace | 
   // The week follows the brand's own way of posting: its last plan's mix of filmed and animated posts (lib/planMix.ts).
   const start = await startingMix(svc, ownerId, wsId, profile?.brand_detail ?? null).catch(() => null);
   if (start) Object.assign(input, { onCamera: start.mix.onCamera, animated: start.mix.animated });
-  return { input, brand: profile?.brand_detail ?? null, evidence, snap };
+  return { input, brand: profile?.brand_detail ?? null, evidence, snap, platform };
 }
 
 async function lastPlanAt(svc: Supa, ownerId: string, workspaceId: string | null): Promise<string | null | "unreadable"> {
