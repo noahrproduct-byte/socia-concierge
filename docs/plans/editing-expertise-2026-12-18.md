@@ -122,7 +122,9 @@ shown, so the check never saw them. Footage could not play over someone talking 
   (`carriedSo`), the ask keeps the gap it had in the cut before the tease (`askAtEnd`), and a shot moved to the end takes its
   carried voice with it. On the reviewer's own script: untrue notes 0 of about 11,000, teased videos whose ask ends over 0.6 s
   early 1,439 of 1,439 to 5 of 1,424.
-- [ ] Full suite, nineteenth independent review, then qa, before the switch is turned on.
+- [x] Full suite on 783024f5: 8,270 passed, 1 skipped, none failed. Types and lint clean. Switch off: 0 of 19,998 made-up edits
+  differ from the version before this work.
+- [ ] Nineteenth independent review (of 783024f5), then qa, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
