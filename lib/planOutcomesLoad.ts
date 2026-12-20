@@ -12,7 +12,7 @@ import { deletedResultFromJson } from "./platformDelete/frozen";
 import { getIgSnapshot } from "./instagramSync";
 import { getFbSnapshot } from "./facebookSync";
 import { youtubeRecentUploads, youtubeVideoStats } from "./youtubeData";
-import { storedTikTokVideos } from "./tiktokData";
+import { storedTikTok } from "./tiktokData";
 import { cachedLive } from "./liveCache";
 import { EMPTY_SOURCES, destinationLine, type MeasureSources, type ResultLine } from "./postResults";
 import { buildPlanOutcome, type DestinationLite, type PlanOutcome } from "./planOutcomes";
@@ -25,6 +25,7 @@ type Supa = SupabaseClient<any, any, any>;
 const toLite = (r: DestinationRow): DestinationLite => ({
   postId: r.post_id,
   platform: r.platform as Platform,
+  accountId: r.account_id,
   status: r.status,
   externalPostId: r.external_post_id,
   publishedAt: r.published_at,
@@ -77,12 +78,18 @@ export async function loadMeasureSources(supabase: Supa, ownerId: string, worksp
           return { videos, recent };
         }, (v) => Object.keys(v.videos).length > 0 && v.recent.length > 0).catch(() => null)
       : Promise.resolve(null),
-    platforms.has("tiktok") ? storedTikTokVideos(supabase, ownerId, workspaceId).catch(() => null) : Promise.resolve(null),
+    platforms.has("tiktok") ? storedTikTok(supabase, ownerId, workspaceId).catch(() => null) : Promise.resolve(null),
   ]);
   const trials = ig ? new Set((await trialReelsByMedia(supabase, ownerId, ig.media.flatMap((m) => (m.id ? [m.id] : [])), opts)).keys()) : undefined;
   return {
     trials,
-    tiktok: tt,
+    from: {
+      ...(ig ? { instagram: { account: ig.ig_user_id, at: ig.media_read_at ?? null } } : {}),
+      ...(fb ? { facebook: { account: fb.page_id, at: fb.last_synced_at } } : {}),
+      ...(yt ? { youtube: { account: null, at: yt.fetchedAt } } : {}),
+      ...(tt ? { tiktok: { account: tt.account, at: tt.at } } : {}),
+    },
+    tiktok: tt?.videos ?? null,
     instagram: ig ? ig.media : null,
     facebook: fb?.status === "connected" ? fb.posts : null,
     youtube: yt?.value.videos ?? null,

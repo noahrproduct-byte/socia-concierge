@@ -32,9 +32,12 @@ export default async function DataDeletionPage({ searchParams }: { searchParams:
           <h2>Request status</h2>
           {status ? (
             <p>
-              Request <code>{clean}</code> is <b>{status.status}</b>. Received {fmt(status.requestedAt)}; completed {fmt(status.completedAt)}.
+              Request <code>{clean}</code> is <b>{status.status}</b>. Received {fmt(status.requestedAt)}{status.status === "completed" ? `; completed ${fmt(status.completedAt)}` : ""}.
               {Object.keys(status.removed).length > 0 && (
                 <> Records removed: {Object.entries(status.removed).map(([k, v]) => `${k.replace(/_/g, " ")} (${v})`).join(", ")}.</>
+              )}
+              {status.status !== "completed" && (
+                <> Some records couldn&apos;t be removed yet. Email <a href="mailto:socia.app2026@gmail.com">socia.app2026@gmail.com</a> with this code and we&apos;ll remove the rest.</>
               )}
             </p>
           ) : looked ? (

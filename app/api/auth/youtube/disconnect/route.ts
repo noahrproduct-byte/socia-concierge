@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dropExperimentPosts } from "@/lib/growthEngine/store";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { clearLiveCache } from "@/lib/liveCache";
@@ -34,24 +35,32 @@ export async function POST() {
   // grant), fall back to the access token. Never fatal to the disconnect. The
   // read is this workspace's row when one is known (one channel per
   // workspace); a failed filter falls back to the owner-wide read.
-  /** The account whose daily history is removed with it. */
-  let channelId: string | null = null;
+  let rows: { access_token?: string | null; refresh_token?: string | null; channel_id?: string | null }[] = [];
   try {
     const read = (withWs: boolean) => {
       let q = db.from("youtube_connections").select("access_token, refresh_token, channel_id").eq("user_id", ownerId);
       if (withWs && wsId) q = q.eq("workspace_id", wsId);
-      return q.maybeSingle();
+      return q;
     };
     let { data, error } = await read(true);
     if (error && wsId && isMissingColumnError(error)) ({ data, error } = await read(false));
-    const row = data as { access_token?: string; refresh_token?: string | null; channel_id?: string | null } | null;
-    channelId = row?.channel_id ?? null;
-    const token = row?.refresh_token || row?.access_token;
-    if (token) {
-      await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, {
-        method: "POST",
-        signal: AbortSignal.timeout(8000),
-      }).catch(() => null);
+    // Without the account's id its numbers couldn't be found again, so nothing is removed yet.
+    if (error) throw error;
+    rows = (data ?? []) as typeof rows;
+    // Its experiment test posts' numbers, before the connection that finds them.
+    await dropExperimentPosts(ownerId, "youtube", rows.map((r) => r.channel_id));
+  } catch {
+    return NextResponse.json({ error: "Couldn't disconnect right now. Try again." }, { status: 500 });
+  }
+  try {
+    for (const row of rows) {
+      const token = row.refresh_token || row.access_token;
+      if (token) {
+        await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => null);
+      }
     }
   } catch {
     // revoke is best effort
@@ -76,7 +85,7 @@ export async function POST() {
     }
   }
   // Its daily history goes with it (privacy policy: disconnecting deletes it).
-  await dropPlatformHistory(db, ownerId, "youtube", [channelId]);
+  await dropPlatformHistory(db, ownerId, "youtube", rows.map((r) => r.channel_id));
 
   // Drop YouTube from the OWNER's profile platform list (best effort).
   try {

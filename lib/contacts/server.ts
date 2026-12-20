@@ -335,7 +335,7 @@ export async function submitSignup(slug: string, input: { email?: unknown; handl
 export async function dropCommenters(client: Supa, sourceAccount: string, ownerId: string | null): Promise<number> {
   const own = <T,>(q: T): T => (ownerId ? (q as unknown as { eq: (c: string, v: string) => T }).eq("user_id", ownerId) : q);
   const { count, error } = await own(client.from("contacts").delete({ count: "exact" }).eq("source_account", sourceAccount).is("email", null));
-  if (error) return 0;
+  if (error) throw error;
   // Contacts who also signed up keep their email and consent; only what came from Instagram goes.
   const { data: kept } = await own(client.from("contacts").select("id").eq("source_account", sourceAccount));
   const ids = ((kept ?? []) as { id: string }[]).map((r) => r.id);

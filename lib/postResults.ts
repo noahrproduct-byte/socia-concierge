@@ -37,6 +37,8 @@ export type MeasureSources = {
   tiktok?: TtVideo[] | null;
   /** Instagram media SOCIA published as Trial Reels: shown to a different audience, so never compared with the usual. */
   trials?: ReadonlySet<string>;
+  /** Which account each platform's numbers belong to and when they were read (lib/growthEngine/store.ts records them). */
+  from?: Partial<Record<Platform, { account: string | null; at: string | null }>>;
 };
 
 export const EMPTY_SOURCES: MeasureSources = { instagram: null, facebook: null, youtube: null, youtubeRecent: null };
@@ -131,6 +133,8 @@ export type ResultLine = {
   early: boolean;
   /** false while the platform has not reported this post yet. */
   measured: boolean;
+  /** The platform's number for this post, when it reported every part of it: what an experiment may compare. */
+  value?: number;
   /** A Trial Reel or a collab post: a number, never a comparison. */
   apart?: "trial" | "collab";
   /** The platform's numbers couldn't be read, so there may be a result SOCIA doesn't have. */
@@ -200,6 +204,19 @@ export function deletedResultLine(platform: Platform, frozen: (Measurement & { m
   return { text: `${head} ${last}`, short: "deleted", multiplier: frozen.multiplier, early: false, measured: true, deletedAt };
 }
 
+/** Whether the platform reported every part of the post's number. Interactions count an unreported save or share as none, which is fine beside a median and not for a kept reading. (Facebook leaves shares out when there are none.) */
+function wholeNumber(platform: Platform, id: string, s: MeasureSources): boolean {
+  if (platform === "instagram") {
+    const m = s.instagram?.find((x) => x.id === id);
+    return m?.like_count != null && m.comments_count != null && m.insights?.saved != null && m.insights.shares != null;
+  }
+  if (platform === "facebook") {
+    const p = s.facebook?.find((x) => x.id === id);
+    return p?.reactions != null && p.comments != null;
+  }
+  return true; // views: one number, or none
+}
+
 /** One published destination's line: frozen when deleted, otherwise measured against `sources`. */
 export function destinationLine(
   d: { platform: Platform; externalPostId: string; publishedAt: string | null; deletedAt?: string | null; deletedResult?: (Measurement & { measuredAt?: string }) | null },
@@ -207,5 +224,6 @@ export function destinationLine(
   now: Date = new Date(),
 ): ResultLine {
   if (d.deletedAt) return deletedResultLine(d.platform, d.deletedResult ?? null, d.deletedAt);
-  return resultLine(measureDestination(d.platform, d.externalPostId, sources), d.publishedAt, now);
+  const m = measureDestination(d.platform, d.externalPostId, sources);
+  return { ...resultLine(m, d.publishedAt, now), ...(m.found && m.value != null && wholeNumber(d.platform, d.externalPostId, sources) ? { value: m.value } : {}) };
 }

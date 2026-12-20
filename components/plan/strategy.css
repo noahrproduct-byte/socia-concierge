@@ -30,6 +30,8 @@
 .gs-row2 { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--sp-3); }
 .gs-set { display: grid; gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
 .gs-set legend { margin-bottom: var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--ink-2); }
+.gs-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.gs-exp-edit { display: grid; gap: var(--sp-2); }
 .gs-rowx { display: grid; grid-template-columns: 12rem minmax(0, 1fr) auto; gap: var(--sp-2); align-items: center; }
 .gs-rowx3 { grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) auto; }
 
@@ -45,9 +47,9 @@
 .gs-card .gs-exp > li:last-child { border-bottom: 0; padding-bottom: 0; }
 .gs-exp-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .gs-chip { padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.gs-v-supported { border-color: transparent; background: var(--positive-bg); color: var(--positive-ink); }
+.gs-v-supported, .gs-v-ahead { border-color: transparent; background: var(--positive-bg); color: var(--positive-ink); }
 .gs-v-not_supported { border-color: transparent; background: var(--surface-hover); color: var(--ink-2); }
-.gs-v-mixed, .gs-v-faded { border-color: transparent; background: var(--warning-bg); color: var(--warning-ink); }
+.gs-v-mixed, .gs-v-faded, .gs-v-level { border-color: transparent; background: var(--warning-bg); color: var(--warning-ink); }
 .gs-exp-counts { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
 .gs-card .gs-tests { list-style: none; padding: 0; gap: var(--sp-1); }
 .gs-tests li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); }

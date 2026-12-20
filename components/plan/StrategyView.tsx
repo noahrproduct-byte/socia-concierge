@@ -10,8 +10,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, RefreshCw, Plus, X } from "lucide-react";
 import { Button, ConfirmDialog, Field, Input, Textarea } from "@/components/system";
-import { DIMENSION_LABEL, type ExperimentStatus, type GrowthStrategy, type StrategyExperiment, type StrategyMilestone, type StrategyPillar } from "@/lib/strategy";
+import { DIMENSION_LABEL, halfNamed, type ExperimentStatus, type GrowthStrategy, type StrategyExperiment, type StrategyMilestone, type StrategyPillar } from "@/lib/strategy";
 import { MIN_TESTS, VERDICT_LABEL, type ExperimentRow } from "@/lib/experiments";
+import { MIN_PER_VERSION } from "@/lib/experimentVersions";
 import "./strategy.css";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -168,6 +169,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                       <div>
                         <small>What we&apos;re testing{e.dimension ? `: ${DIMENSION_LABEL[e.dimension].toLowerCase()}` : ""}</small>
                         <p>{e.test}</p>
+                        {e.versions && <p className="gs-sub">{e.versions.map((v) => v.label).join(" against ")}{e.same ? `. The same in each: ${e.same.replace(/^\w/, (c) => c.toLowerCase())}` : ""}</p>}
                         <p className="gs-sub">Measured by {e.measure.replace(/^\w/, (c) => c.toLowerCase())}</p>
                       </div>
                       <div>
@@ -188,10 +190,10 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                       <>
                         {r.tests.length > 0 && (
                           <ul className="gs-tests">
-                            {r.tests.slice(0, 6).map((t, i) => (
+                            {r.tests.slice(0, r.versions ? 24 : 6).map((t, i) => (
                               <li key={i}>
                                 {t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : <span>{t.title}</span>}
-                                <small>{t.day}, {t.state === "published" ? (t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
+                                <small>{t.day}{r.versions && t.version ? `, ${r.versions.results.find((v) => v.key === t.version)?.label ?? "no version"}` : ""}, {t.state === "published" ? (t.week != null ? `${Math.round(t.week).toLocaleString("en-US")} ${r.versions?.number ?? "interactions"} after a week` : r.versions && t.early ? "a week isn't up yet" : t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
                               </li>
                             ))}
                           </ul>
@@ -217,7 +219,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
               })}
             </ul>
           ) : <p>None running.</p>}
-          <p className="gs-note">SOCIA measures each test post by the number it can read on that platform (interactions on Instagram and Facebook, views on YouTube) against your own median, once it settles; {MIN_TESTS} are needed before it reads a result. That can differ from the measure named above.</p>
+          <p className="gs-note">SOCIA measures each test post by the number it can read on that platform (interactions on Instagram and Facebook, views on YouTube) against your own median, once it settles; {MIN_TESTS} are needed before it reads a result. An experiment with versions compares them with each other instead, a week after each post, and needs {MIN_PER_VERSION} posts of each. That can differ from the measure named above.</p>
         </article>
 
         <article className="gs-card gs-wide">
@@ -266,6 +268,7 @@ function StrategyEditor({ s, onCancel, onSaved }: { s: GrowthStrategy; onCancel:
   const dropRow = (k: "pillars" | "experiments" | "milestones", i: number) => setD((x) => ({ ...x, [k]: (x[k] as unknown[]).filter((_, j) => j !== i) }));
 
   const save = async () => {
+    if (d.experiments.some((x) => halfNamed(x.versions))) return setErr("Name two different versions, or leave both empty.");
     setBusy(true);
     setErr(null);
     const r = await fetch("/api/strategy", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }).catch(() => null);
@@ -301,12 +304,25 @@ function StrategyEditor({ s, onCancel, onSaved }: { s: GrowthStrategy; onCancel:
 
       <fieldset className="gs-set">
         <legend>Experiments</legend>
+        <p className="gs-sub">In a new experiment, name two versions to compare them with each other, or leave both empty to compare the test posts with your usual.</p>
         {d.experiments.map((x, i) => (
-          <div className="gs-rowx gs-rowx3" key={i}>
+          <div className="gs-exp-edit" key={i}>
+          <div className="gs-rowx gs-rowx3">
             <Input aria-label={`Experiment ${i + 1} hypothesis`} placeholder="Hypothesis" value={x.hypothesis} onChange={(e) => setRow<StrategyExperiment>("experiments", i, { hypothesis: e.target.value })} maxLength={240} />
             <Input aria-label={`Experiment ${i + 1} test`} placeholder="Test" value={x.test} onChange={(e) => setRow<StrategyExperiment>("experiments", i, { test: e.target.value })} maxLength={240} />
             <Input aria-label={`Experiment ${i + 1} measure`} placeholder="Measure" value={x.measure} onChange={(e) => setRow<StrategyExperiment>("experiments", i, { measure: e.target.value })} maxLength={200} />
             <Button size="sm" variant="ghost" aria-label={`Remove experiment ${i + 1}`} onClick={() => dropRow("experiments", i)}><X size={14} aria-hidden /></Button>
+          </div>
+          {x.id && s.experiments.some((e) => e.id === x.id) ? x.versions && (
+            <p className="gs-sub">Compares {x.versions.map((v) => v.label).join(" with ")}. Its posts are made as one of these, so to compare something else, add a new experiment.</p>
+          ) : (
+            <div className="gs-pair">
+              {(["a", "b"] as const).map((key, k) => (
+                <Input key={key} aria-label={`Experiment ${i + 1}, ${k ? "second" : "first"} version`} placeholder={k ? "Second version, like bold claim" : "First version, like question hook"} value={x.versions?.[k]?.label ?? ""} maxLength={40}
+                  onChange={(e) => setRow<StrategyExperiment>("experiments", i, { versions: (["a", "b"] as const).map((kk, j) => ({ key: kk, does: x.versions?.[j]?.does ?? "", label: j === k ? e.target.value : x.versions?.[j]?.label ?? "" })) })} />
+              ))}
+            </div>
+          )}
           </div>
         ))}
         {d.experiments.length < 4 && <Button size="sm" variant="ghost" onClick={() => set("experiments", [...d.experiments, { hypothesis: "", test: "", measure: "" }])}><Plus size={14} aria-hidden /> Add an experiment</Button>}

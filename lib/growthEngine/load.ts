@@ -15,6 +15,7 @@ import type { GrowthStrategy } from "../strategy";
 import { youtubeRecentUploads } from "../youtubeData";
 import { FB_POST_LIMIT } from "../facebookSync";
 import { PERIOD_DAYS, cutShort, followerChange, growthState, postNumbers, type GrowthState, type ReelReading } from "./state";
+import { pastQuestions } from "./store";
 import { testsView, type TestsView } from "./tests";
 
 const DAY = 86_400_000;
@@ -43,11 +44,12 @@ async function readings(ctx: Ctx, igUserId: string | null, now: Date): Promise<R
 
 export async function loadGrowth(ctx: Ctx, ent: Entitlements, src: Sources, brand: { goal: MainGoalId | null; strategy: GrowthStrategy | null }): Promise<GrowthView> {
   const now = src.now, media = src.ig?.media ?? [], wsId = ctx.workspace?.id ?? null;
-  const [rows, exps, opps, uploads] = await Promise.all([
+  const [rows, exps, opps, uploads, past] = await Promise.all([
     readings(ctx, src.ig?.snap.ig_user_id ?? null, now),
     experimentResults(ctx.client, ctx.ownerId, wsId, brand.strategy, now),
     opportunitiesFor(ctx, now).catch(() => []),
     src.yt ? cachedLive(ctx.ownerId, ["growth-yt", wsId], () => youtubeRecentUploads(ctx.client, ctx.ownerId, READS.youtube, wsId ?? undefined), (v) => v.length > 0).then((c) => c?.value ?? [], () => []) : Promise.resolve([]),
+    pastQuestions(ctx.client, ctx.ownerId, wsId).catch(() => []),
   ]);
   // Every Instagram post this reads, checked against SOCIA's own record of trials.
   const trials = new Set((await trialReelsByMedia(ctx.client, ctx.ownerId, [...new Set([...media.flatMap((m) => (m.id ? [m.id] : [])), ...rows.map((r) => r.media_id)])], { strict: true })).keys());
@@ -66,6 +68,6 @@ export async function loadGrowth(ctx: Ctx, ent: Entitlements, src: Sources, bran
     posts: postNumbers({ ig: media, fb, yt, tt }, trials),
     followers: followerChange("instagram", (src.ig?.daily ?? []).filter((d) => d.day >= since)),
   });
-  return { ...state, ...testsView(exps, brand.strategy?.experiments ?? [], opps, now) };
+  return { ...state, ...testsView(exps, brand.strategy?.experiments ?? [], opps, now, past) };
 }
 

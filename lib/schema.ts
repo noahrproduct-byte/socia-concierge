@@ -63,6 +63,8 @@ export type Deliverable = {
     evidenceSplit?: EvidenceSplit;
     /** The running experiment this post tests (its id in the Growth Strategy), when it tests one. */
     experiment?: string;
+    /** Which of that experiment's versions this post is ("a", "b", "c"), when it has versions. */
+    version?: import("./strategy").VersionKey;
     /** For a filmed post: what to copy from its example Reel when filming (framing, camera, setting, pacing), never its words. Plans before 2026-11-23 lack it. */
     filmLike?: string;
     /** The id of the listed Reel to film from ("R5"), as the model wrote it; replaced by `filmRef`. Can differ from `reference` (the idea). */
@@ -247,6 +249,7 @@ export const deliverableSchema = {
           production: { type: "string" },
           successMetric: { type: "string" },
           experiment: { type: "string" },
+          version: { type: "string", enum: ["", "a", "b", "c"] },
           beats: {
             type: "array",
             items: {
@@ -301,6 +304,7 @@ export const deliverableSchema = {
           "production",
           "successMetric",
           "experiment",
+          "version",
           "beats",
         ],
       },

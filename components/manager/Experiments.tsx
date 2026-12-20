@@ -43,6 +43,17 @@ function Test({ t }: { t: TestView }) {
         <span className={`mg-status is-${TONE[t.standing]}`}>{STANDING_LABEL[t.standing]}</span>
       </div>
       {(t.how || t.measure) && <p>{t.how && t.how.replace(/\.?\s*$/, ".")}{t.measure && ` Meant to be judged by ${t.measure.replace(/\.?\s*$/, ".")}`}</p>}
+      {t.versions && (
+        <dl className="mg-versions">
+          {t.versions.map((v) => (
+            <div key={v.label}>
+              <dt>{v.label}{v.ahead && <span className="mg-status is-set">Ahead</span>}</dt>
+              <dd>{v.does && <p>{v.does}</p>}<p className="mg-k">{v.typical ? `${v.typical} on a typical post, from ${v.measured} ${v.measured === 1 ? "post" : "posts"}` : "No number yet"}</p></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {t.same && <p>The same in each: {t.same.replace(/^\w/, (c) => c.toLowerCase())}</p>}
       <p>{t.reading}</p>
       <p className="mg-next">{t.next}</p>
       {t.posts.length > 0 && (
@@ -51,8 +62,8 @@ function Test({ t }: { t: TestView }) {
           <ul>
             {t.posts.map((p, i) => (
               <li key={`${p.day}-${i}`}>
-                <span>{p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.title}<ArrowUpRight size={12} aria-hidden /><span className="mg-visually-hidden"> (opens the post)</span></a> : p.title}</span>
-                <span className="mg-k">{p.state === "waiting" ? "Not out yet" : p.multiplier == null ? (p.note ? p.note[0].toUpperCase() + p.note.slice(1) : "No result yet") : `${fmtMultiplier(p.multiplier)} your usual${p.early ? " so far" : ""}`}</span>
+                <span>{p.version && <span className="mg-k">{p.version}: </span>}{p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.title}<ArrowUpRight size={12} aria-hidden /><span className="mg-visually-hidden"> (opens the post)</span></a> : p.title}</span>
+                <span className="mg-k">{p.state === "waiting" ? "Not out yet" : p.number ? p.number : p.multiplier == null ? (p.note ? p.note[0].toUpperCase() + p.note.slice(1) : "No result yet") : `${fmtMultiplier(p.multiplier)} your usual${p.early ? " so far" : ""}`}</span>
               </li>
             ))}
           </ul>
@@ -70,7 +81,7 @@ export function ExperimentsPart({ g, connected, canEdit }: { g: ManagerData["gro
       <section className="mg-part" aria-labelledby="mg-exp">
         <header className="mg-part-head">
           <h2 id="mg-exp">{none ? "Experiments" : "What we're testing"}</h2>
-          {!none && <p>Each test post is compared with your own usual post. Instagram and Facebook count interactions: likes, comments, saves and shares. YouTube and TikTok count views. Other things change in the same weeks, so a result is a hint, not proof.</p>}
+          {!none && <p>Each test post is compared with your own usual post. Instagram and Facebook count interactions: likes, comments, saves and shares. YouTube and TikTok count views. A test with versions compares them with each other instead, a week after each post. Other things change in the same weeks, so a result is a hint, not proof.</p>}
         </header>
         {g.active.length > 0 ? <ul className="mg-tests">{g.active.map((t) => <Test key={t.id} t={t} />)}</ul>
           : <p>{none ? "Nothing is being tested. Experiments are part of your strategy, and your weekly plan makes their test posts." : "No test is waiting for results."}</p>}

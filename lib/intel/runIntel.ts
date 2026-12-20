@@ -15,7 +15,8 @@ import { fromOverviewInsights, zeroViewDiagnostics, type RecentPost } from "./pr
 import { storeInsights, startJob, finishJob } from "./insightStore";
 import type { InsightDraft, InsightPost } from "./insight";
 import { readStrategy } from "../strategyLoad";
-import { experimentResults } from "../experimentsLoad";
+import { loadExperiments } from "../experimentsLoad";
+import { recordExperiments } from "../growthEngine/store";
 import { EXPERIMENTS_PRODUCER, experimentInsights } from "../experiments";
 
 export const PRODUCERS = ["overview", "diagnostics"];
@@ -69,7 +70,10 @@ export async function runInsights(ctx: Ctx, trigger: "onboarding" | "manual" | "
     // What the strategy's experiments have shown, under their own producer so
     // a verdict that changes reads as new learning (lib/experiments.ts).
     const strategy = await readStrategy(ctx).catch(() => null);
-    const exp = experimentInsights(await experimentResults(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now).catch(() => []), src.now);
+    const read = await loadExperiments(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now).catch(() => null);
+    const exp = experimentInsights(read?.rows ?? [], src.now);
+    // The lasting record and the day's numbers for each test post (supabase/growth-experiments.sql); never fails the run.
+    if (read) await recordExperiments(ctx, strategy, read.rows, read.posts, src.now).catch((e) => console.error("[growth] record", (e as Error)?.message ?? e));
     const expStored = await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 }));
     const run: IntelRun = {
       ...stored,
