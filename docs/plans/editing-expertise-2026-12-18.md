@@ -145,7 +145,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
   easier to reach: two silent parts of one take, one for its action sound, joined into one shot that was heard. On the
   reviewer's harshest made-up cuts: words lost in that join 43 to 0, silent lines heard after a theme 42 to 30, in the repairs
   63 to 10.
-- [ ] Targeted re-check of the last three commits, full suite and build, before the follow-up PR.
+- [x] Targeted re-check of ba7246f3 to f52ceea3 passed: no count worse than on 66d95f0c in 6,000 and 8,000 made-up cuts with
+  beat sync, reasons, punch-ins, transitions, carried voices, sounds and speeds; words lost in the theme join 50 to 0; the
+  look-ahead mark kept and dropped where it should be through 15 person edits, saves and themes, with shots and heard words
+  unchanged. The silent lines still heard are the known case below.
+- [x] Full suite on f52ceea3: 8,286 passed, 1 skipped, none failed; production build passes.
+- [ ] Noah looks at the follow-up PR and decides whether to merge it (switch stays off either way).
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -179,6 +184,8 @@ was first opened in the editor now run for every video made, so they are also pa
 - The note about the joins SOCIA chose can name a dissolve that a later step made a hard cut (as before this work).
 - The look-ahead mark goes with its shot: swapped to another clip by hand, or joined to the payoff by a theme, a later repeat of
   that shot is not reported. Every word is still heard.
+- A speed the person sets by hand, with no reason SOCIA can read, can still be joined to the words beside it by the repairs, so
+  they play at that speed (fewer than before this work; SOCIA's own cuts drop a speed that has no reason).
 - A person's volume above 100% on a shot for its action sound is set back to 100% when it is joined (as before this work).
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
