@@ -6,12 +6,13 @@
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
 import { apart, type SegmentIntent } from "./director";
 import { EDL_DEFAULTS, type ClipForEdl } from "./edl";
+import { joinedTail, repeatsWords } from "./heardWords";
 import { speechJump } from "./speech";
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
 import { linesAfterCut } from "./lineTiming";
 import { timeline } from "./timeline";
-import type { ClipCard, Edl, EndCard } from "./types";
+import type { ClipCard, Edl, EdlSegment, EndCard } from "./types";
 
 export const END_CARD_SEC = 1.7;
 /** The last shot plays clean first, so the logo is seen before the frame softens. */
@@ -91,7 +92,7 @@ const HEARD_MIN_SEC = 0.5;
 /** A pause taken out of a take comes back, up to this long, for a piece too short to stand alone. */
 const PAUSE_BACK_SEC = 3;
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
-export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
+export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; voiceTail?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
   const out: S[] = [], list = segments.slice();
   for (let i = 0; i < list.length; i++) {
     const s = list[i], prev = out[out.length - 1];
@@ -152,6 +153,7 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       const punches = joinedPunches(prev, s, prev.out);
       if (punches.length) merged.punches = punches; else delete merged.punches;
       if (sound) { merged.sound = true; delete merged.volume; }
+      if (heardApart) { const tail = joinedTail(prev, s, merged.out); if (tail) merged.voiceTail = tail; else delete merged.voiceTail; }
       out[out.length - 1] = merged;
       continue;
     }
@@ -159,6 +161,24 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
     out.push(heardApart ? { ...s } : s);
   }
   return out;
+}
+
+/**
+ * Shots put in another order (Autopilot): two that now sit side by side in one take, the same sound in both, play through as
+ * one shot. A jump cut in someone's speech, a join made for a reason, the short look at the result that opens a process video
+ * and anything that would say a word twice stay as they are.
+ */
+export function joinReordered(segments: EdlSegment[], clips: Map<string, ClipForEdl>): EdlSegment[] {
+  return segments.reduce<EdlSegment[]>((out, s, i) => {
+    const prev = out.at(-1), c = clips.get(s.clipId);
+    if (!prev || prev.clipId !== s.clipId || s.in <= prev.in || s.out <= prev.out || heardAs(prev) !== heardAs(s) || (out.length === 1 && prev.id.endsWith("-tease"))) return [...out, s];
+    if (apart(prev, s) || s.intent?.join || !(s.in - prev.out < CONTINUOUS_GAP_SEC || jumpsInTake(prev, s, c)) || (s.in > prev.out && speechJump(c?.words, prev.out, s.in))) return [...out, s];
+    const { voiceTail: _v, punches: _p, ...rest } = prev; void _v; void _p;
+    const tail = joinedTail(prev, s, s.out), punches = joinedPunches(prev, s, prev.out);
+    const one: EdlSegment = { ...rest, out: s.out, role: s.role === "ending" ? "ending" : prev.role, ...(tail ? { voiceTail: tail } : {}), ...(punches.length ? { punches } : {}) };
+    const before = [...out, ...segments.slice(i)], after = [...out.slice(0, -1), one, ...segments.slice(i + 1)];
+    return repeatsWords(before, after, clips) ? [...out, s] : [...out.slice(0, -1), one];
+  }, []);
 }
 
 type Brand = { location: string | null; website: string | null | undefined };

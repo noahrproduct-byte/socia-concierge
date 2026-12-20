@@ -268,6 +268,19 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     const quiet = settleCut(cut(3.05, undefined, { volume: 0 }), [c, b]);
     expect([said(quiet.edl).slice(0, 8), quiet.fixed.filter((f) => f.includes("heard twice"))]).toEqual([Array(8).fill(1), []]);
   });
+  it("a voice is still heard when the check itself takes out the shot it ran on over, and the notes say what happened", () => {
+    const a = one("a", 0, [...say("Boil the water first.", 2.4), ...say("Then you add the pasta and stir it for two whole minutes.", 5.1)]), b = one("b", 1, []);
+    const r = settleCut(edl([shot("b", 2, 5.5), shot("a", 5, 6.5), shot("b", 2, 5.5)], { read }), [a, b]), last = r.edl.segments.at(-1)!;
+    expect([r.edl.segments.map((s) => s.clipId), last.voiceTail, last.out >= a.words!.at(-1)!.endMs / 1000]).toEqual([["b", "a"], undefined, true]);
+    expect(r.fixed.filter((f) => f.includes("over the next shot"))).toEqual([]);
+    expect(r.fixed.some((f) => f.includes("so its sentence isn't cut off"))).toBe(true);
+  });
+  it("a voice another shot takes over is not said to finish its sentence", () => {
+    const a = one("a", 0, say("Then you add the pasta and stir it for two whole minutes.", 5)), b = one("b", 1, []);
+    const r = settleCut(edl([shot("a", 5, 6.2), shot("b", 2, 5.5), shot("a", 7.1, 8.8)], { read }), [a, b]);
+    expect(r.edl.segments[0].voiceTail).toBeGreaterThan(0);
+    expect([r.fixed.some((f) => f.includes("finishes its sentence")), r.fixed.some((f) => f.includes("picks the sentence up"))]).toEqual([false, true]);
+  });
   it("a voice carried over a shot that is gone runs on with its own picture", () => {
     const c = one("a", 0, say("Please never salt the water before it boils.", 1)), r = settleCut(edl([shot("a", 1, 2.18, { voiceTail: 1.2 })], { read }), [c]);
     expect([r.edl.segments[0].voiceTail, r.edl.segments[0].out >= 3.36]).toEqual([undefined, true]);

@@ -118,6 +118,18 @@ describe("made again", () => {
     const e = await save({ asked: "Make a Reel. Don't show the notebook.", unseen: { hide: ["notebook"], show: [] } });
     expect([hidesOf(e), (e.covers ?? []).length > 0, e.broll!.map((b) => b.in)]).toEqual([["notebook"], true, [10.5]]);
   });
+  it("a voice that ran on over a shot is heard whole, and alone, after Autopilot moves the shots", async () => {
+    more = [{ ...clip, id: "clip-b", position: 1, name: "b", transcript: null, card: { ...clip.card, speech: { present: false, summary: "", hookLine: null } } }];
+    const seg = (id: string, clipId: string, a: number, b: number, x: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...x });
+    const lead = seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), quiet = seg("s2", "clip-b", 2, 6), other = seg("s3", "clip-a", 9.9, 13.2);
+    const line = words.filter((w) => w.startMs < 5000);
+    for (const segments of [[quiet, other, lead], [lead, other, quiet]]) {
+      row = { ...row, edl: { ...(row.edl as Edl), segments: [lead, quiet, other] } };
+      await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...(row.edl as Edl), segments } as Edl, undefined, undefined, undefined, { moved: true });
+      const cut = (row.edl as Edl).segments, shot = cut.find((s) => s.clipId === "clip-a" && s.in < 5)!;
+      expect([cut.length, shot.voiceTail, line.every((w) => (w.startMs + w.endMs) / 2000 <= shot.out)]).toEqual([3, undefined, true]);
+    }
+  });
   it("footage over the talking follows its words when Autopilot moves the shots of SOCIA's own cut", async () => {
     more = [{ ...clip, id: "clip-b", position: 1, name: "b", transcript: null, card: { ...clip.card, speech: { present: false, summary: "", hookLine: null } } }];
     const seg = (id: string, clipId: string, a: number, b: number) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "" });

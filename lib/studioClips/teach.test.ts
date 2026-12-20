@@ -1,6 +1,6 @@
 import { checkCut } from "./cutCheck";
 import { describe, expect, it } from "vitest";
-import { heardAs, CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
+import { heardAs, CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit, joinReordered } from "./teach";
 import { denseKeyframes } from "./facts";
 import { revalidateEdl, type ClipForEdl } from "./edl";
 import type { Edl } from "./types";
@@ -191,5 +191,19 @@ describe("one continuous stretch stays one shot", () => {
     const muted = (read?: object) => ({ ...(e(read) as Edl), segments: (e(read) as Edl).segments.map((x) => ({ ...x, volume: 0 })) }) as never;
     expect([stutters(muted({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(muted())]).toEqual([0, 1]);
     expect([joinContinuous(two(0, 0), undefined, true).length, joinContinuous(two(), undefined, true).length, joinContinuous(two(0)).length]).toEqual([1, 1, 1]);
+  });
+});
+
+describe("shots put in another order (joinReordered)", () => {
+  const seg = (id: string, clipId: string, a: number, b: number, more: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...more });
+  const clips = new Map(["a", "b"].map((id, position) => [id, { id, position, durationSec: 20, words: null, silences: null, hasSpeech: false, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, sceneCuts: null } as never]));
+  const spans = (list: ReturnType<typeof seg>[]) => joinReordered(list, clips).map((s) => `${s.clipId}${s.in}-${s.out}`);
+  it("plays two that now sit side by side in one take through as one shot", () => {
+    expect(spans([seg("1", "b", 0, 2), seg("2", "a", 1, 4.1), seg("3", "a", 4, 8)])).toEqual(["b0-2", "a1-8"]);
+    expect(spans([seg("1", "a", 1, 4), seg("2", "a", 5, 8)])).toEqual(["a1-8"]);
+  });
+  it("leaves apart what is apart on purpose", () => {
+    // A silent one beside one that is heard, two far apart, an earlier moment after a later one, and the opening tease.
+    for (const list of [[seg("1", "a", 1, 4, { volume: 0 }), seg("2", "a", 4, 8)], [seg("1", "a", 1, 4), seg("2", "a", 9, 12)], [seg("1", "a", 5, 8), seg("2", "a", 1, 5)], [seg("9-tease", "a", 1, 2.5), seg("2", "a", 2.5, 6)]]) expect(joinReordered(list, clips)).toEqual(list);
   });
 });

@@ -27,7 +27,7 @@ import { timeline } from "./timeline";
 import { heardAs, joinContinuous, jumpsInTake, CONTINUOUS_GAP_SEC, END_CARD_SEC, TAKE_GAP_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
-import { losesWords, repeatsWords, saidElsewhere, type Heard } from "./heardWords";
+import { joinedTail, losesWords, played, repeatsWords, saidElsewhere, settleVoices, type Heard } from "./heardWords";
 import { linesAfterCut } from "./lineTiming";
 import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
 import { presetOf, charCount } from "@/lib/textPresets";
@@ -71,6 +71,7 @@ export const CHECK = {
 } as const;
 
 export { jumpsInTake, losesWords, repeatsWords };
+const FINISHES_OVER = "finishes its sentence over the next shot", CARRIES_ON = "keeps talking over the next shot, up to where another shot picks the sentence up";
 
 /** The name of each check, as the editor lists what it found. */
 export const CHECK_LABEL: Record<CheckId, string> = {
@@ -250,7 +251,8 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
   }
   if (segs.some((s) => punctuated(byId.get(s.clipId)))) {
     ran.push("sentence");
-    segs.forEach((s, i) => {
+    // Where the kind was read, a voice counts only as far as it is really played.
+    (edl.read ? played(segs) : segs).forEach((s, i) => {
       if (s.volume === 0) return;
       const end = sentenceEnd(byId.get(s.clipId), { in: s.in, out: s.out + (s.voiceTail ?? 0) });
       if (end != null) findings.push({ id: "sentence", segmentId: s.id, detail: `The shot at ${at(i)} ends mid-sentence; the sentence finishes at ${fmtClock(end)} in ${label(s.clipId)}.` });
@@ -367,6 +369,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       const punches = joinedPunches(prev, s, prev.out);
       smooth[smooth.length - 1] = { ...prev, out: s.out, role: s.role === "ending" ? "ending" : prev.role, ...(sound ? { sound: true } : {}), ...(punches.length ? { punches } : {}) };
       if (sound) delete smooth[smooth.length - 1].volume;
+      if (edl.read) { const tail = joinedTail(prev, s, s.out); if (tail) smooth[smooth.length - 1].voiceTail = tail; else delete smooth[smooth.length - 1].voiceTail; }
       fixed.push(`played ${label(s.clipId)} ${fmtClock(prev.in)} to ${fmtClock(s.out)} through as one shot instead of skipping a second inside it`);
     } else {
       fixed.push(`left out ${label(s.clipId)} ${fmtClock(s.in)} to ${fmtClock(s.out)}, which sat a second after the shot before it and would jump like a glitch`);
@@ -407,7 +410,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     const nextQuiet = next && next.clipId !== s.clipId && !nextWords?.some((w) => w.endMs / 1000 > next.in && w.startMs / 1000 < next.in + tail + 0.2);
     if (next && nextQuiet && next.out - next.in >= tail + 0.3) {
       s.voiceTail = tail;
-      fixed.push(`${label(s.clipId)} finishes its sentence over the next shot`);
+      fixed.push(other ? `${label(s.clipId)} ${CARRIES_ON}` : `${label(s.clipId)} ${FINISHES_OVER}`);
       return;
     }
     const nextSame = segments.filter((o) => o !== s && o.clipId === s.clipId && o.in >= s.out).sort((a, b) => a.in - b.in)[0];
@@ -450,10 +453,18 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   let cur = edl;
   const fixed: string[] = [];
   let left: CutFinding[] = [];
+  // Whatever was moved or taken out around it, a voice that runs on is still heard (STUDIO_CRAFT).
+  const voices = () => {
+    if (!edl.read) return;
+    const { cut, ranOn } = settleVoices(cur.segments, byId);
+    cur = { ...cur, segments: cut };
+    for (const s of ranOn) fixed.push(`${label(s.clipId)} runs to ${fmtClock(s.out)} so its sentence isn't cut off`);
+  };
   for (let pass = 0; pass < 4; pass++) {
     const before = JSON.stringify(cur.segments);
     const r = repairCut(cur, clips, opts);
     cur = r.edl; fixed.push(...r.fixed);
+    voices();
     left = checkCut(cur, clips).findings;
     if (!left.length) break;
     // Shots too short to see: the ending runs on inside its clip; any other one goes.
@@ -476,9 +487,9 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       cur = { ...cur, segments };
     }
     // A dissolve or a blur over speech becomes a hard cut, even when transitions were asked for: two voices at once is worse.
-    const voices = left.filter((f) => f.id === "voice" || f.id === "ghost").map((f) => f.segmentId);
-    if (voices.length) {
-      cur = { ...cur, segments: cur.segments.map((s) => (voices.includes(s.id) ? (({ transition: _t, ...rest }) => { void _t; return without(rest, "join"); })(s) : s)) };
+    const overlaps = left.filter((f) => f.id === "voice" || f.id === "ghost").map((f) => f.segmentId);
+    if (overlaps.length) {
+      cur = { ...cur, segments: cur.segments.map((s) => (overlaps.includes(s.id) ? (({ transition: _t, ...rest }) => { void _t; return without(rest, "join"); })(s) : s)) };
       fixed.push("made a join over speech a hard cut, so one voice plays at a time");
     }
     // A moment shown twice: the later showing goes (repair trims overlaps; a full repeat is dropped here).
@@ -492,6 +503,7 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       cur = { ...cur, segments: once };
       fixed.push("took out a moment that was already shown");
     }
+    voices();
     left = checkCut(cur, clips).findings;
     if (!left.length || JSON.stringify(cur.segments) === before) break;
   }
@@ -502,5 +514,7 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   const lines = fitTextToShots({ ...cur, segments, text: linesAfterCut({ ...edl, text: cur.text }, { ...cur, segments }) });
   fixed.push(...lines.fixed);
   if (lines.fixed.length) left = checkCut(lines.edl, clips).findings;
-  return { edl: lines.edl, fixed: [...new Set(fixed)], left };
+  // A line about a voice over the next shot stays only where the finished cut still has one.
+  const told = [...new Set(fixed)].filter((f) => !edl.read || !(f.endsWith(FINISHES_OVER) || f.endsWith(CARRIES_ON)) || segments.some((s) => s.voiceTail && f.startsWith(`${label(s.clipId)} `)));
+  return { edl: lines.edl, fixed: told, left };
 }

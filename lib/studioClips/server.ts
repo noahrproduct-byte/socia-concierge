@@ -40,7 +40,7 @@ import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/edi
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
-import { QUIET_ROOM_VOLUME, teachEdit } from "./teach";
+import { QUIET_ROOM_VOLUME, teachEdit, joinReordered } from "./teach";
 import { reuseForNewClip } from "./transcriptReuse";
 import { withoutSpeech } from "./noSpeech";
 import { noteReused } from "@/lib/analysisCache";
@@ -51,6 +51,7 @@ import { playbookText as nichePlaybookText } from "@/lib/nicheScan/run";
 import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
 import { findTakes, takesNote, type Takes } from "./takes";
 import { settleCut } from "./cutCheck";
+import { settleVoices } from "./heardWords";
 import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "./shotSound";
 import { applyTheme, overridesForStyle, resolveTheme } from "./themes/apply";
 import { deepDiff, withOverrides } from "./themes/schema";
@@ -630,6 +631,11 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (over && !isMakeSave(row.edl)) throw new CutChanged();
   const rows = await clipRows(client, row.project_id, ownerId);
   const forEdl = rows.map(toClipForEdl);
+  // Shots put in another order: a voice that ran on over the next one is still heard whole (heardWords.ts settleVoices).
+  if (made.moved && edited.read && craftOn(ownerId)) {
+    const byId = new Map(forEdl.map((c) => [c.id, c])), next = { ...edited, segments: joinReordered(settleVoices(edited.segments, byId).cut, byId) };
+    edited = { ...next, text: linesAfterCut(edited, next) };
+  }
   // A cut made from a brief keeps its brief through every save, so Regenerate still follows it.
   const edl = withBrief(revalidateEdl(edited, forEdl).edl, row.edl?.brief);
   // The playlist is the server's; the person chooses which of its tracks plays, and the levels.

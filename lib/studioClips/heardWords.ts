@@ -36,3 +36,35 @@ export function saidElsewhere(s: Heard, end: number, others: Heard[], clips: Cli
   }
   return null;
 }
+
+/** How far the voice of two parts of one take joined into one shot runs on past its end. */
+export const joinedTail = (a: Heard, b: Heard, out: number): number => Math.max(0, Math.round((Math.max(a.out + (a.voiceTail ?? 0), b.out + (b.voiceTail ?? 0)) - out) * 100) / 100);
+
+/**
+ * The last word on every voice that runs on past its shot, whatever moved, shortened or took out the shots around it: it
+ * stops before words another shot says, and plays over the next shot only where that one is quiet and long enough. Where it
+ * can't, its own picture runs on with it, so the line is still heard. `ranOn` are the shots made longer. Pure.
+ */
+export function settleVoices<S extends Heard>(cut: S[], clips: Map<string, Pick<ClipForEdl, "words" | "durationSec">>): { cut: S[]; ranOn: S[] } {
+  const r2 = (n: number) => Math.round(n * 100) / 100, ranOn: S[] = [];
+  if (!cut.some((s) => s.voiceTail)) return { cut, ranOn };
+  const out = cut.map((s) => ({ ...s }));
+  const talks = (s: Heard, from: number, to: number) => s.volume !== 0 && Boolean(clips.get(s.clipId)?.words?.some((w) => Math.min(to, w.endMs / 1000) - Math.max(from, w.startMs / 1000) > 0.05));
+  out.forEach((s, i) => {
+    if (!s.voiceTail) return;
+    if (s.volume === 0) { delete s.voiceTail; return; }
+    const whole = s.voiceTail, before = out.map((x) => ({ ...x })), shared = saidElsewhere(s, s.out + whole, out, clips);
+    if (shared) {
+      const kept = r2(shared.at - s.out);
+      if (kept > 0) s.voiceTail = kept; else delete s.voiceTail;
+      if (losesWords(before, out, clips)) s.voiceTail = whole;
+    }
+    const tail = s.voiceTail, next = out[i + 1];
+    if (!tail || (next && next.out - next.in >= tail && !talks(next, next.in, next.in + tail))) return;
+    delete s.voiceTail;
+    if (!talks(s, s.out, s.out + tail)) return;
+    s.out = r2(Math.max(s.out, Math.min(clips.get(s.clipId)?.durationSec ?? s.out, s.out + tail)));
+    ranOn.push(s);
+  });
+  return { cut: out, ranOn };
+}
