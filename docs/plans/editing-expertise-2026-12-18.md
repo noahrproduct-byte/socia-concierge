@@ -99,7 +99,9 @@ shown, so the check never saw them. Footage could not play over someone talking 
   its old time when the shots were put in the plan's order. Fixed on branch `craft-followups`, with a voice carried over a shot that
   is gone, a voice a theme or a save cut short, and the caption edge looking under the opening wall of clips. A check aimed at
   cutaways in the middle of a sentence (24,000 made-up cuts) found the theme case.
-- [ ] Full suite on the fixes, sixteenth independent review, then qa, before the switch is turned on.
+- [x] Full suite on 1fa0dab2: 8,260 passed, 1 skipped, 1 failed on time (2.5 s against 1.5 s, with two other test runs on the same
+  Mac); that file passed whole when run again. Types and lint clean.
+- [ ] Sixteenth independent review (of 1fa0dab2), then qa, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
