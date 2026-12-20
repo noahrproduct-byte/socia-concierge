@@ -295,6 +295,8 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     // A save numbers the shots anew; what it is stays written on the shot, also behind another opening.
     const stored = revalidateEdl({ ...cut, segments: cut.segments.map((s, i) => (i ? s : { ...s, tease: true as const })) }, [a, b]).edl, late = { ...stored, segments: [shot("b", 8, 10), ...stored.segments] };
     expect([stored.segments[0].id, settleCut(stored, [a, b]).edl.segments.at(-1)!.out, settleCut(late, [a, b]).edl.segments.at(-1)!.out].map((x) => (typeof x === "number" ? x >= 4.1 : x))).toEqual(["s1", true, true]);
+    // With the moment no longer shown again later, it is no longer a look ahead.
+    expect(revalidateEdl({ ...stored, segments: stored.segments.slice(0, 2) }, [a, b]).edl.segments.map((s) => s.tease)).toEqual([undefined, undefined]);
     // It is no fault, and the check does not say that nothing plays twice.
     expect([check.findings.filter((f) => f.id === "repeat"), check.line.includes("nothing plays twice")]).toEqual([[], false]);
     // The same two shots with no tease still count as one moment shown twice.

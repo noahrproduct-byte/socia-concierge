@@ -133,7 +133,12 @@ shown, so the check never saw them. Footage could not play over someone talking 
   keeps the voice it had carried past it.
 - [x] QA on ae263aa7, before those fixes: eight small videos with beeps for words, rendered with the real composition and
   measured. Every beep heard once, no two voices at once, the closing ask up to within 0.4 s of the end.
-- [ ] Full suite, twentieth independent review, a QA re-check of the changed parts, before the switch is turned on.
+- [x] Full suite on 66d95f0c: 8,285 passed, 1 skipped, none failed; types clean. QA re-check of 66d95f0c, rendered and measured: a
+  spoken part after a quiet one of the same take plays at the same level as unreordered (0.565 against 0.566), the room before
+  it stays down, the picture runs through; every word of the closing shot is heard after a typed trim and after a theme; the
+  earlier cases are unchanged to the frame; with the switch off, saves match af28fe62. Its one note, a single-shot cut still
+  marked as opening on a look ahead, is fixed: a save keeps the mark only while a later shot shows that moment.
+- [ ] Twentieth independent review (of 66d95f0c, then the mark fix), before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
