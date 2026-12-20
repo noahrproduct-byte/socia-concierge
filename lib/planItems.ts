@@ -12,6 +12,7 @@ import { isExperimentId, isVersionKey } from "./strategy";
 import { sanitizeRef } from "./trendSignals";
 import { cleanPlanReference } from "./planReferences";
 import { isFrameJob, isFramePath } from "./storyboardDraw";
+import { plainReason } from "./plainReason";
 
 export type PlanItem = Deliverable["weeklyPlan"][number];
 
@@ -185,7 +186,9 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     ...p,
     maker: isMaker(p.maker) ? p.maker : undefined,
     title: clip(p.title, 80),
-    purpose: clip(p.purpose, 200),
+    // Shown to the customer, so without the codes the model was given (lib/plainReason.ts).
+    purpose: clip(p.purpose && plainReason(p.purpose), 200),
+    rationale: typeof p.rationale === "string" ? plainReason(p.rationale) : p.rationale,
     audience: clip(p.audience, 160),
     platform: platformName(p.platform) ?? undefined,
     direction: clip(p.direction, 900),

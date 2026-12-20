@@ -9,6 +9,7 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import type { Deliverable } from "@/lib/schema";
 import { progress, reviewingIndex } from "@/lib/planSteps";
+import { plainReason } from "@/lib/plainReason";
 import { stillBuilding } from "@/components/plan/StepPlan";
 import { Button } from "@/components/system";
 
@@ -150,11 +151,13 @@ export default function PlanRun({ data, fresh, today, tz, onChange, onFinished, 
           ? <><Check size={14} aria-hidden className="mg-ok" /> Saved in your Planner: {items.length} {items.length === 1 ? "post" : "posts"}{week ? ` for the week of ${week}` : ""}.</>
           : b?.status === "building" && reviewingIndex(b) >= 0
             ? <>Making {week ? `the week of ${week}` : "the plan"} in your Planner: {p!.approved} of {p!.total} days chosen.</>
-            : <>Writing the full posts. {b ? b.slots.filter((x) => x.state === "done").length : items.length} of {b?.slots.length ?? items.length} are written.</>}
+            : b && b.slots.every((x) => x.state === "done")
+              ? <>The posts are written. Writing the week&apos;s summary.</>
+              : <>Writing the full posts. {b ? b.slots.filter((x) => x.state === "done").length : items.length} of {b?.slots.length ?? items.length} are written.</>}
       </p>
       <ol className="mg-plan-days">
         {(b?.status === "building" ? b.slots.map((s) => ({ key: s.key, title: s.idea?.title ?? null, format: s.idea?.format ?? "", hook: s.idea?.hook ?? "", film: null as string | null, purpose: s.idea?.pillar ?? null, state: s.state }))
-          : items.map((it) => ({ key: it.day, title: it.title || it.concept, format: it.format, hook: it.hook, film: it.direction || it.production || null, purpose: it.purpose || it.rationale || null, state: "done" as const }))
+          : items.map((it) => ({ key: it.day, title: it.title || it.concept, format: it.format, hook: it.hook, film: it.direction || it.production || null, purpose: plainReason(it.purpose || it.rationale || "") || null, state: "done" as const }))
         ).map((d) => (
           <li key={d.key} className={`mg-plan-day is-${d.state}`}>
             <span className="mg-plan-when">{dayDate(data.monday, d.key) ?? d.key}</span>

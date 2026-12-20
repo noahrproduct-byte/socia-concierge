@@ -1,6 +1,7 @@
 // SOCIA Manager's briefing, from what SOCIA holds for the brand: the strategy in force, this week's plan and posts,
 // what went out and how it did, and what to do next. Every line is a saved value, a count of real rows or a number a
 // platform reported; what isn't known is left out or said to be missing. Pure and client-safe; lib/manager/load.ts reads.
+import { plainReason } from "../plainReason";
 import { FIELDS, SECTION_LABEL, fieldSpec, postsNow, valueOf, type BrandState, type FieldId, type SectionId } from "./changes";
 import { readMemory, type LogEntry, type PostRef, type Remembered } from "./memory";
 import type { GrowthStrategy } from "../strategy";
@@ -156,7 +157,7 @@ export function weekFrom(input: { plan: PlanRow | null; outcome: PlanOutcome | n
   const stateOf = (i: number) => input.outcome?.items[i]?.state ?? null;
   const post = (i: number): WeekPost => {
     const it = items[i];
-    return { day: it.day, date: dateOf(it.day), title: it.title || it.concept, hook: it.hook, format: it.format, film: it.direction || it.production || null, purpose: it.purpose || it.rationale || null, status: planStatus(it as never, stateOf(i)), index: i };
+    return { day: it.day, date: dateOf(it.day), title: it.title || it.concept, hook: it.hook, format: it.format, film: it.direction || it.production || null, purpose: plainReason(it.purpose || it.rationale || "") || null, status: planStatus(it as never, stateOf(i)), index: i };
   };
   const byId = new Map(items.map((it, i) => [(it as { id?: string }).id, i] as const));
   const building = build?.status === "building";

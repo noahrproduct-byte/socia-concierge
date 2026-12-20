@@ -93,8 +93,11 @@ function PostThumb({ p }: { p: PostView }) {
   );
 }
 
-function ChangeCardView({ c, canEdit, onApprove, onUndo, onDismiss }: {
-  c: ChangeCard; canEdit: boolean;
+function ChangeCardView({ c, kept, canEdit, onApprove, onUndo, onDismiss }: {
+  c: ChangeCard;
+  /** False when what this card saved was removed since, elsewhere ("Forget" under What I know). */
+  kept: boolean;
+  canEdit: boolean;
   onApprove: (c: ChangeCard, value: string) => Promise<string | null>; onUndo: (c: ChangeCard) => Promise<string | null>; onDismiss: (c: ChangeCard) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -102,10 +105,10 @@ function ChangeCardView({ c, canEdit, onApprove, onUndo, onDismiss }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const act = async (f: () => Promise<string | null>) => { setBusy(true); setError(null); const e = await f(); setBusy(false); if (e) setError(e); else setEditing(false); };
-  const head = c.state === "saved" ? "Saved" : c.state === "approve" ? "Proposed change" : c.state === "undone" ? "Undone" : c.state === "dismissed" ? "Not changed" : "Not saved";
+  const head = c.state === "saved" ? (kept ? "Saved" : "Removed since") : c.state === "approve" ? "Proposed change" : c.state === "undone" ? "Undone" : c.state === "dismissed" ? "Not changed" : "Not saved";
   return (
-    <div className={`mg-change is-${c.state}`}>
-      <p className="mg-change-head">{c.state === "saved" && <Check size={13} aria-hidden />}{head}<span>{c.label}</span></p>
+    <div className={`mg-change is-${c.state === "saved" && !kept ? "undone" : c.state}`}>
+      <p className="mg-change-head">{c.state === "saved" && kept && <Check size={13} aria-hidden />}{head}<span>{c.label}</span></p>
       {editing ? (
         <form onSubmit={(e) => { e.preventDefault(); void act(() => onApprove(c, value)); }} className="mg-edit">
           <label className="mg-visually-hidden" htmlFor={`mg-c-${c.key}`}>{c.label}</label>
@@ -132,11 +135,17 @@ function ChangeCardView({ c, canEdit, onApprove, onUndo, onDismiss }: {
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(true)}><Pencil size={13} aria-hidden /> Edit</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onDismiss(c)}><X size={13} aria-hidden /> Not now</Button>
           </>}
-          {c.state === "saved" && c.entryId && <Button size="sm" variant="ghost" busy={busy} onClick={() => void act(() => onUndo(c))}><Undo2 size={13} aria-hidden /> Undo</Button>}
+          {c.state === "saved" && kept && c.entryId && <Button size="sm" variant="ghost" busy={busy} onClick={() => void act(() => onUndo(c))}><Undo2 size={13} aria-hidden /> Undo</Button>}
         </div>
       )}
     </div>
   );
+}
+
+/** Whether a remembered like, dislike or rule a card saved is still remembered. Other changes are always kept as saved. */
+function stillKept(c: ChangeCard, k: Knows): boolean {
+  if (c.field !== "like" && c.field !== "dislike" && c.field !== "rule") return true;
+  return k.remembered.some((r) => r.kind === c.field && r.text === (c.to ?? c.value));
 }
 
 type ViewKind = "strategy" | "week" | "results" | "experiments" | "attention" | "memory" | "plan";
@@ -497,7 +506,7 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
                     {a?.notice && <p className="mg-notice" role="status">{a.notice}</p>}
                     {a?.changes.map((c) => (
                       <ChangeCardView
-                        key={c.key} c={c} canEdit={data.canEdit}
+                        key={c.key} c={c} kept={stillKept(c, data.knows)} canEdit={data.canEdit}
                         onApprove={async (cc, v) => { const r = await saveField(cc.field, v, "chat", cc.ref ? { platform: cc.ref.platform, id: cc.ref.id } : null); if (!r.error) updateChange(m.id, cc.key, { state: "saved", entryId: r.entryId, from: r.from ?? cc.from, to: r.to ?? v, value: v }); return r.error; }}
                         onUndo={async (cc) => { const e = await undoEntry(cc.entryId!); if (!e) updateChange(m.id, cc.key, { state: "undone" }); return e; }}
                         onDismiss={(cc) => updateChange(m.id, cc.key, { state: "dismissed" })}
