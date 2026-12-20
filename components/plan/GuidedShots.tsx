@@ -45,7 +45,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey }: {
+export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken }: {
   beats: PlanBeat[];
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
@@ -65,8 +65,12 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   planIds?: { planId: string | null; postId: string | null };
   /** where to remember the shot the person was on, so Save for later resumes exactly there (this browser) */
   resumeKey?: string;
+  /** clips on the shots of other posts that share this footage (a test's versions): never placed here by a match */
+  taken?: string[];
 }) {
   const router = useRouter();
+  // Footage another version of this post put on its own shots stays there; a clip this post also has (a shot both keep) is still its own.
+  const theirs = new Set((taken ?? []).filter((id) => !beats.some((b) => b.takes?.clips.includes(id))));
   const [at, setAtState] = useState(0);
   // The shot the person was on, read after the first render so the server and the browser render the same thing.
   useEffect(() => {
@@ -243,7 +247,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       const now = beatsRef.current;
       const open = reopenGuesses(now, guesses);
       const onNow = new Set(now.flatMap((x) => x.takes?.clips ?? []));
-      const toPlace = fresh.filter((c) => ids.has(c.id) && (!onNow.has(c.id) || open.freed.includes(c.id)))
+      const toPlace = fresh.filter((c) => ids.has(c.id) && !theirs.has(c.id) && (!onNow.has(c.id) || open.freed.includes(c.id)))
         .map((c) => ({ id: c.id, name: c.name, durationSec: c.durationSec, width: c.width, height: c.height, facts: c.facts, card: c.card, transcript: c.transcript }));
       if (!toPlace.length) { setPlacedNote("Nothing left to place: every clip is on a shot or already chosen."); return; }
       const r = placeIntoBeats(open.beats, toPlace);
@@ -285,7 +289,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const onShots = new Set(beats.flatMap((x) => x.takes?.clips ?? []));
   const waiting = beats.some((x) => !x.takes?.chosen && !x.takes?.skipped);
   /** Clips Match by what's in them would place: footage on no shot yet (when a shot is waiting), and this visit's guesses. */
-  const matchable = (clips ?? []).filter((c) => watchable(c) && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
+  const matchable = (clips ?? []).filter((c) => watchable(c) && !theirs.has(c.id) && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
   /** Clips in this video's footage SOCIA hasn't watched yet: what one analysis run would look at. */
   const unwatched = (clips ?? []).filter((c) => watchable(c) && !c.card).length;
   const ready = canBuild(shots);

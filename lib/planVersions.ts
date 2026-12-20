@@ -47,7 +47,9 @@ function openingSeconds(beats: Words[]): number {
   return Math.max(was, Math.min(OPENING_MAX, Math.ceil(total * OPENING_SHARE), was + END_MAX - total));
 }
 
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/(\d)\s*–\s*(\d)/g, "$1 to $2").replace(/\s*[—–]\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** The longest each piece of a version may be. The prompt says so too, and text is cut before it is trimmed, so a version read again comes out the same. */
+export const LIMITS = { title: 80, hook: 300, concept: 1200, label: 40, show: 220, say: 240, direction: 900, editing: 600 } as const;
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/(\d)\s*–\s*(\d)/g, "$1 to $2").replace(/\s*[—–]\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
 
 /** Shots laid end to end from 0, each as long as it was. Pure. */
 function layOut(shots: (Omit<VersionBeat, "from" | "to"> & { secs: number })[]): VersionBeat[] {
@@ -64,7 +66,7 @@ function shotsOf(raw: unknown, source: VersionSource) {
     const was = Number.isInteger(k) && k >= 1 && !used.has(k) ? source.beats[k - 1] : undefined;
     if (was) { used.add(k); return [keptShot(was, k)]; }
     if (!Number.isFinite(secs) || secs < 1 || secs > 90) return [];
-    const label = str(o.label, 40), show = str(o.show, 220), say = str(o.say, 240);
+    const label = str(o.label, LIMITS.label), show = str(o.show, LIMITS.show), say = str(o.say, LIMITS.say);
     return label && show ? [{ label, show, ...(say ? { say } : {}), keep: 0, secs }] : [];
   });
 }
@@ -77,46 +79,62 @@ function withOpeningWords(shot: Shot, source: VersionSource, rest: Shot[]): Shot
   const { say: _said, ...quiet } = shot, line = source.beats[0].say;
   void _said;
   if (line && !rest.some((s) => s.keep === 1)) return { ...quiet, say: line };
-  return { ...quiet, show: shot.show.endsWith(HOOK_SHOWN) ? shot.show : shot.show.slice(0, 220 - HOOK_SHOWN.length).replace(/[\s.,;:]+$/, "") + HOOK_SHOWN };
+  return { ...quiet, show: shot.show.endsWith(HOOK_SHOWN) ? shot.show : shot.show.slice(0, LIMITS.show - HOOK_SHOWN.length).replace(/[\s.,;:]+$/, "") + HOOK_SHOWN };
 }
 
-/** The shots of one version, with everything the test doesn't vary put back from the original; null when the answer leaves nothing to build from. Pure. */
-function shotsFor(dimension: ExperimentDimension, shots: Shot[], source: VersionSource): Shot[] | null {
+/** The shots of one version, with everything the test doesn't vary put back from the original; or why the answer leaves nothing fair to build from, in plain words. Pure. */
+function shotsFor(dimension: ExperimentDimension, shots: Shot[], source: VersionSource, name: string): Shot[] | string {
   const n = source.beats.length, fresh = shots.filter((s) => !s.keep);
   if (dimension === "topic") return shots;
   // Another way of showing it: shot for shot the original's words and times, with new pictures.
-  if (dimension === "format") return shots.length === n ? shots.map((s, i) => ({ ...keptShot(source.beats[i], 0), show: s.show })) : null;
-  if (!fresh.length) return null;
+  if (dimension === "format") return shots.length === n ? shots.map((s, i) => ({ ...keptShot(source.beats[i], 0), show: s.show })) : `"${name}" has ${shots.length} shots: it needs exactly ${n}, one for each of the original's.`;
+  if (!fresh.length) return `"${name}" has no new shot to open on.`;
   if (dimension === "hook") {
     const from = openingShots(source.beats);
     return [...fresh.slice(0, BEATS_MAX - (n - from)), ...source.beats.slice(from).map((b, i) => keptShot(b, from + i + 1))];
   }
   const rest = shots.filter((s) => s !== fresh[0]), kept = rest.filter((s) => s.keep);
   // Another order: the original's shots and nothing else, but for the one the new opening may stand for.
-  if (dimension === "story") return kept.length >= n - 1 ? [withOpeningWords(fresh[0], source, kept), ...kept] : null;
+  if (dimension === "story") {
+    if (kept.length === n && kept.every((s, i) => s.keep === i + 1)) return `"${name}" opens on a new shot and then keeps every shot in the original order, so only the opening changed. Leave out the shot the new opening stands for, and keep the others in a new order.`;
+    return kept.length >= n - 1 ? [withOpeningWords(fresh[0], source, kept), ...kept] : `"${name}" keeps ${kept.length} of the original's shots: it needs ${n - 1}, leaving out only the one its opening stands for.`;
+  }
   // Another length: the original's later shots in their order, fewer of them; or all of them and more.
   const later = kept.filter((s) => s.keep > 1), inOrder = later.every((s, i) => !i || s.keep > later[i - 1].keep);
-  if (!later.length) return null;
-  const body = later.length === n - 1 && inOrder ? rest.filter((s) => s.keep !== 1) : [...later].sort((a, b) => a.keep - b.keep);
+  if (!later.length) return `"${name}" keeps none of the original's shots after the first.`;
+  if (later.length === n - 1 && inOrder) return [withOpeningWords(fresh[0], source, rest.filter((s) => s.keep !== 1)), ...rest.filter((s) => s.keep !== 1)];
+  // Shorter: shots left out and nothing new but the opening. Leaving shots out and adding others is two changes.
+  if (rest.some((s) => !s.keep)) return `"${name}" both leaves out shots and adds new ones. A shorter version only leaves shots out; a longer one keeps every shot from 2 on and adds new ones.`;
+  const body = [...later].sort((a, b) => a.keep - b.keep);
   return [withOpeningWords(fresh[0], source, body), ...body];
 }
 
 /**
  * One version from the model's answer, with everything the experiment doesn't vary put back from the original
- * (shotsFor). The filming notes are always the version's own: the original's describe an opening this one doesn't have.
- * A built version read again comes out the same. Null when unusable. Pure.
+ * (shotsFor), or why it can't be used. The filming notes are always the version's own: the original's describe an
+ * opening this one doesn't have. A built version read again comes out the same. Pure.
  */
-export function buildVersion(raw: unknown, source: VersionSource, dimension: ExperimentDimension, version: ExperimentVersion): PostVersion | null {
-  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const shots = shotsFor(dimension, shotsOf(o.beats, source), source), title = str(o.title, 80), filming = str(o.direction, 900), cut = str(o.editing, 400);
-  if (!title || !shots) return null;
+function versionOrWhy(raw: unknown, source: VersionSource, dimension: ExperimentDimension, version: ExperimentVersion): PostVersion | string {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, name = version.label;
+  if (!raw) return `"${name}" was missing.`;
+  const shots = shotsFor(dimension, shotsOf(o.beats, source), source, name), title = str(o.title, LIMITS.title), filming = str(o.direction, LIMITS.direction);
+  const cut = str(o.editing, LIMITS.editing) || str(source.editing, LIMITS.editing);
+  if (typeof shots === "string") return shots;
+  if (!title) return `"${name}" has no title.`;
   const beats = layOut(shots);
-  if (beats.length < 2 || beats.length > BEATS_MAX || seconds(beats) > END_MAX) return null;
+  if (beats.length < 2) return `"${name}" needs at least two shots.`;
+  if (beats.length > BEATS_MAX) return `"${name}" has more than ${BEATS_MAX} shots.`;
+  if (seconds(beats) > END_MAX) return `"${name}" is longer than three minutes.`;
   // Only a hook or topic test has words of its own to open on, and only a topic test is about something else.
-  const hook = dimension === "hook" || dimension === "topic" ? str(o.hook, 300) : source.hook;
-  const concept = dimension === "topic" ? str(o.concept, 1200) : source.concept;
-  if (!hook || !concept) return null;
-  return { key: version.key, label: version.label, title, hook, concept, ...(filming ? { direction: filming } : {}), ...(cut || source.editing ? { editing: (cut || source.editing)!.slice(0, 600) } : {}), beats };
+  const hook = dimension === "hook" || dimension === "topic" ? str(o.hook, LIMITS.hook) : source.hook;
+  const concept = dimension === "topic" ? str(o.concept, LIMITS.concept) : source.concept;
+  if (!hook || !concept) return `"${name}" has no ${hook ? "concept" : "hook"}.`;
+  return { key: version.key, label: version.label, title, hook, concept, ...(filming ? { direction: filming } : {}), ...(cut ? { editing: cut } : {}), beats };
+}
+/** One version from the model's answer (versionOrWhy), or null when it can't be used. Pure. */
+export function buildVersion(raw: unknown, source: VersionSource, dimension: ExperimentDimension, version: ExperimentVersion): PostVersion | null {
+  const v = versionOrWhy(raw, source, dimension, version);
+  return typeof v === "string" ? null : v;
 }
 
 type Side = Pick<PostVersion, "label" | "hook" | "concept" | "beats">;
@@ -138,7 +156,8 @@ function clash(a: Side, b: Side, dimension: ExperimentDimension, source: Version
   if (ratio < 0.75) return `${pair} also differ in length, so the test couldn't say which change mattered.`;
   if (dimension === "hook") {
     const asked = openingSeconds(source.beats);
-    return overlap(a.hook, b.hook) > SAME_LINE ? `${pair} open on nearly the same words.` : ownSeconds(b, a) < asked * OPENING_SLACK ? `${pair} are nearly the same video: a new opening needs about ${asked} seconds of its own.` : null;
+    const said = (x: Side) => x.beats[0].say ?? "";
+    return overlap(a.hook, b.hook) > SAME_LINE || (said(a) && said(b) && overlap(said(a), said(b)) > SAME_LINE) ? `${pair} open on nearly the same words.` : ownSeconds(b, a) < asked * OPENING_SLACK ? `${pair} are nearly the same video: a new opening needs about ${asked} seconds of its own.` : null;
   }
   if (dimension === "story") return orderOf(a, source.beats.length) === orderOf(b, source.beats.length) ? `${pair} tell it in the same order.` : null;
   if (dimension === "topic" && overlap(a.concept, b.concept) > SAME_LINE) return `${pair} are about the same thing.`;
@@ -149,6 +168,38 @@ function clash(a: Side, b: Side, dimension: ExperimentDimension, source: Version
 export function refuseVersions(source: VersionSource, label: string, versions: PostVersion[], dimension: ExperimentDimension): string | null {
   const all: Side[] = [{ label, hook: source.hook, concept: source.concept, beats: source.beats.map((b, i) => ({ ...b, keep: i + 1 })) }, ...versions];
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const why = clash(all[i], all[j], dimension, source); if (why) return why; }
+  return null;
+}
+
+const SHORT_WORDS = /\b(short|shorter|shortest|quick|quicker|brief|briefer|snappy)\b/i, LONG_WORDS = /\b(long|longer|longest|extended|in-depth|detailed)\b/i;
+const SPAN = /(\d+(?:\.\d+)?)\s*(?:(?:-|to)\s*(\d+(?:\.\d+)?)\s*)?(s|secs?|seconds?|m|mins?|minutes?)\b/i;
+/**
+ * How long a version of a length test says it is, from its label and what it does: seconds when it names them
+ * ("Under 20 seconds", "30 to 45s", "1 minute"), else -1 for a short one and 1 for a long one, else null. Pure.
+ */
+export function meantLength(v: Pick<ExperimentVersion, "label" | "does">): { secs: number } | { way: -1 | 1 } | null {
+  for (const text of [v.label, v.does ?? ""]) {
+    const m = SPAN.exec(text);
+    if (m) { const a = Number(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1; return { secs: ((a + b) / 2) * unit }; }
+  }
+  const text = `${v.label} ${v.does ?? ""}`, short = SHORT_WORDS.test(text), long = LONG_WORDS.test(text);
+  return short === long ? null : { way: short ? -1 : 1 };
+}
+/** -1 when `a` is meant to be shorter than `b`, 1 when longer, 0 when the labels don't say. Pure. */
+function meantOrder(a: Pick<ExperimentVersion, "label" | "does">, b: Pick<ExperimentVersion, "label" | "does">): -1 | 0 | 1 {
+  const x = meantLength(a), y = meantLength(b);
+  if (!x || !y) return 0;
+  if ("secs" in x && "secs" in y) return x.secs === y.secs ? 0 : x.secs < y.secs ? -1 : 1;
+  if ("way" in x && "way" in y) return x.way === y.way ? 0 : x.way;
+  return 0;
+}
+/** In a length test, the first version that came out the other way round from what its label says, in plain words; null when none did. Pure. */
+export function wrongWay(source: VersionSource, own: Pick<ExperimentVersion, "label" | "does">, made: { spec: Pick<ExperimentVersion, "label" | "does">; beats: Words[] }[]): string | null {
+  const all = [{ spec: own, secs: seconds(source.beats) }, ...made.map((m) => ({ spec: m.spec, secs: seconds(m.beats) }))];
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const meant = meantOrder(all[j].spec, all[i].spec), is = Math.sign(all[j].secs - all[i].secs);
+    if (meant && is !== meant) return `"${all[j].spec.label}" should be ${meant < 0 ? "shorter" : "longer"} than "${all[i].spec.label}" (${all[i].secs} seconds), but it came out at ${all[j].secs} seconds.`;
+  }
   return null;
 }
 
@@ -172,6 +223,11 @@ export function versionsToWrite(plan: PlanItem[], post: PlanItem, e: { id: strin
 export const freeDays = (plan: PlanItem[]): string[] => {
   const taken = new Set(plan.filter((p) => !isAnimatedDay(p.day)).map((p) => weekdayIndex(p.day)));
   return WEEK.filter((d) => !taken.has(weekdayIndex(d)));
+};
+/** The days a version can go on: free in the plan (freeDays) and with no filmed post on the Calendar. An animated Calendar entry ("Friday (animated)") is matched by its own name, so it leaves Friday free, as an animated plan post does. Pure. */
+export const openDays = (plan: PlanItem[], calendar: (string | null | undefined)[] = []): string[] => {
+  const taken = new Set(calendar.filter((d): d is string => Boolean(d) && !isAnimatedDay(d!)).map((d) => weekdayIndex(d)));
+  return freeDays(plan).filter((d) => !taken.has(weekdayIndex(d)));
 };
 /** How many versions the plan can still take, given the days free for them. Pure. */
 export const roomFor = (plan: PlanItem[], days: string[]): number => Math.max(0, Math.min(days.length, PLAN_MAX - plan.length));
@@ -234,6 +290,7 @@ export function versionsTask(source: VersionSource, e: StrategyExperiment & { di
     `Shots:\n${source.beats.map((b, k) => `${k + 1}. ${b.label} (${b.to - b.from} seconds): show ${b.show}${b.say ? `; say "${b.say}"` : ""}`).join("\n")}`,
     "",
     `For every shot: "keep" is the number of the original's shot it is, unchanged, or 0 for a new shot; "seconds" is how long it lasts. "direction" is how to film this whole version: the new shots first, then the original's filming notes for the shots that stay, without anything about a shot that is gone, and any "Shot 2:" numbered as in this version. "editing" is how to cut it in the original's style, a sentence or two.`,
+    `At most ${LIMITS.title} characters for "title", ${LIMITS.hook} for "hook", ${LIMITS.concept} for "concept", ${LIMITS.direction} for "direction" and ${LIMITS.editing} for "editing"; for a shot, ${LIMITS.label} for "label", ${LIMITS.show} for "show" and ${LIMITS.say} for "say".`,
     "Only facts written above: no new numbers, results, prices or customers. Sentence case, no em dashes, no hashtags, no promises of views.",
     refused ? `Your last answer could not be used: ${refused} Change that.` : "",
   ].filter(Boolean).join("\n");
@@ -253,35 +310,63 @@ export const VERSIONS_SCHEMA = {
 /** The model's answer as versions that can be tested against each other, or why it can't be used. Pure. */
 export function readVersions(raw: unknown, source: VersionSource, dimension: ExperimentDimension, own: ExperimentVersion, wanted: ExperimentVersion[]): { versions: PostVersion[] } | { refused: string } {
   const list = (raw as { versions?: unknown } | null)?.versions, answers = (Array.isArray(list) ? list : []) as { key?: unknown }[];
-  const versions = wanted.flatMap((v) => { const made = buildVersion(answers.find((x) => x?.key === v.key), source, dimension, v); return made ? [made] : []; });
-  if (versions.length < wanted.length) return { refused: "A version was missing or had no shots SOCIA could use." };
-  const why = refuseVersions(source, own.label, versions, dimension);
+  const built = wanted.map((v) => versionOrWhy(answers.find((x) => x?.key === v.key), source, dimension, v));
+  const unusable = built.find((v): v is string => typeof v === "string");
+  if (unusable) return { refused: unusable };
+  const versions = built as PostVersion[];
+  const why = refuseVersions(source, own.label, versions, dimension) ?? (dimension === "length" ? wrongWay(source, own, versions.map((v, n) => ({ spec: wanted[n], beats: v.beats }))) : null);
   return why ? { refused: why } : { versions };
 }
 
-type Accepted = { plan: PlanItem[]; added: number } | { error: string };
+type Accepted = { plan: PlanItem[]; added: number; post: PlanItem; items: PlanItem[] } | { error: string; days?: string[] };
 /**
  * The stored plan with the versions the person accepted, read again against the post as it is now. Versions its set
- * already has are left alone, so accepting twice adds them once. `busy` are days a Calendar post of this plan already
- * holds. Pure.
+ * already has are left alone, so accepting twice adds them once. `calendar` are the plan days of this plan's Calendar
+ * posts. `items` are the post's versions in the plan afterwards; a refusal about days carries the days really free. Pure.
  */
-export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] }, own: ExperimentVersion, sent: unknown, days: unknown, busy: (string | null)[] = [], newId?: () => string): Accepted {
+export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] }, own: ExperimentVersion, sent: unknown, days: unknown, calendar: (string | null)[] = [], newId?: () => string): Accepted {
   const index = plan.findIndex((p) => p.id === itemId), post = plan[index];
   const list = (Array.isArray(sent) ? sent.slice(0, e.versions.length) : []) as Partial<PostVersion>[], on = Array.isArray(days) ? days : [];
   if (!post || !list.length) return { error: "There are no versions to add." };
   const cannot = cannotVersion(post);
   if (cannot) return { error: cannot };
+  const ofSet = (p: PlanItem[], of: PlanItem) => p.filter((x) => x.versionOf && x.versionOf === setOf(of) && x.experiment === e.id);
   const missing = versionsToWrite(plan, post, e, own.key), wanted = missing.filter((v) => list.some((x) => x?.key === v.key));
-  if (!wanted.length) return { plan, added: 0 };
+  if (!wanted.length) return { plan, added: 0, post, items: ofSet(plan, post) };
   const source: VersionSource = { title: post.title, hook: post.hook, concept: post.concept, direction: post.direction, editing: post.editing, beats: post.beats! };
   const same = (v: Partial<PostVersion>) => JSON.stringify([v.hook, v.concept, ...(Array.isArray(v.beats) ? v.beats : []).map((b) => [b?.keep, b?.from, b?.to, b?.label, b?.show, b?.say ?? ""])]);
   const read = readVersions({ versions: list.map((v) => ({ ...v, beats: (Array.isArray(v?.beats) ? v.beats : []).map((b) => ({ ...b, seconds: Number(b?.to) - Number(b?.from) })) })) }, source, e.dimension, own, wanted);
   if ("refused" in read || read.versions.some((v) => same(v) !== same(list.find((x) => x?.key === v.key)!))) return { error: "This post was changed after these versions were written, so they no longer match it. Close this and write them again." };
-  const taken = new Set(busy.map((d) => weekdayIndex(d))), free = freeDays(plan).filter((d) => !taken.has(weekdayIndex(d)));
+  const free = openDays(plan, calendar);
   const chosen = wanted.map((v) => String(on[list.findIndex((x) => x?.key === v.key)] ?? ""));
-  if (roomFor(plan, free) < wanted.length) return { error: "This plan no longer has a free day for each version." };
+  if (roomFor(plan, free) < wanted.length) return { error: "This plan no longer has a free day for each version.", days: free };
   const clashing = chosen.find((d) => !free.includes(d));
-  if (clashing !== undefined) return { error: clashing ? `${clashing} already has a post. Choose another day.` : "Give each version its own day." };
-  if (new Set(chosen).size < chosen.length) return { error: "Give each version its own day." };
-  return { plan: addVersions(plan, index, e, own.key, read.versions, chosen, newId), added: wanted.length };
+  if (clashing !== undefined) return { error: clashing ? `${clashing} already has a post. Choose another day.` : "Give each version its own day.", days: free };
+  if (new Set(chosen).size < chosen.length) return { error: "Give each version its own day.", days: free };
+  const next = addVersions(plan, index, e, own.key, read.versions, chosen, newId);
+  return { plan: next, added: wanted.length, post: next[index], items: ofSet(next, next[index]) };
+}
+
+/**
+ * What the screen shows once versions were saved: its own copy of the plan, with any change not saved yet, plus the
+ * post's test mark and the versions it doesn't have. Pure.
+ */
+export function mergeVersions(screen: PlanItem[], post: PlanItem, items: PlanItem[]): PlanItem[] {
+  const have = new Set(screen.map((p) => p.id).filter(Boolean));
+  return [...screen.map((p) => (p.id && p.id === post.id ? { ...p, experiment: post.experiment, version: post.version } : p)), ...items.filter((x) => x.id && !have.has(x.id))];
+}
+
+/**
+ * A whole-plan save from a page holding an older copy: a version of a test it doesn't have is kept, and so is a post's
+ * test mark, so a save that crosses "Add to the plan" never undoes it. The Planner has no way to remove a post, so a
+ * version missing from a save is never one taken out on purpose. Pure.
+ */
+export function keepVersions(incoming: PlanItem[], stored: PlanItem[]): PlanItem[] {
+  const byId = new Map(stored.filter((p) => p.id).map((p) => [p.id!, p]));
+  const marked = incoming.map((p) => {
+    const was = p.id ? byId.get(p.id) : undefined;
+    return was?.experiment && was.version && !p.experiment ? { ...p, experiment: was.experiment, version: was.version, ...(was.versionOf ? { versionOf: was.versionOf } : {}) } : p;
+  });
+  const have = new Set(marked.map((p) => p.id).filter(Boolean));
+  return [...marked, ...stored.filter((p) => p.versionOf && p.id && !have.has(p.id))].slice(0, PLAN_MAX);
 }

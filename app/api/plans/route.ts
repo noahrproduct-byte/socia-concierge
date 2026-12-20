@@ -1,4 +1,5 @@
 import { loadPlanOutcomes } from "@/lib/planOutcomesLoad";
+import { keepVersions } from "@/lib/planVersions";
 import { ownRecentPosts } from "@/lib/ownPostsServer";
 import { postKey } from "@/lib/planPosted";
 import { newMarks, postedConflict } from "@/lib/planCalendar";
@@ -78,9 +79,10 @@ export async function PATCH(req: Request) {
   ).maybeSingle();
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
+  // Nor versions made for a test (lib/planVersions.ts keepVersions), added on the server by "Add to the plan".
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
-  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
+  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(keepVersions(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
   // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
   // was scheduled): marking it would leave the publication running and the video could go out twice.

@@ -15,7 +15,7 @@ import "./posted-dialog.css";
 const COST = actionCredits("content_ideas");
 export type VersionTest = StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] };
 
-export default function VersionsDialog({ planId, plan, post, tests, days, onClose, onAccept }: {
+export default function VersionsDialog({ planId, plan, post, tests, days: shown, onClose, onAccept }: {
   planId: string;
   plan: PlanItem[];
   post: PlanItem;
@@ -24,8 +24,8 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
   /** weekdays still free for a version */
   days: string[];
   onClose: () => void;
-  /** adds the versions to the saved plan; resolves null once saved, else what went wrong */
-  onAccept: (test: VersionTest, own: VersionKey, versions: PostVersion[], days: string[]) => Promise<string | null>;
+  /** adds the versions to the saved plan; resolves null once saved, else what went wrong (and the days really free, when that was it) */
+  onAccept: (test: VersionTest, own: VersionKey, versions: PostVersion[], days: string[]) => Promise<{ error: string; days?: string[] } | null>;
 }) {
   const [testId, setTestId] = useState(tests[0].id);
   const test = tests.find((t) => t.id === testId) ?? tests[0];
@@ -36,6 +36,9 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
   const [error, setError] = useState<string | null>(null);
   const [versions, setVersions] = useState<PostVersion[] | null>(null);
   const [on, setOn] = useState<string[]>([]);
+  // The days SOCIA found free, counting the Calendar's posts as well as the plan's, once it has said.
+  const [free, setFree] = useState<string[] | null>(null);
+  const days = free ? shown.filter((d) => free.includes(d)) : shown;
 
   const wanted = own ? versionsToWrite(plan, post, test, own) : [];
   const room = roomFor(plan, days), short = own != null && wanted.length > room;
@@ -49,8 +52,10 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
     try {
       const r = await fetch("/api/plan/versions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ planId, itemId: post.id, experimentId: test.id, version: own }) });
       const j = await r.json().catch(() => null);
+      const open = Array.isArray(j?.days) ? shown.filter((d) => (j.days as unknown[]).includes(d)) : days;
+      if (Array.isArray(j?.days)) setFree(j.days as string[]);
       if (!r.ok || !Array.isArray(j?.versions)) setError(j?.error ?? "SOCIA couldn't write the versions. Try again.");
-      else { setVersions(j.versions as PostVersion[]); setOn(days.slice(0, j.versions.length)); }
+      else { setVersions(j.versions as PostVersion[]); setOn(open.slice(0, j.versions.length)); }
     } catch {
       setError("SOCIA couldn't be reached. Check your connection and try again.");
     }
@@ -63,7 +68,10 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
     setBusy(true); setError(null);
     const wrong = await onAccept(test, own, versions, chosen);
     setBusy(false);
-    if (wrong) setError(wrong); else onClose();
+    if (!wrong) { onClose(); return; }
+    setError(wrong.error);
+    // A day taken meanwhile leaves the choices, and its version asks for another.
+    if (wrong.days) setFree(wrong.days);
   };
 
   return (

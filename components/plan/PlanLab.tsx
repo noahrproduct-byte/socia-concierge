@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import PlanRows from "@/components/dashboard/PlanRows";
 import type { Deliverable } from "@/lib/schema";
-import { acceptVersions, readVersions } from "@/lib/planVersions";
+import { acceptVersions, openDays, readVersions } from "@/lib/planVersions";
 import type { StrategyExperiment, VersionKey } from "@/lib/strategy";
 import "@/app/(app)/dashboard/dashboard.css";
 import "@/app/(app)/dashboard/dashboard-week.css";
@@ -175,11 +175,11 @@ export default function PlanLab() {
           const done = acceptVersions(stored, ask.itemId, labTest, own, ask.versions, ask.days);
           if ("plan" in done) stored = done.plan;
           if (lose) { lose = false; throw new TypeError("Lab: the answer was lost"); }
-          return new Response(JSON.stringify({ ...("error" in done ? { error: done.error } : { added: done.added }), weeklyPlan: stored }), { status: "error" in done ? 409 : 200, headers: { "content-type": "application/json" } });
+          return new Response(JSON.stringify("error" in done ? { error: done.error, ...(done.days ? { days: done.days } : {}) } : { post: done.post, items: done.items, added: done.added }), { status: "error" in done ? 409 : 200, headers: { "content-type": "application/json" } });
         }
         const read = readVersions(labAnswer, { title: post.title, hook: post.hook, concept: post.concept, direction: post.direction, editing: post.editing, beats: post.beats! }, "hook", own, labTest.versions.filter((v) => v.key !== own.key));
         await new Promise((r) => setTimeout(r, 600));
-        return new Response(JSON.stringify("versions" in read ? read : { error: read.refused }), { status: "versions" in read ? 200 : 502, headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify("versions" in read ? { ...read, days: openDays(stored) } : { error: read.refused }), { status: "versions" in read ? 200 : 502, headers: { "content-type": "application/json" } });
       }
       if (versions && String(url) === "/api/plans" && init?.method === "PATCH") return new Response(JSON.stringify({ plan: { data: { weeklyPlan: (stored = JSON.parse(String(init.body)).weeklyPlan) } } }), { status: 200, headers: { "content-type": "application/json" } });
       // ?film=1: the plan is "saved" (an id, its posts get ids) and the footage, playback and Build My Video answer

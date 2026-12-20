@@ -67,7 +67,7 @@ import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
 import VersionsDialog, { type VersionTest } from "@/components/plan/VersionsDialog";
-import { canMakeVersions, cannotVersion, freeDays, isOut, type PostVersion } from "@/lib/planVersions";
+import { canMakeVersions, cannotVersion, freeDays, isOut, mergeVersions, type PostVersion } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
@@ -771,17 +771,23 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     setFocus(i);
     if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
   };
-  /** Adds accepted versions on the server, to the plan as it is stored now; the screen then shows that plan. Null once saved, else what went wrong. */
-  const saveVersions = async (itemId: string, test: VersionTest, own: string, versions: PostVersion[], days: string[]): Promise<string | null> => {
+  /**
+   * Adds accepted versions on the server, to the plan as it is stored now. The screen keeps its own copy, changes not
+   * saved yet included, and takes from the answer only the post's test mark and its versions. Null once saved, else
+   * what went wrong (and the days really free, when that was it).
+   */
+  const saveVersions = async (itemId: string, test: VersionTest, own: string, versions: PostVersion[], days: string[]): Promise<{ error: string; days?: string[] } | null> => {
     try {
       const r = await fetch("/api/plan/versions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId, itemId, experimentId: test.id, version: own, versions, days }) });
-      const j = (await r.json().catch(() => null)) as { error?: string; weeklyPlan?: Deliverable["weeklyPlan"] } | null;
-      if (Array.isArray(j?.weeklyPlan)) onUpdate({ ...data, weeklyPlan: j.weeklyPlan });
-      if (!r.ok || !Array.isArray(j?.weeklyPlan)) return j?.error ?? "The versions couldn't be saved. Try again.";
-      setSaveNote(`${versions.length === 1 ? "The version is" : "The versions are"} in your plan: ${days.join(" and ")}.`);
+      const j = (await r.json().catch(() => null)) as { error?: string; days?: string[]; post?: Deliverable["weeklyPlan"][number]; items?: Deliverable["weeklyPlan"]; added?: number } | null;
+      if (!r.ok || !j?.post || !Array.isArray(j.items)) return { error: j?.error ?? "The versions couldn't be saved. Try again.", ...(Array.isArray(j?.days) ? { days: j.days } : {}) };
+      onUpdate({ ...data, weeklyPlan: mergeVersions(latestPlan.current, j.post, j.items) });
+      const mine = j.items.filter((x) => x.experiment === test.id && versions.some((v) => v.key === x.version));
+      const on = mine.map((x) => x.day).join(" and ");
+      setSaveNote(!j.added ? `These versions were already in your plan${on ? `: ${on}` : ""}.` : `${mine.length === 1 ? "The version is" : "The versions are"} in your plan: ${on}.`);
       return null;
     } catch {
-      return "SOCIA couldn't confirm that the versions were saved. Try again, or reload the page to see if they are in your plan.";
+      return { error: "SOCIA couldn't confirm that the versions were saved. Try again, or reload the page to see if they are in your plan." };
     }
   };
   const persist = async (weeklyPlan: Deliverable["weeklyPlan"], ok: string): Promise<boolean> => {
@@ -1227,6 +1233,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       built={post.built}
                       resumeKey={post.id}
                       planIds={{ planId, postId: post.id ?? null }}
+                      taken={post.footage ? data.weeklyPlan.filter((d, j) => j !== i && d.footage === post.footage).flatMap((d) => (d.beats ?? []).flatMap((x) => x.takes?.clips ?? [])) : undefined}
                       // Only what the person typed for this post goes as their words (PlanItem.words); SOCIA's titles go as the plan.
                       idea={post.words ?? ""}
                       direction={post.direction}

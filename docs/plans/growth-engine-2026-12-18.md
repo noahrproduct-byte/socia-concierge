@@ -176,27 +176,41 @@ Each stage ships on its own and is tested before the next one starts.
   kept is the original's word for word, as long as it was, with the footage already chosen for it.
   - *Hook:* only the new opening is the AI's. Every later shot is the original's.
   - *Length:* one new opening shot with the original's first words, then the original's shots in their order: fewer of
-    them, or all of them and more.
+    them and nothing new, or all of them and more. Leaving shots out and adding others is refused as two changes. When
+    the versions' names say how long they are ("Under 20 seconds", "Long"), a version that comes out the other way
+    round is refused too.
   - *Story:* one new opening shot that stands for one of the original's, then all the others in another order.
   - *Format:* shot for shot the original's words and times, with new pictures.
   - *Topic:* a new hook, idea and shots, about as long.
 - **What still differs.** Every version opens on a picture of its own, because a repeat of the same opening is what
   platforms stop recommending (section 2). So a length or story test also changes the first picture. The filming and
   editing notes are written anew, and shown before accepting.
-- **What is refused.** Two versions that open on the same shot; a hook test with nearly the same opening words, or an
+- **What is refused.** Two versions that open on the same shot; a hook test with nearly the same opening words (in the
+  hook or said in the first shot), or an
   opening well short of a quarter of the video (ten seconds at most); lengths too close in a length test, or too far
   apart in any other; a story told in the same order; a format or topic test that is nearly the same video. The
   comparison is of written words and shots: it can't tell whether the new shots are about the right thing, or whether
-  the filmed result looks alike. That is for the person to check.
+  the filmed result looks alike. That is for the person to check. A refusal names the version and what to change (for
+  example the number of shots a format test needs), and the second try is given that reason. The AI is told how long
+  each piece of text may be, and text over a limit is cut the same way each time it is read.
 - **Cost.** One price however many versions, 8 credits, shown on the button. A set that is refused is written once more
   for the same price. If that fails too, or SOCIA's own time limit is reached, the credits go back. What was charged is
   added to the experiment's `credits_used`. `credit_limit` stays empty until stage 7, when something can spend without
   being asked each time.
 - **Saving.** The server adds accepted versions to the plan as it is stored at that moment, so a change made elsewhere
-  while the dialog was open stays. Accepting twice adds them once.
-- **Where it can't start.** A post that is already out, whoever published it. A plan without a free weekday for each
-  version: the Calendar matches posts to the plan by day, and a skipped post still holds its day. So a plan with a
-  filmed post every day has no room.
+  while the dialog was open stays. It reads the plan again just before writing, and if another save landed in between
+  it adds the versions to that one instead. Accepting twice adds them once. The Planner then adds only the post's test
+  mark and its versions to what it shows, so a change not saved yet stays on screen. A whole-plan save from a page with
+  an older copy (another tab, a teammate, an upload finishing) keeps the versions and the post's test mark. The Planner
+  can't remove a post, so a version missing from such a save was never taken out on purpose. What remains is the moment
+  between that second read and the write, one trip to the database, which every plan save shares.
+- **Footage.** A version shares the original's footage, so its kept shots are filmed once. Matching footage by what is
+  in it never moves a clip that another version already put on its own shot.
+- **Where it can't start.** A post that is already out, whoever published it, checked both when writing and when
+  adding. A plan without a free weekday for each version: the Calendar matches posts to the plan by day, and a skipped
+  post still holds its day, as does a filmed post already on the Calendar for that plan (an animated one is matched by
+  its own name and leaves the day free). This is checked before anything is charged, and the dialog offers only the
+  days SOCIA found free. So a plan with a filmed post every day has no room.
 - **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
   (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing
