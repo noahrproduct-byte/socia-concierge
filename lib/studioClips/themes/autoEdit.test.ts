@@ -171,6 +171,14 @@ describe("joinContiguous", () => {
     // With the kind not read they join as they always did.
     expect(joinContiguous({ ...e, read: undefined }).segments).toHaveLength(2);
   });
+  it("where the kind was read, a line too short to open on is not said to open the cut", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], short = [w("Never", 5.6, 5.85), w("rush.", 5.85, 6.1), ...Array.from({ length: 12 }, (_, i) => w(i === 11 ? "sauce." : "slow", 6.4 + i * 0.35, 6.7 + i * 0.35))];
+    const c = { ...clips[0], words: short }, e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], in: 2, out: 5 }, { id: "x", clipId: "talk", in: 5.6, out: 11.2, role: "ending", note: "" }] };
+    const opens = (x: Edl) => THEMES.flatMap((theme) => autoEdit(x, theme, { clips: [c, ...clips.slice(1)], words: { ...words, talk: short } }).notes.filter((n) => n.startsWith("Opens on")));
+    expect(opens(e)).toEqual([]);
+    // With the kind not read the note is as it was.
+    expect(opens({ ...e, read: undefined }).length).toBeGreaterThan(0);
+  });
   it("where the kind was read, the line that opens the cut is not said again later", () => {
     const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], line = (from: number, n: number) => Array.from({ length: n }, (_, i) => w(i === n - 1 ? "two." : "word", from + i * 0.3, from + i * 0.3 + 0.26));
     const c = { ...clips[0], words: [...line(0.6, 9), ...line(5.4, 3), ...line(7, 4)] }, e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], clipId: "broll1", in: 1.6, out: 5.4, volume: 0 }, { id: "x", clipId: "talk", in: 0.4, out: 8.3, role: "ending", note: "" }] };

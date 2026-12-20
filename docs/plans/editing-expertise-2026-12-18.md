@@ -89,7 +89,10 @@ shown, so the check never saw them. Footage could not play over someone talking 
   not said again later. Saving now also looks at every shot of a take, not only the neighbours. The wide check now follows
   every word from made to saved, saved twice, changed and re-cut.
 - [x] Full suite on 7b4793f0: 8,207 passed, 1 skipped.
-- [ ] Fourteenth independent review (of 7b4793f0), then qa.
+- [x] Fourteenth independent review failed 7b4793f0 on one medium finding: a shot that ran on to finish its sentence could say what
+  another shot says. Fixed (heardWords.ts counts a voice carried over the next shot as heard), with three it found that main has
+  too: a cutaway in the middle of a sentence, a save that trimmed a word to fit a length, and "Opens on" for a line that was not moved.
+- [ ] Full suite on the fixes, fifteenth independent review, then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -103,6 +106,11 @@ was first opened in the editor now run for every video made, so they are also pa
 - "Use every clip" is the owner's rule and stays. A spare clip now goes before the ending or over the talking, never after it.
   One exception, for Noah to decide: in a joke a spare clip is left out, and the notes name it, since anything added plays
   between the set-up and the laugh.
+- Where the cut asked for already shows the same seconds twice, a word at the edge can still be said twice when the cut is made
+  (about 2 in 1,000 made-up cuts that overlap far more than real ones). A repair of a jump can do it too (1 in 16,000).
+- Footage tied to words goes back on them when SOCIA makes the cut. After a person's own edit it stays at its time.
+- A theme that lays a silent shot over the talking can let the sentence before it run on into words that shot had silent, and its
+  note about dead air gives what was trimmed, not the new length. Both are as on main.
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

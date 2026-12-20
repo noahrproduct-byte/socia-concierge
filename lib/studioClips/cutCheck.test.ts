@@ -243,6 +243,27 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     const cut = edl([shot("a", 8.5, 9.61), shot("a", 1, 1.7), shot("a", 9.61, 12)], { read }), times = (e: Edl) => e.segments.filter((s) => s.in <= 9.69 && s.out >= 9.69).length;
     expect([times(revalidateEdl(cut, [c]).edl), times(revalidateEdl({ ...cut, read: undefined }, [c]).edl)]).toEqual([1, 2]);
   });
+  it("a voice that runs on to finish a sentence does not say what another shot says, or was chosen not to", () => {
+    const c = one("a", 0, say("Please never salt the water before it boils.", 1)), b = one("b", 1, []), food = (id: string, at: number) => shot("b", at, at + 3, { id });
+    // Every word, as often as it is heard, the voice that carries over the next shot included.
+    const said = (e: Edl) => c.words!.map((w) => e.segments.filter((s) => s.clipId === "a" && s.volume !== 0 && (w.startMs + w.endMs) / 2000 >= s.in && (w.startMs + w.endMs) / 2000 <= s.out + (s.voiceTail ?? 0)).length);
+    const run = (...segs: Edl["segments"]) => said(settleCut(edl(segs, { read }), [c, b]).edl);
+    expect(run(shot("a", 1.28, 3.9, { id: "1" }), food("2", 5), shot("a", 1, 1.87, { id: "3" }), food("4", 12))).toEqual([1, 2, 2, 1, 1, 1, 1, 1]);
+    // A shot cut away from, then gone on with: once each.
+    expect(run(shot("a", 1, 2.18, { id: "1" }), food("2", 5), shot("a", 2.18, 3.9, { id: "3" }))).toEqual(Array(8).fill(1));
+    // The rest chosen to play without its sound: still not heard.
+    expect(run(shot("a", 1, 2.18, { id: "1" }), food("2", 5), shot("a", 2.18, 3.9, { id: "3", volume: 0 }))).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
+    // With nothing else of it in the cut the voice runs on, as before.
+    expect(run(shot("a", 1, 2.18, { id: "1" }), food("2", 5))).toEqual(Array(8).fill(1));
+  });
+  it("a save that comes out a hair long does not trim a word to fit", () => {
+    const line = say("One two three four five six seven eight nine ten now.", 1), c = one("a", 0, line), d = one("d", 1, line), b = one("b", 2, []);
+    // 7.98 s as made; with their ends moved onto the words the two shots run to 8.42, over the 8 s it rounds to.
+    const cut = (x: object) => edl([shot("b", 1, 2.9), shot("d", 1.1, 4.14), shot("a", 1.1, 4.14)], { targetSec: { min: 3, max: 5 }, ...x }), saved = (x: object) => heard(revalidateEdl(cut(x), [c, d, b]).edl, c);
+    expect(saved({ read })).toBe(heard(cut({}), c));
+    // With the kind not read it is trimmed, as it always was.
+    expect(saved({})).not.toBe(heard(cut({}), c));
+  });
   it("a take that goes back to its start is not shown twice in a row", () => {
     const c = one("a", 0, say(LINE, 0.5)), run = (...segs: Edl["segments"]) => { const r = settleCut(edl(segs, { read }), [c]); return [r.edl.segments.map((s) => [s.in, s.out, s.volume === 0]), heard(r.edl, c), r.left.map((f) => f.id)]; };
     // Both heard: once, from the start. The first one silent: it gives up what the second one shows.
