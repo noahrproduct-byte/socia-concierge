@@ -92,7 +92,8 @@ shown, so the check never saw them. Footage could not play over someone talking 
 - [x] Fourteenth independent review failed 7b4793f0 on one medium finding: a shot that ran on to finish its sentence could say what
   another shot says. Fixed (heardWords.ts counts a voice carried over the next shot as heard), with three it found that main has
   too: a cutaway in the middle of a sentence, a save that trimmed a word to fit a length, and "Opens on" for a line that was not moved.
-- [ ] Full suite on the fixes, fifteenth independent review, then qa.
+- [x] Full suite on 31139539: 8,210 passed, 1 skipped; types and lint clean.
+- [ ] Fifteenth independent review (of 31139539), then qa.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
