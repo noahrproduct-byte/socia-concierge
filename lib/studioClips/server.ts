@@ -2,7 +2,10 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
-import { coverAndSpell } from "./oneClip";
+import { coverAndSpell, coversAfter, overCovers, GRID_NOTE, hidesKept, hidesOf, mustNotShow, saidOf, showsOf, withHides, withSaid } from "./oneClip";
+import { askedToHide, hidingAfter, plainTyped, type Seen, type Told } from "@/lib/editingCraft/unseen";
+import { toldOf } from "@/lib/editingCraft/read";
+import { wholeLines } from "@/lib/editingCraft/wholeLines";
 import { asksKeepAll, keepEveryWord } from "./keepWords";
 import { stopwatchFromWords, stopwatchNote } from "./stopwatch";
 import { mixForNewCut, mixTrackIds, sanitizeAudioMix } from "./audioMix";
@@ -28,9 +31,10 @@ import { decideJoins, joinsNote } from "./joins";
 import { trueIntents } from "./director";
 import { CHECK, endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
-import { editSpeech, paceAsked, speechNote } from "./speech";
+import { editSpeech, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
 import { linesAfterCut, linesInside, timeToWords } from "./lineTiming";
+import { cleanOver, layOver, ownWhatMoved } from "./overSpeech";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -66,12 +70,12 @@ import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import { directorOn } from "./directorAsk";
 import { cleanHeads, headsOf } from "./heads";
 import { askedPlace, offFaceMeasured } from "./placeShots";
-import type { BuildPlayerData, BuildSource, ClipCard, MusicUnserved, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
+import type { BuildPlayerData, BuildSource, ClipCard, MusicUnserved, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength, TranscriptWord } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type KnowledgeNotRead, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { footageFormat, requestRecordOf, sourcesOf, type FilledInputs } from "@/lib/editingKnowledge/cutInputs";
 import { myStyleLinksFor } from "@/lib/editingDna/referenceVideosServer";
-import { personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
+import { personalizeEdl, personalizeNote, savedSoftEdge, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, parsedRecord, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision, DecisionCost } from "@/lib/creativeDecision/types";
 import type { EditingContextPackage } from "@/lib/editingKnowledge/types";
@@ -88,8 +92,12 @@ import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 import { dnaFormatFor } from "@/lib/editingDna/cutKinds";
 import { keepMotion, sameCutUntil, type EdlScene } from "./scenes";
-import { motionSpecOn } from "@/lib/motionSpec/server";
-import { asMakeSave, CutChanged, designBasis, isMakeSave, motionDue, runAfterSave, runOf, withRun, withoutRun, type MotionRun, type SavedBy } from "@/lib/motionSpec/run";
+import { motionSpecOn, placeMotion } from "@/lib/motionSpec/server";
+import { savedDesigns, footageOf, lateVerdicts, withPaidDesigns } from "@/lib/motionSpec/carry";
+import { seenIn, silenceShows, paceFor } from "@/lib/editingCraft/silence";
+import { kindFloor, kindStyle, takesSpares } from "@/lib/editingCraft/style";
+import { craftOn } from "@/lib/editingCraft/flag";
+import { asMakeSave, CutChanged, designBasis, isMakeSave, motionDue, runAfterSave, runOf, stepped, withRun, withoutRun, withoutShelf, type MotionRun, type SavedBy } from "@/lib/motionSpec/run";
 import { coverSpans } from "./oneClip";
 import { cutAfter, noteStep, pauseSteps } from "@/lib/studioTrace/record";
 
@@ -380,6 +388,7 @@ export function toClipForEdl(r: ClipRow): ClipForEdl {
     hasSpeech: Boolean(r.card?.speech.present && r.transcript?.words?.length),
     lumaSamples: v?.sampled.length ? v.sampled.map((s) => ({ t: s.t, luma: s.luma })) : null,
     sceneCuts: v?.sceneCuts ?? null,
+    ...(r.card?.moments?.length ? { seen: seenIn(r.card, r.transcript?.words) } : {}),
   };
 }
 
@@ -473,7 +482,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
   // The person's own cut: nothing is credited to SOCIA ("made" is empty); the checks and tips still apply.
   const reviewed = build.edl && rows.length ? reviewCut(build.edl, reviewClips(rows)) : undefined;
   const review = reviewed && own ? { ...reviewed, made: [] } : reviewed;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(direct ? { measureHeads: true as const } : {}), ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(makeReviewOn(ownerId) && canEdit ? { makeReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit && motionWanted(build.edl, row.edl_history) ? { motionDesign: true as const } : {}) };
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(direct ? { measureHeads: true as const } : {}), ...(made.unserved ? { musicUnserved: made.unserved } : {}), ...(review ? { review } : {}), ...(renderedReviewOn(ownerId) ? { renderedReview: true as const } : {}), ...(designFirstOn(ownerId) && canEdit && !isOwnCutIdx(row.opportunity_idx) ? { designFirst: true as const } : {}), ...(makeReviewOn(ownerId) && canEdit ? { makeReview: true as const } : {}), ...(renderedReviewOn(ownerId) && build.edl && !build.edl.qc && !isOwnCutIdx(row.opportunity_idx) && canEdit ? { autoQc: true as const } : {}), ...(renderedReviewOn(ownerId) && motionSpecOn(ownerId) && build.edl && (!build.edl.qc || (craftOn(ownerId) && runOf(build.edl)?.state === "fresh")) && !isOwnCutIdx(row.opportunity_idx) && canEdit && motionWanted(build.edl, row.edl_history, craftOn(ownerId)) ? { motionDesign: true as const } : {}) };
 }
 
 /**
@@ -614,7 +623,7 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine"): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null } = {}): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   // `over: "mine"`: the make screen correcting the cut it saved earlier. Somebody has changed it since: theirs stays.
@@ -659,14 +668,33 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // runAfterSave). Only where the designs are on, so nothing is left waiting for a switch turned on later.
   delete (edl as Edl & { motionRun?: MotionRun }).motionRun;
   const untouched = !isOwnCutIdx(row.opportunity_idx) && !row.edl?.qc && !row.edl_history?.length && motionSpecOn(ownerId);
-  const storedRun = runAfterSave(runOf(row.edl), by, untouched, now());
+  const craft = craftOn(ownerId);
+  const storedRun = runAfterSave(runOf(row.edl), by, untouched, now(), craft ? { none: Boolean(made.noDesigns), correction: Boolean(over), able: !isOwnCutIdx(row.opportunity_idx) && motionSpecOn(ownerId) } : undefined);
   if (storedRun) (edl as Edl & { motionRun?: MotionRun }).motionRun = storedRun;
   delete (edl as Edl & { makeSaved?: true }).makeSaved;
-  if (by === "make" && makeReviewOn(ownerId)) Object.assign(edl, asMakeSave(edl));
+  if (by === "make" && (makeReviewOn(ownerId) || craft)) Object.assign(edl, asMakeSave(edl));
+  // What must not be seen: from the request the cut was made from, and from what they typed when making it again. Its
+  // covers change first, so a design is carried over the picture as it will be.
+  // The text the video was last made from, sent again as it was, says nothing new: what they asked to see since stays seen.
+  const sameText = Boolean(made.asked && made.asked.trim() === saidOf(row.edl));
+  const seen: Seen = craft ? hidingAfter(hidesNow(row.edl), sameText ? null : made.asked, made.unseen, sameText) : { hides: hidesOf(row.edl), shows: [] }, hides = seen.hides;
+  if (craft && (by === "make" || over)) replaceCut(edl, overCovers(coversAfter(edl, rows, hides), rows, hides));
   // Designed moments (lib/motionSpec) are the server's too: a spec is kept only as it was stored where it was made.
   if (edl.scenes) edl.scenes = keepMotion(edl.scenes, row.edl?.scenes, coverSpans(edl), (sec) => sameCutUntil(row.edl, edl, sec));
+  // SOCIA correcting the video it is making, or the person changing it: the designs go with the footage they were drawn
+  // for (lib/motionSpec/carry.ts). The screen says which designs it had; one it never had was never taken off.
+  if ((over || by !== "make") && row.edl && craft) replaceCut(edl, savedDesigns(edl, edited.scenes, row.edl, { socia: Boolean(over), ...(made.seen ? { seen: made.seen } : { unseen: ["fresh", "running"].includes(runOf(edited)?.state ?? "") }) }));
+  // The same video made again: the designs already paid for come with it, in this one save, so nothing can stop between.
+  if (by === "make" && !over && craft && row.edl) replaceCut(edl, withPaidDesigns(edl, row.edl, placeOn(forEdl)));
+  // Footage over the talking goes back on its words: the look and the person's instructions moved the shots since.
+  if (craft && by === "make") replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
+  else if (edl.broll) replaceCut(edl, ownWhatMoved(edl, row.edl));
+  replaceCut(edl, withHides(edl, craft ? hidesToKeep(row.edl, hides) : hidesKept(row.edl), craft ? seen.shows : showsOf(row.edl)));
+  if (craft) replaceCut(edl, withSaid(edl, made.asked?.trim() || saidOf(row.edl)));
+  // What kind of video it is was decided when the cut was made, and stays the server's.
+  if (row.edl?.read) edl.read = row.edl.read; else delete edl.read;
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
-  const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
+  const history = [...(row.edl_history ?? []), row.edl && withoutShelf(row.edl)].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
   const savedAt = now();
   const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: savedAt }).eq("id", buildId).eq("user_id", ownerId), wsId);
@@ -676,6 +704,24 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
     catch (e) { console.error("[studio] the save's follow-up failed; the cut is saved:", e instanceof Error ? e.message : e); }
   }
   return rowToBuild({ ...row, edl, edl_history: history, guide, caption: edl.caption || null }, rows);
+}
+
+/** What the person has said not to show in this video, its request included, where nothing was kept yet. */
+const hidesNow = (e: Edl | null | undefined): Seen => ({ hides: hidesKept(e) ?? askedToHide(e?.brief ? storedAskedOf(e.brief) : null), shows: showsOf(e) });
+/** The list to store: an empty one too where something was hidden before, so its request never hides it again. */
+const hidesToKeep = (stored: Edl | null | undefined, hides: string[]): string[] | undefined => (hides.length || hidesKept(stored) || hidesNow(stored).hides.length ? hides : undefined);
+
+/** Designs put on a cut that has none of them (lib/motionSpec/server.ts placeMotion); a line one would sit on gives way. */
+const placeOn = (clips: { id: string; words?: TranscriptWord[] | null; durationSec: number }[]) => (bare: Edl, designs: EdlScene[]): Edl =>
+  clearLines({ ...bare, scenes: placeMotion(bare, designs, clips.map((c) => ({ id: c.id, words: c.words ?? null, durationSec: c.durationSec }))) }, Object.fromEntries(clips.map((c) => [c.id, c.words]))).edl;
+
+/** A new version of the cut made by the model (regenerateBuild): its designs and their record come with it. */
+function keepRemadeDesigns(edl: Edl, row: BuildRow, forEdl: ClipForEdl[]): void {
+  const run = runOf(row.edl);
+  if (!run) return;
+  replaceCut(edl, withPaidDesigns(withRun(edl, run), row.edl, placeOn(forEdl)));
+  const lost = runOf(edl)?.lost ?? 0;
+  if (lost) edl.notes = [...edl.notes, `${lost} animation${lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${lost === 1 ? "was" : "were"} left out.`];
 }
 
 /** Pass 3 again with a directive ("faster", "different hook", …); the previous cut goes to history. */
@@ -698,15 +744,21 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const ordered = [...pool.filter((r) => opp.clipIds.includes(r.id)), ...pool.filter((r) => !opp.clipIds.includes(r.id))];
   const urls = await frameUrls(client, ordered);
   // The cut keeps its editing style, unless this is "make it again in another style".
-  const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it", basis: "asked" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.prompt, brief ? settingsOf(brief) : null);
+  const typed = craftOn(ownerId) && args.ask ? styleFor(ordered, acct, args.ask, null) : null;
+  const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it", basis: "asked" } : typed?.basis === "asked" ? { ...typed, why: "you asked for it" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.prompt, brief ? settingsOf(brief) : null);
   const style = pick?.id ?? row.edl.editStyle ?? "process";
+  // With the craft guide on, only a style somebody asked for is kept; one SOCIA had guessed gives way to the kind of
+  // video the model reads now. A cut that does not say who chose its style keeps it.
+  const guessed: StylePick | null = !craftOn(ownerId) || pick?.basis === "asked" ? null : pick ?? (styleGuessed(row.edl) ? { id: style, why: "the last version was cut that way", basis: "footage" } : null);
   // This cut's model calls, for its record's cost (lib/studioClips/evals/cutCost.ts): the calls of this version only.
   const calls = usageList();
-  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}) }, brief ? briefText(brief) : null, null, style, { onUsage: calls.add });
+  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl, ...(args.ask ? { ask: args.ask } : {}), ...(craftOn(ownerId) && hidesToKeep(row.edl, []) ? { hides: hidesNow(row.edl).hides, ...(showsOf(row.edl).length ? { shows: showsOf(row.edl) } : {}) } : {}) }, brief ? briefText(brief) : null, null, guessed ? undefined : style, { onUsage: calls.add });
   const forEdl = rows.map(toClipForEdl);
   // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
   const person = brief ? storedAskedOf(brief) : null;
-  const edl = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, pick, Boolean(brief), person);
+  // What they typed for this version counts as the brief does: "cut out every pause" was not passed on.
+  const said = brief ? settingsOf(brief) : null, askedNow = craftOn(ownerId) && args.ask ? [said, args.ask].filter(Boolean).join(". ") : said;
+  const edl = shaped(raw, forEdl, acct, askedNow, style, guessed ?? pick, Boolean(brief), person);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
   // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
   edl.style = row.edl.style ?? CAPCUT_STYLE;
@@ -746,11 +798,17 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
     const kept: Edl = { ...edl, captionPlaces: { from, at: {}, ...(own ? { own: true as const } : { held: true as const, ...(asked ? { asked: true as const } : {}) }) } };
     Object.assign(edl, next && !(own && next === from) ? preferPlace(kept, next) : keepOwn(kept));
   }
+  // What must not be seen: as it stood, with what they typed now and what the model read in it.
+  const craft = craftOn(ownerId), seen: Seen = craft ? hidingAfter(hidesNow(row.edl), args.ask, edl.read ? { hide: hidesOf(edl), show: showsOf(edl) } : undefined, true) : { hides: hidesOf(row.edl), shows: showsOf(row.edl) }, hides = seen.hides;
+  if (craft) replaceCut(edl, overCovers(coverAndSpell(edl, rows, plainTyped(person), acct.brandName, hides), rows, hides));
+  replaceCut(edl, withHides(layOver(edl, forEdl, craft ? mustNotShow(rows, null, hides) : mustNotShow(rows, [person, args.ask].filter(Boolean).join(". "))), craft ? (edl.read ? hides : hidesToKeep(row.edl, hides)) : hidesKept(row.edl), seen.shows));
+  if (craft) replaceCut(edl, withSaid(edl, saidOf(row.edl)));
+  if (craftOn(ownerId)) keepRemadeDesigns(edl, row, forEdl);
   offFaces(ownerId, edl, ordered);
-  withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
+  withRecord(edl, () => remadeRecord({ brief, pick: guessed ? styleMade(edl, guessed) : pick, kept: guessed || pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
   cutAfter("Saved the cut", edl, { directive, ask: args.ask ?? null });
   const guide = guideFromEdl(edl, forEdl);
-  const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
+  const history = [...(row.edl_history ?? []), row.edl && withoutShelf(row.edl)].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
   let { error } = await client.from("studio_builds").update({ ...patch, regenerations: (row.regenerations ?? 0) + 1 }).eq("id", buildId).eq("user_id", ownerId);
   if (error && /column|does not exist/i.test(error.message ?? "")) ({ error } = await client.from("studio_builds").update(patch).eq("id", buildId).eq("user_id", ownerId));
@@ -1059,17 +1117,20 @@ export async function buildFromBrief(client: Supa, args: {
   // With the decision step, one classification for the cut (lib/creativeDecision/decide.ts): the prompt names only the
   // style a rule can decide before the answer; the answer's reading of the person's words, the footage measured and the
   // model's genre then decide it, in that order, and the genre shapes the cut only where it agrees. Off: as before.
-  const decideOn = (raw: RawEdl | null) => decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks });
+  const decideOn = (raw: RawEdl | null) => decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, kind: craftOn(ownerId) ? kindStyle(raw?.read) : null, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks });
   // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
   const calls = usageList();
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add)) : null;
-  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add));
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, toldStyle(ownerId, pick, before ?? undefined), { decisionStep: personSaid(parts), lookAsks, onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add)) : null;
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, toldStyle(ownerId, pick, pick.id), { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked, null, storyReview(toClipInputs(usable, urls), briefRequest(brief), acct, calls.add));
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   let stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
-  const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
+  const filled = fillCut(edl.segments, (takesSpares(edl.read) ? usable : []).map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set([...takes.repeats.keys(), ...(edl.broll ?? []).map((b) => b.clipId)]) });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(rows.find((r) => r.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
+  // A joke is never filled: a spare clip would sit between the set-up and the laugh, or after it. What was left out is said.
+  const unused = takesSpares(edl.read) ? [] : usable.filter((r) => !edl.segments.some((s) => s.clipId === r.id) && !(edl.broll ?? []).some((b) => b.clipId === r.id));
+  if (unused.length) edl.notes.push(`${unused.map((r) => clipLabel(r.position)).join(", ")} ${unused.length === 1 ? "is" : "are"} not in the video, so nothing comes between the joke and the laugh. Add ${unused.length === 1 ? "it" : "them"} in the editor if you want ${unused.length === 1 ? "it" : "them"} in.`);
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
   // Clips added so every one is in the cut join and sound like the rest of it.
@@ -1091,7 +1152,7 @@ export async function buildFromBrief(client: Supa, args: {
   };
   keepWords();
   cutAfter("Fitted every clip in", edl);
-  edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
+  edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound && !(edl.read && s.volume === 0) ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   if (preset) { edl.width = preset.width; edl.height = preset.height; }
   edl.style = preset?.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
@@ -1101,7 +1162,7 @@ export async function buildFromBrief(client: Supa, args: {
     if (reference.breakdown.captions && usable.some((r) => r.transcript?.words?.length)) edl.captions = { source: "transcript" };
     // A reference built as a wall of clips gets one too, from this project's own clips (lib/studioClips/grid.ts).
     const grid = reference.breakdown.layout ? gridFromClips(reference.breakdown.layout, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), edlDurationSec(edl)) : null;
-    if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
+    if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `${GRID_NOTE}${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
@@ -1145,7 +1206,13 @@ export async function buildFromBrief(client: Supa, args: {
   // every step that moves shots, before the checks, which look for any frame of it still shown.
   // Any step since that took words out again (a length band, a style's pace): they go back in.
   keepWords();
-  replaceCut(edl, coverAndSpell(edl, usable, prompt, acct.brandName));
+  // With the craft guide: what the model read in the request, and what it plainly says.
+  const hides = craftOn(ownerId) ? hidingAfter({ hides: [], shows: [] }, prompt, edl.read ? { hide: hidesOf(edl), show: [] } : undefined).hides : undefined;
+  replaceCut(edl, coverAndSpell(edl, usable, hides ? plainTyped(prompt) : prompt, acct.brandName, hides));
+  replaceCut(edl, layOver(edl, forEdl, hides ? mustNotShow(usable, null, hides) : mustNotShow(usable, prompt)));
+  // Kept even when there is nothing: what the model read in the request is the answer, never its words read again later.
+  if (hides) replaceCut(edl, withHides(overCovers(edl, usable, hides), hides.length || edl.read ? hides : undefined));
+  if (edl.read && !lookKept && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   cutAfter("Covered footage, numbers and spellings", edl);
   // The request check (requestCheck.ts): the finished cut checked against what the person wrote and the corrections
   // they gave on the brand's earlier videos, and what is missing done before they see it. The make screen, which runs
@@ -1175,7 +1242,7 @@ export async function buildFromBrief(client: Supa, args: {
     ? failedStep(decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed: executed ?? { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)), request: requestRecordOf(knowledge || emptyPkg ? requested as FilledInputs | null : null), ...plannedRecord(planned, edl, forEdl, done) }), !executed, "execute")
     // Not yet the cost here: with the step off this saved row is pinned byte for byte (__snapshots__/cutFunctions.flag-off.json),
     // and filling it changes that file, which is the owner's to approve (COST_ON_SWITCH_OFF below).
-    : failedStep(withPlan(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
+    : failedStep(withPlan(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept, style: styleMade(edl, pick), genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
   cutAfter("Saved the cut", edl, edl.decision);
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -1195,14 +1262,14 @@ function takesOf(rows: ClipRow[]): Takes {
  * none drags, the ending lands, every line is readable. One note says how
  * many moved; the person's own edits are never paced this way.
  */
-function paced(edl: Edl, forEdl: ClipForEdl[], briefed = false): Edl {
+function paced(edl: Edl, forEdl: ClipForEdl[], briefed = false, asked: string | null = null): Edl {
   // House style first (lib/studioClips/houseStyle.ts): the genre's length,
   // transitions, one-take and before/after shape, the ask off screen, the
   // opening line from 0 s. Then pacing inside what is left.
   const house = applyHouseStyle(edl, forEdl, { briefed });
   // A shot the house style shortened takes its lines with it, as the pacing does (lineTiming.ts).
   const held = house.changes.length ? { ...house.edl, text: linesAfterCut({ ...edl, text: house.edl.text }, house.edl) } : house.edl;
-  const { edl: out, changes } = applyPacing(held, forEdl);
+  const { edl: out, changes } = applyPacing(held, forEdl, silenceShows(held.read, forEdl, asked));
   if (house.changes.length) out.notes = [...out.notes, `SOCIA cut this as a ${(house.edl.genre ?? "").replace(/_/g, " ")}: ${house.changes.map((c) => c.what).join(" ")}`];
   if (changes.length) out.notes = [...out.notes, `SOCIA paced the cut: ${changes.length} change${changes.length === 1 ? "" : "s"} so cuts start on the action, nothing drags and every line can be read.`];
   return out;
@@ -1231,6 +1298,14 @@ function styleFor(rows: ClipRow[], acct: AccountContext, typed: string | null | 
   });
 }
 
+/** The style the cut model is told to work in. With the craft guide on, only one the person asked for: the kind it reads decides otherwise (shaped). */
+const toldStyle = (ownerId: string, pick: StylePick, id: EditStyleId | undefined): EditStyleId | undefined => (craftOn(ownerId) && pick.basis !== "asked" ? undefined : id);
+/** The style a finished cut was made in, for its record: the kind's, where the kind decided it. */
+const styleMade = (edl: Edl, pick: StylePick): StylePick => { const k = edl.read && pick.basis !== "asked" ? kindStyle(edl.read) : null; return k && k.id === edl.editStyle ? { id: k.id, why: k.why, basis: "footage" } : pick; };
+
+/** The stored cut's record says SOCIA chose its style itself, and nobody asked for it. */
+const styleGuessed = (edl: Edl): boolean => { const c = readDecision(edl.decision)?.classification; return Boolean(c && c.scheme === "edit_style" && c.by !== "person" && c.basis !== "asked"); };
+
 const STYLE_NOTE = /^SOCIA edited this as/;
 const STYLE_DISAGREES = /^SOCIA's read of the footage and its editing style disagree/;
 
@@ -1247,6 +1322,15 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // is that range, in place of the model's own, so a longer cut is trimmed to its top here, before the pacing and the
   // joins; and the usual length for the kind of video does not trim it again (paced). With no such length the cut is
   // made exactly as before.
+  const kind = craftOn(acct.ownerId) ? kindStyle(raw.read) : null;
+  if (kind) {
+    // The kind of video the model read from the footage decides the style, unless the person asked for one (or the cut
+    // keeps the one it has: no pick); and a house shape that is not that kind's does not shape it (lib/editingCraft/style.ts).
+    if (pick && pick.basis !== "asked") { pick = { id: kind.id, why: kind.why, basis: "footage" }; style = kind.id; }
+    if (raw.genre && !kind.genres.includes(raw.genre)) raw = { ...raw, genre: undefined };
+    const words = new Map(forEdl.map((c) => [c.id, c.words]));
+    raw = { ...raw, segments: wholeLines(raw.segments, (id) => words.get(id)) };
+  }
   const opts = { fresh: true, arrowsAsked: hasArrow(asked) || hasArrow(person), ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) };
   let valid = validateEdl(raw, forEdl, opts).edl;
   // A line comes on with the words the model named for it (lineTiming.ts; only the director names them), found once, on
@@ -1257,7 +1341,7 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // the note about it is written once the cut is finished, from what it then runs (lengthNote).
   if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
   // Each step hands its cut on; cutAfter writes it down when the video's steps are being recorded (lib/studioTrace/record.ts).
-  const pacedEdl = cutAfter("Set the pace", paced(textForStyle({ ...cutAfter("Fitted to the real clips", valid), editStyle: style }), forEdl, briefed || Boolean(aim)));
+  const pacedEdl = cutAfter("Set the pace", paced(textForStyle({ ...cutAfter("Fitted to the real clips", valid), editStyle: style }), forEdl, briefed || Boolean(aim), asked));
   const shapedEdl = cutAfter("Joined the shots and checked the cut", finishCut(cutAfter("Applied SOCIA's editing rules", taught(pacedEdl, raw, acct, forEdl)), forEdl, asked));
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
   // One a step dropped comes back where its moment now is, carried from the same first timing (a line naming no words
@@ -1268,6 +1352,12 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;
+  // Footage the model wants over the talking, on its words; placed again when the cut is finished and at each save SOCIA makes of it (saveBuildEdl).
+  const over = cleanOver(raw.over, forEdl);
+  if (over.length) replaceCut(edl, layOver({ ...edl, broll: over }, forEdl));
+  // What the model read the request as hiding: kept with the cut, and covered once its shots are final.
+  const unseen = kind ? toldOf(raw.read) : null;
+  if (unseen && (unseen.hide.length || unseen.show.length)) replaceCut(edl, withHides(edl, unseen.hide, unseen.show));
   if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
   return edl;
 }
@@ -1289,7 +1379,7 @@ const SPEECH_NOTE = /^SOCIA tightened the speech/;
 function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: { tighten?: boolean } = {}): Edl {
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   const style = styleOf(edl.editStyle);
-  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
+  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceFor(edl.read, asked, style.speech), silenceShows(edl.read, forEdl, asked));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
   // Pauses taken out and shots dissolving into each other move everything after them: each line stays with the moment it
@@ -1308,7 +1398,7 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const notes = edl.notes.filter((n) => !JOIN_NOTE.test(n));
   const replace = (re: RegExp, line: string) => { if (!line) return; for (let i = notes.length - 1; i >= 0; i--) if (re.test(notes[i])) notes.splice(i, 1); notes.push(line); };
   replace(SPEECH_NOTE, speechNote(spoken.removed));
-  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted));
+  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted, quiet.low));
   const joinLine = joinsNote(joins);
   if (joinLine) notes.push(joinLine);
   // An opening line ends with its shot rather than flashing onto the next one.
@@ -1532,17 +1622,39 @@ export const reviewClips = (rows: ClipRow[]): ReviewClip[] => rows.map((r) => ({
  * list with them in place (lib/motionSpec/server.ts placeMotion), written only if the stored cut is still the one they
  * were made on (the person changed nothing meanwhile), the cut before kept in history so it can be undone. Returns the
  * new cut, or null when the stored cut has changed.
+ * `late` (STUDIO_CRAFT): what to do when it has, or when the person chose no graphics meanwhile. The designs are paid
+ * for: they go on the make screen's own newer cut where they fit, and on the shelf where they don't (carry.ts).
  */
-export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun, words: Parameters<typeof clearLines>[1]): Promise<Edl | null> {
+export type LateDesigns = { clips: { id: string; words: TranscriptWord[] | null; durationSec: number }[]; /** the design step: what it made */ made?: EdlScene[]; /** the review: each design it saw, and what became of it */ was?: EdlScene[]; now?: (EdlScene | null)[] };
+export async function writeMotionScenes(client: Supa, ownerId: string, wsId: string | null, buildId: string, madeOn: Edl, scenes: EdlScene[], run: MotionRun, words: Parameters<typeof clearLines>[1], late?: LateDesigns): Promise<Edl | null> {
   for (let attempt = 1; ; attempt++) {
     const row = await loadBuildRow(client, ownerId, wsId, buildId);
     // Only what the designs rest on must be unchanged (designBasis): the voice, music or the check's record arriving
     // meanwhile is kept, not a reason to drop a paid design.
-    if (!row?.edl || designBasis(row.edl) !== designBasis(madeOn)) return null;
+    if (!row?.edl) return null;
+    const changed = designBasis(row.edl) !== designBasis(madeOn) || runOf(row.edl)?.state === "skipped";
+    if (changed) {
+      if (!late) return null;
+      const stored = row.edl, aside = stepped(runOf(stored), { ...run, state: "done" });
+      let next: Edl;
+      if (late.made) {
+        const pool = { from: footageOf(madeOn), scenes: late.made, due: true as const };
+        // Only over the make screen's own save: a cut the person has changed since keeps what they see.
+        if (aside.state !== "skipped" && isMakeSave(stored)) next = withPaidDesigns(withRun(stored, aside), stored, placeOn(late.clips), [pool]);
+        else next = withRun(stored, { ...aside, ...(aside.state === "skipped" ? { was: "designed" as const } : { lost: late.made.length }), shelf: [pool, ...(aside.shelf ?? [])] });
+      } else {
+        const told = lateVerdicts(stored, late.was ?? [], late.now ?? []);
+        next = withRun(told, stepped(runOf(told), { ...run, state: "done" }));
+      }
+      const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: next }).eq("id", buildId).eq("user_id", ownerId), wsId);
+      if (!error) return runOf(next)?.state === "designed" ? next : null;
+      if (attempt >= 2) throw error;
+      continue;
+    }
     // A line that a new design would sit on gives way to it here, in the stored cut, and the notes say so.
     const clear = clearLines({ ...row.edl, scenes }, words);
-    const edl: Edl = withRun(clear.note ? { ...clear.edl, notes: [...clear.edl.notes, `For the designed moments: ${clear.note}.`] } : clear.edl, run);
-    const history = [...(row.edl_history ?? []), withoutRun(row.edl)].slice(-HISTORY_MAX);
+    const edl: Edl = withRun(clear.note ? { ...clear.edl, notes: [...clear.edl.notes, `For the designed moments: ${clear.note}.`] } : clear.edl, stepped(runOf(row.edl), run));
+    const history = [...(row.edl_history ?? []), withoutRun(withoutShelf(row.edl))].slice(-HISTORY_MAX);
     const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
     // One retry: the design behind this write has been paid for.
     if (!error) return edl;
@@ -1555,17 +1667,32 @@ export async function writeMotionScenes(client: Supa, ownerId: string, wsId: str
  * (no history, or only SOCIA's own saves of it, run.ts "fresh": every card on it is SOCIA's), one
  * running elsewhere (the editor waits for it), or a design whose review is due (a reload between the two).
  */
-function motionWanted(edl: Edl, history: Edl[] | null | undefined): boolean {
+function motionWanted(edl: Edl, history: Edl[] | null | undefined, craft: boolean): boolean {
   const due = motionDue(edl);
+  // Made again after a version with no graphics: that version was checked, this one is still to be designed.
+  if (due === "design" && craft && runOf(edl)?.state === "fresh") return !(edl.scenes ?? []).some((s) => s.motion);
   if (due === "design") return !edl.qc && (runOf(edl)?.state === "fresh" || !history?.length) && !(edl.scenes ?? []).some((s) => s.motion);
   return due === "wait" || due === "review";
 }
+
+/** SOCIA's designs are made with the video, before it is checked and shown, instead of when it is first opened in the editor. */
+export const designFirstOn = (ownerId?: string | null): boolean => craftOn(ownerId) && motionSpecOn(ownerId) && renderedReviewOn(ownerId);
 
 /** Where the motion design has got to (lib/motionSpec/run.ts), on the stored cut, changing nothing else (no history). */
 export async function markMotionRun(client: Supa, ownerId: string, wsId: string | null, buildId: string, run: MotionRun): Promise<void> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row?.edl) return;
-  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: withRun(row.edl, run) }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: withRun(row.edl, stepped(runOf(row.edl), run)) }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  if (error) throw error;
+}
+
+/** A design's review that ended without a verdict (it failed, or was cut off): over for the designs it was for, whether
+ *  they are still on the cut or were put aside meanwhile. They stay unreviewed, so the make screen can say so. */
+export async function settleReview(client: Supa, ownerId: string, wsId: string | null, buildId: string, looked: EdlScene[], at: string): Promise<void> {
+  const row = await loadBuildRow(client, ownerId, wsId, buildId);
+  if (!row?.edl) return;
+  const told = lateVerdicts(row.edl, looked, looked);
+  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: withRun(told, stepped(runOf(told), { state: "done", at })) }).eq("id", buildId).eq("user_id", ownerId), wsId);
   if (error) throw error;
 }
 
@@ -1657,9 +1784,9 @@ async function decidedFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   const len = edlDurationSec(aim ? shape(first.raw, false) : edl);
   pauseSteps(false);
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
-  const floor = Math.min(10, genreMin, footageSec * 0.5);
+  const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(acct.ownerId, edl.read));
   if (footageSec >= 6 && len < floor) {
-    const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that uses all the clips.`);
+    const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that ${kindFloor(acct.ownerId, edl.read).length ? "shows what this kind of video is for, whole" : "uses all the clips"}.`);
     const second = shape(again.raw, true);
     if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; raw = again.raw; }
   }
@@ -1681,9 +1808,9 @@ async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   pauseSteps(false);
   // A genre with a short band (a 7 s one-take skit, a 7–14 s food reel) is not "too short".
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
-  const floor = Math.min(10, genreMin, footageSec * 0.5);
+  const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(acct.ownerId, edl.read));
   if (footageSec >= 6 && len < floor) {
-    const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that uses all the clips.`);
+    const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that ${kindFloor(acct.ownerId, edl.read).length ? "shows what this kind of video is for, whole" : "uses all the clips"}.`);
     const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
     if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }
   }
@@ -1750,11 +1877,11 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // a brief (buildFromBrief) is never held to it, whoever wrote the brief. Null with editing knowledge off.
   const aim = lengthAimOf(knowledge?.pkg);
   // With the decision step: one classification, as in buildFromBrief; nothing was asked in words, so no reading is asked for.
-  const decideOn = (raw: RawEdl | null) => decideCut({ brief: null, clips: used.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null });
+  const decideOn = (raw: RawEdl | null) => decideCut({ brief: null, clips: used.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, kind: craftOn(ownerId) ? kindStyle(raw?.read) : null, readers: { pick }, keyWords: knowledge?.keyWords ?? null });
   // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
   const calls = usageList();
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, before ?? undefined, { onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), suggestionRequest(opp.title, opp.angle), acct, calls.add)) : null;
-  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), suggestionRequest(opp.title, opp.angle), acct, calls.add));
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, toldStyle(ownerId, pick, before ?? undefined), { onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), suggestionRequest(opp.title, opp.angle), acct, calls.add)) : null;
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, toldStyle(ownerId, pick, pick.id), { onUsage: calls.add }), forEdl, footageSec, acct, pick, undefined, false, null, aim, storyReview(toClipInputs(used, urls), suggestionRequest(opp.title, opp.angle), acct, calls.add));
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   const stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
@@ -1780,12 +1907,14 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // The text safe zone of where the post is going, as in buildFromBrief: only with the decision step and a destination
   // with an exact platform (none today, so nothing changes); otherwise nothing.
   if (engine && destination?.platform) Object.assign(edl, withDestinationZone(edl, { platform: destination.platform, ad: false }));
+  replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows)));
+  if (edl.read && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   offFaces(ownerId, edl, used);
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   withRecord(edl, () => decided
     ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)), request: requestRecordOf(knowledge || emptyPkg ? requested as FilledInputs | null : null), ...plannedRecord(planned, edl, forEdl, done) })
-    : failedStep(withPlan(decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
+    : failedStep(withPlan(decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept: false, style: styleMade(edl, pick), genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), plannedRecord(planned, edl, forEdl, done)), stepFailed));
   cutAfter("Saved the cut", edl, edl.decision);
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };

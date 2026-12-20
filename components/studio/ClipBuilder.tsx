@@ -44,6 +44,7 @@ import { framePlan, MAX_REVIEWS_PER_SESSION, type RenderedReview } from "@/lib/s
 import { sampleRender } from "@/lib/studioClips/sampleRender";
 import { sampleComposition } from "./sampleComposition";
 import { reviewPicks } from "@/lib/motionSpec/review";
+import { designsSeen } from "@/lib/motionSpec/carry";
 import { designBasis } from "@/lib/motionSpec/run";
 import CreativeReview, { type WatchState } from "./CreativeReview";
 import { audioLanes } from "@/lib/studioClips/audioLanes";
@@ -72,7 +73,7 @@ import { isGraphicsLost, renderErrorCopy } from "@/lib/studioClips/renderErrors"
 import { emphasisLabels, pickEmphasis } from "@/lib/studioClips/emphasis";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
 import { bestMomentFor } from "@/lib/studioClips/rank";
-import { readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
+import { localDraftSeen, readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
 import ThemesPanel from "./ThemesPanel";
 import EffectsPanel from "./EffectsPanel";
 import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
@@ -281,6 +282,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [musicRetry, setMusicRetry] = useState(false);
   // An edit left unsaved when the page closed (lib/studioClips/localDraft.ts), offered back once.
   const [localDraft, setLocalDraft] = useState<Edl | null>(null);
+  /** The animations that edit's screen had shown, read with it: an edit made since writes over both. */
+  const draftSeen = useRef<string[]>([]);
   useEffect(() => {
     if (fixture) return;
     let alive = true;
@@ -308,7 +311,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         edlRef.current = themed; setEdl(themed); setDirty(true);
       } else setEdl(loaded);
       const kept = readLocalDraft(buildId, j.build.edl);
-      if (kept) setLocalDraft(kept);
+      if (kept) { draftSeen.current = localDraftSeen(buildId); setLocalDraft(kept); }
     })();
     return () => { alive = false; };
   }, [buildId, fixture, loadTry]);
@@ -425,6 +428,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const edlRef = useRef<Edl | null>(null);
   const dirtyRef = useRef(false);
   useEffect(() => { edlRef.current = edl; dirtyRef.current = dirty; }, [edl, dirty]);
+  // Every design this screen has shown. A save says so: one that was never on screen here (it landed while the person was
+  // editing, or while a save was under way) is not one they took off.
+  const designsShown = useRef(new Set<string>());
+  useEffect(() => { for (const k of designsSeen(edl)) designsShown.current.add(k); }, [edl]);
   const sourceCount = data?.sources?.length ?? 0;
   useEffect(() => {
     if (fixture || !data?.canEdit || !edl || lookTried.current || !sourceCount) return;
@@ -761,7 +768,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, seen: [...new Set([...designsShown.current, ...designsSeen(body)])], ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }
@@ -803,7 +810,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // closes, so a reload or a closed tab never loses work; an export in progress warns too.
   useEffect(() => {
     if (fixture) return;
-    if (dirty && edl) writeLocalDraft(buildId, edl);
+    if (dirty && edl) writeLocalDraft(buildId, edl, [...new Set([...designsShown.current, ...designsSeen(edl)])]);
   }, [dirty, edl, buildId, fixture]);
   const exporting = exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error" && exp.phase !== "review";
   useEffect(() => {
@@ -813,7 +820,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting]);
   // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
-  const takeLocalDraft = () => { if (localDraft) { sociaWork(); commit(localDraft); setLocalDraft(null); } };
+  const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(draftSeen.current); sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);

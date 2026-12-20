@@ -3,6 +3,8 @@ import { TASKS } from "@/lib/ai/tasks";
 import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { AnalysisError } from "./analysis";
+import { toldOf } from "@/lib/editingCraft/read";
+import type { Told } from "@/lib/editingCraft/unseen";
 import { parseOps, type EditOp } from "./instruct";
 
 const SYSTEM = `You turn what a person says about their short video into edit operations for SOCIA's editor. The cut is described with numbered cuts (shots) and numbered text lines; use those numbers. Answer ONLY with operations from this list, in the order they should happen, and one plain sentence (reply) saying what you are doing, in the person's words, no jargon. Do nothing the person did not ask for.
@@ -44,6 +46,16 @@ Rules: "cut 3" and "the third shot" are cut 3; "the last cut" is the highest num
 
 const ANSWER = `\n\nAnswer with JSON only, no prose around it: {"ops":[...],"reply":"..."}.`;
 
+/** Asked with the person's words while their video is being made (STUDIO_CRAFT): which footage must not be seen. `hidden`: what is not shown now; `shows`: what SOCIA saw in the clips. */
+export type UnseenAsk = { typed: string; hidden: string[]; shows: string[] };
+const unseenAsk = (u: UnseenAsk) => `
+
+Also add "unseen" to the JSON: {"hide":[...],"show":[...]}, read from everything they typed for this video: """${u.typed.trim().slice(0, 4000)}"""
+Not shown now: ${u.hidden.join(", ") || "nothing"}. SOCIA saw in the footage: ${u.shows.join("; ").slice(0, 2500) || "nothing it could name"}.
+- "hide": what they say must not be seen in the video, each as the one or two words SOCIA's notes above use for it. Read what they mean. A step in what is made ("take out the bread and slice it"), a question ("why did you hide the dough?"), showing something later, shorter or less, and anything they want kept all hide nothing.
+- "show": the things on the "not shown now" list they ask to see again, each exactly as it is named there. Only what they name; the rest stays hidden. When they say both about one thing, the later one counts.
+Both are [] when they say nothing of the kind. Hiding footage needs no operation: never remove, trim or swap a cut for it.`;
+
 /** The first JSON object in a model's text, fences or not. */
 function jsonIn(text: string): unknown {
   const t = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
@@ -52,11 +64,11 @@ function jsonIn(text: string): unknown {
   return JSON.parse(t.slice(a, b + 1));
 }
 
-export async function opsFor(instruction: string, description: string, ownerId: string): Promise<{ ops: EditOp[]; reply: string; rejected: number }> {
+export async function opsFor(instruction: string, description: string, ownerId: string, unseen?: UnseenAsk): Promise<{ ops: EditOp[]; reply: string; rejected: number; unseen?: Told }> {
   const model = modelFor("studio_instruct");
   // The instructions are the same for every message in an editing session, so they are cached for five minutes
   // (lib/ai/cache.ts); the cut and what the person said come after the breakpoint.
-  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""${unseen ? unseenAsk(unseen) : ""}` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
@@ -65,7 +77,7 @@ export async function opsFor(instruction: string, description: string, ownerId: 
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
   if (!text) throw new AnalysisError("empty", "Empty response from the model.");
-  const data = jsonIn(text) as { ops?: unknown[]; reply?: string };
+  const data = jsonIn(text) as { ops?: unknown[]; reply?: string; unseen?: unknown };
   const { ops, rejected } = parseOps(data.ops);
-  return { ops, reply: typeof data.reply === "string" ? data.reply.trim().slice(0, 300) : "", rejected };
+  return { ops, reply: typeof data.reply === "string" ? data.reply.trim().slice(0, 300) : "", rejected, ...(unseen && data.unseen && typeof data.unseen === "object" ? { unseen: toldOf(data.unseen) } : {}) };
 }

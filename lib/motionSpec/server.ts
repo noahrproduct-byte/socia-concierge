@@ -131,7 +131,7 @@ function minus(g: { at: number; end: number }, cut: { at: number; end: number }[
 }
 
 /** What explore is given, from the cut itself. */
-export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: string; heads?: ExploreInput["heads"]; look?: ExploreInput["look"] } = {}): ExploreInput {
+export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: string; heads?: ExploreInput["heads"]; look?: ExploreInput["look"]; craft?: ExploreInput["craft"] } = {}): ExploreInput {
   const tl = timeline(edl);
   const words = heard(edl, clips);
   const spans = sceneSpans(edl, Object.fromEntries(clips.map((c) => [c.id, c.words ?? null])), edl.fps);
@@ -146,10 +146,13 @@ export function exploreInput(edl: Edl, clips: WordsClip[], extra: { asked?: stri
     heads: extra.heads,
     // SOCIA's older cards over covered footage don't count: designed moments replace them there (placeMotion).
     replaceable: spans.filter((x) => !x.scene.motion && open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
-    existing: spans.filter((x) => !x.scene.motion && !open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` })),
+    existing: spans.filter((x) => !x.scene.motion && !open(x)).map((x) => ({ at: x.from / edl.fps, end: (x.from + x.durationInFrames) / edl.fps, what: `${x.scene.kind}${x.scene.text ? ` "${x.scene.text}"` : ""}` }))
+      // Footage laid over the talking is the picture there: nothing is designed over it (with the craft guide on).
+      .concat((extra.craft ? edl.broll ?? [] : []).map((b) => ({ at: b.at, end: b.at + b.out - b.in, what: "other footage, shown over the person talking" }))),
     look: extra.look ?? { name: edl.theme?.id ?? "the cut's own", accent: edl.style?.accent ?? "#ffffff", font: edl.style?.font ?? "the cut's own" },
     spellings: edl.spellings ?? [],
     durationSec: tl.durationSec,
+    ...(extra.craft ? { craft: extra.craft } : {}),
   };
 }
 
@@ -174,7 +177,7 @@ export async function execute(m: Moment, x: ExploreInput, call: Call): Promise<E
   // the face: on camera nothing is let through unchecked.
   const measured = covered ? null : x.heads?.find((h) => m.at < h.end && h.at < m.end)?.head ?? null;
   const head: Band | null = covered ? null : measured ?? UNMEASURED_HEAD;
-  const input = { concept: concept.idea, why: m.why, at: m.at, end: m.end, words: x.words.filter((w) => w.at >= m.at - 0.1 && w.at < m.end), covered, head, headAssumed: !covered && !measured, look: x.look, spellings: x.spellings };
+  const input = { concept: concept.idea, why: m.why, at: m.at, end: m.end, words: x.words.filter((w) => w.at >= m.at - 0.1 && w.at < m.end), covered, head, headAssumed: !covered && !measured, look: x.look, spellings: x.spellings, ...(x.craft ? { craft: x.craft.draw } : {}) };
   let errors: string[] = [];
   for (let tries = 1; tries <= 2; tries++) {
     const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, tries > 1 ? errors : undefined), call));
@@ -201,11 +204,11 @@ export function motionScenes(done: Executed[]): EdlScene[] {
 export type MotionFrame = { t: number; why: string; data: string; seq?: string };
 
 /** Review: the designed moments seen in frames of the finished composition, one model call. Off with the switch. */
-export async function reviewMoments(scenes: EdlScene[], frames: MotionFrame[], why: Record<string, string>, call: Call): Promise<Verdict[]> {
+export async function reviewMoments(scenes: EdlScene[], frames: MotionFrame[], why: Record<string, string>, call: Call, craft?: string): Promise<Verdict[]> {
   const ids = scenes.filter((s) => s.motion).map((s) => s.id);
   if (!motionSpecOn(call.ownerId) || !ids.length || !frames.length) return [];
   const content: Content = [
-    { type: "text", text: reviewMessage(scenes, why) },
+    { type: "text", text: `${craft ? `${craft}\n\n` : ""}${reviewMessage(scenes, why)}` },
     { type: "text", text: `${frames.length} frames drawn from the composition follow.` },
     ...frames.flatMap((f) => [
       { type: "text" as const, text: `Frame at ${f.t.toFixed(2)} s: ${f.why}` },
@@ -225,7 +228,7 @@ export async function revise(scene: EdlScene, note: string, x: ExploreInput, cal
   const covered = Boolean(scene.beat);
   const measured = covered ? null : x.heads?.find((h) => at < h.end && h.at < end)?.head ?? null;
   const head: Band | null = covered ? null : measured ?? UNMEASURED_HEAD;
-  const input = { concept: "the same moment, revised", why: scene.motion.why ?? "", at, end, words: x.words.filter((w) => w.at >= at - 0.1 && w.at < end), covered, head, headAssumed: !covered && !measured, look: x.look, spellings: x.spellings };
+  const input = { concept: "the same moment, revised", why: scene.motion.why ?? "", at, end, words: x.words.filter((w) => w.at >= at - 0.1 && w.at < end), covered, head, headAssumed: !covered && !measured, look: x.look, spellings: x.spellings, ...(x.craft ? { craft: x.craft.draw } : {}) };
   const got = parseExecute(await ask("motion_execute", EXECUTE_SYSTEM, executeMessage(input, undefined, { spec: scene.motion, note }), call));
   if (!got) return null;
   const v = validateSpec(got.spec, contextFor(input));

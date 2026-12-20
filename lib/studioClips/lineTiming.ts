@@ -102,6 +102,12 @@ function findSaid(said: string[], list: { w: string; at: number }[], near: numbe
   return best.reduce((b, f) => (Math.abs(f.at - near) < Math.abs(b.at - near) ? f : b)).at;
 }
 
+/** The output second at which these words are heard in the cut, the saying nearest `near`; null when they are not in it. */
+export function saidAt(said: string, edl: Edl, words: Words, near = 0): number | null {
+  const named = tokens(said);
+  return named.length ? findSaid(named, heard(edl, words), near) : null;
+}
+
 const COUNT: Record<string, number> = Object.fromEntries("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split(" ").map((w, i) => [w, i + 1]).concat([["twenty", 20], ["thirty", 30], ["forty", 40], ["fifty", 50], ["sixty", 60]]));
 /** How far the model's time may be from the second the person named and still be that second. */
 const SAME_SEC = 0.75;

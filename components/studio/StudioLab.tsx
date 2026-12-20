@@ -10,6 +10,8 @@
 // editor-loaded&music=cannot_verify or &music=not_available opens the cut's Sound panel with its music not served.
 // edit&fresh=1&made=pass | fixed | wrong | down: SOCIA watches the video it made (makeReviewClient.ts) on real frames, with
 // stand-in answers: nothing wrong, one fault corrected, faults it can't correct, or a check that fails.
+// edit&fresh=1&designs=1: SOCIA designs its animations while it makes the video (designMade.ts); &designs=down, the step fails;
+// &designs=late, it is still under way when SOCIA stops waiting; &designs=unchecked, its close check fails.
 // "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
@@ -73,6 +75,8 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   let labSaved: Edl | null = null;
   let freshEdl: unknown = null;
   const made = new URLSearchParams(window.location.search).get("made");
+  const designs = new URLSearchParams(window.location.search).get("designs");
+  const designSteps: unknown[] = [];
   const madeLooks: { stage: string; frames: number; sound: number; again: boolean }[] = [];
   const say = (text: string, at: number) => { let t = at; return text.split(" ").map((word) => { const w = { text: word, startMs: Math.round(t * 1000), endMs: Math.round((t + 0.26) * 1000), confidence: 1 }; t += /[.!?]$/.test(word) ? 0.55 : 0.29; return w; }); };
   const freshWords = [...say("Welcome to the showroom everybody.", 0.3), ...say("We have 500 rugs in stock right now.", 3.4), ...say("Come and see us.", 6.4)];
@@ -86,7 +90,7 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   const freshData = () => {
     const c = labClips[0];
     const d = fx.playerData(thumbs, durationSec, -1);
-    return { ...d, build: freshBuild(), ...(made ? { makeReview: true as const } : {}), sources: c ? [{ clipId: c.id, position: 0, name: c.name, url: "/dev-talk.mp4", thumb: null, durationSec: c.durationSec ?? durationSec, width: 1080, height: 1920, words: freshWords, moments: [] }] : [] };
+    return { ...d, build: freshBuild(), ...(made ? { makeReview: true as const } : {}), ...(designs ? { designFirst: true as const } : {}), sources: c ? [{ clipId: c.id, position: 0, name: c.name, url: "/dev-talk.mp4", thumb: null, durationSec: c.durationSec ?? durationSec, width: 1080, height: 1920, words: freshWords, moments: [] }] : [] };
   };
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, window.location.href);
@@ -119,7 +123,7 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     if (p === "/api/studio/audio") return json({ insights: { accounts: [], own: null, recommendation: "No posts have been measured in the lab.", evidence: [], coverage: { total: 0, library: 0, measured: 0, pending: 0, failed: 0 }, generatedAt: NOW_ISO }, pending: [], competitors: { enabled: false, refreshed: false, accounts: 0 } });
     if (p.startsWith("/api/studio/audio/")) return json({ ok: true });
     if (p === "/api/studio/voices") return json({ voices: [] });
-    if (p === "/api/studio/projects" && method === "GET") return json({ projects: [fx.summary()], limits: { clipsPerProject: 30, footageMinutes: 30, uploadMb: 2000 }, usage: { meter: "content_build", used: 1, limit: 10, remaining: 9, resetsOn: "2026-12-01" }, transcription: true, features: { autoBuild: true } });
+    if (p === "/api/studio/projects" && method === "GET") return json({ projects: [fx.summary()], limits: { clipsPerProject: 30, footageMinutes: 30, uploadMb: 2000 }, usage: { meter: "content_build", used: 1, limit: 10, remaining: 9, resetsOn: "2026-12-01" }, transcription: true, features: { autoBuild: true, ...(designs ? { designs: true } : {}) } });
     // A new video in the fresh lab starts with no clips, as a new project does (an earlier try's clip doesn't stay).
     if (p === "/api/studio/projects" && method === "POST") { if (fresh) { labClips.length = 0; freshEdl = null; } return json({ id: fx.PROJECT_ID }); }
     if (fresh && p === `/api/studio/projects/${fx.PROJECT_ID}` && method === "GET") return json({ ...fx.project(thumbs, durationSec, state), clips: labClips });
@@ -139,6 +143,19 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     }
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/instruct")) return json({ edl: null, reply: "", done: [], skipped: [], changed: false });
     if (fresh && p === `/api/studio/projects/${fx.PROJECT_ID}/clip-build`) return json(freshBuild());
+    // The designed moments (?designs=): one stand-in design, then its review. The steps asked for are kept on window.__labDesigns.
+    if (designs && p.startsWith("/api/studio/builds/") && p.endsWith("/motion") && method === "POST") {
+      const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { step: string; frames?: unknown[] };
+      designSteps.push({ step: b.step, frames: b.frames?.length ?? 0 });
+      (window as unknown as { __labDesigns?: unknown }).__labDesigns = designSteps;
+      if (designs === "down") return json({ error: "Lab stand-in: the design step failed.", failed: true }, 502);
+      if (designs === "late") return json({ done: true, late: true });
+      if (designs === "unchecked" && b.step === "review") return json({ error: "Lab stand-in: the close check failed.", failed: true }, 502);
+      const cut = freshBuild().edl as Edl;
+      const scenes = b.step === "design" ? [...(cut.scenes ?? []), fx.LAB_DESIGN] : (cut.scenes ?? []).map((s) => (s.motion ? { ...s, motion: { ...s.motion, reviewed: true as const } } : s));
+      freshEdl = { ...cut, scenes };
+      return json({ edl: freshEdl, made: 1 });
+    }
     // One look at the made video (?made=): what was sent is kept on window.__labMakeReview; the answer is a stand-in.
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/make-review") && method === "POST") {
       const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { edl: Edl; stage: string; frames: unknown[]; sound?: unknown[] | null; before?: unknown };

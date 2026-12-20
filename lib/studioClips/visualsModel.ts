@@ -409,7 +409,7 @@ export function effectsFrom(data: unknown, said: SaidWord[], ctx: GraphicsCtx = 
  * and drawn from what was typed: with it, a cut nobody talks in can have graphics too. Without it the call and its
  * answer are as they were.
  */
-export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false, asked?: { cutSec: number; shots?: string; /** the person's own words, the only typed source a figure or line may come from */ typed: string }): Promise<EdlScene[]> {
+export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = [], hasLogo = false, asked?: { cutSec: number; shots?: string; /** the person's own words, the only typed source a figure or line may come from */ typed: string }, /** SOCIA's own guide to this kind of video (lib/editingCraft/guide.ts): apart from the request, never read as it */ craft?: string): Promise<EdlScene[]> {
   if (!said.length && !asked) return [];
   const model = modelFor("studio_visuals");
   const words = said.slice(0, 900).map((w, i) => `${i + 1}|${w.sec.toFixed(1)}|${w.text}`).join("\n");
@@ -418,7 +418,7 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   const picked = wanted.length ? `\n\nThe person picked these effects themselves: ${wanted.map((id) => `"${id}"`).join(", ")}. Use every one of them exactly once, each on the moment in the words it fits best, with its text taken from what is said there. Use no effect they did not pick.` : "";
   const cards = motionCardsOn() || Boolean(asked);
   const logoNote = !cards ? "" : hasLogo ? "\n\nThe brand has a logo: a \"logo\" card may be used." : "\n\nThe brand has no logo here: give no \"logo\" card.";
-  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: cards ? SYSTEM : SYSTEM_WITHOUT_CARDS, messages: [{ role: "user", content: user + picked + logoNote }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
+  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: cards ? SYSTEM : SYSTEM_WITHOUT_CARDS, messages: [{ role: "user", content: user + picked + logoNote + (craft ? `\n\nFrom SOCIA's own editing guide, not from the person editing:\n${craft}` : "") }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);

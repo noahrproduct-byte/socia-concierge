@@ -2,7 +2,7 @@
 // for an ad with graphics over the voice there. The free word cut showed the notebook for 30 s and spelled the brand
 // "Socia". These pin the routing, the covers and the spelling.
 import { describe, expect, it } from "vitest";
-import { brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans } from "./oneClip";
+import { overCovers, GRID_NOTE, brandSpellings, coverAndSpell, coverSpans, coversFor, editorAsks, hideTerms, respell, sanitizeCovers, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { revalidateEdl } from "./edl";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
@@ -123,4 +123,31 @@ describe("a cover takes in the pause before it, never a word being said (sentine
     expect(unusableSpans(moment, [], [w(9.6, 10.3), ...talk.slice(1)])[0].start).toBe(10);
     expect(unusableSpans(card([{ start: 10, end: 14, label: "the notebook", strength: "good" }]), ["notebook"], [])[0].start).toBe(10);
   });
+  it("covers every showing in a video of many clips, however many moments the clips hold that never play", () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    const e = { version: 1, fps: 30, width: 1080, height: 1920, read: { kind: "food", carrier: "action", aim: "", why: "" }, segments: ids.map((clipId, i) => ({ id: `s${i}`, clipId, in: 16, out: 18, role: "body", note: "" })), text: [], notes: [], audio: [] } as unknown as Edl;
+    const spans = new Map(ids.map((id) => [id, [0, 4, 8, 12, 16].map((start) => ({ start, end: start + 3, why: "x" }))]));
+    const out = withCovers(e, spans);
+    expect([out.covers!.length, uncoveredShown(out, spans)]).toEqual([60, []]);
+  });
+  it("finds a thing with a short or an accented name in what SOCIA saw, and no word that only holds it", () => {
+    const card = { moments: ["holding his ID up", "a slide on the wall", "torching the cr\u00e8me br\u00fbl\u00e9e", "a br\u00fbl\u00e9eish crust"].map((label, i) => ({ start: i * 5, end: i * 5 + 4, label, strength: "strong" })) } as never;
+    expect([unusableSpans(card, ["id"]).map((x) => x.start), unusableSpans(card, ["cr\u00e8me br\u00fbl\u00e9e"]).map((x) => x.start), unusableSpans(card, ["br\u00fbl\u00e9e"]).map((x) => x.start)]).toEqual([[0], [10], [10]]);
+  });
+  it("keeps what is hidden out of the wall of clips, and says nothing of a wall it took off", () => {
+    const rows = [{ id: "c", duration_s: 14, card: { moments: [{ start: 4, end: 10, label: "writing in a notebook", strength: "strong" }] } }] as never;
+    const e = { grid: { cols: 2, rows: 1, sec: 4, tiles: [{ clipId: "c", in: 4 }, { clipId: "c", in: 0 }] }, notes: [`${GRID_NOTE}2 by 1 grid of your clips, like the reference.`, "x"] } as never;
+    expect(overCovers(e, rows, ["notebook"]).grid!.tiles.every((t) => t.in + 4 <= 4 || t.in >= 10)).toBe(true);
+    expect([overCovers(e, rows, []), overCovers(e, rows, ["desk"])].every((x) => x === e)).toBe(true);
+    const all = [{ id: "c", duration_s: 6, card: { moments: [{ start: 0, end: 6, label: "writing in a notebook", strength: "strong" }] } }] as never, gone = overCovers(e, all, ["notebook"]);
+    expect([gone.grid, gone.notes]).toEqual([undefined, ["x"]]);
+  });
+  it("keeps what is hidden out of footage laid over the talking, whoever laid it", () => {
+    const rows = [{ id: "c", duration_s: 14, card: { moments: [{ start: 0, end: 3.8, label: "notebook on the desk", strength: "strong" }] } }] as never;
+    const b = (from: number, to: number, clipId = "c") => ({ id: `${clipId}${from}`, clipId, in: from, out: to, at: 2.5 }), e = (...broll: object[]) => ({ broll, notes: [] }) as never;
+    expect(overCovers(e(b(0, 3), b(0.92, 3.92), b(3, 6), b(0, 3, "other")), rows, ["notebook"]).broll).toEqual([{ ...b(3, 6), in: 3.8 }, b(0, 3, "other")]);
+    expect("broll" in overCovers(e(b(0, 3)), rows, ["notebook"])).toBe(false);
+    const clear = e(b(5, 8)); expect(overCovers(clear, rows, ["notebook"])).toBe(clear);
+  });
 });
+

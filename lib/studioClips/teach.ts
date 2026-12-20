@@ -5,7 +5,8 @@
 // the action up front with steady music under it. These rules are the parts
 // code can hold; the model's rules live in lib/studioClips/analysis.ts. Pure.
 import { apart, type SegmentIntent } from "./director";
-import { EDL_DEFAULTS } from "./edl";
+import { EDL_DEFAULTS, type ClipForEdl } from "./edl";
+import { speechJump } from "./speech";
 import { joinedPunches } from "./punch";
 import { cutSpeaks } from "../music/taste";
 import { linesAfterCut } from "./lineTiming";
@@ -70,26 +71,83 @@ export function editFrames<T extends { t: number }>(clips: { id: string; frames:
  * join ("the cuts, the transitions aren't smooth at all").
  */
 export const CONTINUOUS_GAP_SEC = 0.75;
+/** Closer than this in one moving shot, a skip ahead reads as a glitch (cutCheck.ts CHECK.sameTakeGapSec). */
+export const TAKE_GAP_SEC = 2.5;
 
+/** Whether the clip changes shot (a sharp scene change) between two moments: then a short skip is a real cut. */
+const sceneBetween = (c: ClipForEdl | undefined, a: number, b: number): boolean => Boolean(c?.sceneCuts?.some((t) => t > a - 0.05 && t < b + 0.05));
+
+/** A skip inside one moving shot that reads as a glitch: same clip, a little ahead, no change of shot, nobody's speech edited there. */
+export function jumpsInTake(prev: { clipId: string; out: number }, s: { clipId: string; in: number }, c: ClipForEdl | undefined): boolean {
+  const gap = s.in - prev.out;
+  return prev.clipId === s.clipId && gap >= CONTINUOUS_GAP_SEC && gap < TAKE_GAP_SEC && !sceneBetween(c, prev.out, s.in) && !speechJump(c?.words, prev.out, s.in);
+}
+
+/** What is heard of a shot: nothing, what happens in it up front, or its sound as it is. */
+export const heardAs = (s: { volume?: number; sound?: boolean }): "off" | "action" | "normal" => (s.volume === 0 ? "off" : s.sound ? "action" : "normal");
+
+/** A piece of a take with a sound of its own stays a shot of its own from this long: a word said before a pause is one. */
+const HEARD_MIN_SEC = 0.5;
+/** A pause taken out of a take comes back, up to this long, for a piece too short to stand alone. */
+const PAUSE_BACK_SEC = 3;
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
-export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean): S[] {
-  const out: S[] = [];
-  for (const s of segments) {
-    const prev = out[out.length - 1];
+export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
+  const out: S[] = [], list = segments.slice();
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], prev = out[out.length - 1];
     const gap = prev ? s.in - prev.out : Infinity;
     // Same clip, and either a skip too small to read as a new shot or the footage running backwards.
     // A deliberate jump cut in someone's speech (a pause or a mistake taken out) stays apart.
     if (prev && prev.clipId === s.clipId && gap < CONTINUOUS_GAP_SEC && s.out > prev.in && !(gap > 0 && keepApart?.(prev, s))) {
       // A part of the take that is its own shot on purpose stays one (lib/studioClips/director.ts): a cut chosen there
       // keeps what it skips; a move or a speed of its own starts where the part before it ends, so nothing is skipped.
-      const why = apart(prev, s);
-      if (why && s.in > prev.in && s.out - Math.max(prev.out, s.in) >= EDL_DEFAULTS.minSegmentSec) {
+      const unlike = heardApart && heardAs(prev) !== heardAs(s);
+      // Footage running backwards, with one of the two silent: the heard one stays whole, and the silent one shows only what
+      // comes after it, or goes. With both heard it is one take shown twice, and plays once, from where it starts.
+      if (unlike && s.in <= prev.in && heardAs(prev) === "off") {
+        if (prev.out - s.out < HEARD_MIN_SEC) { out.pop(); i--; continue; }
+        prev.in = s.out; out.push({ ...s }); continue;
+      }
+      if (unlike && s.in <= prev.in && heardAs(s) === "off") {
+        if (s.out - prev.out >= HEARD_MIN_SEC) out.push({ ...s, in: prev.out });
+        else if (s.role === "ending") prev.role = s.role;
+        continue;
+      }
+      // What is left of it once the shot before it has played. Too short to stand alone, it still keeps its sound: the shot
+      // before ends where it starts, or it goes with the next piece of the same take that sounds like it.
+      // Where the two overlap, the one that is heard has it: a word is never lost under a silent part.
+      if (unlike && heardAs(prev) === "off" && s.in < prev.out) {
+        // With too little of the silent part left before it, the heard one takes its place.
+        if (s.in - prev.in < HEARD_MIN_SEC) { out.pop(); i--; continue; }
+        prev.out = s.in;
+      }
+      const rest = s.out - Math.max(prev.out, s.in), quiet = heardAs(s) === "off";
+      if (unlike && s.in > prev.in && rest < HEARD_MIN_SEC) {
+        // All of it plays, and is heard, in the part before it.
+        if (heardAs(prev) !== "off" && s.out <= prev.out) continue;
+        if (!quiet && s.out - s.in >= HEARD_MIN_SEC && s.in - prev.in >= HEARD_MIN_SEC) { prev.out = s.in; out.push({ ...s }); continue; }
+        const next = list[i + 1];
+        if (next && next.clipId === s.clipId && heardAs(next) === heardAs(s) && next.in >= s.out && next.in - s.out <= PAUSE_BACK_SEC) { list[i + 1] = { ...next, in: Math.max(prev.out, s.in) }; continue; }
+        // A silent part with nothing left to see goes: joined, what was chosen not to be heard would be.
+        if (quiet) continue;
+        // A word or two said right after a silent part: it starts a moment sooner instead, so it is long enough and heard.
+        let from = Math.round((s.out - HEARD_MIN_SEC) * 100) / 100;
+        if (s.out - from < HEARD_MIN_SEC) from = Math.round((from - 0.01) * 100) / 100;
+        if (heardAs(prev) === "off") {
+          if (from - prev.in >= HEARD_MIN_SEC) { prev.out = from; out.push({ ...s, in: from }); continue; }
+          // Both are slivers: the one that is heard takes the place of the silent one.
+          list[i] = { ...s, in: Math.max(prev.in, from) }; out.pop(); i--; continue;
+        }
+      }
+      const why = apart(prev, s) ?? (unlike ? "move" : null);
+      if (why && s.in > prev.in && rest >= (unlike ? HEARD_MIN_SEC : EDL_DEFAULTS.minSegmentSec)) {
         if (why === "move") prev.out = Math.max(prev.out, s.in);
         out.push({ ...s, in: Math.max(prev.out, s.in) });
         continue;
       }
-      const sound = Boolean(prev.sound || s.sound);
-      const merged = { ...prev, out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
+      const sound = Boolean(prev.sound || (s.sound && !unlike));
+      // Where the footage goes back to before the first part, the take plays from there, with all that is said in it.
+      const merged = { ...prev, ...(heardApart ? { in: Math.min(prev.in, s.in) } : {}), out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
       // Where it would have cut stays as a punch-in, so the take keeps its rhythm (lib/studioClips/punch.ts).
       const punches = joinedPunches(prev, s, prev.out);
       if (punches.length) merged.punches = punches; else delete merged.punches;
@@ -97,7 +155,8 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       out[out.length - 1] = merged;
       continue;
     }
-    out.push(s);
+    // A copy where parts are kept apart: the caller compares what comes back with what it gave to see what changed.
+    out.push(heardApart ? { ...s } : s);
   }
   return out;
 }
@@ -113,7 +172,7 @@ type Brand = { location: string | null; website: string | null | undefined };
  *  - the action's sound goes up front only when no one is talking.
  */
 export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationSec: number; words: { startMs: number }[] | null }[], raw: { location?: unknown; cta?: unknown } | null | undefined): Edl {
-  const out: Edl = { ...edl, segments: joinContinuous(edl.segments.map((s) => ({ ...s }))) };
+  const out: Edl = { ...edl, segments: joinContinuous(edl.segments.map((s) => ({ ...s })), undefined, Boolean(edl.read)) };
   // Pieces joined, and below a last shot that starts sooner, take the lines with them.
   out.text = linesAfterCut(edl, out).map((t) => ({ ...t }));
   out.segments.forEach((s, i) => { s.id = `s${i + 1}`; if (i === 0) delete s.transition; });
@@ -144,10 +203,11 @@ export function teachEdit(edl: Edl, brand: Brand, clips: { id: string; durationS
   const speaks = cutSpeaks(out.segments, Object.fromEntries(clips.map((c) => [c.id, c.words])));
   if (speaks || !out.segments.some((s) => s.sound)) {
     delete out.actionSound;
-    out.segments.forEach((s) => { delete s.sound; });
+    // Where the kind of video was read, the sound was decided shot by shot: the thud of a fall stays in a cut where somebody also talks.
+    if (!(speaks && edl.read)) out.segments.forEach((s) => { delete s.sound; });
   } else {
     out.actionSound = true;
-    out.segments.forEach((s) => { if (!s.sound) s.volume = QUIET_ROOM_VOLUME; });
+    out.segments.forEach((s) => { if (!s.sound && !(edl.read && s.volume === 0)) s.volume = QUIET_ROOM_VOLUME; });
   }
   return out;
 }

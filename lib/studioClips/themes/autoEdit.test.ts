@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoEdit, detectHook, dropRepeatTakes, joinContiguous, overlayBroll, paceBroll, pullHookToFront, trimSilences } from "./autoEdit";
+import { autoEdit, brollNotes, detectHook, dropRepeatTakes, joinContiguous, overlayBroll, paceBroll, pullHookToFront, trimSilences } from "./autoEdit";
 import { THEMES, themeById } from "./index";
 import type { ClipForEdl } from "../edl";
 import type { Edl, TranscriptWord } from "../types";
@@ -98,6 +98,40 @@ describe("B-roll", () => {
   });
 });
 
+describe("a theme's re-cut and footage that must not be seen", () => {
+  const read = { kind: "advice", carrier: "words", aim: "", why: "" };
+  const silent = edl.segments.find((x) => x.clipId === "broll1")!;
+  const covered = (start: number, end: number, x: object = { read }) => ({ ...edl, ...x, covers: [{ id: "c", clipId: "broll1", start, end, why: "you asked not to show the notebook" }] }) as Edl;
+  it("leaves a covered shot under its cover, and lays only what is in sight over the speech", () => {
+    const all = overlayBroll(covered(0, 12), words, 3).edl;
+    expect(all.segments.some((x) => x.clipId === "broll1")).toBe(true);
+    expect((all.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+    const to = silent.in + (silent.out - silent.in) / 2, part = overlayBroll(covered(0, to), words, 1).edl.broll!.filter((b) => b.clipId === "broll1");
+    expect(part.length).toBeGreaterThan(0);
+    for (const b of part) expect(b.in).toBeGreaterThanOrEqual(to);
+    const full = autoEdit(covered(0, 12), themeById("talking-head")!, { clips, words }).edl;
+    expect((full.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+  });
+  it("does so on a one-clip cut too, whose kind is never read but which keeps what it hides", () => {
+    const full = autoEdit(covered(0, 12, { hides: ["notebook"] }), themeById("talking-head")!, { clips, words }).edl;
+    expect((full.broll ?? []).some((b) => b.clipId === "broll1")).toBe(false);
+  });
+  it("says the camera sound is turned down where it is only turned down", () => {
+    const run = (x: object) => autoEdit({ ...edl, ...x } as Edl, themeById("editorial")!, { clips, words }), read = { kind: "day", carrier: "words", aim: "", why: "" };
+    const line = (x: object) => run(x).notes.find((n) => n.startsWith("Camera sound")), quiet = (x: object) => run(x).edl.segments.filter((s) => s.volume != null).map((s) => s.volume);
+    expect([line({ read })?.slice(0, 28), quiet({ read }).every((v) => v! > 0)]).toEqual(["Camera sound is turned down ", true]);
+    expect([line({})?.slice(0, 23), quiet({}).every((v) => v === 0)]).toEqual(["Camera sound stays off ", true]);
+  });
+  it("counts the footage over the speech as the saved cut has it", () => {
+    const n = ["2 B-roll shots laid over the speech.", "x"], e = (x: object) => ({ ...edl, ...x }) as Edl, b = { id: "b1", clipId: "broll1", in: 0, out: 2, at: 2.5 };
+    expect([brollNotes(n, e({ hides: ["notebook"], broll: [b] })), brollNotes(n, e({ hides: ["notebook"] })), brollNotes(n, e({}))]).toEqual([["1 B-roll shot laid over the speech.", "x"], ["x"], n]);
+  });
+  it("is as it was on a cut whose kind was not read", () => {
+    const { covers: _c, ...was } = overlayBroll(covered(0, 12, {}), words, 3).edl; void _c;
+    expect(was).toEqual(overlayBroll(edl, words, 3).edl);
+  });
+});
+
 describe("autoEdit", () => {
   it("the Bold Hook theme captions, trims, hooks and paces; the Talking Head theme overlays", () => {
     const bold = autoEdit(edl, themeById("bold-hook")!, { clips, words });
@@ -126,6 +160,29 @@ describe("joinContiguous", () => {
     const out = joinContiguous(e);
     expect(out.segments.map((s) => [s.id, s.in, s.out])).toEqual([["a", 0, 4], ["c", 5, 7], ["d", 7, 9]]);
     expect(joinContiguous(edl)).toBe(edl);
+  });
+  it("where the kind was read, a silent part and one that is heard stay two, in every theme", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"];
+    const at = (id: string, a: number, b: number, more: object = {}) => ({ id, clipId: "talk", in: a, out: b, role: "body" as const, note: "", ...more });
+    const e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], out: 3 }, at("a", 0.2, 3.1), at("b", 3.1, 6.2, { volume: 0 }), at("c", 6.2, 10.2)] };
+    const said = (x: Edl) => talk.filter((t) => x.segments.some((s) => s.clipId === "talk" && s.volume !== 0 && (t.startMs + t.endMs) / 2000 >= s.in && (t.startMs + t.endMs) / 2000 <= s.out)).map((t) => t.text).join(" ");
+    expect(joinContiguous(e).segments).toHaveLength(4);
+    for (const theme of THEMES) expect([theme.id, said(autoEdit(e, theme, { clips, words }).edl)]).toEqual([theme.id, said(e)]);
+    // With the kind not read they join as they always did.
+    expect(joinContiguous({ ...e, read: undefined }).segments).toHaveLength(2);
+  });
+  it("where the kind was read, a line too short to open on is not said to open the cut", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], short = [w("Never", 5.6, 5.85), w("rush.", 5.85, 6.1), ...Array.from({ length: 12 }, (_, i) => w(i === 11 ? "sauce." : "slow", 6.4 + i * 0.35, 6.7 + i * 0.35))];
+    const c = { ...clips[0], words: short }, e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], in: 2, out: 5 }, { id: "x", clipId: "talk", in: 5.6, out: 11.2, role: "ending", note: "" }] };
+    const opens = (x: Edl) => THEMES.flatMap((theme) => autoEdit(x, theme, { clips: [c, ...clips.slice(1)], words: { ...words, talk: short } }).notes.filter((n) => n.startsWith("Opens on")));
+    expect(opens(e)).toEqual([]);
+    // With the kind not read the note is as it was.
+    expect(opens({ ...e, read: undefined }).length).toBeGreaterThan(0);
+  });
+  it("where the kind was read, the line that opens the cut is not said again later", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], line = (from: number, n: number) => Array.from({ length: n }, (_, i) => w(i === n - 1 ? "two." : "word", from + i * 0.3, from + i * 0.3 + 0.26));
+    const c = { ...clips[0], words: [...line(0.6, 9), ...line(5.4, 3), ...line(7, 4)] }, e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], clipId: "broll1", in: 1.6, out: 5.4, volume: 0 }, { id: "x", clipId: "talk", in: 0.4, out: 8.3, role: "ending", note: "" }] };
+    for (const theme of THEMES) { const out = autoEdit(e, theme, { clips: [c, ...clips.slice(1)], words: { ...words, talk: c.words } }).edl; expect([theme.id, c.words.filter((x) => out.segments.filter((s) => s.clipId === "talk" && s.volume !== 0 && (x.startMs + x.endMs) / 2000 >= s.in && (x.startMs + x.endMs) / 2000 <= s.out).length !== 1)]).toEqual([theme.id, []]); }
   });
 });
 

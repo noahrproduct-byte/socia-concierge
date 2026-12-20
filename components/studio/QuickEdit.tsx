@@ -54,6 +54,7 @@ import { placeCut } from "@/lib/studioClips/placeCut";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { fitPlanGuide } from "@/lib/videoWorkspace";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
+import { brollNotes } from "@/lib/studioClips/themes/autoEdit";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { DEFAULT_THEME_ID, THEMES, themeById } from "@/lib/studioClips/themes";
@@ -72,16 +73,18 @@ import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
 import {
-  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch, wantsPictures,
+  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, startCreative, styleSettings, themePatch, drawsPictures, wantsPictures,
   type Creative, type CreativeKey,
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
+import { correctionsSaid, designMade, designNotes, designWarnings, uncheckedIn, type DesignOutcome } from "./designMade";
+import { designsSeen } from "@/lib/motionSpec/carry";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
 type Stage = "setup" | "upload" | "words" | "picture" | "cut" | "render" | "check" | "done" | "error";
-type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
+type Result = { creative: Creative; ref: string | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; /** what to know about its animations before posting (designMade.ts) */ designs: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
 /** Create post for a saved draft; "now" opens it set to Publish now (still confirmed there). */
 const createHref = (postId: string, next: "schedule" | "now") => `/create?post=${encodeURIComponent(postId)}${next === "now" ? "&intent=now" : ""}`;
 
@@ -158,7 +161,7 @@ function markPlanLeft(projectId: string) {
   } catch { /* storage off: it stays out for this visit */ }
 }
 
-export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, cardOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
+export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, designs = false, drag, onPick, onRemove, understand, hookLineOf, cardOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
   viewerId: string;
   /** the clips as ClipsStudio tracks them (their measuring and upload); empty before anything is added */
   locals: LocalClip[];
@@ -171,6 +174,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   canTranscribe: boolean | null;
   /** the plan includes a cut made by SOCIA from what is in the clips (several clips, a reference, a voiceover); null: not known yet */
   canPicture: boolean | null;
+  /** SOCIA designs the animations while it makes the video, so it can decide whether there are any */
+  designs?: boolean;
   /** a file is being dragged over the page */
   drag: boolean;
   onPick: (files: File[]) => void;
@@ -350,10 +355,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     reference: ref ? { durationSec: ref.durationSec, cuts: ref.cuts, speech: Boolean(ref.words?.length) } : null,
     clips: footageCount ? { count: footageCount } : null,
   }), [prompt, promptIsSocias, handed?.style, ref, footageCount]);
-  const creative: Creative = settingsInForce(rec.creative, mine);
+  const creative: Creative = settingsInForce(startCreative(rec.creative, designs), mine);
   const setSetting = <K extends CreativeKey>(k: K, v: Creative[K]) => setMine((m) => ({ ...m, [k]: v }));
   const resetSettings = () => { setMine({}); setLookPicked(false); };
-  const scenesOn = creative.graphics !== "off";
+  const scenesOn = drawsPictures(creative.graphics);
 
   // ---- the voiceover (components/studio/VoiceoverAsk.tsx) --------------------------
   const [voiceOn, setVoiceOn] = useState(false);
@@ -399,6 +404,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   /** The cut before any look went on it (the whole clip, or SOCIA's cut from the picture): another look starts from it again. */
   const base = useRef<Edl | null>(null);
   const viaPicture = useRef(false);
+  /** What the person had typed when a model last read it for what must not be seen (the cut's own, or the instruct step's). */
+  const readOwn = useRef<string | null>(null);
   /** The sound this screen put in the cut last, so a go without music takes it out again. */
   const musicIn = useRef<string | null>(null);
   const urls = useRef<string[]>([]);
@@ -475,6 +482,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const j = await json(res);
       const id = (j?.build as { id?: unknown } | undefined)?.id;
       if (!res?.ok || typeof id !== "string") throw fail(j, "SOCIA couldn't make the cut from these clips. Try again.");
+      readOwn.current = (choice.helper ? choice.helper.before : choice.prompt).trim();
       setStep(null);
       return id;
     };
@@ -626,11 +634,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         musicIn.current = null;
       }
       setStep(null);
-      const scenes = choice.creative.graphics !== "off";
+      const scenes = drawsPictures(choice.creative.graphics);
       const opts = { scenes, behind: choice.behind, split: choice.split, skin: choice.skin, sound: choice.sound, beat: followBeat ? beat : null, moments };
       const cut = viaPicture.current ? quickLook(start, chosen, data.sources, opts) : quickCut(start, chosen, data.sources, opts);
       let made = cut.edl;
       const aiNotes: string[] = [];
+      // What the person typed themselves, and what SOCIA's reading of it says must not be seen.
+      const own = (choice.helper ? choice.helper.before : choice.prompt).trim();
+      let unseen: unknown = null, heard = false;
       // The look settings the person or SOCIA set: on the cut through its theme, the way the editor's own tabs change it.
       const patch = themePatch(choice.creative);
       if (patch && made.theme) made = setThemeOverride(made, patch, { words: wordsById });
@@ -661,10 +672,13 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const instruction = viaPicture.current
         ? (choice.ref ? "" : ask)
         : composeBrief(ask, { ...choice.creative, captions: "style", transition: "style" }, 600 - NOT_PICTURES.length);
-      if (instruction) {
+      // A cut made like a reference takes no instructions here, but new words can still say what must not be seen.
+      const unread = !instruction && Boolean(own && made.read) && own !== readOwn.current;
+      if (instruction || unread) {
         setStep("Following your instructions");
-        const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: graphicsAsked ? instruction.slice(0, 600) : instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made, typed: graphicsAsked ? ask : "", noRemake: "first" }) });
+        const res = await call(`/api/studio/builds/${id}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction: unread ? "" : graphicsAsked ? instruction.slice(0, 600) : instruction.slice(0, 600 - NOT_PICTURES.length) + NOT_PICTURES, edl: made, typed: graphicsAsked ? ask : "", noRemake: "first", ...(own ? { own } : {}) }) });
         const j = await json(res);
+        if (res?.ok) { unseen = j?.unseen ?? null; heard = true; }
         const done = Array.isArray(j?.done) ? (j.done as unknown[]).filter((d): d is string => typeof d === "string") : [];
         if (res?.ok && j?.changed && j.edl) {
           // The pictures and their layout stay as made; a change of cuts moves them with their words.
@@ -709,9 +723,11 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         aiNotes.push(...placed.notes);
       } catch { /* not looked at: everything stays where the look puts it */ }
       setStep(null);
-      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make" }) });
+      const saved = await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, by: "make", ...(designs && choice.creative.graphics === "off" ? { designs: "none" } : {}), ...(own ? { asked: own } : {}), ...(unseen ? { unseen } : {}) }) });
       const sj = await json(saved);
       if (!saved?.ok || !sj?.edl) throw fail(sj, "The cut couldn't be saved, so the video wasn't made. Check your connection and try again.");
+      // Read only once it is kept: a save that failed has them read again on the next try.
+      if (own && heard) readOwn.current = own;
       // What renders is the cut as the server kept it (cuts snapped to words), so the file and the editor agree.
       let build = sj as unknown as StudioBuild;
       let kept = build.edl as Edl;
@@ -741,6 +757,13 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         const res = await call(`/api/studio/builds/${id}/voiceover`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: false, by: "make" }) });
         if (res?.ok) { kept = { ...kept, voiceover: { ...kept.voiceover, on: false } }; build = { ...build, edl: kept }; }
       }
+      // SOCIA's own animations, designed for this kind of video, before it watches the video and shows it.
+      let designed: DesignOutcome | null = null;
+      if (data.designFirst && choice.creative.graphics !== "off") {
+        const d = await designMade({ ...data, build: { ...build, edl: kept }, music, voice }, { signal, onStep: setStep });
+        kept = d.edl; build = { ...build, edl: kept }; designed = d;
+        setStep(null);
+      } else if (designs && choice.creative.graphics === "auto") aiNotes.push("This clip was cut by its words, so no animations were designed for it. Say what you want to see in the prompt, or set Animated graphics to A few, and make it again.");
       const statsOf = (e: Edl) => quickStats(viaPicture.current ? rawOf(e, data.sources) : base.current!, e, wordsById);
       let st = statsOf(kept);
       setStats(st);
@@ -752,14 +775,21 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (data.makeReview) {
         // SOCIA watches the whole video, corrects what is wrong and watches it again: a render that finished is not a
         // video that is ready (Noah, 2026-12-15; lib/studioClips/makeReviewLoop.ts).
+        let last = kept; // the server's latest copy: the designs this screen has
         const r = await renderReviewed({ ...data, build, music, voice }, {
           asked: choice.helper ? choice.helper.before : ask, signal, onProgress, onStep: setStep,
-          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make", over: "mine" }) })); return (j?.edl as Edl | undefined) ?? null; },
+          save: async (e) => { const j = await json(await call(`/api/studio/builds/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: e, by: "make", over: "mine", seen: designsSeen(last) }) })); const now = (j?.edl as Edl | undefined) ?? null; if (now) last = now; return now; },
         });
         kept = r.edl; build = { ...build, edl: kept }; out = r.out; verdict = r.verdict;
         st = statsOf(kept); setStats(st); setStep(null);
-        if (verdict.fixed.length) aiNotes.push(`SOCIA watched the video and changed: ${verdict.fixed.slice(0, 8).join("; ")}.`);
+        const said = data.designFirst ? correctionsSaid(verdict.fixed) : verdict.fixed;
+        if (said.length) aiNotes.push(`SOCIA watched the video and changed: ${said.slice(0, 8).join("; ")}.`);
       } else out = await renderBuild({ ...data, build, music, voice }, { signal, onProgress });
+      // Counted on the video as it was rendered: SOCIA's check of it can take one off.
+      const animated = data.designFirst ? (kept.scenes ?? []).filter((s) => s.motion).length : 0;
+      if (animated) aiNotes.push(`${animated} animation${animated === 1 ? "" : "s"} designed for this video. Change or remove them in the editor, under Words.`);
+      // A correction can shorten the footage under one: what it left out is on the cut's own record.
+      if (designed) { designed = { ...designed, unchecked: uncheckedIn(kept) }; aiNotes.push(...designNotes(designed, animated)); }
       const url = URL.createObjectURL(out.blob);
       urls.current.push(url);
       const used = new Set([...kept.segments.map((s) => s.clipId), ...(kept.broll ?? []).map((b) => b.clipId)]).size;
@@ -767,7 +797,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setResult({
         creative: choice.creative, ref: choice.ref?.name ?? null, voice: Boolean(kept.voiceover?.on && kept.voiceover.lines.some((l) => l.path)), voiceNote,
         buildId: id, title, blob: out.blob, url, rawUrl: data.sources.length === 1 ? data.sources[0].url : null, stats: st, clips: data.sources.length, clipsUsed: used, picture: viaPicture.current, prompt: choice.prompt.trim(), fx: choice.fx,
-        notes: [...cut.notes, ...aiNotes, ...musicNotes, ...leftOutNotes(out)], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
+        notes: [...brollNotes(cut.notes, kept), ...aiNotes, ...musicNotes, ...leftOutNotes(out)], designs: designed ? designWarnings(designed, animated) : [], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
       });
       setStage("done");
       onRunning?.(false);
@@ -780,7 +810,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setFailedAt(cur);
       setStage("error");
     }
-  }, [projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, cardOf, title, onRunning, handed, planData]);
+  }, [designs, projectId, clipIds, canTranscribe, canPicture, understand, hookLineOf, cardOf, title, onRunning, handed, planData]);
 
   // Different clips are a different video: the next "Make the video" starts a new cut.
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
@@ -883,7 +913,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const fxBox = (disabled: boolean) => (
     <details className="qe-fx" open={fxPick.length > 0 || undefined}>
-      <summary>Motion effects <span>{!scenesOn ? "None. Set Animated graphics to A few or Lots to use them." : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
+      <summary>Motion effects <span>{!scenesOn ? `${creative.graphics === "auto" ? "SOCIA decides" : "None"}. Set Animated graphics to A few or Lots to ${designs ? "choose your own" : "use them"}.` : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
       <EffectTiles on={fxPick} disabled={disabled || !scenesOn} onPress={toggleFx} />
       <small>Pick up to four. Each is used once, on the moment it fits best. Pick none and SOCIA decides.</small>
     </details>
@@ -948,7 +978,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       </div>
       {chips("pace", "Editing pace", PACES)}
       {chips("focus", "What leads", FOCUSES)}
-      {chips("graphics", "Animated graphics", GRAPHICS)}
+      {chips("graphics", "Animated graphics", designs ? GRAPHICS : GRAPHICS.filter(([id]) => id !== "auto"))}
       {chips("durationSec", "Length", DURATIONS.map((d) => [d, d ? `${d} s` : "SOCIA decides"] as const))}
       <label className="qe-check"><input type="checkbox" checked={scenesOn && soundOn} disabled={disabled || !scenesOn} onChange={(e) => pickSound(e.target.checked)} /> Sound effects: a short sound as each graphic lands</label>
       {fxBox(disabled)}
@@ -1228,6 +1258,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             <motion.h2 id="qe-done" {...rise(1)}>{v?.state === "needs_work" ? <>Your video needs <em>more work.</em></> : v?.state === "not_checked" ? <>Your video is <em>made, not checked.</em></> : <>Your video is <em>ready.</em></>}</motion.h2>
             <motion.p className="qe-meta" {...rise(2)}>{result.title} · {result.width} × {result.height} · {(result.blob.size / 1048576).toFixed(1)} MB · {lookName}{result.music ? ` · ${result.music}` : ""}</motion.p>
             {v && <MakeVerdictNote verdict={v} />}
+            {result.designs.map((w) => <p key={w} className="qe-err" role="status"><AlertTriangle size={14} aria-hidden /><span>{w}</span></p>)}
             <motion.dl className="qe-tiles" {...rise(3)}>
               <div><dt>{result.picture ? "Footage to video" : "Runtime"}</dt><dd>{result.picture ? <><s>{clock(s.rawSec)}</s> {clock(s.cutSec)}</> : <><s>{secs(s.rawSec)}</s> {secs(s.cutSec)}</>}</dd></div>
               {result.picture

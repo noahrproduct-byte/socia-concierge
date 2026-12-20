@@ -71,8 +71,12 @@ import { edlDurationSec, partsMeet } from "../edl";
 import { HOUSE_PACING } from "../houseStyle";
 import { QUIET_ROOM_VOLUME } from "../teach";
 import { clipLabel } from "../types";
-import { editSpeech, paceAsked, speechNote } from "../speech";
+import { editSpeech, speechNote } from "../speech";
 import { linesAfterCut } from "../lineTiming";
+import { layOver } from "../overSpeech";
+import { craftOn } from "@/lib/editingCraft/flag";
+import { silenceShows, paceFor } from "@/lib/editingCraft/silence";
+import { kindFloor, kindStyle, takesSpares } from "@/lib/editingCraft/style";
 import { decideJoins, joinsNote } from "../joins";
 import { endOpeningWithShot, settleCut } from "../cutCheck";
 import { styleOf } from "../profiles";
@@ -510,21 +514,21 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   const offered = r.clips.filter((x) => r.opp.clipIds.includes(x.id));
   // knowledgeForCut gives no knowledge when the block is empty: then no package reaches the step or personalisation.
   const knowledge = r.read ? { pkg: r.pkg, keyWords: r.keyWords } : null;
-  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) });
+  const decideOn = (answer: RawEdl | null) => decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, kind: craftOn(r.acct.ownerId) ? kindStyle(answer?.read) : null, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) });
   const decided = decideOn(raw);
   const edl = shaped(decided.genre.kept ? raw : { ...raw, genre: undefined }, forEdl, r.acct, settingsOf(r.parts), decided.style.id, decided.style.note, true, askedOf(r.parts));
   // decidedFloor: a cut far too short is asked for once more. The runner never makes that call.
   const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);
   const len = edlDurationSec(edl);
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
-  const floor = Math.min(10, genreMin, footageSec * 0.5);
+  const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(r.acct.ownerId, edl.read));
   const secondCall = footageSec >= 6 && len < floor;
   // Every distinct clip in the cut while there is room, and the cut long enough to be a post (buildFromBrief).
-  const filled = fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() });
+  const filled = fillCut(edl.segments, (takesSpares(edl.read) ? r.clips : []).map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(r.acct.ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(r.clips.find((x) => x.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
   edl.text = linesAfterCut(edl, { ...edl, segments: filled.segments });
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, settingsOf(r.parts)));
-  edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
+  edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound && !(edl.read && s.volume === 0) ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   edl.style = CLEAN_STYLE;
   edl.cleanSound = true;
   edl.brief = r.brief;
@@ -539,7 +543,8 @@ export function stepCutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: Decisio
   Object.assign(edl, asNewCut(mine, { brief: askedOf(r.parts) }));
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const executed = executeDecided(edl, decided, words, knowledge?.pkg ?? null);
-  const out = executed.edl;
+  // server.ts: footage over the talking on its words for the last time (overSpeech.ts).
+  const out = layOver(executed.edl, forEdl);
   // server.ts afterAsks: the plan made again over the same package with the look asks on the ladder; a record only.
   const afterAsks = r.planned && knowledge && executed.asked?.length ? afterAsksEntry(r.planned, planTechniques({ pkg: { ...knowledge.pkg, decisions: decisionsAfterAsks(knowledge.pkg.decisions, executed.asked) }, classification: { style: r.before ?? null, format: r.filled?.format ?? null }, footage: footageForRetrieval({ clips: decideClipsOf(offered) }).counts, objective: Boolean(r.filled?.objective), lookKept: false, personSpoke: personSaid(r.parts) || Boolean(r.parts.expanded?.trim()) }), executed.asked.length) : null;
   if (afterAsks) executed.properties.push(afterAsks);
@@ -559,7 +564,7 @@ const SPEECH_NOTE = /^SOCIA tightened the speech/;
 function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: { tighten?: boolean } = {}): Edl {
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   const style = styleOf(edl.editStyle);
-  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
+  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceFor(edl.read, asked, style.speech), silenceShows(edl.read, forEdl, asked));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
   // Pauses taken out and shots dissolving into each other move everything after them: each line stays with the moment it
@@ -578,7 +583,7 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
   const notes = edl.notes.filter((n) => !JOIN_NOTE.test(n));
   const replace = (re: RegExp, line: string) => { if (!line) return; for (let i = notes.length - 1; i >= 0; i--) if (re.test(notes[i])) notes.splice(i, 1); notes.push(line); };
   replace(SPEECH_NOTE, speechNote(spoken.removed));
-  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted));
+  replace(SHOT_SOUND_NOTE, shotSoundNote(quiet.muted, quiet.low));
   const joinLine = joinsNote(joins);
   if (joinLine) notes.push(joinLine);
   // An opening line ends with its shot rather than flashing onto the next one.

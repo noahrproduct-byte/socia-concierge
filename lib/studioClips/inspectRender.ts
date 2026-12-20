@@ -57,7 +57,7 @@ export async function inspectRender(blob: Blob, edl: Edl, expect: { sound: boole
       for (let w = 0; w < n; w++) sound.push({ rmsDb: count[w] ? db(Math.sqrt(sumSq[w] / count[w])) : -120, peakDb: count[w] ? db(peak[w]) : -120 });
       read.sound = sound;
     }
-    const report = judgeRender(plan, read, expect);
+    const report = judgeRender(plan, read, { ...expect, holes: Boolean(edl.read) });
     return read.sound ? { ...report, sound: read.sound } : report;
   } catch {
     return null;

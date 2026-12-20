@@ -255,3 +255,12 @@ export function raterLog(): { outcomes: RaterOutcome[]; lessons: Lesson[] } {
   ];
   return { outcomes, lessons: [{ kind: "ending", posts: 3, above: 2, median: 1.4, line: "When you changed the ending: 3 posts, median 1.4x your usual, 2 of 3 above it. A pattern in your own posts, not proof the change is the reason." }] };
 }
+
+/** A designed moment for the lab's talking clip (?designs=): the figure its stand-in words say. Never a model's answer. */
+export const LAB_DESIGN: NonNullable<Edl["scenes"]>[number] = {
+  id: "motion-1", kind: "line", key: "", atSec: 2.4, dur: 2.4, text: "500 rugs in stock",
+  motion: { v: 1, dur: 2.4, backdrop: "dim", why: "Lab stand-in: the figure, as it is said.", layers: [
+    { id: "n", type: "text", text: "500 rugs", x: 0.5, y: 0.66, size: 0.12, color: "ink", anim: { opacity: [{ t: 0, v: 0 }, { t: 0.3, v: 1 }], y: [{ t: 0, v: 0.03 }, { t: 0.4, v: 0, ease: "out" }] } },
+    { id: "s", type: "text", text: "in stock", x: 0.5, y: 0.74, size: 0.07, color: "accent", anim: { opacity: [{ t: 0.5, v: 0 }, { t: 0.8, v: 1 }] } },
+  ] },
+};

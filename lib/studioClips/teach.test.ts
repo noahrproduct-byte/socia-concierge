@@ -1,5 +1,6 @@
+import { checkCut } from "./cutCheck";
 import { describe, expect, it } from "vitest";
-import { CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
+import { heardAs, CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
 import { denseKeyframes } from "./facts";
 import { revalidateEdl, type ClipForEdl } from "./edl";
 import type { Edl } from "./types";
@@ -109,6 +110,18 @@ describe("the action's own sound", () => {
     expect(out.segments.every((s) => s.sound === undefined && s.volume === undefined)).toBe(true);
     expect(teachEdit(edl({ segments: [seg("s1", 1, 5)] }), brand, clips, null).actionSound).toBeUndefined();
   });
+  it("never gives a shot marked silent its sound back, where the kind of video was read", () => {
+    const shots = [{ ...seg("s1", 1, 5), sound: true }, { ...seg("s2", 6, 9), volume: 0 }];
+    const read = { kind: "day", carrier: "action", aim: "", why: "" } as const;
+    expect(teachEdit(edl({ read, segments: shots }), brand, clips, null).segments.map((x) => x.volume)).toEqual([undefined, 0]);
+    expect(teachEdit(edl({ segments: shots }), brand, clips, null).segments[1].volume).toBeGreaterThan(0);
+  });
+  it("stays on the shots it was marked on where the kind of video was read: the thud of a fall, in a cut where somebody also talks", () => {
+    const words = Array.from({ length: 20 }, (_, i) => ({ startMs: 1000 + i * 200 }));
+    const out = teachEdit(edl({ read: { kind: "day", carrier: "action", aim: "", why: "" } }), brand, [{ id: "c", durationSec: 35, words }], null);
+    expect(out.actionSound).toBeUndefined();
+    expect(out.segments.map((s) => [s.sound, s.volume])).toEqual([[undefined, undefined], [true, undefined], [undefined, undefined]]);
+  });
 });
 
 describe("one continuous stretch stays one shot", () => {
@@ -135,5 +148,48 @@ describe("one continuous stretch stays one shot", () => {
   it("leaves different clips alone, however close their times", () => {
     const out = joinContinuous([seg("a", 1, 3), { ...seg("b", 3.1, 5), clipId: "other" }]);
     expect(out).toHaveLength(2);
+  });
+  it("keeps a shot chosen to play silent apart from the one that is heard beside it, only where the kind was read", () => {
+    const two = (a?: number, b?: number) => [{ clipId: "c", in: 0, out: 4, ...(a === 0 ? { volume: 0 } : {}) }, { clipId: "c", in: 4.2, out: 9, ...(b === 0 ? { volume: 0 } : {}) }];
+    expect(joinContinuous(two(0), undefined, true)).toEqual([{ clipId: "c", in: 0, out: 4.2, volume: 0 }, { clipId: "c", in: 4.2, out: 9 }]);
+    expect(joinContinuous(two(undefined, 0), undefined, true)).toHaveLength(2);
+    expect(joinContinuous([{ clipId: "c", in: 0, out: 4, sound: true }, { clipId: "c", in: 4.2, out: 9 }], undefined, true).map((x) => Boolean(x.sound))).toEqual([true, false]);
+    expect(joinContinuous([{ clipId: "c", in: 5, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }], undefined, true)).toEqual([{ clipId: "c", in: 6, out: 9, volume: 0 }, { clipId: "c", in: 3, out: 6 }]);
+    // The same the other way round: the silent one shows only what is new, or goes.
+    expect(joinContinuous([{ clipId: "c", in: 5, out: 8 }, { clipId: "c", in: 4, out: 10, volume: 0 }], undefined, true)).toEqual([{ clipId: "c", in: 5, out: 8 }, { clipId: "c", in: 8, out: 10, volume: 0 }]);
+    expect(joinContinuous([{ clipId: "c", in: 5, out: 8 }, { clipId: "c", in: 4, out: 8.3, volume: 0 }], undefined, true)).toEqual([{ clipId: "c", in: 5, out: 8 }]);
+    // A word said before a pause is a short piece: it keeps its own sound, whatever the shot before it plays (eighth review).
+    const piece = (b: object, to = 4.57) => [{ clipId: "c", in: 0.2, out: 4, volume: 0 }, { clipId: "c", in: 4, out: to, ...b }, { clipId: "c", in: 5.38, out: 11, ...b }];
+    const heard = (x: { in: number; out: number; volume?: number; sound?: boolean }[]) => x.map((s) => [s.in, s.out, heardAs(s)]);
+    expect(heard(joinContinuous(piece({}), undefined, true))).toEqual([[0.2, 4, "off"], [4, 4.57, "normal"], [5.38, 11, "normal"]]);
+    expect(heard(joinContinuous(piece({ sound: true }), undefined, true))).toEqual([[0.2, 4, "off"], [4, 4.57, "action"], [5.38, 11, "action"]]);
+    // Too short to stand alone: it goes with the rest of its own shot. With nothing like it after, it starts a moment sooner:
+    // what is said in it is heard, never lost in the silent part (tenth review). The same after a silent sliver.
+    expect(heard(joinContinuous(piece({}, 4.3), undefined, true))).toEqual([[0.2, 4, "off"], [4, 11, "normal"]]);
+    expect(heard(joinContinuous(piece({ sound: true }, 4.3).slice(0, 2), undefined, true))).toEqual([[0.2, 3.8, "off"], [3.8, 4.3, "action"]]);
+    expect(heard(joinContinuous([{ clipId: "c", in: 0, out: 0.49, volume: 0 }, { clipId: "c", in: 0.49, out: 0.92 }], undefined, true))).toEqual([[0.42, 0.92, "normal"]]);
+    // Whatever the decimals, the piece is long enough to be a shot (eleventh review: 8.37 - 7.87 is a hair under half a second).
+    const last = joinContinuous([{ clipId: "c", in: 2.37, out: 7.97, volume: 0 }, { clipId: "c", in: 7.97, out: 8.37 }], undefined, true)[1];
+    expect(last.out - last.in).toBeGreaterThanOrEqual(0.5);
+    // What it was given is left as it was, so whoever asked can see what changed.
+    const given = [{ clipId: "c", in: 2, out: 6, volume: 0 }, { clipId: "c", in: 4.5, out: 12 }], kept = structuredClone(given);
+    expect(heard(joinContinuous(given, undefined, true))).toEqual([[2, 4.5, "off"], [4.5, 12, "normal"]]);
+    expect(given).toEqual(kept);
+    // A cut inside a word, moved off it on both sides (ninth review): the word stays with the shot that is heard, either way round.
+    const pair = (a: object, b: object, to: number) => [{ clipId: "c", in: 0.1, out: 3.5, ...a }, { clipId: "c", in: 3, out: to, ...b }], off = { volume: 0 };
+    expect(heard(joinContinuous(pair({}, off, 3.9), undefined, true))).toEqual([[0.1, 3.5, "normal"]]);
+    expect(heard(joinContinuous(pair({}, off, 6), undefined, true))).toEqual([[0.1, 3.5, "normal"], [3.5, 6, "off"]]);
+    expect(heard(joinContinuous(pair(off, {}, 6), undefined, true))).toEqual([[0.1, 3, "off"], [3, 6, "normal"]]);
+    // Two that overlap: the first ends where the second starts.
+    expect(heard(joinContinuous([{ clipId: "c", in: 0, out: 4, volume: 0 }, { clipId: "c", in: 3, out: 4.2 }], undefined, true))).toEqual([[0, 3, "off"], [3, 4.2, "normal"]]);
+    expect(heard(joinContinuous([{ clipId: "c", in: 0.64, out: 1.95, sound: true }, { clipId: "c", in: 1.24, out: 2.33 }], undefined, true))).toEqual([[0.64, 1.24, "action"], [1.24, 2.33, "normal"]]);
+    // Kept apart on purpose, so the check of the cut never calls it a stutter.
+    const e = (read: object | undefined) => ({ ...edl({ read } as never), segments: [{ id: "s1", clipId: "c", in: 0, out: 4.2, role: "opener", note: "", volume: 0 }, { id: "s2", clipId: "c", in: 4.2, out: 9, role: "ending", note: "" }] }) as never;
+    const stutters = (x: never) => checkCut(x, [{ id: "c", position: 0, durationSec: 20, words: null }] as never).findings.filter((f) => f.id === "stutter").length;
+    expect([stutters(e({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(e(undefined))]).toEqual([0, 1]);
+    // Nor two that play straight on with the same sound, as when a person mutes the second one.
+    const muted = (read?: object) => ({ ...(e(read) as Edl), segments: (e(read) as Edl).segments.map((x) => ({ ...x, volume: 0 })) }) as never;
+    expect([stutters(muted({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(muted())]).toEqual([0, 1]);
+    expect([joinContinuous(two(0, 0), undefined, true).length, joinContinuous(two(), undefined, true).length, joinContinuous(two(0)).length]).toEqual([1, 1, 1]);
   });
 });

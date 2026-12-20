@@ -312,17 +312,19 @@ describe("the harness and buildFromBrief compose the decision step the same way"
 
   it("the cut is filled, finished and asked for again exactly as the server does it", () => {
     // fillCut to the brief's floor, then finishCut on the filled segments, then the quiet shots' volume.
-    expect(build).toContain("fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) })");
-    expect(harness).toContain("fillCut(edl.segments, r.clips.map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set<string>() })");
+    expect(build).toContain("fillCut(edl.segments, (takesSpares(edl.read) ? usable : []).map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set([...takes.repeats.keys(), ...(edl.broll ?? []).map((b) => b.clipId)]) })");
+    expect(harness).toContain("fillCut(edl.segments, (takesSpares(edl.read) ? r.clips : []).map((x) => ({ id: x.id, position: x.position, durationSec: x.durationSec, moments: x.card?.moments ?? [] })), Math.min(briefFloorSec(footageSec), ...kindFloor(r.acct.ownerId, edl.read)), { maxSec: edl.targetSec.max, skip: new Set<string>([...(edl.broll ?? []).map((b) => b.clipId)]) })");
+    expect(build).toContain("replaceCut(edl, layOver(edl, forEdl, hides ? mustNotShow(usable, null, hides) : mustNotShow(usable, prompt)));");
+    expect(harness).toContain("layOver(executed.edl, forEdl)");
     expect(build).toContain("const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);");
     expect(harness).toContain("const footageSec = offered.reduce((a, x) => a + x.durationSec, 0);");
-    for (const line of ["Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, ", "edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));", "edl.cleanSound = true;"]) {
+    for (const line of ["Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, ", "edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound && !(edl.read && s.volume === 0) ? { ...s, volume: QUIET_ROOM_VOLUME } : s));", "edl.cleanSound = true;"]) {
       expect(build, line).toContain(line);
       expect(harness, line).toContain(line);
     }
     // decidedFloor's second call: the same floor, read from the same cut.
     const floor = body(server, "async function decidedFloor(");
-    for (const line of ["const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;", "const floor = Math.min(10, genreMin, footageSec * 0.5);", "footageSec >= 6 && len < floor"]) {
+    for (const line of ["const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;", "const floor = Math.min(10, genreMin, footageSec * 0.5, ...kindFloor(", "footageSec >= 6 && len < floor"]) {
       expect(floor, line).toContain(line);
       expect(harness, line).toContain(line);
     }
@@ -410,8 +412,8 @@ describe("the harness and buildFromBrief compose the decision step the same way"
     expect(build).toContain("executeDecided(edl, decided, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), knowledge?.pkg ?? null)");
     expect(harness).toContain("executeDecided(edl, decided, words, knowledge?.pkg ?? null)");
     // decideCut is given the brief's parts, the offered clips, the package, the answer, today's pick and the key-words rule.
-    expect(build).toContain("decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks })");
-    expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) })");
+    expect(build).toContain("decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, kind: craftOn(ownerId) ? kindStyle(raw?.read) : null, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept, lookAsks })");
+    expect(harness).toContain("decideCut({ brief: r.parts, clips: decideClipsOf(offered), pkg: knowledge?.pkg ?? null, answer, kind: craftOn(r.acct.ownerId) ? kindStyle(answer?.read) : null, readers: { pick: r.pick }, keyWords: knowledge?.keyWords ?? null, lookKept: false, lookAsks: Boolean(r.lookAsks) })");
     // The record's arguments: every one the server gives that the fixtures can hold.
     for (const k of ["brief:", "pkg:", "personalized:", "lookKept", "footageClips:", "brandRead:", "executed", "cost", "editorRules:", "request:"]) {
       expect(build.slice(build.indexOf("decidedRecord(")), k).toContain(k);

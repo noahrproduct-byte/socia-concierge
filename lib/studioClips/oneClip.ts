@@ -10,8 +10,10 @@
 // in the clip's own time, so trims and moves keep them on the footage they hide. And the brand's own spelling
 // ("SOCIA", not "Socia") is kept in captions, text and graphics. Pure.
 
+import { clearGrid } from "./grid";
 import { outputSecAt } from "./outputTime";
 import { timeline, type Timeline } from "./timeline";
+import { MIN_CUT_SEC } from "./tracks";
 import type { ClipCard, Edl, TranscriptWord } from "./types";
 import type { EdlScene } from "./scenes";
 
@@ -71,6 +73,60 @@ export function hideTerms(prompt: string | null | undefined): string[] {
   return [...terms].slice(0, 6);
 }
 
+/** What the person said not to show, kept on the cut so a later "make it faster" doesn't forget it. The server's own
+ *  record, like motionRun: never taken from the browser (server.ts saveBuildEdl). */
+type Hiding = Edl & { hides?: string[]; shows?: string[]; said?: string };
+/** The text this video was last made from, as they typed it: sent again unchanged, it says nothing new. The server's own. */
+export const saidOf = (e: Edl | null | undefined): string | undefined => (e as Hiding | null | undefined)?.said ?? e?.brief?.prompt?.trim();
+export const withSaid = (e: Edl, said: string | undefined): Edl => { const { said: _s, ...rest } = e as Hiding; void _s; return { ...rest, ...(said && said !== e.brief?.prompt?.trim() ? { said } : {}) } as Edl; };
+export const hidesOf = (e: Edl | null | undefined): string[] => (e as Hiding | null | undefined)?.hides ?? [];
+/** The same, or undefined where nothing was ever decided on this cut: an empty list says they asked to see it all again. */
+export const hidesKept = (e: Edl | null | undefined): string[] | undefined => (e as Hiding | null | undefined)?.hides;
+/** Hidden before and asked for since (unseen.ts). */
+export const showsOf = (e: Edl | null | undefined): string[] => (e as Hiding | null | undefined)?.shows ?? [];
+export const withHides = (e: Edl, hides: string[] | undefined, shows: string[] = []): Edl => { const { hides: _h, shows: _s, ...rest } = e as Hiding; void [_h, _s]; return { ...rest, ...(hides ? { hides } : {}), ...(shows.length ? { shows } : {}) } as Edl; };
+const ASKED_WHY = "you asked not to show the ";
+/** The covers as what is hidden now has them: those over things nobody may see are worked out again, every time, since the make screen starts each version from its first cut. */
+export function coversAfter(edl: Edl, rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[]): Edl {
+  const had = edl.covers ?? [], kept = had.filter((c) => !c.why.startsWith(ASKED_WHY));
+  let out = edl;
+  if (kept.length !== had.length) { out = { ...edl, covers: kept }; if (!kept.length) delete out.covers; }
+  if (!hides.length) return out;
+  return withCovers(out, new Map(rows.map((r) => [r.id, unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY))] as const).filter(([, v]) => v.length)));
+}
+
+/** The longest part of a stretch of a clip that none of these reach, when it is long enough to be a shot. */
+export function inSight(s: { clipId: string; in: number; out: number }, hidden: { clipId: string; start: number; end: number }[]): { in: number; out: number } | null {
+  let parts = [{ in: s.in, out: s.out }];
+  for (const c of hidden) if (c.clipId === s.clipId) parts = parts.flatMap((p) => (c.end <= p.in || c.start >= p.out ? [p] : [{ in: p.in, out: c.start }, { in: c.end, out: p.out }]));
+  const best = parts.reduce((a, b) => (b.out - b.in > a.out - a.in ? b : a), { in: 0, out: 0 });
+  return best.out - best.in >= MIN_CUT_SEC ? { in: r2(best.in), out: r2(best.out) } : null;
+}
+
+/**
+ * What is drawn over the covers, which can't hide it there, without what is hidden: the wall of clips over the opening
+ * (grid.ts), and footage laid over the talking, whoever laid it (a theme lays its own before this request was read).
+ */
+export function overCovers(edl: Edl, rows: { id: string; duration_s?: number | null; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], hides: string[]): Edl {
+  if ((!edl.grid && !edl.broll) || !hides.length) return edl;
+  const hidden = rows.flatMap((r) => unusableSpans(r.card, hides, r.transcript?.words).filter((s) => s.why.startsWith(ASKED_WHY)).map((s) => ({ ...s, clipId: r.id })));
+  if (!hidden.length) return edl;
+  let out = edl;
+  const broll = edl.broll?.flatMap((b) => { const left = inSight(b, hidden); return !left ? [] : left.in === b.in && left.out === b.out ? [b] : [{ ...b, ...left }]; });
+  if (broll && (broll.length !== edl.broll!.length || broll.some((b, i) => b !== edl.broll![i]))) { out = { ...out, broll }; if (!broll.length) delete out.broll; }
+  if (!edl.grid) return out;
+  const grid = clearGrid(edl.grid, rows.map((r) => ({ id: r.id, durationSec: r.duration_s ?? 0 })), (id, from, to) => hidden.some((s) => s.clipId === id && s.start < to && s.end > from));
+  if (grid === edl.grid) return out;
+  if (grid) return { ...out, grid };
+  const { grid: _g, ...rest } = out; void _g;
+  return { ...rest, notes: edl.notes.filter((n) => !n.startsWith(GRID_NOTE)) };
+}
+/** How the note about the wall of clips begins (server.ts): it goes when the wall does. */
+export const GRID_NOTE = "SOCIA laid the opening out as a ";
+
+/** A thing's word in a label, its plural too. `\\b` knows only unaccented letters, so a name with an accent has its own ends. */
+const named = (w: string) => (/^[a-z-]+$/.test(w) ? new RegExp(`\\b${w}s?\\b`) : new RegExp(`(?<!\\p{L})${w}s?(?!\\p{L})`, "u"));
+
 const spoken = (words: TranscriptWord[] | null | undefined, a: number, b: number) => (words ?? []).filter((w) => w.endMs / 1000 > a && w.startMs / 1000 < b).length;
 /**
  * The clip's stretches (clip seconds) that must not be shown: moments of what the prompt said not to show, and
@@ -83,10 +139,11 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
   const out: Span[] = [];
   for (const m of card.moments ?? []) {
     if (!(m.end > m.start) || m.label === "whole clip") continue;
-    const label = m.label.toLowerCase();
+    const label = m.label.normalize("NFC").toLowerCase();
     if (/\b(no|not|without)\b/.test(label)) continue;
-    const hit = terms.map((t) => new RegExp(`\\b${t}s?\\b`).exec(label)?.[0]).find(Boolean);
-    if (hit) out.push({ start: lead(m.start), end: m.end, why: `you asked not to show the ${hit}` });
+    // A thing of several words is in the label when all of them are, in any order: "notebook page", "a page of the notebook".
+    const hit = terms.map((t) => { const found = t.split(" ").map((w) => named(w).exec(label)?.[0]); return found.every(Boolean) ? found.join(" ") : undefined; }).find(Boolean);
+    if (hit) out.push({ start: lead(m.start), end: m.end, why: `${ASKED_WHY}${hit}` });
     else if (m.strength === "weak" && m.end - m.start >= 1 && spoken(words, m.start, m.end) >= 3) out.push({ start: lead(m.start), end: m.end, why: "the picture there can't be used while you talk" });
   }
   return out;
@@ -105,6 +162,8 @@ export function unusableSpans(card: ClipCard | null | undefined, terms: string[]
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** The covers a cut needs for those stretches, in clip time, one per stretch of a clip the cut plays. */
+/** Every showing of a hidden thing is covered, in a video of many clips too (a cut made without the craft guide keeps its old limit, withCovers). */
+const COVERS_MAX = 60;
 export function coversFor(edl: Edl, spans: Map<string, Span[]>): EdlCover[] {
   const used = new Set(edl.segments.map((s) => s.clipId));
   return [...spans].filter(([id]) => used.has(id)).flatMap(([clipId, list]) => list.map((u) => ({ clipId, start: r2(u.start), end: r2(u.end), why: u.why }))).map((c, i) => ({ id: `cover-${i + 1}`, ...c }));
@@ -149,7 +208,10 @@ export function uncoveredShown(edl: Edl, spans: Map<string, Span[]>): { at: numb
 export function withCovers(edl: Edl, spans: Map<string, Span[]>): Edl {
   const add = coversFor(edl, spans).filter((n) => !(edl.covers ?? []).some((c) => c.clipId === n.clipId && c.start <= n.start && c.end >= n.end));
   if (!add.length) return edl;
-  return { ...edl, covers: [...(edl.covers ?? []), ...add].slice(0, 12).map((c, i) => ({ ...c, id: `cover-${i + 1}` })) };
+  // Those over footage the cut plays come first, so a limit never leaves one of them out.
+  const plays = (c: { clipId: string; start: number; end: number }) => edl.segments.some((s) => s.clipId === c.clipId && s.in < c.end && s.out > c.start);
+  const all = [...(edl.covers ?? []), ...add], ordered = edl.read && all.length > COVERS_MAX ? [...all.filter(plays), ...all.filter((c) => !plays(c))] : all;
+  return { ...edl, covers: ordered.slice(0, edl.read ? COVERS_MAX : 12).map((c, i) => ({ ...c, id: `cover-${i + 1}` })) };
 }
 
 // ------------------------------------------------------------------ the brand's own spelling ----
@@ -183,13 +245,19 @@ export function respell(text: string, spellings: string[]): string {
 
 /** The cut with its covers set and the brand's spelling kept in its text, graphics and post caption. Unchanged (the
  *  same object) when there is nothing to do. */
-export function coverAndSpell(edl: Edl, rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], prompt: string | null | undefined, brandName?: string | null): Edl {
-  const terms = hideTerms(prompt);
+export function coverAndSpell(edl: Edl, rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], prompt: string | null | undefined, brandName?: string | null, /** what is hidden on this cut already decided (hidesOf), in place of reading the prompt */ hides?: string[]): Edl {
+  const terms = hides ?? hideTerms(prompt);
   const spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, terms, r.transcript?.words)] as const).filter(([, v]) => v.length));
   const covered = withCovers(edl, spans);
   const spellings = brandSpellings(prompt, brandName);
   if (covered === edl && !spellings.length) return edl;
   return spellings.length ? spelled({ ...covered, spellings }) : covered;
+}
+
+/** Whether a stretch of a clip holds footage that must not be seen: for footage about to be laid over the talking. */
+export function mustNotShow(rows: { id: string; card?: ClipCard | null; transcript?: { words?: TranscriptWord[] | null } | null }[], prompt?: string | null, /** what is hidden on this cut already decided (hidesOf), in place of reading the prompt */ hides?: string[]): (clipId: string, from: number, to: number) => boolean {
+  const terms = hides ?? hideTerms(prompt ?? null), spans = new Map(rows.map((r) => [r.id, unusableSpans(r.card, terms, r.transcript?.words)] as const));
+  return (clipId, from, to) => (spans.get(clipId) ?? []).some((s) => s.start < to && s.end > from);
 }
 
 /** The brand's spelling applied to the cut's text lines, graphics and post caption (captions apply it as they draw). */
@@ -214,7 +282,7 @@ export function coverNote(edl: Edl): string {
 /** Covers from anywhere (the browser, stored JSON), bounded, for clips the cut still has; undefined when none. */
 export function sanitizeCovers(v: unknown, clipIds: Set<string>): EdlCover[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const out = v.slice(0, 12).flatMap((c, i) => {
+  const out = v.slice(0, COVERS_MAX).flatMap((c, i) => {
     const o = c as Partial<EdlCover> | null;
     if (!o || typeof o.clipId !== "string" || !clipIds.has(o.clipId) || typeof o.start !== "number" || typeof o.end !== "number" || !Number.isFinite(o.start) || !Number.isFinite(o.end)) return [];
     const start = Math.max(0, o.start), end = Math.max(0, o.end);

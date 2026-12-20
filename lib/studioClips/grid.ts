@@ -48,6 +48,34 @@ export function gridFromClips(layout: GridLayout, clips: GridClip[], cutSec: num
   return { cols: layout.cols, rows: layout.rows, sec, tiles };
 }
 
+/**
+ * The grid with no tile playing what must not be seen: such a tile starts at another second of its clip, or shows
+ * another clip where that one has no clear stretch. Null when nothing can be shown. The same grid when all were clear.
+ */
+export function clearGrid(grid: EdlGrid, clips: { id: string; durationSec: number }[], hidden: (clipId: string, from: number, to: number) => boolean): EdlGrid | null {
+  const clear = (c: { id: string; durationSec: number }, from: number) => !hidden(c.id, from, Math.min(c.durationSec, from + grid.sec));
+  const byId = new Map(clips.map((c) => [c.id, c]));
+  if (grid.tiles.every((t) => { const c = byId.get(t.clipId); return !c || clear(c, t.in); })) return grid;
+  // Where each clip can start: only seconds from which it plays for as long as the grid is up, or all of a shorter clip.
+  const starts = new Map(clips.filter((c) => c.durationSec > 0.5).map((c) => {
+    const last = Math.max(0, c.durationSec - grid.sec);
+    return [c.id, Array.from({ length: Math.floor(last / 0.5) + 1 }, (_, i) => r1(i * 0.5)).filter((t) => clear(c, t))] as const;
+  }).filter(([, list]) => list.length));
+  if (!starts.size) return null;
+  const used = new Map<string, number>();
+  const taken = (id: string) => used.get(id) ?? 0;
+  const tiles = grid.tiles.map((t) => {
+    const c = byId.get(t.clipId);
+    if (!c || clear(c, t.in)) { used.set(t.clipId, taken(t.clipId) + 1); return t; }
+    const id = starts.has(t.clipId) ? t.clipId : [...starts.keys()].reduce((b, k) => (taken(k) < taken(b) ? k : b));
+    // Spread over what is clear, so one clip shown twice is not the same picture twice where it can be helped.
+    const list = starts.get(id)!, n = taken(id);
+    used.set(id, n + 1);
+    return { clipId: id, in: list[Math.floor(((n * 0.618) % 1) * list.length)] };
+  });
+  return { ...grid, tiles };
+}
+
 /** A stored grid, bounded: only clips still in the project, inside their length. */
 export function sanitizeGrid(v: unknown, durations: Map<string, number>, cutSec: number): EdlGrid | null {
   const o = (v && typeof v === "object" ? v : null) as Record<string, unknown> | null;

@@ -249,7 +249,7 @@ export type SegmentMotion = {
 };
 
 /** A B-roll shot laid over the main picture without its sound (the talking-head themes): a clip range placed at an output time. */
-export type BrollItem = { id: string; clipId: string; in: number; out: number; at: number };
+export type BrollItem = { id: string; clipId: string; in: number; out: number; at: number; /** the spoken words it goes with, only while the cut is being made (overSpeech.ts) */ said?: string };
 
 export const SEGMENT_PURPOSES = ["hook", "context", "development", "payoff", "close"] as const;
 export type SegmentPurpose = (typeof SEGMENT_PURPOSES)[number];
@@ -354,7 +354,7 @@ export type Edl = {
   caption: string;
   notes: string[];
   /** The house-style genre the cut was made as (lib/studioClips/houseStyle.ts); pacing caps follow it. Absent = unclassified. */
-  genre?: HouseGenre;
+  genre?: HouseGenre; /** What kind of video this is and what the viewer stays for, decided by the cut model and read by every later step (lib/editingCraft/read.ts). Absent = not decided. */ read?: import("../editingCraft/read").VideoRead;
   /** Phase C: measured picture and sound corrections (absent until measured). */
   finish?: EdlFinish;
   /** Reduce background noise in the clips' sound (lib/studioClips/cleanSound.ts), done in the browser. On for cuts made since 2026-11-02; absent = off. */
@@ -392,7 +392,7 @@ export type Edl = {
   /** B-roll over the main picture (its sound stays off): the talking-head themes place it, the person moves it. */
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
-  captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition>; /** one place a shot (placeShots.ts): a caption that would sit on a graphic there steps aside for it */ held?: true; /** with held: `from` is the place their request asked for, tried first in every shot */ asked?: true; /** the person said where they go: SOCIA leaves them there */ own?: true };
+  /** The brand saved the soft shadow for its captions: SOCIA never puts another edge on them (captionLight.ts, STUDIO_CRAFT). */ edgeChosen?: true; captionOverrides?: Record<string, CaptionOverride>; /** Where single captions sit when SOCIA moved them off the face on their shot (lib/studioClips/placement.ts), by caption key. */ captionPlaces?: { /** the track place they were set against: they apply only while it still is */ from: import("./style").CaptionPosition; at: Record<string, import("./style").CaptionPosition>; /** one place a shot (placeShots.ts): a caption that would sit on a graphic there steps aside for it */ held?: true; /** with held: `from` is the place their request asked for, tried first in every shot */ asked?: true; /** the person said where they go: SOCIA leaves them there */ own?: true };
   /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
   scenes?: EdlScene[];
   /** The graphic scenes sit behind the person talking, who is cut out of the shot in the browser (lib/studioClips/matte.ts). Absent = in front. */
@@ -709,7 +709,7 @@ export type BuildPlayerData = {
   /** SOCIA directs: making a video measures where the head is in the footage it shows (placeCut.ts). */
   measureHeads?: true;
   /** SOCIA designs this video's moments first (lib/motionSpec, STUDIO_MOTION_SPEC=1): its first check is due and none are designed yet. */
-  motionDesign?: true;
+  motionDesign?: true; /** The make screen runs those designs itself, before SOCIA's check of the finished video (components/studio/designMade.ts). */ designFirst?: true;
 };
 
 export type MusicUnserved = { trackId: string; reason: "cannot_verify" | "not_available" };

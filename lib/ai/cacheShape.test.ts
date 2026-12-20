@@ -70,6 +70,20 @@ describe("Build from Clips: a clip's card", () => {
 });
 
 describe("the editor's chat (Edit by instruction)", () => {
+  it("reads what must not be seen only when asked to, with the same cached instructions, and hands on plain names", async () => {
+    const says = (x: object) => create.mockResolvedValueOnce({ stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify({ ops: [], reply: "Done", ...x }) }] });
+    says({ unseen: { hide: ["dough"], show: [] } });
+    const plain = await opsFor("make it faster", "Cut 1", "u1"), before = sent();
+    expect(plain.unseen).toBeUndefined();
+    expect(JSON.stringify(before.messages)).not.toContain("unseen");
+    says({ unseen: { hide: ["The Dough", 4], show: ["Notebook"] } });
+    const told = await opsFor("make it faster", "Cut 1", "u1", { typed: "leave the dough out, I like the notebook now", hidden: ["notebook"], shows: ["kneading dough"] }), after = create.mock.calls.at(-1)![0] as typeof before;
+    expect(told.unseen).toEqual({ hide: ["dough"], show: ["notebook"] });
+    expect(after.system).toEqual(before.system);
+    expect(JSON.stringify(after.messages)).toContain("Not shown now: notebook. SOCIA saw in the footage: kneading dough.");
+    says({});
+    expect((await opsFor("x", "Cut 1", "u1", { typed: "x", hidden: [], shows: [] })).unseen).toBeUndefined();
+  });
   it("caches the instructions; the cut and what the person said come after the breakpoint", async () => {
     create.mockResolvedValueOnce({ stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: '{"ops":[],"reply":"Done"}' }] });
     await opsFor("make cut 2 shorter", "Cut 1: 0 to 3 s, the oven", "u1");

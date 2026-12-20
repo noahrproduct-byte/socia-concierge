@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { muteSilentShots, shotHasSpeech, shotSoundNote } from "./shotSound";
+import { ROOM_HEARD, SHOT_SOUND_NOTE, muteSilentShots, shotHasSpeech, shotSoundNote } from "./shotSound";
 import { cutSpeaks } from "../music/taste";
 import type { Edl, TranscriptWord } from "./types";
 
@@ -49,6 +49,16 @@ describe("muteSilentShots", () => {
     expect(shotSoundNote(0)).toBe("");
     expect(shotSoundNote(1)).toMatch(/the one shot/);
     expect(shotSoundNote(3)).toMatch(/3 shots/);
+    for (const low of [false, true]) expect(shotSoundNote(3, low)).toMatch(SHOT_SOUND_NOTE);
+    expect(shotSoundNote(3, true)).toContain("turned down");
+  });
+  it("never leaves a shot dead silent where the kind of video was read: the place stays, under the talking (climbing Reel, 2026-12-18)", () => {
+    const cut = (carrier: string) => ({ ...edl([seg("s1", "talk", 1.8, 4), seg("s2", "rug", 0, 2), seg("s3", "weave", 0, 2, { volume: 0 })]), read: { kind: "day", carrier, aim: "", why: "" } }) as Edl;
+    const action = muteSilentShots(cut("action"), words), said = muteSilentShots(cut("words"), words);
+    expect(action.edl.segments.map((s) => s.volume)).toEqual([undefined, ROOM_HEARD, 0]);
+    expect(action).toMatchObject({ muted: 1, low: true });
+    expect(said.edl.segments[1].volume).toBeGreaterThan(0);
+    expect(said.edl.segments[1].volume).toBeLessThan(ROOM_HEARD);
   });
 });
 

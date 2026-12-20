@@ -17,7 +17,8 @@ import { afterEdit } from "./director";
 import { trustedWords } from "./speechTrust";
 import { sfxClips } from "./audioOps";
 import { sfxOf } from "./sfxLibrary";
-import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers } from "./oneClip";
+import { hideTerms, respell, spelled, uncoveredShown, unusableSpans, withCovers, hidesKept } from "./oneClip";
+import { askedToHide } from "@/lib/editingCraft/unseen";
 import { storedAskedOf } from "./briefParts";
 import { boxUnreadable, readableBox } from "./captionContrast";
 import { asksCleanLook, asksKeepAll, bareCovers, cameraMoments, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
@@ -30,6 +31,12 @@ import { outputSpans } from "./outputTime";
 import { timeline } from "./timeline";
 import { setClip, removeClip, moveClip } from "./audioMix";
 import { clipLabel, type ClipCard, type Edl, type TranscriptWord } from "./types";
+
+/** What must not be seen on this cut: as it stands now where the kind of video was read, since they may have asked to see it again; else from its request. */
+const hiddenOn = (edl: Edl): string[] => {
+  const asked = edl.brief ? storedAskedOf(edl.brief) : null;
+  return edl.read ? hidesKept(edl) ?? askedToHide(asked) : hideTerms(asked);
+};
 
 export type ReviewClip = {
   id: string; position: number; durationSec: number;
@@ -133,8 +140,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   }
   // Footage that must not be seen (the person asked not to show it, or nobody could use it; oneClip.ts) still shown
   // somewhere: each stretch said, and covered by the repair while the voice plays on.
-  const asked = edl.brief ? storedAskedOf(edl.brief) : null;
-  const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked), c.words)] as const).filter(([, v]) => v.length));
+  const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hiddenOn(edl), c.words)] as const).filter(([, v]) => v.length));
   uncoveredShown(edl, spans).forEach((u, i) => out.push({ id: `footage-shown-${i + 1}`, area: "picture", text: `Footage ${u.why.startsWith("you asked") ? "you asked not to show" : "that can't be used"} plays from ${r1(u.at)}s to ${r1(u.end)}s`, at: u.at }));
   // The brand's own spelling, in the text and graphics added after the cut was made.
   if (edl.spellings?.length) {
@@ -143,6 +149,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   }
   // What the person's words ask of the whole video (keepWords.ts): every word kept, a new beat over covered footage,
   // one clean look.
+  const asked = edl.brief ? storedAskedOf(edl.brief) : null;
   const talking = clips.map((c) => ({ id: c.id, words: trustedWords(c.words ?? []), durationSec: c.durationSec }));
   if (asksKeepAll(asked)) {
     const n = wordsCut(edl, talking).reduce((a, m) => a + m.words.length, 0);
@@ -204,8 +211,7 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
   const fixed: string[] = [];
   // Every stretch of footage that must not be seen, covered at once (one cover over neighbouring stretches).
   if (findings.some((f) => f.id.startsWith("footage-shown-"))) {
-    const asked = edl.brief ? storedAskedOf(edl.brief) : null;
-    const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hideTerms(asked), c.words)] as const).filter(([, v]) => v.length));
+    const spans = new Map(clips.map((c) => [c.id, unusableSpans(c.card, hiddenOn(edl), c.words)] as const).filter(([, v]) => v.length));
     out = withCovers(out, spans);
     fixed.push("footage that shouldn't be seen is covered while the voice plays");
   }

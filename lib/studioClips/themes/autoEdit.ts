@@ -10,6 +10,7 @@
 //   6. cuts moved onto the music's beat when the theme asks and a beat is known.
 // Everything it decides is ordinary EDL data the person can change on the
 // timeline afterwards. Pure, unit-tested (autoEdit.test.ts).
+import { heardAs } from "../teach";
 import type { ClipForEdl } from "../edl";
 import { edlDurationSec } from "../edl";
 import { sentences } from "../speech";
@@ -18,6 +19,8 @@ import { varyJumpCuts } from "../jumpCuts";
 import { cleanPunches } from "../punch";
 import { findTakes } from "../takes";
 import { settleCut } from "../cutCheck";
+import { losesWords, repeatsWords } from "../heardWords";
+import { hidesKept, inSight } from "../oneClip";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
 import type { BrollItem, BuildSource, ClipStory, Edl, EdlSegment, TranscriptWord } from "../types";
@@ -85,10 +88,12 @@ export function trimSilences(edl: Edl, words: AutoEditContext["words"], threshol
 export type Hook = { clipId: string; start: number; end: number; text: string; segmentIndex: number };
 
 /** The strongest spoken line in the cut: the first short sentence with a number, a question or a hook word; else the first short sentence. */
-export function detectHook(edl: Pick<Edl, "segments">, words: AutoEditContext["words"]): Hook | null {
+export function detectHook(edl: Pick<Edl, "segments" | "read">, words: AutoEditContext["words"]): Hook | null {
   let fallback: Hook | null = null;
   for (let i = 0; i < edl.segments.length; i++) {
     const s = edl.segments[i];
+    // A line nobody hears opens nothing (STUDIO_CRAFT: shots are chosen to play silent there).
+    if (edl.read && s.volume === 0) continue;
     const ws = wordsIn(s, words);
     if (ws.length < 3) continue;
     for (const [a, b] of sentences(ws)) {
@@ -147,9 +152,14 @@ export function paceBroll(edl: Edl, words: AutoEditContext["words"], brollSec: n
  */
 export function overlayBroll(edl: Edl, words: AutoEditContext["words"], brollSec: number): { edl: Edl; placed: number } {
   const talking = edl.segments.filter((s) => speaks(s, words));
-  const silent = edl.segments.filter((s) => !speaks(s, words));
+  // B-roll is drawn over the covers, so only what a cover leaves in sight may become B-roll; a shot covered all through
+  // stays in the main picture under its cover. Where the craft guide is on: it read the cut, or keeps what it hides.
+  const covers = edl.read || hidesKept(edl) ? edl.covers ?? [] : [];
+  const seen = (s: EdlSegment) => (covers.some((c) => c.clipId === s.clipId) ? inSight(s, covers) : s);
+  const quiet = edl.segments.filter((s) => !speaks(s, words)), silent = quiet.flatMap((s) => { const x = seen(s); return x ? [{ ...s, in: x.in, out: x.out }] : []; });
   if (!talking.length || !silent.length) return { edl, placed: 0 };
-  const main = { ...edl, segments: talking.map((s, i) => ({ ...s, role: i === 0 ? ("opener" as const) : i === talking.length - 1 && talking.length >= 3 ? ("ending" as const) : ("body" as const) })) };
+  const stay = edl.segments.filter((s) => talking.includes(s) || !seen(s));
+  const main = { ...edl, segments: stay.map((s, i) => ({ ...s, role: i === 0 ? ("opener" as const) : i === stay.length - 1 && stay.length >= 3 ? ("ending" as const) : ("body" as const) })) };
   const total = edlDurationSec(main);
   const broll: BrollItem[] = [];
   let at = BROLL_FIRST_SEC, n = 0;
@@ -166,12 +176,12 @@ export function overlayBroll(edl: Edl, words: AutoEditContext["words"], brollSec
   return { edl: { ...main, broll }, placed: broll.length };
 }
 
-/** Consecutive pieces of one clip that touch (the next starts where the last ended, a hard cut between) joined into one. */
+/** Consecutive pieces of one clip that touch (the next starts where the last ended, a hard cut between) joined into one. Where the kind of video was read, a silent part and one that is heard stay two: joined, a line would go silent, or be heard that was not to be. */
 export function joinContiguous(edl: Edl): Edl {
   const segments: EdlSegment[] = [];
   for (const s of edl.segments) {
     const prev = segments[segments.length - 1];
-    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition) {
+    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && heardAs(prev) !== heardAs(s))) {
       segments[segments.length - 1] = { ...prev, out: s.out, role: prev.role === "opener" ? "opener" : s.role === "ending" ? "ending" : prev.role, punches: cleanPunches([...(prev.punches ?? []), ...(s.punches ?? [])], prev.in, s.out) };
       continue;
     }
@@ -253,12 +263,19 @@ export function twoActs(edl: Edl, clips: ClipForEdl[]): { edl: Edl; applied: boo
   return { edl: { ...edl, segments }, applied: true };
 }
 
+const brollNote = (n: number) => `${n} B-roll shot${n === 1 ? "" : "s"} laid over the speech.`;
+/** The notes with that count as the saved cut has it: the save leaves out footage that must not be seen (oneClip.ts overCovers). */
+export const brollNotes = (notes: string[], edl: Edl): string[] => notes.flatMap((n) => (!hidesKept(edl) || !/^\d+ B-roll shots? laid over the speech\.$/.test(n) ? [n] : edl.broll?.length ? [brollNote(edl.broll.length)] : []));
+
 export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEditResult {
   const notes: string[] = [];
   let out: Edl = edl;
+  // Where the kind of video was read, a step of the theme that would take out a word that is heard is not taken (STUDIO_CRAFT).
+  const byId = new Map(ctx.clips.map((c) => [c.id, c]));
+  const keepsWords = (next: Edl) => !edl.read || !losesWords(out.segments, next.segments, byId);
   if (theme.pacing.acts) {
     const acts = twoActs(out, ctx.clips);
-    if (acts.applied) { out = acts.edl; notes.push("Two acts: the making first, then the enjoying, a light leak at the change. Your own words on screen stay as they are."); }
+    if (acts.applied && keepsWords(acts.edl)) { out = acts.edl; notes.push("Two acts: the making first, then the enjoying, a light leak at the change. Your own words on screen stay as they are."); }
     else notes.push("The clips don't show both the making and the enjoying, so the cut keeps its order.");
   }
   // Two takes of one line never both play: the cleanest stays.
@@ -269,22 +286,23 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   // one muted clip put captions over a whole food Reel.
   out = captionsForSpeech(out, theme, ctx.words);
   const dead = trimSilences(out, ctx.words, theme.pacing.silenceSec);
-  if (dead.count) { out = dead.edl; notes.push(`${dead.seconds}s of dead air trimmed (${dead.count} pause${dead.count === 1 ? "" : "s"}).`); }
+  if (dead.count && keepsWords(dead.edl)) { out = dead.edl; notes.push(`${dead.seconds}s of dead air trimmed (${dead.count} pause${dead.count === 1 ? "" : "s"}).`); }
   if (theme.pacing.hook) {
     const hook = detectHook(out, ctx.words);
     const alreadyFirst = hook && hook.segmentIndex === 0 && Math.abs(out.segments[0].in - hook.start) < 0.3;
     // The spoken hook opens the cut; the theme never writes it on screen (pullHookToFront).
-    if (hook && !alreadyFirst) { out = pullHookToFront(out, hook); notes.push(`Opens on “${hook.text}”.`); }
+    const opened = hook && !alreadyFirst ? pullHookToFront(out, hook) : null;
+    if (hook && opened && keepsWords(opened) && !(edl.read && opened === out)) { out = opened; notes.push(`Opens on “${hook.text}”.`); }
   }
   if (theme.motion.alternateZoom) {
     const over = overlayBroll(out, ctx.words, theme.motion.brollSec);
-    if (over.placed) { out = over.edl; notes.push(`${over.placed} B-roll shot${over.placed === 1 ? "" : "s"} laid over the speech.`); }
+    if (over.placed && keepsWords(over.edl)) { out = over.edl; notes.push(brollNote(over.placed)); }
   }
   const paced = paceBroll(out, ctx.words, theme.motion.brollSec, theme.pacing.maxClipSec);
-  if (paced.trimmed) { out = paced.edl; notes.push(`${paced.trimmed} shot${paced.trimmed === 1 ? "" : "s"} cut to the theme's beat.`); }
+  if (paced.trimmed && keepsWords(paced.edl)) { out = paced.edl; notes.push(`${paced.trimmed} shot${paced.trimmed === 1 ? "" : "s"} cut to the theme's beat.`); }
   if (theme.motion.beatSync && ctx.beat && out.segments.length > 1) {
     const r = alignToBeats(out, ctx.clips, ctx.beat);
-    if (r.moved) { out = r.edl; notes.push(`${r.moved} cut${r.moved === 1 ? "" : "s"} moved onto the beat.`); }
+    if (r.moved && keepsWords(r.edl)) { out = r.edl; notes.push(`${r.moved} cut${r.moved === 1 ? "" : "s"} moved onto the beat.`); }
   }
   // Two pieces of one clip that follow on exactly (the hook pulled out of the middle of a shot leaves its
   // neighbours touching) are one shot again; pieces with a real gap read as a jump cut, and every other
@@ -293,10 +311,12 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   // SOCIA listens to its own check: repair and check again until the cut is clean (lib/studioClips/cutCheck.ts).
   const settled = settleCut(out, ctx.clips);
   out = settled.edl;
+  // A repair can bring the opening line back where it was taken from: said twice, it stays in its own place instead.
+  if (edl.read && theme.pacing.hook && repeatsWords(edl.segments, out.segments, byId)) return autoEdit(edl, { ...theme, pacing: { ...theme.pacing, hook: false } }, ctx);
   if (settled.fixed.length) notes.push(`Checked and fixed: ${settled.fixed.slice(0, 3).join("; ")}${settled.fixed.length > 3 ? ` and ${settled.fixed.length - 3} more` : ""}.`);
   // The voice carries a cut with speech: shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, ctx.words);
-  if (quiet.muted) { out = quiet.edl; notes.push(shotSoundNote(quiet.muted)); }
+  if (quiet.muted) { out = quiet.edl; notes.push(shotSoundNote(quiet.muted, quiet.low)); }
   const varied = varyJumpCuts(out);
   if (varied.changed) out = varied.edl;
   return { edl: out, notes };

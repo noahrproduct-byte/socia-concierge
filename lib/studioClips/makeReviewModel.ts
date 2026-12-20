@@ -66,12 +66,15 @@ export type LookAsk = {
   sound: string[];
   frames: LabelledFrame[];
   before?: { issues: MakeIssue[]; applied: string[] } | null;
+  /** what this kind of video has to do and what goes wrong in it (lib/editingCraft/guide.ts reviewCraft) */
+  craft?: string;
 };
 
 /** The message for one look. */
 export function makeReviewMessage(a: LookAsk) {
   const head = [
     a.asked.trim() ? `What they asked for:\n"""${a.asked.trim().slice(0, 4000)}"""` : "They gave no request beyond the footage: judge it as a post that has to work on its own.",
+    a.craft ? `From the editor's own guide, not from the person:\n${a.craft}` : "",
     a.spoken.length ? `What is said, with its times in the video:\n${a.spoken.join("\n")}` : "No one talks in this video.",
     `The finished cut:\n${a.description}`,
     a.events.length ? `What happens when:\n${a.events.join("\n")}` : "",

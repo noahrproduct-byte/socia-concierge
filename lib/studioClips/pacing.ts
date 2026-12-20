@@ -92,6 +92,10 @@ function actionEnd(clip: ClipForEdl, a: number, b: number): number {
   return end > a + MIN ? end : b;
 }
 
+/** How much footage a second on screen runs through: a 10 s build at double speed is 5 s to the viewer. Only for a cut
+ *  whose kind was read (STUDIO_CRAFT); any other is measured by its footage, as before. */
+const playedAt = (edl: Edl, s: Pick<EdlSegment, "motion">): number => (edl.read ? Math.max(1, s.motion?.speed?.rate ?? 1) : 1);
+
 export type PacingChange = { segmentId: string; what: string };
 
 /**
@@ -99,7 +103,7 @@ export type PacingChange = { segmentId: string; what: string };
  * rules, and one line per change for the cut's notes. Idempotent: a cut that
  * already follows the rules comes back unchanged.
  */
-export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes: PacingChange[] } {
+export function applyPacing(edl: Edl, clips: ClipForEdl[], /** a silence that shows something (lib/editingCraft/silence.ts): it is not trimmed off */ shows: ((clipId: string, from: number, to: number) => boolean) | null = null): { edl: Edl; changes: PacingChange[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const P = pacingRules(edl);
   const changes: PacingChange[] = [];
@@ -112,18 +116,20 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[]): { edl: Edl; changes:
     const label = clipLabel(clip.position);
     // Start on the action, stop when the sound stops.
     const quiet = Boolean(s.intent?.pause);
-    const inT = quiet ? s.in : actionStart(clip, s.in, s.out);
+    const started = quiet ? s.in : actionStart(clip, s.in, s.out), inT = shows?.(s.clipId, s.in, started) ? s.in : started;
     if (inT > s.in + 0.05) { changes.push({ segmentId: s.id, what: `${label} starts at ${inT.toFixed(1)}s, where the sound starts, instead of ${s.in.toFixed(1)}s.` }); s.in = inT; }
-    const outT = quiet ? s.out : actionEnd(clip, s.in, s.out);
+    const ended = quiet ? s.out : actionEnd(clip, s.in, s.out), outT = shows?.(s.clipId, ended, s.out) ? s.out : ended;
     if (outT < s.out - 0.05) { changes.push({ segmentId: s.id, what: `${label} ends at ${outT.toFixed(1)}s, after its last sound, instead of ${s.out.toFixed(1)}s.` }); s.out = outT; }
     // No cut drags.
     const genreCap = edl.genre ? PACING.genreSilentMaxSec[edl.genre] : undefined;
     const cap = hasSpeech(clip, s) ? Math.max(PACING.speechMaxSec, genreCap ?? 0) : (genreCap ?? PACING.silentMaxSec);
     const isOpener = i === 0;
     // A one-take skit IS its opener: the hold before the payoff is the point, so the opener cap doesn't apply.
-    const openerCap = isOpener && !hasSpeech(clip, s) && !genreCap ? Math.min(cap, PACING.openerMaxSec) : cap;
+    const openerCap = (isOpener && !hasSpeech(clip, s) && !genreCap ? Math.min(cap, PACING.openerMaxSec) : cap) * playedAt(edl, s);
     // A shot the director holds for a reason runs as long as it was given (director.ts).
-    if (!s.intent?.hold && s.out - s.in > openerCap + 0.05) {
+    // Nor is what somebody is still saying cut off (STUDIO_CRAFT): the pauses come out next, and the length asked for holds the whole.
+    const stillTalking = Boolean(edl.read) && wordsIn(clip, s.in + openerCap, s.out).length > 0;
+    if (!s.intent?.hold && !stillTalking && s.out - s.in > openerCap + 0.05) {
       const target = snapTime(s.in + openerCap, clip, "out");
       const out = target > s.in + MIN ? target : r2(s.in + openerCap);
       changes.push({ segmentId: s.id, what: `${label} shortened to ${(out - s.in).toFixed(1)}s so it doesn't drag.` });
@@ -172,7 +178,7 @@ export function pacingReport(edl: Edl, clips: ClipForEdl[], beat?: { bpm: number
   const tl = timeline(edl);
   // A continuous take with punch-ins reads as its pieces (lib/studioClips/punch.ts).
   const segs = edl.segments.flatMap((s) => (s.punches?.length ? punchPieces(s).map((p) => ({ ...s, in: p.in, out: p.out })) : [s]));
-  const lens = segs.map((s) => s.out - s.in);
+  const lens = segs.map((s) => (s.out - s.in) / playedAt(edl, s));
   const avg = lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length : 0;
   const parts: PacingPart[] = [];
 
@@ -192,7 +198,7 @@ export function pacingReport(edl: Edl, clips: ClipForEdl[], beat?: { bpm: number
     const ok = avg >= paceFloor - 0.05 && avg <= (paceCap ?? PACING.averageCutSec[1]) + 0.05;
     parts.push({ id: "pace", label: "Short-form pace", ok, detail: `${segs.length} cut${segs.length === 1 ? "" : "s"} averaging ${avg.toFixed(1)}s.` });
     const genreCap = edl.genre ? PACING.genreSilentMaxSec[edl.genre] : undefined;
-    const dragging = segs.filter((s) => s.out - s.in > (hasSpeech(byId.get(s.clipId), s) ? Math.max(PACING.speechMaxSec, genreCap ?? 0) : (genreCap ?? PACING.silentMaxSec)) + 0.05);
+    const dragging = segs.filter((s) => (s.out - s.in) / playedAt(edl, s) > (hasSpeech(byId.get(s.clipId), s) ? Math.max(PACING.speechMaxSec, genreCap ?? 0) : (genreCap ?? PACING.silentMaxSec)) + 0.05);
     parts.push({ id: "drag", label: "No cut drags", ok: !dragging.length, detail: dragging.length ? `${dragging.map((s) => `${clipLabel(byId.get(s.clipId)?.position ?? 0)} (${(s.out - s.in).toFixed(1)}s)`).join(", ")} run${dragging.length === 1 ? "s" : ""} longer than a viewer waits.` : `The longest cut is ${Math.max(...lens).toFixed(1)}s.` });
     const ending = segs[segs.length - 1];
     const endLen = ending.out - ending.in;
