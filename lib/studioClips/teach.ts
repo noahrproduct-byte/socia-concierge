@@ -178,7 +178,8 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       // Where it would have cut stays as a punch-in, so the take keeps its rhythm (lib/studioClips/punch.ts).
       const punches = joinedPunches(prev, s, prev.out);
       if (punches.length) merged.punches = punches; else delete merged.punches;
-      if (sound) { merged.sound = true; delete merged.volume; }
+      // Two parts both chosen to be silent stay silent, whichever of them was for its action sound.
+      if (sound) { merged.sound = true; if (!(heardApart && heardAs(prev) === "off" && heardAs(s) === "off")) delete merged.volume; }
       if (heardApart) { const tail = joinedTail(prev, s, merged.out); if (tail) merged.voiceTail = tail; else delete merged.voiceTail; }
       out[out.length - 1] = merged;
       continue;

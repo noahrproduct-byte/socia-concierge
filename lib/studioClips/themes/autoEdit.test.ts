@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { autoEdit, brollNotes, detectHook, dropRepeatTakes, joinContiguous, overlayBroll, paceBroll, pullHookToFront, trimSilences } from "./autoEdit";
 import { THEMES, themeById } from "./index";
 import type { ClipForEdl } from "../edl";
-import type { Edl, TranscriptWord } from "../types";
+import type { Edl, TranscriptWord, EdlSegment } from "../types";
 import { edlDurationSec } from "../edl";
 
 const w = (text: string, s: number, e: number): TranscriptWord => ({ text, startMs: Math.round(s * 1000), endMs: Math.round(e * 1000), confidence: 1 });
@@ -170,6 +170,16 @@ describe("joinContiguous", () => {
     for (const theme of THEMES) expect([theme.id, said(autoEdit(e, theme, { clips, words }).edl)]).toEqual([theme.id, said(e)]);
     // With the kind not read they join as they always did.
     expect(joinContiguous({ ...e, read: undefined }).segments).toHaveLength(2);
+  });
+  it("keeps a sped-up stretch and the words after it apart, and never joins a line at the quieter level", () => {
+    const read = { kind: "food", also: "", carrier: "words", aim: "T", why: "T", hide: [], quiet: [] } as unknown as Edl["read"];
+    const seg = (id: string, a: number, b: number, more: Partial<EdlSegment> = {}): EdlSegment => ({ id, clipId: "talk", in: a, out: b, role: "body", note: "", ...more });
+    const at = (e: Edl) => joinContiguous(e).segments.map((x) => `${x.in}-${x.out}@${x.volume ?? 1}x${x.motion?.speed?.rate ?? 1}${x.voiceTail ? "+" + x.voiceTail : ""}`);
+    const fast = { ...edl, read, segments: [seg("1", 1.5, 5.9, { intent: { speed: "the wait" }, motion: { speed: { rate: 1.6, rampSec: 0 } } }), seg("2", 5.9, 9.8)] } as Edl;
+    expect(at(fast)).toEqual(["1.5-5.9@1x1.6", "5.9-9.8@1x1"]);
+    expect(at({ ...fast, read: undefined })).toEqual(["1.5-9.8@1x1.6"]);
+    // Too short to meet on its own: one shot, at the line's level, still carrying the voice the second part had.
+    expect(at({ ...edl, read, segments: [seg("1", 0.4, 0.8, { volume: 0.3 }), seg("2", 0.8, 6.04, { voiceTail: 0.5 })] } as Edl)).toEqual(["0.4-6.04@1x1+0.5"]);
   });
   it("where the kind was read, a line too short to open on is not said to open the cut", () => {
     const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], short = [w("Never", 5.6, 5.85), w("rush.", 5.85, 6.1), ...Array.from({ length: 12 }, (_, i) => w(i === 11 ? "sauce." : "slow", 6.4 + i * 0.35, 6.7 + i * 0.35))];

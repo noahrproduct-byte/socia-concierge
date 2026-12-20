@@ -138,7 +138,14 @@ shown, so the check never saw them. Footage could not play over someone talking 
   it stays down, the picture runs through; every word of the closing shot is heard after a typed trim and after a theme; the
   earlier cases are unchanged to the frame; with the switch off, saves match af28fe62. Its one note, a single-shot cut still
   marked as opening on a look ahead, is fixed: a save keeps the mark only while a later shot shows that moment.
-- [ ] Twentieth independent review (of 66d95f0c, then the mark fix), before the switch is turned on.
+- [x] Twentieth independent review passed 66d95f0c: no High or Medium finding from this work; a heard word turned down at a join
+  went from 2,500 to 2,900 per step on main to 0 in 12,000 made-up cuts. Its one Medium, older than this work, is fixed: a theme
+  joined a stretch sped up for a reason to the words right after it, so they played fast (`joinContiguous` now keeps parts with
+  their own reasons or speeds apart, and joins at the louder level with the voice of both). So is an older bug that change made
+  easier to reach: two silent parts of one take, one for its action sound, joined into one shot that was heard. On the
+  reviewer's harshest made-up cuts: words lost in that join 43 to 0, silent lines heard after a theme 42 to 30, in the repairs
+  63 to 10.
+- [ ] Targeted re-check of the last three commits, full suite and build, before the follow-up PR.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -170,6 +177,9 @@ was first opened in the editor now run for every video made, so they are also pa
   at once, and they are not told (as before this work).
 - A theme that opens on a line from the closing shot moves that line to the front; every word is still heard.
 - The note about the joins SOCIA chose can name a dissolve that a later step made a hard cut (as before this work).
+- The look-ahead mark goes with its shot: swapped to another clip by hand, or joined to the payoff by a theme, a later repeat of
+  that shot is not reported. Every word is still heard.
+- A person's volume above 100% on a shot for its action sound is set back to 100% when it is joined (as before this work).
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

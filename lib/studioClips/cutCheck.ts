@@ -376,7 +376,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       const sound = Boolean(prev.sound || s.sound);
       const punches = joinedPunches(prev, s, prev.out);
       smooth[smooth.length - 1] = { ...(edl.read ? atLouder(prev, prev, s) : prev), out: s.out, role: s.role === "ending" ? "ending" : prev.role, ...(sound ? { sound: true } : {}), ...(punches.length ? { punches } : {}) };
-      if (sound) delete smooth[smooth.length - 1].volume;
+      if (sound && !(edl.read && heardAs(prev) === "off" && heardAs(s) === "off")) delete smooth[smooth.length - 1].volume;
       if (edl.read) { const tail = joinedTail(prev, s, s.out); if (tail) smooth[smooth.length - 1].voiceTail = tail; else delete smooth[smooth.length - 1].voiceTail; }
       fixed.push(`played ${label(s.clipId)} ${fmtClock(prev.in)} to ${fmtClock(s.out)} through as one shot instead of skipping a second inside it`);
     } else {

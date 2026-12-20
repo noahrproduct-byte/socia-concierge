@@ -218,5 +218,8 @@ describe("shots put in another order (joinReordered)", () => {
     const two: EdlSegment[] = [seg("1", "a", 1, 4.5, { volume: 0.08 }), seg("2", "a", 4.6, 9.8)];
     expect(joinContinuous(two.map((s) => ({ ...s })), undefined, true).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`)).toEqual(["1-4.6@0.08", "4.6-9.8@1"]);
     expect(joinContinuous(two.map((s) => ({ ...s }))).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`)).toEqual(["1-9.8@0.08"]);
+    // Two silent parts, one of them for its action sound, stay silent once joined.
+    const mute: EdlSegment[] = [seg("1", "a", 1, 4, { volume: 0 }), seg("2", "a", 4, 8, { volume: 0, sound: true })];
+    expect(joinContinuous(mute.map((s) => ({ ...s })), undefined, true).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`)).toEqual(["1-8@0"]);
   });
 });

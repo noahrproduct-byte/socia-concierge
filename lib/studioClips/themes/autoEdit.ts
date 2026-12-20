@@ -10,7 +10,8 @@
 //   6. cuts moved onto the music's beat when the theme asks and a beat is known.
 // Everything it decides is ordinary EDL data the person can change on the
 // timeline afterwards. Pure, unit-tested (autoEdit.test.ts).
-import { heardAs, meetAtLevels } from "../teach";
+import { atLouder, heardAs, meetAtLevels } from "../teach";
+import { apart } from "../director";
 import type { ClipForEdl } from "../edl";
 import { edlDurationSec } from "../edl";
 import { sentences } from "../speech";
@@ -19,7 +20,7 @@ import { varyJumpCuts } from "../jumpCuts";
 import { cleanPunches } from "../punch";
 import { findTakes } from "../takes";
 import { settleCut } from "../cutCheck";
-import { losesWords, played, repeatsWords } from "../heardWords";
+import { joinedTail, losesWords, played, repeatsWords } from "../heardWords";
 import { hidesKept, inSight } from "../oneClip";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
@@ -179,13 +180,20 @@ export function overlayBroll(edl: Edl, words: AutoEditContext["words"], brollSec
   return { edl: { ...main, broll }, placed: broll.length };
 }
 
-/** Consecutive pieces of one clip that touch (the next starts where the last ended, a hard cut between) joined into one. Where the kind of video was read, a silent part and one that is heard stay two: joined, a line would go silent, or be heard that was not to be. */
+/**
+ * Consecutive pieces of one clip that touch (the next starts where the last ended, a hard cut between) joined into one. Where the
+ * kind of video was read, a silent part and one that is heard stay two: joined, a line would go silent, or be heard that was not
+ * to be. So do two with reasons or speeds of their own (a sped-up stretch joined to the words after it played them fast), and
+ * two at different levels that can meet; joined all the same, the shot is as loud as the louder part and keeps the voice of both.
+ */
 export function joinContiguous(edl: Edl): Edl {
   const segments: EdlSegment[] = [];
   for (const s of edl.segments) {
     const prev = segments[segments.length - 1];
-    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && (heardAs(prev) !== heardAs(s) || meetAtLevels(prev, s)))) {
-      segments[segments.length - 1] = { ...prev, out: s.out, role: prev.role === "opener" ? "opener" : s.role === "ending" ? "ending" : prev.role, punches: cleanPunches([...(prev.punches ?? []), ...(s.punches ?? [])], prev.in, s.out) };
+    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && (heardAs(prev) !== heardAs(s) || meetAtLevels(prev, s) || apart(prev, s) || (prev.motion?.speed?.rate ?? 1) !== (s.motion?.speed?.rate ?? 1)))) {
+      const tail = edl.read ? joinedTail(prev, s, s.out) : prev.voiceTail;
+      const { voiceTail: _v, ...was } = edl.read ? atLouder(prev, prev, s) : prev; void _v;
+      segments[segments.length - 1] = { ...was, ...(tail ? { voiceTail: tail } : {}), out: s.out, role: prev.role === "opener" ? "opener" : s.role === "ending" ? "ending" : prev.role, punches: cleanPunches([...(prev.punches ?? []), ...(s.punches ?? [])], prev.in, s.out) };
       continue;
     }
     segments.push(s);
