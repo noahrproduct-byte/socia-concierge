@@ -890,10 +890,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [outcomeTick, setOutcomeTick] = useState(0);
   /** Whether the plan's Calendar posts have been read: the summary never counts a piece as waiting before then. */
   const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
+  const outcomePlan = useRef<string | null>(null);
   useEffect(() => {
-    if (!planId) { setOutcome(null); setOutcomeRead("ok"); return; }
-    // Another plan (or a refresh): forget what was read, so no piece is counted from the old plan's Calendar.
-    setOutcome(null); setOutcomeRead("loading");
+    if (!planId) { outcomePlan.current = null; setOutcome(null); setOutcomeRead("ok"); return; }
+    // Another plan: forget what was read, so no piece is counted from the old plan's Calendar. A refresh of the same plan
+    // keeps its last reading until the new one arrives (the animated maker reads which days to skip from it).
+    if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setOutcomeRead("loading"); }
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
