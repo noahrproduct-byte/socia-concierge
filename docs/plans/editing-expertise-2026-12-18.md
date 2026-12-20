@@ -93,7 +93,64 @@ shown, so the check never saw them. Footage could not play over someone talking 
   another shot says. Fixed (heardWords.ts counts a voice carried over the next shot as heard), with three it found that main has
   too: a cutaway in the middle of a sentence, a save that trimmed a word to fit a length, and "Opens on" for a line that was not moved.
 - [x] Full suite on 31139539: 8,210 passed, 1 skipped; types and lint clean.
-- [ ] Fifteenth independent review (of 31139539), then qa.
+- [x] Merged 2026-12-20 as PR #632 on Noah's word, switch unset, while the fifteenth review was running.
+- [x] Fifteenth independent review failed 31139539 on two medium findings, both only with the switch on. Starting a later shot
+  sooner took out words a voice carried over the shot between them; and in Autopilot's videos footage over the talking stayed at
+  its old time when the shots were put in the plan's order. Fixed on branch `craft-followups`, with a voice carried over a shot that
+  is gone, a voice a theme or a save cut short, and the caption edge looking under the opening wall of clips. A check aimed at
+  cutaways in the middle of a sentence (24,000 made-up cuts) found the theme case.
+- [x] Full suite on 1fa0dab2: 8,260 passed, 1 skipped, 1 failed on time (2.5 s against 1.5 s, with two other test runs on the same
+  Mac); that file passed whole when run again. Types and lint clean.
+- [x] Sixteenth independent review failed 1fa0dab2 on one medium finding: the check could itself take out the shot a voice ran on
+  over, and the rest of the sentence was never heard while the notes said it was. Autopilot's new order did the same (already so
+  before this work). Fixed with one last rule instead of one more case (`settleVoices`): whatever moved around it, a voice that
+  runs on stops before words another shot says, plays over the next shot only where that is quiet and long enough, and otherwise
+  its own picture runs on. Notes about it come from the finished cut. On 12,000 made-up cuts that cut away mid-sentence: untrue
+  notes 495 to 0, and in about 7,300 new orders a lost word 2,277 to 0 and two voices at once 1,744 to 0.
+- [x] Full suite on 18dab4a4: 8,266 passed, 1 skipped, none failed. Types and lint clean on the changed files.
+- [x] Seventeenth independent review failed 18dab4a4 on one medium finding, older than this work: a voice over a sped-up shot was
+  measured by that shot's footage, not its time on screen, so it was cut short while the note said the sentence was finished.
+  Fixed by asking the player's own frame count everywhere (`roomOver`), and a voice never runs on from a shot that is itself sped
+  up. Also fixed from its low findings: a saved cut's notes drop a line about a voice that no longer runs on (`voiceNotes`), the
+  closing ask still comes up to the end when Autopilot's last shot runs on (`askAtEnd`), and tests for Autopilot's own last step.
+  On made-up cuts with sped-up cutaways: voices cut short 458 to 0 of about 16,000, untrue notes 216 to 0 of 12,000.
+- [x] Full suite on 1ec86e09: 8,269 passed, 1 skipped, none failed. Types and lint clean.
+- [x] Eighteenth independent review failed 1ec86e09 on two medium findings, both in Autopilot's process videos that open on a short
+  look at the result: a note about a voice over the next shot where only a sliver of silence was left of it, and the closing ask
+  further from the end than before. In about 24,000 made-up cuts through Autopilot's own last step it found no heard word lost.
+  Fixed: a carried voice with nothing said in it goes, a note that a sentence is finished needs the sentence to end there
+  (`carriedSo`), the ask keeps the gap it had in the cut before the tease (`askAtEnd`), and a shot moved to the end takes its
+  carried voice with it. On the reviewer's own script: untrue notes 0 of about 11,000, teased videos whose ask ends over 0.6 s
+  early 1,439 of 1,439 to 5 of 1,424.
+- [x] Full suite on 783024f5: 8,270 passed, 1 skipped, none failed. Types and lint clean. Switch off: 0 of 19,998 made-up edits
+  differ from the version before this work.
+- [x] Nineteenth independent review failed 783024f5 on one medium finding of this work: in Autopilot's new order a quiet part and a
+  spoken part of one take became one shot at the quiet part's level (6 of about 6,700 made-up talk cuts). Two parts at different
+  levels now meet, each at its own (`meetAtLevels`), and one too short to stand alone is joined at the louder level
+  (`atLouder`): 0 of 8,997. Also fixed, older than this work: an edit or a theme took the closing sentence of a video that opens
+  on a short look at the result for a repeat of that look (907 of 1,264 made-up edits, now 9 of 736, each with every word still
+  heard). What the opening is stays written on the shot (`tease`). And a shot that runs on to the end of its sentence no longer
+  keeps the voice it had carried past it.
+- [x] QA on ae263aa7, before those fixes: eight small videos with beeps for words, rendered with the real composition and
+  measured. Every beep heard once, no two voices at once, the closing ask up to within 0.4 s of the end.
+- [x] Full suite on 66d95f0c: 8,285 passed, 1 skipped, none failed; types clean. QA re-check of 66d95f0c, rendered and measured: a
+  spoken part after a quiet one of the same take plays at the same level as unreordered (0.565 against 0.566), the room before
+  it stays down, the picture runs through; every word of the closing shot is heard after a typed trim and after a theme; the
+  earlier cases are unchanged to the frame; with the switch off, saves match af28fe62. Its one note, a single-shot cut still
+  marked as opening on a look ahead, is fixed: a save keeps the mark only while a later shot shows that moment.
+- [x] Twentieth independent review passed 66d95f0c: no High or Medium finding from this work; a heard word turned down at a join
+  went from 2,500 to 2,900 per step on main to 0 in 12,000 made-up cuts. Its one Medium, older than this work, is fixed: a theme
+  joined a stretch sped up for a reason to the words right after it, so they played fast (`joinContiguous` now keeps parts with
+  their own reasons or speeds apart, and joins at the louder level with the voice of both). So is an older bug that change made
+  easier to reach: two silent parts of one take, one for its action sound, joined into one shot that was heard. On the
+  reviewer's harshest made-up cuts: words lost in that join 43 to 0, silent lines heard after a theme 42 to 30, in the repairs
+  63 to 10.
+- [x] Targeted re-check of ba7246f3 to f52ceea3 passed: no count worse than on 66d95f0c in 6,000 and 8,000 made-up cuts with
+  beat sync, reasons, punch-ins, transitions, carried voices, sounds and speeds; words lost in the theme join 50 to 0; the
+  look-ahead mark kept and dropped where it should be through 15 person edits, saves and themes, with shots and heard words
+  unchanged. The silent lines still heard are the known case below.
+- [x] Full suite on f52ceea3: 8,286 passed, 1 skipped, none failed; production build passes.
+- [ ] Noah looks at the follow-up PR and decides whether to merge it (switch stays off either way).
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -112,6 +169,24 @@ was first opened in the editor now run for every video made, so they are also pa
 - Footage tied to words goes back on them when SOCIA makes the cut. After a person's own edit it stays at its time.
 - A theme that lays a silent shot over the talking can let the sentence before it run on into words that shot had silent, and its
   note about dead air gives what was trimmed, not the new length. Both are as on main.
+- A theme can still cut short a voice carried over the next shot where it takes that shot out of the cut (about 1 in 2,600
+  theme changes on made-up cuts that all cut away mid-sentence).
+- A design kept from the last version is not looked at again when new footage over the talking falls under it.
+- A shot chosen to be silent can, rarely, be heard where it was taken out as a repeat or shortened and a sentence beside it then
+  runs on into it (about 1 in 270 made-up cuts; more often before this work).
+- Autopilot's new order can take a video past its target length where a sentence is kept whole (32 of about 4,000 shuffled made-up
+  cuts, at worst 6.4 s over): a whole sentence comes before the length.
+- In Autopilot's new order, two parts of one take that end up side by side stay two shots where one has a speed chosen for a
+  reason, so the picture can skip there (fewer than before this work).
+- A person's own hand edit in the editor is saved as they made it: taking out the shot under a carried voice can leave two voices
+  at once, and they are not told (as before this work).
+- A theme that opens on a line from the closing shot moves that line to the front; every word is still heard.
+- The note about the joins SOCIA chose can name a dissolve that a later step made a hard cut (as before this work).
+- The look-ahead mark goes with its shot: swapped to another clip by hand, or joined to the payoff by a theme, a later repeat of
+  that shot is not reported. Every word is still heard.
+- A speed the person sets by hand, with no reason SOCIA can read, can still be joined to the words beside it by the repairs, so
+  they play at that speed (fewer than before this work; SOCIA's own cuts drop a speed that has no reason).
+- A person's volume above 100% on a shot for its action sound is set back to 100% when it is joined (as before this work).
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

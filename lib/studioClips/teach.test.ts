@@ -1,9 +1,9 @@
 import { checkCut } from "./cutCheck";
 import { describe, expect, it } from "vitest";
-import { heardAs, CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit } from "./teach";
+import { heardAs, CARD_DETAIL, cardIsCurrent, cleanEndCard, editFrames, endLineSize, ENDING_MIN_SEC, joinContinuous, QUIET_ROOM_VOLUME, siteName, teachEdit, joinReordered } from "./teach";
 import { denseKeyframes } from "./facts";
 import { revalidateEdl, type ClipForEdl } from "./edl";
-import type { Edl } from "./types";
+import type { Edl, EdlSegment } from "./types";
 
 const seg = (id: string, a: number, b: number, more: Partial<Edl["segments"][number]> = {}) => ({ id, clipId: "c", in: a, out: b, role: "body" as const, note: "", ...more });
 const edl = (over: Partial<Edl> = {}): Edl => ({
@@ -191,5 +191,35 @@ describe("one continuous stretch stays one shot", () => {
     const muted = (read?: object) => ({ ...(e(read) as Edl), segments: (e(read) as Edl).segments.map((x) => ({ ...x, volume: 0 })) }) as never;
     expect([stutters(muted({ kind: "day", carrier: "action", aim: "", why: "" })), stutters(muted())]).toEqual([0, 1]);
     expect([joinContinuous(two(0, 0), undefined, true).length, joinContinuous(two(), undefined, true).length, joinContinuous(two(0)).length]).toEqual([1, 1, 1]);
+  });
+});
+
+describe("shots put in another order (joinReordered)", () => {
+  const seg = (id: string, clipId: string, a: number, b: number, more: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...more });
+  const clips = new Map(["a", "b"].map((id, position) => [id, { id, position, durationSec: 20, words: null, silences: null, hasSpeech: false, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, sceneCuts: null } as never]));
+  const spans = (list: ReturnType<typeof seg>[]) => joinReordered(list, clips).map((s) => `${s.clipId}${s.in}-${s.out}`);
+  it("plays two that now sit side by side in one take through as one shot", () => {
+    expect(spans([seg("1", "b", 0, 2), seg("2", "a", 1, 4.1), seg("3", "a", 4, 8)])).toEqual(["b0-2", "a1-8"]);
+    expect(spans([seg("1", "a", 1, 4), seg("2", "a", 5, 8)])).toEqual(["a1-8"]);
+  });
+  it("leaves apart what is apart on purpose", () => {
+    // A silent one beside one that is heard, two far apart, an earlier moment after a later one, and the opening tease.
+    for (const list of [[seg("1", "a", 1, 4, { volume: 0 }), seg("2", "a", 4, 8)], [seg("1", "a", 1, 4), seg("2", "a", 9, 12)], [seg("1", "a", 5, 8), seg("2", "a", 1, 5)], [seg("9-tease", "a", 1, 2.5), seg("2", "a", 2.5, 6)]]) expect(joinReordered(list, clips)).toEqual(list);
+  });
+  it("never turns a spoken part down to the level of the quiet one beside it", () => {
+    const at = (list: ReturnType<typeof seg>[]) => joinReordered(list, clips).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`);
+    expect(at([seg("1", "a", 1, 4.5, { volume: 0.08 }), seg("2", "a", 5.8, 9.8)])).toEqual(["1-5.8@0.08", "5.8-9.8@1"]);
+    expect(at([seg("1", "a", 1, 4.5), seg("2", "a", 5.8, 9.8, { volume: 0.3 })])).toEqual(["1-5.8@1", "5.8-9.8@0.3"]);
+    // Where they overlap the louder one has it, and one too short to stand alone is joined at the louder level.
+    expect(at([seg("1", "a", 1, 5), seg("2", "a", 4, 8, { volume: 0.3 })])).toEqual(["1-5@1", "5-8@0.3"]);
+    expect(at([seg("1", "a", 1, 5, { volume: 0.3 }), seg("2", "a", 4, 8)])).toEqual(["1-4@0.3", "4-8@1"]);
+    expect(at([seg("1", "a", 1, 1.4, { volume: 0.08 }), seg("2", "a", 1.4, 8)])).toEqual(["1-8@1"]);
+    // The same in the repairs of a cut whose kind was read; without that nothing changes.
+    const two: EdlSegment[] = [seg("1", "a", 1, 4.5, { volume: 0.08 }), seg("2", "a", 4.6, 9.8)];
+    expect(joinContinuous(two.map((s) => ({ ...s })), undefined, true).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`)).toEqual(["1-4.6@0.08", "4.6-9.8@1"]);
+    expect(joinContinuous(two.map((s) => ({ ...s }))).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`)).toEqual(["1-9.8@0.08"]);
+    // Two silent parts, one of them for its action sound, stay silent once joined.
+    const mute: EdlSegment[] = [seg("1", "a", 1, 4, { volume: 0 }), seg("2", "a", 4, 8, { volume: 0, sound: true })];
+    expect(joinContinuous(mute.map((s) => ({ ...s })), undefined, true).map((s) => `${s.in}-${s.out}@${s.volume ?? 1}`)).toEqual(["1-8@0"]);
   });
 });

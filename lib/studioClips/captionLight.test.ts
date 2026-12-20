@@ -46,6 +46,8 @@ describe("white captions on a bright picture", () => {
     expect(at.length).toBeGreaterThan(3);
     expect(at.length).toBeLessThanOrEqual(10);
     expect(at.every((s) => s.clipId === "a" && s.clipSec >= 2 && s.clipSec <= 14)).toBe(true);
+    // The wall of clips over the opening hides it too.
+    expect(lightSamples(cut({ broll: [], grid: { cols: 2, rows: 1, sec: 3, tiles: [] } }), { a: words }).every((x) => x.clipSec >= 3)).toBe(true);
     const under = lightSamples(cut({ broll: [], covers: [{ id: "c", clipId: "a", start: 2, end: 8, why: "x" }] }), { a: words });
     expect(under.length).toBeGreaterThan(0);
     expect(under.every((s) => s.clipSec >= 8)).toBe(true);

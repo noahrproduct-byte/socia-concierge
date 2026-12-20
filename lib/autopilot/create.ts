@@ -295,7 +295,7 @@ export { brandKey };
  * The cut finished in code (montage.ts finishAutopilotCut): the plan's order, a montage's sound and music, one call to
  * action. Saved as a SOCIA step, not as the person's edit (no lesson is drawn from it).
  */
-async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildId: string, beats: Beat[], copies: { id: string; fingerprint: string }[], obs: Map<string, Observation>, montage: boolean, kind: Opportunity["kind"]): Promise<void> {
+export async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildId: string, beats: Beat[], copies: { id: string; fingerprint: string }[], obs: Map<string, Observation>, montage: boolean, kind: Opportunity["kind"]): Promise<void> {
   const copyOf = new Map(copies.map((r) => [r.fingerprint, r.id]));
   const onCopy = beats.flatMap((b) => { const id = copyOf.get(obs.get(b.clipId)?.fingerprint ?? ""); return id ? [{ ...b, clipId: id }] : []; });
   let track: { trackId: string; name: string; path: string; known: boolean } | null = null;
@@ -314,6 +314,6 @@ async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildI
   const edl = (data as { edl: Edl | null } | null)?.edl;
   if (!edl) return;
   const done = finishAutopilotCut(edl, { montage, beats: onCopy, track, musicUnread: unread, noFit, process: kind === "process" });
-  const saved = await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) });
+  const saved = await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) }, undefined, undefined, undefined, { moved: true });
   cutAfter("Put in the plan's order and finished", saved.edl);
 }

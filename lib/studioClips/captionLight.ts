@@ -33,7 +33,8 @@ export function bareWhite(edl: Edl): boolean {
 export function lightSamples(edl: Edl, words: Record<string, TranscriptWord[] | null | undefined>, heads: HeadClip[] = []): LightSample[] {
   if (!edl.read || !bareWhite(edl)) return [];
   const spec = captionStyle(edl.style!.captions.preset);
-  const over = [...coverSpans(edl).map((c) => [c.at, c.end]), ...(edl.broll ?? []).map((b) => [b.at, b.at + (b.out - b.in)]), ...(edl.scenes ?? []).filter((s) => s.atSec != null).map((s) => [s.atSec!, s.atSec! + s.dur])];
+  // The wall of clips over the opening hides the footage under it, as covers do.
+  const over = [...(edl.grid ? [[0, edl.grid.sec]] : []), ...coverSpans(edl).map((c) => [c.at, c.end]), ...(edl.broll ?? []).map((b) => [b.at, b.at + (b.out - b.in)]), ...(edl.scenes ?? []).filter((s) => s.atSec != null).map((s) => [s.atSec!, s.atSec! + s.dur])];
   const track = edl.style!.captions.position;
   const mids = clearOfCards(captionPages(edl, words, FPS, spec.pageMs, spec.maxWords), edl, words, heldPlaces(edl, heads, words)).map((p) => ({ t: (p.from + p.durationInFrames / 2) / FPS, place: p.place ?? placeOf(edl, p.key) ?? track })).filter(({ t }) => !over.some(([a, b]) => t >= a && t <= b));
   const step = Math.max(1, mids.length / LOOKS), tl = timeline(edl);

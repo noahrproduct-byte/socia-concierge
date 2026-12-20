@@ -17,7 +17,7 @@ const clip = {
   id: "clip-a", project_id: "proj-1", user_id: OWNER, position: 0, name: "a", duration_s: 14, frames: [], status: "ready", source_path: `${OWNER}/proj-1/clip-a/source.mp4`, purged_at: null, facts: null, created_at: "2026-12-01", transcript: { text: "", words },
   card: { subject: "noodles", action: "pouring", setting: "kitchen", people: "one", moments: [{ start: 4, end: 10, label: "pouring the sauce by the notebook", strength: "strong" }], speech: { present: true, summary: "", hookLine: null }, quality: { visual: "ok", audio: "ok", notes: [] }, tags: [], openerCandidate: true, model: "x", createdAt: "x" },
 };
-let row: Record<string, unknown>;
+let row: Record<string, unknown>, more: object[] = [];
 const project = { id: "proj-1", user_id: OWNER, title: "t", status: "ready", yield: null, created_at: "2026-12-01", updated_at: "2026-12-01" };
 const db = () => ({
   from(table: string) {
@@ -27,7 +27,7 @@ const db = () => ({
     q.update = (v: Record<string, unknown>) => { upd = v; return q; };
     q.then = (res: (v: unknown) => unknown) => {
       if (upd && table === "studio_builds") row = { ...row, ...upd };
-      return Promise.resolve({ data: table === "studio_builds" ? [row] : table === "studio_clips" ? [clip] : table === "studio_projects" ? [project] : [], error: null }).then(res);
+      return Promise.resolve({ data: table === "studio_builds" ? [row] : table === "studio_clips" ? [clip, ...more] : table === "studio_projects" ? [project] : [], error: null }).then(res);
     };
     return q;
   },
@@ -40,7 +40,7 @@ const read = (x: object = {}) => ({ kind: "food", also: "", carrier: "action", a
 const raw = (r: object) => ({ read: r, targetSec: { min: 10, max: 20 }, segments: [{ clipId: "clip-a", in: 0.1, out: 13.2, role: "opener", note: "" }], text: [], enhance: [], notes: [], caption: "", emphasis: [] });
 const again = async (ask?: string) => { await regenerateBuild(db() as never, { ownerId: OWNER, wsId: null, buildId: "b-1", directive: "asked" as never, acct: { ownerId: OWNER, niche: null, brandName: null } as unknown as AccountContext, ...(ask ? { ask } : {}) }); return row.edl as Edl; };
 beforeEach(async () => {
-  vi.stubEnv("STUDIO_CRAFT", "1"); variant = undefined; answer = raw(read());
+  vi.stubEnv("STUDIO_CRAFT", "1"); more = []; variant = undefined; answer = raw(read());
   const { validateEdl } = await import("./edl"), { toClipForEdl } = await import("./server");
   row = { id: "b-1", project_id: "proj-1", user_id: OWNER, workspace_id: null, opportunity_idx: -2, regenerations: 0, edl: { ...validateEdl(raw(read()) as never, [toClipForEdl(clip as never)]).edl, brief: { prompt: "Make a Reel. Don't show the notebook.", reference: null, referenceName: null } }, edl_history: [], guide: {}, caption: null, render_path: null, created_at: "2026-12-15", updated_at: "2026-12-15" };
 });
@@ -117,5 +117,57 @@ describe("made again", () => {
     expect((await save({ asked: "Make a Reel." })).broll).toHaveLength(2);
     const e = await save({ asked: "Make a Reel. Don't show the notebook.", unseen: { hide: ["notebook"], show: [] } });
     expect([hidesOf(e), (e.covers ?? []).length > 0, e.broll!.map((b) => b.in)]).toEqual([["notebook"], true, [10.5]]);
+  });
+  it("a voice that ran on over a shot is heard whole, and alone, after Autopilot moves the shots", async () => {
+    more = [{ ...clip, id: "clip-b", position: 1, name: "b", transcript: null, card: { ...clip.card, speech: { present: false, summary: "", hookLine: null } } }];
+    const seg = (id: string, clipId: string, a: number, b: number, x: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...x });
+    const lead = seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), quiet = seg("s2", "clip-b", 2, 6), other = seg("s3", "clip-a", 9.9, 13.2);
+    const line = words.filter((w) => w.startMs < 5000);
+    for (const segments of [[quiet, other, lead], [lead, other, quiet]]) {
+      row = { ...row, edl: { ...(row.edl as Edl), segments: [lead, quiet, other] } };
+      await saveBuildEdl(db() as never, OWNER, null, "b-1", { ...(row.edl as Edl), segments } as Edl, undefined, undefined, undefined, { moved: true });
+      const cut = (row.edl as Edl).segments, shot = cut.find((s) => s.clipId === "clip-a" && s.in < 5)!;
+      expect([cut.length, shot.voiceTail, line.every((w) => (w.startMs + w.endMs) / 2000 <= shot.out)]).toEqual([3, undefined, true]);
+    }
+  });
+  it("Autopilot's own last step keeps the voice, the notes and the closing ask right in the new order", async () => {
+    const { finishCut } = await import("@/lib/autopilot/create");
+    more = [{ ...clip, id: "clip-b", position: 1, name: "b", transcript: null, card: { ...clip.card, speech: { present: false, summary: "", hookLine: null } } }];
+    const seg = (id: string, clipId: string, a: number, b: number, x: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...x });
+    const finish = async (segments: object[], beats: [string, number, number, string?][]) => {
+      const total = edlDurationSec({ segments } as Edl);
+      row = { ...row, edl: { ...(row.edl as Edl), segments, text: [{ id: "t1", at: total - 2.5, end: total - 0.2, text: "Book a table", role: "cta" }], notes: ["SOCIA checked the cut before showing it: Clip 1 finishes its sentence over the next shot."] } };
+      const svc = { ...db(), from: (t: string) => { const q = db().from(t); q.maybeSingle = async () => ({ data: t === "studio_builds" ? row : null, error: null }); return q; } };
+      await finishCut(svc as never, OWNER, null, "b-1", beats.map(([clipId, start, end, role = "step"]) => ({ role, clipId, start, end, label: "x" })) as never, [{ id: "clip-a", fingerprint: "fa" }, { id: "clip-b", fingerprint: "fb" }], new Map([["A", { fingerprint: "fa" }], ["B", { fingerprint: "fb" }]]) as never, false, "process" as never);
+      return row.edl as Edl;
+    };
+    const e = await finish([seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), seg("s2", "clip-b", 2, 6), seg("s3", "clip-a", 9.9, 13.2)], [["B", 2, 6], ["A", 9, 14], ["A", 0, 3]]);
+    const last = e.segments.at(-1)!, ask = e.text.find((t) => t.role === "cta")!;
+    expect([e.segments.map((s) => s.clipId), last.voiceTail, last.out >= words.filter((w) => w.startMs < 5000).at(-1)!.endMs / 1000 - 0.15]).toEqual([["clip-b", "clip-a", "clip-a"], undefined, true]);
+    expect(e.notes.filter((n) => n.includes("over the next shot"))).toEqual([]);
+    expect(edlDurationSec(e) - ask.end).toBeLessThan(0.6);
+    // A process video opens on a short look at the result, a copy of its last shot: it carries no voice of its own, no note says
+    // one runs on, and the ask still comes up to the end.
+    const teased = await finish([seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), seg("s2", "clip-b", 2, 6)], [["B", 2, 6], ["A", 0, 5, "payoff"]]);
+    expect(teased.segments.map((s) => [s.clipId, s.voiceTail])).toEqual([["clip-a", undefined], ["clip-b", undefined], ["clip-a", undefined]]);
+    expect(teased.notes.filter((n) => n.includes("over the next shot"))).toEqual([]);
+    // What the opening is stays written on it, so no later edit takes the moment itself for a repeat.
+    expect(teased.segments.map((s) => s.tease)).toEqual([true, undefined, undefined]);
+    expect(edlDurationSec(teased) - teased.text.find((t) => t.role === "cta")!.end).toBeLessThan(0.6);
+    // Two parts of one take that now sit side by side play through as one shot.
+    const joined = await finish([seg("s1", "clip-a", 0.1, 4.4), seg("s2", "clip-b", 2, 6), seg("s3", "clip-a", 5.4, 9)], [["B", 2, 6], ["A", 0, 4.5], ["A", 5, 9]]);
+    expect(joined.segments.map((s) => s.clipId)).toEqual(["clip-b", "clip-a"]);
+  });
+  it("footage over the talking follows its words when Autopilot moves the shots of SOCIA's own cut", async () => {
+    more = [{ ...clip, id: "clip-b", position: 1, name: "b", transcript: null, card: { ...clip.card, speech: { present: false, summary: "", hookLine: null } } }];
+    const seg = (id: string, clipId: string, a: number, b: number) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "" });
+    const made = { ...(row.edl as Edl), segments: [seg("s1", "clip-a", 0.1, 4.3), seg("s2", "clip-a", 9.9, 13.2)], broll: [{ id: "b1", clipId: "clip-b", in: 1, out: 3, at: 1.4, said: "every single morning" }] } as Edl;
+    // The plan's order: a silent shot first, so every word comes three seconds later.
+    const ordered = { ...made, segments: [seg("s0", "clip-b", 6, 9), ...made.segments] };
+    const at = async (x?: object) => { row = { ...row, edl: made }; await saveBuildEdl(db() as never, OWNER, null, "b-1", ordered, undefined, undefined, undefined, x); return (row.edl as Edl).broll?.[0]?.at ?? null; };
+    const said = 3 + words.find((w) => w.text === "every")!.startMs / 1000 - 0.1;
+    expect(Math.abs((await at({ moved: true }))! - said)).toBeLessThan(0.3);
+    // A person's own move leaves footage at its time, as before.
+    expect(await at()).toBe(1.4);
   });
 });

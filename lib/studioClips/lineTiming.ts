@@ -31,6 +31,17 @@ export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
   });
 }
 
+/** The closing ask after the shots of the cut SOCIA made (`made`) were put in another order, teased or made longer: one that came up to the end there still does, as close to it and for as long. */
+export function askAtEnd(made: Edl, after: Edl): Edl["text"] {
+  const total = timeline(after).durationSec, was = timeline(made).durationSec;
+  return after.text.map((t) => {
+    const old = made.text.find((o) => o.role === "cta" && o.text === t.text);
+    if (t.role !== "cta" || t.byPerson || t.onWords || !old || old.end < was - 1) return t;
+    const end = total - Math.max(0, was - old.end);
+    return { ...t, at: r2(Math.max(0, end - (t.end - t.at))), end: r2(end) };
+  });
+}
+
 /** A line at its own time in a video this long: up to the end, and up long enough to be one. */
 const inside = <T extends { at: number; end: number }>(t: T, total: number): T => (t.end <= total ? t : { ...t, at: r2(Math.max(0, Math.min(t.at, total - Math.min(t.end - t.at, MIN_LINE_SEC)))), end: r2(total) });
 
