@@ -96,6 +96,7 @@ import type { PlanCompetitor } from "@/lib/planEvidence";
 import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
 import FilmingSessions from "@/components/filming/FilmingSessions";
+import { plainReason } from "@/lib/plainReason";
 
 // Server-assembled context: real prefill from the connected account/profile,
 // plus the live metrics shown in the preview strip. Nothing here is invented —
@@ -1267,9 +1268,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     </TabList>
                     <TabPanel value="overview" className="pf-panel">
                       <dl className="pf-facts">
-                        {post.purpose && (<><dt>Purpose</dt><dd>{post.purpose}</dd></>)}
+                        {post.purpose && (<><dt>Purpose</dt><dd>{plainReason(post.purpose)}</dd></>)}
                         {post.audience && (<><dt>For</dt><dd>{post.audience}</dd></>)}
-                        {post.rationale.trim() && (<><dt>Why this</dt><dd>{post.rationale}</dd></>)}
+                        {post.rationale.trim() && (<><dt>Why this</dt><dd>{plainReason(post.rationale)}</dd></>)}
                         {post.cta && (<><dt>Call to action</dt><dd>{post.cta}</dd></>)}
                         {post.successMetric && (<><dt>Success measure</dt><dd>{post.successMetric}</dd></>)}
                       </dl>
