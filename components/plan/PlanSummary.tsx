@@ -40,7 +40,7 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
   }
   return (
     <section className="cpl-sum" aria-labelledby="cpl-sum-h">
-      <h2 id="cpl-sum-h" className="cpl-sum-line">{managerLine(review)}</h2>
+      <h2 id="cpl-sum-h" className="cpl-sum-line">{managerLine(review, canAnimate)}</h2>
       <p className="cpl-sum-meta">
         {kindsLine(review)}
         {review.live > 0 && `. ${review.done} of ${review.live} approved.`}

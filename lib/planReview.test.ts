@@ -24,6 +24,9 @@ describe("plan at a glance", () => {
     const turned = reviewPlan([item("Monday", { decision: { status: "rejected", at: "" } }), item("Tuesday"), item("Wednesday")], none, yes);
     expect(managerLine(turned)).toBe("I've prepared 2 pieces for your plan. Approve it and I'll save them as drafts on your Calendar.");
     expect(managerLine(r)).not.toMatch(/passed|check/i);
+    // Where animated videos can't be made from here, the line doesn't promise them.
+    expect(managerLine(r, false)).toBe("I've prepared 2 pieces for your plan. Approve it and I'll save the 1 piece to film or post as a draft on your Calendar.");
+    expect(managerLine(reviewPlan([item("Monday", { animated: true })], none, yes), false)).toBe("I've prepared 1 piece for your plan.");
   });
 
   it("never offers turned-down, posted, scheduled or approved pieces for approval again", () => {

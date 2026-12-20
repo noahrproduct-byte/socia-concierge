@@ -892,6 +892,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
   useEffect(() => {
     if (!planId) { setOutcome(null); setOutcomeRead("ok"); return; }
+    // Another plan (or a refresh): forget what was read, so no piece is counted from the old plan's Calendar.
+    setOutcome(null); setOutcomeRead("loading");
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
