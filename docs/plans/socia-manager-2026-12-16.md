@@ -32,7 +32,7 @@ business. SOCIA manages your social media." Interface and intelligence are one p
 
 ## Still open (needs Noah)
 
-- [ ] A real conversation and a real plan run on a real account. Conversation run 2026-12-20 (see "Real conversation" below); the plan is not run: it spends AI credits, and the local key has none. The lab (`/dev/manager-lab`) runs the real save, undo, approval and Planner-step code with the model's words scripted.
+- [x] A real conversation and a real plan run on a real account: both run 2026-12-20 on Salvo's Pizza (below).
 - [x] Conversation kept across visits: an earlier conversation was there on Salvo's Pizza, signed in, 2026-12-20.
 
 ## Checked in the lab (2026-12-17)
@@ -148,4 +148,15 @@ Found, and fixed with tests that first failed:
 - "Nothing was saved" showed under an answer that only mentioned "what we saved" earlier.
 
 The test like was removed with Forget; the remembered list and every field matched the start. The two messages stay in
-that brand's conversation. Not run: a real plan from the Manager, voice, reduced motion in a browser.
+that brand's conversation. Not run: voice, reduced motion in a browser.
+
+## Real plan, 2026-12-20 (Salvo's Pizza, live, Noah's request)
+
+"Give me my content plan for next week" made 6 posts for December 21 to 26 in 2 min 26 s for 45 credits. The plan was
+in the Planner, nothing was scheduled or published.
+
+Fixed: the reasons showed internal codes (an experiment's id, "P13"); the progress line stood at "6 of 6 are written"
+for 50 seconds while the week's summary was written; a "Saved" card stayed after its preference was removed with Forget.
+
+Open, for Noah: the plan was written for YouTube (364 subscribers) and not Instagram (12,074 followers), because the
+Manager takes the first platform in the account-wide saved list. The Planner's form starts from the same one but shows it.
