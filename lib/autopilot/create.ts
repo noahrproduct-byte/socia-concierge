@@ -314,6 +314,6 @@ async function finishCut(svc: Supa, ownerId: string, wsId: string | null, buildI
   const edl = (data as { edl: Edl | null } | null)?.edl;
   if (!edl) return;
   const done = finishAutopilotCut(edl, { montage, beats: onCopy, track, musicUnread: unread, noFit, process: kind === "process" });
-  const saved = await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) });
+  const saved = await saveBuildEdl(svc, ownerId, wsId, buildId, { ...done.edl, notes: [...(done.edl.notes ?? []), ...done.notes].slice(-12) }, undefined, undefined, undefined, { moved: true });
   cutAfter("Put in the plan's order and finished", saved.edl);
 }

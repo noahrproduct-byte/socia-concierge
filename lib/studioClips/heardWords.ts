@@ -14,6 +14,10 @@ const times = (list: Heard[], id: string, t: number): number => list.filter((s) 
 const anyWord = (list: Heard[], clips: Clips, test: (id: string, t: number) => boolean): boolean =>
   [...new Set(list.map((s) => s.clipId))].some((id) => clips.get(id)?.words?.some((w) => test(id, mid(w))));
 
+/** A whole cut as it is played: a voice runs on only over a shot that follows, and no longer than that shot. */
+export const played = <S extends Heard>(cut: S[]): S[] =>
+  cut.map((s, i) => { const next = cut[i + 1], tail = next ? Math.min(s.voiceTail ?? 0, next.out - next.in) : 0; return tail === (s.voiceTail ?? 0) ? s : { ...s, voiceTail: tail }; });
+
 /** Whether a change takes out a word that is heard now and nowhere else after it: a tidier picture is never worth a missing word. */
 export const losesWords = (before: Heard[], after: Heard[], clips: Clips): boolean =>
   anyWord(before, clips, (id, t) => times(before, id, t) > 0 && !times(after, id, t));
@@ -22,6 +26,13 @@ export const losesWords = (before: Heard[], after: Heard[], clips: Clips): boole
 export const repeatsWords = (before: Heard[], after: Heard[], clips: Clips): boolean =>
   anyWord(after, clips, (id, t) => times(after, id, t) > Math.max(1, times(before, id, t)));
 
-/** Whether a voice running on from `s` to `end` would say what another shot of the clip has: said there already, or chosen not to be heard. */
-export const saysElsewhere = (s: Heard, end: number, others: Heard[], clips: Clips): boolean =>
-  Boolean(clips.get(s.clipId)?.words?.some((w) => { const t = mid(w); return t > s.out && t <= end && others.some((o) => o !== s && o.clipId === s.clipId && t >= o.in && t <= o.out + (o.volume === 0 ? 0 : o.voiceTail ?? 0)); }));
+/** The first word a voice running on from `s` to `end` would share with another shot of the clip: said there, or chosen not to be heard there. Null when it shares none. */
+export function saidElsewhere(s: Heard, end: number, others: Heard[], clips: Clips): { at: number; by: Heard } | null {
+  for (const w of clips.get(s.clipId)?.words ?? []) {
+    const t = mid(w);
+    if (t <= s.out || t > end) continue;
+    const by = others.find((o) => o !== s && o.clipId === s.clipId && t >= o.in && t <= o.out + (o.volume === 0 ? 0 : o.voiceTail ?? 0));
+    if (by) return { at: w.startMs / 1000, by };
+  }
+  return null;
+}

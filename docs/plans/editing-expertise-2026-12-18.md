@@ -93,7 +93,13 @@ shown, so the check never saw them. Footage could not play over someone talking 
   another shot says. Fixed (heardWords.ts counts a voice carried over the next shot as heard), with three it found that main has
   too: a cutaway in the middle of a sentence, a save that trimmed a word to fit a length, and "Opens on" for a line that was not moved.
 - [x] Full suite on 31139539: 8,210 passed, 1 skipped; types and lint clean.
-- [ ] Fifteenth independent review (of 31139539), then qa.
+- [x] Merged 2026-12-20 as PR #632 on Noah's word, switch unset, while the fifteenth review was running.
+- [x] Fifteenth independent review failed 31139539 on two medium findings, both only with the switch on. Starting a later shot
+  sooner took out words a voice carried over the shot between them; and in Autopilot's videos footage over the talking stayed at
+  its old time when the shots were put in the plan's order. Fixed on branch `craft-followups`, with a voice carried over a shot that
+  is gone, a voice a theme or a save cut short, and the caption edge looking under the opening wall of clips. A check aimed at
+  cutaways in the middle of a sentence (24,000 made-up cuts) found the theme case.
+- [ ] Full suite on the fixes, sixteenth independent review, then qa, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -112,6 +118,9 @@ was first opened in the editor now run for every video made, so they are also pa
 - Footage tied to words goes back on them when SOCIA makes the cut. After a person's own edit it stays at its time.
 - A theme that lays a silent shot over the talking can let the sentence before it run on into words that shot had silent, and its
   note about dead air gives what was trimmed, not the new length. Both are as on main.
+- A theme can still cut short a voice carried over the next shot where it takes that shot out of the cut (about 1 in 2,600
+  theme changes on made-up cuts that all cut away mid-sentence).
+- A design kept from the last version is not looked at again when new footage over the talking falls under it.
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

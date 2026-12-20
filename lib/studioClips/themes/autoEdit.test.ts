@@ -179,6 +179,13 @@ describe("joinContiguous", () => {
     // With the kind not read the note is as it was.
     expect(opens({ ...e, read: undefined }).length).toBeGreaterThan(0);
   });
+  it("where the kind was read, a shot the voice runs on over stays until the voice is done", () => {
+    const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], seg = (id: string, clipId: string, a: number, b: number, more: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...more });
+    const e: Edl = { ...edl, read, text: [], segments: [seg("a", "talk", 6.35, 7.15, { voiceTail: 2.9 }), seg("b", "broll1", 1, 8), seg("c", "broll2", 1, 8)] };
+    const long = (x: Edl) => paceBroll(x, words, 1.2, 3).edl.segments.slice(1).map((s) => Math.round((s.out - s.in) * 100) / 100);
+    expect(long(e)).toEqual([3.2, long({ ...e, read: undefined })[1]]);
+    expect(long({ ...e, read: undefined })[0]).toBeLessThan(2.9);
+  });
   it("where the kind was read, the line that opens the cut is not said again later", () => {
     const read = { kind: "food", carrier: "words", aim: "", why: "" } as Edl["read"], line = (from: number, n: number) => Array.from({ length: n }, (_, i) => w(i === n - 1 ? "two." : "word", from + i * 0.3, from + i * 0.3 + 0.26));
     const c = { ...clips[0], words: [...line(0.6, 9), ...line(5.4, 3), ...line(7, 4)] }, e: Edl = { ...edl, read, text: [], segments: [{ ...edl.segments[0], clipId: "broll1", in: 1.6, out: 5.4, volume: 0 }, { id: "x", clipId: "talk", in: 0.4, out: 8.3, role: "ending", note: "" }] };

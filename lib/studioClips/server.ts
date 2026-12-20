@@ -623,7 +623,7 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null } = {}): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null; /** SOCIA moved the shots of its own cut after making it (Autopilot's order and opening) */ moved?: boolean } = {}): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   // `over: "mine"`: the make screen correcting the cut it saved earlier. Somebody has changed it since: theirs stays.
@@ -687,7 +687,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The same video made again: the designs already paid for come with it, in this one save, so nothing can stop between.
   if (by === "make" && !over && craft && row.edl) replaceCut(edl, withPaidDesigns(edl, row.edl, placeOn(forEdl)));
   // Footage over the talking goes back on its words: the look and the person's instructions moved the shots since.
-  if (craft && by === "make") replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
+  if (craft && (by === "make" || made.moved)) replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
   else if (edl.broll) replaceCut(edl, ownWhatMoved(edl, row.edl));
   replaceCut(edl, withHides(edl, craft ? hidesToKeep(row.edl, hides) : hidesKept(row.edl), craft ? seen.shows : showsOf(row.edl)));
   if (craft) replaceCut(edl, withSaid(edl, made.asked?.trim() || saidOf(row.edl)));

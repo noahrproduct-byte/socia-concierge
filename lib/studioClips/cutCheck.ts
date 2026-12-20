@@ -27,7 +27,7 @@ import { timeline } from "./timeline";
 import { heardAs, joinContinuous, jumpsInTake, CONTINUOUS_GAP_SEC, END_CARD_SEC, TAKE_GAP_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
-import { losesWords, repeatsWords, saysElsewhere, type Heard } from "./heardWords";
+import { losesWords, repeatsWords, saidElsewhere, type Heard } from "./heardWords";
 import { linesAfterCut } from "./lineTiming";
 import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
 import { presetOf, charCount } from "@/lib/textPresets";
@@ -382,10 +382,25 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     if (s.volume === 0) return;
     const c = byId.get(s.clipId);
     // What another shot of the clip says, or shows without its sound on purpose, is not said here too (STUDIO_CRAFT).
-    if (edl.read && s.voiceTail && saysElsewhere(s, s.out + s.voiceTail, segments, byId)) { delete s.voiceTail; fixed.push(`${label(s.clipId)} stops where its shot ends, so nothing is heard twice`); }
-    const end = sentenceEnd(c, { in: s.in, out: s.out + (s.voiceTail ?? 0) });
+    // The voice stops before those words, never earlier: one said nowhere else is still heard.
+    const shared = edl.read && s.voiceTail ? saidElsewhere(s, s.out + s.voiceTail, segments, byId) : null;
+    if (shared) {
+      const whole = segments.map((x) => ({ ...x })), kept = r2(shared.at - s.out);
+      if (kept > 0) s.voiceTail = kept; else delete s.voiceTail;
+      if (losesWords(whole, segments, byId)) s.voiceTail = whole[i].voiceTail;
+      else fixed.push(`${label(s.clipId)} stops before the words another shot says, so nothing is heard twice`);
+      return;
+    }
+    // With no shot after it there is nothing for the voice to play over: the picture runs on with it instead.
+    if (edl.read && s.voiceTail && i === segments.length - 1) delete s.voiceTail;
+    let end = sentenceEnd(c, { in: s.in, out: s.out + (s.voiceTail ?? 0) });
     if (end == null || end - s.out > CHECK.sentenceReachSec) return;
-    if (edl.read && saysElsewhere(s, end, segments, byId)) return;
+    const other = edl.read ? saidElsewhere(s, end, segments, byId) : null;
+    if (other) {
+      // A later shot picks the sentence up: the voice runs on to there, so nothing between the two is missing.
+      if (other.by.volume === 0 || segments.indexOf(other.by as EdlSegment) < i || other.at - s.out - (s.voiceTail ?? 0) < 0.15) return;
+      end = r2(other.at);
+    }
     const next = segments[i + 1];
     const tail = r2(end - s.out);
     const nextWords = next ? byId.get(next.clipId)?.words : null;

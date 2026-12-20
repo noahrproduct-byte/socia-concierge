@@ -19,7 +19,7 @@ import { varyJumpCuts } from "../jumpCuts";
 import { cleanPunches } from "../punch";
 import { findTakes } from "../takes";
 import { settleCut } from "../cutCheck";
-import { losesWords, repeatsWords } from "../heardWords";
+import { losesWords, played, repeatsWords } from "../heardWords";
 import { hidesKept, inSight } from "../oneClip";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
@@ -137,10 +137,12 @@ export function pullHookToFront(edl: Edl, hook: Hook): Edl {
 export function paceBroll(edl: Edl, words: AutoEditContext["words"], brollSec: number, maxClipSec: number): { edl: Edl; trimmed: number } {
   let trimmed = 0;
   const cap = Math.max(MIN_CUT_SEC, Math.min(maxClipSec, brollSec * 1.3));
-  const segments = edl.segments.map((s) => {
-    if (speaks(s, words) || s.out - s.in <= cap + 0.3) return s;
+  const segments = edl.segments.map((s, i) => {
+    // A shot the voice before it runs on over stays until that voice is done (STUDIO_CRAFT).
+    const least = edl.read && i ? Math.max(cap, (edl.segments[i - 1].voiceTail ?? 0) + 0.3) : cap;
+    if (speaks(s, words) || s.out - s.in <= least + 0.3) return s;
     trimmed++;
-    return { ...s, out: r2(s.in + cap) };
+    return { ...s, out: r2(s.in + least) };
   });
   return { edl: trimmed ? { ...edl, segments } : edl, trimmed };
 }
@@ -272,7 +274,7 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   let out: Edl = edl;
   // Where the kind of video was read, a step of the theme that would take out a word that is heard is not taken (STUDIO_CRAFT).
   const byId = new Map(ctx.clips.map((c) => [c.id, c]));
-  const keepsWords = (next: Edl) => !edl.read || !losesWords(out.segments, next.segments, byId);
+  const keepsWords = (next: Edl) => !edl.read || !losesWords(played(out.segments), played(next.segments), byId);
   if (theme.pacing.acts) {
     const acts = twoActs(out, ctx.clips);
     if (acts.applied && keepsWords(acts.edl)) { out = acts.edl; notes.push("Two acts: the making first, then the enjoying, a light leak at the change. Your own words on screen stay as they are."); }
@@ -312,7 +314,7 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   const settled = settleCut(out, ctx.clips);
   out = settled.edl;
   // A repair can bring the opening line back where it was taken from: said twice, it stays in its own place instead.
-  if (edl.read && theme.pacing.hook && repeatsWords(edl.segments, out.segments, byId)) return autoEdit(edl, { ...theme, pacing: { ...theme.pacing, hook: false } }, ctx);
+  if (edl.read && theme.pacing.hook && repeatsWords(played(edl.segments), played(out.segments), byId)) return autoEdit(edl, { ...theme, pacing: { ...theme.pacing, hook: false } }, ctx);
   if (settled.fixed.length) notes.push(`Checked and fixed: ${settled.fixed.slice(0, 3).join("; ")}${settled.fixed.length > 3 ? ` and ${settled.fixed.length - 3} more` : ""}.`);
   // The voice carries a cut with speech: shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, ctx.words);
