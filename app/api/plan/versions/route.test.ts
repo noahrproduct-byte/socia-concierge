@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running", calendar: [] as object[], plan: null as object[] | null, saved: [] as { data: { weeklyPlan: { day: string }[]; audit?: string } }[] }));
+const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running", calendar: [] as object[], plan: null as object[] | null, onRead: null as null | ((n: number) => void), reads: 0, saved: [] as { data: { weeklyPlan: { day: string }[]; audit?: string } }[] }));
 const beats = ["You sip an espresso and wince", "Coarse grounds next to fine ones", "The grinder dial turned", "A slow shot running"].map((show, i) => ({ label: `S${i}`, from: i * 5, to: i * 5 + 5, show }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: m.user } }) } }) }));
 vi.mock("@/lib/context", () => {
@@ -8,7 +8,7 @@ vi.mock("@/lib/context", () => {
     const q = {
       select: () => q, neq: () => q, eq: (k: string, v: unknown) => { m.eqs.push([k, v]); return q; },
       update: (o: (typeof m.saved)[number]) => { m.saved.push(o); m.plan = o.data.weeklyPlan; return q; },
-      maybeSingle: async () => ({ data: { id: "p", data: { audit: "kept", weeklyPlan: m.plan ?? [m.post] } }, error: null }),
+      maybeSingle: async () => { m.onRead?.(++m.reads); return { data: { id: "p", data: { audit: "kept", weeklyPlan: m.plan ?? [m.post] } }, error: null }; },
       then: (done: (r: unknown) => void) => done({ data: name === "scheduled_posts" ? m.calendar : [{ id: "p" }], error: null }),
     };
     return q;
@@ -32,7 +32,7 @@ const says = (show: string, hook = "I throw away one coffee in three.") => ({ st
 const GOOD = says("A full cup emptied into the sink"), SAME = says("You sip an espresso and wince");
 
 beforeEach(() => {
-  vi.clearAllMocks(); m.eqs.length = 0; m.user = { id: "u1" }; m.status = "running"; m.calendar = []; m.saved.length = 0; m.plan = null;
+  vi.clearAllMocks(); m.eqs.length = 0; m.user = { id: "u1" }; m.status = "running"; m.calendar = []; m.saved.length = 0; m.plan = null; m.onRead = null; m.reads = 0;
   m.post = { id: "post-0001", day: "Monday", hook: "Is your espresso sour?", concept: "The grind", beats };
   m.usage.mockResolvedValue({ denied: null, usage: { credits: { balance: 92, cost: 8 } }, release: m.release });
 });
@@ -94,6 +94,17 @@ describe("POST /api/plan/versions", () => {
   });
 });
 
+describe("POST /api/plan/versions, days", () => {
+  it("counts filmed Calendar posts before charging, and sends the free days with the versions", async () => {
+    m.calendar = ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => ({ id: `s${i}`, plan_day: d, status: "scheduled", created_at: "2026-12-20" }));
+    const r = await ask(), j = await r.json();
+    expect([r.status, j.days, m.usage.mock.calls.length, m.create.mock.calls.length]).toEqual([409, [], 0, 0]);
+    m.calendar = [{ id: "s9", plan_day: "Friday (animated)", status: "scheduled", created_at: "2026-12-20" }, { id: "s8", plan_day: "Tuesday", status: "scheduled", created_at: "2026-12-20" }];
+    m.create.mockResolvedValueOnce(GOOD);
+    expect((await (await ask()).json()).days).toEqual(["Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+  });
+});
+
 describe("PUT /api/plan/versions", () => {
   const accept = async (o: object = {}) => {
     m.create.mockResolvedValueOnce(GOOD);
@@ -106,15 +117,27 @@ describe("PUT /api/plan/versions", () => {
     m.plan = [m.post, { id: "post-0002", day: "Wednesday", hook: "Added elsewhere", concept: "Meanwhile" }];
     const first = await (await put()).json(), again = await (await put()).json();
     expect([first.added, again.added, m.saved.length, m.usage.mock.calls.length]).toEqual([1, 0, 1, 1]);
-    expect([first.weeklyPlan.map((p: { day: string }) => p.day), m.saved[0].data.audit]).toEqual([["Monday", "Wednesday", "Friday"], "kept"]);
-    expect(again.weeklyPlan.map((p: { version?: string }) => p.version ?? null)).toEqual(["a", null, "b"]);
+    expect([m.saved[0].data.weeklyPlan.map((p) => p.day), m.saved[0].data.audit]).toEqual([["Monday", "Wednesday", "Friday"], "kept"]);
+    // The page is sent the post's test mark and its versions only, to add to its own copy.
+    expect([first.post.version, first.items.map((p: { day: string; version: string }) => [p.day, p.version]), again.items.length]).toEqual(["a", [["Friday", "b"]], 1]);
   });
-  it("refuses a day taken meanwhile and sends the plan back, and saves nothing for someone signed out", async () => {
+  it("a save that lands between reading and writing is kept, with the versions added on top", async () => {
+    const put = await accept();
+    m.reads = 0;
+    // The first read sees the plan; before the second, an upload saves footage on the post.
+    m.onRead = (n) => { if (n === 1) m.plan = [{ ...m.post, footage: "11111111-1111-1111-1111-111111111111" }]; };
+    const j = await (await put()).json();
+    expect([j.added, m.saved.length, m.saved[0].data.weeklyPlan.map((p) => [p.day, (p as { footage?: string }).footage ?? null])]).toEqual([1, 1, [["Monday", "11111111-1111-1111-1111-111111111111"], ["Friday", null]]]);
+  });
+  it("refuses a day taken meanwhile and sends the free days back, and saves nothing for someone signed out", async () => {
     const put = await accept();
     m.calendar = [{ id: "s2", plan_day: "Friday", status: "scheduled", created_at: "2026-12-20" }];
     const r = await put(), j = await r.json();
-    expect([r.status, j.error, j.weeklyPlan.length]).toEqual([409, "Friday already has a post. Choose another day.", 1]);
+    expect([r.status, j.error, j.days, m.saved.length]).toEqual([409, "Friday already has a post. Choose another day.", ["Tuesday", "Wednesday", "Thursday", "Saturday", "Sunday"], 0]);
+    // An animated Calendar post is matched by its own name and leaves the day free.
+    m.calendar = [{ id: "s3", plan_day: "Friday (animated)", status: "scheduled", created_at: "2026-12-20" }];
+    expect((await (await put()).json()).added).toBe(1);
     m.user = null;
-    expect([(await put({ days: ["Sunday"] })).status, m.saved.length]).toEqual([401, 0]);
+    expect([(await put({ days: ["Sunday"] })).status, m.saved.length]).toEqual([401, 1]);
   });
 });
