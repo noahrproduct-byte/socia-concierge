@@ -8,7 +8,6 @@ import PostedDialog from "@/components/plan/PostedDialog";
 import type { PlanPosted } from "@/lib/planPosted";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/system";
 import GuidedShots from "@/components/plan/GuidedShots";
-import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -94,6 +93,9 @@ import type { PlanCompetitor } from "@/lib/planEvidence";
 import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
 import FilmingSessions from "@/components/filming/FilmingSessions";
+import PlanSummary from "@/components/plan/PlanSummary";
+import { reviewPlan } from "@/lib/planReview";
+import { actionCredits } from "@/lib/credits/config";
 import { plainRead, plainReason, postNames } from "@/lib/plainReason";
 
 // Server-assembled context: real prefill from the connected account/profile,
@@ -905,8 +907,6 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
 
   // Days still waiting for a decision: not turned down, not approved, not already on the Calendar.
   // Animated posts go on the Calendar with their video ("Generate animated videos"), not through Approve week.
-  const pendingDays = waitingDayIndexes(data.weeklyPlan ?? [], onCalendar).length;
-  const anyApproved = (data.weeklyPlan ?? []).some((d) => !d.animated && d.decision?.status === "approved");
 
   // When a plan day would post if placed now: the same week and audience hour
   // Approve week uses. null when that day has already passed.
@@ -923,7 +923,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // Approve week: every day not turned down goes on the Calendar as a draft
   // (the same drafts "Schedule this week" made), and each day it placed is
   // recorded as approved on the plan, as one-by-one approval does.
-  async function approveWeek() {
+  // The plan at a glance (lib/planReview.ts): from the plan and its Calendar posts only.
+  const review = reviewPlan(data.weeklyPlan ?? [], (i) => itemOutcome(i)?.state ?? null, (i) => whenFor(i) != null);
+  // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
+  // with its price for the animated pieces still waiting. Nothing is made before the person confirms there.
+  async function approvePlan() {
+    const animatedLeft = animatedOn && planId ? review.toApprove.animated.length : 0;
+    if (review.toApprove.filmed.length) { const ok = await approveWeek(); if (!ok) return; }
+    if (animatedLeft) setAnimatingWeek(true);
+  }
+  async function approveWeek(): Promise<boolean> {
     setSched({ busy: true, ok: false, msg: null, planError: null });
     try {
       const now = new Date();
@@ -932,10 +941,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       // Only days still waiting for a decision: a day turned down never goes
       // on the Calendar, and one already approved or placed is never placed a
       // second time (in a later week, or at a different hour).
-      const waiting = waitingDayIndexes(data.weeklyPlan ?? [], onCalendar).map((i) => data.weeklyPlan[i]);
+      // The same pieces the summary counts (lib/planReview.ts): waiting, not animated, not turned down, not posted, not past.
+      const waiting = review.toApprove.filmed.map((i) => data.weeklyPlan[i]);
       if (!waiting.length) {
         setSched({ busy: false, ok: true, planError: null, msg: "Every day of this plan is already approved, turned down or on your Calendar." });
-        return;
+        return true;
       }
       const { drafts, skipped } = draftsFromPlan(waiting, weekStart, (wd) =>
         suggestedHour(aud, (wd + 6) % 7)
@@ -949,7 +959,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (isPlanError(j)) { setSched({ busy: false, ok: false, msg: null, planError: j }); return; }
+        if (isPlanError(j)) { setSched({ busy: false, ok: false, msg: null, planError: j }); return false; }
         throw new Error(j.error || "Couldn't add the drafts.");
       }
       const n = (j.posts ?? []).length;
@@ -975,8 +985,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               ? `${n} draft${n === 1 ? "" : "s"} added to the week of ${wk}${noteText}. Attach a video to each on the Calendar and they'll post themselves.`
               : `${n} draft${n === 1 ? "" : "s"} saved to the week of ${wk}${noteText}. They stay as drafts on your plan: nothing publishes by itself.`,
       });
+      return true;
     } catch (e) {
       setSched({ busy: false, ok: false, msg: e instanceof Error ? e.message : "Couldn't add the drafts.", planError: null });
+      return false;
     }
   }
 
@@ -1010,20 +1022,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
+        <PlanSummary review={review} busy={sched.busy} approved={sched.ok} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
+      )}
+      {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
           <div className="cpl-rsec-head">
             <button type="button" className="ov-btn ghost small" onClick={() => setAsk({ q: null, day: null })}><Sparkles size={12} /> Ask SOCIA about this plan</button>
-            <Button
-              variant="primary"
-              size="sm"
-              className="cpl-approve-week"
-              onClick={approveWeek}
-              busy={sched.busy}
-              disabled={sched.busy || sched.ok || pendingDays === 0}
-            >
-              <CalendarDays size={14} aria-hidden /> {sched.ok || (pendingDays === 0 && anyApproved) ? "Week approved" : pendingDays === 0 ? "Nothing to approve" : "Approve week"}
-            </Button>
-            {animatedOn && planId && (
+            {animatedOn && planId && review.toApprove.animated.length === 0 && (
               <Button size="sm" onClick={() => setAnimatingWeek(true)} title="SOCIA makes an animated video for each day that suits one; you review them before they're scheduled">
                 <Film size={14} aria-hidden /> Generate animated videos
               </Button>
