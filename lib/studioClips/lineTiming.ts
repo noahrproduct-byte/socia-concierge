@@ -31,6 +31,15 @@ export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
   });
 }
 
+/** The closing ask of a cut that got longer or shorter: one that came up to the end still does. */
+export function askAtEnd(before: Edl, after: Edl): Edl["text"] {
+  const was = timeline(before).durationSec, now = timeline(after).durationSec;
+  return after.text.map((t, i) => {
+    const old = before.text[i];
+    return t.role !== "cta" || t.byPerson || t.onWords || !old || old.end < was - 0.5 ? t : { ...t, at: r2(Math.max(0, old.at + now - was)), end: r2(old.end + now - was) };
+  });
+}
+
 /** A line at its own time in a video this long: up to the end, and up long enough to be one. */
 const inside = <T extends { at: number; end: number }>(t: T, total: number): T => (t.end <= total ? t : { ...t, at: r2(Math.max(0, Math.min(t.at, total - Math.min(t.end - t.at, MIN_LINE_SEC)))), end: r2(total) });
 

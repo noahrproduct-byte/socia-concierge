@@ -33,7 +33,7 @@ import { CHECK, endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
-import { linesAfterCut, linesInside, timeToWords } from "./lineTiming";
+import { askAtEnd, linesAfterCut, linesInside, timeToWords } from "./lineTiming";
 import { cleanOver, layOver, ownWhatMoved } from "./overSpeech";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
@@ -50,7 +50,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { playbookText as nichePlaybookText } from "@/lib/nicheScan/run";
 import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
 import { findTakes, takesNote, type Takes } from "./takes";
-import { settleCut } from "./cutCheck";
+import { settleCut, voiceNotes } from "./cutCheck";
 import { settleVoices } from "./heardWords";
 import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "./shotSound";
 import { applyTheme, overridesForStyle, resolveTheme } from "./themes/apply";
@@ -634,7 +634,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // Shots put in another order: a voice that ran on over the next one is still heard whole (heardWords.ts settleVoices).
   if (made.moved && edited.read && craftOn(ownerId)) {
     const byId = new Map(forEdl.map((c) => [c.id, c])), next = { ...edited, segments: joinReordered(settleVoices(edited.segments, byId).cut, byId) };
-    edited = { ...next, text: linesAfterCut(edited, next) };
+    edited = { ...next, text: askAtEnd(edited, { ...next, text: linesAfterCut(edited, next) }) };
   }
   // A cut made from a brief keeps its brief through every save, so Regenerate still follows it.
   const edl = withBrief(revalidateEdl(edited, forEdl).edl, row.edl?.brief);
@@ -699,6 +699,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (craft) replaceCut(edl, withSaid(edl, made.asked?.trim() || saidOf(row.edl)));
   // What kind of video it is was decided when the cut was made, and stays the server's.
   if (row.edl?.read) edl.read = row.edl.read; else delete edl.read;
+  if (craft && edl.read) edl.notes = voiceNotes(edl.notes ?? [], edl.segments, forEdl);
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl && withoutShelf(row.edl)].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);

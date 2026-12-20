@@ -107,7 +107,14 @@ shown, so the check never saw them. Footage could not play over someone talking 
   runs on stops before words another shot says, plays over the next shot only where that is quiet and long enough, and otherwise
   its own picture runs on. Notes about it come from the finished cut. On 12,000 made-up cuts that cut away mid-sentence: untrue
   notes 495 to 0, and in about 7,300 new orders a lost word 2,277 to 0 and two voices at once 1,744 to 0.
-- [ ] Full suite, seventeenth independent review, then qa, before the switch is turned on.
+- [x] Full suite on 18dab4a4: 8,266 passed, 1 skipped, none failed. Types and lint clean on the changed files.
+- [x] Seventeenth independent review failed 18dab4a4 on one medium finding, older than this work: a voice over a sped-up shot was
+  measured by that shot's footage, not its time on screen, so it was cut short while the note said the sentence was finished.
+  Fixed by asking the player's own frame count everywhere (`roomOver`), and a voice never runs on from a shot that is itself sped
+  up. Also fixed from its low findings: a saved cut's notes drop a line about a voice that no longer runs on (`voiceNotes`), the
+  closing ask still comes up to the end when Autopilot's last shot runs on (`askAtEnd`), and tests for Autopilot's own last step.
+  On made-up cuts with sped-up cutaways: voices cut short 458 to 0 of about 16,000, untrue notes 216 to 0 of 12,000.
+- [ ] Full suite, eighteenth independent review, then qa, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -131,6 +138,8 @@ was first opened in the editor now run for every video made, so they are also pa
 - A design kept from the last version is not looked at again when new footage over the talking falls under it.
 - A shot chosen to be silent can, rarely, be heard where it was taken out as a repeat or shortened and a sentence beside it then
   runs on into it (about 1 in 270 made-up cuts; more often before this work).
+- Autopilot's new order can take a video past its target length where a sentence is kept whole (32 of about 4,000 shuffled made-up
+  cuts, at worst 6.4 s over): a whole sentence comes before the length.
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.

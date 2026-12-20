@@ -139,7 +139,8 @@ export function paceBroll(edl: Edl, words: AutoEditContext["words"], brollSec: n
   const cap = Math.max(MIN_CUT_SEC, Math.min(maxClipSec, brollSec * 1.3));
   const segments = edl.segments.map((s, i) => {
     // A shot the voice before it runs on over stays until that voice is done (STUDIO_CRAFT).
-    const least = edl.read && i ? Math.max(cap, (edl.segments[i - 1].voiceTail ?? 0) + 0.3) : cap;
+    const tail = edl.read && i ? edl.segments[i - 1].voiceTail ?? 0 : 0;
+    const least = tail ? Math.max(cap, (tail + 0.3) * Math.max(1, s.motion?.speed?.rate ?? 1)) : cap;
     if (speaks(s, words) || s.out - s.in <= least + 0.3) return s;
     trimmed++;
     return { ...s, out: r2(s.in + least) };
