@@ -71,6 +71,7 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   reference_breakdown: [SONNET, "high", 6000, "ANTHROPIC_MODEL_STUDIO_EDL"],
   studio_visuals: [SONNET, "medium", 6000, "ANTHROPIC_MODEL_STUDIO_EDL"],
   studio_instruct: [SONNET, "low", 1500, "ANTHROPIC_MODEL_STUDIO_INSTRUCT"],
+  studio_decision: [SONNET, "low", 3000, "ANTHROPIC_MODEL_STUDIO_DECISION"],
   // New with the review of a made video (2026-12-15), not a change: the whole video watched before it is called ready, off by default.
   studio_make_review: [OPUS, "medium", 8000, "ANTHROPIC_MODEL_STUDIO_MAKE_REVIEW"],
   // New with the rendered-video review (2026-12-12), not a change: frames and sound of an exported video, off by default.
