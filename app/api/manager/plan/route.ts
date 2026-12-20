@@ -23,7 +23,8 @@ export const maxDuration = 120;
 // same two-a-week limit and the same review. The screen then accepts each day through /api/plan/steps.
 //   POST { week: "this" | "next" | null, today: "YYYY-MM-DD", tz, force? }
 //     -> { existing: { id, monday } }   a plan for that week is already there (unless force)
-//     -> { plan, monday, usage }
+//     -> { plan, monday, platform, usage }
+// The plan is for the brand's biggest connected audience (lib/planPlatform.ts), and `platform` says which and why.
 const DAY = 86_400_000;
 const iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
 
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
     const inputs = await planInputsFor(ctx.client, ctx.ownerId, ctx.workspace, snap && snap.followers_count != null ? snap : null);
     if (!inputs) return NextResponse.json({ error: "SOCIA needs your business name or niche first. Add it under What SOCIA knows, then ask again." }, { status: 400 });
     const started = await startStepPlan(ctx, { ...inputs.input, ...(monday ? { weekOf: monday } : {}) }, now);
-    return NextResponse.json({ plan: started.plan, monday: iso(planWeekStart(weekMade(started.plan), tz)), usage: started.usage });
+    return NextResponse.json({ plan: started.plan, monday: iso(planWeekStart(weekMade(started.plan), tz)), platform: inputs.platform, usage: started.usage });
   } catch (e) {
     if (e instanceof StepError) {
       const body = (e as StepError & { body?: Record<string, unknown> }).body;

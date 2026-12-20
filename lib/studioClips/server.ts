@@ -33,14 +33,14 @@ import { CHECK, endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, speechNote } from "./speech";
 import { clearLines } from "./lineClear";
-import { linesAfterCut, linesInside, timeToWords } from "./lineTiming";
+import { askAtEnd, linesAfterCut, linesInside, timeToWords } from "./lineTiming";
 import { cleanOver, layOver, ownWhatMoved } from "./overSpeech";
 import { gridFromClips } from "./grid";
 import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
-import { QUIET_ROOM_VOLUME, teachEdit } from "./teach";
+import { QUIET_ROOM_VOLUME, teachEdit, isTease, joinReordered } from "./teach";
 import { reuseForNewClip } from "./transcriptReuse";
 import { withoutSpeech } from "./noSpeech";
 import { noteReused } from "@/lib/analysisCache";
@@ -50,7 +50,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { playbookText as nichePlaybookText } from "@/lib/nicheScan/run";
 import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
 import { findTakes, takesNote, type Takes } from "./takes";
-import { settleCut } from "./cutCheck";
+import { settleCut, voiceNotes } from "./cutCheck";
+import { settleVoices } from "./heardWords";
 import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "./shotSound";
 import { applyTheme, overridesForStyle, resolveTheme } from "./themes/apply";
 import { deepDiff, withOverrides } from "./themes/schema";
@@ -623,13 +624,18 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null } = {}): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null; /** SOCIA moved the shots of its own cut after making it (Autopilot's order and opening) */ moved?: boolean } = {}): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   // `over: "mine"`: the make screen correcting the cut it saved earlier. Somebody has changed it since: theirs stays.
   if (over && !isMakeSave(row.edl)) throw new CutChanged();
   const rows = await clipRows(client, row.project_id, ownerId);
   const forEdl = rows.map(toClipForEdl);
+  // Shots put in another order: a voice that ran on over the next one is still heard whole (heardWords.ts settleVoices).
+  if (made.moved && edited.read && craftOn(ownerId)) {
+    const byId = new Map(forEdl.map((c) => [c.id, c])), next = { ...edited, segments: joinReordered(settleVoices(edited.segments, byId).cut, byId).map((s) => (isTease(s) ? { ...s, tease: true as const } : s)) };
+    edited = { ...next, text: askAtEnd(row.edl ?? edited, { ...next, text: linesAfterCut(edited, next) }) };
+  }
   // A cut made from a brief keeps its brief through every save, so Regenerate still follows it.
   const edl = withBrief(revalidateEdl(edited, forEdl).edl, row.edl?.brief);
   // The playlist is the server's; the person chooses which of its tracks plays, and the levels.
@@ -687,12 +693,13 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The same video made again: the designs already paid for come with it, in this one save, so nothing can stop between.
   if (by === "make" && !over && craft && row.edl) replaceCut(edl, withPaidDesigns(edl, row.edl, placeOn(forEdl)));
   // Footage over the talking goes back on its words: the look and the person's instructions moved the shots since.
-  if (craft && by === "make") replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
+  if (craft && (by === "make" || made.moved)) replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows, null, hides)));
   else if (edl.broll) replaceCut(edl, ownWhatMoved(edl, row.edl));
   replaceCut(edl, withHides(edl, craft ? hidesToKeep(row.edl, hides) : hidesKept(row.edl), craft ? seen.shows : showsOf(row.edl)));
   if (craft) replaceCut(edl, withSaid(edl, made.asked?.trim() || saidOf(row.edl)));
   // What kind of video it is was decided when the cut was made, and stays the server's.
   if (row.edl?.read) edl.read = row.edl.read; else delete edl.read;
+  if (craft && edl.read) edl.notes = voiceNotes(edl.notes ?? [], edl.segments, forEdl);
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl && withoutShelf(row.edl)].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);

@@ -429,7 +429,8 @@
 
 /* a plan made from the conversation */
 .mg-plan { display: grid; gap: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); }
-.mg-plan-line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); }
+.mg-plan-line { display: flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-6); font-size: var(--fs-section); line-height: var(--lh-section); }
+.mg-plan-for { color: var(--ink-2); }
 .mg-ok { color: var(--positive-ink); flex: none; }
 .mg-plan-days { list-style: none; margin: 0; padding: 0; display: grid; }
 .mg-plan-day { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--sp-4); padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }

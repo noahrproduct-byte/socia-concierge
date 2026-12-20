@@ -226,7 +226,7 @@ export type EdlSegment = {
   /** How the picture moves inside this cut (lib/studioClips/motion.ts): a slow zoom or pan with easing, handheld shake, a speed change. A theme sets it; the person may change it. */
   motion?: SegmentMotion;
   /** Play this clip's stabilized copy (lib/studioClips/stabilize.ts), made on the server at this strength. Absent = the clip as shot. */
-  stabilize?: { strength: StabilizeStrength }; /** Why SOCIA did something here that isn't the usual way; the steps after it leave that alone (director.ts). */ intent?: import("./director").SegmentIntent; /** What those reasons are about, as SOCIA made it: one changed since is no longer its choice (director.ts trueIntents). */ chosen?: import("./director").Chosen; /** This shot goes on from the one before it in the same take, as two shots on purpose: no word is played on both sides (edl.ts partsMeet). */ playsOn?: true;
+  stabilize?: { strength: StabilizeStrength }; /** Why SOCIA did something here that isn't the usual way; the steps after it leave that alone (director.ts). */ intent?: import("./director").SegmentIntent; /** What those reasons are about, as SOCIA made it: one changed since is no longer its choice (director.ts trueIntents). */ chosen?: import("./director").Chosen; /** This shot goes on from the one before it in the same take, as two shots on purpose: no word is played on both sides (edl.ts partsMeet). */ playsOn?: true; /** The short look at the result SOCIA opens a process video on: the same moment is shown again, whole, where it happens (STUDIO_CRAFT). */ tease?: true;
 };
 
 export const STABILIZE_STRENGTHS = ["low", "medium", "high"] as const;

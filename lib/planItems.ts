@@ -197,7 +197,7 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     filmRef: sanitizeRef(p.filmRef) ?? undefined,
     production: clip(p.production, 600),
     beats: cleanBeats(p.beats),
-    successMetric: clip(p.successMetric, 160),
+    successMetric: clip(p.successMetric && plainReason(p.successMetric), 160),
     cta: clip(p.cta, 200),
     editing: clip(p.editing, 600),
     evidenceSplit: cleanEvidenceSplit(p.evidenceSplit),

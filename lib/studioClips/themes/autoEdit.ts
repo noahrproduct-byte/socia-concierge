@@ -10,7 +10,8 @@
 //   6. cuts moved onto the music's beat when the theme asks and a beat is known.
 // Everything it decides is ordinary EDL data the person can change on the
 // timeline afterwards. Pure, unit-tested (autoEdit.test.ts).
-import { heardAs } from "../teach";
+import { atLouder, heardAs, meetAtLevels } from "../teach";
+import { apart } from "../director";
 import type { ClipForEdl } from "../edl";
 import { edlDurationSec } from "../edl";
 import { sentences } from "../speech";
@@ -19,7 +20,7 @@ import { varyJumpCuts } from "../jumpCuts";
 import { cleanPunches } from "../punch";
 import { findTakes } from "../takes";
 import { settleCut } from "../cutCheck";
-import { losesWords, repeatsWords } from "../heardWords";
+import { joinedTail, losesWords, played, repeatsWords } from "../heardWords";
 import { hidesKept, inSight } from "../oneClip";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
@@ -137,10 +138,13 @@ export function pullHookToFront(edl: Edl, hook: Hook): Edl {
 export function paceBroll(edl: Edl, words: AutoEditContext["words"], brollSec: number, maxClipSec: number): { edl: Edl; trimmed: number } {
   let trimmed = 0;
   const cap = Math.max(MIN_CUT_SEC, Math.min(maxClipSec, brollSec * 1.3));
-  const segments = edl.segments.map((s) => {
-    if (speaks(s, words) || s.out - s.in <= cap + 0.3) return s;
+  const segments = edl.segments.map((s, i) => {
+    // A shot the voice before it runs on over stays until that voice is done (STUDIO_CRAFT).
+    const tail = edl.read && i ? edl.segments[i - 1].voiceTail ?? 0 : 0;
+    const least = tail ? Math.max(cap, (tail + 0.3) * Math.max(1, s.motion?.speed?.rate ?? 1)) : cap;
+    if (speaks(s, words) || s.out - s.in <= least + 0.3) return s;
     trimmed++;
-    return { ...s, out: r2(s.in + cap) };
+    return { ...s, out: r2(s.in + least) };
   });
   return { edl: trimmed ? { ...edl, segments } : edl, trimmed };
 }
@@ -176,13 +180,20 @@ export function overlayBroll(edl: Edl, words: AutoEditContext["words"], brollSec
   return { edl: { ...main, broll }, placed: broll.length };
 }
 
-/** Consecutive pieces of one clip that touch (the next starts where the last ended, a hard cut between) joined into one. Where the kind of video was read, a silent part and one that is heard stay two: joined, a line would go silent, or be heard that was not to be. */
+/**
+ * Consecutive pieces of one clip that touch (the next starts where the last ended, a hard cut between) joined into one. Where the
+ * kind of video was read, a silent part and one that is heard stay two: joined, a line would go silent, or be heard that was not
+ * to be. So do two with reasons or speeds of their own (a sped-up stretch joined to the words after it played them fast), and
+ * two at different levels that can meet; joined all the same, the shot is as loud as the louder part and keeps the voice of both.
+ */
 export function joinContiguous(edl: Edl): Edl {
   const segments: EdlSegment[] = [];
   for (const s of edl.segments) {
     const prev = segments[segments.length - 1];
-    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && heardAs(prev) !== heardAs(s))) {
-      segments[segments.length - 1] = { ...prev, out: s.out, role: prev.role === "opener" ? "opener" : s.role === "ending" ? "ending" : prev.role, punches: cleanPunches([...(prev.punches ?? []), ...(s.punches ?? [])], prev.in, s.out) };
+    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && (heardAs(prev) !== heardAs(s) || meetAtLevels(prev, s) || apart(prev, s) || (prev.motion?.speed?.rate ?? 1) !== (s.motion?.speed?.rate ?? 1)))) {
+      const tail = edl.read ? joinedTail(prev, s, s.out) : prev.voiceTail;
+      const { voiceTail: _v, ...was } = edl.read ? atLouder(prev, prev, s) : prev; void _v;
+      segments[segments.length - 1] = { ...was, ...(tail ? { voiceTail: tail } : {}), out: s.out, role: prev.role === "opener" ? "opener" : s.role === "ending" ? "ending" : prev.role, punches: cleanPunches([...(prev.punches ?? []), ...(s.punches ?? [])], prev.in, s.out) };
       continue;
     }
     segments.push(s);
@@ -272,7 +283,7 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   let out: Edl = edl;
   // Where the kind of video was read, a step of the theme that would take out a word that is heard is not taken (STUDIO_CRAFT).
   const byId = new Map(ctx.clips.map((c) => [c.id, c]));
-  const keepsWords = (next: Edl) => !edl.read || !losesWords(out.segments, next.segments, byId);
+  const keepsWords = (next: Edl) => !edl.read || !losesWords(played(out.segments), played(next.segments), byId);
   if (theme.pacing.acts) {
     const acts = twoActs(out, ctx.clips);
     if (acts.applied && keepsWords(acts.edl)) { out = acts.edl; notes.push("Two acts: the making first, then the enjoying, a light leak at the change. Your own words on screen stay as they are."); }
@@ -312,7 +323,7 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   const settled = settleCut(out, ctx.clips);
   out = settled.edl;
   // A repair can bring the opening line back where it was taken from: said twice, it stays in its own place instead.
-  if (edl.read && theme.pacing.hook && repeatsWords(edl.segments, out.segments, byId)) return autoEdit(edl, { ...theme, pacing: { ...theme.pacing, hook: false } }, ctx);
+  if (edl.read && theme.pacing.hook && repeatsWords(played(edl.segments), played(out.segments), byId)) return autoEdit(edl, { ...theme, pacing: { ...theme.pacing, hook: false } }, ctx);
   if (settled.fixed.length) notes.push(`Checked and fixed: ${settled.fixed.slice(0, 3).join("; ")}${settled.fixed.length > 3 ? ` and ${settled.fixed.length - 3} more` : ""}.`);
   // The voice carries a cut with speech: shots where no one speaks play without their camera sound (lib/studioClips/shotSound.ts).
   const quiet = muteSilentShots(out, ctx.words);

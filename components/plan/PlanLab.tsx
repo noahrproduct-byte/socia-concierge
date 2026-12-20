@@ -28,7 +28,12 @@ const item = (day: string, title: string, hook: string, extra: Record<string, un
   ...extra,
 });
 const data = {
-  clientHandle: "waslmediaco", niche: "Business", platform: "Instagram", headline: "", auditSummary: "", strengths: [], problems: [], topFixes: [], competitorInsights: [],
+  clientHandle: "waslmediaco", niche: "Business", platform: "Instagram", headline: "Posts about one specific thing do best.",
+  // Written the way older saved plans are, with the model's post codes in the words: none may show on the page.
+  auditSummary: "[P13] 'Square pie, cut fresh' reached 2,900 views. The repeated captions ([P8] to [P12], [P16]) fell short.",
+  strengths: ["[P3] reached 6,700 views with 210 shares", "Your catering Reel [P17] earned 69 likes and comments"],
+  problems: [{ issue: "Repeated captions", evidence: "Two 'Pizza night?' Reels [P11, P12] got 73 and 122 views.", impact: "They use up days a specific post could have." }],
+  topFixes: [{ fix: "Build each Reel around one named food moment", why: "[P1] and [P5] got 0 comments from comment prompts.", expectedImpact: "More posts above your usual views." }], competitorInsights: [],
   weeklyPlan: [
     // The storyboard redesign's post (2026-12-05), written like a real plan writes one: its direction numbers three
     // shots for four beats, so the storyboard has to place each "Shot N:" by its words.

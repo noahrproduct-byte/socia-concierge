@@ -96,7 +96,7 @@ import type { PlanCompetitor } from "@/lib/planEvidence";
 import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
 import FilmingSessions from "@/components/filming/FilmingSessions";
-import { plainReason } from "@/lib/plainReason";
+import { plainRead, plainReason, postNames } from "@/lib/plainReason";
 
 // Server-assembled context: real prefill from the connected account/profile,
 // plus the live metrics shown in the preview strip. Nothing here is invented —
@@ -695,6 +695,8 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
 }
 
 function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate, workspacePost = null, onOpenWorkspace }: { data: Deliverable; planId: string | null; createdAt?: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void; /** the post the video workspace in this browser is filmed on */ workspacePost?: string | null; onOpenWorkspace?: (postId: string) => void }) {
+  // The read behind the plan, without the codes plans saved before 2026-12-20 still hold.
+  const shown = useMemo(() => plainRead(data, postNames((data.weeklyPlan ?? []).flatMap((p) => p.ownPosts ?? []))), [data]);
   const [section, setSection] = useState<PlanSectionId>("week");
   const team = usePlanTasks(planId);
   // Times are SOCIA's, from the audience data, never the model's guess. The
@@ -1011,16 +1013,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       <Tabs value={section} onValueChange={(v) => setSection(v as PlanSectionId)}>
         {/* Every panel stays mounted (hidden when not chosen) so Export as PDF prints the whole plan. */}
         <TabPanel value="overview" keepMounted className="cpl-panel">
-          <OverviewSection data={data} onCalendar={outcome?.summary.onCalendar ?? null} onOpen={setSection} />
+          <OverviewSection data={shown} onCalendar={outcome?.summary.onCalendar ?? null} onOpen={setSection} />
         </TabPanel>
         <TabPanel value="audit" keepMounted className="cpl-panel">
-          <AuditSection data={data} />
+          <AuditSection data={shown} />
         </TabPanel>
         <TabPanel value="competitors" keepMounted className="cpl-panel">
-          <CompetitorSection data={data} />
+          <CompetitorSection data={shown} />
         </TabPanel>
         <TabPanel value="strategy" keepMounted className="cpl-panel">
-          <StrategySection data={data} strategy={strategy} goal={goal} />
+          <StrategySection data={shown} strategy={strategy} goal={goal} />
         </TabPanel>
         <TabPanel value="week" keepMounted className="cpl-panel">
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
@@ -1186,7 +1188,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   </div>
                   {(post.successMetric || post.audience || duration || post.cta) && (
                     <ul className="pf-meta" aria-label="About this video">
-                      {post.successMetric && <li><Target size={15} aria-hidden /><span><span className="pf-meta-k">Goal:</span> {post.successMetric}</span></li>}
+                      {post.successMetric && <li><Target size={15} aria-hidden /><span><span className="pf-meta-k">Goal:</span> {plainReason(post.successMetric)}</span></li>}
                       {post.audience && <li><Users size={15} aria-hidden /><span><span className="pf-meta-k">Audience:</span> {post.audience}</span></li>}
                       {duration && <li><Clock size={15} aria-hidden /><span><span className="pf-meta-k">Duration:</span> {duration}</span></li>}
                       {post.cta && <li><MessageCircle size={15} aria-hidden /><span><span className="pf-meta-k">The ask:</span> {post.cta}</span></li>}
@@ -1259,7 +1261,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
 
                   <details className="pl-more">
                     <summary>Why SOCIA picked this</summary>
-                    <p className="pf-concept">{post.concept}</p>
+                    <p className="pf-concept">{plainReason(post.concept, { bracketedOnly: true })}</p>
                   <Tabs defaultValue="overview" key={i}>
                     <TabList className="pf-tabs" aria-label="About this post">
                       <Tab value="overview">Overview</Tab>
@@ -1272,7 +1274,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         {post.audience && (<><dt>For</dt><dd>{post.audience}</dd></>)}
                         {post.rationale.trim() && (<><dt>Why this</dt><dd>{plainReason(post.rationale)}</dd></>)}
                         {post.cta && (<><dt>Call to action</dt><dd>{post.cta}</dd></>)}
-                        {post.successMetric && (<><dt>Success measure</dt><dd>{post.successMetric}</dd></>)}
+                        {post.successMetric && (<><dt>Success measure</dt><dd>{plainReason(post.successMetric)}</dd></>)}
                       </dl>
                       {!post.purpose && !post.audience && !post.rationale.trim() && !post.successMetric && (
                         <p className="pf-note">{post.animated ? "Animated, no filming: SOCIA writes every scene when you make it, and you check them before it's saved." : "This idea has no more detail yet. Edit it to add some."}</p>
@@ -1297,7 +1299,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         <EvidenceSplitView split={post.evidenceSplit} own={post.ownPosts} />
                       ) : (
                         <dl className="pf-facts">
-                          {post.evidence.trim() && (<><dt>Based on</dt><dd>{post.evidence}</dd></>)}
+                          {post.evidence.trim() && (<><dt>Based on</dt><dd>{plainReason(post.evidence, { names: postNames(post.ownPosts) })}</dd></>)}
                           {post.predictedPerformance.trim() && (<><dt>SOCIA&apos;s guess</dt><dd>{post.predictedPerformance} <small>(a guess before posting, not a result)</small></dd></>)}
                         </dl>
                       )}
