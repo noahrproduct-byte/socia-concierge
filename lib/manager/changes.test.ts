@@ -93,6 +93,17 @@ describe("undo", () => {
       expect(readMemory(manager).log?.[0].undone, f).toBe(NOW.toISOString());
     }
   });
+  it("still undoes after the database gave the saved row back with its keys in another order", () => {
+    // jsonb keeps keys by length, then by letter: {id, kind, text, at} is read back as {at, id, kind, text}.
+    const jsonb = (v: unknown): unknown => Array.isArray(v) ? v.map(jsonb) : v && typeof v === "object"
+      ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([k, x]) => [k, jsonb(x)])) : v;
+    for (const [f, v] of [["like", "behind-the-scenes videos"], ["dislike", "talking-head videos"], ["rule", "show the oven"], ["pillars", "Recipes"], ["posts", "5"], ["audience", "Families"]] as [ChangeField, string][]) {
+      const { state, entry } = change(base(), f, v);
+      const r = undo(jsonb(state) as BrandState, entry.id, NOW);
+      expect(r.ok, f).toBe(true);
+      expect(r.ok && (readMemory(r.state.detail.manager).remembered ?? []), f).toEqual([]);
+    }
+  });
   it("refuses once the same thing was changed again, and twice", () => {
     const a = change(base(), "voice", "Warm"), b = change(a.state, "voice", "Bold");
     expect(undo(b.state, a.entry.id, NOW)).toMatchObject({ ok: false });

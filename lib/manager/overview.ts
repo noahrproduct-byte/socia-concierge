@@ -108,6 +108,12 @@ export function knowsFrom(s: BrandState): Knows {
   };
 }
 
+/** What the comparison says when no format is ahead of the account's own usual. */
+function noneAhead(works: WorkRow[]): string {
+  const w = works[0], name = GOAL_PLATFORM_NAME[w.platform];
+  return `No format beats your usual yet. The closest is ${w.format}s on ${name}, at ${w.multiple}x your median ${w.metric} (${w.posts} posts).`;
+}
+
 export function strategyFrom(s: BrandState, works: WorkRow[], gap: string | null): StrategyView {
   const st: GrowthStrategy | null = s.detail.strategy?.v === 1 ? s.detail.strategy : null;
   const n = postsNow(s.detail);
@@ -127,7 +133,8 @@ export function strategyFrom(s: BrandState, works: WorkRow[], gap: string | null
     pillars: st?.pillars ?? [],
     priorities: st?.priorities ?? [],
     working: works.filter((w) => w.multiple > 1).slice(0, 3).map((w) => `${w.format}s get ${w.multiple}x your median ${w.metric} on ${GOAL_PLATFORM_NAME[w.platform]} (${w.posts} posts)`),
-    workingGap: works.some((w) => w.multiple > 1) ? null : gap,
+    // Formats that were compared and came out level are an answer, not a lack of posts.
+    workingGap: works.some((w) => w.multiple > 1) ? null : works.length ? noneAhead(works) : gap,
     basedOn: st?.based_on ?? [],
     updatedAt: st ? st.edited_at ?? st.generated_at : null,
   };

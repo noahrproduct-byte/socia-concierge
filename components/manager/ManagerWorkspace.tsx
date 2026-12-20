@@ -519,10 +519,11 @@ export default function ManagerWorkspace({ initial, greeting: serverGreeting }: 
                 </li>
               )}
             </ol>
-            <div ref={endRef} />
           </>
         )}
         {input}
+        {/* After the input, so scrolling here leaves the newest message above it, never behind it. */}
+        {mode === "talk" && <div ref={endRef} />}
       </div>
 
       <section ref={stageRef} className="mg-stage" hidden={!view} tabIndex={-1} aria-label={view ? VIEW_LABEL[view.kind] : undefined}>
