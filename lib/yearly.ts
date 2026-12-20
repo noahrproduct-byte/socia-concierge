@@ -5,6 +5,14 @@
 // on the page is a price someone can really pay. Client-safe and pure.
 import { PLANS, type PlanId } from "./plans";
 
+/**
+ * Whether new members can choose a yearly plan. Off since the 50% launch offer (Noah, 2026-12-20): a
+ * monthly launch member already pays these prices, kept for as long as they stay subscribed, and after
+ * the offer these prices would be half the standard price. Yearly comes back once Noah sets standard
+ * yearly prices. Members already on a yearly plan keep it and its price (their Stripe price never changes).
+ */
+export const YEARLY_ON_SALE: boolean = false;
+
 export type PaidPlanId = Exclude<PlanId, "free">;
 
 /** What a yearly plan works out to each month, in USD. Stripe charges twelve times this once a year. */

@@ -20,6 +20,7 @@ import PlanKeepChooser, { type KeepAccount, type KeepCompetitor } from "./PlanKe
 import ManageBillingButton from "./ManageBillingButton";
 import type { BillingInfo } from "@/lib/billing";
 import type { PlanConfig } from "@/lib/plans";
+import { isLaunchPrice } from "@/lib/launch";
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
@@ -161,6 +162,10 @@ export default function PlanBilling({
           </div>
           <p>{cfg.tagline}</p>
           {billing && billingLine(billing, cfg, ent.priceCents) && <p className="pb-billing-line">{billingLine(billing, cfg, ent.priceCents)}</p>}
+          {/* Launch members (November 2026, and the 50% offer to January 20, 2027) were promised their price for as long as they stay subscribed. */}
+          {billing && billing.interval === "month" && !billing.cancelAt && ["active", "past_due"].includes(billing.status ?? "") && isLaunchPrice(ent.plan, ent.priceCents) && (
+            <p className="pb-billing-line">You joined at the launch price. It stays yours for as long as you stay subscribed.</p>
+          )}
         </div>
       </div>
 

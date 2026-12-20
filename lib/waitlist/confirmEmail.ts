@@ -9,6 +9,11 @@
 import { createHash } from "node:crypto";
 import { CONTACT_EMAIL } from "@/lib/platformStatus";
 import { LAUNCH_GOAL, SUPPORTER_PERCENT_OFF, formatNumber, isSupporter } from "./launch";
+import { LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, launchOn } from "@/lib/launch";
+
+/** The 50% launch offer, in one sentence (lib/launch.ts). Checkout adds no other discount while it runs. */
+const OFFER = `Until ${LAUNCH_END_TEXT}, every paid plan is ${LAUNCH_PERCENT_OFF}% off, and whoever joins by then keeps that price for as long as they stay subscribed.`;
+const offerForSupporter = () => `${OFFER} That is more than your ${SUPPORTER_PERCENT_OFF}%, so it is what you get if you join by then. Your own code works after that.`;
 
 export const SITE = "https://sociaos.com";
 
@@ -56,14 +61,16 @@ const removeText = `Didn't sign up? Ignore this email, or write to ${CONTACT_EMA
 const ONLY_YOURS = "The code is tied to this email address: create your SOCIA account with this address and the discount is applied at checkout for you, with no code to type. It works once, and only for you. Want to use a different address? Reply to this email before you sign up and we'll move it.";
 
 /** The email sent when someone joins. */
-export function confirmationEmail(m: Member, opts: { launched?: boolean } = {}): Email {
+export function confirmationEmail(m: Member, opts: { launched?: boolean; now?: number } = {}): Email {
   const no = formatNumber(m.position);
+  const offer = launchOn(opts.now);
   if (isSupporter(m.position) && m.promoCode) {
     const lines = [
       `You're officially supporter ${no} out of our first ${LAUNCH_GOAL} members.`,
       `As one of our earliest supporters, you've unlocked an exclusive ${SUPPORTER_PERCENT_OFF}% discount when SOCIA launches.`,
     ];
     const after = [
+      ...(offer ? [offerForSupporter()] : []),
       ONLY_YOURS,
       ...(opts.launched ? [] : [`We're officially launching once we reach ${LAUNCH_GOAL} people on the waitlist.`]),
       "Thank you for being part of our journey from the beginning. We can't wait to show you what we've been building.",
@@ -78,6 +85,7 @@ export function confirmationEmail(m: Member, opts: { launched?: boolean } = {}):
   const lines = [
     `You're number ${no} on the SOCIA waitlist.`,
     `The ${LAUNCH_GOAL} launch discount spots were claimed before you joined, but you're on the list: we'll email this address when SOCIA opens.`,
+    ...(offer ? [OFFER] : []),
     "SOCIA shows you what to post, what's trending in your niche, and helps you make, edit and schedule your content in one place.",
   ];
   return {
@@ -88,9 +96,18 @@ export function confirmationEmail(m: Member, opts: { launched?: boolean } = {}):
 }
 
 /** The launch email. Sent only by an admin, only after SOCIA has opened. */
-export function launchEmail(m: Member): Email {
+export function launchEmail(m: Member, now: number = Date.now()): Email {
   const signup = `${SITE}/signup`;
   const intro = ["SOCIA is officially live. Thank you for waiting with us.", "Create your account and connect your Instagram to get started."];
+  // During the launch offer the waitlist's own discount isn't applied (checkout adds nothing on top of 50% off), so the email says what is.
+  if (launchOn(now)) {
+    const lines = [...intro, isSupporter(m.position) && m.promoCode ? offerForSupporter() : OFFER];
+    return {
+      subject: `SOCIA is live, and every plan is ${LAUNCH_PERCENT_OFF}% off until ${LAUNCH_END_TEXT}`,
+      html: shell("SOCIA is live", "SOCIA is live", lines.map(p).join("") + button(signup, "Get started"), removeNote),
+      text: ["SOCIA is live", "", ...lines.flatMap((l) => [l, ""]), `Get started: ${signup}`, "", removeText, "", `SOCIA · ${SITE}`].join("\n"),
+    };
+  }
   if (isSupporter(m.position) && m.promoCode) {
     const rows: [string, string][] = [["Your waitlist position", formatNumber(m.position)], ["Your exclusive discount", `${SUPPORTER_PERCENT_OFF}% off`], ["Your personal promo code", m.promoCode]];
     const how = [

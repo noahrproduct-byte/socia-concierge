@@ -13,7 +13,7 @@
 // The clipper figures below are placeholders to confirm after the first live
 // test (docs/ai-studio-test-plan.md). Client-safe: no server imports.
 import type { PlanId } from "@/lib/plans";
-import { FULL_PRICE, launchOn } from "@/lib/launch";
+import { priceNowCents } from "@/lib/launch";
 
 /**
  * False until the provider prices below are confirmed against the Vizard and
@@ -47,27 +47,32 @@ export const MONTHLY_CREDITS: Record<PlanId, number> = {
 };
 
 /**
- * Monthly credits for subscribers paying a plan's full price (lib/launch.ts
- * FULL_PRICE, from December 16, 2026). Launch subscribers keep their launch
- * price and MONTHLY_CREDITS. Noah, 2026-11-15: a busy Pro agency with five
- * brands needs about 6,000 credits a month; 7,200 covers that, and at $79.99
- * a customer who spends them all still leaves about $22. Scale at $119.99
- * gets 13,500 (Noah, 2026-11-16): about 18 minutes of Kling 3.0 if all spent
- * on video, and still about $21 kept at full use.
+ * Monthly credits for subscribers paying more than a plan's launch price. Noah, 2026-11-15: a busy
+ * Pro agency with five brands needs about 6,000 credits a month; 7,200 covers that. Scale gets
+ * 13,500 (Noah, 2026-11-16). Launch members (this offer's and November's, $49.99 Pro and $79.99
+ * Scale) keep MONTHLY_CREDITS with their price.
  */
 export const FULL_PRICE_CREDITS: Partial<Record<PlanId, number>> = { pro: 7200, scale: 13500 };
+
+/**
+ * The lowest monthly price, in cents, that gets FULL_PRICE_CREDITS: the full price from November 17
+ * to December 20, 2026. Fixed on purpose: those subscribers keep their credits now that the standard
+ * price is higher (lib/launch.ts), and the standard price is above it too.
+ */
+export const FULL_CREDITS_FROM_CENTS: Partial<Record<PlanId, number>> = { pro: 7999, scale: 11999 };
 
 /** A plan's monthly credits for what the subscriber pays, in cents (null when unknown: the launch amount). */
 export function planCredits(plan: PlanId, priceCents?: number | null): number {
   const full = FULL_PRICE_CREDITS[plan];
-  if (full == null || plan === "free" || priceCents == null) return MONTHLY_CREDITS[plan];
-  return priceCents >= Math.round(FULL_PRICE[plan] * 100) ? full : MONTHLY_CREDITS[plan];
+  const from = FULL_CREDITS_FROM_CENTS[plan];
+  if (full == null || from == null || plan === "free" || priceCents == null) return MONTHLY_CREDITS[plan];
+  return priceCents >= from ? full : MONTHLY_CREDITS[plan];
 }
 
-/** The monthly credits a plan is sold with right now: launch amounts until the launch ends, full-price amounts after. */
+/** The monthly credits a plan is sold with right now: those that come with the price a new member pays today. */
 export function creditsOnSale(plan: PlanId, now: number = Date.now()): number {
-  if (plan === "free" || launchOn(now)) return MONTHLY_CREDITS[plan];
-  return planCredits(plan, Math.round(FULL_PRICE[plan] * 100));
+  if (plan === "free") return MONTHLY_CREDITS[plan];
+  return planCredits(plan, priceNowCents(plan, now));
 }
 
 /**

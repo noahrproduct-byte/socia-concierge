@@ -13,7 +13,7 @@ import { Loader2 } from "lucide-react";
 import type { BillingInterval, PlanId } from "@/lib/plans";
 import { YEARLY_PER_MONTH, bestYearlyPercent, isPaidPlanId, money, yearlySaving, yearlyTotal } from "@/lib/yearly";
 import type { Recommendation } from "@/lib/planRecommend";
-import { LaunchWas } from "@/components/pricing/Launch";
+import { LaunchKeep, LaunchWas } from "@/components/pricing/Launch";
 import SioSays from "@/components/sio/SioSays";
 
 type PlanCard = { id: PlanId; name: string; price: string; priceMonthly: number; tagline: string; credits: number; yearlyCredits: number | null; yearlyBuys: string | null; buys: string; competitors: number; workspaces: number };
@@ -100,8 +100,9 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
                       </span>
                     ) : (
                       <span className="obp-price">
-                        {p.priceMonthly > 0 && <LaunchWas plan={p.id} price={p.priceMonthly} />}
+                        {p.priceMonthly > 0 && <LaunchWas plan={p.id} />}
                         <span><b>{p.price}</b>{p.priceMonthly > 0 ? <small> a month, before tax</small> : <small> forever</small>}</span>
+                        {p.priceMonthly > 0 && <LaunchKeep plan={p.id} />}
                       </span>
                     )}
                   </div>

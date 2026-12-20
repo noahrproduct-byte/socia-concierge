@@ -1,29 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { FULL_PRICE, LAUNCH_ENDS_AT, launchFullPrice, launchOn, timeLeft } from "./launch";
+import { LAUNCH_ENDS_AT, LAUNCH_PERCENT_OFF, LAUNCH_PRICE, STANDARD_PRICE, isLaunchPrice, launchFullPrice, launchOn, launchSaving, priceNow, priceNowCents } from "./launch";
 import { PLANS } from "./plans";
 
-describe("launch prices", () => {
-  it("ended early, at the start of November 17, 2026, Central time (Noah)", () => {
-    expect(launchOn(Date.parse("2026-11-16T23:59:59-06:00"))).toBe(true);
-    expect(launchOn(Date.parse("2026-11-17T00:00:00-06:00"))).toBe(false);
-    expect(new Date(LAUNCH_ENDS_AT).toISOString()).toBe("2026-11-17T06:00:00.000Z");
+const PAID = ["starter", "growth", "pro", "scale"] as const;
+const during = Date.parse("2027-01-10T12:00:00-06:00");
+
+describe("the 50% launch offer (Noah, 2026-12-20)", () => {
+  it("runs to the end of January 20, 2027, Central time", () => {
+    expect(launchOn(Date.parse("2027-01-20T23:59:59-06:00"))).toBe(true);
+    expect(launchOn(Date.parse("2027-01-21T00:00:00-06:00"))).toBe(false);
+    expect(new Date(LAUNCH_ENDS_AT).toISOString()).toBe("2027-01-21T06:00:00.000Z");
   });
 
-  it("crosses out a full price that is really higher, never on Free or after the end", () => {
-    const during = Date.parse("2026-11-10T12:00:00-06:00");
-    expect(launchFullPrice("starter", 19.99, during)).toBe(29.99);
-    expect(launchFullPrice("free", 0, during)).toBeNull();
-    expect(launchFullPrice("starter", PLANS.starter.priceMonthly, LAUNCH_ENDS_AT)).toBeNull();
-    // Once priceMonthly is raised to the full price there is nothing to cross out.
-    expect(launchFullPrice("pro", FULL_PRICE.pro, during)).toBeNull();
+  it("charges the approved amounts: launch prices now, standard prices after", () => {
+    expect(PAID.map((p) => priceNow(p, during))).toEqual([19.99, 34.99, 49.99, 79.99]);
+    expect(PAID.map((p) => priceNow(p, LAUNCH_ENDS_AT))).toEqual([39.99, 69.99, 99.99, 159.99]);
+    expect(priceNow("free", during)).toBe(0);
+    expect(priceNowCents("growth", during)).toBe(3499);
   });
 
-  it("the monthly plans now sell at the full price", () => {
-    for (const plan of ["starter", "growth", "pro", "scale"] as const) expect(PLANS[plan].priceMonthly).toBe(FULL_PRICE[plan]);
+  it("is a real 50% off: every saving is at least half the standard price", () => {
+    for (const p of PAID) {
+      const save = Math.round(STANDARD_PRICE[p] * 100) - Math.round(LAUNCH_PRICE[p] * 100);
+      expect(save * 100).toBeGreaterThanOrEqual(LAUNCH_PERCENT_OFF * Math.round(STANDARD_PRICE[p] * 100));
+      expect(launchSaving(p)).toBe(save / 100);
+    }
+    expect(PAID.map(launchSaving)).toEqual([20, 35, 50, 80]);
   });
 
-  it("counts down in days, hours, minutes and seconds, stopping at zero", () => {
-    expect(timeLeft(LAUNCH_ENDS_AT - (2 * 86400 + 3 * 3600 + 4 * 60 + 5) * 1000)).toEqual({ days: 2, hours: 3, minutes: 4, seconds: 5 });
-    expect(timeLeft(LAUNCH_ENDS_AT + 5000)).toEqual({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  it("crosses out the standard price only while the offer runs, never on Free", () => {
+    expect(launchFullPrice("starter", during)).toBe(39.99);
+    expect(launchFullPrice("free", during)).toBeNull();
+    expect(launchFullPrice("starter", LAUNCH_ENDS_AT)).toBeNull();
+  });
+
+  it("the plans' price is the one a new member pays at that moment", () => {
+    for (const p of PAID) expect(PLANS[p].priceMonthly).toBe(priceNow(p));
+    expect(PLANS.free.priceMonthly).toBe(0);
+  });
+
+  it("knows a launch price when a subscription pays it", () => {
+    expect(isLaunchPrice("pro", 4999)).toBe(true);
+    expect(isLaunchPrice("pro", 7999)).toBe(false);
+    expect(isLaunchPrice("pro", null)).toBe(false);
+    expect(isLaunchPrice("free", 0)).toBe(false);
   });
 });

@@ -4,7 +4,8 @@
 // the key's mode comes from its prefix, and ids are Stripe object ids. Pure.
 
 import { PLANS, type PlanId } from "./plans";
-import { yearlyTotalCents } from "./yearly";
+import { YEARLY_ON_SALE, yearlyTotalCents } from "./yearly";
+import { LAUNCH_END_TEXT, STANDARD_FROM_TEXT, STANDARD_PRICE, launchOn, priceNowCents } from "./launch";
 
 export type CheckState = "ok" | "fix" | "info";
 export type CheckLine = { id: string; state: CheckState; label: string; detail: string };
@@ -13,8 +14,10 @@ export type PriceFacts = {
   plan: Exclude<PlanId, "free">;
   /** what the environment holds: a price, a product, or nothing */
   configured: "price" | "product" | "missing";
-  /** the price checkout would charge; null when none was found */
+  /** the price checkout would charge; null when none was found (monthly: the product's active price at the advertised amount) */
   price: { id: string; active: boolean; currency: string; unitAmount: number | null; interval: string | null; taxBehavior: string | null } | null;
+  /** monthly, while the launch offer runs: the product's active standard price, which checkout charges once the offer ends; null when there is none */
+  standard?: { id: string; active: boolean; currency: string; unitAmount: number | null; interval: string | null; taxBehavior: string | null } | null;
   product: { id: string; name: string; active: boolean; taxCode: string | null } | null;
   /** a Stripe error reading it, in Stripe's own words */
   error: string | null;
@@ -29,7 +32,7 @@ export type BillingFacts = {
   /** The yearly prices (STRIPE_PRICE_<PLAN>_ANNUAL); absent or empty before yearly plans are set up. */
   yearly?: PriceFacts[];
   webhooks: { url: string; status: string; events: string[] }[] | null;
-  portal: { active: boolean; isDefault: boolean; updateEnabled: boolean; productIds: string[]; updateProration: string | null; cancelEnabled: boolean; cancelMode: string | null; cardUpdate: boolean } | null;
+  portal: { active: boolean; isDefault: boolean; updateEnabled: boolean; productIds: string[]; /** the prices plan switching offers, by product (empty = Stripe lists none) */ productPrices?: Record<string, string[]>; updateProration: string | null; cancelEnabled: boolean; cancelMode: string | null; cardUpdate: boolean } | null;
   /** Active promotion codes (what people type at checkout) and their coupon; null when they couldn't be read. */
   promos?: PromoFacts[] | null;
   /** errors reading the webhook or portal lists */
@@ -59,7 +62,7 @@ export const SAAS_TAX_CODE = "txcd_10103001";
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
-export function assessBilling(f: BillingFacts, _now: number = Date.now()): CheckLine[] {
+export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckLine[] {
   const out: CheckLine[] = [];
   const line = (id: string, state: CheckState, label: string, detail: string) => out.push({ id, state, label, detail });
 
@@ -72,11 +75,12 @@ export function assessBilling(f: BillingFacts, _now: number = Date.now()): Check
 
   for (const p of f.prices) {
     const name = PLANS[p.plan].name;
-    const want = Math.round(PLANS[p.plan].priceMonthly * 100);
+    // What the pricing page shows at this moment: the launch price until the offer ends (lib/launch.ts).
+    const want = priceNowCents(p.plan, now);
     const id = `price-${p.plan}`;
     if (p.configured === "missing") { line(id, "fix", `${name} price`, `No STRIPE_PRICE_${p.plan.toUpperCase()} in Vercel.`); continue; }
     if (p.error) { line(id, "fix", `${name} price`, `Stripe said: ${p.error}`); continue; }
-    if (!p.price) { line(id, "fix", `${name} price`, "The product has no active monthly price. Add one in Stripe and make it the default."); continue; }
+    if (!p.price) { line(id, "fix", `${name} price`, `The product has no active ${usd(want)} monthly price, so checkout won't open for ${name}. Add one in Stripe with "Include tax in price" set to No.`); continue; }
     const problems: string[] = [];
     if (!p.price.active) problems.push("the price is archived");
     if (p.price.interval !== "month") problems.push(`it bills every ${p.price.interval ?? "one time"}, not monthly`);
@@ -90,6 +94,15 @@ export function assessBilling(f: BillingFacts, _now: number = Date.now()): Check
       behavior === "exclusive" ? `Tax is added on top at checkout, so customers pay ${usd(want)} plus any sales tax.`
         : behavior === "inclusive" ? `This price includes tax, but the pricing page says ${usd(want)} before tax. Stripe can't change that on an existing price: add a new ${usd(want)} monthly price with "Include tax in price" set to No, make it the product's default, then archive the old one.`
         : `This price doesn't say whether tax is included. In Stripe, open the price and set "Include tax in price" to No (it can be set once).`);
+    if (launchOn(now)) {
+      // The standard price must already be on the product, so new members pay it the moment the offer ends.
+      const std = Math.round(STANDARD_PRICE[p.plan] * 100);
+      const s = p.standard ?? null;
+      const ok = s && s.active && s.interval === "month" && s.currency === "usd" && s.unitAmount === std && s.taxBehavior === "exclusive";
+      line(`standard-${p.plan}`, ok ? "ok" : "fix", `${name} standard price`,
+        ok ? `${usd(std)} a month (${s!.id}), charged to new members from ${STANDARD_FROM_TEXT}.`
+          : `Add a ${usd(std)} monthly price to the ${name} product in Stripe now, with "Include tax in price" set to No. Without it, checkout for ${name} stops after ${LAUNCH_END_TEXT}. Keep the ${usd(want)} price active: launch members stay on it.`);
+    }
     const tax = p.product?.taxCode ?? null;
     line(`tax-${p.plan}`, tax ? "ok" : "fix", `${name} tax code`,
       tax ? `Product tax code ${tax}${tax === SAAS_TAX_CODE ? " (SaaS, business use)" : ""}.` : `Managed Payments needs a tax code on the product. Set ${SAAS_TAX_CODE} (Software as a service, business use) on "${p.product?.name ?? name}".`);
@@ -97,6 +110,7 @@ export function assessBilling(f: BillingFacts, _now: number = Date.now()): Check
 
   // Yearly plans (lib/yearly.ts): shown on the pricing page only once all four are set, at the amounts the page states.
   const yearly = f.yearly ?? [];
+  if (!YEARLY_ON_SALE) line("yearly-sale", "info", "Yearly plans for new members", "Closed (lib/yearly.ts YEARLY_ON_SALE): new members pay monthly. Members already on a yearly plan keep it and its price.");
   if (!yearly.length || yearly.every((p) => p.configured === "missing")) {
     line("yearly", "info", "Yearly plans", "Not on sale: no STRIPE_PRICE_<PLAN>_ANNUAL in Vercel, so the pricing page shows monthly prices only.");
   } else {
@@ -138,6 +152,12 @@ export function assessBilling(f: BillingFacts, _now: number = Date.now()): Check
       !f.portal.cancelEnabled ? "cancelling is off" : f.portal.cancelMode !== "at_period_end" ? "cancelling ends the plan at once instead of at the period end" : null,
       !f.portal.cardUpdate ? "updating the card is off" : null,
     ].filter(Boolean);
+    // Switching plans moves a subscription to the price the portal lists for the new plan: that has to be the one new members pay.
+    const listed = f.portal.productPrices;
+    if (f.portal.updateEnabled && listed) {
+      const wrong = f.prices.filter((p) => p.product && p.price && f.portal!.productIds.includes(p.product.id) && !(listed[p.product.id] ?? []).includes(p.price.id));
+      if (wrong.length) problems.push(`plan switching doesn't offer ${wrong.map((p) => `${PLANS[p.plan].name} at ${usd(priceNowCents(p.plan, now))}`).join(", ")}; in the portal settings, set each plan's price to that one`);
+    }
     line("portal", problems.length ? "fix" : "ok", "Customer Portal", problems.length ? `Fix in Stripe: ${problems.join("; ")}.` : "Switch plans, update the card and cancel at period end are all on.");
     if (f.portal.updateEnabled && f.portal.updateProration && f.portal.updateProration !== "none") {
       line("proration", "info", "Plan switch proration", `Set to "${f.portal.updateProration}". Managed Payments can't bill one-off proration invoices; if a switch fails, set proration to none.`);

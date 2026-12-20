@@ -1,0 +1,62 @@
+# 50% launch offer (2026-12-20)
+
+Noah approved on 2026-12-20: "yes approve those prices, 1 month whoever joins now gets it always for this
+price make sure to mention that".
+
+## Terms
+
+| Plan | Price until Dec 20 | Standard price | Launch price (50% off) |
+|---|---|---|---|
+| Free | $0 | $0 | $0 |
+| Starter | $29.99 | $39.99 | $19.99 |
+| Growth | $49.99 | $69.99 | $34.99 |
+| Pro | $79.99 | $99.99 | $49.99 |
+| Scale | $119.99 | $159.99 | $79.99 |
+
+- The offer runs for one month: it ends January 20, 2027 at 11:59 PM Central time. From January 21, 2027
+  new members pay the standard price. The date is kept: no early end, no extension sold as urgency.
+- Whoever joins during the offer keeps the launch price for as long as they stay subscribed. Cancel and
+  join again later: the price on that day.
+- Monthly prices, USD, before sales tax (Managed Payments adds it).
+- Existing subscribers are not touched: every subscription keeps the Stripe price it started on.
+- No stacking: during the offer checkout has no promo code box, and the waitlist's 25% code is not applied
+  (the launch price is more). The waitlist emails say so. After the offer both work as before.
+- Credits follow the price paid: launch members get today's monthly credits (Pro 4,800, Scale 9,000);
+  Pro at $79.99 or more and Scale at $119.99 or more keep 7,200 and 13,500, so nobody already paying
+  $79.99 or $119.99 loses credits.
+- Yearly plans are closed to new members (lib/yearly.ts YEARLY_ON_SALE). Yearly members keep theirs.
+
+## How it works
+
+- lib/launch.ts holds the prices and the end date. `PLANS[plan].priceMonthly` reads `priceNow()` when it is
+  used, so every page, Settings and checkout show the price a new member pays at that moment, and switch on
+  January 21 with no deploy.
+- Both prices live on each plan's monthly product in Stripe. Checkout picks the product's active monthly
+  price at exactly the advertised amount and refuses to open (nothing charged) if Stripe has none, or if
+  the price differs. So billing always matches the page.
+- Pricing page and homepage: an offer panel with the terms (no countdown), the standard price crossed out,
+  "Save 50%", the launch price large, and "$20 off every month you stay subscribed." Onboarding shows the
+  same. Settings tells a launch member their price stays theirs while subscribed.
+- The admin billing check (/admin/billing-check) checks both prices on every product and that plan
+  switching in the Customer Portal offers the price new members pay.
+
+## Steps
+
+- [x] Code, tests, browser check (pricing page and homepage at desktop and phone widths).
+- [ ] Review (sentinel) and tests (qa).
+- [ ] Noah, in Stripe, BEFORE the merge (live mode). On each plan's monthly product, two monthly USD
+      prices with "Include tax in price" set to No:
+      Starter $19.99 and $39.99, Growth $34.99 and $69.99, Pro $49.99 and $99.99, Scale $79.99 and $159.99.
+      The November launch prices ($19.99, $34.99, $49.99, $79.99) may still be there and active: reuse them.
+      Keep the $29.99, $49.99, $79.99 and $119.99 prices active (current members pay them). Which one is
+      "default" no longer matters.
+- [ ] Noah, in Stripe: Customer Portal, switching plans: offer each plan's launch price.
+- [ ] Merge, then open /admin/billing-check: every line green.
+- [ ] January 21, 2027: set plan switching in the portal to the standard prices (the billing check turns
+      red until then), unless Noah decides launch members switch at launch prices.
+
+## Open
+
+- What a launch member pays when they switch plans after January 20 (standard price of the new plan, or
+  that plan's launch price).
+- Standard yearly prices, before yearly plans come back.

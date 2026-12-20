@@ -1,29 +1,15 @@
 "use client";
-// The launch offer on the pricing page and the homepage (lib/launch.ts): the
-// full price crossed out above the launch price, and a live countdown to the
-// real end of the launch. Both read the clock in the browser, so a page that
-// was rendered earlier still drops them the moment the launch ends.
+// The 50% launch offer on the pricing page, the homepage and onboarding
+// (lib/launch.ts): the standard price crossed out above the launch price, the
+// saving, and the offer's terms. No countdown and no scarcity: the end date is
+// a term, stated once. Everything reads the clock in the browser, so a page
+// rendered before the end drops the offer the moment it ends.
 import { useEffect, useState } from "react";
-import { FULL_PRICE_FROM_TEXT, LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_ENDS_AT, launchFullPrice, launchOn, timeLeft, usdText } from "@/lib/launch";
+import { LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_ENDS_AT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, launchFullPrice, launchOn, launchSaving, usdText } from "@/lib/launch";
 import type { PlanId } from "@/lib/plans";
 import "./launch.css";
 
-/** The clock, ticking once a second while the launch runs. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const t = setInterval(() => {
-      const n = Date.now();
-      setNow(n);
-      if (n >= LAUNCH_ENDS_AT) clearInterval(t);
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
-
-/** The clock for the crossed-out prices: no ticking, one re-render when the launch ends. */
+/** The clock: no ticking, one re-render when the offer ends. */
 function useEndClock(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -40,71 +26,54 @@ function useEndClock(): number {
   return now;
 }
 
-/** "$29.99" crossed out, for the line above a plan's launch price. Nothing for Free or after the launch. */
-export function LaunchWas({ plan, price, className }: { plan: PlanId; price: number; className?: string }) {
+/** "$39.99" crossed out and "Save 50%", for the line above a plan's launch price. Nothing for Free or after the offer. */
+export function LaunchWas({ plan, className }: { plan: PlanId; className?: string }) {
   const now = useEndClock();
-  const full = launchFullPrice(plan, price, now);
+  const full = launchFullPrice(plan, now);
   // Free keeps an empty row of the same height, so every card's price sits on one line.
   if (full == null) return launchOn(now) ? <span className={["ln-was", className].filter(Boolean).join(" ")} aria-hidden /> : null;
   return (
     <span className={["ln-was", className].filter(Boolean).join(" ")}>
       <s>
-        <span className="ln-sr">Full price </span>
+        <span className="ln-sr">Standard price </span>
         {usdText(full)}
       </s>
-      <span className="ln-was-tag">Launch price</span>
+      <span className="ln-was-tag">Save {LAUNCH_PERCENT_OFF}%</span>
     </span>
   );
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** A digit rolls in only if it appeared after the page went live, so a digit that didn't change never moves. */
-function Digit({ d, live }: { d: string; live: boolean }) {
-  const [roll] = useState(live);
-  return <span className={roll ? "ln-digit is-live" : "ln-digit"} suppressHydrationWarning>{d}</span>;
-}
-
-/** One unit of the countdown. Each digit rolls in when it changes. */
-function Unit({ value, label, live }: { value: number; label: string; live: boolean }) {
+/** "$20 off every month you stay subscribed." under a plan's launch price. */
+export function LaunchKeep({ plan, className }: { plan: PlanId; className?: string }) {
+  const now = useEndClock();
+  // Free keeps an empty line of the same height while the offer runs, so every card's text starts on one line.
+  if (plan === "free") return launchOn(now) ? <p className={["ln-keep", className].filter(Boolean).join(" ")} aria-hidden /> : null;
+  if (launchFullPrice(plan, now) == null) return null;
   return (
-    <span className="ln-unit">
-      <span className="ln-digits" aria-hidden>
-        {pad(value).split("").map((d, i) => (
-          <Digit key={`${i}-${d}`} d={d} live={live} />
-        ))}
-      </span>
-      <span className="ln-label" aria-hidden>{label}</span>
-    </span>
+    <p className={["ln-keep", className].filter(Boolean).join(" ")}>
+      {usdText(launchSaving(plan))} off every month you stay subscribed.
+    </p>
   );
 }
 
-/** The band that counts down to the end of the launch. */
-export function LaunchCountdown({ className }: { className?: string }) {
-  const now = useNow();
-  // Digits only roll once the page is running in the browser, never on the first paint.
-  const [live, setLive] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setLive(true), 1100);
-    return () => clearTimeout(t);
-  }, []);
-  if (now >= LAUNCH_ENDS_AT) return null;
-  const left = timeLeft(now);
+/** The offer and its terms, above the plans. */
+export function LaunchOffer({ className }: { className?: string }) {
+  const now = useEndClock();
+  if (!launchOn(now)) return null;
   return (
     <section className={["ln-band", className].filter(Boolean).join(" ")} aria-labelledby="ln-title">
       <div className="ln-copy">
-        <h2 id="ln-title" className="ln-title">Launch prices end {LAUNCH_END_TEXT}</h2>
-        <p className="ln-sub">Join before then and keep your launch price for as long as you stay subscribed. From {FULL_PRICE_FROM_TEXT}, new members pay the full price.</p>
+        <p className="ln-kicker">Launch offer</p>
+        <h2 id="ln-title" className="ln-title">{LAUNCH_PERCENT_OFF}% off every paid plan</h2>
+        <p className="ln-sub">
+          Get your own AI social media manager at our launch price. Join by {LAUNCH_END_TEXT} and you keep that price for as long as you stay subscribed.
+        </p>
       </div>
-      <div className="ln-clock" role="timer" aria-label={`Launch prices end ${LAUNCH_END_LONG}`}>
-        <Unit value={left.days} label="days" live={live} />
-        <span className="ln-sep" aria-hidden>:</span>
-        <Unit value={left.hours} label="hours" live={live} />
-        <span className="ln-sep" aria-hidden>:</span>
-        <Unit value={left.minutes} label="minutes" live={live} />
-        <span className="ln-sep" aria-hidden>:</span>
-        <Unit value={left.seconds} label="seconds" live={live} />
-      </div>
+      <ul className="ln-terms" aria-label="Launch offer terms">
+        <li>The offer ends {LAUNCH_END_LONG}. From {STANDARD_FROM_TEXT}, new members pay the standard price.</li>
+        <li>Your price stays the same every month while your subscription is active. If you cancel and join again later, the price on that day applies.</li>
+        <li>Billed monthly in USD, before sales tax. Cancel any time; your plan runs to the end of the month you paid for.</li>
+      </ul>
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { confirmationEmail, emailConfigured, launchEmail, sendBatch } from "@/li
 import { SIGNUPS_OPEN } from "@/lib/signups";
 import { getStripe } from "@/lib/stripe";
 import { discountReady } from "@/lib/waitlist/discount";
+import { launchOn } from "@/lib/launch";
 import { SUPPORTER_PERCENT_OFF } from "@/lib/waitlist/launch";
 
 export const runtime = "nodejs";
@@ -42,7 +43,8 @@ export async function POST(req: Request) {
     if (!SIGNUPS_OPEN) return NextResponse.json({ error: "SOCIA hasn't launched yet: open sign-ups first, then send the launch email." }, { status: 409 });
     if (body.confirm !== "send") return NextResponse.json({ error: "Confirm the send first." }, { status: 400 });
     // The email tells the first 100 their discount is applied at checkout: only once checkout will.
-    if (!(await discountReady(getStripe()))) return NextResponse.json({ error: `The discount isn't ready: set WAITLIST_COUPON_ID to a valid ${SUPPORTER_PERCENT_OFF}% coupon in Stripe first, so checkout gives what the email promises.` }, { status: 409 });
+    // During the launch offer the email promises the offer instead (lib/waitlist/confirmEmail.ts), which needs no coupon.
+    if (!launchOn() && !(await discountReady(getStripe()))) return NextResponse.json({ error: `The discount isn't ready: set WAITLIST_COUPON_ID to a valid ${SUPPORTER_PERCENT_OFF}% coupon in Stripe first, so checkout gives what the email promises.` }, { status: 409 });
     const r = await sendPending("launch", (row) => launchEmail({ position: row.position ?? 0, promoCode: row.promo_code }), sendBatch);
     return r ? NextResponse.json(r) : NextResponse.json({ error: "The waitlist couldn't be read just now. Try again in a minute." }, { status: 503 });
   }

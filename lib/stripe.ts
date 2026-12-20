@@ -53,18 +53,29 @@ const resolved = new Map<string, { id: string; at: number }>();
 const RESOLVE_TTL_MS = 10 * 60_000;
 
 /** The Price to charge for a plan: the configured price, or the product's
- *  active recurring price for that interval (looked up once, then remembered). */
-export async function resolvePriceId(stripe: Stripe, plan: PaidPlan, interval: BillingInterval): Promise<string | null> {
+ *  active recurring price for that interval (looked up once, then remembered).
+ *  With `wantCents` (monthly plans: lib/launch.ts priceNowCents), only the
+ *  product's active price at exactly that amount, so checkout always charges
+ *  what the pricing page shows; null when Stripe has no such price. */
+export async function resolvePriceId(stripe: Stripe, plan: PaidPlan, interval: BillingInterval, wantCents?: number | null): Promise<string | null> {
   const configured = priceIdFor(plan, interval);
   if (!configured) return null;
   if (!isProductId(configured)) return configured;
-  const key = `${configured}:${interval}`;
+  const key = `${configured}:${interval}:${wantCents ?? "default"}`;
   const hit = resolved.get(key);
   if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.id;
+  if (wantCents != null) {
+    // Both the launch and the standard price live on the product (lib/launch.ts): the amount picks one.
+    const prices = await stripe.prices.list({ product: configured, active: true, type: "recurring", limit: 100 });
+    const at = prices.data.filter((p) => p.recurring?.interval === interval && p.unit_amount === wantCents && p.currency === "usd");
+    const pick = at.find((p) => p.tax_behavior === "exclusive") ?? at[0] ?? null;
+    if (!pick) return null;
+    resolved.set(key, { id: pick.id, at: Date.now() });
+    return pick.id;
+  }
   // The product's default price wins when it is an active price for this
-  // interval: that is the one marked "Default" in the Dashboard, so changing
-  // a plan's price is "add a price, set it as default". Otherwise the newest
-  // active price for the interval.
+  // interval: that is the one marked "Default" in the Dashboard. Otherwise
+  // the newest active price for the interval.
   const product = await stripe.products.retrieve(configured, { expand: ["default_price"] });
   const dp = product.default_price && typeof product.default_price === "object" ? product.default_price : null;
   if (dp && dp.active && dp.recurring?.interval === interval) {

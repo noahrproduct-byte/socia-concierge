@@ -10,6 +10,7 @@ import { emailConfigured } from "@/lib/waitlist/confirmEmail";
 import { listWaitlist, waitlistCount } from "@/lib/waitlist/server";
 import { LAUNCH_GOAL, formatNumber, isSupporter, progressOf } from "@/lib/waitlist/launch";
 import { couponId, discountReady } from "@/lib/waitlist/discount";
+import { launchOn } from "@/lib/launch";
 import { getStripe } from "@/lib/stripe";
 import { SIGNUPS_OPEN } from "@/lib/signups";
 import WaitlistAdminActions from "@/components/waitlist/WaitlistAdminActions";
@@ -52,7 +53,7 @@ export default async function WaitlistAdminPage() {
             {" "}
             {couponId() ? (ready100 ? "The discount coupon is ready (WAITLIST_COUPON_ID); its duration is whatever the coupon says in Stripe." : "WAITLIST_COUPON_ID is set, but Stripe doesn't show it as a valid 25% coupon. The launch email stays locked until it is.") : "No discount coupon yet: make a 25% coupon in the Stripe Dashboard with the duration you want, and put its id in WAITLIST_COUPON_ID. Codes only work after launch either way."}
           </p>
-          <WaitlistAdminActions mailOn={mailOn} launched={SIGNUPS_OPEN} discountReady={ready100} unsentWelcome={unsentWelcome} unsentLaunch={unsentLaunch} />
+          <WaitlistAdminActions mailOn={mailOn} launched={SIGNUPS_OPEN} discountReady={ready100 || launchOn()} unsentWelcome={unsentWelcome} unsentLaunch={unsentLaunch} />
         </Card>
       )}
       {ready && !failed && !numbered && <p className="s-hint">Numbers and launch discounts are off until supabase/waitlist-launch.sql runs in Supabase.</p>}
