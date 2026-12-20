@@ -247,7 +247,7 @@ function install(fresh: boolean, canEdit: boolean) {
       const slots: BuildSlot[] = days.map((d) => ({ key: DAYS[d], weekday: d, kind: "filmed", state: "waiting", earlier: [], tries: 0 }));
       const b = withIdea(newBuild({} as GenerateInput, slots, new Date()), 0, IDEAS[0]);
       plan = { build: b, weeklyPlan: [], weekOf: monday } as unknown as Deliverable;
-      return json({ plan: { id: "lab-plan-next", data: plan }, monday });
+      return json({ plan: { id: "lab-plan-next", data: plan }, monday, platform: { name: "Instagram", why: "biggest", audience: 4210, audienceLabel: "followers" } });
     }
     if (p === "/api/plan/steps") {
       if (!plan?.build) return json({ error: "No plan." }, 404);

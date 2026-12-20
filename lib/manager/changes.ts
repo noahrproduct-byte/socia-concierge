@@ -69,7 +69,10 @@ export const fieldSpec = (id: FieldId): FieldSpec => FIELDS.find((f) => f.id ===
 // ------------------------------------------------------------ reading and writing paths
 
 const REMEMBERED = "remembered#";
-const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** The value with every object's keys in one order: the database (jsonb) hands a saved row back with its keys moved. */
+const ordered = (v: unknown): unknown => Array.isArray(v) ? v.map(ordered) : v && typeof v === "object"
+  ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, ordered(x)])) : v;
+const eq = (a: unknown, b: unknown) => JSON.stringify(ordered(a ?? null)) === JSON.stringify(ordered(b ?? null));
 
 function getPath(s: BrandState, path: string): unknown {
   if (path.startsWith(REMEMBERED)) return (readMemory(s.detail.manager).remembered ?? []).find((r) => r.id === path.slice(REMEMBERED.length));

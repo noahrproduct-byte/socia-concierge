@@ -1,6 +1,7 @@
 // SOCIA Manager's briefing, from what SOCIA holds for the brand: the strategy in force, this week's plan and posts,
 // what went out and how it did, and what to do next. Every line is a saved value, a count of real rows or a number a
 // platform reported; what isn't known is left out or said to be missing. Pure and client-safe; lib/manager/load.ts reads.
+import { plainReason } from "../plainReason";
 import { FIELDS, SECTION_LABEL, fieldSpec, postsNow, valueOf, type BrandState, type FieldId, type SectionId } from "./changes";
 import { readMemory, type LogEntry, type PostRef, type Remembered } from "./memory";
 import type { GrowthStrategy } from "../strategy";
@@ -108,6 +109,12 @@ export function knowsFrom(s: BrandState): Knows {
   };
 }
 
+/** What the comparison says when no format is ahead of the account's own usual. */
+function noneAhead(works: WorkRow[]): string {
+  const w = works[0], name = GOAL_PLATFORM_NAME[w.platform];
+  return `No format beats your usual yet. The closest is ${w.format}s on ${name}, at ${w.multiple}x your median ${w.metric} (${w.posts} posts).`;
+}
+
 export function strategyFrom(s: BrandState, works: WorkRow[], gap: string | null): StrategyView {
   const st: GrowthStrategy | null = s.detail.strategy?.v === 1 ? s.detail.strategy : null;
   const n = postsNow(s.detail);
@@ -127,7 +134,8 @@ export function strategyFrom(s: BrandState, works: WorkRow[], gap: string | null
     pillars: st?.pillars ?? [],
     priorities: st?.priorities ?? [],
     working: works.filter((w) => w.multiple > 1).slice(0, 3).map((w) => `${w.format}s get ${w.multiple}x your median ${w.metric} on ${GOAL_PLATFORM_NAME[w.platform]} (${w.posts} posts)`),
-    workingGap: works.some((w) => w.multiple > 1) ? null : gap,
+    // Formats that were compared and came out level are an answer, not a lack of posts.
+    workingGap: works.some((w) => w.multiple > 1) ? null : works.length ? noneAhead(works) : gap,
     basedOn: st?.based_on ?? [],
     updatedAt: st ? st.edited_at ?? st.generated_at : null,
   };
@@ -149,7 +157,7 @@ export function weekFrom(input: { plan: PlanRow | null; outcome: PlanOutcome | n
   const stateOf = (i: number) => input.outcome?.items[i]?.state ?? null;
   const post = (i: number): WeekPost => {
     const it = items[i];
-    return { day: it.day, date: dateOf(it.day), title: it.title || it.concept, hook: it.hook, format: it.format, film: it.direction || it.production || null, purpose: it.purpose || it.rationale || null, status: planStatus(it as never, stateOf(i)), index: i };
+    return { day: it.day, date: dateOf(it.day), title: it.title || it.concept, hook: it.hook, format: it.format, film: it.direction || it.production || null, purpose: plainReason(it.purpose || it.rationale || "") || null, status: planStatus(it as never, stateOf(i)), index: i };
   };
   const byId = new Map(items.map((it, i) => [(it as { id?: string }).id, i] as const));
   const building = build?.status === "building";

@@ -140,8 +140,9 @@ export function managerFacts(data: ManagerData, state: BrandState, account: stri
 
 const clean = (t: unknown, max: number) => (typeof t === "string" ? t : "").replace(/\s*—\s*/g, ", ").replace(/\s*–\s*/g, " to ").replace(/\s+\n/g, "\n").trim().slice(0, max);
 
-/** A sentence that says something was done. The model is told not to; this catches it when it does. */
-const DONE = /\b(?:i(?:'ve| have)?|we(?:'ve| have)?|socia(?: has)?)\s+(?:just\s+|now\s+|already\s+)?(?:saved|updated|changed|set|scheduled|published|posted|added|removed|created|made|switched|stored|noted)\b|\b(?:is|are|has been|have been)\s+(?:now\s+)?(?:saved|updated|scheduled|published|posted)\b|\bi(?:'ll| will) remember\b|\bfrom now on\b/i;
+/** A sentence that says something was done. The model is told not to; this catches it when it does.
+ *  "What we saved" points back at something agreed earlier, so it isn't one. */
+const DONE = /(?<!\bwhat )\b(?:i(?:'ve| have)?|we(?:'ve| have)?|socia(?: has)?)\s+(?:just\s+|now\s+|already\s+)?(?:saved|updated|changed|set|scheduled|published|posted|added|removed|created|made|switched|stored|noted)\b|\b(?:is|are|has been|have been)\s+(?:now\s+)?(?:saved|updated|scheduled|published|posted)\b|\bi(?:'ll| will) remember\b|\bfrom now on\b/i;
 export const claimsDone = (text: string): boolean => DONE.test(text);
 
 /** The model's changes, read against the brand: each is ready to save now, waiting for approval, or refused. */

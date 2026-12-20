@@ -9,10 +9,12 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import type { Deliverable } from "@/lib/schema";
 import { progress, reviewingIndex } from "@/lib/planSteps";
+import { plainReason } from "@/lib/plainReason";
+import { platformLine, type PlanPlatform } from "@/lib/planPlatform";
 import { stillBuilding } from "@/components/plan/StepPlan";
 import { Button } from "@/components/system";
 
-export type PlanMsgData = { week: "this" | "next" | null; planId?: string; monday?: string; existing?: { id: string; monday: string }; error?: string; stopped?: boolean };
+export type PlanMsgData = { week: "this" | "next" | null; planId?: string; monday?: string; platform?: PlanPlatform; existing?: { id: string; monday: string }; error?: string; stopped?: boolean };
 
 const POLL_MS = 4000;
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -70,11 +72,11 @@ export default function PlanRun({ data, fresh, today, tz, onChange, onFinished, 
     setBusy("start"); setError(null);
     try {
       const res = await fetch("/api/manager/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ week: keep.current.data.week, today, tz, force }) });
-      const j = await json<{ existing?: PlanMsgData["existing"]; plan?: { id: string; data: Deliverable }; monday?: string }>(res);
+      const j = await json<{ existing?: PlanMsgData["existing"]; plan?: { id: string; data: Deliverable }; monday?: string; platform?: PlanPlatform }>(res);
       if (!res.ok) { setError(j.error ?? "SOCIA couldn't start the plan. Nothing was charged."); update({ error: j.error ?? "The plan couldn't be started." }); return; }
       if (j.existing) { update({ existing: j.existing }); return; }
       if (j.plan) {
-        update({ planId: j.plan.id, monday: j.monday, existing: undefined, error: undefined });
+        update({ planId: j.plan.id, monday: j.monday, platform: j.platform, existing: undefined, error: undefined });
         setPlan(j.plan.data);
         await run(j.plan.id, j.plan.data);
       }
@@ -150,11 +152,14 @@ export default function PlanRun({ data, fresh, today, tz, onChange, onFinished, 
           ? <><Check size={14} aria-hidden className="mg-ok" /> Saved in your Planner: {items.length} {items.length === 1 ? "post" : "posts"}{week ? ` for the week of ${week}` : ""}.</>
           : b?.status === "building" && reviewingIndex(b) >= 0
             ? <>Making {week ? `the week of ${week}` : "the plan"} in your Planner: {p!.approved} of {p!.total} days chosen.</>
-            : <>Writing the full posts. {b ? b.slots.filter((x) => x.state === "done").length : items.length} of {b?.slots.length ?? items.length} are written.</>}
+            : b && b.slots.every((x) => x.state === "done")
+              ? <>The posts are written. Writing the week&apos;s summary.</>
+              : <>Writing the full posts. {b ? b.slots.filter((x) => x.state === "done").length : items.length} of {b?.slots.length ?? items.length} are written.</>}
       </p>
+      {data.platform && <p className="mg-plan-for">{platformLine(data.platform)}</p>}
       <ol className="mg-plan-days">
         {(b?.status === "building" ? b.slots.map((s) => ({ key: s.key, title: s.idea?.title ?? null, format: s.idea?.format ?? "", hook: s.idea?.hook ?? "", film: null as string | null, purpose: s.idea?.pillar ?? null, state: s.state }))
-          : items.map((it) => ({ key: it.day, title: it.title || it.concept, format: it.format, hook: it.hook, film: it.direction || it.production || null, purpose: it.purpose || it.rationale || null, state: "done" as const }))
+          : items.map((it) => ({ key: it.day, title: it.title || it.concept, format: it.format, hook: it.hook, film: it.direction || it.production || null, purpose: plainReason(it.purpose || it.rationale || "") || null, state: "done" as const }))
         ).map((d) => (
           <li key={d.key} className={`mg-plan-day is-${d.state}`}>
             <span className="mg-plan-when">{dayDate(data.monday, d.key) ?? d.key}</span>

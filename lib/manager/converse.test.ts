@@ -11,6 +11,9 @@ describe("what an answer may say about changes", () => {
     expect(claimsDone("Your posting days are now updated.")).toBe(true);
     expect(claimsDone("I'll leave promotional videos out from now on.")).toBe(true);
     expect(claimsDone("Here's where we are with the strategy.")).toBe(false);
+    // What was agreed earlier is not a claim about this message (seen live, 2026-12-20).
+    expect(claimsDone("Local orders and store visits is what we saved as the priority.")).toBe(false);
+    expect(claimsDone("That is what you asked for, and I've saved it.")).toBe(true);
   });
 
   it("says nothing was saved when the reply claims it and nothing was", () => {
