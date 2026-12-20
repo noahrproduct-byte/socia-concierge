@@ -31,12 +31,14 @@ export function linesAfterCut(before: Edl, after: Edl): Edl["text"] {
   });
 }
 
-/** The closing ask of a cut that got longer or shorter: one that came up to the end still does. */
-export function askAtEnd(before: Edl, after: Edl): Edl["text"] {
-  const was = timeline(before).durationSec, now = timeline(after).durationSec;
-  return after.text.map((t, i) => {
-    const old = before.text[i];
-    return t.role !== "cta" || t.byPerson || t.onWords || !old || old.end < was - 0.5 ? t : { ...t, at: r2(Math.max(0, old.at + now - was)), end: r2(old.end + now - was) };
+/** The closing ask after the shots of the cut SOCIA made (`made`) were put in another order, teased or made longer: one that came up to the end there still does, as close to it and for as long. */
+export function askAtEnd(made: Edl, after: Edl): Edl["text"] {
+  const total = timeline(after).durationSec, was = timeline(made).durationSec;
+  return after.text.map((t) => {
+    const old = made.text.find((o) => o.role === "cta" && o.text === t.text);
+    if (t.role !== "cta" || t.byPerson || t.onWords || !old || old.end < was - 1) return t;
+    const end = total - Math.max(0, was - old.end);
+    return { ...t, at: r2(Math.max(0, end - (t.end - t.at))), end: r2(end) };
   });
 }
 

@@ -282,11 +282,17 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     expect([plain.edl.segments[0].voiceTail! > 1.3, plain.fixed.some((f) => f.includes("over the next shot"))]).toEqual([true, true]);
     expect([sped.edl.segments[0].voiceTail, sped.edl.segments[0].out >= end, sped.fixed.filter((f) => f.includes("over the next shot"))]).toEqual([undefined, true, []]);
   });
+  it("a shot moved to the end takes the voice it carried with it, where an earlier shot says the rest", () => {
+    const a = one("a", 0, say("Please never salt the water before it boils at home.", 1)), words = (e: Edl) => a.words!.filter((x) => e.segments.some((s) => s.clipId === "a" && (x.startMs + x.endMs) / 2000 >= s.in && (x.startMs + x.endMs) / 2000 <= s.out)).length;
+    const r = repairCut(edl([shot("a", 3.4, 4.4), shot("b", 2, 6), shot("a", 0.9, 2.1, { voiceTail: 1.28 })], { read }), [a, one("b", 1, [])]);
+    expect([words(r.edl), r.edl.segments.at(-1)!.voiceTail]).toEqual([a.words!.length, undefined]);
+  });
   it("a saved cut's notes keep only the voices that still run on", () => {
-    const clips = [one("a", 0, []), one("b", 1, [])], over = "Clip 1 finishes its sentence over the next shot", other = "took out a moment that was already shown";
+    const clips = [one("a", 0, say("Salt the water first.", 1.4)), one("b", 1, [])], over = "Clip 1 finishes its sentence over the next shot", other = "took out a moment that was already shown";
     const notes = [`SOCIA checked the cut before showing it: ${over}; ${other}.`, `Checked and fixed: ${over} and 2 more.`, `Checked and fixed: ${over}.`, "Yours."];
     expect(voiceNotes(notes, [shot("a", 1, 2, { voiceTail: 1 }), shot("b", 1, 4)], clips)).toEqual(notes);
-    expect(voiceNotes(notes, [shot("b", 1, 4), shot("a", 1, 3)], clips)).toEqual([`SOCIA checked the cut before showing it: ${other}.`, "Checked and fixed 2 things.", "Yours."]);
+    // Also where the shot now ends after the last word, with only silence left to run on.
+    for (const cut of [[shot("b", 1, 4), shot("a", 1, 3)], [shot("a", 1, 2.7, { voiceTail: 0.12 }), shot("b", 1, 4)]]) expect(voiceNotes(notes, cut, clips)).toEqual([`SOCIA checked the cut before showing it: ${other}.`, "Checked and fixed 2 things.", "Yours."]);
   });
   it("a voice another shot takes over is not said to finish its sentence", () => {
     const a = one("a", 0, say("Then you add the pasta and stir it for two whole minutes.", 5)), b = one("b", 1, []);

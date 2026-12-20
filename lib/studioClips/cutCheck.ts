@@ -27,7 +27,7 @@ import { timeline } from "./timeline";
 import { heardAs, joinContinuous, jumpsInTake, CONTINUOUS_GAP_SEC, END_CARD_SEC, TAKE_GAP_SEC } from "./teach";
 import { SPEECH_AT_JOIN_SEC, DISSOLVE_MIN_SKIP_SEC } from "./joins";
 import { speechJump } from "./speech";
-import { joinedTail, losesWords, played, repeatsWords, roomOver, saidElsewhere, settleVoices, type Heard } from "./heardWords";
+import { joinedTail, losesWords, played, repeatsWords, roomOver, saidElsewhere, saidIn, settleVoices, type Heard } from "./heardWords";
 import { linesAfterCut } from "./lineTiming";
 import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
 import { presetOf, charCount } from "@/lib/textPresets";
@@ -380,6 +380,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   // Let a sentence finish. Before a quiet shot from another clip, the voice carries over it (an
   // L-cut) and the picture moves on; otherwise the shot runs on, inside its clip and short of
   // the next showing of the same clip.
+  let ranTo: number | null = null;
   segments.forEach((s, i) => {
     // A muted shot has no sentence to finish.
     if (s.volume === 0) return;
@@ -395,7 +396,7 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
       return;
     }
     // With no shot after it there is nothing for the voice to play over: the picture runs on with it instead.
-    if (edl.read && s.voiceTail && i === segments.length - 1) delete s.voiceTail;
+    if (edl.read && s.voiceTail && i === segments.length - 1) { s.out = ranTo = r2(Math.max(s.out, Math.min(c?.durationSec ?? s.out, s.out + s.voiceTail))); delete s.voiceTail; }
     let end = sentenceEnd(c, { in: s.in, out: s.out + (s.voiceTail ?? 0) });
     if (end == null || end - s.out > CHECK.sentenceReachSec) return;
     const other = edl.read ? saidElsewhere(s, end, segments, byId) : null;
@@ -418,6 +419,8 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
     fixed.push(`${label(s.clipId)} runs to ${fmtClock(end)} so its sentence isn't cut off`);
     s.out = end;
   });
+  const last = segments[segments.length - 1];
+  if (ranTo != null && last?.out === ranTo) fixed.push(`${label(last.clipId)} runs to ${fmtClock(ranTo)} so its sentence isn't cut off`);
 
   // A dissolve over speech becomes a hard cut, unless the person chose the joins themselves.
   segments.forEach((s, i) => {
@@ -439,17 +442,22 @@ export function repairCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   return { edl: { ...edl, segments }, fixed };
 }
 
-/** Whether a line about a voice over the next shot is true of this cut; any other line is let be. */
-const carriedSo = (line: string, cut: EdlSegment[], label: (id: string) => string): boolean =>
-  !(line.endsWith(FINISHES_OVER) || line.endsWith(CARRIES_ON)) || played(cut).some((s) => s.voiceTail && line.startsWith(`${label(s.clipId)} `));
+/** Whether a line about a voice over the next shot is true of this cut: one runs on there, and to the end of its sentence where the line says so. Any other line is let be. */
+const carriedSo = (line: string, cut: EdlSegment[], clips: ClipForEdl[]): boolean => {
+  const ends = line.endsWith(FINISHES_OVER);
+  if (!ends && !line.endsWith(CARRIES_ON)) return true;
+  return played(cut).some((s) => {
+    const c = clips.find((x) => x.id === s.clipId);
+    return Boolean(s.voiceTail && line.startsWith(`${clipLabel(c?.position ?? 0)} `) && saidIn(c?.words, s.out, s.out + s.voiceTail)) && !(ends && sentenceEnd(c, { in: s.in, out: s.out + s.voiceTail! }) != null);
+  });
+};
 
 /** A saved cut's notes without what is no longer so: a voice said to run on over the next shot, where a later move or a removed shot ended that. Pure. */
-export function voiceNotes(notes: string[], cut: EdlSegment[], clips: Pick<ClipForEdl, "id" | "position">[]): string[] {
-  const label = (id: string) => clipLabel(clips.find((c) => c.id === id)?.position ?? 0);
+export function voiceNotes(notes: string[], cut: EdlSegment[], clips: ClipForEdl[]): string[] {
   return notes.flatMap((n) => {
     const m = /^(SOCIA checked the cut before showing it: |Checked and fixed: )(.*?)(?: and (\d+) more)?\.$/.exec(n);
     if (!m) return [n];
-    const all = m[2].split("; "), so = all.filter((f) => carriedSo(f, cut, label));
+    const all = m[2].split("; "), so = all.filter((f) => carriedSo(f, cut, clips));
     if (so.length === all.length) return [n];
     if (so.length) return [`${m[1]}${so.join("; ")}${m[3] ? ` and ${m[3]} more` : ""}.`];
     return m[3] ? [`Checked and fixed ${m[3]} ${m[3] === "1" ? "thing" : "things"}.`] : [];
@@ -532,6 +540,6 @@ export function settleCut(edl: Edl, clips: ClipForEdl[], opts: { keepTransitions
   fixed.push(...lines.fixed);
   if (lines.fixed.length) left = checkCut(lines.edl, clips).findings;
   // A line about a voice over the next shot stays only where the finished cut still has one.
-  const told = [...new Set(fixed)].filter((f) => !edl.read || carriedSo(f, segments, label));
+  const told = [...new Set(fixed)].filter((f) => !edl.read || carriedSo(f, segments, clips));
   return { edl: lines.edl, fixed: told, left };
 }

@@ -45,6 +45,9 @@ export function saidElsewhere(s: Heard, end: number, others: Heard[], clips: Cli
   return null;
 }
 
+/** Whether anything is said in this part of a clip: more than the edge of a word. */
+export const saidIn = (words: TranscriptWord[] | null | undefined, from: number, to: number): boolean => Boolean(words?.some((w) => Math.min(to, w.endMs / 1000) - Math.max(from, w.startMs / 1000) > 0.05));
+
 /** How far the voice of two parts of one take joined into one shot runs on past its end. */
 export const joinedTail = (a: Heard, b: Heard, out: number): number => Math.max(0, Math.round((Math.max(a.out + (a.voiceTail ?? 0), b.out + (b.voiceTail ?? 0)) - out) * 100) / 100);
 
@@ -57,7 +60,7 @@ export function settleVoices<S extends Heard>(cut: S[], clips: Map<string, Pick<
   const r2 = (n: number) => Math.round(n * 100) / 100, ranOn: S[] = [];
   if (!cut.some((s) => s.voiceTail)) return { cut, ranOn };
   const out = cut.map((s) => ({ ...s }));
-  const talks = (s: Heard, from: number, to: number) => s.volume !== 0 && Boolean(clips.get(s.clipId)?.words?.some((w) => Math.min(to, w.endMs / 1000) - Math.max(from, w.startMs / 1000) > 0.05));
+  const talks = (s: Heard, from: number, to: number) => s.volume !== 0 && saidIn(clips.get(s.clipId)?.words, from, to);
   out.forEach((s, i) => {
     if (!s.voiceTail) return;
     if (s.volume === 0) { delete s.voiceTail; return; }
@@ -68,9 +71,10 @@ export function settleVoices<S extends Heard>(cut: S[], clips: Map<string, Pick<
       if (losesWords(before, out, clips)) s.voiceTail = whole;
     }
     const tail = s.voiceTail, next = out[i + 1];
+    // Nothing said in what is left of it: there is no voice to carry.
+    if (tail && !talks(s, s.out, s.out + tail)) { delete s.voiceTail; return; }
     if (!tail || (next && roomOver(s, next) >= tail - FRAME_SEC && !talks(next, next.in, next.in + tail * Math.max(1, rateOf(next))))) return;
     delete s.voiceTail;
-    if (!talks(s, s.out, s.out + tail)) return;
     s.out = r2(Math.max(s.out, Math.min(clips.get(s.clipId)?.durationSec ?? s.out, s.out + tail)));
     ranOn.push(s);
   });

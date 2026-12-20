@@ -134,11 +134,11 @@ describe("made again", () => {
     const { finishCut } = await import("@/lib/autopilot/create");
     more = [{ ...clip, id: "clip-b", position: 1, name: "b", transcript: null, card: { ...clip.card, speech: { present: false, summary: "", hookLine: null } } }];
     const seg = (id: string, clipId: string, a: number, b: number, x: object = {}) => ({ id, clipId, in: a, out: b, role: "body" as const, note: "", ...x });
-    const finish = async (segments: object[], beats: [string, number, number][]) => {
+    const finish = async (segments: object[], beats: [string, number, number, string?][]) => {
       const total = edlDurationSec({ segments } as Edl);
       row = { ...row, edl: { ...(row.edl as Edl), segments, text: [{ id: "t1", at: total - 2.5, end: total - 0.2, text: "Book a table", role: "cta" }], notes: ["SOCIA checked the cut before showing it: Clip 1 finishes its sentence over the next shot."] } };
       const svc = { ...db(), from: (t: string) => { const q = db().from(t); q.maybeSingle = async () => ({ data: t === "studio_builds" ? row : null, error: null }); return q; } };
-      await finishCut(svc as never, OWNER, null, "b-1", beats.map(([clipId, start, end]) => ({ role: "step", clipId, start, end, label: "x" })) as never, [{ id: "clip-a", fingerprint: "fa" }, { id: "clip-b", fingerprint: "fb" }], new Map([["A", { fingerprint: "fa" }], ["B", { fingerprint: "fb" }]]) as never, false, "process" as never);
+      await finishCut(svc as never, OWNER, null, "b-1", beats.map(([clipId, start, end, role = "step"]) => ({ role, clipId, start, end, label: "x" })) as never, [{ id: "clip-a", fingerprint: "fa" }, { id: "clip-b", fingerprint: "fb" }], new Map([["A", { fingerprint: "fa" }], ["B", { fingerprint: "fb" }]]) as never, false, "process" as never);
       return row.edl as Edl;
     };
     const e = await finish([seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), seg("s2", "clip-b", 2, 6), seg("s3", "clip-a", 9.9, 13.2)], [["B", 2, 6], ["A", 9, 14], ["A", 0, 3]]);
@@ -146,6 +146,12 @@ describe("made again", () => {
     expect([e.segments.map((s) => s.clipId), last.voiceTail, last.out >= words.filter((w) => w.startMs < 5000).at(-1)!.endMs / 1000 - 0.15]).toEqual([["clip-b", "clip-a", "clip-a"], undefined, true]);
     expect(e.notes.filter((n) => n.includes("over the next shot"))).toEqual([]);
     expect(edlDurationSec(e) - ask.end).toBeLessThan(0.6);
+    // A process video opens on a short look at the result, a copy of its last shot: it carries no voice of its own, no note says
+    // one runs on, and the ask still comes up to the end.
+    const teased = await finish([seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), seg("s2", "clip-b", 2, 6)], [["B", 2, 6], ["A", 0, 5, "payoff"]]);
+    expect(teased.segments.map((s) => [s.clipId, s.voiceTail])).toEqual([["clip-a", undefined], ["clip-b", undefined], ["clip-a", undefined]]);
+    expect(teased.notes.filter((n) => n.includes("over the next shot"))).toEqual([]);
+    expect(edlDurationSec(teased) - teased.text.find((t) => t.role === "cta")!.end).toBeLessThan(0.6);
     // Two parts of one take that now sit side by side play through as one shot.
     const joined = await finish([seg("s1", "clip-a", 0.1, 4.4), seg("s2", "clip-b", 2, 6), seg("s3", "clip-a", 5.4, 9)], [["B", 2, 6], ["A", 0, 4.5], ["A", 5, 9]]);
     expect(joined.segments.map((s) => s.clipId)).toEqual(["clip-b", "clip-a"]);

@@ -115,7 +115,14 @@ shown, so the check never saw them. Footage could not play over someone talking 
   closing ask still comes up to the end when Autopilot's last shot runs on (`askAtEnd`), and tests for Autopilot's own last step.
   On made-up cuts with sped-up cutaways: voices cut short 458 to 0 of about 16,000, untrue notes 216 to 0 of 12,000.
 - [x] Full suite on 1ec86e09: 8,269 passed, 1 skipped, none failed. Types and lint clean.
-- [ ] Eighteenth independent review (of 1ec86e09), then qa, before the switch is turned on.
+- [x] Eighteenth independent review failed 1ec86e09 on two medium findings, both in Autopilot's process videos that open on a short
+  look at the result: a note about a voice over the next shot where only a sliver of silence was left of it, and the closing ask
+  further from the end than before. In about 24,000 made-up cuts through Autopilot's own last step it found no heard word lost.
+  Fixed: a carried voice with nothing said in it goes, a note that a sentence is finished needs the sentence to end there
+  (`carriedSo`), the ask keeps the gap it had in the cut before the tease (`askAtEnd`), and a shot moved to the end takes its
+  carried voice with it. On the reviewer's own script: untrue notes 0 of about 11,000, teased videos whose ask ends over 0.6 s
+  early 1,439 of 1,439 to 5 of 1,424.
+- [ ] Full suite, nineteenth independent review, then qa, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -141,6 +148,8 @@ was first opened in the editor now run for every video made, so they are also pa
   runs on into it (about 1 in 270 made-up cuts; more often before this work).
 - Autopilot's new order can take a video past its target length where a sentence is kept whole (32 of about 4,000 shuffled made-up
   cuts, at worst 6.4 s over): a whole sentence comes before the length.
+- In Autopilot's new order, two parts of one take that end up side by side stay two shots where one has a speed chosen for a
+  reason, so the picture can skip there (fewer than before this work).
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.
