@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import PlanRows from "@/components/dashboard/PlanRows";
 import type { Deliverable } from "@/lib/schema";
-import { readVersions } from "@/lib/planVersions";
+import { acceptVersions, readVersions } from "@/lib/planVersions";
 import type { StrategyExperiment, VersionKey } from "@/lib/strategy";
 import "@/app/(app)/dashboard/dashboard.css";
 import "@/app/(app)/dashboard/dashboard-week.css";
@@ -148,7 +148,9 @@ export default function PlanLab() {
   useEffect(() => {
     setBrandKey(`lab.${new URLSearchParams(window.location.search).get("brand") ?? "a"}`);
     const film = new URLSearchParams(window.location.search).get("film") === "1";
-    const versions = new URLSearchParams(window.location.search).get("versions") === "1";
+    // ?versions=1: versions of a post; ?versions=lost saves the first time but loses the answer, to check trying again.
+    const asked = new URLSearchParams(window.location.search).get("versions"), versions = asked === "1" || asked === "lost";
+    let stored = data.weeklyPlan, lose = asked === "lost";
     setTesting(versions);
     setPlanId(film || versions ? "lab-plan" : null);
     const real = window.fetch.bind(window);
@@ -162,13 +164,19 @@ export default function PlanLab() {
         return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
       }
       if (versions && String(url) === "/api/plan/versions") {
-        const ask = JSON.parse(String(init?.body ?? "{}")) as { itemId?: string; version?: VersionKey };
-        const post = data.weeklyPlan.find((p) => p.id === ask.itemId)!, own = labTest.versions.find((v) => v.key === ask.version)!;
+        const ask = JSON.parse(String(init?.body ?? "{}")) as { itemId: string; version?: VersionKey; versions?: unknown; days?: unknown };
+        const post = stored.find((p) => p.id === ask.itemId)!, own = labTest.versions.find((v) => v.key === ask.version)!;
+        if (init?.method === "PUT") {
+          const done = acceptVersions(stored, ask.itemId, labTest, own, ask.versions, ask.days);
+          if ("plan" in done) stored = done.plan;
+          if (lose) { lose = false; throw new TypeError("Lab: the answer was lost"); }
+          return new Response(JSON.stringify({ ...("error" in done ? { error: done.error } : { added: done.added }), weeklyPlan: stored }), { status: "error" in done ? 409 : 200, headers: { "content-type": "application/json" } });
+        }
         const read = readVersions(labAnswer, { title: post.title, hook: post.hook, concept: post.concept, direction: post.direction, editing: post.editing, beats: post.beats! }, "hook", own, labTest.versions.filter((v) => v.key !== own.key));
         await new Promise((r) => setTimeout(r, 600));
         return new Response(JSON.stringify("versions" in read ? read : { error: read.refused }), { status: "versions" in read ? 200 : 502, headers: { "content-type": "application/json" } });
       }
-      if (versions && String(url) === "/api/plans" && init?.method === "PATCH") return new Response(JSON.stringify({ plan: { data: { weeklyPlan: JSON.parse(String(init.body)).weeklyPlan } } }), { status: 200, headers: { "content-type": "application/json" } });
+      if (versions && String(url) === "/api/plans" && init?.method === "PATCH") return new Response(JSON.stringify({ plan: { data: { weeklyPlan: (stored = JSON.parse(String(init.body)).weeklyPlan) } } }), { status: 200, headers: { "content-type": "application/json" } });
       // ?film=1: the plan is "saved" (an id, its posts get ids) and the footage, playback and Build My Video answer
       // from made-up data, so Start filming and the filming steps can be checked here. Uploading is not mocked.
       if (film) {

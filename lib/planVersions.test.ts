@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, openingShots, overlap, readVersions, refuseVersions, versionsTask, versionsToWrite, type VersionSource } from "./planVersions";
+import { acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, type VersionSource } from "./planVersions";
 import { sanitizePlanItems, type PlanItem } from "./planItems";
 import type { ExperimentDimension } from "./strategy";
 
@@ -20,6 +20,7 @@ const make = (d: ExperimentDimension, o: object) => buildVersion({ title: "One c
 const refused = (d: ExperimentDimension, o: object) => refuseVersions(source, "Version one", [make(d, o)], d);
 
 describe("creative versions of one post", () => {
+  const A = { key: "a" as const, label: "Question", does: "Asks" }, E = { id: "e1abc", hypothesis: "A claim stops more people", test: "t", measure: "m", dimension: "hook" as const, versions: [A, B], same: "the recipe" };
   it("a hook version has its own opening, and every later shot is the original's, whatever the model said", () => {
     expect(openingShots(source.beats)).toBe(1);
     const v = make("hook", { beats: [opening, shot("ignored", 9, 3)] });
@@ -41,23 +42,57 @@ describe("creative versions of one post", () => {
     expect(refused("hook", { beats: [shot("You sip an espresso and wince", 5)] })).toContain("same shot");
     expect(refused("hook", { hook: "Is your espresso too sour?", beats: [opening] })).toContain("same words");
   });
-  it("only a hook or topic test may change the opening line", () => {
-    for (const d of ["length", "format", "story"] as const) expect(make(d, { beats: [opening, shot("", 6, 3)] }).hook).toBe(source.hook);
-    expect(make("topic", { beats: [opening, shot("Milk steamed to a paint like gloss", 15)] }).hook).not.toBe(source.hook);
+  it("a new opening a second or two shorter than asked is fine at any length, and a long video still fits", () => {
+    for (const [total, secs] of [[20, 4], [40, 9], [60, 8], [100, 8], [178, 4]]) {
+      const long = { ...source, beats: [{ ...source.beats[0], to: 3 }, { ...source.beats[1], from: 3, to: 10 }, { ...source.beats[2], from: 10, to: total }] };
+      const v = buildVersion({ title: "t", hook: "I throw away one coffee in three.", beats: [{ ...opening, seconds: Math.min(secs, 180 - total + 3) }] }, long, "hook", B)!;
+      expect([total, v && refuseVersions(long, "Version one", [v], "hook")]).toEqual([total, null]);
+    }
+    const many = { ...source, beats: Array.from({ length: 14 }, (_, i) => ({ label: `S${i}`, from: i * 4, to: i * 4 + 4, show: `Scene number ${i} on its own` })) };
+    expect(buildVersion({ title: "t", hook: "x", beats: [opening, shot("A second new shot", 3)] }, many, "hook", B)!.beats).toHaveLength(14);
+    expect(versionsTask(many, { ...E, dimension: "hook" }, A, [B])).toContain("one new shot (keep 0)");
   });
-  it("a length test needs clearly different lengths; every other test needs about the same", () => {
-    expect(refused("length", { beats: [opening, shot("", 4, 4)] })).toBeNull();
+  it("only a hook or topic test may change the opening words, and only a topic test what it is about", () => {
+    const puppy = { ...opening, say: "Meet our new puppy" }, concept = "Dogs love the sea";
+    const made = [make("length", { concept, beats: [puppy, shot("", 6, 3)] }), make("story", { concept, beats: [puppy, shot("", 6, 3), shot("", 5, 2), shot("", 4, 4)] }), make("format", { concept, beats: [puppy, shot("b", 1), shot("c", 1), shot("d", 1)] })];
+    for (const v of made) expect([v.hook, v.concept, v.beats[0].say]).toEqual([source.hook, source.concept, source.beats[0].say]);
+    expect(make("topic", { concept, beats: [puppy, shot("Milk steamed to a paint like gloss", 15)] })).toMatchObject({ concept, hook: "I throw away one coffee in three." });
+    // The line stays with its own shot when that shot is kept, so it is never said twice.
+    const v = make("story", { beats: [puppy, shot("", 5, 1), shot("", 5, 2), shot("", 6, 3)] });
+    expect([v.beats[0].say, v.beats[0].show, v.beats[1].say]).toEqual([undefined, `${opening.show}, with the hook on screen`, source.beats[0].say]);
+  });
+  it("a length test keeps the original's shots in their order and length, and needs clearly different lengths", () => {
+    expect(refused("length", { beats: [opening, shot("", 99, 4)] })).toBeNull();
+    const v = make("length", { beats: [opening, shot("", 1, 4), shot("A dog runs on the beach", 5), shot("", 1, 3)] });
+    expect(v.beats.map((b) => [b.keep, b.to - b.from])).toEqual([[0, 5], [3, 6], [4, 4]]);
+    expect(buildVersion({ title: "t", hook: "", beats: [opening, shot("A dog runs on the beach", 5)] }, source, "length", B)).toBeNull();
     expect(refused("length", { beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("", 4, 4)] })).toContain("almost the same length");
-    expect(refused("format", { beats: [opening, shot("Words on a plain background", 4)] })).toContain("also differ in length");
+    expect(refused("length", { beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("The puck knocked out", 10), shot("", 4, 4)] })).toBeNull();
   });
-  it("a story test needs another order, a format test another picture", () => {
+  it("a story test is the original's shots in another order, result first included", () => {
     expect(refused("story", { beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("", 4, 4)] })).toContain("same order");
     expect(refused("story", { beats: [opening, shot("", 4, 4), shot("", 6, 3), shot("", 5, 2)] })).toBeNull();
-    expect(refused("format", { beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("", 4, 4)] })).toContain("nearly the same video");
+    expect(refused("story", { beats: [shot("The finished cup, crema unbroken", 4), shot("", 5, 1), shot("", 5, 2), shot("", 6, 3)] })).toBeNull();
+    expect(buildVersion({ title: "t", hook: "", beats: [opening, shot("A dog runs on the beach", 9), shot("Waves at sunset", 6)] }, source, "story", B)).toBeNull();
   });
-  it("a kept shot is the original's word for word, and is kept once", () => {
-    const v = make("story", { beats: [opening, shot("changed by the model", 6, 3), shot("A second look at the dial", 6, 3)] });
-    expect(v.beats.map((b) => [b.keep, b.show])).toEqual([[0, opening.show], [3, source.beats[2].show], [0, "A second look at the dial"]]);
+  it("a format test has the original's words and times, shot for shot, in other pictures", () => {
+    const beats = [opening, shot("Words on a plain background", 1), shot("A drawing of a dial", 1), shot("A cartoon cup", 1)], v = make("format", { beats });
+    expect(v.beats.map((b) => [b.from, b.to, b.label, b.say])).toEqual(source.beats.map((b) => [b.from, b.to, b.label, b.say]));
+    expect(refuseVersions(source, "Version one", [v], "format")).toBeNull();
+    expect(refused("format", { beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("", 4, 4)] })).toContain("nearly the same video");
+    expect(buildVersion({ title: "t", hook: "", beats: beats.slice(1) }, source, "format", B)).toBeNull();
+  });
+  it("a topic test stays about as long, and a range of numbers stays a range", () => {
+    expect(refused("topic", { beats: [opening, shot("Milk steamed to a paint like gloss", 4)] })).toContain("also differ in length");
+    expect(make("topic", { concept: "Rest it 2–3 minutes — then pour", beats: [opening, shot("x", 15)] }).concept).toBe("Rest it 2 to 3 minutes, then pour");
+  });
+  it("a kept shot is the original's word for word and as long, and is kept once", () => {
+    const v = make("topic", { beats: [opening, shot("changed by the model", 60, 3), shot("A second look at the dial", 6, 3)] });
+    expect(v.beats.map((b) => [b.keep, b.show, b.to - b.from])).toEqual([[0, opening.show, 5], [3, source.beats[2].show, 6], [0, "A second look at the dial", 6]]);
+  });
+  it("a version read again comes out the same, for every kind of test", () => {
+    const answers: Record<ExperimentDimension, object[]> = { hook: [opening], length: [opening, shot("", 4, 4)], story: [opening, shot("", 5, 1), shot("", 5, 2), shot("", 6, 3)], format: [opening, shot("b", 1), shot("c", 1), shot("d", 1)], topic: [opening, shot("e", 15)] };
+    for (const [d, beats] of Object.entries(answers) as [ExperimentDimension, object[]][]) { const v = make(d, { beats }); expect(buildVersion({ ...v, beats: v.beats.map((b) => ({ ...b, seconds: b.to - b.from })) }, source, d, B)).toEqual(v); }
   });
   it("refuses an answer it can't use", () => {
     for (const raw of [null, {}, { title: "x", hook: "y", beats: [] }, { title: "x", hook: "y", beats: [shot("", 5, 1)] }]) expect(buildVersion(raw, source, "hook", B)).toBeNull();
@@ -68,7 +103,6 @@ describe("creative versions of one post", () => {
     expect([canMakeVersions(e), canMakeVersions({ ...e, status: "done" }), canMakeVersions({ ...e, versions: undefined }), canMakeVersions({ ...e, dimension: undefined })]).toEqual([true, false, false, false]);
   });
 
-  const A = { key: "a" as const, label: "Question", does: "Asks" }, E = { id: "e1abc", hypothesis: "A claim stops more people", test: "t", measure: "m", dimension: "hook" as const, versions: [A, B], same: "the recipe" };
   const CLIP = "11111111-1111-1111-1111-111111111111";
   const post = { id: "post-0001", day: "Monday", title: source.title, hook: source.hook, concept: source.concept, format: "Reel", rationale: "", evidence: "", predictedPerformance: "", footage: CLIP, beats: source.beats.map((b, i) => (i === 1 ? { ...b, takes: { clips: [CLIP], chosen: CLIP, skipped: false } } : b)) } as PlanItem;
   const other = { ...post, id: "post-0002", day: "Wednesday", beats: undefined, footage: undefined } as PlanItem;
@@ -90,7 +124,28 @@ describe("creative versions of one post", () => {
   });
   it("a version never shares a day with a filmed post, and a full plan has no room", () => {
     expect(freeDays([post, other, { ...post, day: "Friday (animated)" }])).toEqual(["Tuesday", "Thursday", "Friday", "Saturday", "Sunday"]);
-    expect(freeDays(Array.from({ length: 28 }, () => post))).toEqual([]);
+    expect(freeDays([{ ...post, day: "Mon" }, { ...post, day: "Tuesday evening" }])).toEqual(["Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+    expect([roomFor(Array.from({ length: 28 }, () => post), ["Friday"]), roomFor(Array.from({ length: 27 }, () => post), ["Friday", "Sunday"]), roomFor([post], ["Friday"])]).toEqual([0, 1, 1]);
+  });
+  it("says it was made for the test, not the original's reasons, research or Reel", () => {
+    const why = { ...post, rationale: "Espresso posts did well", evidence: "P3", ref: { url: "https://www.instagram.com/reel/x/" } } as PlanItem;
+    const v = addVersions([why], 0, E, "a", [make("hook", { beats: [opening] })], ["Friday"])[1];
+    expect([v.evidence, v.ref, v.rationale]).toEqual(["", undefined, expect.stringContaining(E.hypothesis)]);
+  });
+  it("accepting twice adds a version once, and keeps what changed elsewhere", () => {
+    const sent = JSON.parse(JSON.stringify([make("hook", { beats: [opening] })])), elsewhere = { ...other, made: { step: "filmed" as const, at: "2026-12-20" } };
+    const first = acceptVersions([post, elsewhere], "post-0001", E, A, sent, ["Friday"]);
+    if ("error" in first) throw new Error(first.error);
+    expect([first.added, first.plan.map((p) => p.day), first.plan[1]]).toEqual([1, ["Monday", "Wednesday", "Friday"], elsewhere]);
+    expect(acceptVersions(first.plan, "post-0001", E, A, sent, ["Friday"])).toEqual({ plan: first.plan, added: 0 });
+  });
+  it("won't add to a day that is taken, on the plan or the Calendar, or to a post whose shots changed", () => {
+    const sent = [make("hook", { beats: [opening] })], add = (plan: PlanItem[], days: string[], busy?: string[]) => { const r = acceptVersions(plan, "post-0001", E, A, sent, days, busy); return "error" in r ? r.error : r.added; };
+    expect(add([post, other], ["Wednesday"])).toContain("Wednesday already has a post");
+    expect(add([post, other], ["Friday"], ["Friday"])).toContain("Friday already has a post");
+    expect(add([post, other], [])).toContain("its own day");
+    expect(add([{ ...post, beats: post.beats!.map((b, i) => (i === 2 ? { ...b, show: "The scale under the cup" } : b)) }, other], ["Friday"])).toContain("changed after");
+    expect(add([post, other], ["Friday"])).toBe(1);
   });
   it("says why a post can't be made into versions", () => {
     expect([cannotVersion(post), cannotVersion({ ...post, animated: true }), cannotVersion({ ...post, beats: undefined })].map((x) => x?.slice(0, 12) ?? null)).toEqual([null, "Versions are", "This post ha"]);

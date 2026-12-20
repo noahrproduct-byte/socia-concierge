@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Button, Dialog } from "@/components/system";
 import { actionCredits } from "@/lib/credits/config";
-import { versionsToWrite, type PostVersion } from "@/lib/planVersions";
+import { roomFor, versionsToWrite, type PostVersion } from "@/lib/planVersions";
 import { DIMENSION_LABEL, type ExperimentDimension, type ExperimentVersion, type StrategyExperiment, type VersionKey } from "@/lib/strategy";
 import type { PlanItem } from "@/lib/planItems";
 import "./posted-dialog.css";
@@ -24,8 +24,8 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
   /** weekdays still free for a version */
   days: string[];
   onClose: () => void;
-  /** adds the versions to the plan; resolves true once saved */
-  onAccept: (test: VersionTest, own: VersionKey, versions: PostVersion[], days: string[]) => Promise<boolean>;
+  /** adds the versions to the saved plan; resolves null once saved, else what went wrong */
+  onAccept: (test: VersionTest, own: VersionKey, versions: PostVersion[], days: string[]) => Promise<string | null>;
 }) {
   const [testId, setTestId] = useState(tests[0].id);
   const test = tests.find((t) => t.id === testId) ?? tests[0];
@@ -38,7 +38,9 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
   const [on, setOn] = useState<string[]>([]);
 
   const wanted = own ? versionsToWrite(plan, post, test, own) : [];
-  const short = own != null && wanted.length > days.length;
+  const room = roomFor(plan, days), short = own != null && wanted.length > room;
+  // A day taken elsewhere meanwhile is no longer a choice.
+  const dayFor = (n: number) => (days.includes(on[n]) ? on[n] : "");
   const many = wanted.length === 1 ? "1 version" : `${wanted.length} versions`;
 
   const write = async () => {
@@ -56,11 +58,12 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
   };
   const accept = async () => {
     if (!versions || !own) return;
-    if (new Set(on).size < versions.length) { setError("Give each version its own day."); return; }
+    const chosen = versions.map((_, n) => dayFor(n));
+    if (chosen.includes("") || new Set(chosen).size < versions.length) { setError("Give each version its own day."); return; }
     setBusy(true); setError(null);
-    const ok = await onAccept(test, own, versions, on);
+    const wrong = await onAccept(test, own, versions, chosen);
     setBusy(false);
-    if (ok) onClose(); else setError("That couldn't be saved. Try again.");
+    if (wrong) setError(wrong); else onClose();
   };
 
   return (
@@ -108,7 +111,7 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
               </fieldset>
             )}
             {own && !wanted.length && <p className="pd-muted" role="status">Every version of this post is already in your plan.</p>}
-            {short && <p className="pd-muted" role="status">{days.length ? `Your week has ${days.length} free ${days.length === 1 ? "day" : "days"} left` : "Your week has no free day left"}, and each version needs its own. Skip or move a post first.</p>}
+            {short && <p className="pd-muted" role="status">Each version needs a day with no other filmed post, and this plan has {room === 0 ? "none" : `only ${room}`} left. Make versions from a newer plan with more room.</p>}
           </>
         ) : (
           <div className="pi-compare">
@@ -121,8 +124,16 @@ export default function VersionsDialog({ planId, plan, post, tests, days, onClos
                   {v.concept !== post.concept && <p>{v.concept}</p>}
                   <ol className="pi-shots">{v.beats.map((b, k) => <li key={k}>{b.label} ({b.from} to {b.to}s), {b.keep ? `your shot ${b.keep}` : "new"}: {b.show}{b.say ? `, "${b.say}"` : ""}</li>)}</ol>
                   <p className="pd-muted">{v.beats.length - kept} new {v.beats.length - kept === 1 ? "shot" : "shots"} to film.{kept ? ` The other ${kept === 1 ? "one is" : `${kept} are`} the same as in your post.` : ""}</p>
+                  {(v.direction || v.editing) && (
+                    <details className="pv-notes">
+                      <summary>Filming and editing notes</summary>
+                      {v.direction && <p>{v.direction}</p>}
+                      {v.editing && <p>{v.editing}</p>}
+                    </details>
+                  )}
                   <label className="pv-day">Day
-                    <select className="pd-input" value={on[n] ?? ""} onChange={(e) => { setOn((d) => d.map((x, i) => (i === n ? e.target.value : x))); setError(null); }}>
+                    <select className="pd-input" value={dayFor(n)} onChange={(e) => { setOn((d) => d.map((x, i) => (i === n ? e.target.value : x))); setError(null); }}>
+                      {!dayFor(n) && <option value="">Choose a day</option>}
                       {days.map((d) => <option key={d} value={d}>{d}</option>)}
                     </select>
                   </label>

@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running" }));
+const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running", calendar: [] as object[], plan: null as object[] | null, saved: [] as { data: { weeklyPlan: { day: string }[]; audit?: string } }[] }));
 const beats = ["You sip an espresso and wince", "Coarse grounds next to fine ones", "The grinder dial turned", "A slow shot running"].map((show, i) => ({ label: `S${i}`, from: i * 5, to: i * 5 + 5, show }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: m.user } }) } }) }));
 vi.mock("@/lib/context", () => {
-  const q = { select: () => q, eq: (k: string, v: unknown) => { m.eqs.push([k, v]); return q; }, maybeSingle: async () => ({ data: { id: "p", data: { weeklyPlan: [m.post] } }, error: null }) };
-  return { resolveContext: async () => ({ ownerId: "owner", workspace: null, client: { from: () => q } }), brandWorkspace: () => null };
+  const table = (name: string) => {
+    const q = {
+      select: () => q, neq: () => q, eq: (k: string, v: unknown) => { m.eqs.push([k, v]); return q; },
+      update: (o: (typeof m.saved)[number]) => { m.saved.push(o); m.plan = o.data.weeklyPlan; return q; },
+      maybeSingle: async () => ({ data: { id: "p", data: { audit: "kept", weeklyPlan: m.plan ?? [m.post] } }, error: null }),
+      then: (done: (r: unknown) => void) => done({ data: name === "scheduled_posts" ? m.calendar : [{ id: "p" }], error: null }),
+    };
+    return q;
+  };
+  return { resolveContext: async () => ({ ownerId: "owner", workspace: null, client: { from: table } }), brandWorkspace: () => null };
 });
 vi.mock("@/lib/workspaces", () => ({ scopeToWorkspace: (q: unknown) => q }));
 vi.mock("@/lib/profile", () => ({ getProfile: async () => ({ brand_name: "Test Cafe", brand_detail: { strategy: { experiments: [{ id: "e1abc", status: m.status, hypothesis: "A claim stops more", test: "t", measure: "m", dimension: "hook", versions: [{ key: "a", label: "Question", does: "" }, { key: "b", label: "Claim", does: "" }] }] } } }) }));
@@ -15,7 +23,8 @@ vi.mock("@/lib/rateLimit", () => ({ perUserLimit: async () => null }));
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: m.create } }, effortFor: () => ({}), modelFor: () => "test", AI_UNAVAILABLE_COPY: { failed: "Not available." }, aiFailure: () => "failed" }));
 vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
 vi.mock("@/lib/growthEngine/store", () => ({ addExperimentCredits: m.credits }));
-import { POST } from "./route";
+vi.mock("@/lib/planOutcomesLoad", () => ({ loadDestinationsLite: async () => [] }));
+import { POST, PUT } from "./route";
 
 const PLAN = "11111111-1111-1111-1111-111111111111";
 const ask = (o: object = {}) => POST(new Request("http://x", { method: "POST", body: JSON.stringify({ planId: PLAN, itemId: "post-0001", experimentId: "e1abc", version: "a", ...o }) }));
@@ -23,7 +32,7 @@ const says = (show: string, hook = "I throw away one coffee in three.") => ({ st
 const GOOD = says("A full cup emptied into the sink"), SAME = says("You sip an espresso and wince");
 
 beforeEach(() => {
-  vi.clearAllMocks(); m.eqs.length = 0; m.user = { id: "u1" }; m.status = "running";
+  vi.clearAllMocks(); m.eqs.length = 0; m.user = { id: "u1" }; m.status = "running"; m.calendar = []; m.saved.length = 0; m.plan = null;
   m.post = { id: "post-0001", day: "Monday", hook: "Is your espresso sour?", concept: "The grind", beats };
   m.usage.mockResolvedValue({ denied: null, usage: { credits: { balance: 92, cost: 8 } }, release: m.release });
 });
@@ -61,5 +70,51 @@ describe("POST /api/plan/versions", () => {
     m.user = null; codes.push((await ask()).status);
     expect(codes).toEqual([400, 404, 400, 409, 409, 401]);
     expect([m.usage.mock.calls.length, m.create.mock.calls.length]).toEqual([0, 0]);
+  });
+  it("gives the credits back when time runs out, and starts no second answer", async () => {
+    vi.useFakeTimers();
+    let answer = (_: unknown) => {};
+    m.create.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const asked = ask();
+    await vi.advanceTimersByTimeAsync(180_000);
+    const r = await asked;
+    vi.useRealTimers();
+    expect([r.status, m.release.mock.calls.length, m.credits.mock.calls.length]).toEqual([504, 1, 0]);
+    answer(SAME);
+    await new Promise((done) => setTimeout(done, 5));
+    expect(m.create).toHaveBeenCalledTimes(1);
+  });
+  it("won't start from a post SOCIA already published, or a plan with no free day", async () => {
+    m.calendar = [{ id: "s1", plan_day: "Monday", status: "published", created_at: "2026-12-20" }];
+    expect((await ask()).status).toBe(409);
+    m.calendar = [];
+    m.plan = [m.post, ...["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((day) => ({ day, hook: "h", concept: "c" }))];
+    expect((await ask()).status).toBe(409);
+    expect(m.usage).not.toHaveBeenCalled();
+  });
+});
+
+describe("PUT /api/plan/versions", () => {
+  const accept = async (o: object = {}) => {
+    m.create.mockResolvedValueOnce(GOOD);
+    const { versions } = await (await ask()).json();
+    const put = (more: object = {}) => PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ planId: PLAN, itemId: "post-0001", experimentId: "e1abc", version: "a", versions, days: ["Friday"], ...o, ...more }) }));
+    return put;
+  };
+  it("adds the versions to the stored plan once, however often it is sent, for no more credits", async () => {
+    const put = await accept();
+    m.plan = [m.post, { id: "post-0002", day: "Wednesday", hook: "Added elsewhere", concept: "Meanwhile" }];
+    const first = await (await put()).json(), again = await (await put()).json();
+    expect([first.added, again.added, m.saved.length, m.usage.mock.calls.length]).toEqual([1, 0, 1, 1]);
+    expect([first.weeklyPlan.map((p: { day: string }) => p.day), m.saved[0].data.audit]).toEqual([["Monday", "Wednesday", "Friday"], "kept"]);
+    expect(again.weeklyPlan.map((p: { version?: string }) => p.version ?? null)).toEqual(["a", null, "b"]);
+  });
+  it("refuses a day taken meanwhile and sends the plan back, and saves nothing for someone signed out", async () => {
+    const put = await accept();
+    m.calendar = [{ id: "s2", plan_day: "Friday", status: "scheduled", created_at: "2026-12-20" }];
+    const r = await put(), j = await r.json();
+    expect([r.status, j.error, j.weeklyPlan.length]).toEqual([409, "Friday already has a post. Choose another day.", 1]);
+    m.user = null;
+    expect([(await put({ days: ["Sunday"] })).status, m.saved.length]).toEqual([401, 0]);
   });
 });

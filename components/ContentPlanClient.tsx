@@ -67,7 +67,7 @@ import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
 import VersionsDialog, { type VersionTest } from "@/components/plan/VersionsDialog";
-import { addVersions, canMakeVersions, cannotVersion, freeDays } from "@/lib/planVersions";
+import { canMakeVersions, cannotVersion, freeDays, isOut, type PostVersion } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
@@ -755,8 +755,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
   /** The post being made into versions (lib/planVersions.ts), and the running tests it could join. */
-  const [versioning, setVersioning] = useState<number | null>(null);
-  const testsFor = (post: Deliverable["weeklyPlan"][number]): VersionTest[] => (!planId || !post.id || cannotVersion(post) ? [] : (strategy?.experiments ?? []).filter(canMakeVersions).filter((e) => !post.experiment || post.experiment === e.id));
+  const [versioning, setVersioning] = useState<string | null>(null);
+  const testsFor = (post: Deliverable["weeklyPlan"][number], i: number): VersionTest[] => (!planId || !post.id || cannotVersion(post) || isOut(itemOutcome(i)?.state) ? [] : (strategy?.experiments ?? []).filter(canMakeVersions).filter((e) => !post.experiment || post.experiment === e.id));
   // The post shown in full (its index in the saved plan); the first of the week until one is chosen.
   const [focus, setFocus] = useState(-1);
   // The video left open in this plan is the one shown on the way back.
@@ -767,6 +767,19 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const pickFocus = (i: number) => {
     setFocus(i);
     if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
+  };
+  /** Adds accepted versions on the server, to the plan as it is stored now; the screen then shows that plan. Null once saved, else what went wrong. */
+  const saveVersions = async (itemId: string, test: VersionTest, own: string, versions: PostVersion[], days: string[]): Promise<string | null> => {
+    try {
+      const r = await fetch("/api/plan/versions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId, itemId, experimentId: test.id, version: own, versions, days }) });
+      const j = (await r.json().catch(() => null)) as { error?: string; weeklyPlan?: Deliverable["weeklyPlan"] } | null;
+      if (Array.isArray(j?.weeklyPlan)) onUpdate({ ...data, weeklyPlan: j.weeklyPlan });
+      if (!r.ok || !Array.isArray(j?.weeklyPlan)) return j?.error ?? "The versions couldn't be saved. Try again.";
+      setSaveNote(`${versions.length === 1 ? "The version is" : "The versions are"} in your plan: ${days.join(" and ")}.`);
+      return null;
+    } catch {
+      return "SOCIA couldn't confirm that the versions were saved. Try again, or reload the page to see if they are in your plan.";
+    }
   };
   const persist = async (weeklyPlan: Deliverable["weeklyPlan"], ok: string): Promise<boolean> => {
     onUpdate({ ...data, weeklyPlan });
@@ -1315,7 +1328,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                           {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>{post.made.step === "edited" ? "Not made yet" : "Not filmed yet"}</MenuItem>}
                           {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
                           <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
-                          {testsFor(post).length > 0 && <MenuItem onClick={() => setVersioning(i)}>Make versions to test</MenuItem>}
+                          {testsFor(post, i).length > 0 && <MenuItem onClick={() => setVersioning(post.id!)}>Make versions to test</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
                         </MenuContent>
@@ -1352,17 +1365,20 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               />
             );
           })()}
-          {planId && versioning != null && data.weeklyPlan[versioning] && testsFor(data.weeklyPlan[versioning]).length > 0 && (
-            <VersionsDialog
-              planId={planId}
-              plan={data.weeklyPlan}
-              post={data.weeklyPlan[versioning]}
-              tests={testsFor(data.weeklyPlan[versioning])}
-              days={freeDays(data.weeklyPlan).filter((d) => { const at = plannedDateOf(createdAt, d); return !at || at.getTime() > Date.now() - DAY_MS / 2; })}
-              onClose={() => setVersioning(null)}
-              onAccept={(test, own, versions, days) => persist(addVersions(data.weeklyPlan, versioning, test, own, versions, days), `${versions.length === 1 ? "The version is" : "The versions are"} in your plan: ${days.slice(0, versions.length).join(" and ")}.`)}
-            />
-          )}
+          {planId && versioning != null && (() => {
+            const i = data.weeklyPlan.findIndex((d) => d.id === versioning), it = data.weeklyPlan[i], tests = it ? testsFor(it, i) : [];
+            return tests.length > 0 && (
+              <VersionsDialog
+                planId={planId}
+                plan={data.weeklyPlan}
+                post={it}
+                tests={tests}
+                days={freeDays(data.weeklyPlan).filter((d) => { const at = plannedDateOf(createdAt, d); return !at || at.getTime() > Date.now() - DAY_MS / 2; })}
+                onClose={() => setVersioning(null)}
+                onAccept={(test, own, versions, days) => saveVersions(versioning, test, own, versions, days)}
+              />
+            );
+          })()}
           {postingIdx != null && data.weeklyPlan[postingIdx] && (
             <PostedDialog
               open

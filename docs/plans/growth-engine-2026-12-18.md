@@ -172,16 +172,31 @@ Each stage ships on its own and is tested before the next one starts.
 
 - **Where.** A planned post's More menu in the Planner, "Make versions to test", when a running experiment has versions.
   The post stays as it is and is one of the versions; SOCIA writes the others.
-- **One difference, by construction.** The code, not the AI, carries over what the test doesn't vary. A hook test takes
-  only a new opening from the AI: every later shot is the original's, word for word, and footage already chosen for it
-  comes along. The filming notes are written anew, because the original's describe an opening that is gone. Length, format and story tests keep the original's opening line. A topic test writes its own.
-- **What is refused.** Two versions that open on the same shot; a hook test with nearly the same opening words or under
-  a fifth of its own video; lengths that are too close in a length test, or too far apart in any other; a story told in
-  the same order; a format or topic test that is nearly the same video. The comparison is of the written words and
-  shots, so it can't see whether the filmed result looks alike. That is for the person to check.
+- **One difference, by construction.** The code, not the AI, puts back what the test doesn't vary, and a shot that is
+  kept is the original's word for word, as long as it was, with the footage already chosen for it.
+  - *Hook:* only the new opening is the AI's. Every later shot is the original's.
+  - *Length:* one new opening shot with the original's first words, then the original's shots in their order: fewer of
+    them, or all of them and more.
+  - *Story:* one new opening shot that stands for one of the original's, then all the others in another order.
+  - *Format:* shot for shot the original's words and times, with new pictures.
+  - *Topic:* a new hook, idea and shots, about as long.
+- **What still differs.** Every version opens on a picture of its own, because a repeat of the same opening is what
+  platforms stop recommending (section 2). So a length or story test also changes the first picture. The filming and
+  editing notes are written anew, and shown before accepting.
+- **What is refused.** Two versions that open on the same shot; a hook test with nearly the same opening words, or an
+  opening well short of a quarter of the video (ten seconds at most); lengths too close in a length test, or too far
+  apart in any other; a story told in the same order; a format or topic test that is nearly the same video. The
+  comparison is of written words and shots: it can't tell whether the new shots are about the right thing, or whether
+  the filmed result looks alike. That is for the person to check.
 - **Cost.** One price however many versions, 8 credits, shown on the button. A set that is refused is written once more
-  for the same price; if that fails too, the credits go back. What was charged is added to the experiment's
-  `credits_used`. `credit_limit` stays empty until stage 7, when something can spend without being asked each time.
+  for the same price. If that fails too, or SOCIA's own time limit is reached, the credits go back. What was charged is
+  added to the experiment's `credits_used`. `credit_limit` stays empty until stage 7, when something can spend without
+  being asked each time.
+- **Saving.** The server adds accepted versions to the plan as it is stored at that moment, so a change made elsewhere
+  while the dialog was open stays. Accepting twice adds them once.
+- **Where it can't start.** A post that is already out, whoever published it. A plan without a free weekday for each
+  version: the Calendar matches posts to the plan by day, and a skipped post still holds its day. So a plan with a
+  filmed post every day has no room.
 - **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
   (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing
