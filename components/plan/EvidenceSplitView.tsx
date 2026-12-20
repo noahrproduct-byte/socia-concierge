@@ -4,6 +4,7 @@
 // The account's own posts it cites are listed with their numbers and a link.
 import type { EvidenceSplit } from "@/lib/schema";
 import type { OwnPostRef } from "@/lib/planEvidenceFormat";
+import { plainReason } from "@/lib/plainReason";
 import { ownPostNumbers } from "@/lib/planEvidenceFormat";
 
 const BASIS: Record<EvidenceSplit["basis"], string | null> = {
@@ -13,13 +14,16 @@ const BASIS: Record<EvidenceSplit["basis"], string | null> = {
 };
 
 export default function EvidenceSplitView({ split, own }: { split: EvidenceSplit; own?: OwnPostRef[] }) {
+  // A code stays where the list below shows its post; any other says what it stands for.
+  const keep = new Set((own ?? []).map((p) => p.id));
+  const say = (t: string) => plainReason(t, { keep });
   return (
     <div className="pf-split">
       {BASIS[split.basis] && <p className="pf-split-basis">{BASIS[split.basis]}</p>}
       {split.observed.length > 0 && (
         <section>
           <h4>What the numbers show</h4>
-          <ul>{split.observed.map((l, k) => <li key={k}>{l}</li>)}</ul>
+          <ul>{split.observed.map((l, k) => <li key={k}>{say(l)}</li>)}</ul>
         </section>
       )}
       {own && own.length > 0 && (
@@ -39,13 +43,13 @@ export default function EvidenceSplitView({ split, own }: { split: EvidenceSplit
       {split.reading && (
         <section>
           <h4>What SOCIA reads into it</h4>
-          <p>{split.reading}</p>
+          <p>{say(split.reading)}</p>
         </section>
       )}
       {split.expect && (
         <section>
           <h4>What to expect <small>(a guess before posting, not a result)</small></h4>
-          <p>{split.expect}</p>
+          <p>{say(split.expect)}</p>
         </section>
       )}
     </div>

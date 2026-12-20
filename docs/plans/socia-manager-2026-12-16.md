@@ -161,5 +161,11 @@ for 50 seconds while the week's summary was written; a "Saved" card stayed after
 The plan was written for YouTube (364 subscribers) and not Instagram (12,074 followers), because the Manager took the
 first platform in the account-wide saved list. Noah's decision, 2026-12-20: a plan from the Manager is for the brand's
 biggest connected audience (`biggestPlatform` in `lib/planPlatform.ts`), and the plan says which platform and why. When
-no count can be read it keeps the account's choice. The automatic Monday plan, the plan after onboarding and the
-Planner's form still start from the account's list. Naming a platform in the message isn't read yet.
+no count can be read it keeps the account's choice. The plan after onboarding and a forced weekly run follow the same
+rule (`planInputsFor`); the Sunday job itself only sends a reminder since 2026-11-23. The Planner's form still starts
+from the account's list, where it can be seen and changed. Naming a platform in the message isn't read yet.
+
+Run again for Instagram the same day: 6 Reels, 45 credits, 137 s. It showed post codes ("[P13]") in the audit, goals and
+concepts too. `lib/plainReason.ts` now drops a code beside words that name the post, and says the post's own words (or
+"an earlier post") where the code stood for it, when a plan is saved and when an older one is shown. The evidence list
+keeps its codes, because it lists each post by its code.
