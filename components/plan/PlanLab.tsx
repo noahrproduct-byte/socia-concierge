@@ -11,6 +11,8 @@ import { useEffect, useState } from "react";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import PlanRows from "@/components/dashboard/PlanRows";
 import type { Deliverable } from "@/lib/schema";
+import { readVersions } from "@/lib/planVersions";
+import type { StrategyExperiment, VersionKey } from "@/lib/strategy";
 import "@/app/(app)/dashboard/dashboard.css";
 import "@/app/(app)/dashboard/dashboard-week.css";
 
@@ -119,6 +121,18 @@ const labPlan = {
   caption: "Day 1 of 30.", hashtags: ["buildinpublic"], cta: "Follow for day 2", postTime: "",
 };
 
+// ?versions=1: a made-up running test, so More > Make versions to test can be checked here. The answer is made up too,
+// and goes through the same checks as a real one (lib/planVersions.ts).
+const labTest = {
+  id: "elab01", status: "running" as const, dimension: "hook" as const, hypothesis: "Opening on a claim may stop more people than opening on a question.", test: "Four posts of each, over four weeks.", measure: "Interactions against your median",
+  versions: [{ key: "a" as const, label: "Question", does: "Opens by asking the viewer something" }, { key: "b" as const, label: "Claim", does: "Opens on one plain statement" }, { key: "c" as const, label: "Mistake", does: "Opens on something going wrong" }], same: "The pies, the price and the ask",
+} satisfies StrategyExperiment;
+const labAnswer = { versions: [
+  { key: "b", title: "The crust most people get wrong", hook: "Most people order the wrong crust.", concept: "", direction: "Shot 1: film the menu board from below, then your hand turning it around. Shot 2: stand at your cut table and film the Double Crust cut close up. Shot 3: slide the phone right, no cut, to the regular pie. Shot 4: pull back as both hands lift one slice from each pie.", editing: "", beats: [{ label: "The claim", seconds: 5, show: "Your hand flips the menu board over to show one line in marker", say: "Most people order the wrong crust.", keep: 0 }] },
+  { key: "c", title: "The slice that fell apart", hook: "This is what happens when you cut too early.", concept: "", direction: "Shot 1: cut one pie straight out of the oven, close up from the side. Shot 2: stand at your cut table and film the Double Crust cut close up. Shot 3: slide the phone right, no cut, to the regular pie. Shot 4: pull back as both hands lift one slice from each pie.", editing: "", beats: [{ label: "The mistake", seconds: 5, show: "Cheese slides off a slice lifted straight out of the oven", say: "This is what happens when you cut too early.", keep: 0 }] },
+  { key: "a", title: "Would you fold it?", hook: "Would you fold this or use a fork?", concept: "", direction: "Shot 1: hold a fork and a slice over the box. Shot 2: stand at your cut table and film the Double Crust cut close up. Shot 3: slide the phone right, no cut, to the regular pie. Shot 4: pull back as both hands lift one slice from each pie.", editing: "", beats: [{ label: "The question", seconds: 5, show: "A fork in one hand and a folded slice in the other, over an open box", say: "Would you fold this or use a fork?", keep: 0 }] },
+] };
+
 const LAB_FOOTAGE = "00000000-0000-4000-8000-0000000f0074";
 const labFacts = (brightness: "dark" | "ok", hasAudio: boolean) => ({ method: "mediabunny" as const, visual: { sampled: [], sceneCuts: null, medianLuma: 90, brightness, contrast: "ok" as const, warmth: "neutral" as const, clippedHighlights: false, crushedShadows: false }, audio: { hasAudio, rmsDb: null, peakDb: null, audibleRatio: null, silences: [], level: hasAudio ? "ok" as const : "silent" as const } });
 const labClips = [
@@ -130,10 +144,13 @@ const labClips = [
 export default function PlanLab() {
   const [brandKey, setBrandKey] = useState<string | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
   useEffect(() => {
     setBrandKey(`lab.${new URLSearchParams(window.location.search).get("brand") ?? "a"}`);
     const film = new URLSearchParams(window.location.search).get("film") === "1";
-    setPlanId(film ? "lab-plan" : null);
+    const versions = new URLSearchParams(window.location.search).get("versions") === "1";
+    setTesting(versions);
+    setPlanId(film || versions ? "lab-plan" : null);
     const real = window.fetch.bind(window);
     window.fetch = async (url, init) => {
       if (String(url).startsWith("/api/plan/video")) {
@@ -144,6 +161,14 @@ export default function PlanLab() {
         const body = new ReadableStream({ async start(c) { for (const l of lines) { await new Promise((r) => setTimeout(r, 500)); c.enqueue(enc.encode(`${JSON.stringify(l)}\n`)); } c.close(); } });
         return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
       }
+      if (versions && String(url) === "/api/plan/versions") {
+        const ask = JSON.parse(String(init?.body ?? "{}")) as { itemId?: string; version?: VersionKey };
+        const post = data.weeklyPlan.find((p) => p.id === ask.itemId)!, own = labTest.versions.find((v) => v.key === ask.version)!;
+        const read = readVersions(labAnswer, { title: post.title, hook: post.hook, concept: post.concept, direction: post.direction, editing: post.editing, beats: post.beats! }, "hook", own, labTest.versions.filter((v) => v.key !== own.key));
+        await new Promise((r) => setTimeout(r, 600));
+        return new Response(JSON.stringify("versions" in read ? read : { error: read.refused }), { status: "versions" in read ? 200 : 502, headers: { "content-type": "application/json" } });
+      }
+      if (versions && String(url) === "/api/plans" && init?.method === "PATCH") return new Response(JSON.stringify({ plan: { data: { weeklyPlan: JSON.parse(String(init.body)).weeklyPlan } } }), { status: 200, headers: { "content-type": "application/json" } });
       // ?film=1: the plan is "saved" (an id, its posts get ids) and the footage, playback and Build My Video answer
       // from made-up data, so Start filming and the filming steps can be checked here. Uploading is not mocked.
       if (film) {
@@ -169,7 +194,7 @@ export default function PlanLab() {
       {/* Lab only: change the brand in place, as the brand switcher does (the page stays mounted). */}
       <p className="vw-muted" role="note">Development page with made-up data. Nothing here calls SOCIA&apos;s research.</p>
       <button type="button" className="ov-btn ghost small" data-lab-switch onClick={() => setBrandKey((k) => (k === "lab.a" ? "lab.b" : "lab.a"))}>Lab: switch brand ({brandKey})</button>
-      <ContentPlanClient context={{ ...context, brandKey }} initial={{ data, id: planId }} />
+      <ContentPlanClient context={{ ...context, brandKey, ...(testing ? { strategy: { experiments: [labTest], pillars: [], secondary_objectives: [], priorities: [], milestones: [], based_on: [], audience: "", primary_objective: "Grow", frequency: { posts_per_week: 3, why: "" } } as unknown as PlanContext["strategy"] } : {}) }} initial={{ data, id: planId }} />
       <div className="dash-stack">
         <PlanRows planId="lab" items={data.weeklyPlan} rows={[
           { index: 0, title: "Over 2 million views for one pizza spot", day: "Tuesday", stage: 1, animated: false },

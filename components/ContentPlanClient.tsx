@@ -66,6 +66,8 @@ import type { UsageSnapshot } from "@/lib/entitlements";
 import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
+import VersionsDialog, { type VersionTest } from "@/components/plan/VersionsDialog";
+import { addVersions, canMakeVersions, cannotVersion, freeDays } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
@@ -752,6 +754,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
+  /** The post being made into versions (lib/planVersions.ts), and the running tests it could join. */
+  const [versioning, setVersioning] = useState<number | null>(null);
+  const testsFor = (post: Deliverable["weeklyPlan"][number]): VersionTest[] => (!planId || !post.id || cannotVersion(post) ? [] : (strategy?.experiments ?? []).filter(canMakeVersions).filter((e) => !post.experiment || post.experiment === e.id));
   // The post shown in full (its index in the saved plan); the first of the week until one is chosen.
   const [focus, setFocus] = useState(-1);
   // The video left open in this plan is the one shown on the way back.
@@ -1104,6 +1109,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
                     {!post.posted && <span className={`pf-pill pf-status is-${planStatus(post, calState).toLowerCase().replace(/\s+/g, "-")}`}>{planStatus(post, calState)}</span>}
+                    {(() => { const v = post.version && strategy?.experiments.find((e) => e.id === post.experiment)?.versions?.find((x) => x.key === post.version); return v ? <span className="pf-pill">Test version: {v.label}</span> : null; })()}
                     <DecisionTag item={post} />
                     <OutcomeTags o={itemOutcome(i)} />
                     {basis && (post.ref?.url
@@ -1309,6 +1315,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                           {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>{post.made.step === "edited" ? "Not made yet" : "Not filmed yet"}</MenuItem>}
                           {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
                           <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
+                          {testsFor(post).length > 0 && <MenuItem onClick={() => setVersioning(i)}>Make versions to test</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
                         </MenuContent>
@@ -1345,6 +1352,17 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               />
             );
           })()}
+          {planId && versioning != null && data.weeklyPlan[versioning] && testsFor(data.weeklyPlan[versioning]).length > 0 && (
+            <VersionsDialog
+              planId={planId}
+              plan={data.weeklyPlan}
+              post={data.weeklyPlan[versioning]}
+              tests={testsFor(data.weeklyPlan[versioning])}
+              days={freeDays(data.weeklyPlan).filter((d) => { const at = plannedDateOf(createdAt, d); return !at || at.getTime() > Date.now() - DAY_MS / 2; })}
+              onClose={() => setVersioning(null)}
+              onAccept={(test, own, versions, days) => persist(addVersions(data.weeklyPlan, versioning, test, own, versions, days), `${versions.length === 1 ? "The version is" : "The versions are"} in your plan: ${days.slice(0, versions.length).join(" and ")}.`)}
+            />
+          )}
           {postingIdx != null && data.weeklyPlan[postingIdx] && (
             <PostedDialog
               open

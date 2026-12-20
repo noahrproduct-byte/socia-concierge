@@ -65,6 +65,8 @@ export type Deliverable = {
     experiment?: string;
     /** Which of that experiment's versions this post is ("a", "b", "c"), when it has versions. */
     version?: import("./strategy").VersionKey;
+    /** The post this version was made from (its id), when SOCIA wrote it as another version of one (lib/planVersions.ts). */
+    versionOf?: string;
     /** For a filmed post: what to copy from its example Reel when filming (framing, camera, setting, pacing), never its words. Plans before 2026-11-23 lack it. */
     filmLike?: string;
     /** The id of the listed Reel to film from ("R5"), as the model wrote it; replaced by `filmRef`. Can differ from `reference` (the idea). */
