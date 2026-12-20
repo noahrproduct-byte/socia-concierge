@@ -91,6 +91,30 @@ export const heardAs = (s: { volume?: number; sound?: boolean }): "off" | "actio
 const HEARD_MIN_SEC = 0.5;
 /** A pause taken out of a take comes back, up to this long, for a piece too short to stand alone. */
 const PAUSE_BACK_SEC = 3;
+
+const loudness = (s: { volume?: number }): number => s.volume ?? 1;
+/** The short look at the result that opens a process video (lib/autopilot/montage.ts): shown again, whole, where it happens. */
+export const isTease = (s: { id: string; tease?: true }): boolean => s.tease === true || s.id.endsWith("-tease");
+
+/**
+ * Two parts of one take at different levels, as a quiet one turned down beside one where someone speaks: the picture plays
+ * straight through and each keeps its own level. Where they overlap the louder one has it. Null when that can't be done, or
+ * when they sound the same.
+ */
+export function meetAtLevels<S extends { in: number; out: number; volume?: number; sound?: boolean; voiceTail?: number; transition?: Edl["segments"][number]["transition"]; intent?: SegmentIntent }>(prev: S, s: S): [S, S] | null {
+  if (heardAs(prev) !== heardAs(s) || loudness(prev) === loudness(s) || prev.voiceTail || s.in <= prev.in || s.out <= prev.out) return null;
+  const at = s.in >= prev.out || loudness(prev) < loudness(s) ? s.in : prev.out;
+  if (at - prev.in < HEARD_MIN_SEC || s.out - at < HEARD_MIN_SEC) return null;
+  const then = { ...s, in: at };
+  if (!s.intent?.join) delete then.transition;
+  return [{ ...prev, out: at }, then];
+}
+/** Joined into one shot all the same, it is as loud as the louder part: a line is never turned down by what it is joined to. */
+export function atLouder<S extends { volume?: number }>(one: S, a: { volume?: number }, b: { volume?: number }): S {
+  const { volume: _v, ...rest } = one; void _v;
+  const loud = loudness(a) >= loudness(b) ? a.volume : b.volume;
+  return (loud == null ? rest : { ...rest, volume: loud }) as S;
+}
 /** Neighbouring shots that are really one stretch of the same clip, joined back into one: no skip, no dissolve, no change of sound in the middle of it. */
 export function joinContinuous<S extends { clipId: string; in: number; out: number; punches?: number[]; sound?: boolean; volume?: number; voiceTail?: number; transition?: Edl["segments"][number]["transition"]; role?: string; note?: string; intent?: SegmentIntent }>(segments: S[], keepApart?: (prev: S, s: S) => boolean, /** a shot chosen to play silent stays its own shot beside one that is heard (STUDIO_CRAFT) */ heardApart = false): S[] {
   const out: S[] = [], list = segments.slice();
@@ -140,6 +164,8 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
           list[i] = { ...s, in: Math.max(prev.in, from) }; out.pop(); i--; continue;
         }
       }
+      const level = heardApart && !apart(prev, s) ? meetAtLevels(prev, s) : null;
+      if (level) { out.splice(-1, 1, ...level); continue; }
       const why = apart(prev, s) ?? (unlike ? "move" : null);
       if (why && s.in > prev.in && rest >= (unlike ? HEARD_MIN_SEC : EDL_DEFAULTS.minSegmentSec)) {
         if (why === "move") prev.out = Math.max(prev.out, s.in);
@@ -148,7 +174,7 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
       }
       const sound = Boolean(prev.sound || (s.sound && !unlike));
       // Where the footage goes back to before the first part, the take plays from there, with all that is said in it.
-      const merged = { ...prev, ...(heardApart ? { in: Math.min(prev.in, s.in) } : {}), out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
+      const merged = { ...(heardApart && !unlike ? atLouder(prev, prev, s) : prev), ...(heardApart ? { in: Math.min(prev.in, s.in) } : {}), out: Math.max(prev.out, s.out), role: s.role === "ending" ? "ending" : prev.role } as S;
       // Where it would have cut stays as a punch-in, so the take keeps its rhythm (lib/studioClips/punch.ts).
       const punches = joinedPunches(prev, s, prev.out);
       if (punches.length) merged.punches = punches; else delete merged.punches;
@@ -165,19 +191,20 @@ export function joinContinuous<S extends { clipId: string; in: number; out: numb
 
 /**
  * Shots put in another order (Autopilot): two that now sit side by side in one take, the same sound in both, play through as
- * one shot. A jump cut in someone's speech, a join made for a reason, the short look at the result that opens a process video
+ * one shot, or as two that meet where one is turned down. A jump cut in someone's speech, a join made for a reason, the short look at the result that opens a process video
  * and anything that would say a word twice stay as they are.
  */
 export function joinReordered(segments: EdlSegment[], clips: Map<string, ClipForEdl>): EdlSegment[] {
   return segments.reduce<EdlSegment[]>((out, s, i) => {
     const prev = out.at(-1), c = clips.get(s.clipId);
-    if (!prev || prev.clipId !== s.clipId || s.in <= prev.in || s.out <= prev.out || heardAs(prev) !== heardAs(s) || (out.length === 1 && prev.id.endsWith("-tease"))) return [...out, s];
+    if (!prev || prev.clipId !== s.clipId || s.in <= prev.in || s.out <= prev.out || heardAs(prev) !== heardAs(s) || (out.length === 1 && isTease(prev))) return [...out, s];
     if (apart(prev, s) || s.intent?.join || !(s.in - prev.out < CONTINUOUS_GAP_SEC || jumpsInTake(prev, s, c)) || (s.in > prev.out && speechJump(c?.words, prev.out, s.in))) return [...out, s];
     const { voiceTail: _v, punches: _p, ...rest } = prev; void _v; void _p;
     const tail = joinedTail(prev, s, s.out), punches = joinedPunches(prev, s, prev.out);
-    const one: EdlSegment = { ...rest, out: s.out, role: s.role === "ending" ? "ending" : prev.role, ...(tail ? { voiceTail: tail } : {}), ...(punches.length ? { punches } : {}) };
-    const before = [...out, ...segments.slice(i)], after = [...out.slice(0, -1), one, ...segments.slice(i + 1)];
-    return repeatsWords(before, after, clips) ? [...out, s] : [...out.slice(0, -1), one];
+    const level = meetAtLevels(prev, s);
+    const one: EdlSegment = { ...atLouder(rest, prev, s), out: s.out, role: s.role === "ending" ? "ending" : prev.role, ...(tail ? { voiceTail: tail } : {}), ...(punches.length ? { punches } : {}) };
+    const now = level ?? [one], before = [...out, ...segments.slice(i)], after = [...out.slice(0, -1), ...now, ...segments.slice(i + 1)];
+    return repeatsWords(before, after, clips) ? [...out, s] : [...out.slice(0, -1), ...now];
   }, []);
 }
 

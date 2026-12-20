@@ -40,7 +40,7 @@ import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/edi
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
-import { QUIET_ROOM_VOLUME, teachEdit, joinReordered } from "./teach";
+import { QUIET_ROOM_VOLUME, teachEdit, isTease, joinReordered } from "./teach";
 import { reuseForNewClip } from "./transcriptReuse";
 import { withoutSpeech } from "./noSpeech";
 import { noteReused } from "@/lib/analysisCache";
@@ -633,7 +633,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   const forEdl = rows.map(toClipForEdl);
   // Shots put in another order: a voice that ran on over the next one is still heard whole (heardWords.ts settleVoices).
   if (made.moved && edited.read && craftOn(ownerId)) {
-    const byId = new Map(forEdl.map((c) => [c.id, c])), next = { ...edited, segments: joinReordered(settleVoices(edited.segments, byId).cut, byId) };
+    const byId = new Map(forEdl.map((c) => [c.id, c])), next = { ...edited, segments: joinReordered(settleVoices(edited.segments, byId).cut, byId).map((s) => (isTease(s) ? { ...s, tease: true as const } : s)) };
     edited = { ...next, text: askAtEnd(row.edl ?? edited, { ...next, text: linesAfterCut(edited, next) }) };
   }
   // A cut made from a brief keeps its brief through every save, so Regenerate still follows it.

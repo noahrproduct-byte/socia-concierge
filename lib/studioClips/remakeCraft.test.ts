@@ -151,6 +151,8 @@ describe("made again", () => {
     const teased = await finish([seg("s1", "clip-a", 0.1, 2.02, { voiceTail: 2 }), seg("s2", "clip-b", 2, 6)], [["B", 2, 6], ["A", 0, 5, "payoff"]]);
     expect(teased.segments.map((s) => [s.clipId, s.voiceTail])).toEqual([["clip-a", undefined], ["clip-b", undefined], ["clip-a", undefined]]);
     expect(teased.notes.filter((n) => n.includes("over the next shot"))).toEqual([]);
+    // What the opening is stays written on it, so no later edit takes the moment itself for a repeat.
+    expect(teased.segments.map((s) => s.tease)).toEqual([true, undefined, undefined]);
     expect(edlDurationSec(teased) - teased.text.find((t) => t.role === "cta")!.end).toBeLessThan(0.6);
     // Two parts of one take that now sit side by side play through as one shot.
     const joined = await finish([seg("s1", "clip-a", 0.1, 4.4), seg("s2", "clip-b", 2, 6), seg("s3", "clip-a", 5.4, 9)], [["B", 2, 6], ["A", 0, 4.5], ["A", 5, 9]]);

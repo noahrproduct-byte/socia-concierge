@@ -287,6 +287,25 @@ describe("no repair takes out a word that is heard, where the kind of video was 
     const r = repairCut(edl([shot("a", 3.4, 4.4), shot("b", 2, 6), shot("a", 0.9, 2.1, { voiceTail: 1.28 })], { read }), [a, one("b", 1, [])]);
     expect([words(r.edl), r.edl.segments.at(-1)!.voiceTail]).toEqual([a.words!.length, undefined]);
   });
+  it("the look at the result that opens a process video never costs the moment itself", () => {
+    const a = one("a", 0, say("And this is the pizza we make every single day.", 1)), b = one("b", 1, []);
+    const cut = edl([shot("a", 2.7, 4.2, { id: "s3-tease" }), shot("b", 2, 5), shot("a", 0.9, 4.2)], { read });
+    const r = settleCut(cut, [a, b]), check = checkCut(r.edl, [a, b]);
+    expect(r.edl.segments.map((s) => [s.clipId, s.in, s.out])).toEqual([["a", 2.7, 4.2], ["b", 2, 5], ["a", 0.9, 4.2]]);
+    // A save numbers the shots anew; what it is stays written on the shot, also behind another opening.
+    const stored = revalidateEdl({ ...cut, segments: cut.segments.map((s, i) => (i ? s : { ...s, tease: true as const })) }, [a, b]).edl, late = { ...stored, segments: [shot("b", 8, 10), ...stored.segments] };
+    expect([stored.segments[0].id, settleCut(stored, [a, b]).edl.segments.at(-1)!.out, settleCut(late, [a, b]).edl.segments.at(-1)!.out].map((x) => (typeof x === "number" ? x >= 4.1 : x))).toEqual(["s1", true, true]);
+    // It is no fault, and the check does not say that nothing plays twice.
+    expect([check.findings.filter((f) => f.id === "repeat"), check.line.includes("nothing plays twice")]).toEqual([[], false]);
+    // The same two shots with no tease still count as one moment shown twice.
+    expect(checkCut({ ...cut, segments: cut.segments.map((s, i) => ({ ...s, id: `p${i}` })) }, [a, b]).findings.some((f) => f.id === "repeat")).toBe(true);
+  });
+  it("a shot that runs on to the end of its sentence leaves no voice running past it", () => {
+    const a = one("a", 0, say("Salt the water well before it boils. Then you add the pasta and stir it.", 1));
+    const end = a.words![6].endMs / 1000, r = repairCut(edl([shot("a", 0.9, 2.2, { voiceTail: 0.4 }), shot("a", 9, 12), shot("a", 14, 17)], { read }), [a]);
+    const s = r.edl.segments[0];
+    expect([s.out >= end - 0.01, s.out < end + 0.15, s.voiceTail]).toEqual([true, true, undefined]);
+  });
   it("a saved cut's notes keep only the voices that still run on", () => {
     const clips = [one("a", 0, say("Salt the water first.", 1.4)), one("b", 1, [])], over = "Clip 1 finishes its sentence over the next shot", other = "took out a moment that was already shown";
     const notes = [`SOCIA checked the cut before showing it: ${over}; ${other}.`, `Checked and fixed: ${over} and 2 more.`, `Checked and fixed: ${over}.`, "Yours."];

@@ -10,7 +10,7 @@
 //   6. cuts moved onto the music's beat when the theme asks and a beat is known.
 // Everything it decides is ordinary EDL data the person can change on the
 // timeline afterwards. Pure, unit-tested (autoEdit.test.ts).
-import { heardAs } from "../teach";
+import { heardAs, meetAtLevels } from "../teach";
 import type { ClipForEdl } from "../edl";
 import { edlDurationSec } from "../edl";
 import { sentences } from "../speech";
@@ -184,7 +184,7 @@ export function joinContiguous(edl: Edl): Edl {
   const segments: EdlSegment[] = [];
   for (const s of edl.segments) {
     const prev = segments[segments.length - 1];
-    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && heardAs(prev) !== heardAs(s))) {
+    if (prev && prev.clipId === s.clipId && Math.abs(s.in - prev.out) <= 0.05 && !s.transition && !(edl.read && (heardAs(prev) !== heardAs(s) || meetAtLevels(prev, s)))) {
       segments[segments.length - 1] = { ...prev, out: s.out, role: prev.role === "opener" ? "opener" : s.role === "ending" ? "ending" : prev.role, punches: cleanPunches([...(prev.punches ?? []), ...(s.punches ?? [])], prev.in, s.out) };
       continue;
     }

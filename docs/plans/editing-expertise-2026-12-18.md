@@ -124,7 +124,16 @@ shown, so the check never saw them. Footage could not play over someone talking 
   early 1,439 of 1,439 to 5 of 1,424.
 - [x] Full suite on 783024f5: 8,270 passed, 1 skipped, none failed. Types and lint clean. Switch off: 0 of 19,998 made-up edits
   differ from the version before this work.
-- [ ] Nineteenth independent review (of 783024f5), then qa, before the switch is turned on.
+- [x] Nineteenth independent review failed 783024f5 on one medium finding of this work: in Autopilot's new order a quiet part and a
+  spoken part of one take became one shot at the quiet part's level (6 of about 6,700 made-up talk cuts). Two parts at different
+  levels now meet, each at its own (`meetAtLevels`), and one too short to stand alone is joined at the louder level
+  (`atLouder`): 0 of 8,997. Also fixed, older than this work: an edit or a theme took the closing sentence of a video that opens
+  on a short look at the result for a repeat of that look (907 of 1,264 made-up edits, now 9 of 736, each with every word still
+  heard). What the opening is stays written on the shot (`tease`). And a shot that runs on to the end of its sentence no longer
+  keeps the voice it had carried past it.
+- [x] QA on ae263aa7, before those fixes: eight small videos with beeps for words, rendered with the real composition and
+  measured. Every beep heard once, no two voices at once, the closing ask up to within 0.4 s of the end.
+- [ ] Full suite, twentieth independent review, a QA re-check of the changed parts, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
@@ -152,6 +161,10 @@ was first opened in the editor now run for every video made, so they are also pa
   cuts, at worst 6.4 s over): a whole sentence comes before the length.
 - In Autopilot's new order, two parts of one take that end up side by side stay two shots where one has a speed chosen for a
   reason, so the picture can skip there (fewer than before this work).
+- A person's own hand edit in the editor is saved as they made it: taking out the shot under a carried voice can leave two voices
+  at once, and they are not told (as before this work).
+- A theme that opens on a line from the closing shot moves that line to the front; every word is still heard.
+- The note about the joins SOCIA chose can name a dissolve that a later step made a hard cut (as before this work).
 - Two saves in the same moment can still overwrite each other, as before this work.
 - A video made with the switch on keeps its kind, its put-aside designs and what it hides if the switch is turned off again.
 - The trial uses written descriptions of footage. It shows decisions, not how the finished video looks.
