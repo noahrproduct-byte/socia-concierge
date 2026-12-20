@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, type PostView, type ProgressView, type WeekView } from "./overview";
+import { countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, strategyFrom, type PostView, type ProgressView, type WeekView } from "./overview";
 import { commit, makeChange, undo, type BrandState } from "./changes";
 import { managerLines, readMemory, readRef } from "./memory";
 import { readChanges } from "./converse";
@@ -130,5 +130,18 @@ describe("a like that keeps a post", () => {
     const posts = [...r.now, ...r.ask].find((c) => c.field === "posts")!;
     expect(like.ref?.id).toBe("p1");
     expect(posts.ref).toBeUndefined();
+  });
+});
+
+describe("what the strategy says is working", () => {
+  const gap = "Your 20 Instagram posts are spread over 2 formats and none has 3 posts yet. A format is compared from 3 posts.";
+  it("never says formats lack posts when they were compared and came out level", () => {
+    const level = [{ platform: "instagram" as const, format: "Reel", posts: 17, multiple: 1, metric: "views" }];
+    expect(strategyFrom(base(), level, gap)).toMatchObject({ working: [], workingGap: "No format beats your usual yet. The closest is Reels on Instagram, at 1x your median views (17 posts)." });
+  });
+  it("gives the reason when nothing could be compared, and none when a format is ahead", () => {
+    expect(strategyFrom(base(), [], gap).workingGap).toBe(gap);
+    const ahead = strategyFrom(base(), [{ platform: "instagram", format: "Reel", posts: 5, multiple: 1.4, metric: "views" }], gap);
+    expect([ahead.working.length, ahead.workingGap]).toEqual([1, null]);
   });
 });

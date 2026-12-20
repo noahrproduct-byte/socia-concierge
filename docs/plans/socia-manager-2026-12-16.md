@@ -32,8 +32,8 @@ business. SOCIA manages your social media." Interface and intelligence are one p
 
 ## Still open (needs Noah)
 
-- [ ] A real conversation and a real plan run on a real account. Not run: it spends AI credits, and the local key has none. The lab (`/dev/manager-lab`) runs the real save, undo, approval and Planner-step code with the model's words scripted.
-- [ ] Conversation kept across visits: the thread API saves to `conversations`; checked by type and code only, not signed in.
+- [ ] A real conversation and a real plan run on a real account. Conversation run 2026-12-20 (see "Real conversation" below); the plan is not run: it spends AI credits, and the local key has none. The lab (`/dev/manager-lab`) runs the real save, undo, approval and Planner-step code with the model's words scripted.
+- [x] Conversation kept across visits: an earlier conversation was there on Salvo's Pizza, signed in, 2026-12-20.
 
 ## Checked in the lab (2026-12-17)
 
@@ -124,7 +124,7 @@ Steps
 - [x] Workspace rewrite: home, conversation, stage views, lenses, voice, theme.
 - [x] Restyle the parts for the stage; PlanRun reports when it is working.
 - [x] Lab fixtures; exception written into the standard.
-- [ ] Checks: types, lint, tests, lab browser (desktop, phone, keyboard, reduced motion), real conversation on
+- [x] Checks: types, lint, tests, lab browser (desktop, phone, keyboard; reduced motion in code only), real conversation on
       Salvo's Pizza (Noah asked for real conversations in the brief; any saved test change is undone).
 
 Landed 2026-12-18 (branch socia-manager-intelligence). The dark room is a theme rule, not a component effect:
@@ -133,4 +133,19 @@ component effect). On wide screens the conversation sits beside a large sphere; 
 On narrow screens a view is a sheet, and an answer's view waits behind its button so it never covers the reply.
 Checks done in the lab: desktop and phone, every view, a saved preference with Undo, a plan built on the stage,
 keyboard (focus into a view, Escape back to the input). Reduced motion is held still in code (one draw per state);
-not toggled in the browser here. Still owed: a real conversation on Salvo's Pizza (paid AI; local key has no credit).
+not toggled in the browser here. The real conversation was run on 2026-12-20, below.
+
+## Real conversation, 2026-12-20 (Salvo's Pizza, live, two messages, Noah's OK)
+
+Worked: the sphere followed the work (listening, thinking, writing, ready), Results and then Strategy opened by
+themselves, the numbers matched the account's own posts, and "I want more behind-the-scenes videos" was saved as a like.
+
+Found, and fixed with tests that first failed:
+- Undo refused every remembered like, dislike or rule ("This was changed again since"). The database hands a saved row
+  back with its keys in another order, and the check compared the raw text. The lab never stores, so it never showed.
+- The newest message's card (with Undo) sat behind the input.
+- "What's working" said no format has 3 posts when the formats had been compared and none was ahead.
+- "Nothing was saved" showed under an answer that only mentioned "what we saved" earlier.
+
+The test like was removed with Forget; the remembered list and every field matched the start. The two messages stay in
+that brand's conversation. Not run: a real plan from the Manager, voice, reduced motion in a browser.
