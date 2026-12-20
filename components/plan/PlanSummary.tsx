@@ -10,11 +10,11 @@ import { Button } from "@/components/system";
 import { kindsLine, managerLine, type PlanReview } from "@/lib/planReview";
 import { readableDay } from "@/lib/animated/day";
 
-export default function PlanSummary({ review, busy, approved, animatedCredits, canAnimate, onApprove, onOpen }: {
+export default function PlanSummary({ review, read, busy, animatedCredits, canAnimate, onApprove, onOpen }: {
   review: PlanReview;
+  /** Whether the plan's Calendar posts were read: until then no piece is counted as waiting. */
+  read: "loading" | "ok" | "failed";
   busy: boolean;
-  /** Approve plan already ran in this visit and placed what it could. */
-  approved: boolean;
   /** Credits for one animated video, shown before the maker opens. */
   animatedCredits: number;
   /** This plan can make animated videos (plan feature on). */
@@ -25,11 +25,19 @@ export default function PlanSummary({ review, busy, approved, animatedCredits, c
   const filmed = review.toApprove.filmed.length;
   const animated = canAnimate ? review.toApprove.animated.length : 0;
   const price = animated * animatedCredits;
+  const complete = review.live > 0 && review.done === review.live && !review.attention.length;
   const label =
     filmed && animated ? `Approve plan and make ${animated} animated video${animated === 1 ? "" : "s"}`
     : animated ? `Make ${animated} animated video${animated === 1 ? "" : "s"}`
     : filmed ? "Approve plan"
-    : approved || review.done ? "Plan approved" : "Nothing to approve";
+    : complete ? "Plan approved" : "Nothing to approve";
+  if (read !== "ok") {
+    return (
+      <section className="cpl-sum" aria-live="polite">
+        <p className="cpl-sum-meta">{read === "loading" ? "Checking which pieces are already on your Calendar." : "SOCIA couldn't read your Calendar just now, so it can't say which pieces are approved. Reload the page to try again."}</p>
+      </section>
+    );
+  }
   return (
     <section className="cpl-sum" aria-labelledby="cpl-sum-h">
       <h2 id="cpl-sum-h" className="cpl-sum-line">{managerLine(review)}</h2>
@@ -55,12 +63,12 @@ export default function PlanSummary({ review, busy, approved, animatedCredits, c
       )}
       <div className="cpl-sum-act">
         <Button variant="primary" size="sm" busy={busy} disabled={busy || (!filmed && !animated)} onClick={onApprove}>
-          {filmed || animated ? <CalendarDays size={14} aria-hidden /> : <Check size={14} aria-hidden />} {label}
+          {complete ? <Check size={14} aria-hidden /> : <CalendarDays size={14} aria-hidden />} {label}
         </Button>
         {(filmed > 0 || animated > 0) && (
           <small className="cpl-sum-note">
             {[
-              filmed ? `${filmed} piece${filmed === 1 ? " is" : "s are"} saved as drafts on your Calendar, free.` : null,
+              filmed ? `Approving saves ${filmed === 1 ? "1 piece" : `${filmed} pieces`} as drafts on your Calendar, free.` : null,
               animated ? `${filmed ? "Then " : ""}SOCIA makes ${animated === 1 ? "the animated video" : `the ${animated} animated videos`}: ${price} credits, after you confirm the days. You review them before anything is scheduled.` : null,
               "Nothing posts by itself.",
             ].filter(Boolean).join(" ")}

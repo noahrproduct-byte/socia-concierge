@@ -20,7 +20,9 @@ describe("plan at a glance", () => {
   it("a fresh plan is ready for one approval, and says nothing about checks", () => {
     const r = reviewPlan([item("Monday"), item("Tuesday", { animated: true })], none, yes);
     expect(r.toApprove).toEqual({ filmed: [0], animated: [1] });
-    expect(managerLine(r)).toBe("Your plan is ready. I've prepared 2 pieces for this week. Approve it and I'll put them on your Calendar as drafts.");
+    expect(managerLine(r)).toBe("I've prepared 2 pieces for your plan. Approve it and I'll save the 1 piece to film or post as a draft on your Calendar and make the 1 animated video.");
+    const turned = reviewPlan([item("Monday", { decision: { status: "rejected", at: "" } }), item("Tuesday"), item("Wednesday")], none, yes);
+    expect(managerLine(turned)).toBe("I've prepared 2 pieces for your plan. Approve it and I'll save them as drafts on your Calendar.");
     expect(managerLine(r)).not.toMatch(/passed|check/i);
   });
 
@@ -55,6 +57,6 @@ describe("plan at a glance", () => {
 
   it("an approved plan says so without claiming the videos are made", () => {
     const r = reviewPlan([item("Monday", { decision: { status: "approved", at: "" } }), item("Tuesday", { decision: { status: "approved", at: "" } })], none, yes);
-    expect(managerLine(r)).toBe("Your plan is approved: 2 pieces. Nothing posts until it has its video and you schedule it.");
+    expect(managerLine(r)).toBe("Every piece of your plan is approved, scheduled or posted.");
   });
 });

@@ -21,7 +21,7 @@ Goal: after SOCIA writes a weekly plan, the customer approves it once, and only 
 
 ## Steps
 
-1. **Plan summary and one action (free).** Top of the plan: pieces by kind (filmed, animated, other), progress, items needing attention, and one primary action, Approve plan, that runs the existing approveWeek for filmed days and records approval for animated days. Items collapse into a list opened on demand. Manager-voice line built only from real state (lib/planReview.ts, pure, tested). Status: built, PR open.
+1. **Plan summary and one action (free).** Top of the plan: pieces by kind (filmed, animated, other), progress, items needing attention, and one primary action, Approve plan, that runs the existing approveWeek for filmed and other pieces, then opens the animated maker (price shown, made only on confirm). Items collapse into a list opened on demand. Manager-voice line built only from real state (lib/planReview.ts, pure, tested). Status: built, PR open.
 2. **Attention rules (free).** One pure function classifies each item: ready, needs your footage, needs attention (with the reason), failed checks, turned down. Reasons only from stored data: failed check, edit-DNA conflict, missing media, past date. Status: built for failed posts and passed days, PR open; check results and preference conflicts come with step 3.
 3. **Review queue for made videos.** One place for every SOCIA-made video of the plan: preview, Accept, Request changes, Regenerate, Edit, reusing reviewVideos and the editor. Natural-language change requests go through the editor's existing Tell SOCIA path (its price applies). Status: to do.
 4. **Learning.** Accepts, turn-downs and change requests are written to the existing Editing DNA / plan feedback, not a new store. Status: to do.

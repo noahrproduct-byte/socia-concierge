@@ -68,15 +68,18 @@ const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : 
 export const kindsLine = (r: PlanReview): string =>
   [r.kinds.filmed && n(r.kinds.filmed, "filmed video"), r.kinds.animated && n(r.kinds.animated, "animated video"), r.kinds.other && n(r.kinds.other, "other post")].filter(Boolean).join(", ");
 
-/** SOCIA's one line about where the plan stands. Says only what `reviewPlan` found. */
+/** SOCIA's one line about where the plan stands. Says only what `reviewPlan` found; never "ready" before approval. */
 export function managerLine(r: PlanReview): string {
   if (!r.total) return "This plan has no posts yet.";
-  const att = r.attention.length;
-  const waiting = r.toApprove.filmed.length + r.toApprove.animated.length;
-  const need = att ? ` ${n(att, "piece needs", "pieces need")} your attention.` : "";
   if (!r.live) return "You turned down every piece of this plan. Make a new plan when you're ready.";
-  if (waiting === r.live && !att) return `Your plan is ready. I've prepared ${n(r.total, "piece")} for this week. Approve it and I'll put them on your Calendar as drafts.`;
-  if (!waiting && !att) return `Your plan is approved: ${n(r.done, "piece")}. Nothing posts until it has its video and you schedule it.`;
+  const att = r.attention.length;
+  const film = r.toApprove.filmed.length, anim = r.toApprove.animated.length, waiting = film + anim;
+  const need = att ? ` ${n(att, "piece needs", "pieces need")} your attention.` : "";
+  if (waiting === r.live && !att) {
+    const does = [film && `save ${film === waiting ? (film === 1 ? "it as a draft" : "them as drafts") : `the ${n(film, "piece")} to film or post as ${film === 1 ? "a draft" : "drafts"}`} on your Calendar`, anim && `make the ${n(anim, "animated video")}`].filter(Boolean).join(" and ");
+    return `I've prepared ${n(r.live, "piece")} for your plan. Approve it and I'll ${does}.`;
+  }
+  if (!waiting && !att) return `Every piece of your plan is approved, scheduled or posted.`;
   const asks = `${n(waiting, "piece waits", "pieces wait")} for your approval.`;
   if (!waiting) return `${n(r.done, "piece")} approved.${need}`;
   return r.done ? `${n(r.done, "piece")} approved. ${asks}${need}` : `${asks}${need}`;

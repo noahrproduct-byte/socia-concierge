@@ -888,13 +888,15 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // "Schedule this week" so the chips update at once.
   const [outcome, setOutcome] = useState<PlanOutcome | null>(null);
   const [outcomeTick, setOutcomeTick] = useState(0);
+  /** Whether the plan's Calendar posts have been read: the summary never counts a piece as waiting before then. */
+  const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
   useEffect(() => {
-    if (!planId) { setOutcome(null); return; }
+    if (!planId) { setOutcome(null); setOutcomeRead("ok"); return; }
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (live) setOutcome(j?.outcome ?? null); })
-      .catch(() => { if (live) setOutcome(null); });
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
+      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setOutcomeRead("ok"); } })
+      .catch(() => { if (live) { setOutcome(null); setOutcomeRead("failed"); } });
     return () => { live = false; };
   }, [planId, outcomeTick]);
   const itemOutcome = (i: number): ItemOutcome | null => outcome?.items[i] ?? null;
@@ -905,9 +907,6 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     planError: null,
   });
 
-  // Days still waiting for a decision: not turned down, not approved, not already on the Calendar.
-  // Animated posts go on the Calendar with their video ("Generate animated videos"), not through Approve week.
-
   // When a plan day would post if placed now: the same week and audience hour
   // Approve week uses. null when that day has already passed.
   const whenFor = (i: number): string | null => {
@@ -917,12 +916,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     const d = draftsFromPlan([item], planWeekStart(now), hourFor(item)).drafts[0];
     return d && new Date(d.scheduled_at).getTime() > now.getTime() ? d.scheduled_at : null;
   };
-  // Days already scheduled or posted are not offered for animated videos.
-  const animatedSkip = (data.weeklyPlan ?? []).map((_, i) => i).filter((i) => ["scheduled", "publishing", "published"].includes(itemOutcome(i)?.state ?? ""));
+  // Days already on the Calendar (a draft included), posted or turned down are not offered for animated videos, so the
+  // maker never makes, and charges for, a day that already has one.
+  const animatedSkip = (data.weeklyPlan ?? []).map((_, i) => i).filter((i) => onCalendar(i) || data.weeklyPlan[i].decision?.status === "rejected" || Boolean(data.weeklyPlan[i].posted));
 
-  // Approve week: every day not turned down goes on the Calendar as a draft
-  // (the same drafts "Schedule this week" made), and each day it placed is
-  // recorded as approved on the plan, as one-by-one approval does.
   // The plan at a glance (lib/planReview.ts): from the plan and its Calendar posts only.
   const review = reviewPlan(data.weeklyPlan ?? [], (i) => itemOutcome(i)?.state ?? null, (i) => whenFor(i) != null);
   // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
@@ -932,6 +929,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     if (review.toApprove.filmed.length) { const ok = await approveWeek(); if (!ok) return; }
     if (animatedLeft) setAnimatingWeek(true);
   }
+  // Approve week: every piece still waiting (not animated) goes on the Calendar as a draft, and each day it placed is
+  // recorded as approved on the plan, as one-by-one approval does.
   async function approveWeek(): Promise<boolean> {
     setSched({ busy: true, ok: false, msg: null, planError: null });
     try {
@@ -1022,13 +1021,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} busy={sched.busy} approved={sched.ok} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
       )}
       {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
           <div className="cpl-rsec-head">
             <button type="button" className="ov-btn ghost small" onClick={() => setAsk({ q: null, day: null })}><Sparkles size={12} /> Ask SOCIA about this plan</button>
-            {animatedOn && planId && review.toApprove.animated.length === 0 && (
+            {animatedOn && planId && (
               <Button size="sm" onClick={() => setAnimatingWeek(true)} title="SOCIA makes an animated video for each day that suits one; you review them before they're scheduled">
                 <Film size={14} aria-hidden /> Generate animated videos
               </Button>

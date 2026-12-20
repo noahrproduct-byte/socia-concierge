@@ -9193,7 +9193,7 @@ button.cal2-mevent { width: 100%; text-align: left; border: none; border-left: 2
 .cpl-sched-msg.ok { color: var(--success-text); }
 .cpl-sched-msg a { display: inline-flex; align-items: center; gap: 4px; color: var(--primary-text); font-weight: 650; text-decoration: none; }
 .cpl-sched-msg a:hover { text-decoration: underline; }
-@media print { .cpl-approve-week, .cpl-approve-note, .cpl-sched-msg { display: none; } }
+@media print { .cpl-approve-week, .cpl-approve-note, .cpl-sched-msg, .cpl-sum-act { display: none; } }
 
 /* ============================================================
    Theme runtime — shell surfaces, switch transition, pickers
