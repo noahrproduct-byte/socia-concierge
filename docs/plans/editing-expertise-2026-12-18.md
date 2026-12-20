@@ -114,7 +114,8 @@ shown, so the check never saw them. Footage could not play over someone talking 
   up. Also fixed from its low findings: a saved cut's notes drop a line about a voice that no longer runs on (`voiceNotes`), the
   closing ask still comes up to the end when Autopilot's last shot runs on (`askAtEnd`), and tests for Autopilot's own last step.
   On made-up cuts with sped-up cutaways: voices cut short 458 to 0 of about 16,000, untrue notes 216 to 0 of 12,000.
-- [ ] Full suite, eighteenth independent review, then qa, before the switch is turned on.
+- [x] Full suite on 1ec86e09: 8,269 passed, 1 skipped, none failed. Types and lint clean.
+- [ ] Eighteenth independent review (of 1ec86e09), then qa, before the switch is turned on.
 - [ ] Noah sees finished videos of several kinds and says whether they are better. Nothing is merged or called better before.
 
 ## Cost
