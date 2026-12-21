@@ -158,6 +158,8 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  */
 export function nextAction(r: StatusResult, opts: { now: Date; timeZone: string; canApprove: boolean; format?: string | null }): string {
   const noun = isPhotoPost(opts.format) ? "photo" : "clip";
+  // Shots take video only until photo uploads land (plan phase 4): a photo post's photos go in when the post is built.
+  if (noun === "photo" && r.kind === "film" && (r.status === "needs_footage" || r.status === "ready_to_create")) return "Take the photos for this post, then add them when you build the post.";
   switch (r.status) {
     case "needs_footage": {
       if (!r.shots) return `Film this ${noun === "photo" ? "post" : "video"}, then upload your ${noun === "photo" ? "photos" : "footage"}.`;

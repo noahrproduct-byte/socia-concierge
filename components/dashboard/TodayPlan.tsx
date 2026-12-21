@@ -9,7 +9,8 @@ import Link from "next/link";
 import { ArrowRight, BarChart3, CalendarDays, Clapperboard } from "lucide-react";
 import { ButtonLink, Card, Empty, StatusPill, type PillTone } from "@/components/system";
 import GuidedShots from "@/components/plan/GuidedShots";
-import { contentStatus, nextAction, STATUS_LABEL, type ContentStatus } from "@/lib/contentStatus";
+import { contentStatus, isPhotoPost, nextAction, STATUS_LABEL, type ContentStatus } from "@/lib/contentStatus";
+import { plainReason } from "@/lib/plainReason";
 import { postBuilderHref } from "@/lib/planStage";
 import type { ContentItem, TodayContent } from "@/lib/todayContent";
 import type { Deliverable, PlanBeat } from "@/lib/schema";
@@ -41,9 +42,14 @@ function actionOf(it: ContentItem, planId: string, item: PlanItem | undefined): 
     case "needs_footage":
     case "ready_to_create":
       if (it.kind === "claude") return null;
+      // Photos go in when the post is built (shots take video only for now).
+      if (it.kind === "film" && isPhotoPost(it.format) && item) return { href: postBuilderHref(planId, item), label: "Build the post" };
       return { href: "/plan", label: it.kind === "animated" ? "Make it in the Planner" : "Open in the Planner" };
-    case "in_creation":
-      return it.detail?.project ? { href: `/studio?mode=edit&project=${encodeURIComponent(it.detail.project)}`, label: "Open in the editor" } : { href: "/plan", label: "Open in the Planner" };
+    case "in_creation": {
+      // The project just made here (Build my video) before the page reloads, else the one the page was read with.
+      const project = item?.built?.project ?? item?.autopilot?.project ?? it.detail?.project;
+      return project ? { href: `/studio?mode=edit&project=${encodeURIComponent(project)}`, label: "Open in the editor" } : { href: "/plan", label: "Open in the Planner" };
+    }
     case "ready_for_approval":
       if (!it.postId && item) return { href: postBuilderHref(planId, item), label: "Build the post" };
       return { href: "/plan/calendar", label: "Open on the Calendar" };
@@ -57,7 +63,7 @@ function actionOf(it: ContentItem, planId: string, item: PlanItem | undefined): 
 }
 
 export default function TodayPlan({ data, canApprove }: { data: TodayContent; canApprove: boolean }) {
-  // Each plan as last saved, so a save that finishes after another (a long upload) changes only its own post.
+  // Each plan as last sent or saved, so a save that finishes after another (a long upload) changes only its own post.
   const plans = useRef(new Map(data.plans.map((p) => [p.id, p.weeklyPlan])));
   // Shots changed here since the page loaded, so the status and the next line follow the uploads at once.
   const [local, setLocal] = useState<Record<string, PlanItem>>({});
@@ -77,6 +83,8 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
     const latest = plans.current.get(it.planId);
     if (!latest) return false;
     const next = latest.map((d, j) => ((it.id ? d.id === it.id : j === it.index) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d));
+    // Held as the latest at once, so a second save that starts before this one returns builds on it.
+    plans.current.set(it.planId, next);
     try {
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.planId, weeklyPlan: next }) });
       const j = (await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } }; refusedPlan?: boolean; kept?: boolean } | null;
@@ -96,7 +104,7 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
 
   const first = data.todayItems.find((it) => it.status !== "skipped");
   const soonest = data.upcoming[0];
-  const lead = first ? shown(first).next : soonest ? `Nothing planned for today. Next up on ${weekday(soonest.date, "long")}: ${soonest.title}.` : null;
+  const lead = first ? shown(first).next : data.todayItems.length ? "You skipped today's post." : soonest ? `Nothing planned for today. Next up on ${weekday(soonest.date, "long")}: ${soonest.title}.` : null;
 
   return (
     <section className="tdy" aria-labelledby="tdy-title">
@@ -114,7 +122,7 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
           const item = itemOf(it);
           const { status, next } = shown(it);
           const beats = item?.beats ?? it.detail?.beats ?? [];
-          const filming = it.kind === "film" && beats.length > 0 && (status === "needs_footage" || status === "ready_to_create");
+          const filming = it.kind === "film" && !isPhotoPost(it.format) && beats.length > 0 && (status === "needs_footage" || status === "ready_to_create");
           const action = filming ? null : actionOf({ ...it, status }, it.planId, item);
           return (
             <Card key={keyOf(it)} className="tdy-post" aria-labelledby={`tdy-post-${keyOf(it)}`}>
@@ -124,7 +132,8 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
               </div>
               {metaOf(it) && <p className="tdy-meta">{metaOf(it)}</p>}
               {it.hook && it.hook !== it.title && <p className="tdy-hook">Opens with: {it.hook}</p>}
-              {it.detail?.observed.length ? <p className="tdy-why">Why this: {it.detail.observed.join(" ")}</p> : null}
+              {/* The post codes (P3) mean nothing here: plainReason says what each stands for, as the Planner does. */}
+              {it.detail?.observed.length ? <p className="tdy-why">Why this: {it.detail.observed.map((l) => plainReason(l)).join(" ")}</p> : null}
               {first && it !== first && <p className="tdy-line">{next}</p>}
               {filming && item && (
                 <GuidedShots

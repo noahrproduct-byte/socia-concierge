@@ -161,7 +161,7 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 | Phase | What | Risk |
 |---|---|---|
 | **1. Status + data** ✅ built 2026-12-20 | `lib/contentStatus.ts` (six statuses, next-action line); `lib/todayContent.ts` + `GET /api/today` (today, next 6 days, shot progress as ready/total, draft/review/approval state, Autopilot and Build My Video drafts through `studio_builds.post_id`); one "this week" rule (`datedItems`: newest plan for that week); D5 in `lib/planEditRole.ts`; tests. No UI. | low |
-| **2. Today screen** | Today at the top of `/dashboard`; Coming up; Needs you; GuidedShots moved into a shared hook and restyled for Today; stats move per D1; desktop + phone, light + dark, keyboard. | medium |
+| **2. Today screen** ✅ built 2026-12-21 (branch today-screen) | Today at the top of `/dashboard`; Coming up; Needs you; GuidedShots moved into a shared hook and restyled for Today; stats move per D1; desktop + phone, light + dark, keyboard. | medium |
 | **3. Filming steps** | Optional structured beat fields in the plan schema and writer; the "How to film" display with fallback; the local-business filming guide in the prompt. New plans only; costs about the same tokens. | medium |
 | **4. Uploads** | Cancel, delete on remove, titled and hidden footage projects, photos for carousel slides, progress, mobile camera/library; `creative_plan` migration (SQL for Noah to run). | medium |
 | **5. Upcoming + links** | Upcoming list with statuses on `/plan/calendar`; every item opens the same post view; editor draft linked to its plan post (D3); id-based editor links; FilmingSessions fix. | medium |
@@ -194,3 +194,14 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
   - A plan saved before posts had ids can only be matched by position. Any save gives it ids, so this happens at most once per old plan.
   - A post with both a Build My Video project and an Autopilot draft is followed through Build My Video's.
   - Swapped posts keep the stored order; no screen reorders posts.
+
+## 9. Phase 2 notes (2026-12-21)
+
+- Built: Today leads Home (components/dashboard/TodayPlan.tsx). It has the next line, today's posts with their shots uploaded through GuidedShots and the plan save, Coming up, the no-plan state, and one Analytics link. D1: the stat row, the last-7-days grid and the "videos in the last 7 days" header count are gone.
+- Decided alone:
+  - "Planned videos" (PlanRows) shows only when Today has no plan. Two copies of one plan saving on one page would overwrite each other's footage.
+  - The Growth+ Today recommendations card stays under "What to do next".
+  - The "Last 30 days" picker stays, because it still drives the charts in the closed "More" section.
+  - Photo posts are told to add their photos when they build the post, until phase 4 lets shots take photos.
+- Not built yet: "Needs you" (approvals and comments waiting). It moves to phase 5, where the Upcoming list and approvals live.
+- Same as the Planner: a long-open Home page saving footage still overwrites changes made elsewhere since it loaded (last writer wins).

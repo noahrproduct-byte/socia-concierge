@@ -200,7 +200,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [more, toggleMore] = useMoreOpen();
-  // The chart draws in once; a metric switch shows the new series at once.
+  // The chart (in More) draws in once.
   const [chartStill, setChartStill] = useState(true);
   useEffect(() => { if (motionOk) setChartStill(false); }, [motionOk]);
   const series = d.series?.[metric] ?? null;
@@ -239,10 +239,6 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     };
   })();
 
-  const inWeek = useMemo(() => (clock ? d.posts.filter((p) => clock.getTime() - new Date(p.published).getTime() < 7 * 86400000) : null), [d.posts, clock]);
-  // A quiet week still shows the account's latest posts, however old, newest first.
-  const quietWeek = Boolean(inWeek && !inWeek.length && d.posts.length);
-  const weekPosts = quietWeek ? d.posts.slice(0, 5) : inWeek;
 
   const last7 = d.series && d.series.views.provenance !== "unavailable" && d.series.views.current.length ? d.series.views.current.slice(-7) : null;
   const max7 = Math.max(1, ...(last7 ?? []).map((pt) => pt.value ?? 0));
@@ -287,7 +283,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
         <div className="dash-hello">
           <span className="dash-date">{clock ? clock.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : " "}</span>
           <h1>{greeting}</h1>
-          {d.handle && <span className="dash-hud-sub">@{d.handle}{weekPosts && weekPosts.length && !quietWeek ? ` · ${weekPosts.length} ${weekPosts.length === 1 ? "video" : "videos"} in the last 7 days` : ""}</span>}
+          {d.handle && <span className="dash-hud-sub">@{d.handle}</span>}
         </div>
         <div className="dash-head-actions">
           {!nothingConnected && (
@@ -398,7 +394,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
           {d.focus ? (
             <p className="dash-line"><Link href="/plan" className="s-link">Plan</Link>: {d.focus.headline}</p>
           ) : (
-            <p className="dash-line dash-line--empty">No plan yet. <Link href="/plan" className="s-link">Generate a Content Plan</Link></p>
+            !d.todayPlan && <p className="dash-line dash-line--empty">No plan yet. <Link href="/plan" className="s-link">Generate a Content Plan</Link></p>
           )}
           {(d.focus || d.upcoming.length > 0) && (
             <Details label="Details" openLabel="Less">
@@ -428,7 +424,9 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       <FilmingSessions where="dashboard" />
 
       {/* Each planned video until it is posted or dropped: behind one disclosure so the week stays compact. */}
-      {d.plan && (
+      {/* Only when Today has no plan: Today is that list now, and two copies of one plan saving on one page would
+          overwrite each other's footage. */}
+      {d.plan && !d.todayPlan?.hasPlan && (
         <Reveal index={next()}>
           <Details label="Planned videos" openLabel="Hide planned videos">
             <PlanRows planId={d.plan.id} items={d.plan.items} rows={d.plan.rows} />
