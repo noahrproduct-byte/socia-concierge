@@ -13,6 +13,10 @@ export type ResearchSwitches = {
   editingKnowledge: boolean;
   /** RELEVANCE_CHECK is "1": the model check for account suggestions runs (research plan R0.5). */
   relevanceCheck: boolean;
+  /** LIBRARY_WRITE is "1": each Instagram read is also kept in public_reels (R1.1). Absent on facts built before it. */
+  libraryWrite?: boolean;
+  /** LIBRARY_READ is "1": the playbook text says how long a format has held up (R1.7). */
+  libraryRead?: boolean;
   /** SOCIA_RESEARCH_USER_ID or SOCIA_RESEARCH_IG_USERNAME is set. */
   researchConfigured: boolean;
   /** The research account has a connected Facebook Page; null when it couldn't be checked. */
