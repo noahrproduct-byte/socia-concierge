@@ -95,6 +95,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   // Stop after this clip: a clip being read or uploaded finishes (stopping it halfway would leave a clip with no file).
   const stopRef = useRef(false);
   const [stopping, setStopping] = useState(false);
+  /** Clips still to start after the one in progress: the Stop button shows only while there are any. */
+  const [left, setLeft] = useState(0);
+  const [stopNote, setStopNote] = useState<string | null>(null);
   beatsRef.current = beats;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -173,15 +176,17 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
     const files = Array.from(list ?? []).filter(isVideoFile);
     if (!files.length || busy) return;
     setBusy("upload"); setError(null); setPlanErr(null);
-    stopRef.current = false; setStopping(false);
+    stopRef.current = false; setStopping(false); setStopNote(null);
     const project = await ensureFootage();
     if (!project) { setBusy(null); return; }
     let next = beats;
     const problems: string[] = [];
     const added: FootageClip[] = [];
     let stoppedAt = -1;
+    let uploaded = 0;
     for (const [n, f] of files.entries()) {
       if (stopRef.current) { stoppedAt = n; break; }
+      setLeft(files.length - n - 1);
       const step = (p: { stageNote?: string | null; progress?: number }) => setUp((u) => ({ shot, name: f.name, note: p.stageNote ?? u?.note ?? "Reading the clip", progress: p.progress ?? u?.progress ?? 0 }));
       try {
         const r = await registerClipFile(f, project, step);
@@ -191,6 +196,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           break;
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
+        uploaded++;
         if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
         else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card, transcript: clip.transcript });
       } catch (e) {
@@ -198,8 +204,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       }
     }
     setUp(null);
-    if (stoppedAt > 0) problems.push(`Stopped. ${stoppedAt === 1 ? "1 clip was" : `${stoppedAt} clips were`} added; ${files.length - stoppedAt === 1 ? "1 wasn't" : `${files.length - stoppedAt} weren't`}.`);
-    setStopping(false);
+    // Counted from the clips that uploaded, not how far the list got (a duplicate or a failed clip isn't added).
+    if (stoppedAt > 0) setStopNote(`Stopped. ${uploaded === 1 ? "1 clip added" : `${uploaded} clips added`}, ${files.length - stoppedAt === 1 ? "1 not started" : `${files.length - stoppedAt} not started`}.`);
+    setStopping(false); setLeft(0);
     // Upload all: each new clip goes to a shot still waiting for footage, by what SOCIA already knows it shows or says,
     // else its name, else the order filmed (lib/guidedFootage.ts; no AI). Shots with a chosen take or skipped are never
     // touched. The person checks and can move any.
@@ -315,7 +322,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   };
   const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
   const uploading = (shot: number | null) => up && up.shot === shot && (
-    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span>{" "}<Button size="sm" variant="ghost" disabled={stopping} onClick={() => { stopRef.current = true; setStopping(true); }}>{stopping ? "Stopping after this clip" : "Stop after this clip"}</Button></p>
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span>{left > 0 && <>{" "}<Button size="sm" variant="ghost" aria-disabled={stopping} onClick={() => { stopRef.current = true; setStopping(true); }}>{stopping ? "Stopping after this clip" : "Stop after this clip"}</Button></>}</p>
   );
 
   return (
@@ -451,6 +458,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       )}
 
       {planErr && <PlanNotice error={planErr} compact />}
+      <p className="gc-placed" role="status">{stopNote ?? ""}</p>
       {error && <p className="gc-err" role="alert">{error}</p>}
       <div className="gc-build">
         <Button variant="primary" disabled={!ready || busy != null} busy={busy === "build"} onClick={() => void build()}>

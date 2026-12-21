@@ -225,7 +225,7 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 ## 11. Phase 4 notes (2026-12-21, overnight, partly built)
 
 - Built:
-  - "Stop after this clip" while shots upload. The clip being read or uploaded finishes and the rest are not started; the person is told how many were added. A clip is not stopped halfway, because its record is made before the file uploads and stopping would leave a clip with no file.
+  - "Stop after this clip" while shots upload, shown only while more clips are waiting. The clip being read or uploaded finishes and the rest are not started; a status line (not an error) says how many uploaded and how many were not started. A clip is not stopped halfway, because its record is made before the file uploads and stopping would leave a clip with no file.
   - Footage projects made by shots are named "Footage: <post title>", so they can be told apart in the Content Studio.
   - `supabase/studio-creative-plan.sql`: the missing `creative_plan` column for Build my video's plan save. Noah runs it; it is safe to run more than once.
 - Left for Noah, with the reasons:

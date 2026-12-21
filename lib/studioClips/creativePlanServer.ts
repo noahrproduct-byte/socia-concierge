@@ -1,5 +1,5 @@
 // Reads and writes a studio project's creative plan (lib/studioClips/creativePlan.ts), owner and workspace scoped.
-// Before supabase/creative-plan.sql has run the column is missing: reads give null and writes say so, nothing breaks.
+// Before supabase/studio-creative-plan.sql has run the column is missing: reads give null and writes say so, nothing breaks.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scopeToWorkspace, isMissingColumnError } from "@/lib/workspaces";
 import { cleanPlan, remapPlanClips, type CreativePlan } from "./creativePlan";
