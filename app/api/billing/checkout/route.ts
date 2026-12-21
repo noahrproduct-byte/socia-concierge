@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { getStripe, isBillingInterval, isPaidPlan, resolvePriceId } from "@/lib/stripe";
+import { getStripe, isAdvertisedPrice, isBillingInterval, isPaidPlan, resolvePriceId } from "@/lib/stripe";
 import { hasLiveSubscription, readBillingInfo, saveCustomerId } from "@/lib/billing";
 import { PLANS, checkoutAvailable, onSale } from "@/lib/plans";
 import { recordEvent } from "@/lib/planGuard";
 import { supporterPromotionCode } from "@/lib/waitlist/discount";
-import { launchOn, priceNowCents } from "@/lib/launch";
+import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
 
 export const runtime = "nodejs";
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: `The ${PLANS[plan].name} price is being updated. Nothing was charged; try again soon.` }, { status: 503 });
   }
   const charged = await stripe.prices.retrieve(price).catch(() => null);
-  if (!charged || !charged.active || charged.unit_amount !== want || charged.currency !== "usd" || charged.recurring?.interval !== interval) {
+  if (!isAdvertisedPrice(charged, want, interval)) {
     console.error("[billing] Stripe price doesn't match the advertised amount:", plan, interval, want, charged?.id ?? null, charged?.unit_amount ?? null);
     return NextResponse.json({ error: `The ${PLANS[plan].name} price is being updated. Nothing was charged; try again soon.` }, { status: 503 });
   }
@@ -89,6 +89,7 @@ export async function POST(req: Request) {
   // During the 50% launch offer no other discount is added on top (Noah, 2026-12-20): no code box,
   // and the waitlist's 25% (worth less than the launch price) waits until the offer ends.
   const offer = launchOn();
+  const closesAt = checkoutExpiresAt();
   // One of the waitlist's first 100, after launch: their personal discount, applied for them
   // (Stripe takes either a set discount or a code box, not both).
   const supporterCode = offer ? null : await supporterPromotionCode(stripe, svc, user, customer);
@@ -103,6 +104,8 @@ export async function POST(req: Request) {
       // launch offer a person may enter a promotion code from SOCIA's videos at
       // checkout; codes, their discount and their end date are set in Stripe.
       payment_method_collection: "always",
+      // A page opened during the launch offer stops taking payment when the offer ends (lib/launch.ts).
+      ...(closesAt ? { expires_at: closesAt } : {}),
       subscription_data: {
         metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}) },
       },

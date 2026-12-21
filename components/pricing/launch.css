@@ -25,7 +25,7 @@
 }
 
 /* ---- under a launch price: the saving, kept while subscribed ------------- */
-.ln-keep { margin: 6px 0 14px; font-size: var(--hm-fs-sm); line-height: 1.45; color: var(--hm-smoke); }
+.ln-keep { display: block; margin: 6px 0 14px; font-size: var(--hm-fs-sm); line-height: 1.45; color: var(--hm-smoke); }
 /* In a row of plan cards the line keeps two lines' height (Free's is empty), so the text below starts level. */
 .pr-card .ln-keep, .hm-plan .ln-keep { min-height: 2.9em; }
 

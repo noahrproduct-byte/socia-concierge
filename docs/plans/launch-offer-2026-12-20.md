@@ -32,8 +32,11 @@ price make sure to mention that".
   used, so every page, Settings and checkout show the price a new member pays at that moment, and switch on
   January 21 with no deploy.
 - Both prices live on each plan's monthly product in Stripe. Checkout picks the product's active monthly
-  price at exactly the advertised amount and refuses to open (nothing charged) if Stripe has none, or if
-  the price differs. So billing always matches the page.
+  tax-exclusive price at exactly the advertised amount and refuses to open (nothing charged) if Stripe has
+  none, or if the price differs. So billing always matches the page. A `price_...` id in the Vercel plan
+  variables works too: its own product is searched for the amount.
+- A Checkout page opened during the offer stops taking payment at the offer's end (Stripe's minimum is 30
+  minutes, so a page opened in the last half hour can still be paid up to 30 minutes after midnight).
 - Pricing page and homepage: an offer panel with the terms (no countdown), the standard price crossed out,
   "Save 50%", the launch price large, and "$20 off every month you stay subscribed." Onboarding shows the
   same. Settings tells a launch member their price stays theirs while subscribed.
@@ -50,10 +53,25 @@ price make sure to mention that".
       The November launch prices ($19.99, $34.99, $49.99, $79.99) may still be there and active: reuse them.
       Keep the $29.99, $49.99, $79.99 and $119.99 prices active (current members pay them). Which one is
       "default" no longer matters.
-- [ ] Noah, in Stripe: Customer Portal, switching plans: offer each plan's launch price.
+- [ ] Noah decides plan switching (Stripe's Customer Portal can't show a different price per member):
+      A) the portal offers the launch prices until January 20, then the standard prices. Anyone already
+      subscribed, including today's $29.99 to $119.99 members, could switch to a launch price during the
+      offer; after it, a launch member who changes plan pays the new plan's standard price.
+      B) plan switching is turned off in the portal during the offer; members ask us to change plan.
+      The billing check is written for A.
 - [ ] Merge, then open /admin/billing-check: every line green.
-- [ ] January 21, 2027: set plan switching in the portal to the standard prices (the billing check turns
-      red until then), unless Noah decides launch members switch at launch prices.
+- [ ] January 21, 2027 (with A): set plan switching in the portal to the standard prices. Stripe can't do
+      this by date; the billing check reminds during the offer and turns red until it is done.
+
+## Review 1 (sentinel, FAIL) fixed
+
+- Tests for picking the exact price and for refusing any other (lib/stripe.test.ts), one shared check
+  `isAdvertisedPrice` used by checkout; tax-inclusive prices are never picked.
+- Checkout pages close at the offer's end (`checkoutExpiresAt`).
+- Onboarding's saving line styled in the app's own type; terms now say "while you stay on your plan".
+- Billing check: reminder for the portal on January 21, and that promo codes wait during the offer.
+- Supporter confirmation email: the code's "applied at checkout" line says from January 21.
+- Settings no longer shows today's price as a paying member's price when theirs is unknown.
 
 ## Open
 

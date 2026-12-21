@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LAUNCH_ENDS_AT, LAUNCH_PERCENT_OFF, LAUNCH_PRICE, STANDARD_PRICE, isLaunchPrice, launchFullPrice, launchOn, launchSaving, priceNow, priceNowCents } from "./launch";
+import { LAUNCH_ENDS_AT, checkoutExpiresAt, LAUNCH_PERCENT_OFF, LAUNCH_PRICE, STANDARD_PRICE, isLaunchPrice, launchFullPrice, launchOn, launchSaving, priceNow, priceNowCents } from "./launch";
 import { PLANS } from "./plans";
 
 const PAID = ["starter", "growth", "pro", "scale"] as const;
@@ -44,5 +44,20 @@ describe("the 50% launch offer (Noah, 2026-12-20)", () => {
     expect(isLaunchPrice("pro", 7999)).toBe(false);
     expect(isLaunchPrice("pro", null)).toBe(false);
     expect(isLaunchPrice("free", 0)).toBe(false);
+  });
+});
+
+describe("checkout pages opened during the offer", () => {
+  const end = Date.parse("2027-01-21T00:00:00-06:00") / 1000;
+  it("stop taking payment when the offer ends, within Stripe's 30 minutes to 24 hours", () => {
+    const early = Date.parse("2027-01-05T12:00:00-06:00");
+    expect(checkoutExpiresAt(early)).toBe(early / 1000 + 24 * 3600 - 60);
+    const evening = Date.parse("2027-01-20T18:00:00-06:00");
+    expect(checkoutExpiresAt(evening)).toBe(end);
+    const lastMinutes = Date.parse("2027-01-20T23:50:00-06:00");
+    expect(checkoutExpiresAt(lastMinutes)).toBe(lastMinutes / 1000 + 31 * 60);
+  });
+  it("keep Stripe's default after the offer", () => {
+    expect(checkoutExpiresAt(Date.parse("2027-01-21T00:00:00-06:00"))).toBeNull();
   });
 });

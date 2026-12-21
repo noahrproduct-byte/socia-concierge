@@ -52,23 +52,43 @@ export const isProductId = (id: string | null | undefined): boolean => Boolean(i
 const resolved = new Map<string, { id: string; at: number }>();
 const RESOLVE_TTL_MS = 10 * 60_000;
 
+type PriceShape = { active?: boolean; unit_amount?: number | null; currency?: string; tax_behavior?: string | null; recurring?: { interval?: string } | null };
+
+/** Is this the price the pricing page advertises: active, USD, this interval, exactly `wantCents`,
+ *  and before tax (Managed Payments adds sales tax; the page says "before sales tax"). Checkout
+ *  refuses, and nothing is charged, when it isn't. */
+export function isAdvertisedPrice(p: PriceShape | null | undefined, wantCents: number, interval: BillingInterval): boolean {
+  return Boolean(p && p.active && p.currency === "usd" && p.recurring?.interval === interval && p.unit_amount === wantCents && p.tax_behavior === "exclusive");
+}
+
 /** The Price to charge for a plan: the configured price, or the product's
  *  active recurring price for that interval (looked up once, then remembered).
- *  With `wantCents` (monthly plans: lib/launch.ts priceNowCents), only the
- *  product's active price at exactly that amount, so checkout always charges
- *  what the pricing page shows; null when Stripe has no such price. */
+ *  With `wantCents` (monthly plans: lib/launch.ts priceNowCents), only an
+ *  active tax-exclusive price at exactly that amount on the plan's product
+ *  (a configured price id's own product counts too), so checkout always
+ *  charges what the pricing page shows; null when Stripe has no such price. */
 export async function resolvePriceId(stripe: Stripe, plan: PaidPlan, interval: BillingInterval, wantCents?: number | null): Promise<string | null> {
   const configured = priceIdFor(plan, interval);
   if (!configured) return null;
-  if (!isProductId(configured)) return configured;
+  if (!isProductId(configured) && wantCents == null) return configured;
   const key = `${configured}:${interval}:${wantCents ?? "default"}`;
   const hit = resolved.get(key);
   if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.id;
   if (wantCents != null) {
     // Both the launch and the standard price live on the product (lib/launch.ts): the amount picks one.
-    const prices = await stripe.prices.list({ product: configured, active: true, type: "recurring", limit: 100 });
-    const at = prices.data.filter((p) => p.recurring?.interval === interval && p.unit_amount === wantCents && p.currency === "usd");
-    const pick = at.find((p) => p.tax_behavior === "exclusive") ?? at[0] ?? null;
+    let product = configured;
+    if (!isProductId(configured)) {
+      const own = await stripe.prices.retrieve(configured);
+      if (isAdvertisedPrice(own, wantCents, interval)) {
+        resolved.set(key, { id: own.id, at: Date.now() });
+        return own.id;
+      }
+      const owner = typeof own.product === "string" ? own.product : own.product?.id;
+      if (!owner) return null;
+      product = owner;
+    }
+    const prices = await stripe.prices.list({ product, active: true, type: "recurring", limit: 100 });
+    const pick = prices.data.find((p) => isAdvertisedPrice(p, wantCents, interval)) ?? null;
     if (!pick) return null;
     resolved.set(key, { id: pick.id, at: Date.now() });
     return pick.id;

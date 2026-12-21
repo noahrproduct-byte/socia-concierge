@@ -73,5 +73,14 @@ export const launchSaving = (plan: PaidPlanId): number => (cents(STANDARD_PRICE[
 export const isLaunchPrice = (plan: PlanId, priceCents: number | null | undefined): boolean =>
   plan !== "free" && priceCents != null && priceCents === cents(LAUNCH_PRICE[plan]);
 
+/** When a Checkout page opened during the offer stops taking payment, in Stripe's seconds: at the
+ *  offer's end, so nobody starts paying the launch price after it, but no sooner than Stripe's
+ *  minimum (30 minutes) and no later than its maximum (24 hours). null after the offer. */
+export function checkoutExpiresAt(now: number = Date.now()): number | null {
+  if (!launchOn(now)) return null;
+  const sec = (ms: number) => Math.floor(ms / 1000);
+  return Math.min(sec(now) + 24 * 3600 - 60, Math.max(sec(now) + 31 * 60, sec(LAUNCH_ENDS_AT)));
+}
+
 /** "$20", "$19.99": whole dollars without cents. */
 export const usdText = (n: number): string => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);

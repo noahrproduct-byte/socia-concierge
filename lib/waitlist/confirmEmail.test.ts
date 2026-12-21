@@ -108,6 +108,11 @@ describe("waitlist emails", () => {
     expect(launchEmail(SUPPORTER, OFFER).text).toContain("more than your 25%");
     expect(launchEmail(LATE, OFFER).text).not.toContain("25%");
     expect(confirmationEmail(SUPPORTER, { launched: true, now: OFFER }).text).toContain("Until January 20, 2027, every paid plan is 50% off");
+    for (const e of [confirmationEmail(SUPPORTER, { now: OFFER }), confirmationEmail(LATE, { now: OFFER })]) {
+      expect(e.text + e.html).not.toMatch(/\u2014/);
+      expect(e.text).not.toMatch(/^The code is tied/m);
+    }
+    expect(confirmationEmail(SUPPORTER, { now: OFFER }).text).toContain("From January 21, 2027, the code is tied to this email address");
   });
   it("escapes nothing it shouldn't and everything it should", () => {
     const e = confirmationEmail({ position: 1, promoCode: "<b>x</b>" }, { now: AFTER });

@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { CONTACT_EMAIL } from "@/lib/platformStatus";
 import { LAUNCH_GOAL, SUPPORTER_PERCENT_OFF, formatNumber, isSupporter } from "./launch";
-import { LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, launchOn } from "@/lib/launch";
+import { LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, launchOn } from "@/lib/launch";
 
 /** The 50% launch offer, in one sentence (lib/launch.ts). Checkout adds no other discount while it runs. */
 const OFFER = `Until ${LAUNCH_END_TEXT}, every paid plan is ${LAUNCH_PERCENT_OFF}% off, and whoever joins by then keeps that price for as long as they stay subscribed.`;
@@ -58,6 +58,8 @@ ${body}
 
 const removeNote = `Didn't sign up? Ignore this email, or write to <a href="mailto:${esc(CONTACT_EMAIL)}" style="color:${INK};">${esc(CONTACT_EMAIL)}</a> and we'll remove your address.`;
 const removeText = `Didn't sign up? Ignore this email, or write to ${CONTACT_EMAIL} and we'll remove your address.`;
+/** During the launch offer the code waits until it ends (checkout adds no discount on top of 50% off). */
+const ONLY_YOURS_AFTER_OFFER = `From ${STANDARD_FROM_TEXT}, the code is tied to this email address: create your SOCIA account with this address and the discount is applied at checkout for you, with no code to type. It works once, and only for you. Want to use a different address? Reply to this email before you sign up and we'll move it.`;
 const ONLY_YOURS = "The code is tied to this email address: create your SOCIA account with this address and the discount is applied at checkout for you, with no code to type. It works once, and only for you. Want to use a different address? Reply to this email before you sign up and we'll move it.";
 
 /** The email sent when someone joins. */
@@ -70,8 +72,7 @@ export function confirmationEmail(m: Member, opts: { launched?: boolean; now?: n
       `As one of our earliest supporters, you've unlocked an exclusive ${SUPPORTER_PERCENT_OFF}% discount when SOCIA launches.`,
     ];
     const after = [
-      ...(offer ? [offerForSupporter()] : []),
-      ONLY_YOURS,
+      ...(offer ? [offerForSupporter(), ONLY_YOURS_AFTER_OFFER] : [ONLY_YOURS]),
       ...(opts.launched ? [] : [`We're officially launching once we reach ${LAUNCH_GOAL} people on the waitlist.`]),
       "Thank you for being part of our journey from the beginning. We can't wait to show you what we've been building.",
     ];

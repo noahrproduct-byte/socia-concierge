@@ -47,12 +47,12 @@ export function LaunchWas({ plan, className }: { plan: PlanId; className?: strin
 export function LaunchKeep({ plan, className }: { plan: PlanId; className?: string }) {
   const now = useEndClock();
   // Free keeps an empty line of the same height while the offer runs, so every card's text starts on one line.
-  if (plan === "free") return launchOn(now) ? <p className={["ln-keep", className].filter(Boolean).join(" ")} aria-hidden /> : null;
+  if (plan === "free") return launchOn(now) ? <span className={["ln-keep", className].filter(Boolean).join(" ")} aria-hidden /> : null;
   if (launchFullPrice(plan, now) == null) return null;
   return (
-    <p className={["ln-keep", className].filter(Boolean).join(" ")}>
+    <span className={["ln-keep", className].filter(Boolean).join(" ")}>
       {usdText(launchSaving(plan))} off every month you stay subscribed.
-    </p>
+    </span>
   );
 }
 
@@ -71,7 +71,7 @@ export function LaunchOffer({ className }: { className?: string }) {
       </div>
       <ul className="ln-terms" aria-label="Launch offer terms">
         <li>The offer ends {LAUNCH_END_LONG}. From {STANDARD_FROM_TEXT}, new members pay the standard price.</li>
-        <li>Your price stays the same every month while your subscription is active. If you cancel and join again later, the price on that day applies.</li>
+        <li>Your price stays the same every month while you stay on your plan. If you cancel and join again later, the price on that day applies.</li>
         <li>Billed monthly in USD, before sales tax. Cancel any time; your plan runs to the end of the month you paid for.</li>
       </ul>
     </section>

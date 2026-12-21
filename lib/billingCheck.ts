@@ -159,6 +159,8 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
       if (wrong.length) problems.push(`plan switching doesn't offer ${wrong.map((p) => `${PLANS[p.plan].name} at ${usd(priceNowCents(p.plan, now))}`).join(", ")}; in the portal settings, set each plan's price to that one`);
     }
     line("portal", problems.length ? "fix" : "ok", "Customer Portal", problems.length ? `Fix in Stripe: ${problems.join("; ")}.` : "Switch plans, update the card and cancel at period end are all on.");
+    // Stripe can't switch the portal's prices by date: on the offer's last day this has to be done by hand.
+    if (launchOn(now) && f.portal.updateEnabled) line("portal-switch", "info", "Plan switching after the offer", `On ${STANDARD_FROM_TEXT}, set each plan's price in the portal's plan switching to the standard price (${(["starter", "growth", "pro", "scale"] as const).map((p) => `${PLANS[p].name} ${usd(Math.round(STANDARD_PRICE[p] * 100))}`).join(", ")}). Until then this check asks for the launch prices.`);
     if (f.portal.updateEnabled && f.portal.updateProration && f.portal.updateProration !== "none") {
       line("proration", "info", "Plan switch proration", `Set to "${f.portal.updateProration}". Managed Payments can't bill one-off proration invoices; if a switch fails, set proration to none.`);
     }
@@ -167,6 +169,7 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
     if (f.promos == null) line("promos", "info", "Promo codes", "SOCIA couldn't list the promotion codes with this key.");
     else if (!f.promos.length) line("promos", "info", "Promo codes", "No active promotion code. Customers pay the full price.");
     const sold = f.prices.map((p) => p.product?.id).filter((x): x is string => Boolean(x));
+    if (launchOn(now) && f.promos?.length) line("promos-offer", "info", "Promo codes during the launch offer", `Checkout takes no promo code and adds no waitlist discount until ${STANDARD_FROM_TEXT}: the launch price is the discount. The codes below work again after that.`);
     for (const pc of f.promos ?? []) {
       const off = pc.percentOff != null ? `${pc.percentOff}% off` : pc.amountOff != null ? `${usd(pc.amountOff)} off` : "a discount";
       const how = pc.duration === "once" ? "the first month" : pc.duration === "forever" ? "every month, forever" : `${pc.durationMonths ?? "?"} months`;

@@ -72,6 +72,14 @@ describe("is Stripe ready to take a payment", () => {
     const right = { ...good, portal: { ...good.portal!, productPrices: { prod_starter: ["price_starter"], prod_growth: ["price_growth"], prod_pro: ["price_pro"] } } };
     expect(fixes(right)).toEqual([]);
   });
+  it("during the offer, reminds that plan switching moves to the standard prices on January 21 and that codes wait", () => {
+    const f = { ...good, promos: [{ code: "SAVE10", percentOff: 10, amountOff: null, duration: "once", durationMonths: null, expiresAt: null, maxRedemptions: null, timesRedeemed: 0, couponValid: true, appliesTo: [], firstTimeOnly: false }] } as unknown as BillingFacts;
+    const lines = assessBilling(f, NOW);
+    expect(lines.find((l) => l.id === "portal-switch")).toMatchObject({ state: "info" });
+    expect(lines.find((l) => l.id === "portal-switch")?.detail).toContain("Starter $39.99");
+    expect(lines.find((l) => l.id === "promos-offer")).toMatchObject({ state: "info" });
+    expect(assessBilling(f, AFTER).some((l) => l.id === "portal-switch" || l.id === "promos-offer")).toBe(false);
+  });
   it("flags no webhook for this site and no portal", () => {
     expect(fixes({ ...good, webhooks: [{ url: "https://old.example.com/api/stripe/webhook", status: "enabled", events: ["*"] }], portal: null })).toEqual(["webhook", "portal"]);
   });

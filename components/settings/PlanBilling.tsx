@@ -39,7 +39,8 @@ function paidText(b: BillingInfo | null, priceCents: number | null | undefined):
 
 /** One plain sentence about where the subscription stands, from Stripe's last update. */
 function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents?: number | null): string | null {
-  const amount = paidText(b, priceCents) ?? (b.interval === "month" ? `${formatPrice(cfg)}/month` : null);
+  // Unknown for a paying member: say nothing rather than today's price, which may not be theirs.
+  const amount = paidText(b, priceCents);
   if (b.plan === "free") return b.status === "canceled" ? "Your subscription has ended. You're on Free." : null;
   if (b.status === "past_due") return `Your last payment failed. Update your card in Manage billing to keep ${cfg.name}.`;
   if (b.cancelAt) return `Cancels on ${fmtDay(b.cancelAt)}. You keep ${cfg.name} until then.`;
@@ -157,7 +158,11 @@ export default function PlanBilling({
         <div>
           <div className="st2-plan-name">
             {cfg.name}{" "}
-            <span className="pb-price">· {paidText(billing, ent.priceCents) ?? `${formatPrice(cfg)}/month`}</span>{" "}
+            {(() => {
+              // A paying member's own price, or nothing when it isn't known yet (today's price may not be theirs).
+              const shown = paidText(billing, ent.priceCents) ?? (billing && billing.plan !== "free" ? null : `${formatPrice(cfg)}/month`);
+              return shown ? <><span className="pb-price">· {shown}</span>{" "}</> : null;
+            })()}
             <span className="st2-badge">Current</span>
           </div>
           <p>{cfg.tagline}</p>
