@@ -336,7 +336,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
         </label>
         {uploading(null)}
-        <p className="gc-placed" role="status">{placedNote ?? ""}</p>
+        <p className="gc-placed" role="status">{[stopNote, placedNote].filter(Boolean).join(" ")}</p>
         {matchable.length > 0 && (
           <div className="gc-match">
             <Button size="sm" variant="ghost" disabled={busy != null} busy={busy === "match"} onClick={() => void matchByContent()}>
@@ -458,7 +458,6 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       )}
 
       {planErr && <PlanNotice error={planErr} compact />}
-      <p className="gc-placed" role="status">{stopNote ?? ""}</p>
       {error && <p className="gc-err" role="alert">{error}</p>}
       <div className="gc-build">
         <Button variant="primary" disabled={!ready || busy != null} busy={busy === "build"} onClick={() => void build()}>
