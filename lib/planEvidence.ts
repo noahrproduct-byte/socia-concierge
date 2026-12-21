@@ -3,6 +3,7 @@
 // competitors it tracks or discovered, and the winning content it found. The
 // model reasons over these facts; it is told to cite nothing else.
 
+import { videoKeyOf } from "@/lib/videoObservations/keys";
 import { STYLE_LABEL, sanitizeMemory, styleKey, type Style } from "./discoverStyle";
 import type { IgMediaItem, IgSnapshot } from "./instagramSync";
 import { engagementOf, median, postsPerWeek } from "./metrics";
@@ -390,8 +391,11 @@ export function decisionsBlock(plans: PlanRow[]): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
 
-/** A Reel's address without its query or trailing slash, so the same Reel matches however it was linked. */
-export const reelKey = (url: string) => url.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
+/**
+ * One key per Reel however it was linked: the shared video key (`ig:<code>`, case kept, or `yt:<id>`), and for any
+ * other link its address without query or trailing slash. Research plan R0.4.
+ */
+export const reelKey = (url: string) => videoKeyOf(url) ?? url.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
 
 /** The Reels earlier plans built a post on (each post's reference). Pure. */
 export function usedReelUrls(plans: { data: unknown }[]): Set<string> {

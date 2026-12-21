@@ -6,6 +6,8 @@
 // covers, never stated as more than that. Pure and browser-safe; the model call
 // and the saved memory are in lib/discoverStyleLoad.ts.
 
+import { igShortCode } from "@/lib/videoObservations/keys";
+
 export const STYLES = ["animated", "talking", "screen", "filmed", "skit", "slides"] as const;
 export type Style = (typeof STYLES)[number];
 
@@ -303,8 +305,7 @@ export function reachesPastFollowers(views: (number | null | undefined)[], follo
 
 /** The id in an Instagram post or Reel link (instagram.com/reel/<id>/), the key a Reel verdict is kept under; null for other links. */
 export function reelKey(url: string | null | undefined): string | null {
-  const m = /instagram\.com\/(?:reels?|p|tv)\/([A-Za-z0-9_-]{4,40})/i.exec(url ?? "");
-  return m ? m[1] : null;
+  return igShortCode(url);
 }
 
 /** A Reel's saved verdict when it was made under the current rule; null otherwise (judged again). */
