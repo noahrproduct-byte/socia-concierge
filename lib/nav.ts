@@ -27,8 +27,8 @@ export const NAV: NavEntry[] = [
   page("analytics", "home", "Analytics", "/analytics"),
   page("roundup", "home", "Weekly roundup", "/roundup"),
   page("reports", "home", "Reports", "/reports"),
-  // Content Studio opens on "animate or edit"; rating and the AI Clipper are tiles inside it (components/studio/StudioMode.tsx).
-  page("studio", "create", "Content Studio", "/studio", "/studio?mode=make"),
+  // Content Studio opens on the Video editor; rating and the AI Clipper are tiles inside it (components/studio/StudioMode.tsx).
+  page("studio", "create", "Content Studio", "/studio", "/studio?mode=edit"),
   page("create", "create", "Create post", "/create"),
   page("plan", "plan", "Planner", "/plan"),
   page("calendar", "plan", "Calendar", "/plan/calendar"),

@@ -10,8 +10,6 @@ import ContentStudio, { type DraftItem } from "@/components/studio/ContentStudio
 import ClipsStudio from "@/components/studio/ClipsStudio";
 import StudioMode from "@/components/studio/StudioMode";
 import GuideStudio from "@/components/studio/GuideStudio";
-import MakeChoice from "@/components/studio/MakeChoice";
-import AnimateStudio from "@/components/studio/AnimateStudio";
 import { formatConcept, planConcept, planPost } from "@/lib/studioGuideLoad";
 import { editorBrief, planPostTitle } from "@/lib/planEditorBrief";
 import type { GoalId } from "@/lib/studio";
@@ -35,9 +33,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const { mode, plan, i, format, project, brief, about, refUrl, refBy } = await searchParams;
   if ((mode === "clips" || mode === "autopost") && !project) redirect("/studio?mode=edit");
 
-  // The Video editor tile asks first: animate a video from a prompt, or edit clips (Umar, 2026-11-21).
-  if (mode === "make") return <MakeChoice modeTabs={<StudioMode mode="make" />} />;
-  if (mode === "animate") return <AnimateStudio viewerId={user.id} modeTabs={<StudioMode mode="animate" />} />;
+  // "Animate a video" was removed (Noah, 2026-12-20), so the Video editor no longer asks animate or edit first.
+  // Old links to that choice or to the Animate screen land in the Video editor.
+  if (mode === "make" || mode === "animate") redirect("/studio?mode=edit");
 
   // Plan a post: the concept from a planned post or a Discover format (read
   // here, never from the address alone), then its production guide.

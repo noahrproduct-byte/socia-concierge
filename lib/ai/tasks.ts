@@ -64,7 +64,6 @@ export const TASKS = {
   comment_reply: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_COMMENT_REPLY", effort: "low", maxTokens: 1024, background: "sometimes", where: "lib/commentDrafts.ts", candidate: "claude-haiku-5-5, effort low; batch for the 30-minute job" },
   content_guide: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_CONTENT_GUIDE", effort: "medium", maxTokens: 4000, background: "no", where: "lib/studioGuideLoad.ts", candidate: "effort low" },
   brief_enhance: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_BRIEF_ENHANCE", effort: "medium", maxTokens: 1500, background: "no", where: "app/api/studio/projects/[id]/brief/enhance/route.ts", candidate: "effort low" },
-  animated_improve: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ANIMATED_IMPROVE", effort: "medium", maxTokens: 1200, background: "no", where: "app/api/animated/improve/route.ts", candidate: "effort low" },
   clipper_captions: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_CLIPPER_CAPTIONS", effort: null, maxTokens: 4000, background: "yes", where: "lib/aiStudio/captions.ts", candidate: "effort low (none is sent today); batch" },
 
   // ---------------------------------------------------------------- Ideas and plans

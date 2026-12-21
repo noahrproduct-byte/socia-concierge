@@ -4,12 +4,10 @@ import Link from "next/link";
 import { Clapperboard, Gauge, Scissors } from "lucide-react";
 import "./studio-hub.css";
 
-export type StudioModeId = "quick" | "clips" | "edit" | "audio" | "guide" | "make" | "animate" | "clipper";
+export type StudioModeId = "quick" | "clips" | "edit" | "audio" | "guide" | "clipper";
 
-// Content Studio's four tools, each a tile: the Video editor (which asks
-// whether to animate a video or edit clips), Rate, the AI Clipper and
-// AI Studio (Umar, 2026-11-21: the Clipper and AI Studio moved in from the
-// More panel). Audio (music for a video) had a tile here until Noah took it
+// Content Studio's tools, each a tile: the Video editor, Rate and the AI
+// Clipper (Umar, 2026-11-21: the Clipper moved in from the More panel). Audio (music for a video) had a tile here until Noah took it
 // out (2026-11-29): music is chosen inside the Video editor, and the Audio
 // screen is still opened by Rate's "Add music", where no tile is lit. Plan a
 // post (the production guide) is opened from a planned post, and a Build
@@ -21,13 +19,11 @@ const HINT: Record<StudioModeId, string> = {
   edit: "Put in clips, then a prompt or a video to copy. Or edit them yourself.",
   audio: "Drop a video and SOCIA puts in a song from your playlist that fits your taste.",
   guide: "Hooks, script and shot list for a planned post, before you film.",
-  make: "Animate a video from a prompt, or edit clips you filmed.",
-  animate: "Say what the video is about, add a video to copy if you have one, and SOCIA animates it.",
   clipper: "Turn a long video into short clips with captions.",
 };
 
 const TILES: { id: StudioModeId; also?: StudioModeId[]; href: string; label: string; sub: string; Icon: typeof Gauge }[] = [
-  { id: "make", also: ["edit", "animate", "clips"], href: "/studio?mode=make", label: "Video editor", sub: "Animate or edit", Icon: Scissors },
+  { id: "edit", also: ["clips"], href: "/studio?mode=edit", label: "Video editor", sub: "Edit your clips", Icon: Scissors },
   { id: "quick", href: "/studio", label: "Rate", sub: "Score a video", Icon: Gauge },
   { id: "clipper", href: "/clipper", label: "AI Clipper", sub: "Long video to clips", Icon: Clapperboard },
 ];

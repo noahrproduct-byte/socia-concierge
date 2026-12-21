@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 const read = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
 
 describe("who reads a kept analysis before paying", () => {
-  it.each(["app/api/studio/projects/[id]/brief/route.ts", "app/api/studio/style/learn/route.ts", "app/api/animated/script/route.ts"])(
+  it.each(["app/api/studio/projects/[id]/brief/route.ts", "app/api/studio/style/learn/route.ts"])(
     "%s breaks a reference down through breakDownOnce, for the brand it acts for, and never directly",
     (f) => {
       const src = read(f);
