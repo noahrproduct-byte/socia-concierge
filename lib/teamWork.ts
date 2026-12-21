@@ -8,6 +8,17 @@ import { weekdayIndex } from "./scheduling";
 
 export type TaskStatus = "open" | "done";
 
+/**
+ * Where a filming task stands (supabase/team-assignments.sql). Never the post's approval or publishing: approving the
+ * footage doesn't approve, schedule or publish a post.
+ */
+export type TaskStage = "assigned" | "in_progress" | "footage_uploaded" | "needs_changes" | "approved" | "completed";
+export const TASK_STAGES: TaskStage[] = ["assigned", "in_progress", "footage_uploaded", "needs_changes", "approved", "completed"];
+export const isTaskStage = (v: unknown): v is TaskStage => typeof v === "string" && (TASK_STAGES as string[]).includes(v);
+
+/** The whole video, not one shot. */
+export const WHOLE_VIDEO = -1;
+
 export type PlanTask = {
   id: string;
   workspaceId: string;
@@ -26,6 +37,18 @@ export type PlanTask = {
   doneBy: string | null;
   doneNote: string | null;
   createdAt: string;
+  /** the shot's place in the post's storyboard, or WHOLE_VIDEO */
+  shot: number;
+  /** the shot's name when it was handed out ("Demo") */
+  shotLabel: string | null;
+  stage: TaskStage;
+  stageAt: string | null;
+  /** when the person last added footage to the video or shot */
+  footageAt: string | null;
+  /** what the owner or an admin asked for when they sent it back */
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
 };
 
 /** Someone in the workspace, as the screens name them. */
@@ -152,10 +175,89 @@ export function readyRoleFor(role: Person["role"], approvalsOn: boolean): "mark"
   return role === "member" && !approvalsOn ? "mark" : "review";
 }
 
+// ------------------------------------------------------------ the stages
+
+/** The stage a task made before stages existed stands at. */
+export function stageFromStatus(status: TaskStatus, postId: string | null): TaskStage {
+  return status === "done" ? "completed" : postId ? "footage_uploaded" : "assigned";
+}
+
+/** `status` as the stage means it: done once the footage is approved or the task completed. */
+export const statusForStage = (stage: TaskStage): TaskStatus => (stage === "approved" || stage === "completed" ? "done" : "open");
+
+/** What a stage is called on screen. */
+export function stageLabel(stage: TaskStage): string {
+  switch (stage) {
+    case "assigned": return "Needs footage";
+    case "in_progress": return "In progress";
+    case "footage_uploaded": return "Waiting for review";
+    case "needs_changes": return "Needs changes";
+    case "approved": return "Approved";
+    case "completed": return "Completed";
+  }
+}
+
+/** Unfinished, waiting for review, or done: how the owner reads a plan's tasks. */
+export type StageGroup = "unfinished" | "review" | "done";
+export const stageGroup = (stage: TaskStage): StageGroup =>
+  stage === "footage_uploaded" ? "review" : stage === "approved" || stage === "completed" ? "done" : "unfinished";
+
+export const TASK_REVIEW_MAX = 500;
+
+/**
+ * Whether a person may move a task to a stage. The person it's for starts it, sends it for review and completes it;
+ * the owner and admins may set any stage, and asking for changes needs a note for the person. Moving to the stage it
+ * already has is not a move.
+ */
+export function mayMoveTask(who: { canAssign: boolean; isAssignee: boolean }, from: TaskStage, to: TaskStage, note?: string | null): { ok: true } | { ok: false; error: string } {
+  if (from === to) return { ok: false, error: `It's already ${stageLabel(to).toLowerCase()}.` };
+  if (who.canAssign) {
+    if (to === "needs_changes" && !note?.trim()) return { ok: false, error: "Say what needs to change, so they know what to film." };
+    return { ok: true };
+  }
+  if (!who.isAssignee) return { ok: false, error: "Only the person it's for, the owner or an admin can change it." };
+  const allowed: Partial<Record<TaskStage, TaskStage[]>> = {
+    in_progress: ["assigned", "needs_changes"],
+    footage_uploaded: ["assigned", "in_progress", "needs_changes"],
+    completed: ["assigned", "in_progress", "footage_uploaded", "approved"],
+  };
+  if (to === "approved" || to === "needs_changes") return { ok: false, error: "Only the owner or an admin can review footage." };
+  if (to === "assigned") return { ok: false, error: "Only the owner or an admin can move it back." };
+  return allowed[to]?.includes(from) ? { ok: true } : { ok: false, error: from === "needs_changes" ? "Add the footage they asked for first, then send it for review." : `It can't go from ${stageLabel(from).toLowerCase()} to ${stageLabel(to).toLowerCase()}.` };
+}
+
+/** What the task is, in a few words: "Film the whole video" or "Film shot 2, Demo". */
+export function taskWork(t: Pick<PlanTask, "shot" | "shotLabel">): string {
+  if (t.shot < 0) return "Film the whole video";
+  return `Film shot ${t.shot + 1}${t.shotLabel ? `, ${t.shotLabel}` : ""}`;
+}
+
+/** One line for a task: "Walk in through the door, Film shot 2, Demo, Needs footage". */
+export const taskLine = (t: Pick<PlanTask, "title" | "shot" | "shotLabel" | "stage">): string => `${t.title}, ${taskWork(t)}, ${stageLabel(t.stage)}`;
+
+/** Who is responsible for one shot: whoever has the shot, else whoever has the whole video. */
+export function responsibleFor<T extends Pick<PlanTask, "itemId" | "shot">>(tasks: T[], itemId: string, shot: number): T | null {
+  return tasks.find((t) => t.itemId === itemId && t.shot === shot) ?? (shot >= 0 ? tasks.find((t) => t.itemId === itemId && t.shot < 0) ?? null : null);
+}
+
+/** "Footage added Thu, Dec 17, 3:05 PM" for a task's last footage. */
+export function footageWhen(iso: string | null, now: Date = new Date()): string | null {
+  if (!iso || Number.isNaN(Date.parse(iso))) return null;
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return `Footage added ${d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), hour: "numeric", minute: "2-digit" })}`;
+}
+
 /** A task on the assignee's Dashboard, with what the plan says about filming it. */
 export type MyTask = PlanTask & {
   hook: string | null;
   direction: string | null;
+  /** what the storyboard says to film for this shot (shot tasks), as the plan has it now */
+  shotShow: string | null;
+  /** what is said in this shot, when the storyboard says */
+  shotSay: string | null;
+  /** the post in the Planner, where the footage is added */
+  planHref: string;
   /** the Studio production guide for the plan post, when the post is still in the plan */
   studioHref: string | null;
   /** Create post with the plan post's hook and concept, linked to the plan and day */

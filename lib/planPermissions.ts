@@ -130,3 +130,17 @@ export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assig
   const seen = new Set<string>();
   return { ok: true, weeklyPlan: out, touched: touched.filter((a) => { const k = `${a.itemId}:${a.shot}`; if (seen.has(k)) return false; seen.add(k); return true; }) };
 }
+
+/** The shots whose footage changed between two copies of a plan, by post id and the shot's place in its storyboard. */
+export function footageChanges(before: Item[], after: Item[]): Assignment[] {
+  const was = new Map(before.filter((it) => it.id).map((it) => [it.id!, it]));
+  const out: Assignment[] = [];
+  for (const it of after) {
+    const old = it.id ? was.get(it.id) : undefined;
+    if (!it.id) continue;
+    (it.beats ?? []).forEach((b, k) => {
+      if (b.takes?.clips?.length && canon(b.takes) !== canon(old?.beats?.[k]?.takes)) out.push({ itemId: it.id!, shot: k });
+    });
+  }
+  return out;
+}

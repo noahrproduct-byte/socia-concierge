@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityLines, dueLabel, isYmd, nextDateFor, personLabel, readyRoleFor, shortName, sortTasks, taskForPost, type Person } from "./teamWork";
+import { TASK_STAGES, activityLines, dueLabel, footageWhen, isYmd, mayMoveTask, nextDateFor, personLabel, readyRoleFor, responsibleFor, shortName, sortTasks, stageFromStatus, stageGroup, stageLabel, statusForStage, taskForPost, taskLine, taskWork, type Person } from "./teamWork";
 
 // Thursday, 5 November 2026, local time.
 const THU = new Date(2026, 10, 5, 15, 0, 0);
@@ -98,5 +98,73 @@ describe("activityLines", () => {
   });
   it("names someone who left the workspace honestly", () => {
     expect(activityLines([{ kind: "finished", at: "2026-11-04T10:00:00Z", actorId: "gone", title: "X" }], people)[0].text).toBe("Someone who left finished “X”");
+  });
+});
+
+describe("task stages", () => {
+  const owner = { canAssign: true, isAssignee: false };
+  const assignee = { canAssign: false, isAssignee: true };
+  const other = { canAssign: false, isAssignee: false };
+
+  it("maps tasks made before stages to what they meant", () => {
+    expect(stageFromStatus("open", null)).toBe("assigned");
+    expect(stageFromStatus("open", "post-1")).toBe("footage_uploaded");
+    expect(stageFromStatus("done", null)).toBe("completed");
+    expect(TASK_STAGES.map(statusForStage)).toEqual(["open", "open", "open", "open", "done", "done"]);
+  });
+
+  it("lets the person it's for start, send for review and complete it", () => {
+    expect(mayMoveTask(assignee, "assigned", "in_progress").ok).toBe(true);
+    expect(mayMoveTask(assignee, "in_progress", "footage_uploaded").ok).toBe(true);
+    expect(mayMoveTask(assignee, "needs_changes", "footage_uploaded").ok).toBe(true);
+    expect(mayMoveTask(assignee, "footage_uploaded", "completed").ok).toBe(true);
+    expect(mayMoveTask(assignee, "approved", "completed").ok).toBe(true);
+    expect(mayMoveTask(assignee, "assigned", "completed").ok).toBe(true);
+  });
+
+  it("never lets the person it's for review their own footage or skip a request for changes", () => {
+    expect(mayMoveTask(assignee, "footage_uploaded", "approved")).toEqual({ ok: false, error: "Only the owner or an admin can review footage." });
+    expect(mayMoveTask(assignee, "footage_uploaded", "needs_changes").ok).toBe(false);
+    expect(mayMoveTask(assignee, "needs_changes", "completed").ok).toBe(false);
+    expect(mayMoveTask(assignee, "completed", "assigned").ok).toBe(false);
+  });
+
+  it("lets nobody else move it", () => {
+    for (const to of TASK_STAGES) expect(mayMoveTask(other, "assigned", to).ok).toBe(false);
+  });
+
+  it("lets the owner and admins set any stage, with a note when they ask for changes", () => {
+    expect(mayMoveTask(owner, "footage_uploaded", "approved").ok).toBe(true);
+    expect(mayMoveTask(owner, "footage_uploaded", "needs_changes", "  ").ok).toBe(false);
+    expect(mayMoveTask(owner, "footage_uploaded", "needs_changes", "Film it closer").ok).toBe(true);
+    expect(mayMoveTask(owner, "completed", "assigned").ok).toBe(true);
+    expect(mayMoveTask(owner, "approved", "approved").ok).toBe(false);
+  });
+
+  it("names stages and groups them as the owner reads a plan", () => {
+    expect(TASK_STAGES.map(stageLabel)).toEqual(["Needs footage", "In progress", "Waiting for review", "Needs changes", "Approved", "Completed"]);
+    expect(TASK_STAGES.map(stageGroup)).toEqual(["unfinished", "unfinished", "review", "unfinished", "done", "done"]);
+    for (const s of TASK_STAGES) expect(stageLabel(s)).not.toMatch(/—/);
+  });
+
+  it("says what the task is in one line", () => {
+    expect(taskLine({ title: "Video A", shot: -1, shotLabel: null, stage: "assigned" })).toBe("Video A, Film the whole video, Needs footage");
+    expect(taskLine({ title: "Video A", shot: 1, shotLabel: "Product demonstration", stage: "needs_changes" })).toBe("Video A, Film shot 2, Product demonstration, Needs changes");
+    expect(taskWork({ shot: 0, shotLabel: null })).toBe("Film shot 1");
+  });
+
+  it("finds who is responsible for a shot: its own person, else the whole video's", () => {
+    const tasks = [{ id: "v", itemId: "A", shot: -1 }, { id: "s", itemId: "A", shot: 2 }, { id: "b", itemId: "B", shot: 0 }];
+    expect(responsibleFor(tasks, "A", 2)?.id).toBe("s");
+    expect(responsibleFor(tasks, "A", 1)?.id).toBe("v");
+    expect(responsibleFor(tasks, "A", -1)?.id).toBe("v");
+    expect(responsibleFor(tasks, "B", 1)).toBeNull();
+    expect(responsibleFor(tasks, "C", -1)).toBeNull();
+  });
+
+  it("says when footage came in, and nothing when it hasn't", () => {
+    expect(footageWhen(null)).toBeNull();
+    expect(footageWhen("not a date")).toBeNull();
+    expect(footageWhen("2026-12-17T15:05:00Z", new Date("2026-12-20T00:00:00Z"))).toMatch(/^Footage added Thu, Dec 17, /);
   });
 });

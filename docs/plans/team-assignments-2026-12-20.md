@@ -56,7 +56,7 @@ Stages: `assigned` → `in_progress` → `footage_uploaded` → `needs_changes` 
 
 | Who | May move a task to |
 |---|---|
-| The assignee | `in_progress`; `footage_uploaded` (Send for review); `completed` from in progress, uploaded or approved |
+| The assignee | `in_progress`; `footage_uploaded` (Send for review); `completed` from any stage but needs changes |
 | Owner and admins | any stage; `needs_changes` needs a note for the person |
 | SOCIA | `assigned` → `in_progress` when the person first adds footage to their video or shot (records `footage_at`); a post saved with footage from the plan post moves it to `footage_uploaded` (was `done`) |
 
@@ -104,7 +104,7 @@ probe, and plans have no maker so members cannot change a plan made by someone e
 
 - [x] 1. Plan permissions: `lib/planPermissions.ts` + server seam, `created_by` stamping, every route above, tests.
 - [x] 2. SQL + DB tests: `supabase/team-assignments.sql`, `supabase/tests/teamAssignments.test.ts`.
-- [ ] 3. Task stages and shot tasks on the server: `lib/teamWork.ts`, `lib/teamWorkServer.ts`, `/api/tasks*`, footage
+- [x] 3. Task stages and shot tasks on the server: `lib/teamWork.ts`, `lib/teamWorkServer.ts`, `/api/tasks*`, footage
   hook in `PATCH /api/plans`, bells, tests.
 - [ ] 4. Planner: hand out videos and shots, review, member read-only note.
 - [ ] 5. Home: Your assigned tasks.

@@ -13,9 +13,9 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can } from "@/lib/context";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
-import { refuseChange, myAssignments } from "@/lib/planPermissionsServer";
+import { refuseChange, refuseStart, myAssignments } from "@/lib/planPermissionsServer";
 import { footageAdded } from "@/lib/teamWorkServer";
-import { mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
+import { footageChanges, mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
 
 export const runtime = "nodejs";
 
@@ -52,7 +52,16 @@ export async function GET() {
     } catch {
       outcomes = [];
     }
-    return NextResponse.json({ plans, outcomes });
+    // What the viewer may do with these plans (lib/planPermissions.ts), so the Planner offers only what the server
+    // allows: the owner and admins everything; a member changes only plans they made, and starts one only for a week
+    // with none. The server checks again on every change.
+    let access: { canChange: Record<string, boolean>; startRefused: string | null } = { canChange: Object.fromEntries(plans.map((p) => [p.id, true])), startRefused: null };
+    if (!can(ctx, "manage_plans")) {
+      const makers = await scopeToWorkspace(ctx.client.from("plans").select("id, created_by").eq("user_id", ctx.ownerId).in("id", plans.map((p) => p.id)), ctx.workspace?.id);
+      const mine = new Set(((makers.error ? [] : makers.data ?? []) as { id: string; created_by: string | null }[]).filter((r) => r.created_by === ctx.viewerId).map((r) => r.id));
+      access = { canChange: Object.fromEntries(plans.map((p) => [p.id, mine.has(p.id)])), startRefused: (await refuseStart(ctx, null).catch(() => null))?.error ?? null };
+    }
+    return NextResponse.json({ plans, outcomes, access });
   } catch {
     // table may not exist yet — return empty history rather than erroring
     return NextResponse.json({ plans: [] });
@@ -97,7 +106,7 @@ export async function PATCH(req: Request) {
     ).select("id, client_handle, niche, platform, data, created_at");
     if (error) return dbErrorResponse("plans", error);
     if (!rows?.length) return NextResponse.json({ error: "SOCIA couldn't save the footage on the plan. Try again." }, { status: 500 });
-    await footageAdded(ctx, body.id, merged.touched);
+    await footageAdded(ctx, body.id, footageChanges(stored, weeklyPlan));
     return NextResponse.json({ plan: rows[0] });
   }
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
@@ -137,5 +146,7 @@ export async function PATCH(req: Request) {
   ).select("id, client_handle, niche, platform, data, created_at");
   if (error) return dbErrorResponse("plans", error);
   if (!rows?.length) return NextResponse.json({ error: "The change was applied on screen but could not be saved to the plan. Run the latest supabase/schema.sql (plans update policy) to enable saving." }, { status: 403 });
+  // Footage added to a video or shot handed to the viewer records when (lib/teamWorkServer.ts footageAdded).
+  await footageAdded(ctx, body.id, footageChanges(stored, weeklyPlan));
   return NextResponse.json({ plan: rows[0] });
 }

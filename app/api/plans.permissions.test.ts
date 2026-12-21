@@ -45,8 +45,8 @@ vi.mock("@/lib/instagramSync", () => ({ getIgSnapshot: async () => null }));
 vi.mock("@/lib/guidedCreationServer", () => ({ ownedFootage: async (_c: unknown, _o: unknown, _w: unknown, items: unknown[]) => items }));
 
 const post = (body: unknown, method = "POST") => new Request("https://sociaos.com/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const ownersPlan = (createdBy: string | null = "owner-1") => [{ id: PLAN_ID, created_at: new Date().toISOString(), data: { weeklyPlan: [{ id: "it_aaaaaaaa", day: "Monday", concept: "C", hook: "H", format: "Reel", rationale: "R" }] }, created_by: createdBy }];
-const edited = { id: PLAN_ID, weeklyPlan: [{ id: "it_aaaaaaaa", day: "Monday", concept: "Rewritten", hook: "H", format: "Reel", rationale: "R" }] };
+const ownersPlan = (createdBy: string | null = "owner-1") => [{ id: PLAN_ID, created_at: new Date().toISOString(), data: { weeklyPlan: [{ id: "item-aaaaaaaa", day: "Monday", concept: "C", hook: "H", format: "Reel", rationale: "R" }] }, created_by: createdBy }];
+const edited = { id: PLAN_ID, weeklyPlan: [{ id: "item-aaaaaaaa", day: "Monday", concept: "Rewritten", hook: "H", format: "Reel", rationale: "R" }] };
 
 beforeEach(() => {
   writes.length = 0; startStepPlan.mockClear(); editStep.mockClear();
