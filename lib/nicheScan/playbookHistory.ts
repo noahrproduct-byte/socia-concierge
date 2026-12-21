@@ -109,7 +109,7 @@ export function playbookTrends(p: PlaybookWithHistory | null): { formats: Patter
 }
 
 /** LIBRARY_READ is "1": prompts say how long a format has held up (research plan R1.7). Off, every prompt is as it was. */
-export const libraryReadOn = (): boolean => process.env.LIBRARY_READ?.trim() === "1";
+export { libraryReadOn } from "../library/flags";
 
 /**
  * What the playbook's prompt adds about history: for each format, how many scans in a row it has been found and

@@ -3,6 +3,7 @@
 // median. Pure functions over rows SOCIA already stores, plus one loader that
 // gathers those rows. This is the "did it work?" half of the loop; the next
 // plan reads these outcomes as evidence.
+import { cleanPatterns } from "./library/planPatterns";
 import { isAnimatedDay } from "./animated/day";
 import type { Deliverable } from "./schema";
 import type { ScheduledPost } from "./scheduling";
@@ -46,6 +47,8 @@ export type ItemOutcome = {
   concept: string;
   format: string;
   predicted: string;
+  /** The library patterns the planned post was built on (lib/library/planPatterns.ts); absent when it had none. */
+  patterns?: string[];
   /** The idea, brief and editor project this post came from (see originOf). */
   origin?: ItemOrigin;
   state: ItemState;
@@ -161,7 +164,7 @@ export function buildPlanOutcome(
     // posted" mark: the video went out elsewhere. A scheduled or published entry is the Calendar's to report.
     const found = postForItem(it, livePosts);
     const post = found && it.posted && (found.status === "draft" || found.status === "failed") ? null : found;
-    const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "", origin: links[index] ? originOf(links[index]) : undefined };
+    const base = { index, day: it.day, concept: it.concept, format: it.format, predicted: it.predictedPerformance ?? "", origin: links[index] ? originOf(links[index]) : undefined, ...(cleanPatterns(it.patterns).length ? { patterns: cleanPatterns(it.patterns) } : {}) };
     if (!post) {
       // Posted outside SOCIA and marked by the person (lib/planPosted.ts). Measured only when it was linked to a post
       // read from the account; a link pasted by hand or no link is posted with no result, never an invented one.

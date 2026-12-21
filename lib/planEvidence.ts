@@ -3,6 +3,8 @@
 // competitors it tracks or discovered, and the winning content it found. The
 // model reasons over these facts; it is told to cite nothing else.
 
+import { libraryReadOn } from "./library/flags";
+import { brandResultsBlock } from "./library/brandResultsFromPlans";
 import { videoKeyOf } from "@/lib/videoObservations/keys";
 import { STYLE_LABEL, sanitizeMemory, styleKey, type Style } from "./discoverStyle";
 import type { IgMediaItem, IgSnapshot } from "./instagramSync";
@@ -536,7 +538,10 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   const trendsBlock_ = trendsEvidence(trends);
   const igSnaps = await loadIgSnaps(supabase, userId, [...tracked, ...accounts].filter((x) => x.platform === "instagram" && x.handle).map((x) => x.handle!));
   const competitorsBlock_ = competitorsBlock(accounts, tracked, winning, igSnaps);
-  const outcomesBlock_ = outcomesBlock(opts.outcomes ?? []);
+  // With LIBRARY_READ on, the outcomes also say what the account's own posts show per pattern
+  // (lib/library/brandResultsFromPlans.ts): its posts only, "associated", never causal. Off: as before.
+  const ownPatterns = libraryReadOn() ? brandResultsBlock(opts.outcomes ?? [], new Date()) : "";
+  const outcomesBlock_ = [outcomesBlock(opts.outcomes ?? []), ownPatterns].filter(Boolean).join("\n\n");
   const outcomeItems = (opts.outcomes ?? []).filter((o) => o.summary.onCalendar > 0).slice(0, 2).reduce((n, o) => n + o.items.length, 0);
   const trackedKeys = new Set(tracked.map((t) => handleKey(t.handle)));
   // How each Reel's account makes its videos, from the brand's Discover reads (lib/discoverStyle.ts): a
