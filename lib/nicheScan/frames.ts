@@ -62,8 +62,8 @@ export async function ffmpeg(): Promise<string | null> {
   return ffmpegPath;
 }
 
-export { FRAME_FAILURES, isFrameFailure, type FrameFailure } from "./frameFailures";
-import { FRAME_FAILURES, isFrameFailure, type FrameFailure } from "./frameFailures";
+export { FRAME_FAILURES, frameFailureOf, framesFailedText, isFrameFailure, type FrameFailure } from "./frameFailures";
+import { FRAME_FAILURES, type FrameFailure } from "./frameFailures";
 
 export type FrameRead = {
   frames: Frame[];
@@ -87,16 +87,6 @@ export function commonFailure(fs: FrameFailure[]): FrameFailure | null {
   const n = new Map<FrameFailure, number>();
   for (const f of fs) n.set(f, (n.get(f) ?? 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1] || FRAME_FAILURES.indexOf(a[0]) - FRAME_FAILURES.indexOf(b[0]))[0][0];
-}
-
-/** The text a failed watch keeps, with its reason in a form frameFailureOf reads back. Pure. */
-export const framesFailedText = (f: FrameFailure | null): string => `Video frames couldn't be read (${f ?? "unreadable"}).`;
-
-/** The reason in a failed watch's text; "unknown" for texts kept before reasons were (R0.2), null when it isn't a frame failure. Pure. */
-export function frameFailureOf(error: string | null | undefined): FrameFailure | "unknown" | null {
-  if (!error || !error.startsWith("Video frames couldn't be read")) return null;
-  const m = /\(([a-z_]+)\)\.?$/.exec(error);
-  return m && isFrameFailure(m[1]) ? m[1] : "unknown";
 }
 
 type Grab = { buf: Buffer | null; failure: FrameFailure | null };

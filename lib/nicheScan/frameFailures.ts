@@ -14,3 +14,13 @@
 export const FRAME_FAILURES = ["no_file", "bad_host", "no_ffmpeg", "link_expired", "not_found", "timeout", "unreadable", "no_id", "no_thumbs"] as const;
 export type FrameFailure = (typeof FRAME_FAILURES)[number];
 export const isFrameFailure = (v: unknown): v is FrameFailure => FRAME_FAILURES.includes(v as FrameFailure);
+
+/** The text a failed watch keeps, with its reason in a form frameFailureOf reads back. Pure. */
+export const framesFailedText = (f: FrameFailure | null): string => `Video frames couldn't be read (${f ?? "unreadable"}).`;
+
+/** The reason in a failed watch's text; "unknown" for texts kept before reasons were (R0.2), null when it isn't a frame failure. Pure. */
+export function frameFailureOf(error: string | null | undefined): FrameFailure | "unknown" | null {
+  if (!error || !error.startsWith("Video frames couldn't be read")) return null;
+  const m = /\(([a-z_]+)\)\.?$/.exec(error);
+  return m && isFrameFailure(m[1]) ? m[1] : "unknown";
+}
