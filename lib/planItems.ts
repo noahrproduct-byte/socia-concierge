@@ -126,7 +126,7 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
     const label = clip(b.label as string, 40);
     const show = clip(b.show as string, 220);
     const say = clip(b.say as string, 240);
-    const how = clip(b.how as string, 220);
+    const how = clip(typeof b.how === "string" && b.how.trim() ? plainReason(b.how) : "", 220);
     const from = Math.max(0, Math.min(180, Math.round(Number(b.from))));
     const to = Math.max(0, Math.min(180, Math.round(Number(b.to))));
     if (!label || !show || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;

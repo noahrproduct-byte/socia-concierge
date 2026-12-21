@@ -28,7 +28,7 @@ const span = (b: PlanBeat) => `${clock(b.from)}–${clock(b.to)}`;
 function parts(s: ShotDetail): { key: string; icon: ReactNode; title: string; body: ReactNode }[] {
   const out: { key: string; icon: ReactNode; title: string; body: ReactNode }[] = [];
   out.push({ key: "film", icon: <Video size={16} aria-hidden />, title: "What to film", body: s.film });
-  if (s.camera.length || s.move) out.push({ key: "camera", icon: <Move size={16} aria-hidden />, title: s.move ? `Camera: ${s.move.toLowerCase()}` : "Camera", body: s.camera.length ? s.camera.join(" ") : s.move });
+  if (s.camera.length || s.move) out.push({ key: "camera", icon: <Move size={16} aria-hidden />, title: "How to film", body: s.camera.length ? s.camera.join(" ") : s.move });
   if (s.framing) out.push({ key: "framing", icon: <Scan size={16} aria-hidden />, title: "Framing", body: s.framing });
   if (s.onScreen) out.push({ key: "text", icon: <Type size={16} aria-hidden />, title: "On-screen text", body: <q>{s.onScreen}</q> });
   if (s.words) out.push({ key: "words", icon: <Mic size={16} aria-hidden />, title: "Script", body: <q>{s.words}</q> });

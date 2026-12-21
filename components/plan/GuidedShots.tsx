@@ -354,7 +354,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           <dl className="gc-facts">
             <div><dt><Video size={14} aria-hidden /> What to film</dt><dd>{t.shots[cur].film}</dd></div>
             {(t.shots[cur].move || t.shots[cur].framing || t.shots[cur].camera.length > 0) && (
-              <div><dt><Camera size={14} aria-hidden /> How to film</dt><dd>{[t.shots[cur].move, t.shots[cur].framing].filter(Boolean).join(", ")}{t.shots[cur].camera.length ? ` ${t.shots[cur].camera.join(" ")}` : ""}</dd></div>
+              <div><dt><Camera size={14} aria-hidden /> How to film</dt><dd>{t.shots[cur].camera.length ? t.shots[cur].camera.join(" ") : [t.shots[cur].move, t.shots[cur].framing].filter(Boolean).join(", ")}</dd></div>
             )}
             {b.say && <div><dt>Say</dt><dd>&ldquo;{b.say}&rdquo;</dd></div>}
             {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
