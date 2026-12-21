@@ -44,7 +44,8 @@ Known limits: the cost ledger's provider column says `anthropic` for these calls
 `openai` yet; the model column tells them apart). OpenAI's prices in `lib/aiSpend.ts` are the ones the benchmark's
 ledger used; a cached read is priced at 0.1x, above OpenAI's rate. The stand-in is chosen by the OpenAI model's
 tier, not by the task's own variable. `studio_make_review` stays on Claude in the hybrid: its route ends after 180
-seconds, which leaves a stand-in little time after a Sol timeout.
+seconds, which leaves a stand-in little time after a Sol timeout. For the same reason `studio_instruct` and
+`studio_visuals` (routes that end after 120 seconds) belong on Terra, not Sol.
 
 ## Prompt caching
 

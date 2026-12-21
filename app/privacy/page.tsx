@@ -339,7 +339,8 @@ export default function PrivacyPage() {
           (planning the cut, checking it, and designing its text and graphics),
           when SOCIA runs them on OpenAI&apos;s models instead of Claude. Those
           steps send what they need: still frames and transcripts of the clips
-          you upload and of the video being made, your request, your brand
+          you upload and of the video being made, your request and what SOCIA
+          noted about a reference video you chose, your brand
           details, the editing style SOCIA has learned from your videos, how
           your earlier posts did on the platforms you connected, and what SOCIA
           has learned works in your niche. No other SOCIA feature sends

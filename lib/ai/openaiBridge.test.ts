@@ -16,7 +16,7 @@ import { raiseAdminAlarm } from "@/lib/providerAlarm";
 import { asClaudeStream, brokenJson, dropNulls, fromResponses, needsAdmin, openAiBridge, openAiEffort, pictureUrls, resetOpenAiBridge, safeReason, strictSchema, toResponses, untranslatable } from "./openaiBridge";
 import { claudeFallback, isOpenAiModel, openAiTimeoutMs } from "./openaiModels";
 import { reserveFor, settleTicket, uncertainTicket } from "@/lib/costLedger/guard";
-import { effortFor, isTask, OPENAI_TASKS, taskModel } from "./tasks";
+import { effortFor, fastModel, isTask, mainModel, OPENAI_TASKS, taskModel } from "./tasks";
 import { claudeMicros, hasListPrice, listPrice } from "@/lib/aiSpend";
 import { claudeEstimate } from "@/lib/costLedger/claude";
 
@@ -54,6 +54,7 @@ describe("which models are OpenAI's and who stands in for them", () => {
   it("a stand-in is never one of OpenAI's, whatever the base models were set to", () => {
     vi.stubEnv("ANTHROPIC_MODEL", SOL);
     vi.stubEnv("ANTHROPIC_MODEL_FAST", TERRA);
+    expect([mainModel(), fastModel()]).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
     expect(claudeFallback(SOL)).toBe("claude-opus-5-5");
     expect(claudeFallback(TERRA)).toBe("claude-sonnet-5-5");
     expect(taskModel("caption")).toBe("claude-sonnet-5-5");
@@ -153,9 +154,10 @@ describe("OpenAI's answer in Claude's shape", () => {
     expect(fromResponses(done("  "), { ...o, structured: false })).toEqual({ unusable: "empty answer" });
     expect(fromResponses(done("not json"), o)).toEqual({ unusable: "answer is not the JSON asked for" });
     // A step that asks for JSON in plain text: one that opens as JSON and can't be read is no use; prose is the caller's to judge.
-    expect(fromResponses(done('{"ops":[{"op":"trim"'), { ...o, structured: false })).toEqual({ unusable: "answer starts as JSON and can't be read" });
+    expect(fromResponses(done('{"ops":[{"op":"trim"'), { ...o, structured: false })).toEqual({ unusable: "answer holds JSON that can't be read" });
+    expect(fromResponses(done('Here are the changes:\n{"ops":[{"op":"trim"'), { ...o, structured: false })).toEqual({ unusable: "answer holds JSON that can't be read" });
     expect(fromResponses(done('```json\n{"ops":[]}\n```'), { ...o, structured: false })).toHaveProperty("message");
-    expect([brokenJson("Here is the plan."), brokenJson('{"a":1}'), brokenJson('{"a":'), brokenJson("{"), brokenJson("[1, 2]")]).toEqual([false, false, true, true, false]);
+    expect([brokenJson("Here is the plan."), brokenJson('{"a":1}'), brokenJson('{"a":'), brokenJson("{"), brokenJson("[1, 2]"), brokenJson('Done: {"a":1} as asked.')]).toEqual([false, false, true, true, false, false]);
     expect(fromResponses({ status: "completed", output: [{ type: "message", content: [{ type: "refusal", refusal: "no" }] }] }, o)).toEqual({ unusable: "refused" });
   });
   it("the same message as a stream carries its text, stop reason and output tokens", () => {
@@ -252,6 +254,16 @@ describe("the door", () => {
     await d.send(ask({ output_config: { effort: "high", format: { type: "json_schema", schema: {} } } }));
     expect(JSON.parse(String(d.calls[0].init?.body))).toMatchObject({ model: "claude-3-opus", output_config: { format: { type: "json_schema" } } });
     expect(JSON.parse(String(d.calls[0].init?.body)).output_config.effort).toBeUndefined();
+    // Nothing left to send: no empty output_config.
+    const d2 = door(claudeAnswer);
+    await d2.send(ask());
+    expect(JSON.parse(String(d2.calls[0].init?.body))).not.toHaveProperty("output_config");
+  });
+  it("a request OpenAI turned down for what is in it doesn't rest the model for the next one", async () => {
+    const d = door((c) => (c.url.includes("openai") ? (String(c.init?.body).includes("too long") ? Response.json({ error: { message: "too long" } }, { status: 400 }) : Response.json(done("ok"))) : claudeAnswer()));
+    await d.send(ask({ messages: [{ role: "user", content: "too long" }] }));
+    await d.send(ask());
+    expect(d.calls.map((c) => (c.url.includes("openai") ? "openai" : "claude"))).toEqual(["openai", "claude", "openai"]);
   });
   it("an OpenAI answer that is thrown away is written to the cost ledger at what it cost", async () => {
     const d = door((c) => (c.url.includes("openai") ? Response.json(done("not json")) : claudeAnswer()));

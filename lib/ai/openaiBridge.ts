@@ -151,7 +151,7 @@ export function fromResponses(j: any, o: { model: string; prefill: string; struc
   if (o.structured && !cut) {
     try { text = JSON.stringify(dropNulls(JSON.parse(text))); } catch { return { unusable: "answer is not the JSON asked for" }; }
   } else if (!cut && brokenJson(text)) {
-    return { unusable: "answer starts as JSON and can't be read" };
+    return { unusable: "answer holds JSON that can't be read" };
   }
   return {
     message: {
@@ -170,13 +170,13 @@ export function claudeUsage(u: any): ClaudeShaped["usage"] {
 
 /**
  * The editor's steps that ask for JSON in plain text read it the same way (first "{" to last "}", code fences
- * off). An answer that opens as JSON and can't be read that way is no use to them; prose is left for the caller. Pure.
+ * off). An answer that holds a "{" and can't be read that way is no use to them; plain prose is left for the caller. Pure.
  */
 export function brokenJson(text: string): boolean {
   const t = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-  if (!/^[{[]/.test(t)) return false;
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
-  if (a < 0 || b <= a) return t.startsWith("{");
+  if (a < 0) return false;
+  if (b <= a) return true;
   try { JSON.parse(t.slice(a, b + 1)); return false; } catch { return true; }
 }
 
@@ -259,7 +259,9 @@ export function openAiBridge(inner: typeof fetch = fetch): typeof fetch {
       // The effort goes along only when the stand-in takes one.
       const { effort, ...rest } = body.output_config ?? {};
       const output_config = { ...rest, ...(effort ? effortFor(stand, effort as Parameters<typeof effortFor>[1]) : {}) };
-      const sent = { ...body, model: stand, ...(body.output_config ? { output_config } : {}) };
+      const { output_config: _was, ...plain } = body;
+      void _was;
+      const sent = { ...plain, model: stand, ...(Object.keys(output_config).length ? { output_config } : {}) };
       return inner(input, { ...init, body: JSON.stringify(sent) });
     };
 
@@ -307,7 +309,9 @@ export function openAiBridge(inner: typeof fetch = fetch): typeof fetch {
           detail: why,
         });
       }
-      return toClaude(why, { restMs: refused ? REST_REFUSED_MS : REST_MS });
+      // A request OpenAI turned down for what is in it (400, 413, 422) says nothing about the next one: no rest.
+      const ownFault = res.status === 400 || res.status === 413 || res.status === 422;
+      return toClaude(why, { restMs: refused ? REST_REFUSED_MS : ownFault ? undefined : REST_MS });
     }
     const got = fromResponses(j, { model, prefill, structured: Boolean(req.text) });
     if ("unusable" in got) {

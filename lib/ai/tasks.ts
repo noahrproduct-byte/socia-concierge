@@ -155,11 +155,13 @@ export function taskMaxTokens(id: TaskId, variant?: string): number {
 }
 
 const env = (k: string): string | undefined => process.env[k] || undefined;
+/** The base models are Claude's: one of OpenAI's set there would send every feature to OpenAI, so it is not used. */
+export const claudeOnly = (model: string | undefined, fallback: string): string => (!model || /^gpt-/i.test(model) ? fallback : model);
 
 /** ANTHROPIC_MODEL, or the default main model. Read at call time. */
-export const mainModel = (): string => env("ANTHROPIC_MODEL") ?? DEFAULT_MAIN_MODEL;
+export const mainModel = (): string => claudeOnly(env("ANTHROPIC_MODEL"), DEFAULT_MAIN_MODEL);
 /** ANTHROPIC_MODEL_FAST, or the default fast model. Read at call time. */
-export const fastModel = (): string => env("ANTHROPIC_MODEL_FAST") ?? DEFAULT_FAST_MODEL;
+export const fastModel = (): string => claudeOnly(env("ANTHROPIC_MODEL_FAST"), DEFAULT_FAST_MODEL);
 
 let warnedOverrides = "";
 /** SOCIA_MODEL_OVERRIDES read as task id to model. Unreadable JSON, non-strings and unknown ids are ignored (logged once). */
