@@ -9,6 +9,8 @@ vi.mock("@/lib/planStepsServer", () => ({ startStepPlan: (...a: unknown[]) => st
 const platform = { name: "Instagram", why: "biggest", audience: 12074, audienceLabel: "followers" };
 vi.mock("@/lib/weeklyPlanJob", () => ({ isTimeZone: () => true, planInputsFor: async () => ({ input: { clientHandle: "Corner Bakery", niche: "Bakery", platform: "Instagram" }, platform }) }));
 vi.mock("@/lib/instagramSync", () => ({ getIgSnapshot: async () => null }));
+// Who may start a plan is tested in app/api/plans.permissions.test.ts; here the owner starts one.
+vi.mock("@/lib/planPermissionsServer", () => ({ refuseStart: async () => null }));
 import { POST } from "./route";
 
 describe("a plan started from the Manager", () => {

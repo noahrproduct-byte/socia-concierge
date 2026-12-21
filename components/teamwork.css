@@ -61,3 +61,27 @@
 .tw-ready p > svg { display: inline; vertical-align: -2px; margin-right: var(--sp-1); }
 /* A Calendar draft made from a planned video: that video's status (lib/planCalendar.ts). */
 .cal2-planstatus { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+
+/* Filming tasks on a plan post: the video and each shot (lib/teamWork.ts stages). Text tone only, no badges. */
+.tw-block { display: flex; flex-direction: column; }
+.tw-block > .tw-line + .tw-line { border-top: 0; padding-top: var(--sp-1); }
+.tw-stage { color: var(--ink); font-weight: var(--fw-semibold); }
+.tw-stage.is-needs_changes { color: var(--warning-ink); }
+.tw-stage.is-approved, .tw-stage.is-completed { color: var(--positive-ink); }
+.tw-sub-line { margin: 0; color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.tw-line > .tw-done-note { flex-basis: 100%; }
+
+/* A member on a plan the owner or an admin made (lib/planPermissions.ts) */
+.tw-locked { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-card); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.tw-locked > svg { flex: 0 0 auto; margin-top: 1px; color: var(--ink-3); }
+.tw-task .tw-asked { color: var(--warning-ink); }
+.tw-task .tw-asked b { color: var(--warning-ink); }
+
+/* The owner's view of everyone's filming on a plan (components/plan/PlanTasks.tsx PlanTeamSummary) */
+.tw-summary { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-card); }
+.tw-sum-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.tw-sum-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+.tw-sum-open { padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tw-sum-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.tw-sum-done > summary { cursor: pointer; font-size: var(--fs-meta); color: var(--ink-2); }
+.tw-sum-done > .tw-sum-list { margin-top: var(--sp-1); }

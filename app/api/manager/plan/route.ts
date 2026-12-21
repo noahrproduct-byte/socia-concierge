@@ -13,6 +13,7 @@ import { scopeToWorkspace } from "@/lib/workspaces";
 import { planWeekStart } from "@/lib/dailyRecs";
 import { weekMade } from "@/lib/planWeek";
 import { mondayFor } from "@/lib/manager/route";
+import { refuseStart } from "@/lib/planPermissionsServer";
 import type { Deliverable } from "@/lib/schema";
 
 export const runtime = "nodejs";
@@ -53,6 +54,9 @@ export async function POST(req: Request) {
       const same = ((data ?? []) as { id: string; created_at: string; data: Deliverable }[]).find((p) => planWeekStart(weekMade(p), tz) === target);
       if (same) return NextResponse.json({ existing: { id: same.id, monday: iso(target), building: same.data?.build?.status === "building" } });
     }
+    // A member may start a plan only for a week the workspace has none for, `force` or not (lib/planPermissions.ts).
+    const refused = await refuseStart(ctx, monday, now);
+    if (refused) return NextResponse.json({ error: refused.error, code: refused.code }, { status: refused.status });
     const limited = await perUserLimit(user.id, "plan_steps", 120, "plan steps", ctx.ownerId);
     if (limited) return limited;
     const snap = await getIgSnapshot(ctx.client, ctx.ownerId, wsId).catch(() => null);

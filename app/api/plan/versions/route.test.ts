@@ -14,7 +14,7 @@ vi.mock("@/lib/context", () => {
     };
     return q;
   };
-  return { resolveContext: async () => ({ ownerId: "owner", workspace: null, client: { from: table } }), brandWorkspace: () => null };
+  return { resolveContext: async () => ({ ownerId: "owner", workspace: null, client: { from: table } }), brandWorkspace: () => null, can: () => true };
 });
 vi.mock("@/lib/workspaces", () => ({ scopeToWorkspace: (q: unknown) => q }));
 vi.mock("@/lib/profile", () => ({ getProfile: async () => ({ brand_name: "Test Cafe", brand_detail: { strategy: { experiments: [{ id: "e1abc", status: m.status, hypothesis: "A claim stops more", test: "t", measure: "m", dimension: "hook", versions: [{ key: "a", label: "Question", does: "" }, { key: "b", label: "Claim", does: "" }] }] } } }) }));

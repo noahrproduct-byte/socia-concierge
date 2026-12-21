@@ -15,6 +15,9 @@ import { can, resolveContext } from "@/lib/context";
 import { memberMerge } from "@/lib/planEditRole";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
+import { refuseChange, refuseStart, myAssignments, othersShots, planHandedOut, plansHandedOut } from "@/lib/planPermissionsServer";
+import { footageAdded } from "@/lib/teamWorkServer";
+import { footageChanges, mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
 
 export const runtime = "nodejs";
 
@@ -51,7 +54,18 @@ export async function GET() {
     } catch {
       outcomes = [];
     }
-    return NextResponse.json({ plans, outcomes });
+    // What the viewer may do with these plans (lib/planPermissions.ts), so the Planner offers only what the server
+    // allows: the owner and admins everything; a member changes only plans they made, and starts one only for a week
+    // with none. The server checks again on every change.
+    let access: { canChange: Record<string, boolean>; startRefused: string | null; handedOut?: Record<string, boolean> } = { canChange: Object.fromEntries(plans.map((p) => [p.id, true])), startRefused: null };
+    if (!can(ctx, "edit_plan")) {
+      const makers = await scopeToWorkspace(ctx.client.from("plans").select("id, created_by").eq("user_id", ctx.ownerId).in("id", plans.map((p) => p.id)), ctx.workspace?.id);
+      const mine = new Set(((makers.error ? [] : makers.data ?? []) as { id: string; created_by: string | null }[]).filter((r) => r.created_by === ctx.viewerId).map((r) => r.id));
+      // Unreadable hand-outs count as handed out: the Planner offers only what was given to them, as a save would allow.
+      const handed = await plansHandedOut(ctx, plans.map((p) => p.id)).catch(() => null);
+      access = { canChange: Object.fromEntries(plans.map((p) => [p.id, mine.has(p.id)])), startRefused: (await refuseStart(ctx, null).catch(() => null))?.error ?? null, handedOut: Object.fromEntries(plans.map((p) => [p.id, handed ? handed.has(p.id) : true])) };
+    }
+    return NextResponse.json({ plans, outcomes, access });
   } catch {
     // table may not exist yet — return empty history rather than erroring
     return NextResponse.json({ plans: [] });
@@ -82,9 +96,50 @@ export async function PATCH(req: Request) {
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
   // Nor versions made for a test (lib/planVersions.ts keepVersions), added on the server by "Add to the plan".
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
-  // A Member does the making (footage, filmed and edited marks); the plan itself is the owner's and Admins'. Their save is
+  // Who may change what (Noah, 2026-12-21, "Combine both"): the owner and admins change any plan; a Member changes a
+  // plan they made (lib/planPermissions.ts). On the owner's or an admin's plan a Member does the making only: on every
+  // post while nothing on the plan is handed out (lib/planEditRole.ts, D5), and once something is, footage only on
+  // the posts and shots handed to them: the saved plan is the stored one with just that footage copied over, so
+  // nothing else on it can change, however the request is written.
+  const othersPlan = !can(ctx, "edit_plan") && Boolean(await refuseChange(ctx, body.id));
+  const handedOut = othersPlan ? await planHandedOut(ctx, body.id) : false;
+  if (handedOut === null) return NextResponse.json({ error: "SOCIA couldn't check who films which shot just now. Try again in a moment." }, { status: 503 });
+  if (othersPlan && handedOut) {
+    const mine = await myAssignments(ctx, body.id, stored);
+    if (!mine.length) return NextResponse.json({ error: PLAN_COPY.change, code: "plan_protected" }, { status: 403 });
+    const incoming = withItemIds(sanitizePlanItems(body.weeklyPlan));
+    const others = await othersShots(ctx, body.id);
+    // Who has which shot couldn't be read: nothing is saved rather than risk writing over a teammate's footage.
+    if (!others) return NextResponse.json({ error: "SOCIA couldn't check who films which shot just now. Try again in a moment." }, { status: 503 });
+    // Built on the plan as stored a moment ago, and written only if it is still exactly that: a change the owner, an
+    // admin or SOCIA saved meanwhile is never undone by this footage save. Started again on a fresh read otherwise.
+    let base = cur.data as Record<string, unknown>;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const was = ((base as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
+      const merged = mergeMemberFootage(sanitizePlanItems(was), incoming, mine, was, others);
+      // "footage_moved": a teammate gave the video its footage first; the Planner reloads the plan (lib/planPermissions.ts).
+      if (!merged.ok) return NextResponse.json({ error: merged.error, code: merged.error === PLAN_COPY.reload ? "footage_moved" : "plan_protected" }, { status: 403 });
+      const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, merged.weeklyPlan);
+      const again = await scopeToWorkspace(ctx.client.from("plans").select("id, data").eq("id", body.id).eq("user_id", ctx.ownerId), ctx.workspace?.id).maybeSingle();
+      if (again.error || !again.data) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
+      if (JSON.stringify(again.data.data) !== JSON.stringify(base)) {
+        base = again.data.data as Record<string, unknown>;
+        continue;
+      }
+      const { data: rows, error } = await scopeToWorkspace(
+        ctx.client.from("plans").update({ data: { ...base, weeklyPlan } }).eq("id", body.id).eq("user_id", ctx.ownerId),
+        ctx.workspace?.id,
+      ).select("id, client_handle, niche, platform, data, created_at");
+      if (error) return dbErrorResponse("plans", error);
+      if (!rows?.length) return NextResponse.json({ error: "SOCIA couldn't save the footage on the plan. Try again." }, { status: 500 });
+      await footageAdded(ctx, body.id, footageChanges(was, weeklyPlan));
+      return NextResponse.json({ plan: rows[0] });
+    }
+    return NextResponse.json({ error: "The plan was being changed at the same moment. Reload it and add your footage again." }, { status: 409 });
+  }
+  // Nothing handed out yet: a Member does the making (footage, filmed and edited marks); the plan itself is the owner's and Admins'. Their save is
   // merged onto the stored plan, so their footage is always kept and any other change is refused (lib/planEditRole.ts).
-  const member = can(ctx, "edit_plan") ? null : memberMerge(body.weeklyPlan, stored);
+  const member = othersPlan ? memberMerge(body.weeklyPlan, stored) : null;
   const incoming = member ? member.weeklyPlan : body.weeklyPlan;
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
   const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(keepVersions(withItemIds(sanitizePlanItems(incoming)), stored), stored), stored));
@@ -123,6 +178,8 @@ export async function PATCH(req: Request) {
   ).select("id, client_handle, niche, platform, data, created_at");
   if (error) return dbErrorResponse("plans", error);
   if (!rows?.length) return NextResponse.json({ error: "The change was applied on screen but could not be saved to the plan. Run the latest supabase/schema.sql (plans update policy) to enable saving." }, { status: 403 });
+  // Footage added to a video or shot handed to the viewer records when (lib/teamWorkServer.ts footageAdded).
+  await footageAdded(ctx, body.id, footageChanges(stored, weeklyPlan));
   // Refused on purpose: the plan as saved comes back, so the screen puts the refused change back (and keeps the footage).
   // `kept`: the footage this save carried was all kept, so a shot upload counts as saved even though the rest was refused.
   if (member?.refused) return NextResponse.json({ error: member.refused, refusedPlan: true, kept: member.kept, plan: rows[0] }, { status: 403 });

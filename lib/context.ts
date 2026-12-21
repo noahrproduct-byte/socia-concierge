@@ -117,7 +117,7 @@ export function forbiddenCopy(action: Action): string {
     case "manage_workspace": return "Only the workspace owner or an admin can change workspace settings.";
     case "delete_on_platform": return "Only the workspace owner or an admin can delete a post from a platform.";
     case "assign_work": return "Only the workspace owner or an admin can hand out the plan's videos.";
-    case "edit_plan": return "Only the workspace owner or an admin can change the plan.";
+    case "edit_plan": return "Only the workspace owner or an admin can change a plan someone else made.";
   }
 }
 

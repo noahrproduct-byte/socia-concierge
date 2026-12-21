@@ -8,6 +8,7 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, CalendarDays, Clapperboard } from "lucide-react";
 import { ButtonLink, Card, Empty, StatusPill, type PillTone } from "@/components/system";
+import { mayBuildVideo, mayFilmShot, offersFootage, type FootageAccess } from "@/lib/planPermissions";
 import GuidedShots from "@/components/plan/GuidedShots";
 import { contentStatus, isPhotoPost, nextAction, STATUS_LABEL, type ContentStatus } from "@/lib/contentStatus";
 import { plainReason } from "@/lib/plainReason";
@@ -62,7 +63,7 @@ function actionOf(it: ContentItem, planId: string, item: PlanItem | undefined): 
   }
 }
 
-export default function TodayPlan({ data, canApprove }: { data: TodayContent; canApprove: boolean }) {
+export default function TodayPlan({ data, canApprove, access = null }: { data: TodayContent; canApprove: boolean; /** what a Member may film, by plan (lib/planPermissions.ts); null: everything */ access?: Record<string, FootageAccess> | null }) {
   // Each plan as last saved, so a save that finishes after another (a long upload) changes only its own post.
   const plans = useRef(new Map(data.plans.map((p) => [p.id, p.weeklyPlan])));
   // Shots changed here since the page loaded, so the status and the next line follow the uploads at once.
@@ -128,7 +129,9 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
           const item = itemOf(it);
           const { status, next } = shown(it);
           const beats = item?.beats ?? it.detail?.beats ?? [];
-          const filming = it.kind === "film" && !isPhotoPost(it.format) && beats.length > 0 && (status === "needs_footage" || status === "ready_to_create");
+          // Only what a save keeps: on a plan with hand-outs, a Member films what was handed to them (app/api/plans PATCH).
+          const can = access ? access[it.planId] ?? { open: false as const, mine: [], others: [] } : null;
+          const filming = it.kind === "film" && !isPhotoPost(it.format) && beats.length > 0 && (status === "needs_footage" || status === "ready_to_create") && offersFootage(can, item?.id);
           const action = filming ? null : actionOf({ ...it, status }, it.planId, item);
           return (
             <Card key={keyOf(it)} className="tdy-post" aria-labelledby={`tdy-post-${keyOf(it)}`}>
@@ -153,6 +156,8 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
                   direction={item.direction}
                   editing={item.editing}
                   onSave={save(it)}
+                  filmable={can && !can.open ? (k) => mayFilmShot(can, item.id, k) : undefined}
+                  canBuildVideo={mayBuildVideo(can, item.id)}
                 />
               )}
               {action && <div className="tdy-actions"><ButtonLink href={action.href} variant="primary" size="sm">{action.label} <ArrowRight aria-hidden /></ButtonLink></div>}

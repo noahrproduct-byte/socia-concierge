@@ -23,7 +23,8 @@ export default function PlanSummary({ review, counts, read, busy, animatedCredit
   animatedCredits: number;
   /** This plan can make animated videos (plan feature on). */
   canAnimate: boolean;
-  onApprove: () => void;
+  /** absent for someone who may not change the plan (a member on the owner's plan): the summary still reads */
+  onApprove?: () => void;
   onOpen: (index: number) => void;
 }) {
   const filmed = review.toApprove.filmed.length;
@@ -66,7 +67,7 @@ export default function PlanSummary({ review, counts, read, busy, animatedCredit
           ))}
         </ul>
       )}
-      <div className="cpl-sum-act">
+      {onApprove && <div className="cpl-sum-act">
         <Button variant="primary" size="sm" busy={busy} disabled={busy || (!filmed && !animated)} onClick={onApprove}>
           {complete ? <Check size={14} aria-hidden /> : <CalendarDays size={14} aria-hidden />} {label}
         </Button>
@@ -79,7 +80,7 @@ export default function PlanSummary({ review, counts, read, busy, animatedCredit
             ].filter(Boolean).join(" ")}
           </small>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

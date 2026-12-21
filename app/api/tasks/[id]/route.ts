@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, forbiddenCopy } from "@/lib/context";
-import { setTaskStatus, teamWorkFor, unassignTask } from "@/lib/teamWorkServer";
+import { setTaskStage, setTaskStatus, teamWorkFor, unassignTask } from "@/lib/teamWorkServer";
+import { isTaskStage } from "@/lib/teamWork";
 
 export const runtime = "nodejs";
 
 // One plan task (lib/teamWorkServer).
-//   PATCH { status: "done" | "open", note? }  the person it's for, the owner or an Admin
+//   PATCH { stage, note? }                    move it (lib/teamWork.ts mayMoveTask): the person it's for starts it,
+//                                             sends it for review, completes it; the owner and Admins review it
+//   PATCH { status: "done" | "open", note? }  done or open again, as before stages
 //   DELETE                                    owner or Admin takes it back
 
 async function setup(params: Promise<{ id: string }>) {
@@ -24,7 +27,12 @@ async function setup(params: Promise<{ id: string }>) {
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const s = await setup(params);
   if ("error" in s) return s.error;
-  const body = (await req.json().catch(() => null)) as { status?: unknown; note?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { status?: unknown; stage?: unknown; note?: unknown } | null;
+  if (body && body.stage !== undefined) {
+    if (!isTaskStage(body.stage)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    const r = await setTaskStage(s.svc, s.ctx, s.id, body.stage, body.note);
+    return r.ok ? NextResponse.json({ task: r.task }) : NextResponse.json({ error: r.error }, { status: r.status });
+  }
   if (body?.status !== "done" && body?.status !== "open") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const r = await setTaskStatus(s.svc, s.ctx, s.id, body.status, body.note);
   return r.ok ? NextResponse.json({ task: r.task }) : NextResponse.json({ error: r.error }, { status: r.status });
