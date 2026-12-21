@@ -458,18 +458,6 @@
 }
 
 /* One post at a time (components/plan/PostFocus.tsx). */
-.pf-strip { display: flex; gap: var(--sp-2); overflow-x: auto; padding-bottom: var(--sp-1); margin: var(--sp-3) 0; scrollbar-width: thin; }
-.pf-chip { flex: 0 0 132px; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); color: var(--ink-2); cursor: pointer; font: inherit; }
-.pf-chip:hover { background: var(--surface-hover); }
-.pf-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.pf-chip.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
-.pf-chip.off { opacity: 0.55; }
-.pf-chip-top { display: flex; align-items: center; gap: var(--sp-1); }
-.pf-chip-top b { color: var(--ink); font-size: var(--fs-body); }
-.pf-chip-top small { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.pf-chip-top svg { margin-left: auto; }
-.pf-chip-kind { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.pf-chip-title { font-size: var(--fs-meta); line-height: var(--lh-meta); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .pf-card { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); }
 .pf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .pf-pill { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-control); background: var(--surface-raised); border: 1px solid var(--border); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
