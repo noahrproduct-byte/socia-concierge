@@ -5,7 +5,6 @@
 // app/api/plan/versions/route.ts. Pure and browser-safe.
 import { isAnimatedDay, WEEK } from "./animated/day";
 import { BEATS_MAX, type PlanItem } from "./planItems";
-import { plannedDateOf } from "./planPosted";
 import { weekdayIndex } from "./scheduling";
 import type { PlanBeat } from "./schema";
 import type { ExperimentDimension, ExperimentVersion, StrategyExperiment, VersionKey } from "./strategy";
@@ -174,7 +173,8 @@ export function refuseVersions(source: VersionSource, label: string, versions: P
 }
 
 const SHORT_WORDS = /\b(short|shorter|shortest|quick|quicker|brief|briefer|snappy)\b/i, LONG_WORDS = /\b(long|longer|longest|extended|in-depth|detailed)\b/i;
-const SPAN = /(\d+(?:\.\d+)?|an?|one)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?[\s-]*(s|secs?|seconds?|m|mins?|minutes?)\b/i;
+const SPAN = /(\d+(?:\.\d+)?|\bhalf an?|\ban?|\bone)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?[\s-]*(s|secs?|seconds?|m|mins?|minutes?)\b/i;
+const MIN_SEC = /(\d+)\s*(?:m|mins?|minutes?)\s*(?:and\s*)?(\d+)\s*(?:s|secs?|seconds?)\b/i;
 const BELOW = /\b(under|below|less than|up to|at most|within)\s*$/i, ABOVE = /\b(over|above|more than|at least|beyond)\s*$/i;
 /**
  * How long a version of a length test says it is, from its name only (what it "does" may describe one shot): seconds
@@ -183,9 +183,11 @@ const BELOW = /\b(under|below|less than|up to|at most|within)\s*$/i, ABOVE = /\b
  * "Over a minute". Pure.
  */
 export function meantLength(v: Pick<ExperimentVersion, "label">): { secs: number } | { way: -1 | 1 } | null {
-  const m = SPAN.exec(v.label);
+  // "A minute" and "half a minute" are lengths; "a second" ("A second look") is not.
+  const ms = MIN_SEC.exec(v.label), found = ms ? null : SPAN.exec(v.label), m = found && /^\D/.test(found[1]) && !/^m/i.test(found[3]) ? null : found;
+  if (ms) { const secs = Number(ms[1]) * 60 + Number(ms[2]), before = v.label.slice(0, ms.index); return { secs: BELOW.test(before) ? secs * 0.75 : ABOVE.test(before) ? secs * 1.25 : secs }; }
   if (m) {
-    const n = (x: string) => (/^(an?|one)$/i.test(x) ? 1 : Number(x)), a = n(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1, before = v.label.slice(0, m.index);
+    const n = (x: string) => (/^half/i.test(x) ? 0.5 : /^(an?|one)$/i.test(x) ? 1 : Number(x)), a = n(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1, before = v.label.slice(0, m.index);
     const secs = ((a + b) / 2) * unit;
     return { secs: BELOW.test(before) ? secs * 0.75 : ABOVE.test(before) ? secs * 1.25 : secs };
   }
@@ -236,13 +238,37 @@ export const openDays = (plan: PlanItem[], calendar: (string | null | undefined)
   const taken = new Set(calendar.filter((d): d is string => Boolean(d) && !isAnimatedDay(d!)).map((d) => weekdayIndex(d)));
   return freeDays(plan).filter((d) => !taken.has(weekdayIndex(d)));
 };
+/** A time zone name the browser sent ("America/Chicago"), when this computer knows it; else null. Pure. */
+export function cleanZone(z: unknown): string | null {
+  if (typeof z !== "string" || !z || z.length > 64) return null;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: z }); return z; } catch { return null; }
+}
+/** A moment as it reads on the clock of `zone` (null: this computer's own), written as that reading in UTC, so dates can be worked out with UTC arithmetic wherever the code runs. Pure. */
+function wall(ms: number, zone: string | null): number {
+  if (!zone) { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()); }
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second));
+}
 /**
- * The days a version can still go on: open (openDays) and not over. A day is offered until half a day after it starts,
- * in the week the plan is for (`madeFor`, lib/planWeek.ts weekMade). The server decides this, before charging and when
- * adding, and the dialog offers what it says. Pure.
+ * When a plan's day starts on the person's own clock: the week the plan is for (made Monday to Wednesday, that week;
+ * Thursday to Sunday, the next one, as lib/planPosted.ts plannedDateOf puts it on the Planner and Calendar), at that
+ * weekday, read in `zone`. Null for a day that isn't a weekday. Pure.
  */
-export const usableDays = (plan: PlanItem[], calendar: (string | null | undefined)[] = [], madeFor: string | null = null, now: number = Date.now()): string[] =>
-  openDays(plan, calendar).filter((d) => { const at = plannedDateOf(madeFor, d); return !at || at.getTime() > now - 43_200_000; });
+function dayStarts(madeFor: string | null, day: string, zone: string | null): number | null {
+  const wd = weekdayIndex(day), t = madeFor ? Date.parse(madeFor) : NaN;
+  if (wd == null || Number.isNaN(t)) return null;
+  const w = new Date(wall(t, zone)), dow = w.getUTCDay();
+  const monday = Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate() - ((dow + 6) % 7));
+  return monday + ((dow === 0 || dow >= 4 ? 7 : 0) + ((wd + 6) % 7)) * 86_400_000;
+}
+/**
+ * The days a version can still go on: open (openDays) and not over. A day is offered until half a day after it starts
+ * on the person's own clock (`zone`, the browser's time zone; null: this computer's), in the week the plan is for
+ * (`madeFor`, lib/planWeek.ts weekMade), as the Planner shows it. The server decides this with the zone the browser
+ * sent, before charging and when adding, and the dialog offers what it says. Pure.
+ */
+export const usableDays = (plan: PlanItem[], calendar: (string | null | undefined)[] = [], madeFor: string | null = null, now: number = Date.now(), zone: string | null = null): string[] =>
+  openDays(plan, calendar).filter((d) => { const at = dayStarts(madeFor, d, zone); return at == null || at > wall(now, zone) - 43_200_000; });
 /** How many versions the plan can still take, given the days free for them. Pure. */
 export const roomFor = (plan: PlanItem[], days: string[]): number => Math.max(0, Math.min(days.length, PLAN_MAX - plan.length));
 
@@ -338,9 +364,9 @@ type Accepted = { plan: PlanItem[]; added: number; post: PlanItem; items: PlanIt
  * already has are left alone, so accepting twice adds them once. `calendar` are the plan days of this plan's Calendar
  * posts. `items` are the post's versions in the plan afterwards; a refusal about days carries the days really free. Pure.
  */
-export type AcceptWhere = { calendar?: (string | null)[]; madeFor?: string | null; now?: number };
+export type AcceptWhere = { calendar?: (string | null)[]; madeFor?: string | null; now?: number; zone?: string | null };
 export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] }, own: ExperimentVersion, sent: unknown, days: unknown, where: AcceptWhere | (string | null)[] = {}, newId?: () => string): Accepted {
-  const { calendar = [], madeFor = null, now } = Array.isArray(where) ? { calendar: where } : where;
+  const { calendar = [], madeFor = null, now, zone = null } = Array.isArray(where) ? { calendar: where } : where;
   const index = plan.findIndex((p) => p.id === itemId), post = plan[index];
   const list = (Array.isArray(sent) ? sent.slice(0, e.versions.length) : []) as Partial<PostVersion>[], on = Array.isArray(days) ? days : [];
   if (!post || !list.length) return { error: "There are no versions to add." };
@@ -356,11 +382,11 @@ export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExpe
   const same = (v: Partial<PostVersion>) => JSON.stringify([v.hook, v.concept, ...(Array.isArray(v.beats) ? v.beats : []).map((b) => [b?.keep, b?.from, b?.to, b?.label, b?.show, b?.say ?? ""])]);
   const read = readVersions({ versions: list.map((v) => ({ ...v, beats: (Array.isArray(v?.beats) ? v.beats : []).map((b) => ({ ...b, seconds: Number(b?.to) - Number(b?.from) })) })) }, source, e.dimension, own, wanted);
   if ("refused" in read || read.versions.some((v) => same(v) !== same(list.find((x) => x?.key === v.key)!))) return { error: "This post was changed after these versions were written, so they no longer match it. Close this and write them again." };
-  const free = usableDays(plan, calendar, madeFor, now);
+  const free = usableDays(plan, calendar, madeFor, now, zone), open = openDays(plan, calendar);
   const chosen = wanted.map((v) => String(on[list.findIndex((x) => x?.key === v.key)] ?? ""));
   if (roomFor(plan, free) < wanted.length) return { error: "This plan no longer has a free day for each version.", days: free };
   const clashing = chosen.find((d) => !free.includes(d));
-  if (clashing !== undefined) return { error: clashing ? `${clashing} already has a post. Choose another day.` : "Give each version its own day.", days: free };
+  if (clashing !== undefined) return { error: !clashing ? "Give each version its own day." : open.includes(clashing) ? `${clashing} is already over. Choose another day.` : `${clashing} already has a post. Choose another day.`, days: free };
   if (new Set(chosen).size < chosen.length) return { error: "Give each version its own day.", days: free };
   const next = addVersions(plan, index, e, own.key, read.versions, chosen, newId);
   return { plan: next, added: wanted.length, post: next[index], items: ofSet(next, next[index]) };

@@ -13,6 +13,8 @@ import type { PlanItem } from "@/lib/planItems";
 import "./posted-dialog.css";
 
 const COST = actionCredits("content_ideas");
+/** The browser's time zone, so SOCIA reads the plan's days on the person's own clock. */
+export const browserZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
 export type VersionTest = StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] };
 
 export default function VersionsDialog({ planId, plan, post, tests, days: shown, onClose, onAccept }: {
@@ -51,7 +53,7 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
     if (!own) { setError("Choose which version this post is."); return; }
     setBusy(true); setError(null);
     try {
-      const r = await fetch("/api/plan/versions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ planId, itemId: post.id, experimentId: test.id, version: own }) });
+      const r = await fetch("/api/plan/versions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ planId, itemId: post.id, experimentId: test.id, version: own, zone: browserZone() }) });
       const j = await r.json().catch(() => null);
       const open = Array.isArray(j?.days) ? (j.days as unknown[]).filter((d): d is string => typeof d === "string") : days;
       if (Array.isArray(j?.days)) setFree(j.days as string[]);
@@ -120,7 +122,7 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
               </fieldset>
             )}
             {own && !wanted.length && <p className="pd-muted" role="status">Every version of this post is already in your plan.</p>}
-            {short && <p className="pd-muted" role="status">Each version needs a day with no other filmed post, and this plan has {room === 0 ? "none" : `only ${room}`} left. Make versions from a newer plan with more room.</p>}
+            {short && <p className="pd-muted" role="status">Each version needs a day that isn&apos;t over yet and has no other filmed post, and this plan has {room === 0 ? "none" : `only ${room}`} left. Make versions from a newer plan with more room.</p>}
           </>
         ) : (
           <div className="pi-compare">

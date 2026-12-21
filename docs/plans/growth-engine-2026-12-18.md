@@ -211,8 +211,11 @@ Each stage ships on its own and is tested before the next one starts.
   adding. A plan without a free weekday for each version: the Calendar matches posts to the plan by day, and a skipped
   post still holds its day, as does a filmed post already on the Calendar for that plan (an animated one is matched by
   its own name and leaves the day free). A day already over doesn't count either: it is offered until half a day after
-  it starts, in the week the plan is for. The server checks all of this before anything is charged and again when
-  adding, and the dialog offers only the days the server found. So a plan with a filmed post every day has no room.
+  it starts, in the week the plan is for, both read on the person's own clock: the browser sends its time zone and the
+  server works the dates out in it, as the Planner and Calendar show them (a plan made Wednesday evening in Chicago is
+  that week's, even though it is Thursday in UTC). Without a usable zone the server falls back to its own clock. The
+  server checks all of this before anything is charged and again when adding, and the dialog offers only the days the
+  server found. A chosen day that has since gone by is refused as over, not as taken. So a plan with a filmed post every day has no room.
 - **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
   (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing

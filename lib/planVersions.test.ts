@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, keepVersions, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
+import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, cleanZone, keepVersions, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
 import { sanitizePlanItems, type PlanItem } from "./planItems";
 import type { ExperimentDimension } from "./strategy";
 
@@ -234,7 +234,7 @@ describe("creative versions of one post", () => {
     expect(usableDays([post, other], [], made, now)).toEqual(["Thursday", "Friday", "Saturday", "Sunday"]);
     expect(usableDays([post, other], ["Saturday"], made, now)).toEqual(["Thursday", "Friday", "Sunday"]);
     const sent = [make("hook", { beats: [opening] })];
-    expect(acceptVersions([post, other], "post-0001", E, A, sent, ["Tuesday"], { madeFor: made, now })).toEqual({ error: expect.stringContaining("Tuesday already has a post"), days: ["Thursday", "Friday", "Saturday", "Sunday"] });
+    expect(acceptVersions([post, other], "post-0001", E, A, sent, ["Tuesday"], { madeFor: made, now })).toEqual({ error: "Tuesday is already over. Choose another day.", days: ["Thursday", "Friday", "Saturday", "Sunday"] });
   });
   it("a plan read again is held to the same checks as the first read", () => {
     const sent = [make("hook", { beats: [opening] })];
@@ -246,5 +246,25 @@ describe("creative versions of one post", () => {
     if ("error" in first) throw new Error(first.error);
     const fresh = { ...other, id: "post-0099", day: "Thursday" } as PlanItem;
     expect(keepVersions([post, other, fresh], first.plan).map((p) => p.id)).toEqual(["post-0001", "post-0002", first.items[0].id, "post-0099"]);
+  });
+  // Fifth attempt (2026-12-20): the fourth review's findings.
+  it("reads the plan's days on the person's own clock, wherever SOCIA runs (the fourth review's cases)", () => {
+    const at = (d: string) => ({ ...post, id: `p-${d}`, day: d }) as PlanItem, plan = [at("Monday"), at("Wednesday"), at("Saturday")];
+    // Chicago: made Wednesday 20:00 local (Thursday 02:00 UTC), so for the week of Monday 14 December. Friday 18th, 10:00 local.
+    const made = "2026-12-17T02:00:00Z", friday = Date.parse("2026-12-18T16:00:00Z");
+    expect(usableDays(plan, ["Sunday"], made, friday, "America/Chicago")).toEqual(["Friday"]);
+    // Read in UTC the same plan is next week's, which is what charged for days already over before.
+    expect(usableDays(plan, ["Sunday"], made, friday, "UTC")).toEqual(["Tuesday", "Thursday", "Friday"]);
+    // Sydney: made Thursday 09:00 local (Wednesday in UTC), so next week's there; nothing is over on Friday.
+    expect(usableDays(plan, [], "2026-12-16T22:00:00Z", Date.parse("2026-12-17T23:00:00Z"), "Australia/Sydney")).toEqual(["Tuesday", "Thursday", "Friday", "Sunday"]);
+    // A day is offered until noon on the person's clock: Chicago, Thursday 17th 09:00 local still offers Thursday.
+    expect(usableDays(plan, [], "2026-12-14T18:00:00Z", Date.parse("2026-12-17T15:00:00Z"), "America/Chicago")).toEqual(["Thursday", "Friday", "Sunday"]);
+    expect(usableDays(plan, [], "2026-12-14T18:00:00Z", Date.parse("2026-12-17T19:00:00Z"), "America/Chicago")).toEqual(["Friday", "Sunday"]);
+    expect([cleanZone("America/Chicago"), cleanZone("Not/AZone"), cleanZone(5), cleanZone("")]).toEqual(["America/Chicago", null, null, null]);
+    const sent = [make("hook", { beats: [opening] })];
+    expect(acceptVersions(plan, "p-Monday", E, A, sent, ["Tuesday"], { calendar: ["Sunday"], madeFor: made, now: friday, zone: "America/Chicago" })).toEqual({ error: "Tuesday is already over. Choose another day.", days: ["Friday"] });
+  });
+  it("reads more ways of naming a length, and not 'a second' as one", () => {
+    expect(["Half a minute", "1m30s cut", "1 min 30 sec", "A second look", "Wait a second", "Under half a minute"].map((label) => meantLength({ label }))).toEqual([{ secs: 30 }, { secs: 90 }, { secs: 90 }, null, null, { secs: 22.5 }]);
   });
 });

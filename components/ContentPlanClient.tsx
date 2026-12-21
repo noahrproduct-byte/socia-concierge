@@ -66,7 +66,7 @@ import type { UsageSnapshot } from "@/lib/entitlements";
 import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
-import VersionsDialog, { type VersionTest } from "@/components/plan/VersionsDialog";
+import VersionsDialog, { browserZone, type VersionTest } from "@/components/plan/VersionsDialog";
 import { canMakeVersions, cannotVersion, isOut, mergeVersions, usableDays, type PostVersion } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
@@ -778,7 +778,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
    */
   const saveVersions = async (itemId: string, test: VersionTest, own: string, versions: PostVersion[], days: string[]): Promise<{ error: string; days?: string[] } | null> => {
     try {
-      const r = await fetch("/api/plan/versions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId, itemId, experimentId: test.id, version: own, versions, days }) });
+      const r = await fetch("/api/plan/versions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId, itemId, experimentId: test.id, version: own, versions, days, zone: browserZone() }) });
       const j = (await r.json().catch(() => null)) as { error?: string; days?: string[]; post?: Deliverable["weeklyPlan"][number]; items?: Deliverable["weeklyPlan"]; added?: number } | null;
       if (!r.ok || !j?.post || !Array.isArray(j.items)) return { error: j?.error ?? "The versions couldn't be saved. Try again.", ...(Array.isArray(j?.days) ? { days: j.days } : {}) };
       onUpdate({ ...data, weeklyPlan: mergeVersions(latestPlan.current, j.post, j.items) });
