@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { memberMerge, MEMBER_PLAN_REFUSAL } from "./planEditRole";
+import { memberMerge, MEMBER_PLAN_REFUSAL, MEMBER_PLAN_REFUSAL_KEPT } from "./planEditRole";
 import { can } from "./context";
 
 const C1 = "11111111-1111-4111-8111-111111111111";
@@ -81,7 +81,8 @@ describe("plan edits follow the role rules", () => {
     next[0].concept = "Something else";
     beatsOf(next[0])[0].takes = { clips: [C1], chosen: C1, skipped: false };
     const m = memberMerge(next, plan());
-    expect(m.refused).toBe(MEMBER_PLAN_REFUSAL);
+    expect(m.refused).toBe(MEMBER_PLAN_REFUSAL_KEPT);
+    expect(m.kept).toBe(true);
     expect(m.weeklyPlan[0].concept).toBe("Show how the dough is made");
     expect(beatsOf(m.weeklyPlan[0])[0].takes).toEqual({ clips: [C1], chosen: C1, skipped: false });
   });
@@ -104,10 +105,30 @@ describe("plan edits follow the role rules", () => {
     expect(beatsOf(m.weeklyPlan[0])[0].takes).toBeTruthy();
   });
 
-  it("footage is never put on a shot that is not the stored one", () => {
+  it("footage is never put on a shot that is not the stored one, and the refusal doesn't claim it was saved", () => {
     const next = clone(plan());
     beatsOf(next[0])[0].show = "Different shot";
     beatsOf(next[0])[0].takes = { clips: [C1], chosen: C1, skipped: false };
-    expect(beatsOf(memberMerge(next, plan()).weeklyPlan[0])[0].takes).toBeUndefined();
+    const m = memberMerge(next, plan());
+    expect(beatsOf(m.weeklyPlan[0])[0].takes).toBeUndefined();
+    expect(m.kept).toBe(false);
+    expect(m.refused).toBe(MEMBER_PLAN_REFUSAL);
+  });
+
+  it("a refused save with no footage in it says nothing about footage", () => {
+    const next = clone(plan());
+    next[0].decision = { status: "rejected", at: "2026-12-21T10:00:00Z" };
+    const m = memberMerge(next, plan());
+    expect(m.kept).toBe(false);
+    expect(m.refused).toBe(MEMBER_PLAN_REFUSAL);
+    expect(m.refused).not.toMatch(/footage is saved/);
+  });
+
+  it("footage on a post the stored plan doesn't have is not counted as kept", () => {
+    const extra = post("cccccccc-cccc-4ccc-8ccc-cccccccccccc", { day: "Friday" });
+    beatsOf(extra)[0].takes = { clips: [C1], chosen: C1, skipped: false };
+    const m = memberMerge([...plan(), extra], plan());
+    expect(m.kept).toBe(false);
+    expect(m.refused).toBe(MEMBER_PLAN_REFUSAL);
   });
 });

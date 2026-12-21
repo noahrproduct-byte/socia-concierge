@@ -189,3 +189,8 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 - Carried into later phases:
   - Photo posts get photo wording ("Upload your 2 photos..."), but shots can't take images until phase 4. Today (phase 2) must not show those lines before phase 4 lands, or must show them only with phase 4.
   - "SOCIA is making your video" was left out. The editor never stores a rendering state (render_status is only ever empty or done), so it could never show.
+- Review 2 passed. Left as they are, with the reasons:
+  - Two people saving footage on the same shot at once: whoever saves last wins, as before.
+  - A plan saved before posts had ids can only be matched by position. Any save gives it ids, so this happens at most once per old plan.
+  - A post with both a Build My Video project and an Autopilot draft is followed through Build My Video's.
+  - Swapped posts keep the stored order; no screen reorders posts.

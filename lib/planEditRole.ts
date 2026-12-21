@@ -44,14 +44,16 @@ const decisionOk = (incoming: unknown, stored: unknown) => {
   return (a === undefined || a === "approved") && (b === undefined || b === "approved");
 };
 
-export const MEMBER_PLAN_REFUSAL = "Only the workspace owner or an admin can change the plan. Your footage is saved, and you can still film and make the videos for its posts.";
+export const MEMBER_PLAN_REFUSAL = "Only the workspace owner or an admin can change the plan. You can still film and make the videos for its posts.";
+/** The same refusal, when the save also carried footage and all of it was kept. */
+export const MEMBER_PLAN_REFUSAL_KEPT = "Only the workspace owner or an admin can change the plan. Your footage is saved.";
 
 /**
  * A Member's save, merged onto the stored plan. Returns the plan to save (the stored posts, in their stored order, with
  * the Member's making on them) and the refusal sentence when the save also tried to change anything else.
  * Posts are matched by id, or by position for a plan saved before posts had ids.
  */
-export function memberMerge(incoming: unknown[], stored: unknown[]): { weeklyPlan: Raw[]; refused: string | null } {
+export function memberMerge(incoming: unknown[], stored: unknown[]): { weeklyPlan: Raw[]; refused: string | null; kept: boolean } {
   const inc = incoming.filter((x): x is Raw => Boolean(x) && typeof x === "object");
   const sto = stored.filter((x): x is Raw => Boolean(x) && typeof x === "object");
   const byId = new Map(inc.flatMap((x) => (typeof x.id === "string" ? [[x.id, x] as const] : [])));
@@ -66,6 +68,9 @@ export function memberMerge(incoming: unknown[], stored: unknown[]): { weeklyPla
   // Only real changes count: both sides are compared as the route will store them.
   const clean = (x: Raw) => (sanitizePlanItems([x])[0] as unknown as Raw | undefined) ?? null;
   let refused = inc.length !== sto.length;
+  // The Member's making in this save: whether any was kept, and whether any could not be (a post or shot that is no
+  // longer the stored one). Only then may the refusal say their footage is saved.
+  let changed = false, lost = false;
   const weeklyPlan = sto.map((s, k) => {
     const m = match(s, k);
     if (!m) { refused = true; return s; }
@@ -74,6 +79,7 @@ export function memberMerge(incoming: unknown[], stored: unknown[]): { weeklyPla
     if (!cs || !cm || planPart(cs) !== planPart(cm)) refused = true;
     const out: Raw = { ...s };
     for (const f of MEMBER_ITEM_FIELDS) {
+      if (!same(m[f], s[f])) changed = true;
       if (m[f] === undefined) delete out[f];
       else out[f] = m[f];
     }
@@ -86,7 +92,12 @@ export function memberMerge(incoming: unknown[], stored: unknown[]): { weeklyPla
       const mb = Array.isArray(m.beats) ? (m.beats as unknown[]) : [];
       out.beats = (s.beats as Raw[]).map((b, j) => {
         const x = mb[j];
-        if (!x || typeof x !== "object" || beatPart(b) !== beatPart(x as Raw)) return b;
+        const differs = (y: unknown) => Boolean(y) && typeof y === "object" && MEMBER_BEAT_FIELDS.some((f) => !same((y as Raw)[f], b[f]));
+        if (!x || typeof x !== "object" || beatPart(b) !== beatPart(x as Raw)) {
+          if (differs(x)) lost = true;
+          return b;
+        }
+        if (differs(x)) changed = true;
         const nb: Raw = { ...b };
         for (const f of MEMBER_BEAT_FIELDS) {
           if ((x as Raw)[f] === undefined) delete nb[f];
@@ -97,6 +108,8 @@ export function memberMerge(incoming: unknown[], stored: unknown[]): { weeklyPla
     }
     return out;
   });
-  if (inc.some((x) => !used.has(x))) refused = true;
-  return { weeklyPlan, refused: refused ? MEMBER_PLAN_REFUSAL : null };
+  // A post that matched nothing stored: any footage on it is not kept.
+  for (const x of inc) if (!used.has(x)) { refused = true; if (MEMBER_ITEM_FIELDS.some((f) => x[f] !== undefined) || (Array.isArray(x.beats) && (x.beats as Raw[]).some((b) => b && (b.takes || b.filmed)))) lost = true; }
+  const kept = changed && !lost;
+  return { weeklyPlan, refused: refused ? (kept ? MEMBER_PLAN_REFUSAL_KEPT : MEMBER_PLAN_REFUSAL) : null, kept };
 }

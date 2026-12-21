@@ -122,6 +122,7 @@ export async function PATCH(req: Request) {
   if (error) return dbErrorResponse("plans", error);
   if (!rows?.length) return NextResponse.json({ error: "The change was applied on screen but could not be saved to the plan. Run the latest supabase/schema.sql (plans update policy) to enable saving." }, { status: 403 });
   // Refused on purpose: the plan as saved comes back, so the screen puts the refused change back (and keeps the footage).
-  if (member?.refused) return NextResponse.json({ error: member.refused, refusedPlan: true, plan: rows[0] }, { status: 403 });
+  // `kept`: the footage this save carried was all kept, so a shot upload counts as saved even though the rest was refused.
+  if (member?.refused) return NextResponse.json({ error: member.refused, refusedPlan: true, kept: member.kept, plan: rows[0] }, { status: 403 });
   return NextResponse.json({ plan: rows[0] });
 }

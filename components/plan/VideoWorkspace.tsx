@@ -203,12 +203,13 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const saveList = async (next: unknown[]): Promise<PlanItem[] | null> => {
     if (!planId) return null;
     const res = await fetch("/api/plans", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: next }) }).catch(() => null);
-    const j = res ? ((await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } }; error?: string; refusedPlan?: boolean } | null) : null;
+    const j = res ? ((await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } }; error?: string; refusedPlan?: boolean; kept?: boolean } | null) : null;
     // Refused on purpose (a Member can't change the plan, lib/planEditRole.ts): say why, and show the plan as saved.
+    // Footage the save carried and kept still counts as saved.
     if (res?.status === 403 && j?.refusedPlan) {
       refusal.current = j.error ?? null;
       if (j.plan?.data?.weeklyPlan) onPlanSaved?.(j.plan.data.weeklyPlan);
-      return null;
+      return j.kept && j.plan?.data?.weeklyPlan ? j.plan.data.weeklyPlan : null;
     }
     if (!res?.ok) return null;
     const saved = (j?.plan?.data?.weeklyPlan ?? next) as PlanItem[];
