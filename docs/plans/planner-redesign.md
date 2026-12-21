@@ -54,12 +54,16 @@ Useful and kept: the per-shot what, how and script (AI filming instructions); Gu
 ## Phases
 
 1. **Week overview and list** (no backend change): counts, one action, post rows with the shared statuses, the chip strip gone, and a row opening the existing post card. Status: built (commit 0c9dc0fe).
-2. **Video page**: the new order, Guided Creation's stepper as the filming area, the three views folded into All shots, and editing and evidence collapsed. Status: built (09915a2e): Guided Creation is the one filming view, the storyboard, timeline and shot list fold under All shots, Mark as filmed is on each shot. Not yet: a sticky bottom action bar.
-3. **Mobile pass**: bottom action bar and checks at four widths. Status: checked at 320, 375, 390, 430 and 1024 px in the lab with no page-wide horizontal scroll; the bottom bar is still to do.
+2. **Video page**: the new order, Guided Creation's stepper as the filming area, the three views folded into All shots, and editing and evidence collapsed. Status: built (09915a2e): Guided Creation is the one filming view, the storyboard, timeline and shot list fold under All shots, Mark as filmed is on each shot. The sticky bottom action bar: built on planner-redesign-2 (the post's next step sits in a bar at the bottom of the open post on phones, above the app's tab bar).
+3. **Mobile pass**: bottom action bar and checks at four widths. Status: checked at 320, 375, 390, 430 and 1024 px in the lab with no page-wide horizontal scroll; the bottom bar is built on planner-redesign-2.
 4. **Teams**: Your tasks and the assign controls, on #646's data. Waits for #646. Status: blocked on #646.
 5. **Checks**: tests, types, lint, browser on desktop and phone, screenshots, regressions in upload, editor, Calendar and approval. Status: to do.
 
+## Fixed on planner-redesign-2
+
+- One status read for Home and the Planner: lib/todayContent.ts statusFactsFor (Calendar entry by post id then day, the editor's saved post, destinations, team approvals sent back). GET /api/plans/[id]/outcomes returns it with the brand's time zone, so Calendar times show in the brand's zone. This closes the first known gap below.
+
 ## Known gaps (after review, 2026-12-21)
 
-- The Planner reads each post's Calendar entry, but not two things Home also reads: the post the editor saved for a built video when it has no plan link (`studio_builds.post_id`), and team approvals sent back (`post_approvals`). Until the outcomes read carries them, a built video saved without a plan link shows "In creation" on the Planner and "Ready for approval" or "Scheduled" on Home, and a team approval sent back shows "Ready for approval" on the Planner and "In creation" on Home. The folded storyboard's own Mark as filmed is not disabled during a footage save (unchanged from before; now folded away). Fix: add both to the plan outcomes loader, the same reads `lib/todayContent.ts` does.
+- Closed on planner-redesign-2 (see above): the Planner, its post buttons and Approve plan read the same facts as Home.
 - Rows show no status until the Calendar is read, and none if that read fails (the plan summary says so).
