@@ -7,7 +7,9 @@
 // charge) and opens the video editor with the plan as guidance. Saved on the plan post through its owner's save.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Eye, Loader2, Play, SkipForward, Trash2, Upload, Video, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Eye, Loader2, Move, Play, SkipForward, Smartphone, Sun, Trash2, Upload, Video, X } from "lucide-react";
+import { cheerOf, secondsWords, shotShares, tipsOf, zoneOf } from "@/lib/filmGuide";
 import type { PlanBeat } from "@/lib/schema";
 import { Button } from "@/components/system";
 import { addTake, canBuild, chooseTake, chosenClips, nextToFinish, progressOf, removeTake, shotReady, skipShot, type ShotTakes } from "@/lib/guidedCreation";
@@ -45,7 +47,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed, view = "card", back, meta }: {
   beats: PlanBeat[];
   /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
   title?: string;
@@ -71,6 +73,11 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   resumeKey?: string;
   /** clips on the shots of other posts that share this footage (a test's versions): never placed here by a match */
   taken?: string[];
+  /** "card": the storyboard inside a card (the Planner). "page": the filming page, one shot at a time (/dashboard/film). */
+  view?: "card" | "page";
+  /** The filming page's way back, and the post's meta line ("Instagram · Reel · 20 seconds"). */
+  back?: { href: string; label: string };
+  meta?: string;
 }) {
   const router = useRouter();
   // Footage another version of this post put on its own shots stays there; a clip this post also has (a shot both keep) is still its own.
@@ -104,6 +111,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   /** Clips still to start after the one in progress: the Stop button shows only while there are any. */
   const [left, setLeft] = useState(0);
   const [stopNote, setStopNote] = useState<string | null>(null);
+  /** Files held over the filming page's drop area. */
+  const [dragging, setDragging] = useState(false);
   beatsRef.current = beats;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -330,6 +339,183 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   const uploading = (shot: number | null) => up && up.shot === shot && (
     <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span>{left > 0 && <>{" "}<Button size="sm" variant="ghost" aria-disabled={stopping} onClick={() => { stopRef.current = true; setStopping(true); }}>{stopping ? "Stopping after this clip" : "Stop after this clip"}</Button></>}</p>
   );
+
+  if (view === "page") {
+    const shares = shotShares(beats);
+    const tips = b ? tipsOf(b) : { phone: null, light: null, move: null };
+    const len = b ? secondsWords(b) : null;
+    const nextShot = cur < beats.length - 1 ? beats[cur + 1] : null;
+    const pct = total ? done / total : 0;
+    const tipRows = [
+      { key: "phone", Icon: Smartphone, label: "Phone", text: tips.phone },
+      { key: "light", Icon: Sun, label: "Light", text: tips.light },
+      { key: "move", Icon: Move, label: "Move", text: tips.move },
+    ].filter((x) => x.text);
+    const filePick = (shot: number | null, primary: boolean, label: string, multiple = true) => (
+      <label className={`s-btn ${primary ? "s-btn--primary" : "s-btn--secondary"} s-film-file${busy ? " is-off" : ""}`}>
+        <Upload aria-hidden /> {label}
+        <input className="sr-only" type="file" accept="video/*" multiple={multiple} disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, shot); e.target.value = ""; }} />
+      </label>
+    );
+    return (
+      <div className="s-film">
+        <header className="s-film-head">
+          {back && <Link href={back.href} className="s-film-back"><ArrowLeft aria-hidden /> {back.label}</Link>}
+          <div className="s-film-title">
+            <h1>{title}</h1>
+            {meta && <p>{meta}</p>}
+          </div>
+          <div className="s-film-ring" role="img" aria-label={`${done} of ${total} shots ready`}>
+            <svg viewBox="0 0 36 36" aria-hidden><circle className="is-track" cx="18" cy="18" r="15.5" />{pct > 0 && <circle className="is-done" cx="18" cy="18" r="15.5" style={{ strokeDasharray: `${pct * 97.4} 97.4` }} />}</svg>
+            <span aria-hidden><b>{done}/{total}</b> shots ready</span>
+          </div>
+          <div className="s-film-build">
+            <Button variant={ready ? "primary" : "secondary"} aria-disabled={!ready || busy != null} busy={busy === "build"} onClick={() => { if (ready && !busy) void build(); }} aria-describedby="s-film-build-why">
+              <Clapperboard aria-hidden /> Build my video
+            </Button>
+            <small id="s-film-build-why">{ready ? "Every shot has footage or is skipped." : "Give each shot footage, or skip it, to unlock this."}</small>
+          </div>
+        </header>
+
+        <ol className="s-film-line" aria-label="Shots">
+          {beats.map((x, k) => (
+            <li key={k} style={{ flexGrow: shares[k] }}>
+              <button type="button" className={`s-film-block${k === cur ? " is-on" : ""}${shotReady(x.takes as ShotTakes | null) ? " is-ready" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
+                <span className="s-film-block-n">{k + 1}{shotReady(x.takes as ShotTakes | null) && <><Check aria-hidden /><span className="sr-only">{x.takes?.skipped && !x.takes?.chosen ? " (skipped)" : " (ready)"}</span></>}</span>
+                <b>{x.label}</b>
+                <small>{clock(x.from)} to {clock(x.to)}</small>
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        {b && (
+          <div className="s-film-body">
+            <figure className={`s-film-phone is-${zoneOf(b)}`} aria-label={`Framing guide for shot ${cur + 1}`}>
+              <span className="s-film-subject" aria-hidden />
+              {b.say && <figcaption>{b.say}</figcaption>}
+            </figure>
+
+            <section className="s-film-side" aria-labelledby="s-film-shot">
+              <p className="s-film-kicker" id="s-film-shot" tabIndex={-1}>Shot {cur + 1} of {beats.length}{len ? ` · ${len}` : ""}</p>
+              <h2>{cheerOf(cur, beats.length)}</h2>
+              <p className="s-film-what"><Video aria-hidden /> <span><b>Film:</b> {t.shots[cur].film}</span></p>
+
+              {b.say ? (
+                <div className="s-film-say">
+                  <span className="s-film-label">Say this</span>
+                  <p>{b.say}</p>
+                </div>
+              ) : t.shots[cur].onScreen ? (
+                <div className="s-film-say">
+                  <span className="s-film-label">On screen</span>
+                  <p>{t.shots[cur].onScreen}</p>
+                </div>
+              ) : null}
+
+              {tipRows.length > 0 && (
+                <ul className="s-film-tips" aria-label="How to film it">
+                  {tipRows.map(({ key, Icon, label, text }) => (
+                    <li key={key}><Icon aria-hidden /><span><b>{label}</b> {text}</span></li>
+                  ))}
+                </ul>
+              )}
+
+              <div
+                className={`s-film-drop${dragging ? " is-over" : ""}`}
+                onDragOver={(e) => { e.preventDefault(); if (!dragging) setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => { e.preventDefault(); setDragging(false); void addFiles(e.dataTransfer.files, cur); }}
+              >
+                <p><b>Drop your takes here</b><small>{takes?.skipped ? "Skipped. You can still add footage for it." : (takes?.clips ?? []).length ? `${(takes?.clips ?? []).length === 1 ? "1 take" : `${(takes?.clips ?? []).length} takes`} so far.` : "Or choose them from your phone or computer."}</small></p>
+                <div className="s-film-drop-actions">
+                  {canRecord && (
+                    <label className={`s-btn s-btn--secondary s-film-file${busy ? " is-off" : ""}`}>
+                      <Camera aria-hidden /> Record this shot
+                      <input className="sr-only" type="file" accept="video/*" capture="environment" disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, cur); e.target.value = ""; }} />
+                    </label>
+                  )}
+                  {filePick(cur, !ready, "Upload takes")}
+                  {!takes?.skipped && <Button variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward aria-hidden /> Skip this shot</Button>}
+                </div>
+                {uploading(cur)}
+              </div>
+
+              {(takes?.clips ?? []).length > 0 && (
+                <ul className="s-film-takes" aria-label="Takes for this shot">
+                  {(takes?.clips ?? []).map((id) => (
+                    <li key={id} className={takes?.chosen === id ? "is-chosen" : undefined}>
+                      {thumbOf(id) ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={thumbOf(id)!} alt={`First frame of ${nameOf(id)}`} />
+                      ) : <span className="s-film-thumb" aria-hidden />}
+                      <span className="s-film-take-name">{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
+                      <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X aria-hidden /> : <Play aria-hidden />}</Button>
+                      {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
+                      <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 aria-hidden /></Button>
+                      {playing?.id === id && <video className="s-film-play" src={playing.url} controls playsInline autoPlay preload="metadata" />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {others.length > 0 && (
+                <label className="s-film-pick">
+                  <span className="sr-only">Use a clip you already have for this shot</span>
+                  <select value="" disabled={busy != null} onChange={(e) => e.target.value && void setTakes(cur, addTake(takes, e.target.value), "add")}>
+                    <option value="">Use a clip I already have…</option>
+                    {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+              )}
+
+              {planErr && <PlanNotice error={planErr} compact />}
+              {error && <p className="s-film-err" role="alert">{error}</p>}
+
+              <div className="s-film-next">
+                {nextShot ? (
+                  <>
+                    <p>Up next: <b>{nextShot.label}</b>{secondsWords(nextShot) ? `, ${secondsWords(nextShot)}` : ""}</p>
+                    <Button variant="secondary" onClick={() => {
+                      setAt(cur + 1);
+                      // The next shot's words start at the shot line: bring it into view and put focus on the new shot's heading.
+                      requestAnimationFrame(() => {
+                        document.querySelector(".s-film-line")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+                        document.getElementById("s-film-shot")?.focus({ preventScroll: true });
+                      });
+                    }}>Next shot <ArrowRight aria-hidden /></Button>
+                  </>
+                ) : (
+                  <p>{ready ? "Every shot is ready. Build your video at the top." : "That's the last shot. Shots still waiting are the ones without a tick."}</p>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        <section className="s-film-all" id="all" aria-labelledby="s-film-all-h">
+          <h2 id="s-film-all-h">All your footage at once</h2>
+          <p>Upload every clip together and SOCIA puts each on the shot it fits, by its name or the order you filmed. Check each shot after.</p>
+          <div className="s-film-drop-actions">
+            {filePick(null, false, "Upload all my footage")}
+            {matchable.length > 0 && (
+              <Button variant="ghost" disabled={busy != null} busy={busy === "match"} onClick={() => void matchByContent()}>
+                <Eye aria-hidden /> Match by what&apos;s in them
+              </Button>
+            )}
+          </div>
+          {matchable.length > 0 && (
+            <small className="s-film-muted">
+              {needsWatching(clips ?? [])
+                ? `SOCIA first watches the ${unwatched === 1 ? "clip" : `${unwatched} clips`} it hasn't seen: the footage analysis, ${actionCredits("content_build")} credits. Clips it has already watched are never watched again.`
+                : "SOCIA has already watched these clips. Free."}
+            </small>
+          )}
+          {uploading(null)}
+          <p className="s-film-muted" role="status">{[stopNote, placedNote, moved].filter(Boolean).join(" ")}</p>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <section className="gc" aria-labelledby="gc-h">

@@ -126,6 +126,8 @@
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
+  /* Home and the filming page only (Noah 2026-12-21, anti-slop standard 18.1): their headings. */
+  --fw-bold: 700;
   --tr-title: -0.01em;
   --tr-display: -0.025em;
   /* display: metric figures, and one page title per page. Compact on purpose
@@ -352,4 +354,51 @@
   --sidebar-active: rgba(37, 99, 255, 0.16);
   --sidebar-active-text: #9dbbff;
   --sidebar-border: #29292b;
+}
+
+/* ---- Home and the filming page (Noah's brief, 2026-12-21; docs/plans/home-redesign-2026-12-21.md) ----------------
+   Inter for headings too, the one primary action in SOCIA blue (not near-black), and in dark the brief's palette:
+   page #09090B, cards #131317 with a #26262C edge, ink #F4F4F5 and #A1A1AA, blue #4C7DFF, amber #F5B544 for what
+   needs attention, green #5FD6A0 for what is learned or done. Contrast in dark: ink 18.1:1 and ink-2 7.4:1 on the
+   card, blue 4.9:1, amber 10.1:1, green 10.6:1. The button's fill is a step deeper than the link blue (#3D6BF0) so its
+   white label keeps 4.8:1. The page tokens are set on <html> while Home or the filming page is open (:has), so the
+   bar and the page behind the cards turn with them; light mode keeps the light palette. */
+.s-hm {
+  --font-heading: var(--font);
+  --action: var(--accent);
+  --action-hover: var(--accent-hover);
+  --on-action: var(--on-accent);
+  --hm-glow: 0 0 0 1px rgba(var(--accent-rgb), 0.35), 0 6px 20px rgba(var(--accent-rgb), 0.28);
+}
+.dark:has(.s-hm),
+[data-theme="dark"]:has(.s-hm),
+.s-hm.dark {
+  --ground: #09090b;
+  --surface: #131317;
+  --surface-raised: #1a1a1f;
+  --surface-hover: #1f1f25;
+  --border: #26262c;
+  --border-strong: #34343c;
+  --rule: #1f1f25;
+  --ink: #f4f4f5;
+  --ink-2: #a1a1aa;
+  --ink-3: #a1a1aa;
+  --accent: #4c7dff;
+  --accent-hover: #3d6bf0;
+  --accent-ink: #4c7dff;
+  --accent-rgb: 76, 125, 255;
+  --accent-subtle: rgba(76, 125, 255, 0.14);
+  --accent-line: rgba(76, 125, 255, 0.4);
+  --warning: #f5b544;
+  --warning-ink: #f5b544;
+  --warning-bg: rgba(245, 181, 68, 0.14);
+  --positive: #5fd6a0;
+  --positive-ink: #5fd6a0;
+  --positive-bg: rgba(95, 214, 160, 0.14);
+}
+.dark .s-hm,
+[data-theme="dark"] .s-hm,
+.s-hm.dark {
+  --action: #3d6bf0;
+  --action-hover: #3560dc;
 }

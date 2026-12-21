@@ -60,6 +60,8 @@ export type ContentItem = {
     words: string | null;
     /** numbers SOCIA read for this post's idea (EvidenceSplit.observed); empty when it has none */
     observed: string[];
+    /** what SOCIA reads into those numbers (EvidenceSplit.reading); null when the plan has none */
+    reading: string | null;
   };
 };
 
@@ -70,6 +72,10 @@ export type TodayContent = {
   todayItems: ContentItem[];
   /** Posts dated tomorrow through six days ahead, soonest first. */
   upcoming: ContentItem[];
+  /** This week, Monday to Sunday in the owner's zone (days already gone included), in date order. */
+  week: ContentItem[];
+  /** The Monday that week starts on (YYYY-MM-DD). */
+  weekStart: string;
   /** A plan exists that covers today or a day ahead. */
   hasPlan: boolean;
   /** The plans today's posts come from, whole, so the Today card saves footage the way the Planner does. */
@@ -83,6 +89,8 @@ type CalRow = Pick<ScheduledPost, "id" | "plan_id" | "plan_day" | "status" | "cr
 };
 type BuildRow = { project_id: string; post_id: string | null; updated_at: string };
 
+/** The Monday of the week holding a YYYY-MM-DD day. Pure. */
+export const mondayOf = (iso: string) => addDays(iso, -((new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7));
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const lengthOf = (beats?: PlanBeat[]) => {
   const end = beats?.length ? beats[beats.length - 1].to : null;
@@ -160,13 +168,16 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const own = await safe(ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle(), null as { brand_detail?: { timezone?: string } } | null);
   const tz = safeZone(own?.brand_detail?.timezone);
   const today = localDay(now, tz)!;
-  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], hasPlan: false, plans: [] };
+  const weekStart = mondayOf(today);
+  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], week: [], weekStart, hasPlan: false, plans: [] };
 
   const plans = await safe(
     scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId), ctx.workspace?.id).order("created_at", { ascending: false }).limit(PLANS_READ),
     [] as PlanRow[],
   );
-  const dated = datedItems(plans, tz, today, DAYS_AHEAD);
+  // From this week's Monday, so the week view has its days already gone, through six days after today.
+  const back = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / DAY);
+  const dated = datedItems(plans, tz, weekStart, back + DAYS_AHEAD);
   if (!dated.length) return empty;
 
   const planIds = [...new Set(dated.map((d) => d.plan.id))];
@@ -240,6 +251,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
         editing: item.editing ?? null,
         words: item.words ?? null,
         observed: (item.evidenceSplit?.observed ?? []).filter((l) => typeof l === "string" && l.trim()).slice(0, 2),
+        reading: typeof item.evidenceSplit?.reading === "string" && item.evidenceSplit.reading.trim() ? item.evidenceSplit.reading.trim() : null,
       } } : {}),
     };
   });
@@ -249,7 +261,9 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
     today,
     todayItems: items.filter((i) => i.date === today),
     upcoming: items.filter((i) => i.date > today),
-    hasPlan: true,
+    week: items.filter((i) => i.date < addDays(weekStart, 7)),
+    weekStart,
+    hasPlan: items.some((i) => i.date >= today),
     plans: [...new Map(dated.filter((d) => d.date === today).map((d) => [d.plan.id, { id: d.plan.id, weeklyPlan: d.plan.data?.weeklyPlan ?? [] }])).values()],
   };
 }

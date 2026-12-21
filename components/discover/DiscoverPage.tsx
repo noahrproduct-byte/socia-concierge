@@ -231,7 +231,7 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
           : "Link a Facebook Page to your Instagram so SOCIA can read Reels."}
       />
 
-      <section className="ov-card cx2-card" aria-labelledby="dsc-comp">
+      <section className="ov-card cx2-card" id="competitors" aria-labelledby="dsc-comp">
         <div className="cx2-card-head">
           <h2 id="dsc-comp"><Users size={14} /> Your competitors</h2>
           <span className="cx2-micro">{d.competitors.length} of {d.limit} for this brand</span>

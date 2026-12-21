@@ -11,12 +11,12 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
 const TOKENS = "app/styles/tokens.css";
-const SYSTEM_CSS = ["app/styles/base.css", "app/styles/primitives.css", "app/styles/shell.css", "app/(app)/dashboard/dashboard.css", "app/(app)/studio/studio.css"];
+const SYSTEM_CSS = ["app/styles/base.css", "app/styles/primitives.css", "app/styles/shell.css", "app/(app)/dashboard/dashboard.css", "app/(app)/studio/studio.css", "components/dashboard/home.css"];
 const SYSTEM_TSX = ["components/system"];
 
 const BUDGET = {
   fontSizes: 9, // five app sizes plus four marketing sizes
-  fontWeights: 3,
+  fontWeights: 4, // regular, medium, semibold, and bold for Home and the filming page only (anti-slop standard 18.1)
   radii: 5,
   durations: 4,
   keyframes: 1, // the spinner
@@ -74,8 +74,10 @@ describe("design budget: system stylesheets", () => {
     expect((all.match(/backdrop-filter/g) ?? []).length, "backdrop blur outside the headbar").toBe((headbar.match(/backdrop-filter/g) ?? []).length);
     expect((headbar.match(/backdrop-filter/g) ?? []).length, "the headbar's one allowed blur").toBeLessThanOrEqual(1);
     expect(all.match(/drop-shadow\(/g) ?? [], "glow filters").toEqual([]);
-    const shadows = (system.match(/box-shadow:\s*[^;]+;/g) ?? []).filter((d) => /rgba\(var\(--accent-rgb\)/.test(d));
-    expect(shadows, "coloured glow shadows").toEqual([]);
+    const shadows = (system.match(/box-shadow:\s*[^;]+;/g) ?? []).filter((d) => /rgba\(var\(--accent-rgb\)|--hm-glow/.test(d));
+    // One recorded exception (anti-slop standard, section 18.1): the soft glow on Home's one primary button.
+    expect(shadows, "coloured glow shadows").toEqual(["box-shadow: var(--hm-glow);"]);
+    expect((tokens.match(/--hm-glow:/g) ?? []).length, "the glow is declared once").toBe(1);
     const keyframes = all.match(/@keyframes\s+[\w-]+/g) ?? [];
     expect(keyframes.length, `keyframes: ${keyframes.join(", ")}`).toBeLessThanOrEqual(BUDGET.keyframes);
     expect(all.match(/animation:/g) ?? [], "animations outside the spinner").toHaveLength(1);

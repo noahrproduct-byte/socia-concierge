@@ -40,6 +40,14 @@ const TODAY = {
     detail: { beats: TODAY_BEATS, footage: null, built: null, project: null, direction: null, editing: null, words: null, observed: ["Your behind-the-scenes Reels got 2.1x your usual views (P3, P7)."] } }],
   upcoming: [soon(1, "Customer favourite of the week", "needs_footage", "Needs footage"), soon(2, "Quick tip: reheating pizza", "ready_to_create", "Ready to create"), soon(3, "Friday special", "scheduled", "Scheduled", "Post"), soon(4, "Meet the team", "ready_for_approval", "Ready for approval")],
 };
+// A second post today that SOCIA animates, and the whole week from Monday (lib/todayContent.ts week/weekStart).
+const ALSO = { ...soon(0, "Three ways to reheat a slice", "ready_to_create", "Ready to create"), index: 9, id: "lab-9", kind: "animated" };
+const MONDAY = (() => { const t = new Date(`${day(0)}T00:00:00Z`); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10); })();
+Object.assign(TODAY, {
+  todayItems: [...TODAY.todayItems, ALSO],
+  weekStart: MONDAY,
+  week: [...TODAY.todayItems, ALSO, ...TODAY.upcoming].filter((it) => it.date < new Date(Date.parse(`${MONDAY}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10)),
+});
 
 const d = {
   rangeLabel: "Last 30 days", live: true, handle: "socia.appmedia", justConnected: false, connectHref: "/settings#accounts",
@@ -55,6 +63,10 @@ const d = {
   // Today (lib/todayContent.ts) on made-up posts: one to film today, then the coming days in each status. ?today=none
   // shows the no-plan state. The upload shots are the real GuidedShots; saving needs a signed-in plan, so it fails here.
   todayPlan: TODAY, canApprove: true,
+  learned: [
+    { id: "lab-l1", title: "Behind-the-scenes Reels get more views", observation: "", at: iso(2), metrics: [{ label: "Behind the scenes", value: 10800, unit: "count", basis: "" }, { label: "Your other Reels", value: 5150, unit: "count", basis: "" }], action: null, usedFor: [{ title: "Show how your dough is made", day: "Monday" }] },
+    { id: "lab-l2", title: "Videos with an ask get more comments", observation: "", at: iso(5), metrics: [{ label: "more comments", value: 1.8, unit: "multiple", basis: "" }], action: null, usedFor: [] },
+  ],
   firstName: "Umar", lastPost: { platform: "Instagram", at: iso(0.5) }, competitors: { tracked: 0, rows: [], you: { engagement: null, followers: 3412 } }, calendar: [], planWeek: null, tasks: [],
   intel: {
     briefing: { lines: [], missing: [] }, works: [], angles: [], nicheToTry: [], nicheRead: null, nicheOn: false, themes: [], postsRead: 8,
