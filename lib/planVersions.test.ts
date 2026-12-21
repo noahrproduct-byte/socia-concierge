@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, cleanZone, keepVersions, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
+import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, cleanZone, keepVersions, testForComposer, testLines, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
 import { sanitizePlanItems, type PlanItem } from "./planItems";
 import type { ExperimentDimension } from "./strategy";
 
@@ -299,4 +299,25 @@ describe("creative versions of one post", () => {
     // "am" is a time of day, not "a minute"; a word count needs the unit written out.
     expect(["7:30 am", "Live at 7:30 AM", "Post at 9 am", "A min", "One minute"].map((label) => meantLength({ label }))).toEqual([null, null, null, { secs: 60 }, { secs: 60 }]);
   });
+  // Stage 4 (docs/plans/growth-engine-2026-12-18.md 7b): the composer and test posts.
+  it("finds a plan post's test by its day, and tells a version from the original", () => {
+    const plan = [{ id: "p1", day: "Monday", experiment: "e1abc", version: "a" }, { id: "p2", day: "Friday", experiment: "e1abc", version: "b", versionOf: "p1" }, { id: "p3", day: "Sunday" }, { id: "p4", day: "Thursday", experiment: "e1abc" }];
+    expect([testForComposer(plan, "Monday"), testForComposer(plan, "Friday"), testForComposer(plan, "Sunday"), testForComposer(plan, "Tuesday"), testForComposer(null, "Friday"), testForComposer(plan, null)])
+      .toEqual([{ experiment: "e1abc", version: "a", isVersion: false }, { experiment: "e1abc", version: "b", isVersion: true }, null, null, null, null]);
+    // A test mark without a version still counts as a test post (the review's minor 4).
+    expect(testForComposer(plan, "Thursday")).toEqual({ experiment: "e1abc", version: null, isVersion: false });
+    expect(testForComposer([{ day: "Friday", experiment: "not an id", version: "b", versionOf: "p1" }], "Friday")).toBeNull();
+  });
+  it("says what each destination really does with a test post, as it is now (the review's should-fix 3)", () => {
+    const version = { experiment: "e1abc", version: "b" as const, isVersion: true };
+    const ig = (format: string, trial: boolean) => ({ platform: "instagram", settings: { format, trial: trial ? { share: "manual" } : null } });
+    expect(testLines(version, [ig("reel", true)])).toEqual([expect.stringContaining("Trial Reel")]);
+    // Trial Reel turned off, or no longer a Reel: Instagram is a normal post, said plainly.
+    for (const d of [ig("reel", false), ig("image", true), ig("carousel", true), ig("story", true)]) expect(testLines(version, [d])).toEqual(["On Instagram, this test goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, [ig("reel", true), { platform: "facebook" }, { platform: "tiktok" }])).toEqual([expect.stringContaining("Trial Reel"), "On Facebook and TikTok, this test goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, [{ platform: "youtube" }, { platform: "facebook" }, { platform: "tiktok" }])[0]).toBe("On YouTube, Facebook and TikTok, this test goes out as a normal post, so your followers may see more than one version.");
+    expect([testLines(null, [{ platform: "facebook" }]), testLines(version, [])]).toEqual([[], []]);
+    expect(testLines(version, [ig("reel", true), { platform: "facebook" }]).join(" ")).not.toMatch(/—/);
+  });
 });
+

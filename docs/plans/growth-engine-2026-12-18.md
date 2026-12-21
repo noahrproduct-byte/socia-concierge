@@ -224,6 +224,36 @@ Each stage ships on its own and is tested before the next one starts.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing
   style, sound and calls to action aren't things an experiment can vary yet (`EXPERIMENT_DIMENSIONS`).
 
+### 7b. Stage 4: posting the tests (planned 2026-12-20, steps 1 to 3 built 2026-12-21 on `growth-engine-stage-4`)
+
+Builds on stage 3 (PR #642), on branch `growth-engine-stage-4`. Nothing here posts by itself; a person schedules each
+post as today, and the first real test still needs Noah's word for each post (section 8, item 2).
+
+1. **The composer knows a test post.** When the composer opens a plan post that carries a test mark or is a version
+   (`useComposer` already reads the plan day; `lib/planPosted.ts` links posts to plan items), it reads the test and
+   the version from the plan. Pure helper `testForComposer(plan, planDay)` in `lib/planVersions.ts`, with tests.
+2. **Instagram: Trial Reel by default for a version.** For an Instagram Reel destination, the existing Trial Reel
+   switch (`components/composer/settings/InstagramSettingsForm.tsx`, `settings.trial`) starts on for a version and
+   says why in one line ("Tests go to non-followers first, so your followers don't see two versions"). The person can
+   turn it off. The original post is left as it is. Uses the documented `trial_params` path already in
+   `lib/publishing/adapters/instagram.ts`; nothing new is sent to Instagram.
+3. **Elsewhere: a normal post, said plainly.** For Facebook, YouTube and TikTok destinations the composer shows one
+   line: "This test goes out as a normal post. Your followers may see more than one version." No switch, no fake
+   trial.
+4. **The scheduled post keeps its version.** Saving stamps the test and version on the post the same way stage 2
+   reads them (`lib/experimentVersions.ts` reads `test.version`), so results are counted per version. Check that
+   the posts route keeps it on edit, and that a Trial Reel is counted apart from normal posts (stage 5 needs this).
+   Built so far: steps 1 to 3 (`testForComposer`, `testLines` in `lib/planVersions.ts`; the create page reads the
+   owner's plan by id and day; `useComposer` seeds `trial: { share: "manual" }` on Instagram destinations for a
+   version; the lines show under "Post to"). Step 4: stage 2 already finds a post's version through its plan day, so
+   no new stamp is written; keeping Trial Reels apart from normal posts is left to stage 5.
+5. **Tests:** pure tests for steps 1 and 4, a route test that a saved version keeps its mark, and the lab page for
+   the composer line at desktop and phone, light and dark.
+
+Decision taken without Noah (overnight rules, safest option): Trial Reel is the default for versions only, never for
+the original post, and it can be turned off. Autonomy levels by plan wait for stage 7; the plan's suggestion stands
+(Suggest wherever Manager is, "Help me test" from Growth, "Run tests for me" on Pro and up).
+
 ## 8. Decisions for Noah
 
 1. ~~The SQL for stage 2 (two tables).~~ Run 2026-12-20.
