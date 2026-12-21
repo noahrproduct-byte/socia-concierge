@@ -82,7 +82,7 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
     if (p.error) { line(id, "fix", `${name} price`, `Stripe said: ${p.error}`); continue; }
     // A price id in Vercel is used only at exactly the advertised amount (lib/stripe.ts resolvePriceId): the fix is the product id.
     const useProduct = (cents: number) => `Put the ${name} product id (prod_...) in STRIPE_PRICE_${p.plan.toUpperCase()} in Vercel instead of a price id and redeploy, and make sure that product has an active ${usd(cents)} monthly USD price with "Include tax in price" set to No.`;
-    if (!p.price) { line(id, "fix", `${name} price`, p.configured === "price" ? `STRIPE_PRICE_${p.plan.toUpperCase()} holds a price id that isn't exactly the advertised price (active, monthly, USD, ${usd(want)}, tax not included), so checkout won't open for ${name}. ${useProduct(want)}` : `The product has no active ${usd(want)} monthly price, so checkout won't open for ${name}. Add one in Stripe with "Include tax in price" set to No.`); continue; }
+    if (!p.price) { line(id, "fix", `${name} price`, p.configured === "price" ? `STRIPE_PRICE_${p.plan.toUpperCase()} holds a price id that isn't exactly the advertised price (active, monthly, USD, ${usd(want)}, tax not included), so checkout won't open for ${name}. ${useProduct(want)}` : `The product has no active ${usd(want)} monthly USD price with tax not included, so checkout won't open for ${name}. Add one in Stripe with "Include tax in price" set to No.`); continue; }
     const problems: string[] = [];
     if (!p.price.active) problems.push("the price is archived");
     if (p.price.interval !== "month") problems.push(`it bills every ${p.price.interval ?? "one time"}, not monthly`);
