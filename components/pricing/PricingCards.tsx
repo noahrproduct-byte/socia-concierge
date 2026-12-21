@@ -6,7 +6,7 @@ import { YEARLY_PER_MONTH, isPaidPlanId, money, yearlyPercent, yearlySaving, yea
 import { comingSoonFor } from "@/lib/pricingTable";
 import { proofLine, type PlanCounts } from "@/lib/planCounts";
 import PlanCta from "./PlanCta";
-import { LaunchWas } from "./Launch";
+import { LaunchKeep, LaunchWas } from "./Launch";
 
 // Four plan cards. Each card carries the handful of reasons someone picks that
 // plan, not the whole feature list (the comparison table below has that).
@@ -153,11 +153,12 @@ export default function PricingCards({
               <>
                 {/* On the yearly cards Free keeps an empty row the height of the crossed-out price, so every price sits on one line. */}
                 {interval === "year" && <div className="pr-was" aria-hidden />}
-                <LaunchWas plan={id} price={p.priceMonthly} />
+                <LaunchWas plan={id} />
                 <div className="pr-price">
                   <span className="pr-price-amount">{formatPrice(p)}</span>
                   <span className="pr-price-per">/month</span>
                 </div>
+                <LaunchKeep plan={id} />
                 {yearly && isPaidPlanId(id) && yearlySaving(id) > 0 && (
                   <p className="pr-yearly-line">Paying monthly costs <b>{money(yearlySaving(id))} more</b> a year. Yearly works out at {money(YEARLY_PER_MONTH[id])} a month.</p>
                 )}

@@ -1,51 +1,86 @@
-// Launch prices (Noah, 2026-11-15). ENDED EARLY on November 17, 2026 (Noah): the
-// launch prices became the yearly plans' monthly price (lib/yearly.ts) and the
-// monthly plans moved to the full price. Everything below now reads "over", so
-// the crossed-out prices and the countdown no longer show anywhere.
+// The 50% launch offer (Noah, 2026-12-20). Until the end of January 20, 2027
+// (Central time, where SOCIA LLC is), every paid plan sells at half its
+// standard price, and whoever joins in that month keeps that price for as long
+// as they stay subscribed. From January 21, 2027, new members pay the standard
+// price.
 //
-// Original: until the end of December 15, 2026
-// (Central time, where SOCIA LLC is), each paid plan sells at its launch price
-// (PLANS[plan].priceMonthly, what Stripe charges today) and the pricing shows
-// the full price crossed out next to it, with a countdown to the end.
+// Both prices exist in Stripe on each plan's monthly product from the start.
+// Checkout charges the price that matches priceNow() (lib/stripe.ts
+// resolvePriceId picks the product's active monthly price at that amount), so
+// the switch at the end needs no change in Stripe or in the code, and a
+// subscription keeps the Stripe price it started on. The billing check
+// (lib/billingCheck.ts) says when either price is missing.
 //
-// This is only honest if the full price really starts on December 16: on that
-// day new sign-ups pay FULL_PRICE (a new default price in Stripe and
-// priceMonthly raised to match), while subscriptions started before then keep
-// their launch price. The billing check (lib/billingCheck.ts) turns red once
-// the launch is over and a plan still charges its launch price.
-// After the end, nothing here shows any more. Client-safe.
+// An earlier launch (November 15 to 17, 2026, at the same launch prices) ended
+// before the date its page showed. This one ends on the date it states.
+// No countdown and no scarcity: the end date is the only term shown, and it is
+// kept. Client-safe and pure.
 import type { PlanId } from "./plans";
 
-/** The first moment after the launch. Planned for December 16; it ended at midnight starting November 17, 2026, Central time. */
-export const LAUNCH_ENDS_AT = Date.parse("2026-11-17T00:00:00-06:00");
+export type PaidPlanId = Exclude<PlanId, "free">;
 
-/** How the end reads in copy. */
-export const LAUNCH_END_TEXT = "December 15";
-/** The day the full prices start. */
-export const FULL_PRICE_FROM_TEXT = "December 16";
-export const LAUNCH_END_LONG = "December 15, 2026 at 11:59 PM Central time";
+/** The first moment after the offer: midnight starting January 21, 2027, Central time. */
+export const LAUNCH_ENDS_AT = Date.parse("2027-01-21T00:00:00-06:00");
 
-/** The full monthly price from December 16, 2026, in USD. */
-export const FULL_PRICE: Record<Exclude<PlanId, "free">, number> = {
-  starter: 29.99,
-  growth: 49.99,
-  pro: 79.99,
-  scale: 119.99,
+/** How the last day reads in copy. */
+export const LAUNCH_END_TEXT = "January 20, 2027";
+/** The day the standard prices start for new members. */
+export const STANDARD_FROM_TEXT = "January 21, 2027";
+export const LAUNCH_END_LONG = "January 20, 2027 at 11:59 PM Central time";
+
+/** The offer, as a whole percent off the standard price. */
+export const LAUNCH_PERCENT_OFF = 50;
+
+/** The standard monthly price, in USD: what new members pay once the offer ends. */
+export const STANDARD_PRICE: Record<PaidPlanId, number> = {
+  starter: 39.99,
+  growth: 69.99,
+  pro: 99.99,
+  scale: 159.99,
+};
+
+/** The launch price, in USD: half the standard price, rounded down to the cent, so the saving is never under 50%. */
+export const LAUNCH_PRICE: Record<PaidPlanId, number> = {
+  starter: 19.99,
+  growth: 34.99,
+  pro: 49.99,
+  scale: 79.99,
 };
 
 export const launchOn = (now: number = Date.now()): boolean => now < LAUNCH_ENDS_AT;
 
-/** The crossed-out full price for a plan while the launch runs, or null (Free, after the launch, or no real saving). */
-export function launchFullPrice(plan: PlanId, launchPrice: number, now: number = Date.now()): number | null {
+const cents = (usd: number) => Math.round(usd * 100);
+
+/** The monthly price a new member pays right now, in USD (0 for Free). */
+export function priceNow(plan: PlanId, now: number = Date.now()): number {
+  if (plan === "free") return 0;
+  return launchOn(now) ? LAUNCH_PRICE[plan] : STANDARD_PRICE[plan];
+}
+
+/** The same, in cents, as Stripe states it. */
+export const priceNowCents = (plan: PlanId, now: number = Date.now()): number => cents(priceNow(plan, now));
+
+/** The crossed-out standard price beside a plan's launch price while the offer runs, or null (Free, after the offer). */
+export function launchFullPrice(plan: PlanId, now: number = Date.now()): number | null {
   if (plan === "free" || !launchOn(now)) return null;
-  const full = FULL_PRICE[plan];
-  return full > launchPrice ? full : null;
+  return STANDARD_PRICE[plan] > LAUNCH_PRICE[plan] ? STANDARD_PRICE[plan] : null;
 }
 
-/** Days, hours, minutes and seconds left, all 0 once it has ended. */
-export function timeLeft(now: number): { days: number; hours: number; minutes: number; seconds: number } {
-  const s = Math.max(0, Math.floor((LAUNCH_ENDS_AT - now) / 1000));
-  return { days: Math.floor(s / 86400), hours: Math.floor((s % 86400) / 3600), minutes: Math.floor((s % 3600) / 60), seconds: s % 60 };
+/** Dollars a launch member saves each month against the standard price ($20 for Starter). */
+export const launchSaving = (plan: PaidPlanId): number => (cents(STANDARD_PRICE[plan]) - cents(LAUNCH_PRICE[plan])) / 100;
+
+/** Whether a subscription's price is a plan's launch price (this offer's, or November's, which was the same). */
+export const isLaunchPrice = (plan: PlanId, priceCents: number | null | undefined): boolean =>
+  plan !== "free" && priceCents != null && priceCents === cents(LAUNCH_PRICE[plan]);
+
+/** When a Checkout page opened during the offer stops taking payment, in Stripe's seconds: at the
+ *  offer's end, so nobody starts paying the launch price after it, but no sooner than Stripe's
+ *  minimum (30 minutes) and no later than its maximum (24 hours). null after the offer. */
+export function checkoutExpiresAt(now: number = Date.now()): number | null {
+  if (!launchOn(now)) return null;
+  const sec = (ms: number) => Math.floor(ms / 1000);
+  return Math.min(sec(now) + 24 * 3600 - 60, Math.max(sec(now) + 31 * 60, sec(LAUNCH_ENDS_AT)));
 }
 
-export const usdText = (n: number) => `$${n}`;
+/** "$20", "$19.99": whole dollars without cents. */
+export const usdText = (n: number): string => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);

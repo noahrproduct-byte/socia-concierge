@@ -21,7 +21,8 @@ vi.mock("@/lib/providerAlarm", () => ({ raiseAdminAlarm: () => {} }));
 import { sendPending } from "./server";
 import { launchEmail } from "./confirmEmail";
 
-const build = (r: { position: number | null; promo_code: string | null }) => launchEmail({ position: r.position ?? 0, promoCode: r.promo_code });
+// After the launch offer, when the first 100's code is in their email (during it the email describes the offer).
+const build = (r: { position: number | null; promo_code: string | null }) => launchEmail({ position: r.position ?? 0, promoCode: r.promo_code }, Date.parse("2027-01-21T00:00:00-06:00"));
 
 beforeEach(() => {
   db.rows = Array.from({ length: 150 }, (_, i) => ({ id: `r${i + 1}`, email: `p${i + 1}@example.com`, position: i + 1, promo_code: i < 100 ? `C${i + 1}` : null, launch_email_sent_at: null, confirmation_sent_at: "x" }));
