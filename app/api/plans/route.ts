@@ -10,7 +10,8 @@ import { summaryOf, type PlanOutcomeSummary } from "@/lib/planOutcomes";
 import type { Deliverable } from "@/lib/schema";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { resolveContext } from "@/lib/context";
+import { can, resolveContext } from "@/lib/context";
+import { memberPlanChange } from "@/lib/planEditRole";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
 
@@ -79,6 +80,11 @@ export async function PATCH(req: Request) {
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
+  // A Member does the making (footage, filmed and edited marks); the plan itself is the owner's and Admins' (lib/planEditRole.ts).
+  if (!can(ctx, "edit_plan")) {
+    const refused = memberPlanChange(body.weeklyPlan, stored);
+    if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+  }
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
   const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
