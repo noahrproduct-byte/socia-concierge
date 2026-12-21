@@ -4,6 +4,7 @@ import { FAILURE_WORDS, type FailureCount, type ResearchStatus } from "@/lib/res
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago", timeZoneName: "short" });
 const pct = (n: number) => `${Math.round(n * 100)}%`;
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" });
 
 function Switch({ label, on, unknown, note }: { label: string; on: boolean | null; unknown?: string; note: string }) {
   return (
@@ -55,7 +56,7 @@ export default function ResearchStatusView({ s }: { s: ResearchStatus }) {
           {s.playbooks ? (
             <KpiStrip cols={3}>
               <KpiCell label="Brands with a playbook" value={String(s.playbooks.total)} />
-              <KpiCell label="Newest built" value={s.playbooks.newest ? when(s.playbooks.newest) : null} reason="No playbook has been built." />
+              <KpiCell label="Newest built" value={s.playbooks.newest ? day(s.playbooks.newest) : null} reason="No playbook has been built." note={s.playbooks.newest ? when(s.playbooks.newest) : undefined} />
               <KpiCell label="Older than 14 days" value={String(s.playbooks.olderThan14Days)} note="A weekly refresh should keep this near zero" />
             </KpiStrip>
           ) : <Unavailable reason="The playbooks couldn't be read." />}
