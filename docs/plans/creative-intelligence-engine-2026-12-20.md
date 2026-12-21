@@ -21,7 +21,9 @@ Status: **P0 approved by Noah 2026-12-20 with the proposed defaults for D1 to D8
 - R3.4 cross-industry inspiration: rule DONE, lib/library/crossIndustry.ts (established in two OTHER industries, not established/faded/retired in the brand's own, not turned down recently; worded "an idea to try, not evidence"). NOT wired: it needs industry-scope patterns stored across scans, which don't exist yet (R1.6 leftovers).
 - Trend identification: playbookTrends() now gives each format's momentum (a larger or smaller share of the studied Reels than last scan), quiet on thin scans; shown in the playbook text with LIBRARY_READ=1.
 - P3 NOT started and needing Noah: R3.1 (Instagram hashtag search needs App Review), R3.2 (Meta Ad Library API: identity confirmation, limits), R3.3, R3.5 (YouTube Shorts as library items), R3.6 (weekly digest).
-- Switches added in P1, all off: LIBRARY_WRITE (write public_reels), LIBRARY_READ (history in the playbook text). SQL added, not run: supabase/public-reels.sql.
+- Switches, all off, none set in production: RELEVANCE_CHECK (code checks drop inactive, bait-heavy, repost and other-language accounts before a scan studies them; the model check is not connected), LIBRARY_WRITE (each Instagram read is also kept in public_reels; needs public-reels.sql first), LIBRARY_READ (prompts get playbook history and momentum, the account's own results per pattern, and its approvals and rejections per pattern).
+- SQL, not run, in this order: supabase/relevance-check.sql (from P0, optional: adds `verdict jsonb` to discovered_accounts), then supabase/public-reels.sql (new table, RLS on, no policy, prune job). Neither depends on the other; both are additive and safe to run twice.
+- PRs: #645 (P0, base main) then #655 (P1 to P3 so far, base research-p0). Neither merged.
 - Tests: run with --testTimeout=60000; the machine's load (35 to 45) times out heavy suites at the 5 s default. Full tsc passed after R0.1 (about 8 minutes).
 
 Original status: proposal. No code, prompts, switches, tables or production data were changed to write it, and no paid calls were made.
