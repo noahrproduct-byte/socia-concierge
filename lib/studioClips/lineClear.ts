@@ -128,19 +128,30 @@ export function clearLines(given: Edl, words: Words): { edl: Edl; note: string |
 const NEAR_CARD_SEC = 1.5;
 
 /**
+ * Whether a graphic the viewer sees at the ending shows words that `shows` accepts: one still on as the ending card
+ * comes in, or that ended a moment before (where the card would come in, when the cut has none). Only graphics that
+ * are in the cut and drawn count: one earlier in the video, or keyed to a word that was cut, does not. Pure.
+ */
+export function graphicAtEnding(edl: Edl, words: Words, shows: (text: string) => boolean): boolean {
+  if (!edl.segments.length) return false;
+  const from = timeline(edl).durationSec - END_CARD_SEC - NEAR_CARD_SEC;
+  return sceneSpans(edl, words, edl.fps).some((sp) => drawn(edl, sp) && (sp.from + sp.durationInFrames) / edl.fps > from && shows(sceneWords(sp.scene)));
+}
+
+/**
  * The ask is shown once at the ending. When a graphic that is on as the ending card comes in (or ended a moment
  * before) already shows the card's ask, the card's ask is taken out: the same words twice, in two typefaces, read as
  * a mistake (both founder ads of 2026-12-21). The graphic stays, because it is the designed one. A card with a place
- * on it keeps the place. Returns the same object and no note when nothing changed. Pure.
+ * or a website on it keeps them: only the ask goes. A card that says more than the graphic ("Comment SOCIA for 25%
+ * off") is left alone, so nothing said only there is lost. Returns the same object and no note when nothing changed. Pure.
  */
 export function oneEndingAsk(edl: Edl, words: Words): { edl: Edl; note: string | null } {
   const ask = bare(edl.endCard?.cta ?? ""), cardAt = cardTime(edl);
   if (ask.length < 6 || cardAt === Infinity) return { edl, note: null };
-  const shown = sceneSpans(edl, words, edl.fps).some((sp) => drawn(edl, sp) && (sp.from + sp.durationInFrames) / edl.fps > cardAt - NEAR_CARD_SEC && ` ${bare(sceneWords(sp.scene))} `.includes(` ${ask} `));
-  if (!shown) return { edl, note: null };
+  if (!graphicAtEnding(edl, words, (text) => ` ${bare(text)} `.includes(` ${ask} `))) return { edl, note: null };
   const { endCard, ...rest } = edl;
   const note = `the ending card's “${endCard!.cta}” taken out, because a graphic already shows it at the end`;
-  return { edl: endCard!.location ? { ...rest, endCard: { ...endCard!, cta: "" } } : (rest as Edl), note };
+  return { edl: endCard!.location.trim() || endCard!.site.trim() ? { ...rest, endCard: { ...endCard!, cta: "" } } : (rest as Edl), note };
 }
 
 function clearLinesOnly(given: Edl, words: Words): { edl: Edl; note: string | null } {

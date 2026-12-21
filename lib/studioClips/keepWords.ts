@@ -14,7 +14,8 @@ import { patternPicks, stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
 import { MAX_MOMENTS } from "./sceneFx";
-import { sceneSpans, sceneWords, type EdlScene } from "./scenes";
+import { sceneSpans, type EdlScene } from "./scenes";
+import { graphicAtEnding } from "./lineClear";
 import { captionPages, timeline } from "./timeline";
 import { captionStyle, LEGACY_STYLE } from "./style";
 import type { Edl, EdlSegment, TranscriptWord } from "./types";
@@ -376,21 +377,25 @@ export function commentWord(prompt: string | null | undefined, spellings: string
 }
 
 /**
- * Whether the cut already asks for that comment on screen: its end card, its closing lines, or a graphic that shows
- * the ask. A graphic counts since 2026-12-21: both founder ads of the OpenAI benchmark showed "Comment SOCIA" as a
- * designed graphic and again on the card, in another typeface, and the finished check kept putting the card back.
- * lineClear.ts oneEndingAsk takes the card out when the graphic is on at the ending.
+ * Whether the cut already asks for that comment on screen: its end card, its closing lines, or, when the cut's
+ * transcripts are given, a graphic the viewer sees at the ending that shows the ask. A graphic counts since
+ * 2026-12-21: both founder ads of the OpenAI benchmark showed "Comment SOCIA" as a designed graphic and again on the
+ * card, in another typeface, and the finished check kept putting the card back. Only at the ending, and only one that
+ * is in the cut (lineClear.ts graphicAtEnding): the same words five seconds in are not how the video ends. A graphic
+ * has to show the word "comment" and the word itself, each as a whole word.
  */
-export function endsOnComment(edl: Edl, word: string): boolean {
+export function endsOnComment(edl: Edl, word: string, words?: Record<string, TranscriptWord[] | null | undefined>): boolean {
   const asks = (t: string | undefined) => Boolean(t && /\bcomment/i.test(t) && t.toLowerCase().includes(word.toLowerCase()));
-  return asks(edl.endCard?.cta) || edl.text.some((t) => t.role === "cta" && asks(t.text)) || (edl.scenes ?? []).some((s) => asks(sceneWords(s)));
+  const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const shows = (t: string) => { const b = ` ${bare(t)} `; return b.includes(" comment ") && b.includes(` ${bare(word)} `); };
+  return asks(edl.endCard?.cta) || edl.text.some((t) => t.role === "cta" && asks(t.text)) || Boolean(words && graphicAtEnding(edl, words, shows));
 }
 
 /** The cut ending on the comment the person asked for: the bold end card, its ask "Comment <word>" in the brand's
  *  spelling, shown to the end (the theme's "no ending" or script lockup set aside by override). Null when nothing was asked or it is there. */
-export function withCommentEnding(edl: Edl, prompt: string | null | undefined, outro: string | undefined = undefined): Edl | null {
+export function withCommentEnding(edl: Edl, prompt: string | null | undefined, outro: string | undefined = undefined, words?: Record<string, TranscriptWord[] | null | undefined>): Edl | null {
   const word = commentWord(prompt, edl.spellings ?? []);
-  if (!word || endsOnComment(edl, word)) return null;
+  if (!word || endsOnComment(edl, word, words)) return null;
   const spelled = edl.spellings?.find((x) => x.toLowerCase() === word.toLowerCase()) ?? word;
   const overrides = (edl.theme?.overrides ?? {}) as { layout?: Record<string, unknown> };
   return {

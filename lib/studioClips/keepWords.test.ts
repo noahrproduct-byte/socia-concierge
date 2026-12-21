@@ -2,7 +2,7 @@
 // speech cut ("It's called SOCIA…"); the covered half had stretches of a small caption on black; a rubber stamp and a
 // script ending broke "clean black and white"; a cover's start read as a frozen shot. These pin the fixes.
 import { describe, expect, it } from "vitest";
-import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
+import { asksCleanLook, asksKeepAll, bareCovers, cleanLook, commentWord, coverBeats, endsOnComment, keepEveryWord, lookDrift, stageCaptions, uncarried, withCommentEnding, wordsCut } from "./keepWords";
 import { repairCut, technicalFindings } from "./finishedReview";
 import { renderPlan } from "./renderCheck";
 import { addScene, sanitizeScenes, withPictures, MAX_SCENES } from "./scenes";
@@ -297,5 +297,29 @@ describe("the ask is shown once at the ending", () => {
   it("a cut with no graphics is returned as it was", () => {
     const e = carded();
     expect(oneEndingAsk(e, words).edl).toBe(e);
+  });
+
+  it("a card with a website on it keeps the website", () => {
+    const r = oneEndingAsk(carded({ endCard: { location: "", site: "sociaos.com", cta: "Comment SOCIA" }, scenes: [graphic(total - 3)] as never }), words);
+    expect(r.edl.endCard).toMatchObject({ site: "sociaos.com", cta: "" });
+  });
+
+  it("the same words early in the video are not the ending: the finished check still adds the ask", () => {
+    const early = cut({ text: [], scenes: [graphic(5)] as never });
+    expect(endsOnComment(early, "SOCIA", words)).toBe(false);
+    expect(endsOnComment(cut({ text: [], scenes: [graphic(total - 3)] as never }), "SOCIA", words)).toBe(true);
+    // Without the transcripts nothing can be placed in time, so no graphic counts.
+    expect(endsOnComment(cut({ text: [], scenes: [graphic(total - 3)] as never }), "SOCIA")).toBe(false);
+    // The whole way through: asked to comment SOCIA, shown only five seconds in, the video still ends on the ask.
+    const asked = { ...early, brief: { prompt: "End by asking people to comment SOCIA" } } as Edl;
+    const r = repairCut(asked, review);
+    expect(r.edl.endCard?.cta).toBe("Comment SOCIA");
+  });
+
+  it("a graphic that only shares letters with the ask doesn't count", () => {
+    const near = (layers: string[]) => cut({ text: [], scenes: [{ ...graphic(total - 3), motion: { v: 1, dur: 2.8, layers: layers.map((text, i) => ({ id: `l${i}`, type: "text", text })) } }] as never });
+    expect(endsOnComment(near(["Comments", "SOCIA tips"]), "SOCIA", words)).toBe(false);
+    expect(endsOnComment(near(["Comment", "SOCIAL media"]), "SOCIA", words)).toBe(false);
+    expect(endsOnComment(near(["Comment “SOCIA”"]), "socia", words)).toBe(true);
   });
 });

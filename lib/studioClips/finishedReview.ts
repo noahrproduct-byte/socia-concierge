@@ -160,7 +160,7 @@ export function technicalFindings(edl: Edl, clips: ReviewClip[]): Finding[] {
   const staged = (edl.scenes ?? []).some((c) => c.beat);
   (staged ? uncarried(edl, talking) : bareCovers(edl, talking)).forEach((g, i) => out.push({ id: `cover-bare-${i + 1}`, area: "picture", text: `Nothing new on screen over the covered footage from ${r1(g.at)}s to ${r1(g.end)}s`, at: g.at }));
   const ask = commentWord(asked, edl.spellings ?? []);
-  if (ask && !endsOnComment(edl, ask)) out.push({ id: "comment-ending", area: "text", text: `You asked people to comment ${ask}, and the ending doesn't ask them to` });
+  if (ask && !endsOnComment(edl, ask, wordsOf(clips))) out.push({ id: "comment-ending", area: "text", text: `You asked people to comment ${ask}, and the ending doesn't ask them to` });
   if (asksCleanLook(asked)) {
     const drift = lookDrift(edl, resolveTheme(edl)?.layout.outro === "lockup");
     if (drift.length) out.push({ id: "look-drift", area: "text", text: `The clean look you asked for has ${drift.join(" and ")}` });
@@ -256,7 +256,7 @@ function repairRest(edl: Edl, clips: ReviewClip[], opts: RepairOpts = {}): { edl
   }
   // The comment the person asked for, as the ending: after the look is settled, so it is the bold card.
   if (findings.some((f) => f.id === "comment-ending")) {
-    const ended = withCommentEnding(out, out.brief ? storedAskedOf(out.brief) : null, resolveTheme(out)?.layout.outro);
+    const ended = withCommentEnding(out, out.brief ? storedAskedOf(out.brief) : null, resolveTheme(out)?.layout.outro, wordsOf(clips));
     if (ended) { out = ended; fixed.push(`the video ends on "${ended.endCard!.cta}"`); }
   }
   // Covered footage with nothing new on screen: the stage from the words said there (coverStage.ts), last, once
