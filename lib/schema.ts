@@ -110,6 +110,12 @@ export type Deliverable = {
   }[];
   /** Attached by the server after generation; not part of the model's schema. */
   evidenceUsed?: EvidenceUsed;
+  /**
+   * The stored findings (lib/intel/insightStore.ts) the writer was shown, by the id a post's observed line
+   * cites them with ("[F2]"), so a finding can name the posts it shaped (lib/intel/findingUse.ts). Attached
+   * by the server after generation; not part of the model's schema. Plans before 2026-12-21 lack it.
+   */
+  findingsUsed?: import("./intel/findingUse").FindingRef[];
   /** How many seconds building this plan took (lib/planGenerate.ts), for the next plan's time estimate. Not part of the model's schema. */
   buildSeconds?: number;
 };
@@ -165,8 +171,8 @@ export type PlanBeat = { label: string; from: number; to: number; show: string; 
 /**
  * A planned post's evidence in three kinds that are never mixed. `observed`
  * lines restate numbers from the evidence and each names the id it comes from
- * (P# for the account's own posts, R# for niche Reels); SOCIA drops any that
- * doesn't. `basis` is "thin" when there is too little of the account's own data
+ * (P# for the account's own posts, R# for niche Reels, F# for a stored finding);
+ * SOCIA drops any that doesn't. `basis` is "thin" when there is too little of the account's own data
  * to stand on, and "experiment" when the post is a test.
  */
 export type EvidenceSplit = { observed: string[]; reading: string; expect: string; basis: "data" | "thin" | "experiment" };

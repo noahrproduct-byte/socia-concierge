@@ -62,7 +62,7 @@ export function parsePlanJson(text: string): unknown {
 export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evidence | null): Deliverable["weeklyPlan"][number] {
   const proven = evidence?.proven ?? [];
   const own = evidence?.ownPosts ?? [];
-  const known = new Set([...own.map((o) => o.id), ...proven.map((r) => r.id)]);
+  const known = new Set([...own.map((o) => o.id), ...proven.map((r) => r.id), ...(evidence?.findings ?? []).map((f) => f.ref)]);
   const cited = (p as { ownRefs?: unknown }).ownRefs;
   const ownPosts = Array.isArray(cited) ? own.filter((o) => cited.some((c) => typeof c === "string" && c.trim().toUpperCase() === o.id)).slice(0, 4) : [];
   const { ownRefs: _drop, ...rest } = p as typeof p & { ownRefs?: unknown };
@@ -166,6 +166,8 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
   }
   // Record what the plan was built from, so the report and history can say so.
   if (evidence) data.evidenceUsed = { ...evidence.used, references: data.weeklyPlan.filter((p) => p.ref).length };
+  // The stored findings behind the F# ids its posts may cite, so Home can name the posts a finding shaped (lib/intel/findingUse.ts).
+  if (evidence?.findings?.length) data.findingsUsed = evidence.findings;
   return data;
 }
 
