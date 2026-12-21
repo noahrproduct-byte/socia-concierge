@@ -5,7 +5,8 @@ Status: **P0 approved by Noah 2026-12-20 with the proposed defaults for D1 to D8
 - R0.1 reference breakdown sees the whole video: DONE (9de65f58). No `REF_FRAMES` switch: the picker runs in the browser, so rollback is reverting the commit.
 - R0.3 bait and weak evidence: DONE (0b2d9a23). Not done: a "fewer examples, and why" line in the UI.
 - R0.2 frame reads say why they failed: DONE (9de5fb8a). Reasons in lib/nicheScan/frameFailures.ts; trend watch error text "Video frames couldn't be read (<reason>)." (frameFailureOf reads it back); scan counts.frameFailures in the sealed state. lib/intel/reelRead.ts still uses plain reelFrames (no reason kept there).
-- R0.6 research status page: next. Then R0.5 (model check ships switched off; its paid evaluation is not run, no new spending overnight).
+- R0.6 research status page: DONE (d488a942, 86c39c18). /admin/research (admins only, read only); sample view at /dev/research-lab (development only).
+- R0.5 relevance check v1: PARTLY DONE (77d3753a). Stage A code checks and Stage B's parser and decision rule, all behind RELEVANCE_CHECK (off). With it on, the niche scan leaves out Instagram accounts that fail Stage A. NOT done: Stage B's model call (needs the paid evaluation and a budget from Noah), auto-pick and Trending wiring, writing verdicts to discovered_accounts (needs supabase/relevance-check.sql run), a brand language source (the scan passes the niche text, which is usually too short, so the language check rarely applies).
 - Tests: run with --testTimeout=60000; the machine's load (35 to 45) times out heavy suites at the 5 s default. Full tsc passed after R0.1 (about 8 minutes).
 
 Original status: proposal. No code, prompts, switches, tables or production data were changed to write it, and no paid calls were made.
