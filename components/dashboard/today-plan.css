@@ -30,3 +30,4 @@
   .tdy-soon li { grid-template-columns: minmax(0, 1fr) auto; }
   .tdy-soon-day { grid-column: 1 / -1; }
 }
+.tdy-soon-head .s-link { font-size: var(--fs-meta); }
