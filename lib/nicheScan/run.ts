@@ -16,7 +16,7 @@
 // (SCAN_CAPS), never in the row's attempts, created_at or status.
 
 import { frameFailureCounts } from "./plan";
-import { withHistory } from "./playbookHistory";
+import { historyForPrompt, libraryReadOn, withHistory } from "./playbookHistory";
 import { detectLanguage, relevanceCheckOn, stageA } from "../research/relevance";
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
@@ -852,7 +852,8 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
 /** The playbook as prompt text for the editor, ideas and plans; "" when there is none. */
 export async function playbookText(client: Supa, scopeId: string): Promise<string> {
   const { playbook } = await readStoredPlaybook(client, scopeId);
-  return playbookPrompt(playbook);
+  // With LIBRARY_READ on, each format says how long it has held up (lib/nicheScan/playbookHistory.ts). Off: as before.
+  return playbookPrompt(playbook, libraryReadOn() ? historyForPrompt(playbook) : {});
 }
 
 /**

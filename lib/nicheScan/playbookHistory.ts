@@ -107,3 +107,27 @@ export function playbookTrends(p: PlaybookWithHistory | null): { formats: Patter
   const now = new Set((p.formats ?? []).map((f) => f.key));
   return { formats, dropped: last ? last.formats.filter((f) => !now.has(f.key)) : [], scans: history.length + 1 };
 }
+
+/** LIBRARY_READ is "1": prompts say how long a format has held up (research plan R1.7). Off, every prompt is as it was. */
+export const libraryReadOn = (): boolean => process.env.LIBRARY_READ?.trim() === "1";
+
+/**
+ * What the playbook's prompt adds about history: for each format, how many scans in a row it has been found and
+ * since when, or that it is new; and the formats that dropped out. It states what was found, never why. Empty
+ * when there is no history, so a first playbook reads exactly as before.
+ */
+export function historyForPrompt(p: PlaybookWithHistory | null): { history?: (key: string) => string; dropped?: string[] } {
+  const t = playbookTrends(p);
+  if (t.scans < 2) return {};
+  const by = new Map(t.formats.map((f) => [f.key, f]));
+  return {
+    history: (key) => {
+      const f = by.get(key);
+      if (!f) return "";
+      if (f.state === "new") return "; new in this scan";
+      if (f.state === "back") return `; back after missing the scan before, first found ${f.firstSeen.slice(0, 10)}`;
+      return `; found in ${f.scansInARow} scans running, since ${f.firstSeen.slice(0, 10)}`;
+    },
+    dropped: t.dropped.map((d) => d.label),
+  };
+}

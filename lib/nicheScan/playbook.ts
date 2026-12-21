@@ -229,16 +229,18 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : null);
  * planner: only what the Reels support, with counts and dates. Empty when
  * nothing repeated.
  */
-export function playbookPrompt(p: Playbook | null): string {
+export function playbookPrompt(p: Playbook | null, opts: { history?: (key: string) => string; dropped?: string[] } = {}): string {
   if (!p || !patternCount(p)) return "";
+  const held = (key: string) => opts.history?.(key) ?? "";
   const range = p.scanned.from && p.scanned.to ? `, posted ${day(p.scanned.from)} to ${day(p.scanned.to)}` : "";
   const lines = [
     `What goes viral in this niche (SOCIA studied ${p.scanned.studied} real Reels and Shorts from ${p.scanned.accounts} accounts${range}; read ${day(p.builtAt)}):`,
-    ...p.formats.slice(0, 4).map((f) => `- Format that took off: ${f.label} (${f.reels} Reels, ${f.accounts} accounts${times(f.medianMultiplier)}).`),
+    ...p.formats.slice(0, 4).map((f) => `- Format that took off: ${f.label} (${f.reels} Reels, ${f.accounts} accounts${times(f.medianMultiplier)}${held(f.key)}).`),
     ...p.texts.slice(0, 4).map((t) => `- Proven on-screen text: "${t.template}" (${t.reels} Reels, ${t.accounts} accounts; for example "${t.examples[0]}").`),
     ...p.hooks.slice(0, 3).map((t) => `- Opening line that worked: "${t.template}" (${t.reels} Reels, ${t.accounts} accounts).`),
     ...p.ctas.slice(0, 3).map((c) => `- Call to action that worked: ${c.label} (${c.reels} Reels, ${c.accounts} accounts).`),
     ...p.avoid.slice(0, 2).map((a) => `- Did badly for its own accounts: ${a.label} (${a.reels} Reels, ${a.accounts} accounts${times(a.medianMultiplier)}).`),
+    ...(opts.dropped?.length ? [`- No longer found since the scan before: ${opts.dropped.slice(0, 3).join(", ")}.`] : []),
     "Use one of these proven on-screen text formats when it fits the footage, filled in with what the footage really shows; keep text to one or two lines. Never claim the video will go viral.",
   ];
   return lines.join("\n");

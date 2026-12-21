@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { HISTORY_MAX, playbookTrends, readHistory, snapshotOf, withHistory } from "./playbookHistory";
+import { HISTORY_MAX, historyForPrompt, playbookTrends, readHistory, snapshotOf, withHistory } from "./playbookHistory";
+import { playbookPrompt } from "./playbook";
 import type { Pattern, Playbook } from "./playbook";
 
 const fmt = (key: string, mult: number | null = 2): Pattern => ({ key, label: key.replace("_", " "), reels: 4, accounts: 3, medianMultiplier: mult, evidence: [{ id: "R1", url: "https://www.instagram.com/reel/abc/", account: "@a", platform: "instagram", multiplier: 2, views: 1, basis: "views", publishedAt: null }] });
@@ -53,5 +54,18 @@ describe("a playbook remembers the ones before it", () => {
     expect(t.formats[0].previousMultiplier).toBe(2);
     expect(t.dropped.map((d) => d.key)).toEqual(["pov"]);
     expect(playbookTrends(book(1, ["process"])).formats[0]).toMatchObject({ state: "new", scansInARow: 1 });
+  });
+  it("leaves the prompt as it was without history, and adds how long each format has held up with it", () => {
+    const first = book(1, ["process", "list"]);
+    expect(playbookPrompt(first, historyForPrompt(first))).toBe(playbookPrompt(first));
+    let p: Playbook = withHistory(book(8, ["process", "pov"]), first);
+    p = withHistory(book(15, ["process", "list", "reaction"]), p);
+    expect(playbookPrompt(p, {})).toBe(playbookPrompt(p));
+    const text = playbookPrompt(p, historyForPrompt(p));
+    expect(text).toContain("process (4 Reels, 3 accounts, median 2× their usual; found in 3 scans running, since 2026-11-01)");
+    expect(text).toContain("; back after missing the scan before, first found 2026-11-01)");
+    expect(text).toContain("reaction (4 Reels, 3 accounts, median 2× their usual; new in this scan)");
+    expect(text).toContain("- No longer found since the scan before: pov.");
+    expect(text.split("\n").length).toBe(playbookPrompt(p).split("\n").length + 1);
   });
 });
