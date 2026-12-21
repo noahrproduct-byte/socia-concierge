@@ -675,6 +675,16 @@ because a brief cut is never held to it; the record works that out itself (secti
 pass the knowledge block's own omissions (`block`) and, where no package came, why: `off`, `timed_out` or `failed`
 (`knowledgeForCut`'s `onNull`); a package read with nothing to show passes no reason.
 
+**Where the reading of the person's words is asked for.** Inside the cut's own answer (the `decision` field), except
+with `STUDIO_CRAFT` on as well: there it is sent in a small call of its own beside the cut, at the same time, with the
+same rules and schema (`analysis.ts` `decisionApart`, `readDecision`; task `studio_decision`, Sonnet at low effort,
+about one cent on the founder ad brief). The API compiles an answer's schema into a grammar with a size limit, and the
+director's and the craft guide's fields alone sit right at it: measured 2026-12-20 with small probes, one more field
+of any type went over, and the founder ad failed in production with "The compiled grammar is too large". If that call
+fails the cut carries no `decision` field and the step reads the words with its own readers, as for any answer without
+it. Noah chose the separate call over leaving the reading out (2026-12-20). `lib/studioClips/decisionApart.test.ts`
+holds every switch combination to the largest answer that compiled.
+
 **The switch.** A cut uses the step only when `CREATIVE_DECISION_ENGINE` is exactly `1` on the server AND the editing
 knowledge rollout is on for the brand's owner: `decisionStepFor` in `lib/editingKnowledge/cut.ts` asks the same function
 the package does (`editingKnowledgeFor` in `flag.ts`: `EDITING_KNOWLEDGE=1` and the owner on
