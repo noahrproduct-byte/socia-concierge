@@ -182,10 +182,25 @@ export function modelOverrides(raw = process.env.SOCIA_MODEL_OVERRIDES): Partial
   return out;
 }
 
+/**
+ * The video editor's steps: the only tasks that may run on one of OpenAI's models (Noah, 2026-12-21, the hybrid of
+ * the stage 2 benchmark; lib/ai/openaiBridge.ts sends them). Every other task works on material the privacy policy
+ * says goes to Anthropic only (posts, comments, analytics, a connected YouTube channel), so a gpt-* model set for
+ * one of them is ignored and the task stays on its Claude model.
+ */
+export const OPENAI_TASKS: readonly TaskId[] = ["studio_edl", "studio_decision", "studio_review", "studio_visuals", "studio_instruct", "motion_explore", "motion_pick", "motion_execute", "motion_review", "studio_make_review"];
+
+let warnedOpenAi = "";
 /** The model a task runs on now: SOCIA_MODEL_OVERRIDES, then the task's variable, then its base. */
 export function taskModel(id: TaskId): string {
   const s = aiTask(id);
-  return modelOverrides()[id] ?? env(s.env) ?? (s.base === "main" ? mainModel() : fastModel());
+  const base = s.base === "main" ? mainModel() : fastModel();
+  const picked = modelOverrides()[id] ?? env(s.env) ?? base;
+  if (/^gpt-/i.test(picked) && !OPENAI_TASKS.includes(id)) {
+    if (warnedOpenAi !== `${id}:${picked}`) { warnedOpenAi = `${id}:${picked}`; console.warn(`[ai] ${id} can't run on ${picked}: only the video editor's steps go to OpenAI. Using ${base}.`); }
+    return base;
+  }
+  return picked;
 }
 
 /**
@@ -193,7 +208,8 @@ export function taskModel(id: TaskId): string {
  * the 5 family; models before it may not take effort, so an override to one of them gets nothing.
  */
 export function effortFor(model: string, effort: Effort = "high"): { effort?: Effort } {
-  return /^claude-(opus|sonnet|haiku|fable)-5/.test(model) ? { effort } : {};
+  // OpenAI's models take one too: the door to them (lib/ai/openaiBridge.ts) reads it from the request and sends it as theirs.
+  return /^claude-(opus|sonnet|haiku|fable)-5/.test(model) || /^gpt-/i.test(model) ? { effort } : {};
 }
 
 /** A task's effort for `model` (its resolved model), to spread into output_config; {} when the task sends none. */

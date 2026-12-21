@@ -21,6 +21,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { claudeMicros, hasListPrice, listPrice, CACHE_WRITE_1H_X } from "@/lib/aiSpend";
+import { claudeFallback, isOpenAiModel } from "@/lib/ai/openaiModels";
 import { cacheWriteSplit, type CostUnits } from "./core";
 import { CostRefused, guardMode, isCostRefused, later, releaseTicket, reserveFor, settleTicket, uncertainTicket, classifyFailure, type Ticket } from "./guard";
 
@@ -53,13 +54,17 @@ function promptSize(v: unknown, acc = { chars: 0, images: 0, cached: false }): t
   return acc;
 }
 
+type Card = ReturnType<typeof listPrice>;
+const dearer = (a: Card, b: Card): Card => ({ input: Math.max(a.input, b.input), output: Math.max(a.output, b.output), ...(b.long ? { long: b.long } : {}) });
+
 /** The most one request can cost (see the top of this file), in micro-dollars. Pure. */
 export function claudeEstimate(body: Body, opts: { allowRetry: boolean }): { micros: number; maxTokens: number; basis: string } {
   const model = body?.model ?? null;
   const maxTokens = Math.max(0, Number(body?.max_tokens) || 0);
   const size = promptSize([body?.system, body?.messages, body?.tools]);
   const tokensIn = Math.ceil(size.chars / 2) + size.images * IMAGE_TOKENS;
-  const card = listPrice(model);
+  // A step sent to OpenAI may be answered by the Claude model that stands in for it: the dearer of the two.
+  const card = isOpenAiModel(model) ? dearer(listPrice(model), listPrice(claudeFallback(model!))) : listPrice(model);
   const p = card.long && tokensIn > card.long.fromTokens ? card.long : card;
   const inX = size.cached ? CACHE_WRITE_1H_X : 1;
   const tools = Array.isArray(body?.tools) ? (body!.tools as { type?: unknown; max_uses?: unknown }[]) : [];

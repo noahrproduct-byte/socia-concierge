@@ -22,6 +22,12 @@ import { CREDIT_USD, MARGIN, MONTHLY_CREDITS, planCredits } from "./credits/conf
 
 /** USD per million input / output tokens, by model family. */
 const TOKEN_PRICES: { match: RegExp; input: number; output: number }[] = [
+  // OpenAI's models, for the tasks SOCIA_MODEL_OVERRIDES moves there (lib/ai/openaiBridge.ts). The prices the
+  // stage 2 benchmark's ledger used (2026-12-21). A cached read is priced at 0.1x here, above OpenAI's own rate.
+  { match: /^gpt-[\d.]+-astra/i, input: 8, output: 40 },
+  { match: /^gpt-[\d.]+-sol/i, input: 2, output: 10 },
+  { match: /^gpt-[\d.]+-terra/i, input: 1, output: 5 },
+  { match: /^gpt-[\d.]+-luna/i, input: 0.1, output: 0.5 },
   { match: /opus/i, input: 4, output: 20 },
   { match: /sonnet/i, input: 2, output: 10 },
   { match: /haiku/i, input: 0.1, output: 0.5 },

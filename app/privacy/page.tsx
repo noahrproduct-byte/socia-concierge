@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 18, 2026</p>
+      <p className="legal-date">Last updated: December 21, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -333,6 +333,17 @@ export default function PrivacyPage() {
           sent to Anthropic to produce the result. Competitor research also uses
           Anthropic&apos;s web search. Under Anthropic&apos;s commercial terms,
           this data is not used to train its models.
+        </li>
+        <li>
+          <b>OpenAI</b>: some steps of the video editor in Content Studio
+          (planning the cut, checking it, and designing its text and graphics),
+          when SOCIA runs them on OpenAI&apos;s models instead of Claude. Those
+          steps send what they need: still frames and transcripts of the clips
+          you upload, your request, your brand details and the editing style
+          SOCIA has learned from your videos. Nothing else in SOCIA is sent to
+          OpenAI. OpenAI&apos;s terms say data sent through its API is not used
+          to train its models unless the sender opts in, and SOCIA does not opt
+          in; OpenAI keeps it for up to 30 days to watch for misuse.
         </li>
         <li>
           <b>AssemblyAI</b>: speech-to-text for videos you analyze, caption,
