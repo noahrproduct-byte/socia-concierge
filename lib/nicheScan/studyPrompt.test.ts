@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 const create = vi.fn(async (_p: unknown) => ({ content: [{ type: "text", text: "{\"reels\":[]}" }] }));
 vi.mock("../anthropic", () => ({ anthropic: { messages: { create: (p: unknown) => create(p) } }, modelFor: () => "TEST", effortFor: () => ({}) }));
 vi.mock("../aiUsage", () => ({ recordAiUsage: () => undefined }));
-vi.mock("./frames", () => ({ reelFrames: async () => [] }));
+vi.mock("./frames", () => ({ reelFrames: async () => [], readReelFrames: async () => ({ frames: [], failure: "no_file", refreshed: false }) }));
 vi.mock("./editing", () => ({ measureEditing: async () => null }));
 
 const { studyBatch, templatesUserMessage, TEMPLATE_SYSTEM, QUOTED_DATA_RULE } = await import("./study");

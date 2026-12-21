@@ -15,6 +15,7 @@
 // read and paid call is counted in counters only the server writes
 // (SCAN_CAPS), never in the row's attempts, created_at or status.
 
+import { frameFailureCounts } from "./plan";
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
 import { SCAN_REFERENCES, deadlineIn, removeOldStartedReferences, removeStaleScanReferences, saveScanReferences, sweepOldStartedReferences, switchedOn } from "../editingKnowledge/references/save";
@@ -407,6 +408,7 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
       if (cacheSvc) await saveStudies(cacheSvc, watched, new Date());
       state.counts.watched = Object.keys(state.watched).length;
       state.counts.withFrames = Object.values(state.watched).filter((w) => (w as { read?: string }).read === "frames").length;
+      state.counts.frameFailures = frameFailureCounts(Object.values(state.watched));
       if (!nextBatch(studied).length) state.phase = "write";
       return state;
     }

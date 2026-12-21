@@ -62,37 +62,99 @@ export async function ffmpeg(): Promise<string | null> {
   return ffmpegPath;
 }
 
-/** One frame at `at` seconds as a small JPEG, or null. */
-function grab(bin: string, url: string, at: number): Promise<Buffer | null> {
+export { FRAME_FAILURES, isFrameFailure, type FrameFailure } from "./frameFailures";
+import { FRAME_FAILURES, isFrameFailure, type FrameFailure } from "./frameFailures";
+
+export type FrameRead = {
+  frames: Frame[];
+  /** Why no frame was read; null when at least one was. */
+  failure: FrameFailure | null;
+  /** True when the first link had expired and a fresh one was read. */
+  refreshed: boolean;
+};
+
+/** What one failed ffmpeg read means, from its error and what it wrote to stderr. Pure. */
+export function failureFromFfmpeg(err: { killed?: boolean; signal?: string | null; code?: unknown } | null, stderr: string): FrameFailure {
+  if (err?.killed || err?.signal === "SIGTERM" || /timed? ?out/i.test(stderr)) return "timeout";
+  if (/\b(?:403|410)\b|forbidden|URL signature expired|expired/i.test(stderr)) return "link_expired";
+  if (/\b404\b|not found/i.test(stderr)) return "not_found";
+  return "unreadable";
+}
+
+/** The most common failure of several reads; ties go to the earlier one in FRAME_FAILURES. Pure. */
+export function commonFailure(fs: FrameFailure[]): FrameFailure | null {
+  if (!fs.length) return null;
+  const n = new Map<FrameFailure, number>();
+  for (const f of fs) n.set(f, (n.get(f) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || FRAME_FAILURES.indexOf(a[0]) - FRAME_FAILURES.indexOf(b[0]))[0][0];
+}
+
+/** The text a failed watch keeps, with its reason in a form frameFailureOf reads back. Pure. */
+export const framesFailedText = (f: FrameFailure | null): string => `Video frames couldn't be read (${f ?? "unreadable"}).`;
+
+/** The reason in a failed watch's text; "unknown" for texts kept before reasons were (R0.2), null when it isn't a frame failure. Pure. */
+export function frameFailureOf(error: string | null | undefined): FrameFailure | "unknown" | null {
+  if (!error || !error.startsWith("Video frames couldn't be read")) return null;
+  const m = /\(([a-z_]+)\)\.?$/.exec(error);
+  return m && isFrameFailure(m[1]) ? m[1] : "unknown";
+}
+
+type Grab = { buf: Buffer | null; failure: FrameFailure | null };
+
+/** One frame at `at` seconds as a small JPEG, or why not. */
+function grab(bin: string, url: string, at: number): Promise<Grab> {
   return new Promise((resolve) => {
     execFile(
       bin,
       ["-hide_banner", "-loglevel", "error", "-ss", String(at), "-i", url, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
       { encoding: "buffer", timeout: FRAME_TIMEOUT_MS, maxBuffer: MAX_FRAME_BYTES * 2 },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         const buf = stdout as unknown as Buffer;
-        resolve(!err && buf && buf.length > 0 && buf.length <= MAX_FRAME_BYTES ? buf : null);
+        if (!err && buf && buf.length > 0 && buf.length <= MAX_FRAME_BYTES) return resolve({ buf, failure: null });
+        const said = Buffer.isBuffer(stderr) ? stderr.toString("utf8").slice(0, 2000) : String(stderr ?? "");
+        resolve({ buf: null, failure: err ? failureFromFfmpeg(err as { killed?: boolean; signal?: string | null }, said) : "unreadable" });
       },
     );
   });
 }
 
+async function readFile(video: URL, times: readonly number[]): Promise<{ frames: Frame[]; failure: FrameFailure | null }> {
+  const bin = await ffmpeg();
+  if (!bin) return { frames: [], failure: "no_ffmpeg" };
+  const grabs = await Promise.all(times.map((t) => grab(bin, video.toString(), t)));
+  const frames = grabs.flatMap((g, i) => (g.buf ? [{ media_type: "image/jpeg" as const, data: g.buf.toString("base64"), at: `${times[i]} s` }] : []));
+  return { frames, failure: frames.length ? null : commonFailure(grabs.map((g) => g.failure ?? "unreadable")) };
+}
+
 /**
- * Frames from inside one Reel or Short, in order; [] when none can be read.
- * Instagram: read from the video file at `times` (FRAME_TIMES unless given). YouTube: the three
- * frames YouTube publishes (hq1, hq2, hq3).
+ * Frames from inside one Reel or Short, in order, and why none could be read when that is so.
+ * Instagram: read from the video file at `times` (FRAME_TIMES unless given). When its link has expired and `fresh`
+ * is given, it is asked once for a fresh link (a Business Discovery read: a quota cost, no fee) and the read is tried
+ * once more. YouTube: the three frames YouTube publishes (hq1, hq2, hq3).
  */
-export async function reelFrames(r: { platform: string; url: string; video?: string | null }, times: readonly number[] = FRAME_TIMES): Promise<Frame[]> {
+export async function readReelFrames(
+  r: { platform: string; url: string; video?: string | null },
+  times: readonly number[] = FRAME_TIMES,
+  opts: { fresh?: () => Promise<string | null> } = {},
+): Promise<FrameRead> {
   if (r.platform === "youtube") {
     const id = youtubeId(r.url);
-    if (!id) return [];
+    if (!id) return { frames: [], failure: "no_id", refreshed: false };
     const imgs = await Promise.all(["hq1", "hq2", "hq3"].map((n) => coverImage(`https://i.ytimg.com/vi/${id}/${n}.jpg`)));
-    return imgs.flatMap((img, i) => (img ? [{ ...img, at: ["a quarter in", "halfway", "three quarters in"][i] }] : []));
+    const frames = imgs.flatMap((img, i) => (img ? [{ ...img, at: ["a quarter in", "halfway", "three quarters in"][i] }] : []));
+    return { frames, failure: frames.length ? null : "no_thumbs", refreshed: false };
   }
+  if (!r.video) return { frames: [], failure: "no_file", refreshed: false };
   const video = readableVideo(r.video);
-  if (!video) return [];
-  const bin = await ffmpeg();
-  if (!bin) return [];
-  const bufs = await Promise.all(times.map((t) => grab(bin, video.toString(), t)));
-  return bufs.flatMap((b, i) => (b ? [{ media_type: "image/jpeg" as const, data: b.toString("base64"), at: `${times[i]} s` }] : []));
+  if (!video) return { frames: [], failure: "bad_host", refreshed: false };
+  const first = await readFile(video, times);
+  if (first.failure !== "link_expired" || !opts.fresh) return { ...first, refreshed: false };
+  const again = readableVideo(await opts.fresh().catch(() => null));
+  if (!again || again.toString() === video.toString()) return { ...first, refreshed: false };
+  return { ...(await readFile(again, times)), refreshed: true };
+}
+
+/** Frames from inside one Reel or Short, in order; [] when none can be read (readReelFrames says why). */
+export async function reelFrames(r: { platform: string; url: string; video?: string | null }, times: readonly number[] = FRAME_TIMES): Promise<Frame[]> {
+  return (await readReelFrames(r, times)).frames;
 }
