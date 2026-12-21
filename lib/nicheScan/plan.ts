@@ -94,6 +94,8 @@ export type ScanCounts = {
   reused?: number;
   /** Patterns the playbook kept. */
   patterns: number;
+  /** Instagram accounts read but left out by the relevance check's code checks (R0.5, only with RELEVANCE_CHECK on). */
+  notRelevant?: number;
   /** Of the studied ones without frames, why the frames couldn't be read (R0.2); absent on scans before reasons. */
   frameFailures?: Partial<Record<FrameFailure, number>>;
 };

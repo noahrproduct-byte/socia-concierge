@@ -109,7 +109,7 @@ const watchedReel = z.object({
 
 const counts = z.object({
   accounts: count, accountsRead: count, reelsRead: count, proven: count, toWatch: count, watched: count,
-  withFrames: count.optional(), reused: count.optional(), patterns: count,
+  withFrames: count.optional(), reused: count.optional(), notRelevant: count.optional(), patterns: count,
   frameFailures: z.object(Object.fromEntries(FRAME_FAILURES.map((f) => [f, count.optional()])) as Record<(typeof FRAME_FAILURES)[number], z.ZodOptional<typeof count>>).strict().optional(),
 }).strict();
 

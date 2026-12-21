@@ -16,6 +16,7 @@
 // (SCAN_CAPS), never in the row's attempts, created_at or status.
 
 import { frameFailureCounts } from "./plan";
+import { detectLanguage, relevanceCheckOn, stageA } from "../research/relevance";
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
 import { SCAN_REFERENCES, deadlineIn, removeOldStartedReferences, removeStaleScanReferences, saveScanReferences, sweepOldStartedReferences, switchedOn } from "../editingKnowledge/references/save";
@@ -336,7 +337,19 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         if (!res?.enabled) {
           if (!state.notes.some((n) => n.startsWith("Instagram"))) state.notes.push("Instagram accounts couldn't be read: SOCIA needs a connected Facebook Page or its research account.");
         } else {
-          const accounts: TrendAccount[] = res.competitors.filter((c) => c.found).map((c) => ({ platform: "instagram", name: (c.displayName ?? `@${c.handle}`).trim(), handle: c.handle, avatar: c.profilePicture ?? null, posts: igPosts(c) }));
+          // With RELEVANCE_CHECK on, accounts that fail the free code checks (inactive, mostly bait, another language)
+          // aren't studied (lib/research/relevance.ts, R0.5). Off, every found account is read as before.
+          const brandLanguage = relevanceCheckOn() ? detectLanguage(state.niche) : null;
+          const found = res.competitors.filter((c) => c.found).filter((c) => {
+            if (!relevanceCheckOn()) return true;
+            const a = stageA(
+              { handle: c.handle, name: c.displayName ?? null, bio: c.biography ?? null, posts: (c.media ?? []).map((m) => ({ caption: m.caption, publishedAt: m.timestamp, views: m.views ?? null, format: m.mediaType })) },
+              { now, brandLanguage, dismissed: null, isOwn: () => false },
+            );
+            if (!a.pass) state.counts.notRelevant = (state.counts.notRelevant ?? 0) + 1;
+            return a.pass;
+          });
+          const accounts: TrendAccount[] = found.map((c) => ({ platform: "instagram", name: (c.displayName ?? `@${c.handle}`).trim(), handle: c.handle, avatar: c.profilePicture ?? null, posts: igPosts(c) }));
           state.counts.accountsRead += accounts.length;
           state.reels = mergeReels(state.reels, rankTrendingReels(accounts, [], now).filter(reelFits));
         }
