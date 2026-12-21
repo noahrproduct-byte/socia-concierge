@@ -162,16 +162,23 @@ describe("the rest of the making, on a post handed to the member (Noah, 2026-12-
   const stored = [item("A"), item("B")];
   const mine = [{ itemId: "A", shot: -1 }];
   it("puts a handed post on the Calendar and keeps its edited mark, never another post's", () => {
-    const r = mergeMemberFootage(stored, [{ ...item("A"), decision: { status: "approved" }, made: "edited" } as Item, item("B")], mine);
+    const at = "2026-12-21T10:00:00Z";
+    const r = mergeMemberFootage(stored, [{ ...item("A"), decision: { status: "approved", at }, made: { step: "edited", at } }, item("B")], mine);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.weeklyPlan[0]).toMatchObject({ decision: { status: "approved" }, made: "edited" });
-    const other = mergeMemberFootage(stored, [item("A"), { ...item("B"), decision: { status: "approved" } } as Item], mine);
+    expect(r.weeklyPlan[0]).toMatchObject({ decision: { status: "approved", at }, made: { step: "edited", at } });
+    const other = mergeMemberFootage(stored, [item("A"), { ...item("B"), decision: { status: "approved", at } }], mine);
     expect(other).toEqual({ ok: false, error: PLAN_COPY.footageOnly });
   });
+  it("leaves the post's marks to the whole video's person: a shot's person can't change them", () => {
+    const at = "2026-12-21T10:00:00Z";
+    const marked: Item[] = [{ ...item("A"), made: { step: "edited", at } }, item("B")];
+    expect(mergeMemberFootage(marked, [item("A"), item("B")], [{ itemId: "A", shot: 0 }])).toEqual({ ok: false, error: PLAN_COPY.footageOnly });
+  });
   it("never lets a member skip a handed post or undo a skip", () => {
-    expect(mergeMemberFootage(stored, [{ ...item("A"), decision: { status: "rejected" } } as Item, item("B")], mine).ok).toBe(false);
-    const skipped = [{ ...item("A"), decision: { status: "rejected" } } as Item, item("B")];
+    const at = "2026-12-21T10:00:00Z";
+    expect(mergeMemberFootage(stored, [{ ...item("A"), decision: { status: "rejected", at } }, item("B")], mine).ok).toBe(false);
+    const skipped: Item[] = [{ ...item("A"), decision: { status: "rejected", at } }, item("B")];
     expect(mergeMemberFootage(skipped, [item("A"), item("B")], mine).ok).toBe(false);
   });
 });

@@ -1254,7 +1254,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         !post.animated && planId && mineOn(post.id).length > 0 && (
                           <>
                             <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
-                            {stage === 3 && !onCalendar(i) && <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and save it as a draft"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>}
+                            {stage === 3 && !onCalendar(i) && wholeMine(post.id) && <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and save it as a draft"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>}
                           </>
                         )
                       ) : post.animated ? (

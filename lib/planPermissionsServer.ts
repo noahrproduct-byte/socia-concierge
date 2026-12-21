@@ -10,6 +10,7 @@ import { sameShot } from "./teamWork";
 import { teamWorkFor } from "./teamWorkServer";
 import { PLAN_COPY, mayChangePlan, planForWeek, targetWeek, weekLabel, type Assignment, type FootageAccess } from "./planPermissions";
 import { createServiceClient } from "./supabase/service";
+import { getEntitlements, canUseFeature } from "./entitlements";
 import { isMissingTable } from "./aiStudio/auth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -157,7 +158,14 @@ export async function plansHandedOut(ctx: Ctx, planIds: string[]): Promise<Set<s
   if (!svc) return null;
   const { data, error } = await svc.from("plan_tasks").select("plan_id").eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).in("plan_id", planIds);
   if (error) return isMissingTable(error) ? new Set() : null;
-  return new Set(((data ?? []) as { plan_id: string }[]).map((r) => r.plan_id));
+  const rows = (data ?? []) as { plan_id: string }[];
+  if (!rows.length) return new Set();
+  // Old hand-outs on a plan without the team feature (the owner moved to a plan without it) count as none, as the
+  // rest of team work does (lib/teamWorkServer.ts teamWorkFor). An entitlement read that fails is not "off": null.
+  const ent = await getEntitlements(svc, ctx.ownerId).catch(() => null);
+  if (!ent) return null;
+  if (!canUseFeature(ent, "team")) return new Set();
+  return new Set(rows.map((r) => r.plan_id));
 }
 /** One plan: whether anything on it is handed out; null when that can't be read. */
 export async function planHandedOut(ctx: Ctx, planId: string): Promise<boolean | null> {

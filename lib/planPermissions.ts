@@ -50,7 +50,7 @@ export function weekLabel(week: number): string {
 
 /** Fields of a plan post a member adds footage through. Everything else on a protected plan stays as stored. */
 const FOOTAGE_FIELDS = new Set(["footage", "built"]);
-/** The rest of a Member's making (lib/planEditRole.ts, D5), allowed on a post handed to them (Noah, 2026-12-21): the
+/** The rest of a Member's making (lib/planEditRole.ts, D5), allowed on a post handed whole to them (Noah, 2026-12-21): the
  *  filmed and edited marks, hiding an "already posted" suggestion, and putting it on the Calendar as a draft. */
 const MAKING_FIELDS = new Set(["made", "postedDismissed", "decision"]);
 const statusOf = (d: unknown) => (d && typeof d === "object" ? (d as { status?: unknown }).status : undefined);
@@ -121,12 +121,12 @@ export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assig
     // The post's footage project: set once, by whoever first adds footage; a member never swaps or clears it.
     if (canon(s.footage) !== canon(n.footage) && (whole || shots.size) && !s.footage && n.footage) next = { ...next, footage: n.footage };
     if (canon(s.built) !== canon(n.built) && whole) next = { ...next, built: n.built };
-    // The rest of the making, on a post handed to them; on any other post a change to it is refused, as before.
-    const handed = whole || shots.size > 0;
+    // The rest of the making, by the person the whole video was handed to (as `built`): a shot's person never changes
+    // the post's marks, so they can't undo the video person's. On any other post a change to it is refused, as before.
     for (const f of MAKING_FIELDS) {
       const was = (s as Record<string, unknown>)[f], now = (n as Record<string, unknown>)[f];
       if (canon(was) === canon(now)) continue;
-      if (!handed || (f === "decision" && !decisionOk(now, was))) return { ok: false, error: PLAN_COPY.footageOnly };
+      if (!whole || (f === "decision" && !decisionOk(now, was))) return { ok: false, error: PLAN_COPY.footageOnly };
       const { [f]: _old, ...rest } = next as Record<string, unknown>;
       void _old;
       next = (now === undefined ? rest : { ...rest, [f]: now }) as Item;

@@ -43,6 +43,11 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => dbClient() }
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => dbClient() }));
 vi.mock("@/lib/context", async (orig) => ({ ...(await orig<typeof import("@/lib/context")>()), resolveContext: async () => ctxFor(role) }));
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: async () => null }));
+// The team feature follows teamOn, as teamWorkFor does above (plansHandedOut reads it on its own).
+vi.mock("@/lib/entitlements", async (orig) => {
+  const real = await orig<typeof import("@/lib/entitlements")>();
+  return { ...real, getEntitlements: async () => ({ plan: "pro" }) as unknown as Awaited<ReturnType<typeof real.getEntitlements>>, canUseFeature: (e: Parameters<typeof real.canUseFeature>[0], f: Parameters<typeof real.canUseFeature>[1]) => (f === "team" ? teamOn : real.canUseFeature(e, f)) };
+});
 vi.mock("@/lib/crossSite", () => ({ refuseCrossSite: () => null }));
 const startStepPlan = vi.fn(async () => ({ plan: { id: PLAN_ID, created_at: new Date().toISOString(), data: {} }, usage: null }));
 const editStep = vi.fn(async () => ({ id: PLAN_ID }));
@@ -182,6 +187,14 @@ describe("a member's footage on the owner's plan", () => {
     const r2 = await plansRoute.PATCH(post({ id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], concept: "Rewritten", footage: CLIP }] }, "PATCH"));
     expect(r2.status).toBe(403);
     expect(JSON.stringify(payloads)).not.toContain("Rewritten");
+  });
+  it("counts old hand-outs as none once the owner's plan has no team feature (the re-check's case)", async () => {
+    role = "member"; plans = ownersPlan(); teamOn = false; payloads.length = 0;
+    tasks = [{ plan_item_id: "item-other", shot: -1, shot_label: null, assignee_id: "someone-else" }];
+    const plansRoute = await import("./plans/route");
+    const r = await plansRoute.PATCH(post({ id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], footage: CLIP }] }, "PATCH"));
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(payloads)).toContain(CLIP);
   });
   it("refuses a Member's footage on a post not handed to them once something on the plan is handed out", async () => {
     // Another post on the plan is handed out, so this post's footage is not the Member's to add. (The test database
