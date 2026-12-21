@@ -394,6 +394,7 @@ export default async function DashboardPage({
     calendar,
     planWeek,
     tasks: mine.tasks,
+    tasksStaged: "stages" in mine ? Boolean(mine.stages) : false,
     plan: latestPlan && planRows.length ? { id: latestPlan.id, items: latestPlan.data.weeklyPlan, rows: planRows } : null,
     // Growth opportunities: the saved profile against the account's own posts, in code (no platform call, no model).
     opportunities: opportunitiesFrom(await profileP, media, profile?.brand_detail ?? null),

@@ -100,6 +100,8 @@ export type DashboardData = {
   planWeek?: PlanDayItem[] | null;
   /** Plan posts handed to the viewer to film (lib/teamWorkServer); empty without a team. */
   tasks?: MyTask[];
+  /** whether tasks have stages yet (supabase/team-assignments.sql): Send for review and the review need them */
+  tasksStaged?: boolean;
   /** The latest plan's videos still on the way, for the "Your plan" rows; null when there are none. */
   plan?: { id: string; items: unknown[]; rows: PlanRow[] } | null;
   /** Growth opportunities from the accounts the brand learns from (lib/intel/opportunities.ts), best first. */
@@ -452,7 +454,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       {/* ---- plan posts handed to you ---------------------------------------------- */}
       {(d.tasks?.length ?? 0) > 0 && (
         <Reveal index={next()}>
-          <YourTasks tasks={d.tasks!} />
+          <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />
         </Reveal>
       )}
 

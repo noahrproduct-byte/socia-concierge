@@ -291,7 +291,7 @@ async function notifyStage(svc: Supa, ctx: Ctx, task: PlanTask): Promise<void> {
       evidence: {}, entityRef: planRef,
     }))
     : task.stage === "needs_changes" ? toAssignee.map((rid) => ({
-      type: "team", platform: "", severity: "warn", recipientId: rid, fingerprint: `task:${task.id}:changes:${rid}:${at}`,
+      type: "team", platform: "", severity: "warning", recipientId: rid, fingerprint: `task:${task.id}:changes:${rid}:${at}`,
       title: `More footage needed: “${task.title}”`,
       body: `${who} asked for changes to ${workWords(task)}${task.reviewNote ? `: “${task.reviewNote.slice(0, 200)}”` : "."} It's on Home.`,
       evidence: {}, entityRef: "/dashboard#your-tasks",
@@ -570,9 +570,10 @@ export async function teamActivity(svc: Supa, ctx: Ctx, days = 30): Promise<Acti
 }
 
 /** Open tasks for the viewer, for the Dashboard, with each plan post's filming direction. */
-export async function myTasks(ctx: Ctx): Promise<{ tasks: MyTask[]; enabled: boolean }> {
+export async function myTasks(ctx: Ctx): Promise<{ tasks: MyTask[]; enabled: boolean; stages?: boolean }> {
   const svc = await teamWorkFor(ctx).catch(() => null);
   if (!svc) return { tasks: [], enabled: false };
+  const stages = await taskStagesEnabled(svc);
   // Sent back first, then the ones to film, then the ones waiting for review; the soonest due first within each.
   const order = (t: PlanTask) => (t.stage === "needs_changes" ? 0 : t.stage === "footage_uploaded" ? 2 : 1);
   const tasks = (await listTasks(svc, ctx, { assigneeId: ctx.viewerId, status: "open", limit: 30 })).sort((a, b) => order(a) - order(b)).slice(0, 12);
@@ -584,6 +585,7 @@ export async function myTasks(ctx: Ctx): Promise<{ tasks: MyTask[]; enabled: boo
   }
   return {
     enabled: true,
+    stages,
     tasks: tasks.map((t) => {
       const items = plans.get(t.planId) ?? [];
       const i = items.findIndex((p) => p.id === t.itemId);

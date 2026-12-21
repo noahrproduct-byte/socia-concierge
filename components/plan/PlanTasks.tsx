@@ -1,18 +1,21 @@
 "use client";
 
-// Who films each plan post (lib/teamWorkServer). On every post of a saved
-// plan: the person it was handed to and the day to film it by, or, for the
-// owner and Admins of a workspace with more than one person, "Hand to
-// someone". The person gets a bell and the post on their Dashboard. The
-// server checks role, plan and workspace again on every change.
+// Who films each plan post, or each of its shots (lib/teamWorkServer). On every post of a saved plan: who has the
+// video and each shot, where each stands (lib/teamWork.ts stages), when footage came in, and, for the owner and
+// Admins of a workspace with more than one person, "Hand out filming" and the review (Approve, Ask for changes). The
+// person it's for sends it for review or completes it here or on Home. The server checks role, plan and workspace
+// again on every change. A task's stage is never the post's approval or publishing.
 
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, UserRound } from "lucide-react";
 import { Button, Field, Select, Input, Textarea } from "@/components/system";
-import { dueLabel, nextDateFor, TASK_NOTE_MAX, type Person, type PlanTask } from "@/lib/teamWork";
+import {
+  dueLabel, footageWhen, nextDateFor, stageGroup, stageLabel, taskWork, TASK_NOTE_MAX, TASK_REVIEW_MAX, WHOLE_VIDEO,
+  type Person, type PlanTask, type TaskStage,
+} from "@/lib/teamWork";
 import "../teamwork.css";
 
-export type PlanTasksState = { enabled: boolean; canAssign: boolean; people: Person[]; tasks: PlanTask[] };
+export type PlanTasksState = { enabled: boolean; canAssign: boolean; stages?: boolean; people: Person[]; tasks: PlanTask[] };
 
 /** One plan's tasks and who can take them; nothing while loading or without a team. */
 export function usePlanTasks(planId: string | null) {
@@ -34,93 +37,140 @@ async function send(url: string, method: string, body?: unknown): Promise<string
   return j?.error ?? "SOCIA couldn't save that. Try again.";
 }
 
+type Item = { id?: string; day: string; beats?: { label: string }[] };
+
 export function PlanTaskRow({ planId, item, state, reload }: {
   planId: string;
-  item: { id?: string; day: string };
+  item: Item;
   state: PlanTasksState;
   reload: () => Promise<void>;
 }) {
-  const task = state.tasks.find((t) => t.itemId === item.id) ?? null;
-  const [editing, setEditing] = useState(false);
+  const tasks = state.tasks.filter((t) => t.itemId === item.id).sort((a, b) => a.shot - b.shot);
+  const [form, setForm] = useState<{ shot: number; who: string; due: string; note: string; editing: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const others = state.people.filter((p) => !p.isYou);
-  const [who, setWho] = useState<string>("");
-  const [due, setDue] = useState<string>("");
-  const [note, setNote] = useState<string>("");
 
   if (!item.id) return null;
   // Handing a post to yourself alone isn't teamwork: the control waits for a second person.
   const offer = state.canAssign && others.length > 0;
-  if (!task && !offer) return null;
+  if (!tasks.length && !offer) return null;
 
-  const open = () => {
-    setWho(task?.assigneeId ?? others[0]?.userId ?? "");
-    setDue(task?.dueOn ?? nextDateFor(item.day) ?? "");
-    setNote(task?.note ?? "");
+  const shots = state.stages ? item.beats ?? [] : [];
+  const taken = new Set(tasks.map((t) => t.shot));
+  const choices = [WHOLE_VIDEO, ...shots.map((_, k) => k)].filter((k) => !taken.has(k));
+
+  const open = (t: PlanTask | null, shot: number) => {
+    setForm({ shot, who: t?.assigneeId ?? others[0]?.userId ?? "", due: t?.dueOn ?? nextDateFor(item.day) ?? "", note: t?.note ?? "", editing: Boolean(t) });
     setError(null);
-    setEditing(true);
   };
   const run = async (fn: () => Promise<string | null>) => {
     setBusy(true); setError(null);
     const err = await fn();
     if (err) setError(err);
-    else { setEditing(false); await reload(); }
+    else { setForm(null); await reload(); }
     setBusy(false);
   };
+  const what = (shot: number) => (shot < 0 ? "The whole video" : `Shot ${shot + 1}: ${shots[shot]?.label ?? ""}`.replace(/: $/, ""));
 
-  if (editing) {
-    return (
-      <form className="tw-assign" onSubmit={(e) => { e.preventDefault(); void run(() => send("/api/tasks", "POST", { planId, itemId: item.id, assigneeId: who, dueOn: due || null, note })); }}>
-        <div className="tw-assign-row">
-          <Field label="Who films it">
-            <Select value={who} onChange={(e) => setWho(e.target.value)} required>
-              {state.people.map((p) => <option key={p.userId} value={p.userId}>{p.label}</option>)}
-            </Select>
+  return (
+    <div className="tw-block">
+      {tasks.map((t) => <TaskLine key={t.id} t={t} state={state} busy={busy} onEdit={() => open(t, t.shot)} run={run} />)}
+      {form ? (
+        <form className="tw-assign" onSubmit={(e) => { e.preventDefault(); void run(() => send("/api/tasks", "POST", { planId, itemId: item.id, shot: form.shot, assigneeId: form.who, dueOn: form.due || null, note: form.note })); }}>
+          <div className="tw-assign-row">
+            {shots.length > 0 && !form.editing ? (
+              <Field label="What to film">
+                <Select value={String(form.shot)} onChange={(e) => setForm({ ...form, shot: Number(e.target.value) })}>
+                  {choices.map((k) => <option key={k} value={k}>{what(k)}</option>)}
+                </Select>
+              </Field>
+            ) : null}
+            <Field label="Who films it">
+              <Select value={form.who} onChange={(e) => setForm({ ...form, who: e.target.value })} required>
+                {state.people.map((p) => <option key={p.userId} value={p.userId}>{p.label}</option>)}
+              </Select>
+            </Field>
+            <Field label="Film by" optional>
+              <Input type="date" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} />
+            </Field>
+          </div>
+          {form.editing && shots.length > 0 && <p className="tw-sub-line">{what(form.shot)}</p>}
+          <Field label="Note for them" optional>
+            <Textarea rows={2} maxLength={TASK_NOTE_MAX} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Anything they should know, like when the shop is quiet" />
           </Field>
-          <Field label="Film by" optional>
-            <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Note for them" optional>
-          <Textarea rows={2} maxLength={TASK_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything they should know, like when the shop is quiet" />
-        </Field>
-        <div className="tw-actions">
-          <Button type="submit" variant="primary" size="sm" busy={busy} disabled={busy || !who}>{task ? "Save" : "Hand it over"}</Button>
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
-        </div>
-        {error && <p className="tw-err" role="alert">{error}</p>}
-      </form>
-    );
-  }
+          <div className="tw-actions">
+            <Button type="submit" variant="primary" size="sm" busy={busy} disabled={busy || !form.who}>{form.editing ? "Save" : "Hand it over"}</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setForm(null)}>Cancel</Button>
+          </div>
+          {error && <p className="tw-err" role="alert">{error}</p>}
+        </form>
+      ) : (
+        offer && choices.length > 0 && (
+          <div className="tw-line">
+            <Button size="sm" variant="secondary" onClick={() => open(null, choices[0])}><UserRound size={13} aria-hidden /> {shots.length ? "Hand out filming" : "Hand to someone"}</Button>
+          </div>
+        )
+      )}
+      {error && !form && <p className="tw-err" role="alert">{error}</p>}
+    </div>
+  );
+}
 
-  if (!task) {
-    return (
-      <div className="tw-line">
-        <Button size="sm" variant="secondary" onClick={open}><UserRound size={13} aria-hidden /> Hand to someone</Button>
-      </div>
-    );
-  }
+function TaskLine({ t, state, busy, onEdit, run }: {
+  t: PlanTask;
+  state: PlanTasksState;
+  busy: boolean;
+  onEdit: () => void;
+  run: (fn: () => Promise<string | null>) => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const person = state.people.find((p) => p.userId === t.assigneeId);
+  const who = person?.isYou ? "You" : person?.label ?? "Someone who left";
+  const dueAt = dueLabel(t.dueOn);
+  const done = stageGroup(t.stage) === "done";
+  const staged = Boolean(state.stages);
+  const mine = Boolean(person?.isYou);
+  const move = (stage: TaskStage, n?: string) => run(() => send(`/api/tasks/${t.id}`, "PATCH", { stage, ...(n ? { note: n } : {}) }));
+  const footage = footageWhen(t.footageAt);
 
-  const person = state.people.find((p) => p.userId === task.assigneeId);
-  const dueAt = dueLabel(task.dueOn);
-  const done = task.status === "done";
   return (
     <div className="tw-line">
       {done ? <CheckCircle2 size={14} aria-hidden className="tw-ok" /> : <UserRound size={14} aria-hidden />}
       <p>
-        {done
-          ? <>Filmed by <b>{person?.label ?? "someone who left"}</b>{task.postId ? ", footage added to a draft" : ""}.</>
-          : <>{person?.isYou ? <><b>You</b> film this.</> : <>Handed to <b>{person?.label ?? "someone who left"}</b>.</>}{dueAt ? <span className={dueAt.late ? "tw-late" : undefined}> {dueAt.text}.</span> : null}</>}
-        {task.note && !done && <span className="tw-note"> “{task.note}”</span>}
+        <b>{who}</b> {mine ? "film" : "films"} {taskWork(t).replace(/^Film /, "")}.
+        {" "}<span className={`tw-stage is-${t.stage}`}>{staged ? stageLabel(t.stage) : done ? "Filmed" : "Not filmed yet"}</span>.
+        {dueAt && !done ? <span className={dueAt.late ? "tw-late" : undefined}> {dueAt.text}.</span> : null}
+        {footage ? <span className="tw-note"> {footage}.</span> : null}
+        {t.postId ? <span className="tw-note"> Footage added to a draft.</span> : null}
+        {t.stage === "needs_changes" && t.reviewNote ? <span className="tw-note"> Asked for: “{t.reviewNote}”</span> : t.note && !done ? <span className="tw-note"> “{t.note}”</span> : null}
       </p>
-      {state.canAssign && !done && (
-        <span className="tw-actions">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={open}>Change</Button>
-          <Button size="sm" variant="ghost" busy={busy} disabled={busy} onClick={() => void run(() => send(`/api/tasks/${task.id}`, "DELETE"))}>Take back</Button>
-        </span>
+      <span className="tw-actions">
+        {state.canAssign && staged && t.stage === "footage_uploaded" && (
+          <>
+            <Button size="sm" variant="primary" busy={busy} disabled={busy} onClick={() => void move("approved")}>Approve footage</Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setAsking(true)}>Ask for changes</Button>
+          </>
+        )}
+        {state.canAssign && staged && t.stage === "approved" && <Button size="sm" variant="secondary" busy={busy} disabled={busy} onClick={() => void move("completed")}>Mark completed</Button>}
+        {mine && staged && t.footageAt && (t.stage === "assigned" || t.stage === "in_progress" || (t.stage === "needs_changes" && (!t.reviewedAt || Date.parse(t.footageAt) > Date.parse(t.reviewedAt)))) && (
+          <Button size="sm" variant="primary" busy={busy} disabled={busy} onClick={() => void move("footage_uploaded")}>Send for review</Button>
+        )}
+        {state.canAssign && !done && <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>Change</Button>}
+        {state.canAssign && !done && <Button size="sm" variant="ghost" busy={busy} disabled={busy} onClick={() => void run(() => send(`/api/tasks/${t.id}`, "DELETE"))}>Take back</Button>}
+      </span>
+      {asking && (
+        <form className="tw-done-note" onSubmit={(e) => { e.preventDefault(); void move("needs_changes", note).then(() => setAsking(false)); }}>
+          <Field label="What should change">
+            <Textarea rows={2} maxLength={TASK_REVIEW_MAX} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: film it closer to the counter, in daylight" required />
+          </Field>
+          <div className="tw-actions">
+            <Button type="submit" size="sm" variant="primary" busy={busy} disabled={busy || !note.trim()}>Send back</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
+          </div>
+        </form>
       )}
-      {error && <p className="tw-err" role="alert">{error}</p>}
     </div>
   );
 }

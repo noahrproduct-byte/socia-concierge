@@ -14,7 +14,6 @@ let nextId = 1;
 function query(table: string) {
   const filters: ((r: Row) => boolean)[] = [];
   let op: { kind: "select" } | { kind: "update"; patch: Row } | { kind: "insert"; rows: Row[] } | { kind: "delete" } = { kind: "select" };
-  let cols = "";
   let lim = Infinity;
   const rows = () => (tables[table] ??= []);
   const run = (): { data: unknown; error: unknown } => {
@@ -29,7 +28,7 @@ function query(table: string) {
     return { data: hit.slice(0, lim), error: null };
   };
   const b: Record<string, unknown> = {
-    select: (c = "") => { cols = c; return b; },
+    select: () => b,
     eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return b; },
     in: (k: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[k])); return b; },
     is: (k: string, v: unknown) => { filters.push((r) => (r[k] ?? null) === v); return b; },

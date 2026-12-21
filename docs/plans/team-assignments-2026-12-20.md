@@ -106,6 +106,6 @@ probe, and plans have no maker so members cannot change a plan made by someone e
 - [x] 2. SQL + DB tests: `supabase/team-assignments.sql`, `supabase/tests/teamAssignments.test.ts`.
 - [x] 3. Task stages and shot tasks on the server: `lib/teamWork.ts`, `lib/teamWorkServer.ts`, `/api/tasks*`, footage
   hook in `PATCH /api/plans`, bells, tests.
-- [ ] 4. Planner: hand out videos and shots, review, member read-only note.
-- [ ] 5. Home: Your assigned tasks.
+- [x] 4. Planner: hand out videos and shots, review, member read-only note.
+- [x] 5. Home: Your assigned tasks.
 - [ ] 6. Browser checks, tsc, eslint, full vitest, sentinel + qa, PR (not merged).

@@ -61,3 +61,18 @@
 .tw-ready p > svg { display: inline; vertical-align: -2px; margin-right: var(--sp-1); }
 /* A Calendar draft made from a planned video: that video's status (lib/planCalendar.ts). */
 .cal2-planstatus { color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+
+/* Filming tasks on a plan post: the video and each shot (lib/teamWork.ts stages). Text tone only, no badges. */
+.tw-block { display: flex; flex-direction: column; }
+.tw-block > .tw-line + .tw-line { border-top: 0; padding-top: var(--sp-1); }
+.tw-stage { color: var(--ink); font-weight: var(--fw-semibold); }
+.tw-stage.is-needs_changes { color: var(--warning-ink); }
+.tw-stage.is-approved, .tw-stage.is-completed { color: var(--positive-ink); }
+.tw-sub-line { margin: 0; color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.tw-line > .tw-done-note { flex-basis: 100%; }
+
+/* A member on a plan the owner or an admin made (lib/planPermissions.ts) */
+.tw-locked { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-card); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.tw-locked > svg { flex: 0 0 auto; margin-top: 1px; color: var(--ink-3); }
+.tw-task .tw-asked { color: var(--warning-ink); }
+.tw-task .tw-asked b { color: var(--warning-ink); }
