@@ -65,3 +65,8 @@
   .s-shell .pf-bar { bottom: calc(var(--control-h-lg) + var(--sp-3) + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--sp-3); }
 }
 @media print { .pf-bar { display: none !important; } }
+
+/* Who has the video (team assignments). The viewer's own work in the accent. */
+.wl-who { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink-2); overflow-wrap: anywhere; }
+.wl-who.is-mine { color: var(--accent); font-weight: 600; }
+.wl-filter { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
