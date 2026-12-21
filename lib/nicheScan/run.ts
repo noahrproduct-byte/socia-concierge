@@ -16,6 +16,7 @@
 // (SCAN_CAPS), never in the row's attempts, created_at or status.
 
 import { frameFailureCounts } from "./plan";
+import { withHistory } from "./playbookHistory";
 import { detectLanguage, relevanceCheckOn, stageA } from "../research/relevance";
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
@@ -461,7 +462,9 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         : { texts: [], hooks: [] };
       const playbook = buildPlaybook({ niche: state.niche, now, watched, read: state.picked, accountsRead: state.counts.accountsRead, texts: templates.texts, hooks: templates.hooks, notes: state.notes });
       playbook.scanned.reels = state.counts.reelsRead;
-      await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: playbook, updated_at: playbook.builtAt }, { onConflict: "niche" });
+      // The new playbook carries a summary of the ones before it (lib/nicheScan/playbookHistory.ts), in the same row.
+      const before = await ctx.client.from("niche_trends").select("data").eq("niche", playbookKey(nicheScopeId(ctx))).maybeSingle().then((r: { data: { data?: unknown } | null }) => r.data?.data ?? null, () => null);
+      await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: withHistory(playbook, before), updated_at: playbook.builtAt }, { onConflict: "niche" });
       await storeInsights(ctx, ["niche_scan"], playbookInsights(playbook), now).catch(() => null);
       // The studied Reels as the brand's reference videos (Library 3; docs/editing-knowledge/README.md, "Competitive
       // library"): only for an account the editing knowledge switch is on for, replacing the last scan's, all within

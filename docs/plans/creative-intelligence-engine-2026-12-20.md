@@ -10,7 +10,9 @@ Status: **P0 approved by Noah 2026-12-20 with the proposed defaults for D1 to D8
 - **P1 to P3 approved by Noah 2026-12-21** (same rules; usage ceiling raised to 25% for this work). P1 is on branch `research-p1`, stacked on `research-p0` (PR #645).
 - R1.5 taxonomy: DONE (906b1f4e). lib/library/taxonomy.ts; old lists mapped, nothing deleted. No caller reads through it yet.
 - R1.6 pattern evidence rules: PARTLY DONE (3d0a6056). lib/library/patternStatus.ts; scan patterns store status + missing in observed. NOT done: keys as <format>|<technique>, negatives as keys, general/industry scopes across scans, fading (needs the prior status read back), the playbook text built from patterns.
-- R1.1 public_reels: next.
+- R1.1 public_reels: PARTLY DONE (93251288). supabase/public-reels.sql (NOT run) + lib/library/publicReels.ts; igCompetitorRows writes it only with LIBRARY_WRITE=1 (off). NOT done: the YouTube writer, the backfill (M2), any reader.
+- Playbook history: DONE. lib/nicheScan/playbookHistory.ts: a new playbook carries up to 12 summaries of earlier ones in the same guarded row (no migration); playbookTrends() says new / steady / back / dropped. No screen or prompt reads it yet.
+- Next in P1: R1.7 (library read for the Planner, behind a flag), R1.8 (editor gets the plan item's reference). R1.2 to R1.4 and R1.9/R1.10 need the tables run and paid model calls measured, so they wait for Noah.
 - Tests: run with --testTimeout=60000; the machine's load (35 to 45) times out heavy suites at the 5 s default. Full tsc passed after R0.1 (about 8 minutes).
 
 Original status: proposal. No code, prompts, switches, tables or production data were changed to write it, and no paid calls were made.
