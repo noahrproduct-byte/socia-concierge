@@ -154,11 +154,11 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
 - [x] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
       each other at the same age. Tested on made-up data and on past posts before any new post. Merged and the SQL run
       2026-12-20.
-- [ ] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
+- [x] **3. Creative versions.** Merged 2026-12-21 (PR #642, 10a752e2); first real AI run still needs Noah's word. One concept into two or three versions that differ in one thing, through the existing
       writer and editor. A check refuses near-identical versions. Costs AI credits. Built for filmed posts (section 7a)
       on branch growth-engine-stage-3, not merged: it has not passed independent review yet. No real AI run yet, which
       needs Noah's word.
-- [ ] **4. Test publishing.** Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
+- [x] **4. Test publishing.** Steps 1 to 3 merged 2026-12-21 (PR #649, d5cb3b5b); signed-in browser check of the composer line and the first real test post still need Noah. Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
       requested and checked on a real account; trials kept apart.
@@ -253,6 +253,38 @@ post as today, and the first real test still needs Noah's word for each post (se
 Decision taken without Noah (overnight rules, safest option): Trial Reel is the default for versions only, never for
 the original post, and it can be turned off. Autonomy levels by plan wait for stage 7; the plan's suggestion stands
 (Suggest wherever Manager is, "Help me test" from Growth, "Run tests for me" on Pro and up).
+
+### 7c. Stage 5: collection and comparison (planned 2026-12-21, not built)
+
+Checked on main 2026-12-21, already true, nothing to build:
+- Trial Reels are kept apart. `evaluateVersions` (`lib/experimentVersions.ts`) compares versions only inside one pool:
+  one platform, and Trial Reels only with Trial Reels; collab posts never count. The loader
+  (`lib/experimentsLoad.ts`) reads SOCIA's own Trial Reel record (`trialReelsByMedia`, from the Instagram
+  destination's `settings.trial`, which the stage 4 composer sets) in strict mode, so an unreadable record fails the
+  read instead of counting a Trial Reel as a normal post. "Your usual" leaves trials out too (`lib/postResults.ts`).
+- Limit noted: `trialReelsByMedia` looks at the first 300 media ids. Experiments are far below that; raise or page it
+  if one account ever has more test posts than that.
+- Known gap: a Trial Reel the person later shares to followers in the Instagram app still reads as a trial (SOCIA
+  cannot see that). Said in the UI already ("Only SOCIA's own record").
+
+To build:
+1. **Request watch time for Reels only.** In `lib/instagramSync.ts`, for media with `media_product_type` REELS, add
+   `ig_reels_avg_watch_time` (documented) to the per-post insights call. `fetchInsights` already drops a metric
+   Instagram rejects and keeps the rest, so a refusal costs one retry and nothing else. Skip rate
+   (`reels_skip_rate`) is marked in development in Meta's docs: request it behind its own switch, off by default,
+   until a real account returns it. Absent means unknown, never zero.
+2. **Check on a real account before relying on it.** One read-only sync of Noah's own test account
+   (@salvoshermitage) with the new metric, logging only which metric names came back and whether values are numbers.
+   Needs Noah's word: it uses a stored token on production data, even though it reads only.
+3. **Keep it per day.** `reel_history` has no column for it: `supabase/reel-watch-time.sql` adds
+   `avg_watch_time_ms` (nullable). Noah runs it; the writer (`lib/reelHistory.ts`) tolerates the column missing, as it
+   tolerates the table missing today.
+4. **Compare by it as a second number, never instead of the main one.** `evaluateVersions` keeps its verdict on
+   interactions or views; watch time is shown beside each version ("held people 6.1 s on average") only when every
+   version in the pool has it at the same age. Its own verdict would need its own thresholds and simulation, as the
+   4-posts rule did (section 3), so that waits.
+5. **Tests:** the insights request for Reels and not for photos; a rejected metric keeps the others; the row writer
+   with and without the column; the comparison hiding watch time when one version lacks it.
 
 ## 8. Decisions for Noah
 
