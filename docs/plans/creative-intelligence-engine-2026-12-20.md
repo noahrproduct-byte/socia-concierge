@@ -3,8 +3,10 @@
 Status: **P0 approved by Noah 2026-12-20 with the proposed defaults for D1 to D8; P1 to P3 not approved.** Build progress (branch `research-p0`):
 - R0.4 one Reel key: DONE (1117185d)
 - R0.1 reference breakdown sees the whole video: DONE (9de65f58). No `REF_FRAMES` switch: the picker runs in the browser, so rollback is reverting the commit.
-- R0.3 bait and weak evidence: next
-- R0.2, R0.6, R0.5: to do. R0.5's model check ships switched off and its paid evaluation is not run (no new spending overnight).
+- R0.3 bait and weak evidence: DONE (0b2d9a23). Not done: a "fewer examples, and why" line in the UI.
+- R0.2 frame reads say why they failed: DONE (9de5fb8a). Reasons in lib/nicheScan/frameFailures.ts; trend watch error text "Video frames couldn't be read (<reason>)." (frameFailureOf reads it back); scan counts.frameFailures in the sealed state. lib/intel/reelRead.ts still uses plain reelFrames (no reason kept there).
+- R0.6 research status page: next. Then R0.5 (model check ships switched off; its paid evaluation is not run, no new spending overnight).
+- Tests: run with --testTimeout=60000; the machine's load (35 to 45) times out heavy suites at the 5 s default. Full tsc passed after R0.1 (about 8 minutes).
 
 Original status: proposal. No code, prompts, switches, tables or production data were changed to write it, and no paid calls were made.
 
