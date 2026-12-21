@@ -301,20 +301,23 @@ describe("creative versions of one post", () => {
   });
   // Stage 4 (docs/plans/growth-engine-2026-12-18.md 7b): the composer and test posts.
   it("finds a plan post's test by its day, and tells a version from the original", () => {
-    const plan = [{ id: "p1", day: "Monday", experiment: "e1abc", version: "a" }, { id: "p2", day: "Friday", experiment: "e1abc", version: "b", versionOf: "p1" }, { id: "p3", day: "Sunday" }];
+    const plan = [{ id: "p1", day: "Monday", experiment: "e1abc", version: "a" }, { id: "p2", day: "Friday", experiment: "e1abc", version: "b", versionOf: "p1" }, { id: "p3", day: "Sunday" }, { id: "p4", day: "Thursday", experiment: "e1abc" }];
     expect([testForComposer(plan, "Monday"), testForComposer(plan, "Friday"), testForComposer(plan, "Sunday"), testForComposer(plan, "Tuesday"), testForComposer(null, "Friday"), testForComposer(plan, null)])
       .toEqual([{ experiment: "e1abc", version: "a", isVersion: false }, { experiment: "e1abc", version: "b", isVersion: true }, null, null, null, null]);
+    // A test mark without a version still counts as a test post (the review's minor 4).
+    expect(testForComposer(plan, "Thursday")).toEqual({ experiment: "e1abc", version: null, isVersion: false });
     expect(testForComposer([{ day: "Friday", experiment: "not an id", version: "b", versionOf: "p1" }], "Friday")).toBeNull();
   });
-  it("says a version starts as a Trial Reel on Instagram, and that a test is a normal post elsewhere", () => {
-    const version = { experiment: "e1abc", version: "b" as const, isVersion: true }, original = { ...version, version: "a" as const, isVersion: false };
-    expect(testLines(version, ["instagram"])).toEqual([expect.stringContaining("Trial Reel")]);
-    expect(testLines(original, ["instagram"])).toEqual([]);
-    expect(testLines(original, ["instagram", "facebook", "tiktok"])).toEqual(["On Facebook and TikTok, a test goes out as a normal post, so your followers may see more than one version."]);
-    expect(testLines(version, ["youtube", "facebook", "tiktok"])).toEqual(["On YouTube, Facebook and TikTok, a test goes out as a normal post, so your followers may see more than one version."]);
-    expect(testLines(null, ["facebook"])).toEqual([]);
-    // Plain words, no em dashes.
-    expect(testLines(version, ["instagram", "facebook"]).join(" ")).not.toMatch(/—/);
+  it("says what each destination really does with a test post, as it is now (the review's should-fix 3)", () => {
+    const version = { experiment: "e1abc", version: "b" as const, isVersion: true };
+    const ig = (format: string, trial: boolean) => ({ platform: "instagram", settings: { format, trial: trial ? { share: "manual" } : null } });
+    expect(testLines(version, [ig("reel", true)])).toEqual([expect.stringContaining("Trial Reel")]);
+    // Trial Reel turned off, or no longer a Reel: Instagram is a normal post, said plainly.
+    for (const d of [ig("reel", false), ig("image", true), ig("carousel", true), ig("story", true)]) expect(testLines(version, [d])).toEqual(["On Instagram, this test post goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, [ig("reel", true), { platform: "facebook" }, { platform: "tiktok" }])).toEqual([expect.stringContaining("Trial Reel"), "On Facebook and TikTok, this test post goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, [{ platform: "youtube" }, { platform: "facebook" }, { platform: "tiktok" }])[0]).toBe("On YouTube, Facebook and TikTok, this test post goes out as a normal post, so your followers may see more than one version.");
+    expect([testLines(null, [{ platform: "facebook" }]), testLines(version, [])]).toEqual([[], []]);
+    expect(testLines(version, [ig("reel", true), { platform: "facebook" }]).join(" ")).not.toMatch(/—/);
   });
 });
 

@@ -93,7 +93,8 @@ export default function MediaSection({
       const spec = formatSpec("instagram", s.format);
       const fits = spec ? next.every((m) => spec.media.kinds.includes(m.kind)) && next.length <= spec.media.maxItems && next.length >= Math.min(1, spec.media.minItems) : true;
       if (suggested !== s.format && (next.length > 1 || !fits)) {
-        dispatch({ type: "set_settings", key: dest.key, settings: { ...s, format: suggested } });
+        // A Trial Reel is Reels only: switching away drops it, so the post isn't left blocked with no switch to turn it off.
+        dispatch({ type: "set_settings", key: dest.key, settings: { ...s, format: suggested, trial: suggested === "reel" ? s.trial : null } });
       }
     }
   }, [dispatch]);

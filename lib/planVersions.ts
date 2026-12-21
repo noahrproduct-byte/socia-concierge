@@ -7,6 +7,8 @@ import { isAnimatedDay, WEEK } from "./animated/day";
 import { BEATS_MAX, type PlanItem } from "./planItems";
 import { weekdayIndex } from "./scheduling";
 import type { PlanBeat } from "./schema";
+import { trialOf } from "./publishing/trial";
+import type { DestinationSettings } from "./publishing/types";
 import { isExperimentId, isVersionKey, type ExperimentDimension, type ExperimentVersion, type StrategyExperiment, type VersionKey } from "./strategy";
 
 type Words = Pick<PlanBeat, "label" | "from" | "to" | "show" | "say">;
@@ -432,8 +434,8 @@ export function keepVersions(incoming: PlanItem[], stored: PlanItem[]): PlanItem
   return [...marked.filter(known), ...stored.filter((p) => p.versionOf && p.id && !have.has(p.id)), ...marked.filter((p) => !known(p))];
 }
 
-/** A plan post the composer opens as part of a test: its test, its version, and whether it is one of the versions (not the original). */
-export type ComposerTest = { experiment: string; version: VersionKey; isVersion: boolean };
+/** A plan post the composer opens as part of a test: its test, its version when it has one, and whether it is one of the versions (not the original). */
+export type ComposerTest = { experiment: string; version: VersionKey | null; isVersion: boolean };
 /**
  * The test a plan post belongs to, found by its day in the stored plan, as the Calendar matches posts to the plan
  * (lib/planCalendar.ts calendarEntry). Null when the day has no post in a test. Pure.
@@ -441,20 +443,22 @@ export type ComposerTest = { experiment: string; version: VersionKey; isVersion:
 export function testForComposer(weeklyPlan: unknown, planDay: string | null | undefined): ComposerTest | null {
   if (!Array.isArray(weeklyPlan) || typeof planDay !== "string" || !planDay) return null;
   const item = weeklyPlan.find((p): p is Record<string, unknown> => !!p && typeof p === "object" && (p as { day?: unknown }).day === planDay);
-  if (!item || !isExperimentId(item.experiment) || !isVersionKey(item.version)) return null;
-  return { experiment: item.experiment, version: item.version, isVersion: typeof item.versionOf === "string" && item.versionOf.length > 0 };
+  if (!item || !isExperimentId(item.experiment)) return null;
+  const version = isVersionKey(item.version) ? item.version : null;
+  return { experiment: item.experiment, version, isVersion: version != null && typeof item.versionOf === "string" && item.versionOf.length > 0 };
 }
 /**
- * What the composer says about a test post, for the platforms it is going to. Instagram versions start as Trial Reels
- * (useComposer); everywhere else a test is a normal public post, and SOCIA says so (plan section 2: no fake trial). Pure.
+ * What the composer says about a test post, for the destinations it is going to, as they are now: an Instagram Reel
+ * with Trial Reel on is a Trial Reel (lib/publishing/trial.ts trialOf); anything else, on any platform, is a normal
+ * public post, and SOCIA says so (plan section 2: no fake trial). Pure.
  */
-export function testLines(test: ComposerTest | null | undefined, platforms: string[]): string[] {
+export function testLines(test: ComposerTest | null | undefined, dests: { platform: string; settings?: unknown }[]): string[] {
   if (!test) return [];
-  const names: Record<string, string> = { facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
-  const others = [...new Set(platforms)].filter((p) => p in names).map((p) => names[p]);
+  const names: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+  const trial = dests.some((d) => d.platform === "instagram" && trialOf("instagram", d.settings as DestinationSettings) != null);
+  const normal = [...new Set(dests.filter((d) => d.platform in names && !(d.platform === "instagram" && trial)).map((d) => names[d.platform]))];
   const out: string[] = [];
-  if (test.isVersion && platforms.includes("instagram")) out.push("This post is a version in a test. On Instagram it starts as a Trial Reel, shown to people who don't follow you first. You can turn that off in the Instagram settings.");
-  if (others.length) out.push(`On ${others.length > 1 ? `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}` : others[0]}, a test goes out as a normal post, so your followers may see more than one version.`);
+  if (trial) out.push("On Instagram this post goes out as a Trial Reel, shown to people who don't follow you first. You can turn that off in the Instagram tab of Platform settings.");
+  if (normal.length) out.push(`On ${normal.length > 1 ? `${normal.slice(0, -1).join(", ")} and ${normal[normal.length - 1]}` : normal[0]}, this test post goes out as a normal post, so your followers may see more than one version.`);
   return out;
 }
-
