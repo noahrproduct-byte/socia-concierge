@@ -38,7 +38,9 @@ export function summarizeUsers(users: AuthUserFact[], profiles: ProfileFact[] | 
   let paidLive = 0;
   const rows = users.map((u): UserRow => {
     const p = byUser.get(u.id);
-    const plan = p && isPlanId(p.plan) ? p.plan : p ? "free" : null;
+    // Trimmed and lowercased, as the app's own plan read does (normalizePlan in lib/entitlements.ts).
+    const stored = typeof p?.plan === "string" ? p.plan.trim().toLowerCase() : null;
+    const plan = p && isPlanId(stored) ? stored : p ? "free" : null;
     const live = Boolean(p && plan && plan !== "free" && isLiveSubscription(p.subscriptionStatus));
     const age = t - Date.parse(u.createdAt);
     if (Number.isFinite(age) && age >= 0 && age < 7 * DAY) last7 += 1;
@@ -59,19 +61,29 @@ export function summarizeUsers(users: AuthUserFact[], profiles: ProfileFact[] | 
   return { rows, total: rows.length, last7, last30, paidLive };
 }
 
+export type PageResult<T> = { items: T[]; /** The server's count of all items, when it gives one. */ total?: number | null };
+
 /**
  * Reads every page of a paged list. `page` gets a 1-based page number and
- * returns that page's items, or null when the read failed; a short page ends
- * the list. Any failed page makes the whole read null, so the page never shows
- * a partial count as the total. `maxPages` stops a runaway loop.
+ * returns that page's items, or null when the read failed. The list ends at an
+ * empty page, or once the server's total is reached, never at a merely short
+ * page (a server row cap below the page size would end it early). Any failed
+ * page, fewer items than the server's total, or more than `maxPages` pages
+ * makes the whole read null, so a partial list is never shown as complete.
+ * Items are kept once each by `key` (a sign-up mid-read can shift a row onto
+ * the next page).
  */
-export async function readAllPages<T>(page: (n: number) => Promise<T[] | null>, perPage: number, maxPages = 200): Promise<T[] | null> {
-  const all: T[] = [];
+export async function readAllPages<T>(page: (n: number) => Promise<PageResult<T> | null>, key: (item: T) => string, maxPages = 200): Promise<T[] | null> {
+  const seen = new Map<string, T>();
+  let total: number | null = null;
   for (let n = 1; n <= maxPages; n++) {
-    const items = await page(n);
-    if (items == null) return null;
-    all.push(...items);
-    if (items.length < perPage) return all;
+    const r = await page(n);
+    if (r == null) return null;
+    if (typeof r.total === "number" && Number.isFinite(r.total)) total = r.total;
+    for (const item of r.items) if (!seen.has(key(item))) seen.set(key(item), item);
+    if (r.items.length === 0 || (total != null && seen.size >= total)) {
+      return total != null && seen.size < total ? null : [...seen.values()];
+    }
   }
   return null;
 }

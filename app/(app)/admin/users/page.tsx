@@ -26,7 +26,7 @@ export default async function UsersAdminPage() {
   const facts = await loadUsersFacts();
   const s = facts.users ? summarizeUsers(facts.users, facts.profiles, new Date()) : null;
   const plansRead = facts.profiles != null;
-  const why = !facts.configured ? "SUPABASE_SERVICE_ROLE_KEY isn't set on this server." : "The account list couldn't be read just now.";
+  const why = !facts.configured ? "SUPABASE_SERVICE_ROLE_KEY isn't set on this server." : "The account list couldn't be read in full just now.";
 
   return (
     <>
@@ -38,7 +38,7 @@ export default async function UsersAdminPage() {
         <KpiCell label="Accounts" value={s ? count(s.total) : null} reason={why} />
         <KpiCell label="Signed up in the last 7 days" value={s ? count(s.last7) : null} reason={why} />
         <KpiCell label="Signed up in the last 30 days" value={s ? count(s.last30) : null} reason={why} />
-        <KpiCell label="Paid subscriptions live" value={s && plansRead ? count(s.paidLive) : null} reason={s ? "Plans couldn't be read." : why} note="Active, trialing or past due in Stripe" />
+        <KpiCell label="Paid subscriptions live" value={s && plansRead ? count(s.paidLive) : null} reason={s ? "Plans couldn't be read." : why} note="Active, trialing or past due, as Stripe last reported it" />
       </KpiStrip>
       {s && !plansRead && <p className="s-hint">Plans couldn&apos;t be read just now, so the plan columns are blank. Reload the page in a minute.</p>}
       <Card style={{ marginTop: "var(--sp-5)" }}>
@@ -53,11 +53,11 @@ export default async function UsersAdminPage() {
               <tbody>
                 {s.rows.slice(0, SHOWN).map((r) => (
                   <tr key={r.id}>
-                    <td>{r.email ?? "No email (phone or other sign-in)"}</td>
+                    <td>{r.email ?? "No email on the account"}</td>
                     <td>{when(r.createdAt)}</td>
                     <td>{r.lastSignInAt ? when(r.lastSignInAt) : "Never"}</td>
                     <td>{!plansRead ? "Not available" : r.planName ?? "No profile yet"}</td>
-                    <td>{!plansRead ? "Not available" : r.paidLive ? `Live (${r.subscriptionStatus})` : r.subscriptionStatus ? `Not live (${r.subscriptionStatus})` : "None"}</td>
+                    <td>{!plansRead ? "Not available" : r.paidLive ? `Live (${r.subscriptionStatus})` : r.plan === "free" || !r.subscriptionStatus ? "None" : `Not live (${r.subscriptionStatus})`}</td>
                   </tr>
                 ))}
               </tbody>

@@ -17,14 +17,16 @@ export async function loadUsersFacts(): Promise<UsersFacts> {
     readAllPages<AuthUserFact>(async (page) => {
       const { data, error } = await svc.auth.admin.listUsers({ page, perPage: PER_PAGE });
       if (error || !data) return null;
-      return data.users.map((u) => ({ id: u.id, email: u.email ?? null, createdAt: u.created_at, lastSignInAt: u.last_sign_in_at ?? null }));
-    }, PER_PAGE),
+      const total = (data as { total?: number }).total;
+      return { items: data.users.map((u) => ({ id: u.id, email: u.email ?? null, createdAt: u.created_at, lastSignInAt: u.last_sign_in_at ?? null })), total: typeof total === "number" && total > 0 ? total : null };
+    }, (u) => u.id),
     readAllPages<ProfileFact>(async (page) => {
       const from = (page - 1) * PER_PAGE;
-      const { data, error } = await svc.from("profiles").select("user_id, plan, subscription_status").order("user_id").range(from, from + PER_PAGE - 1);
+      const { data, error, count } = await svc.from("profiles").select("user_id, plan, subscription_status", { count: "exact" }).order("user_id").range(from, from + PER_PAGE - 1);
       if (error) return null;
-      return ((data ?? []) as { user_id: string; plan: string | null; subscription_status: string | null }[]).map((p) => ({ userId: p.user_id, plan: p.plan, subscriptionStatus: p.subscription_status }));
-    }, PER_PAGE),
+      const items = ((data ?? []) as { user_id: string; plan: string | null; subscription_status: string | null }[]).map((p) => ({ userId: p.user_id, plan: p.plan, subscriptionStatus: p.subscription_status }));
+      return { items, total: count ?? null };
+    }, (p) => p.userId),
   ]);
 
   return { users, profiles, configured: true };
