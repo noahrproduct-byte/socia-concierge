@@ -65,6 +65,8 @@ import type { UsageSnapshot } from "@/lib/entitlements";
 import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
+import VersionsDialog, { browserZone, type VersionTest } from "@/components/plan/VersionsDialog";
+import { canMakeVersions, cannotVersion, isOut, mergeVersions, usableDays, type PostVersion } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
@@ -759,6 +761,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
+  /** The post being made into versions (lib/planVersions.ts), and the running tests it could join. */
+  const [versioning, setVersioning] = useState<string | null>(null);
+  const testsFor = (post: Deliverable["weeklyPlan"][number], i: number): VersionTest[] => (!planId || !post.id || cannotVersion(post) || isOut(itemOutcome(i)?.state) ? [] : (strategy?.experiments ?? []).filter(canMakeVersions).filter((e) => !post.experiment || post.experiment === e.id));
   // The post shown in full (its index in the saved plan); the first of the week until one is chosen.
   const [focus, setFocus] = useState(-1);
   // The video left open in this plan is the one shown on the way back.
@@ -769,6 +774,25 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const pickFocus = (i: number) => {
     setFocus(i);
     if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
+  };
+  /**
+   * Adds accepted versions on the server, to the plan as it is stored now. The screen keeps its own copy, changes not
+   * saved yet included, and takes from the answer only the post's test mark and its versions. Null once saved, else
+   * what went wrong (and the days really free, when that was it).
+   */
+  const saveVersions = async (itemId: string, test: VersionTest, own: string, versions: PostVersion[], days: string[]): Promise<{ error: string; days?: string[] } | null> => {
+    try {
+      const r = await fetch("/api/plan/versions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId, itemId, experimentId: test.id, version: own, versions, days, zone: browserZone() }) });
+      const j = (await r.json().catch(() => null)) as { error?: string; days?: string[]; post?: Deliverable["weeklyPlan"][number]; items?: Deliverable["weeklyPlan"]; added?: number } | null;
+      if (!r.ok || !j?.post || !Array.isArray(j.items)) return { error: j?.error ?? "The versions couldn't be saved. Try again.", ...(Array.isArray(j?.days) ? { days: j.days } : {}) };
+      onUpdate({ ...data, weeklyPlan: mergeVersions(latestPlan.current, j.post, j.items) });
+      const mine = j.items.filter((x) => x.experiment === test.id && versions.some((v) => v.key === x.version));
+      const on = mine.map((x) => x.day).join(" and ");
+      setSaveNote(!j.added ? `These versions were already in your plan${on ? `: ${on}` : ""}.` : `${mine.length === 1 ? "The version is" : "The versions are"} in your plan: ${on}.`);
+      return null;
+    } catch {
+      return { error: "SOCIA couldn't confirm that the versions were saved. Try again, or reload the page to see if they are in your plan." };
+    }
   };
   const persist = async (weeklyPlan: Deliverable["weeklyPlan"], ok: string): Promise<boolean> => {
     onUpdate({ ...data, weeklyPlan });
@@ -1124,6 +1148,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
                     {!post.posted && <span className={`pf-pill pf-status is-${planStatus(post, calState).toLowerCase().replace(/\s+/g, "-")}`}>{planStatus(post, calState)}</span>}
+                    {(() => { const v = post.version && strategy?.experiments.find((e) => e.id === post.experiment)?.versions?.find((x) => x.key === post.version); return v ? <span className="pf-pill">Test version: {v.label}</span> : null; })()}
                     <DecisionTag item={post} />
                     <OutcomeTags o={itemOutcome(i)} />
                     {basis && (post.ref?.url
@@ -1225,6 +1250,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       built={post.built}
                       resumeKey={post.id}
                       planIds={{ planId, postId: post.id ?? null }}
+                      taken={post.footage ? data.weeklyPlan.filter((d, j) => j !== i && d.footage === post.footage).flatMap((d) => (d.beats ?? []).flatMap((x) => x.takes?.clips ?? [])) : undefined}
                       // Only what the person typed for this post goes as their words (PlanItem.words); SOCIA's titles go as the plan.
                       idea={post.words ?? ""}
                       title={post.title || post.hook}
@@ -1330,6 +1356,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                           {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>{post.made.step === "edited" ? "Not made yet" : "Not filmed yet"}</MenuItem>}
                           {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
                           <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
+                          {testsFor(post, i).length > 0 && <MenuItem onClick={() => setVersioning(post.id!)}>Make versions to test</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
                         </MenuContent>
@@ -1363,6 +1390,20 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                 hasProject={Boolean(it.footage)}
                 onClose={() => setImproving(null)}
                 onAccept={async (p) => (await persist(withItem(improving, { title: p.title || it.title, hook: p.hook, concept: p.concept, ...(p.direction ? { direction: p.direction } : {}), ...(p.editing ? { editing: p.editing } : {}), ...(p.beats ? { beats: mergeBeats(it.beats, p.beats) } : {}) }), `${it.day} has the new version.`)) || !planId}
+              />
+            );
+          })()}
+          {planId && versioning != null && (() => {
+            const i = data.weeklyPlan.findIndex((d) => d.id === versioning), it = data.weeklyPlan[i], tests = it ? testsFor(it, i) : [];
+            return tests.length > 0 && (
+              <VersionsDialog
+                planId={planId}
+                plan={data.weeklyPlan}
+                post={it}
+                tests={tests}
+                days={usableDays(data.weeklyPlan, [], createdAt)}
+                onClose={() => setVersioning(null)}
+                onAccept={(test, own, versions, days) => saveVersions(versioning, test, own, versions, days)}
               />
             );
           })()}
