@@ -112,13 +112,18 @@ describe("key-word highlighting: the source is main's", () => {
   it("the modules that pick, store and page key words are byte for byte main's", () => {
     for (const f of UNTOUCHED) expect(digest(root, f), f).toBe(main.digests[f]);
   });
-  it("the renderer's key-word lines are main's, apart from three reviewed changes that do not touch the key word", () => {
+  it("the renderer's key-word lines are main's, apart from four reviewed changes that do not touch the key word", () => {
     const now = rendererLines(root);
     // 1. The caption face: captions are drawn in their own face (captionFamily) since 6aab5f6f; the key word is passed as before.
     // 2. A cut with no style falls back to LEGACY_STYLE, main's DEFAULT_STYLE under its new name since 3d6b53dc (checked equal below).
-    const same = (l: string) => l.replace(" fontFamily={captionFamily} ", " fontFamily={fontFamily} ").replace("edl.style ?? LEGACY_STYLE;", "edl.style ?? DEFAULT_STYLE;");
+    // 3. Highlight's spoken word: the page is laid out at the spoken size and the other words drawn smaller, with the space
+    //    outside each word's box, so the spoken word no longer covers the spaces beside it (caption spacing fix, 2026-12-21,
+    //    components/studio/remotion/CaptionPage.markup.test.ts). The word's colour expression is main's, character for character.
+    const HIGHLIGHT_NOW = '<span style={{ display: "inline-block", color: active ? hi : wordColor(i, "#fff"), transform: active ? "scale(1)" : `scale(${Math.round((1 / grow) * 10000) / 10000})` }}>{text.slice(lead)}</span>';
+    const HIGHLIGHT_MAIN = '<span key={`${t.fromMs}-${i}`} style={{ display: "inline-block", color: active ? hi : wordColor(i, "#fff"), transform: active ? "scale(1.12)" : "scale(1)" }}>';
+    const same = (l: string) => (l === HIGHLIGHT_NOW ? HIGHLIGHT_MAIN : l).replace(" fontFamily={captionFamily} ", " fontFamily={fontFamily} ").replace("edl.style ?? LEGACY_STYLE;", "edl.style ?? DEFAULT_STYLE;");
     expect(now.composition.map(same)).toEqual(main.renderer.composition);
-    // 3. The Clipper's style moved to lib/clipper/captionLook.ts (3d6b53dc); its caption style and colour are checked below and in path 8.
+    // 4. The Clipper's style moved to lib/clipper/captionLook.ts (3d6b53dc); its caption style and colour are checked below and in path 8.
     expect(now.clipper).toEqual(main.renderer.clipper.filter((l) => !l.startsWith("const CLIP_STYLE = ")));
     expect(main.renderer.clipper.filter((l) => l.startsWith("const CLIP_STYLE = "))).toHaveLength(1);
     expect(LEGACY_STYLE).toEqual(main.fallbackStyle);
