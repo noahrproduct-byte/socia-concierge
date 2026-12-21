@@ -11,7 +11,8 @@ import type { InsightMetric } from "@/lib/intel/insight";
 import "./home.css";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, Check, CheckCircle2, Flame, Target, Upload, Users, Video } from "lucide-react";
+import { ArrowRight, BarChart3, Check, CheckCircle2, Clock, Eye, Flame, Minus, Target, Upload, Users, Video, X } from "lucide-react";
+import YourTasks from "./YourTasks";
 import ContentDrawer from "@/components/ov/ContentDrawer";
 import StyleAutoRead from "@/components/StyleAutoRead";
 import { ButtonLink, StatusPill, type PillTone } from "@/components/system";
@@ -82,6 +83,8 @@ export type DashboardData = {
   planWeek?: PlanDayItem[] | null;
   /** Plan posts handed to the viewer to film (lib/teamWorkServer); empty without a team. */
   tasks?: MyTask[];
+  /** whether tasks have stages yet (supabase/team-assignments.sql): Send for review and the review need them */
+  tasksStaged?: boolean;
   /** Today's planned posts and the coming week (lib/todayContent.ts); null when it couldn't be read. */
   todayPlan?: TodayContent | null;
   /** The viewer may approve and schedule (owner or admin). */
@@ -118,17 +121,20 @@ const TONE: Record<ContentStatus, PillTone> = {
   skipped: "outline",
   failed: "negative",
 };
-/** The week's status dots: two named in the legend, the rest shown as done or quiet, always with their word. */
-const DOT: Record<ContentStatus, "need" | "ready" | "done" | "off"> = {
+/** The week's status marks. The two the legend names are a filled dot (ready) and an amber ring (needs footage); the
+ *  rest carry their own icon, so no state is told by colour alone, and every chip also says its status in words. */
+type Dot = "need" | "ready" | "work" | "review" | "done" | "fail" | "off";
+const DOT: Record<ContentStatus, Dot> = {
   needs_footage: "need",
   ready_to_create: "ready",
-  in_creation: "done",
-  ready_for_approval: "done",
+  in_creation: "work",
+  ready_for_approval: "review",
   scheduled: "done",
   published: "done",
   skipped: "off",
-  failed: "off",
+  failed: "fail",
 };
+const DOT_ICON: Partial<Record<Dot, typeof Check>> = { work: Clock, review: Eye, done: Check, fail: X, off: Minus };
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const count = (n: number) => WORDS[n] ?? String(n);
 const weekday = (date: string, style: "short" | "long" = "short") => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: style, timeZone: "UTC" });
@@ -143,8 +149,9 @@ function actionOf(it: ContentItem, item: PlanItem | undefined): { href: string; 
   switch (it.status) {
     case "needs_footage":
     case "ready_to_create":
-      if (it.kind === "film" && isPhotoPost(it.format) && item) return { href: postBuilderHref(it.planId, item), label: "Build the post" };
+      if (it.kind === "film" && isPhotoPost(it.format)) return item ? { href: postBuilderHref(it.planId, item), label: "Build the post" } : { href: "/plan", label: "Build the post" };
       if (it.kind === "film" && (it.detail?.beats.length ?? it.shots?.total ?? 0) > 0) return { href: filmHref(it), label: "Start filming" };
+      if (it.kind === "film") return { href: "/plan", label: "Open in the Planner" };
       return { href: "/plan", label: "Make it" };
     case "in_creation": {
       const project = item?.built?.project ?? item?.autopilot?.project ?? it.detail?.project;
@@ -245,29 +252,47 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const beatsOf = (it: ContentItem) => itemOf(it)?.beats ?? it.detail?.beats ?? [];
   const main = live.find((it) => toFilm(it, beatsOf(it).length)) ?? live[0] ?? null;
   const also = live.filter((it) => it !== main);
-  const filmCount = live.filter((it) => toFilm(it, beatsOf(it).length)).length;
-  const madeBySocia = also.filter((it) => it.kind !== "film");
+  // Who makes each of today's posts that still needs making: the person films or builds it, SOCIA animates it, or
+  // their own Claude makes it (lib/contentStatus.ts kinds). Posts already made or scheduled count in none.
+  const open = live.filter((it) => it.status === "needs_footage" || it.status === "ready_to_create");
+  const filmN = open.filter((it) => toFilm(it, beatsOf(it).length)).length;
+  const buildN = open.filter((it) => it.kind === "film" && !toFilm(it, beatsOf(it).length)).length;
+  const sociaN = open.filter((it) => it.kind === "animated").length;
+  const claudeN = open.filter((it) => it.kind === "claude").length;
   const summary = (() => {
-    if (!t) return null;
-    if (!t.hasPlan && !t.todayItems.length) return "No plan for this week yet. SOCIA plans each day from your account, then tells you what to film.";
+    if (!t || nothingConnected) return null;
+    if (!t.hasPlan && !t.todayItems.length) return "No plan for this week yet.";
     if (!live.length) {
       if (t.todayItems.length) return t.todayItems.length === 1 ? "You skipped today's post." : "You skipped today's posts.";
       const soon = t.upcoming[0];
       return soon ? `Nothing planned for today. Next up on ${weekday(soon.date, "long")}: ${soon.title}.` : "Nothing planned for today.";
     }
-    const filmLine = filmCount ? `${count(filmCount)} ${filmCount === 1 ? "video" : "videos"} to film today.` : null;
-    const madeLine = madeBySocia.length ? `SOCIA makes ${filmCount ? (madeBySocia.length === 1 ? "the other one" : `the other ${count(madeBySocia.length).toLowerCase()}`) : madeBySocia.length === 1 ? "today's video" : `today's ${count(madeBySocia.length).toLowerCase()} videos`} for you.` : null;
-    return [filmLine, madeLine].filter(Boolean).join(" ") || main?.next || null;
+    const yours = filmN + buildN;
+    const lines = [
+      filmN > 0 && `${count(filmN)} ${filmN === 1 ? "video" : "videos"} to film today.`,
+      buildN > 0 && `${count(buildN)} ${buildN === 1 ? "post" : "posts"} to build${filmN ? "" : " today"}.`,
+      sociaN > 0 && (yours ? `SOCIA makes ${sociaN === 1 ? "the other one" : `the other ${count(sociaN).toLowerCase()}`} for you.` : `SOCIA makes ${sociaN === 1 ? "today's post" : `today's ${count(sociaN).toLowerCase()} posts`} for you.`),
+      claudeN > 0 && `Your Claude makes ${claudeN === 1 ? "one" : count(claudeN).toLowerCase()}.`,
+    ].filter(Boolean);
+    if (lines.length) return lines.join(" ");
+    return live.length === 1 ? `Today's post is ${STATUS_LABEL[live[0].status].toLowerCase()}.` : "Today's posts are on their way.";
   })();
   const mainBeats = main ? beatsOf(main) : [];
   const mainFilm = main ? toFilm(main, mainBeats.length) : false;
-  const mainAction = main && !mainFilm ? actionOf(main, itemOf(main)) : null;
+  const mainAction = main && !mainFilm && main.kind !== "claude" ? actionOf(main, itemOf(main)) : null;
   const filmed = mainBeats.filter((b) => b.takes?.chosen).length;
   const shares = shotShares(mainBeats);
   const why = main?.detail ? shortReason(main.detail.observed.length ? plainReason(main.detail.observed[0]) : main.detail.reading ? plainReason(main.detail.reading) : "") : null;
+  /** One row under "Also today": SOCIA's and Claude's posts say who makes them; the rest get their own next step. */
+  const rowAction = (it: ContentItem): { href: string; label: string } | null => {
+    if (it.kind === "claude") return null;
+    if (it.kind === "animated" && (it.status === "needs_footage" || it.status === "ready_to_create")) return { href: "/plan", label: "Make it" };
+    return actionOf(it, itemOf(it));
+  };
+  const alsoAllSocia = also.length > 0 && also.every((it) => it.kind === "animated" && (it.status === "needs_footage" || it.status === "ready_to_create"));
 
-  // ---- the one next best move: never the thing Today already asks for ------------------------------------------------
-  const move = d.intel.actions.find((a) => !(a.href === "/plan" && t && !t.hasPlan)) ?? null;
+  // ---- the one next best move: never what the greeting or Today already asks for ---------------------------------
+  const move = d.intel.actions.find((a) => !(a.href === "/plan" && t && !t.hasPlan) && !(nothingConnected && a.href.startsWith("/settings#accounts"))) ?? null;
 
   // ---- numbers -------------------------------------------------------------------------------------------------------
   // The same number the old Home's platform list showed (fmtNum of the platform's audience), Instagram first.
@@ -278,12 +303,13 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     followers && { label: followers.label, value: fmtNum(followers.value) },
     d.medianViews != null && { label: "Usual views per post", value: fmtNum(Math.round(d.medianViews)) },
     best != null && { label: "Best post views", value: fmtNum(best) },
-    streak != null && { label: streak === 1 ? "Week posting in a row" : "Weeks posting in a row", value: String(streak) },
+    streak != null && streak > 0 && { label: streak === 1 ? "Week posting in a row" : "Weeks posting in a row", value: String(streak) },
   ].filter(Boolean) as { label: string; value: string }[];
 
   // ---- the week ------------------------------------------------------------------------------------------------------
   const days = t?.weekStart ? Array.from({ length: 7 }, (_, k) => addDays(t.weekStart, k)) : [];
-  const week = t?.week ?? [];
+  const week = (t?.week ?? []).filter((it) => it.status !== "skipped");
+  const weekNoun = week.some((it) => isPhotoPost(it.format)) ? (week.length === 1 ? "post" : "posts") : week.length === 1 ? "video" : "videos";
   const needFootage = week.filter((it) => it.status === "needs_footage").length;
   const chipHref = (it: ContentItem) => (it.kind === "film" && !isPhotoPost(it.format) && (it.shots?.total ?? 0) > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") ? filmHref(it) : actionOf(it, itemOf(it)).href);
 
@@ -294,7 +320,8 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     ? `From your ${fmtNum(d.intel.postsRead)} ${d.intel.postsRead === 1 ? "post" : "posts"}${d.intel.nicheRead ? ` and ${fmtNum(d.intel.nicheRead.reels)} Reels by ${fmtNum(d.intel.nicheRead.accounts)} accounts in your niche` : ""}`
     : null;
 
-  const greeting = d.firstName ? `${partOfDay(clock) ?? "Welcome back"}, ${d.firstName}` : partOfDay(clock) ?? "Home";
+  // Waits for the browser's clock, so it never shows one greeting and then another.
+  const greeting = clock ? (d.firstName ? `${partOfDay(clock)}, ${d.firstName}` : partOfDay(clock)) : null;
 
   return (
     <div className={`s-hm${look === "dark" ? " dark" : ""}`} data-theme={look === "dark" ? "dark" : undefined}>
@@ -303,8 +330,8 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       {/* ---- greeting ---- */}
       <header className="s-hm-hello">
         <span className="s-hm-label">{clock ? clock.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : " "}</span>
-        <h1>{greeting}</h1>
-        {nothingConnected ? <p>Connect a platform so SOCIA can read your posts and plan your week.</p> : summary && <p>{summary}</p>}
+        <h1>{greeting ?? <span className="sr-only">Home</span>}{!greeting && " "}</h1>
+        {summary && <p>{summary}</p>}
       </header>
       {postMissing && <p className="s-hm-notice" role="status">SOCIA has no results for that post yet. They show here after the next sync, if it was posted from {d.handle ? `@${d.handle}` : "the connected account"}.</p>}
       {d.justConnected && <p className="s-hm-notice" role="status"><CheckCircle2 aria-hidden /> Instagram connected{d.handle ? ` as @${d.handle}` : ""}. Your numbers fill in as SOCIA syncs; the first sync takes a minute.</p>}
@@ -349,7 +376,8 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
                   <p role="status">{filmed} of {mainBeats.length} shots filmed{mainBeats.some((b) => b.takes?.skipped) ? `, ${mainBeats.filter((b) => b.takes?.skipped).length} skipped` : ""}</p>
                 </div>
               )}
-              {!mainFilm && main.next && <p className="s-hm-line">{main.next}</p>}
+              {!mainFilm && main.next && main.next !== summary && <p className="s-hm-line">{main.next}</p>}
+              {main.kind === "claude" && <p className="s-hm-line">Your own Claude makes this video. It waits for your review in SOCIA.</p>}
               <div className="s-hm-actions">
                 {mainFilm ? (
                   <>
@@ -360,15 +388,15 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
               </div>
               {also.length > 0 && (
                 <div className="s-hm-also">
-                  <h3 className="s-hm-label">{madeBySocia.length === also.length ? "Also today · SOCIA makes these for you" : "Also today"}</h3>
+                  <h3 className="s-hm-label">{alsoAllSocia ? "Also today · SOCIA makes these for you" : "Also today"}</h3>
                   <ul>
                     {also.map((it) => {
-                      const a = actionOf(it, itemOf(it));
+                      const a = rowAction(it);
                       return (
                         <li key={`${it.planId}:${it.id ?? it.index}`}>
                           <b>{it.title}</b>
-                          <span className="s-hm-muted">{it.label}</span>
-                          <Link href={a.href} className="s-link">{a.label === "Make it" || it.kind !== "film" ? "Make it" : a.label}</Link>
+                          <span className="s-hm-muted">{it.kind === "claude" ? "Your Claude makes this" : it.label}</span>
+                          {a && <Link href={a.href} className="s-link">{a.label}</Link>}
                         </li>
                       );
                     })}
@@ -399,18 +427,21 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
               <h2 id="s-hm-move-h" className="s-hm-label">Next best move</h2>
               <p className="s-hm-move">{move.title.replace(/\.$/, "")}.</p>
               <p className="s-hm-muted">{move.evidence ?? move.reason}</p>
-              <Link href={move.href} className="s-link">{move.from === "setup" ? "Do it now" : "See why"} <ArrowRight aria-hidden /></Link>
+              <Link href={move.href} className="s-link">{move.from === "setup" ? "Do it now" : "Start"} <ArrowRight aria-hidden /></Link>
             </section>
           )}
         </div>
       </div>
 
+      {/* ---- plan posts someone handed to you: today's to-do as much as Today's video ---- */}
+      {(d.tasks?.length ?? 0) > 0 && <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />}
+
       {/* ---- this week ---- */}
-      {t && days.length > 0 && (
+      {t && days.length > 0 && !nothingConnected && (t.hasPlan || week.length > 0) && (
         <section className="s-hm-card s-hm-week" aria-labelledby="s-hm-week-h">
           <div className="s-hm-card-head">
             <h2 id="s-hm-week-h">This week</h2>
-            <p className="s-hm-muted">{week.length} {week.length === 1 ? "video" : "videos"} planned · {needFootage} need{needFootage === 1 ? "s" : ""} footage</p>
+            <p className="s-hm-muted">{week.length} {weekNoun} planned · {needFootage} need{needFootage === 1 ? "s" : ""} footage</p>
             <ul className="s-hm-legend" aria-label="Key">
               <li><i className="s-hm-dot is-ready" aria-hidden />Ready to create</li>
               <li><i className="s-hm-dot is-need" aria-hidden />Needs footage</li>
@@ -420,7 +451,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
           <div className="s-hm-week-scroll">
             <ol className="s-hm-days">
               {days.map((day) => {
-                const on = week.filter((it) => it.date === day);
+                const on = (t.week ?? []).filter((it) => it.date === day);
                 return (
                   <li key={day} className={day === t.today ? "is-today" : day < t.today ? "is-past" : undefined} aria-label={`${weekday(day, "long")}${day === t.today ? ", today" : ""}: ${on.length ? on.map((it) => `${it.title}, ${it.label}`).join("; ") : "nothing planned"}`}>
                     <span className="s-hm-day" aria-hidden><small>{weekday(day)}</small><b>{Number(day.slice(8))}</b></span>
@@ -428,7 +459,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
                       {on.map((it) => (
                         <li key={`${it.planId}:${it.id ?? it.index}`}>
                           <Link href={chipHref(it)} className={`s-hm-chip is-${DOT[it.status]}`} title={`${it.title}: ${it.label}`}>
-                            <i className={`s-hm-dot is-${DOT[it.status]}`} aria-hidden>{DOT[it.status] === "done" && <Check aria-hidden />}</i>
+                            {(() => { const Icon = DOT_ICON[DOT[it.status]]; return <i className={`s-hm-dot is-${DOT[it.status]}`} aria-hidden>{Icon && <Icon aria-hidden />}</i>; })()}
                             <span className="s-hm-chip-t">{it.title}</span>
                             <span className="sr-only">, {it.label}</span>
                           </Link>

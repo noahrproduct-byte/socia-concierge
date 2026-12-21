@@ -408,6 +408,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     calendar,
     planWeek,
     tasks: mine.tasks,
+    tasksStaged: "stages" in mine ? Boolean(mine.stages) : false,
     todayPlan: await todayP,
     canApprove: can(ctx, "publish"),
     learned,

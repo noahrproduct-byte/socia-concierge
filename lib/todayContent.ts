@@ -264,6 +264,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
     week: items.filter((i) => i.date < addDays(weekStart, 7)),
     weekStart,
     hasPlan: items.some((i) => i.date >= today),
-    plans: [...new Map(dated.filter((d) => d.date === today).map((d) => [d.plan.id, { id: d.plan.id, weeklyPlan: d.plan.data?.weeklyPlan ?? [] }])).values()],
+    // The plans behind this week's posts (today's included), so a week chip can link to its own post builder.
+    plans: [...new Map(dated.filter((d) => d.date < addDays(weekStart, 7)).map((d) => [d.plan.id, { id: d.plan.id, weeklyPlan: d.plan.data?.weeklyPlan ?? [] }])).values()],
   };
 }
