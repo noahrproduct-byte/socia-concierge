@@ -6,13 +6,14 @@
 import type { Ctx } from "./context";
 import { scopeToWorkspace } from "./workspaces";
 import { getIgSnapshot } from "./instagramSync";
-import { generatePlan } from "./planGenerate";
+import { generatePlan, PlanStartRefused } from "./planGenerate";
 import { alertsEnabled, recordAlerts } from "./alerts";
 import { planReadyAlert } from "./alertDetectors";
 import { generateStrategy, readStrategy, saveStrategy } from "./strategyLoad";
 import { comingWeekLabel, planInputsFor } from "./weeklyPlanJob";
 import { createServiceClient } from "./supabase/service";
 import { trackEvent } from "./events";
+import { refuseStart } from "./planPermissionsServer";
 
 /**
  * Whether SOCIA already wrote this brand's first plan. Kept as a server-only
@@ -48,6 +49,8 @@ export async function needsInitialPlan(ctx: Ctx): Promise<boolean> {
 
 export async function generateInitialPlan(ctx: Ctx, now = new Date()): Promise<"generated" | "exists" | "no_inputs"> {
   if (!(await needsInitialPlan(ctx))) return "exists";
+  // Only ever written for a brand with no plan, so a member passes too; asked anyway, like every plan that is made.
+  if (await refuseStart(ctx, null, now)) return "exists";
   // The plan is built from the strategy, so write that first when it's missing.
   if (!(await readStrategy(ctx))) {
     const s = await generateStrategy(ctx, now).catch(() => null);
@@ -57,7 +60,15 @@ export async function generateInitialPlan(ctx: Ctx, now = new Date()): Promise<"
   const snap = await getIgSnapshot(ctx.client, ctx.ownerId, wsId).catch(() => null);
   const inputs = await planInputsFor(ctx.client, ctx.ownerId, ctx.workspace, snap);
   if (!inputs) return "no_inputs";
-  const { data, saved } = await generatePlan({ client: ctx.client, ownerId: ctx.ownerId, workspaceId: wsId, input: inputs.input, brand: inputs.brand, evidence: inputs.evidence });
+  let made: Awaited<ReturnType<typeof generatePlan>>;
+  try {
+    made = await generatePlan({ client: ctx.client, ownerId: ctx.ownerId, workspaceId: wsId, input: inputs.input, brand: inputs.brand, evidence: inputs.evidence, beforeSave: () => refuseStart(ctx, null) });
+  } catch (e) {
+    // A plan saved for the week while this one was written: that one stays.
+    if (e instanceof PlanStartRefused) return "exists";
+    throw e;
+  }
+  const { data, saved } = made;
   // The first plan is written once per brand, whatever happens to it afterwards.
   await trackEvent(null, ctx.ownerId, "initial_plan", { workspace_id: wsId });
   if (saved && (await alertsEnabled(ctx.client))) {

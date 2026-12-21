@@ -9,10 +9,11 @@ import { partsForModel } from "./briefParts";
 import { CAPCUT_FONTS, CAPCUT_STYLE, DEFAULT_STYLE, sanitizeStyle, type EdlStyle, type FontId } from "./style";
 import type { ClipCard, ClipMoment, Edl, EdlBrief, EdlSegment, MomentRef, Opportunity } from "./types";
 import { cleanLayout, type GridLayout } from "./grid";
+import { REF_FRAME_WHY, type RefFrameWhy } from "./referenceFrames";
 
 export const PROMPT_MAX = 2000;
 export const REF_MAX_SEC = 180;
-export const REF_MAX_FRAMES = 10;
+export const REF_MAX_FRAMES = 12;
 /** base64 characters per frame: a 480 px JPEG is far below this */
 export const REF_MAX_FRAME_CHARS = 350_000;
 const TITLE_MAX = 70;
@@ -25,15 +26,21 @@ export type ReferenceInput = {
   height: number | null;
   /** seconds where the picture changes sharply; null when the browser couldn't scan */
   cuts: number[] | null;
-  frames: { t: number; jpeg: string }[];
+  /** The frames sent, each with why it was chosen (./referenceFrames.ts), at most REF_MAX_FRAMES. */
+  frames: { t: number; jpeg: string; why?: RefFrameWhy[] }[];
   words: ReferenceWord[] | null;
   /** what the browser measured about its sound */
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
+  /** What the browser measured about its music (lib/music/referenceMusic.ts), the parts the breakdown is told. */
+  music?: ReferenceMusicFacts | null;
   /** The Instagram short code when the video is a Reel (from Discover or a pasted link). Part of the key its breakdown is kept under for this brand (./referenceStore.ts); never shared. */
   code?: string | null;
   /** The file's content fingerprint (lib/studioClips/ingest.ts fingerprintFile). Part of the key its breakdown is kept under for this brand (./referenceStore.ts). */
   fingerprint?: string | null;
 };
+
+/** The measured music facts a breakdown is told: never a song's name, only the signal's shape. */
+export type ReferenceMusicFacts = { hasSound: boolean; musicLikely: boolean; bpm: number | null; drops: number[]; cutsOnBeat: number | null; speechShare: number | null };
 
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
@@ -47,7 +54,8 @@ export function sanitizeReference(v: unknown): ReferenceInput | null {
     const x = f as Record<string, unknown>;
     const t = num(x.t, 0, durationSec + 1);
     const jpeg = typeof x.jpeg === "string" && x.jpeg.length < REF_MAX_FRAME_CHARS && /^[A-Za-z0-9+/=]+$/.test(x.jpeg) ? x.jpeg : null;
-    return t != null && jpeg ? [{ t: Math.round(t * 100) / 100, jpeg }] : [];
+    const why = Array.isArray(x.why) ? REF_FRAME_WHY.filter((w) => (x.why as unknown[]).includes(w)) : [];
+    return t != null && jpeg ? [{ t: Math.round(t * 100) / 100, jpeg, ...(why.length ? { why } : {}) }] : [];
   }).slice(0, REF_MAX_FRAMES);
   if (!frames.length) return null;
   const cuts = Array.isArray(o.cuts)
@@ -62,12 +70,24 @@ export function sanitizeReference(v: unknown): ReferenceInput | null {
     }).slice(0, 1200)
     : null;
   const a = o.audio as Record<string, unknown> | null | undefined;
+  const m = o.music as Record<string, unknown> | null | undefined;
+  const music: ReferenceMusicFacts | null = m && typeof m === "object" && typeof m.musicLikely === "boolean"
+    ? {
+      hasSound: m.hasSound !== false,
+      musicLikely: m.musicLikely,
+      bpm: num(m.bpm, 30, 300),
+      drops: (Array.isArray(m.drops) ? m.drops : []).map((d) => num(d, 0, durationSec)).filter((d): d is number => d != null).map((d) => Math.round(d * 10) / 10).slice(0, 3),
+      cutsOnBeat: num(m.cutsOnBeat, 0, 1),
+      speechShare: num(m.speechShare, 0, 1),
+    }
+    : null;
   return {
     name: typeof o.name === "string" ? o.name.replace(/[^\w .\-()]/g, "").slice(0, 80) : "reference",
     durationSec: Math.round(durationSec * 10) / 10,
     width: num(o.width, 1, 10000), height: num(o.height, 1, 10000),
     cuts, frames, words: words && words.length ? words : null,
     audio: a && typeof a === "object" ? { hasAudio: Boolean(a.hasAudio), level: typeof a.level === "string" ? a.level.slice(0, 12) : "unknown", audibleRatio: num(a.audibleRatio, 0, 1) } : null,
+    music,
     code: typeof o.code === "string" && /^[A-Za-z0-9_-]{5,40}$/.test(o.code) ? o.code : null,
     fingerprint: typeof o.fingerprint === "string" && /^[a-f0-9]{16,128}$/.test(o.fingerprint) ? o.fingerprint : null,
   };

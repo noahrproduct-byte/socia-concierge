@@ -22,6 +22,7 @@ import { clipLabel, fmtClock } from "./types";
 import type { ProposedGroup } from "./yield";
 import type { RawEdl } from "./edl";
 import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from "./reference";
+import type { RefFrameWhy } from "./referenceFrames";
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
 import { HOUSE_NUMBERS, HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
@@ -147,7 +148,7 @@ export type Content = ({ type: "text"; text: string } | { type: "image"; source:
 // ------------------------------------------------------ reference video ----
 
 /** The breakdown's instructions. Kept whole here: a change to them is a new version of a kept breakdown (lib/studioClips/referenceStore.ts). */
-export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
+export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times, measured music and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. The frames are chosen across the whole video (its opening, its shots, its ending), each labelled with why. Never comment on how well it performed.
 - summary: one sentence on what the video is and how it's built.
 - hook: what happens in the first 2 seconds and why it holds attention.
 - pace: how often it cuts and how that changes (use the measured cut times).
@@ -183,9 +184,29 @@ export function referenceText(ref: ReferenceInput, acct: AccountContext): string
 The reference: ${ref.durationSec}s, ${ref.width ?? "?"}×${ref.height ?? "?"}.
 Cuts measured at: ${ref.cuts ? (ref.cuts.length ? ref.cuts.map((c) => `${c}s`).join(", ") : "none found") : "not measured"}${stats.shots ? ` (${stats.shots} shots, median ${stats.medianShotSec}s)` : ""}.
 Sound: ${ref.audio ? `${ref.audio.hasAudio ? `level ${ref.audio.level}` : "no sound"}` : "not measured"}.
+Music (measured): ${musicText(ref.music)}.
 ${speech ? `Speech with times:\n${speech}` : "No speech was transcribed."}
 
-The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.`;
+The images that follow are frames at ${ref.frames.map((f) => `${f.t}s${f.why?.length ? ` (${FRAME_WORD[f.why[0]]})` : ""}`).join(", ")}.`;
+}
+
+/** Why a frame was chosen, in the words the breakdown is told. */
+const FRAME_WORD: Record<RefFrameWhy, string> = {
+  opening: "opening", opening_hold: "later in the first shot", shot: "a shot", text_change: "text changes", long_shot: "inside a long shot",
+  ending: "ending", ending_start: "start of the last shot", coverage: "spread",
+};
+
+/** The measured music in one line; never a song's name. */
+function musicText(m: ReferenceInput["music"]): string {
+  if (!m) return "not measured";
+  if (!m.hasSound) return "no sound";
+  if (!m.musicLikely) return `no clear music${m.speechShare != null && m.speechShare >= 0.3 ? ", mostly talking" : ""}`;
+  return [
+    m.bpm ? `music with a steady beat, about ${Math.round(m.bpm)} BPM` : "music, no steady beat measured",
+    m.drops.length ? `energy lifts at ${m.drops.map((d) => `${d}s`).join(", ")}` : "",
+    m.cutsOnBeat != null ? `${Math.round(m.cutsOnBeat * 100)}% of cuts on the beat` : "",
+    m.speechShare != null && m.speechShare >= 0.2 ? `talking ${Math.round(m.speechShare * 100)}% of the time` : "",
+  ].filter(Boolean).join("; ");
 }
 
 /**

@@ -77,6 +77,7 @@ export const MIGRATIONS = [
   "niche-playbook-guard.sql",
   "studio-build-steps.sql",
   "growth-experiments.sql",
+  "team-assignments.sql",
 ];
 
 const SUPABASE_STANDIN = `

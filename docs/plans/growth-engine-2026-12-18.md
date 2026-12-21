@@ -100,7 +100,7 @@ Business API, and whether a trial counts toward the 100-post limit.
 
 Still to come: the same question answered twice before a result counts as settled (stage 6).
 
-## 4. What the data model adds (`supabase/growth-experiments.sql`, not run yet)
+## 4. What the data model adds (`supabase/growth-experiments.sql`, run 2026-12-20)
 
 There is one idea of an experiment, not two. The strategy's experiment keeps its id, holds its versions, and stays the
 place the customer edits; a plan post carries the experiment's id and the version's letter. Two tables hold what those
@@ -152,10 +152,12 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
       that fit its goal, where each experiment stands, what is worth testing next. In SOCIA Manager as "Are we growing?"
       in Results and an Experiments view, and in the conversation. No SQL, no AI call of its own, nothing published.
 - [x] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
-      each other at the same age. Tested on made-up data and on past posts before any new post. Built; waiting for Noah
-      to run the SQL.
+      each other at the same age. Tested on made-up data and on past posts before any new post. Merged and the SQL run
+      2026-12-20.
 - [ ] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
-      writer and editor. A check refuses near-identical versions. Costs AI credits.
+      writer and editor. A check refuses near-identical versions. Costs AI credits. Built for filmed posts (section 7a)
+      on branch growth-engine-stage-3, not merged: it has not passed independent review yet. No real AI run yet, which
+      needs Noah's word.
 - [ ] **4. Test publishing.** Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
@@ -167,9 +169,94 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
 
 Each stage ships on its own and is tested before the next one starts.
 
+### 7a. How stage 3 works (`lib/planVersions.ts`, `app/api/plan/versions/route.ts`)
+
+- **Where.** A planned post's More menu in the Planner, "Make versions to test", when a running experiment has versions.
+  The post stays as it is and is one of the versions; SOCIA writes the others.
+- **One difference, by construction.** The code, not the AI, puts back what the test doesn't vary, and a shot that is
+  kept is the original's word for word, as long as it was, with the footage already chosen for it.
+  - *Hook:* only the new opening is the AI's. Every later shot is the original's.
+  - *Length:* one new opening shot with the original's first words, then the original's shots in their order: fewer of
+    them and nothing new, or all of them, in order, and more. Leaving shots out and adding others, or changing their
+    order, is refused as two changes. When the versions' names say how long they are ("Under 20 seconds", "Over a
+    minute", "Long"), a version that comes out the other way round is refused too. Only the name is read for this:
+    what a version does may describe one shot. A name that says neither ("Full walkthrough") isn't checked.
+  - *Story:* one new opening shot that stands for one of the original's, then all the others in another order.
+  - *Format:* shot for shot the original's words and times, with new pictures.
+  - *Topic:* a new hook, idea and shots, about as long.
+- **What still differs.** Every version opens on a picture of its own, because a repeat of the same opening is what
+  platforms stop recommending (section 2). So a length or story test also changes the first picture. The filming and
+  editing notes are written anew, and shown before accepting.
+- **What is refused.** Two versions that open on the same shot; a hook test with nearly the same opening words (in the
+  hook or said in the first shot), or an
+  opening well short of a quarter of the video (ten seconds at most); lengths too close in a length test, or too far
+  apart in any other; a story told in the same order; a format or topic test that is nearly the same video. The
+  comparison is of written words and shots: it can't tell whether the new shots are about the right thing, or whether
+  the filmed result looks alike. That is for the person to check. A refusal names the version and what to change (for
+  example the number of shots a format test needs), and the second try is given that reason. The AI is told how long
+  each piece of text may be, and text over a limit is cut the same way each time it is read.
+- **Cost.** One price however many versions, 8 credits, shown on the button. A set that is refused is written once more
+  for the same price. If that fails too, or SOCIA's own time limit is reached, the credits go back. What was charged is
+  added to the experiment's `credits_used`. `credit_limit` stays empty until stage 7, when something can spend without
+  being asked each time.
+- **Saving.** The server adds accepted versions to the plan as it is stored at that moment, so a change made elsewhere
+  while the dialog was open stays. It reads the plan again just before writing, and if another save landed in between
+  it adds the versions to that one instead, holding it to the same checks. Accepting twice adds them once. The Planner then adds only the post's test
+  mark and its versions to what it shows, so a change not saved yet stays on screen. A whole-plan save from a page with
+  an older copy (another tab, a teammate, an upload finishing) keeps the versions and the post's test mark. The Planner
+  can't remove a post, so a version missing from such a save was never taken out on purpose. What remains is the moment
+  between that second read and the write, one trip to the database, which every plan save shares.
+- **Footage.** A version shares the original's footage, so its kept shots are filmed once. Matching footage by what is
+  in it never moves a clip that another version already put on its own shot.
+- **Where it can't start.** A post that is already out, whoever published it, checked both when writing and when
+  adding. A plan without a free weekday for each version: the Calendar matches posts to the plan by day, and a skipped
+  post still holds its day, as does a filmed post already on the Calendar for that plan (an animated one is matched by
+  its own name and leaves the day free). A day already over doesn't count either: it is offered until half a day after
+  it starts, in the week the plan is for, both read on the person's own clock: the browser sends its time zone and the
+  server works the dates out in it, as the Planner and Calendar show them (a plan made Wednesday evening in Chicago is
+  that week's, even though it is Thursday in UTC). Without a usable zone the server falls back to its own clock. The
+  server checks all of this before anything is charged and again when adding, and the dialog offers only the days the
+  server found. A day ends 12 real hours after its midnight, as the Planner's "Already posted" does, so on the days
+  the clocks change the two agree; where the clocks skip midnight itself (Havana, Santiago, the Azores), the day starts
+  when the browser says it does, just after the gap. A chosen day that has since gone by is refused as over, not as taken. So a plan with a filmed post every day has no room.
+- **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
+  (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
+- **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing
+  style, sound and calls to action aren't things an experiment can vary yet (`EXPERIMENT_DIMENSIONS`).
+
+### 7b. Stage 4: posting the tests (planned 2026-12-20, steps 1 to 3 built 2026-12-21 on `growth-engine-stage-4`)
+
+Builds on stage 3 (PR #642), on branch `growth-engine-stage-4`. Nothing here posts by itself; a person schedules each
+post as today, and the first real test still needs Noah's word for each post (section 8, item 2).
+
+1. **The composer knows a test post.** When the composer opens a plan post that carries a test mark or is a version
+   (`useComposer` already reads the plan day; `lib/planPosted.ts` links posts to plan items), it reads the test and
+   the version from the plan. Pure helper `testForComposer(plan, planDay)` in `lib/planVersions.ts`, with tests.
+2. **Instagram: Trial Reel by default for a version.** For an Instagram Reel destination, the existing Trial Reel
+   switch (`components/composer/settings/InstagramSettingsForm.tsx`, `settings.trial`) starts on for a version and
+   says why in one line ("Tests go to non-followers first, so your followers don't see two versions"). The person can
+   turn it off. The original post is left as it is. Uses the documented `trial_params` path already in
+   `lib/publishing/adapters/instagram.ts`; nothing new is sent to Instagram.
+3. **Elsewhere: a normal post, said plainly.** For Facebook, YouTube and TikTok destinations the composer shows one
+   line: "This test goes out as a normal post. Your followers may see more than one version." No switch, no fake
+   trial.
+4. **The scheduled post keeps its version.** Saving stamps the test and version on the post the same way stage 2
+   reads them (`lib/experimentVersions.ts` reads `test.version`), so results are counted per version. Check that
+   the posts route keeps it on edit, and that a Trial Reel is counted apart from normal posts (stage 5 needs this).
+   Built so far: steps 1 to 3 (`testForComposer`, `testLines` in `lib/planVersions.ts`; the create page reads the
+   owner's plan by id and day; `useComposer` seeds `trial: { share: "manual" }` on Instagram destinations for a
+   version; the lines show under "Post to"). Step 4: stage 2 already finds a post's version through its plan day, so
+   no new stamp is written; keeping Trial Reels apart from normal posts is left to stage 5.
+5. **Tests:** pure tests for steps 1 and 4, a route test that a saved version keeps its mark, and the lab page for
+   the composer line at desktop and phone, light and dark.
+
+Decision taken without Noah (overnight rules, safest option): Trial Reel is the default for versions only, never for
+the original post, and it can be turned off. Autonomy levels by plan wait for stage 7; the plan's suggestion stands
+(Suggest wherever Manager is, "Help me test" from Growth, "Run tests for me" on Pro and up).
+
 ## 8. Decisions for Noah
 
-1. The SQL for stage 2 (two tables).
+1. ~~The SQL for stage 2 (two tables).~~ Run 2026-12-20.
 2. The first real test: which account, and approval for each post. Nothing goes out before that.
 3. The AI credits for a first real run of stage 3, and one real Manager conversation.
 4. Which plan gets which autonomy level. Suggested: Suggest wherever Manager is, "Help me test" from Growth, "Run tests
@@ -196,4 +283,8 @@ The screens haven't been opened on a real customer's account yet. Stage 1 was ch
 
 Stage 2 was tried on made-up data, on a real database built from every SQL file, and read-only on the test account's
 past Reels: nine had a one-week reading, and splitting them at random into two versions named a winner 2.5% of the
-time. No customer has run a test with versions yet, and the two tables don't exist in production.
+time. Its two tables exist in production since 2026-12-20. No customer has run a test with versions yet.
+
+Stage 3 has never called the real AI. Its rules were tested on written examples, its route with a stand-in for the AI,
+and its screen on made-up data in `/dev/plan-lab?versions=1`. How often a real answer is refused as too alike, and
+whether the versions are any good, isn't known until a paid run.

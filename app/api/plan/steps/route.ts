@@ -7,6 +7,7 @@ import { aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { APIError } from "@anthropic-ai/sdk";
 import { StepError } from "@/lib/planSteps";
 import { cleanWeekOf } from "@/lib/planWeek";
+import { refuseChange, refuseStart } from "@/lib/planPermissionsServer";
 import { cleanPlanReferences } from "@/lib/planReferences";
 import { acceptStep, editStep, retryStep, rewriteStep, startStepPlan, stepPlan, pickEarlierStep } from "@/lib/planStepsServer";
 import type { GenerateInput, IdeaCard } from "@/lib/schema";
@@ -104,12 +105,18 @@ export async function POST(req: Request) {
         skipCompetitors: Array.isArray(form.skipCompetitors) ? form.skipCompetitors : undefined,
         weekOf: cleanWeekOf(form.weekOf) ?? undefined,
       };
+      // A member may start a plan only for a week the workspace has none for (lib/planPermissions.ts).
+      const refused = await refuseStart(w.ctx, input.weekOf ?? null);
+      if (refused) return NextResponse.json({ error: refused.error, code: refused.code }, { status: refused.status });
       const started = await startStepPlan(w.ctx, input);
       return NextResponse.json({ plan: started.plan, usage: started.usage });
     }
     const plan = typeof b?.plan === "string" ? b.plan : "";
     const day = typeof b?.day === "number" && Number.isInteger(b.day) && b.day >= 0 && b.day < 40 ? b.day : -1;
     if (!PLAN_ID.test(plan) || day < 0) return NextResponse.json({ error: "Open a saved plan first." }, { status: 400 });
+    // Every other step changes the plan: a member only changes a plan they made (lib/planPermissions.ts).
+    const protectedPlan = await refuseChange(w.ctx, plan);
+    if (protectedPlan) return NextResponse.json({ error: protectedPlan.error, code: protectedPlan.code }, { status: protectedPlan.status });
     if (action === "accept") {
       const { plan: saved, writing } = await acceptStep(w.ctx, plan, day, ideaFrom(b?.idea));
       after(() => writing);

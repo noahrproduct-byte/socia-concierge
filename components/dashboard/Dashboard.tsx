@@ -43,6 +43,7 @@ import { buildWeek, compareBars, describeDay, COMPETITOR_METRICS, type CalendarI
 import { AngleSections, BriefingLines, GoalBars, GoalNotes, LearningLines, WorksBars, WorksNotes, type IntelData } from "./IntelSections";
 import { Bar, Details, Reveal, useMotionOk } from "./motion";
 import YourTasks from "./YourTasks";
+import type { FootageAccess } from "@/lib/planPermissions";
 import TodayPlan from "./TodayPlan";
 import type { TodayContent } from "@/lib/todayContent";
 import type { MyTask } from "@/lib/teamWork";
@@ -100,8 +101,12 @@ export type DashboardData = {
   planWeek?: PlanDayItem[] | null;
   /** Plan posts handed to the viewer to film (lib/teamWorkServer); empty without a team. */
   tasks?: MyTask[];
+  /** whether tasks have stages yet (supabase/team-assignments.sql): Send for review and the review need them */
+  tasksStaged?: boolean;
   /** Today's planned posts and the coming week (lib/todayContent.ts); null when it couldn't be read. */
   todayPlan?: TodayContent | null;
+  /** What a Member may film on today's posts, by plan; null for the owner and admins (lib/planPermissions.ts). */
+  todayAccess?: Record<string, FootageAccess> | null;
   /** The viewer may approve and schedule (owner or admin). */
   canApprove?: boolean;
   /** The latest plan's videos still on the way, for the "Your plan" rows; null when there are none. */
@@ -315,7 +320,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
 
       {/* ---- Today: what to post today, its shots, and what is coming up (lib/todayContent.ts). The numbers live on
           Analytics, one link away (Noah 2026-12-20, D1). ---- */}
-      {d.todayPlan && <Reveal index={next()}><TodayPlan data={d.todayPlan} canApprove={d.canApprove ?? true} /></Reveal>}
+      {d.todayPlan && <Reveal index={next()}><TodayPlan data={d.todayPlan} canApprove={d.canApprove ?? true} access={d.todayAccess ?? null} /></Reveal>}
       {!d.todayPlan && <p className="dash-line"><Link href="/analytics" className="s-link">How your posts are doing</Link></p>}
 
       {/* ---- 3. what to do next: three things, most useful first ---- */}
@@ -353,7 +358,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       {/* ---- plan posts handed to you ---------------------------------------------- */}
       {(d.tasks?.length ?? 0) > 0 && (
         <Reveal index={next()}>
-          <YourTasks tasks={d.tasks!} />
+          <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />
         </Reveal>
       )}
 

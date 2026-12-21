@@ -61,10 +61,14 @@ export type Deliverable = {
     ownPosts?: import("./planEvidenceFormat").OwnPostRef[];
     /** The evidence kept in three kinds: what SOCIA's numbers show, what the AI reads into them, and what to expect (a guess). Plans before 2026-11-17 lack it. */
     evidenceSplit?: EvidenceSplit;
+    /** The library patterns this post was built on ("<format>|<technique>" or a technique id), from the Reel it cites. Set by SOCIA, never by the model (lib/library/planPatterns.ts). Plans before 2026-12-21 lack it. */
+    patterns?: string[];
     /** The running experiment this post tests (its id in the Growth Strategy), when it tests one. */
     experiment?: string;
     /** Which of that experiment's versions this post is ("a", "b", "c"), when it has versions. */
     version?: import("./strategy").VersionKey;
+    /** The post this version was made from (its id), when SOCIA wrote it as another version of one (lib/planVersions.ts). */
+    versionOf?: string;
     /** For a filmed post: what to copy from its example Reel when filming (framing, camera, setting, pacing), never its words. Plans before 2026-11-23 lack it. */
     filmLike?: string;
     /** The id of the listed Reel to film from ("R5"), as the model wrote it; replaced by `filmRef`. Can differ from `reference` (the idea). */

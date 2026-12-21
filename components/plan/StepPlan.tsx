@@ -37,7 +37,12 @@ function stateLabel(s: BuildSlot): string {
   return "Not yet";
 }
 
-export default function StepPlan({ planId, data, onChange }: { planId: string; data: Deliverable; onChange: (d: Deliverable) => void }) {
+/**
+ * `readOnly`: a member looking at a plan the owner or an admin is building sees its progress, with no controls.
+ * `noControls`: who may change it isn't known yet (the Planner is still asking), so nothing is offered until it is.
+ */
+export default function StepPlan({ planId, data, onChange, readOnly: lockedView = false, noControls = false }: { planId: string; data: Deliverable; onChange: (d: Deliverable) => void; readOnly?: boolean; noControls?: boolean }) {
+  const readOnly = lockedView || noControls;
   const build = data.build!;
   const at = reviewingIndex(build);
   const slot = at >= 0 ? build.slots[at] : null;
@@ -83,7 +88,7 @@ export default function StepPlan({ planId, data, onChange }: { planId: string; d
     <section className="sp" aria-label="This week's plan, one day at a time">
       <header className="sp-head">
         <h2>Plan the week, one day at a time</h2>
-        <p>{approved} of {total} {total === 1 ? "day" : "days"} approved. SOCIA writes the full post for each day you keep.</p>
+        <p>{approved} of {total} {total === 1 ? "day" : "days"} approved. {lockedView ? "The owner or an admin is choosing each day, so only they can change it. The finished plan opens here." : "SOCIA writes the full post for each day you keep."}</p>
       </header>
 
       <ol className="sp-days">
@@ -102,7 +107,7 @@ export default function StepPlan({ planId, data, onChange }: { planId: string; d
       {slot?.idea && (
         <article className="sp-card" aria-live="polite">
           <p className="sp-card-day">{slot.key}, {slot.kind === "animated" ? "animated video (no filming)" : "a video you film"}</p>
-          {editing ? (
+          {editing && !readOnly ? (
             <form className="sp-edit" onSubmit={(e) => { e.preventDefault(); void step("accept", { action: "accept", day: at, idea: editing }); }}>
               <label>Title<input value={editing.title} maxLength={80} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></label>
               <label>What it shows<textarea rows={3} value={editing.description} maxLength={280} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></label>
@@ -125,7 +130,7 @@ export default function StepPlan({ planId, data, onChange }: { planId: string; d
                 {slot.idea.pillar && <span>{slot.idea.pillar}</span>}
                 {slot.idea.fromIdea ? <span>Your idea</span> : null}
               </p>
-              <span className="sp-actions">
+              {!readOnly && <span className="sp-actions">
                 <Button variant="primary" busy={busy === "accept"} disabled={busy != null} onClick={() => step("accept", { action: "accept", day: at })}>
                   <Check size={14} aria-hidden /> {build.slots.some((s, i) => i !== at && s.state === "waiting") ? "Accept and continue" : "Accept, last day"}
                 </Button>
@@ -135,12 +140,12 @@ export default function StepPlan({ planId, data, onChange }: { planId: string; d
                 <Button variant="ghost" disabled={busy != null} onClick={() => setEditing({ ...slot.idea! })}>
                   <Pencil size={14} aria-hidden /> Edit
                 </Button>
-              </span>
+              </span>}
               {busy === "accept" && <p className="sp-note" role="status">Saving this day and writing the next idea.</p>}
               {busy === "retry" && <p className="sp-note" role="status">Writing another idea for {slot.key}.</p>}
             </>
           )}
-          {slot.earlier.length > 0 && !editing && (
+          {slot.earlier.length > 0 && !editing && !readOnly && (
             <details className="sp-earlier">
               <summary>Earlier ideas for {slot.key} ({slot.earlier.length})</summary>
               <ul>
@@ -160,7 +165,7 @@ export default function StepPlan({ planId, data, onChange }: { planId: string; d
       {failed.map(({ s, i }) => (
         <p key={s.key} className="sp-fail" role="alert">
           {s.key}: {s.error ?? "SOCIA couldn't write this post."}{" "}
-          <Button size="sm" disabled={busy != null} busy={busy === `rewrite${i}`} onClick={() => step(`rewrite${i}`, { action: "rewrite", day: i })}>Write it again</Button>
+          {!readOnly && <Button size="sm" disabled={busy != null} busy={busy === `rewrite${i}`} onClick={() => step(`rewrite${i}`, { action: "rewrite", day: i })}>Write it again</Button>}
         </p>
       ))}
       {error && <p className="sp-fail" role="alert">{error}</p>}

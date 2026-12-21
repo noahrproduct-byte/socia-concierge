@@ -11,7 +11,8 @@ import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import { cleanWatched, keepTemplates, REEL_FORMATS, CTA_KINDS, type RawTemplate, type TextTemplate, type WatchedReel } from "./playbook";
 import { cutText, type ScanReel } from "./plan";
-import { reelFrames } from "./frames";
+import { readReelFrames, type FrameFailure } from "./frames";
+import { freshFor } from "./freshVideo";
 
 /** Hosts a Reel cover may come from: Instagram's and YouTube's own image CDNs. */
 const IMAGE_HOSTS = [/(^|\.)cdninstagram\.com$/, /(^|\.)fbcdn\.net$/, /^i\d?\.ytimg\.com$/, /(^|\.)ggpht\.com$/];
@@ -80,13 +81,14 @@ Plain text, no em dashes.`;
 
 /** Study one batch of Reels; every Reel in the batch comes back, as "other" when the model skipped it. */
 export async function studyBatch(ownerId: string, niche: string | null, batch: ScanReel[]): Promise<WatchedReel[]> {
-  const [images, frames, editing] = await Promise.all([
+  const [images, reads, editing] = await Promise.all([
     Promise.all(batch.map((r) => coverImage(r.thumb))),
     // Frames inside the video catch the lines that land after the cover (2026-11-12, Noah: "build it").
-    Promise.all(batch.map((r) => reelFrames(r).catch(() => []))),
+    Promise.all(batch.map((r) => readReelFrames(r, undefined, { fresh: freshFor(r) }).catch(() => ({ frames: [], failure: "unreadable" as FrameFailure, refreshed: false })))),
     // How it's cut, from the same video (lib/nicheScan/editing.ts): the pattern library's evidence.
     Promise.all(batch.map((r) => (r.platform === "instagram" ? measureEditing(r.video).catch(() => null) : Promise.resolve(null)))),
   ]);
+  const frames = reads.map((x) => x.frames);
   type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
   const content: Block[] = [{ type: "text", text: `Niche: ${niche ?? "not set"}. ${batch.length} videos follow.` }];
   batch.forEach((r, i) => {
@@ -118,7 +120,7 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
     rows = [];
   }
   const byId = new Map(rows.filter((r) => typeof r.id === "string").map((r) => [r.id as string, r]));
-  return batch.map((r, i) => cleanWatched(r, byId.get(r.id) ?? null, frames[i].length ? "frames" : images[i] ? "cover" : "caption", editing[i]));
+  return batch.map((r, i) => ({ ...cleanWatched(r, byId.get(r.id) ?? null, frames[i].length ? "frames" : images[i] ? "cover" : "caption", editing[i]), frameFailure: reads[i].failure }));
 }
 
 export const templateSchema = {

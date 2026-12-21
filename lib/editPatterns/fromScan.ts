@@ -10,6 +10,8 @@
 // worse than their usual (its contradictions, with their multiples). Pure.
 import { CTA_LABEL, FORMAT_LABEL, PATTERN_MIN_ACCOUNTS, PATTERN_MIN_REELS, type ReelFormat, type WatchedReel } from "@/lib/nicheScan/playbook";
 import type { Confidence, EditPattern, PatternEvidence } from "./types";
+import { industryStatus, type PatternReel } from "@/lib/library/patternStatus";
+import { videoKeyOf } from "@/lib/videoObservations/keys";
 
 /** Did better than the account's usual: the scan's own "took off", or at least this many times its median. */
 const ABOVE_USUAL = 1.3;
@@ -41,6 +43,18 @@ export function confidenceOf(reels: number, accounts: number, measured: number):
   if (reels >= 5 && accounts >= 3 && measured >= 4) return "high";
   if (reels >= 3 && measured >= 2) return "medium";
   return "low";
+}
+
+/** One studied Reel as pattern evidence: its technique is measured when its file was, seen when frames were read, else only inferred. */
+const patternReel = (r: WatchedReel): PatternReel => ({
+  videoKey: videoKeyOf(r.url) ?? r.url, account: accountKey(r), multiplier: r.multiplier, onViews: r.basis === "views", publishedAt: r.publishedAt,
+  basis: r.editing ? "measured" : r.read === "frames" ? "seen" : "inferred",
+});
+
+/** Candidate or established, from this scan's Reels alone (lib/library/patternStatus.ts); a scan has no earlier status, so nothing fades here. */
+function statusOf(reels: WatchedReel[], against: WatchedReel[], now: Date) {
+  const s = industryStatus(reels.map(patternReel), against.map(patternReel), { now });
+  return { status: s.status, missing: s.missing, measuredOnViews: s.observed.measuredOnViews, spanDays: s.observed.spanDays, weakShare: s.observed.weakShare, grounded: s.observed.grounded };
 }
 
 function evidenceOf(r: WatchedReel): PatternEvidence {
@@ -96,7 +110,7 @@ export function scanPatterns(watched: WatchedReel[], niche: string | null, now: 
       },
       appliesTo: [format, ...(niche ? niche.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2) : [])],
       evidence: [...reels].sort((a, b) => (b.multiplier ?? -1) - (a.multiplier ?? -1)).slice(0, 6).map(evidenceOf),
-      observed: { reels: reels.length, accounts, measured: measured.length, medianMultiplier: mults.length ? r1(quantile(mults, 0.5)!) : null },
+      observed: { reels: reels.length, accounts, measured: measured.length, medianMultiplier: mults.length ? r1(quantile(mults, 0.5)!) : null, ...statusOf(reels, against, now) },
       confidence: confidenceOf(reels.length, accounts, measured.length),
       limitations: measured.length ? SCAN_LIMITS : ["None of these Reels' videos could be read, so its rhythm isn't measured; only the words and the format are.", SCAN_LIMITS[1]],
       verifiedAt: now.toISOString(),

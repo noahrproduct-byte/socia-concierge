@@ -40,7 +40,7 @@ export function breakdownVersion(): string {
  * is made from (so a part the message shortens, such as a long transcript, still tells two requests apart). Pure.
  */
 export function inputsHash(ref: ReferenceInput, acct: AccountContext): string {
-  const made = { durationSec: ref.durationSec, width: ref.width, height: ref.height, cuts: ref.cuts, words: ref.words, audio: ref.audio, frames: ref.frames.map((f) => f.t), count: ref.frames.length };
+  const made = { durationSec: ref.durationSec, width: ref.width, height: ref.height, cuts: ref.cuts, words: ref.words, audio: ref.audio, music: ref.music ?? null, frames: ref.frames.map((f) => [f.t, f.why ?? []]), count: ref.frames.length };
   return sha(referenceText(ref, acct), JSON.stringify(made)).slice(0, 16);
 }
 

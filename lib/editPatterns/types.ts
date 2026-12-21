@@ -5,6 +5,8 @@
 // (fromScan.ts) and, later, this account's own published results.
 
 export type PatternSource = "study" | "scan" | "results";
+import type { PatternStatus } from "@/lib/library/patternStatus";
+
 export type Confidence = "high" | "medium" | "low";
 type Range = [number, number];
 
@@ -60,7 +62,14 @@ export type EditPattern = {
   /** Content types it suits, lowercase words matched against the niche and the request. */
   appliesTo: string[];
   evidence: PatternEvidence[];
-  observed: { reels: number; accounts: number; measured: number; medianMultiplier: number | null };
+  observed: {
+    reels: number; accounts: number; measured: number; medianMultiplier: number | null;
+    /** Whether the evidence makes this a candidate or an established pattern (lib/library/patternStatus.ts, R1.6); absent on rows saved before it. */
+    status?: PatternStatus;
+    /** What "established" still needs, in plain words; empty when it is. */
+    missing?: string[];
+    measuredOnViews?: number; spanDays?: number | null; weakShare?: number | null; grounded?: number;
+  };
   confidence: Confidence;
   limitations: string[];
   /** When the evidence was last checked, ISO. */

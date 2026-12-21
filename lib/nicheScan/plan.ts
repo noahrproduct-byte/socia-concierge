@@ -10,6 +10,7 @@
 // intelligence_jobs.result, so a step that runs out of time is picked up by
 // the next invocation (lib/nicheScan/run.ts). Everything here is pure.
 
+import { isFrameFailure, type FrameFailure } from "./frameFailures";
 import { provenReels, type TrendingReel } from "../trendSignals";
 import type { ScanLookState } from "../editingKnowledge/references/scanLook";
 
@@ -93,7 +94,21 @@ export type ScanCounts = {
   reused?: number;
   /** Patterns the playbook kept. */
   patterns: number;
+  /** Instagram accounts read but left out by the relevance check's code checks (R0.5, only with RELEVANCE_CHECK on). */
+  notRelevant?: number;
+  /** Of the studied ones without frames, why the frames couldn't be read (R0.2); absent on scans before reasons. */
+  frameFailures?: Partial<Record<FrameFailure, number>>;
 };
+
+/** How many studied Reels had no frames, by reason. Pure. */
+export function frameFailureCounts(watched: unknown[]): Partial<Record<FrameFailure, number>> {
+  const out: Partial<Record<FrameFailure, number>> = {};
+  for (const w of watched) {
+    const f = w && typeof w === "object" ? (w as { frameFailure?: unknown }).frameFailure : null;
+    if (isFrameFailure(f)) out[f] = (out[f] ?? 0) + 1;
+  }
+  return out;
+}
 
 export type ScanAccount = { platform: "instagram" | "youtube"; handle: string };
 

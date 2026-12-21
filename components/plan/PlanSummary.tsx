@@ -8,10 +8,14 @@
 import { AlertTriangle, Check, CalendarDays } from "lucide-react";
 import { Button } from "@/components/system";
 import { kindsLine, managerLine, type PlanReview } from "@/lib/planReview";
+import type { WeekCounts } from "@/lib/plannerWeek";
+import "./week-list.css";
 import { readableDay } from "@/lib/animated/day";
 
-export default function PlanSummary({ review, read, busy, animatedCredits, canAnimate, onApprove, onOpen }: {
+export default function PlanSummary({ review, counts, read, busy, animatedCredits, canAnimate, onApprove, onOpen }: {
   review: PlanReview;
+  /** The week in four numbers (lib/plannerWeek.ts), in Home's status words. */
+  counts?: WeekCounts | null;
   /** Whether the plan's Calendar posts were read: until then no piece is counted as waiting. */
   read: "loading" | "ok" | "failed";
   busy: boolean;
@@ -19,7 +23,8 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
   animatedCredits: number;
   /** This plan can make animated videos (plan feature on). */
   canAnimate: boolean;
-  onApprove: () => void;
+  /** absent for someone who may not change the plan (a member on the owner's plan): the summary still reads */
+  onApprove?: () => void;
   onOpen: (index: number) => void;
 }) {
   const filmed = review.toApprove.filmed.length;
@@ -41,14 +46,15 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
   return (
     <section className="cpl-sum" aria-labelledby="cpl-sum-h">
       <h2 id="cpl-sum-h" className="cpl-sum-line">{managerLine(review, canAnimate)}</h2>
-      <p className="cpl-sum-meta">
-        {kindsLine(review)}
-        {review.live > 0 && `. ${review.done} of ${review.live} approved.`}
-      </p>
-      {review.live > 0 && (
-        <div className="cpl-sum-bar" role="progressbar" aria-label="Pieces approved" aria-valuemin={0} aria-valuemax={review.live} aria-valuenow={review.done}>
-          <span style={{ width: `${Math.round((review.done / review.live) * 100)}%` }} />
-        </div>
+      {counts ? (
+        <dl className="cpl-counts">
+          <div><dt>Planned</dt><dd>{counts.planned}</dd></div>
+          <div><dt>Need footage</dt><dd>{counts.needsFootage}</dd></div>
+          <div><dt>In progress</dt><dd>{counts.inProgress}</dd></div>
+          <div><dt>Scheduled or posted</dt><dd>{counts.done}</dd></div>
+        </dl>
+      ) : (
+        <p className="cpl-sum-meta">{kindsLine(review)}{review.live > 0 && `. ${review.done} of ${review.live} approved.`}</p>
       )}
       {review.attention.length > 0 && (
         <ul className="cpl-sum-att">
@@ -61,7 +67,7 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
           ))}
         </ul>
       )}
-      <div className="cpl-sum-act">
+      {onApprove && <div className="cpl-sum-act">
         <Button variant="primary" size="sm" busy={busy} disabled={busy || (!filmed && !animated)} onClick={onApprove}>
           {complete ? <Check size={14} aria-hidden /> : <CalendarDays size={14} aria-hidden />} {label}
         </Button>
@@ -74,7 +80,7 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
             ].filter(Boolean).join(" ")}
           </small>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

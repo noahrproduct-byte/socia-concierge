@@ -54,6 +54,17 @@ describe("buildPlanOutcome", () => {
     expect(o.summary.line).toBe("1 of 4 posted · best: Monday at 3× your median · 2 skipped");
   });
 
+  it("says whether the Calendar post holds its video and carries its review marks (the Planner's status reads them)", () => {
+    const withMarks = [
+      post({ id: "mon_draft", plan_day: "Monday", status: "draft", media_path: "u/v.mp4", ...({ review_status: "waiting", ready_at: ago(2) } as object) }),
+      post({ id: "wed_empty", plan_day: "Wednesday", status: "draft" }),
+    ];
+    const o = buildPlanOutcome(plan, withMarks, dests, sources, NOW);
+    expect(o.items[0]).toMatchObject({ state: "draft", hasMedia: true, review: "waiting", readyAt: ago(2) });
+    expect(o.items[1]).toMatchObject({ state: "draft", hasMedia: false, review: null, readyAt: null });
+    expect(o.items[2].hasMedia).toBeUndefined();
+  });
+
   it("uses destination rows when a post has them, and the newest post for a day", () => {
     const multi = [
       post({ id: "fri_a", plan_day: "Friday", status: "draft", created_at: ago(140) }),

@@ -2,6 +2,7 @@
 // by the Content Plan page (a person clicks "Generate") and the Monday job
 // (SOCIA generates the coming week by itself). Usage metering and permission
 // checks happen in the callers; this only produces and stores the plan.
+import { patternsOf } from "./library/planPatterns";
 import { cleanEvidenceSplit, normalizePlanItem, withItemIds } from "./planItems";
 import { planHeadline } from "./planHeadline";
 import { plainRead, plainReason, postNames } from "./plainReason";
@@ -26,6 +27,14 @@ import { postsStarted, type PlanEvent } from "./planProgress";
 type Supa = SupabaseClient<any, any, any>;
 
 export type PlanFailure = "refusal" | "empty" | "parse";
+
+/** A plan the person may no longer start, found right before it would have been saved (lib/planPermissionsServer.ts). */
+export class PlanStartRefused extends Error {
+  constructor(message: string, public code: string) {
+    super(message);
+    this.name = "PlanStartRefused";
+  }
+}
 
 export class PlanGenerationError extends Error {
   constructor(public kind: PlanFailure, message: string) {
@@ -77,7 +86,12 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   Object.assign(rest, { concept: show(rest.concept), direction: show(rest.direction), production: show(rest.production), rationale: say(rest.rationale), evidence: say(rest.evidence) });
   if (rest.purpose) rest.purpose = say(rest.purpose);
   if (rest.successMetric) rest.successMetric = say(rest.successMetric);
-  return normalizePlanItem({ ...rest, ref: pickRef(p.reference, proven) ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
+  // The pattern this post is built on, in the library's words, from the Reel it cites (lib/library/planPatterns.ts,
+  // R2.1). Set here from the evidence, never from the model: whatever the model wrote under `patterns` is dropped.
+  const ref = pickRef(p.reference, proven);
+  const refId = typeof p.reference === "string" ? p.reference.trim().toUpperCase() : "";
+  const patterns = patternsOf(ref, evidence?.provenStyles?.[refId] ?? null);
+  return normalizePlanItem({ ...rest, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
 }
 
 const SAVED_COLS = "id, client_handle, niche, platform, data, created_at";
@@ -175,7 +189,21 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
  * returned; if only the `workspace_id` column is missing (workspaces migration
  * not run yet), the row is saved without it.
  */
-export async function savePlan(client: Supa, ownerId: string, workspaceId: string | null, input: GenerateInput, data: Deliverable): Promise<SavedPlan | null> {
+export async function savePlan(client: Supa, ownerId: string, workspaceId: string | null, input: GenerateInput, data: Deliverable, createdBy?: string | null): Promise<SavedPlan | null> {
+  const saved = await insertPlan(client, ownerId, workspaceId, input, data);
+  // Who made it (lib/planPermissions.ts): stamped after the save, so a database without the column still saves the
+  // plan. A plan SOCIA writes for the owner (the weekly job, the first plan) has no maker and counts as the owner's.
+  if (saved && createdBy) {
+    try {
+      await client.from("plans").update({ created_by: createdBy }).eq("id", saved.id).eq("user_id", ownerId).is("created_by", null);
+    } catch {
+      // the plan is saved either way
+    }
+  }
+  return saved;
+}
+
+async function insertPlan(client: Supa, ownerId: string, workspaceId: string | null, input: GenerateInput, data: Deliverable): Promise<SavedPlan | null> {
   const base = {
     user_id: ownerId,
     client_handle: input.clientHandle || null,
@@ -206,13 +234,19 @@ export async function generatePlan(opts: {
   brand: BrandDetail | null;
   evidence: Evidence | null;
   onProgress?: (e: PlanEvent) => void;
+  /** the person who asked for it, recorded as the plan's maker; none for a plan SOCIA writes for the owner */
+  createdBy?: string | null;
+  /** asked right before the save: a refusal stops it (PlanStartRefused), e.g. a plan saved for the week meanwhile */
+  beforeSave?: () => Promise<{ error: string; code: string } | null>;
 }): Promise<{ data: Deliverable; saved: SavedPlan | null }> {
   const t0 = Date.now();
   const data = await generatePlanData(opts.input, opts.brand, opts.evidence, opts.ownerId, opts.onProgress);
   // How long this plan took, so the page can tell the next one how long to expect.
   data.buildSeconds = Math.round((Date.now() - t0) / 1000);
+  const refused = opts.beforeSave ? await opts.beforeSave() : null;
+  if (refused) throw new PlanStartRefused(refused.error, refused.code);
   opts.onProgress?.({ type: "step", step: "saving", state: "active" });
-  const saved = await savePlan(opts.client, opts.ownerId, opts.workspaceId, opts.input, data);
+  const saved = await savePlan(opts.client, opts.ownerId, opts.workspaceId, opts.input, data, opts.createdBy);
   opts.onProgress?.({ type: "step", step: "saving", state: "done" });
   return { data, saved };
 }
