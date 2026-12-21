@@ -184,6 +184,19 @@ export default function PlanLab() {
       if (versions && String(url) === "/api/plans" && init?.method === "PATCH") return new Response(JSON.stringify({ plan: { data: { weeklyPlan: (stored = JSON.parse(String(init.body)).weeklyPlan) } } }), { status: 200, headers: { "content-type": "application/json" } });
       // ?film=1: the plan is "saved" (an id, its posts get ids) and the footage, playback and Build My Video answer
       // from made-up data, so Start filming and the filming steps can be checked here. Uploading is not mocked.
+      // ?film=1&team=owner|member: made-up team tasks on the lab posts, as the owner or as a teammate (Umar).
+      const team = new URLSearchParams(window.location.search).get("team");
+      if (film && (team === "owner" || team === "member") && String(url).startsWith("/api/tasks?")) {
+        const you = team === "owner" ? "owner" : "umar";
+        const people = [
+          { userId: "owner", role: "owner", label: you === "owner" ? "You" : "owner@example.com", isYou: you === "owner" },
+          { userId: "umar", role: "member", label: you === "umar" ? "You" : "umar@example.com", isYou: you === "umar" },
+          { userId: "sara", role: "admin", label: "sara@example.com", isYou: false },
+        ];
+        const t = (id: string, itemId: string, shot: number, shotLabel: string | null, assigneeId: string, stage: string) => ({ id, workspaceId: "ws", planId: "lab-plan", itemId, day: "Tuesday", title: "Lab post", assigneeId, assignedBy: "owner", dueOn: null, note: null, status: "open", postId: null, doneAt: null, doneBy: null, doneNote: null, createdAt: new Date().toISOString(), shot, shotLabel, stage, stageAt: null, footageAt: null, reviewNote: null, reviewedBy: null, reviewedAt: null });
+        const tasks = [t("t1", "lab-item-0002", -1, null, "umar", "in_progress"), t("t2", "lab-item-0002", 1, "Version one", "sara", "assigned"), t("t3", "lab-item-0001", 3, "The ending", "umar", "assigned")];
+        return new Response(JSON.stringify({ enabled: true, canAssign: team === "owner", stages: true, people, tasks }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (film) {
         const u = String(url);
         const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });

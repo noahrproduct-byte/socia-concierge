@@ -99,7 +99,7 @@ import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, Strate
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
-import { postOf, weekCounts, weekRows } from "@/lib/plannerWeek";
+import { postOf, weekCounts, weekRows, whoHas } from "@/lib/plannerWeek";
 import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
 import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
@@ -740,6 +740,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const shown = useMemo(() => plainRead(data, postNames((data.weeklyPlan ?? []).flatMap((p) => p.ownPosts ?? []))), [data]);
   const [section, setSection] = useState<PlanSectionId>("week");
   const team = usePlanTasks(planId);
+  // A teammate's week opens on what was given to them (the week list's filter).
+  const [onlyMine, setOnlyMine] = useState(true);
   // The viewer's own videos and shots on this plan (lib/teamWork.ts): on a locked plan, the only ones they add footage to.
   const me = team.state?.people.find((p) => p.isYou)?.userId ?? null;
   // The viewer's tasks on a post; a shot task whose shot was rewritten or moved since no longer counts (lib/teamWork.ts sameShot).
@@ -1204,11 +1206,19 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               const it = data.weeklyPlan[k]; const t = timeFor(it);
               return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
             };
+            // Who has each video (team assignments): the open card's shot rule (sameShot), leaving out finished tasks.
+            const who = (k: number) => (team.state?.enabled ? whoHas(team.state.tasks, team.state.people, data.weeklyPlan[k]) : null);
+            // A teammate who can't hand out work sees what was given to them first: only those rows, with the rest one tap away.
+            const mineIdx = weekIdx.filter((k) => who(k)?.mine);
+            const canFilter = Boolean(team.state?.enabled && !team.state.canAssign && mineIdx.length > 0);
+            const filtering = canFilter && onlyMine;
+            // The card's arrows walk the posts the list shows.
+            const navIdx = filtering ? mineIdx : weekIdx;
             // Moving between posts with the card's arrows: focus follows to the newly opened row, never to the page.
             const goTo = (k: number) => { pickFocus(k); requestAnimationFrame(() => { const el = document.getElementById(`wl-row-${k}`); el?.focus(); el?.scrollIntoView({ block: "nearest" }); }); };
             const card = (i: number) => {
             const post = data.weeklyPlan[i];
-            const pos = weekIdx.indexOf(i);
+            const pos = navIdx.indexOf(i);
             const when = timeFor(post);
             const length = beatsLength(post.beats);
             const duration = post.beats?.length ? shotClock(post.beats[post.beats.length - 1].to) : null;
@@ -1456,9 +1466,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     )}
                     {post.decision?.status === "approved" && <span className="pi-hint">On the <Link href="/plan/calendar" className="s-link">Calendar</Link> as a draft.</span>}
                     <span className="pf-actions-end">
-                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => goTo(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
-                      <span className="pf-count">{pos + 1} of {weekIdx.length}</span>
-                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => goTo(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
+                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => goTo(navIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
+                      {pos >= 0 && <span className="pf-count">{pos + 1} of {navIdx.length}</span>}
+                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos < 0 || pos >= navIdx.length - 1} onClick={() => goTo(navIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
                   {headActs && <div className="pf-bar" aria-label="Next step for this post" role="group">{headActs}</div>}
@@ -1466,7 +1476,23 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             );
             };
             const open = weekIdx.includes(focus) ? focus : -1;
-            return <WeekList rows={rows} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={(k) => pickFocus(k === open ? -1 : k)} renderOpen={card} />;
+            const mineCount = mineIdx.length;
+            const shown = filtering ? rows.filter((r) => mineIdx.includes(r.index) || r.index === open) : rows;
+            // Closing a post that only shows because it is open removes its row: focus moves to the filter, never to the page.
+            const toggle = (k: number) => {
+              const closing = k === open;
+              pickFocus(closing ? -1 : k);
+              if (closing && filtering && !mineIdx.includes(k)) requestAnimationFrame(() => document.getElementById("wl-filter-mine")?.focus());
+            };
+            return <>
+              {canFilter && (
+                <div className="wl-filter" role="group" aria-label="Which posts to show">
+                  <Button id="wl-filter-mine" size="sm" variant={onlyMine ? "secondary" : "ghost"} aria-pressed={onlyMine} onClick={() => setOnlyMine(true)}>Given to you ({mineCount})</Button>
+                  <Button size="sm" variant={onlyMine ? "ghost" : "secondary"} aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>All posts ({rows.length})</Button>
+                </div>
+              )}
+              <WeekList rows={shown} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} />
+            </>;
           })()}
           {!locked && <Button className="pi-add" size="sm" onClick={() => setEditing("new")}><Plus size={13} aria-hidden /> Add your own idea</Button>}
           {planId && animatingWeek && (

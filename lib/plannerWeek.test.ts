@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mostUrgent, postOf, weekCounts, weekRows } from "./plannerWeek";
+import { mostUrgent, postOf, weekCounts, weekRows, whoHas } from "./plannerWeek";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
 
@@ -71,5 +71,37 @@ describe("the Planner reads the same facts as Home", () => {
     const rows = weekRows(items, [0, 1], facts);
     expect(rows.map((r) => r.status)).toEqual(["scheduled", "in_creation"]);
     expect(rows[0].result.post?.scheduledAt).toBe("2026-12-22T18:00:00Z");
+  });
+});
+
+describe("who has a video", () => {
+  const people = [
+    { userId: "o", role: "owner" as const, label: "noah@x.com", isYou: true },
+    { userId: "u", role: "member" as const, label: "umar@x.com", isYou: false },
+    { userId: "s", role: "member" as const, label: "sam@x.com", isYou: false },
+  ];
+  const beats = [{ label: "Hook" }, { label: "Demo" }, { label: "Proof" }, { label: "End" }];
+  const item = { id: "a", beats };
+  const t = (shot: number, assigneeId: string, extra: { shotLabel?: string | null; status?: "open" | "done"; itemId?: string } = {}) => ({ itemId: "a", shot, assigneeId, shotLabel: shot >= 0 ? beats[shot]?.label ?? null : null, status: "open" as const, ...extra });
+  it("is null when nothing is handed out, or for another post", () => {
+    expect(whoHas([], people, item)).toBeNull();
+    expect(whoHas([t(-1, "u", { itemId: "b" })], people, item)).toBeNull();
+    expect(whoHas([t(-1, "u")], people, { beats })).toBeNull();
+  });
+  it("names the whole video's person", () => {
+    expect(whoHas([t(-1, "u")], people, item)).toEqual({ text: "umar", mine: false });
+    expect(whoHas([t(-1, "o")], people, item)).toEqual({ text: "You", mine: true });
+  });
+  it("counts shots handed to others, not the whole video's person's own shots", () => {
+    expect(whoHas([t(-1, "u"), t(2, "s"), t(3, "u")], people, item)).toEqual({ text: "umar, 1 shot to sam", mine: false });
+    expect(whoHas([t(0, "o"), t(1, "s")], people, item)).toEqual({ text: "2 shots to you and sam", mine: true });
+  });
+  it("leaves out finished tasks and shots changed after they were handed out, as the open post does", () => {
+    expect(whoHas([t(-1, "o", { status: "done" })], people, item)).toBeNull();
+    expect(whoHas([t(1, "o", { shotLabel: "The old demo" })], people, item)).toBeNull();
+    expect(whoHas([t(9, "o", { shotLabel: "Gone" })], people, item)).toBeNull();
+  });
+  it("names someone no longer in the workspace", () => {
+    expect(whoHas([t(-1, "x")], people, item)).toEqual({ text: "Someone who left", mine: false });
   });
 });
