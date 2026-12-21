@@ -163,7 +163,7 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 | **1. Status + data** ✅ built 2026-12-20 | `lib/contentStatus.ts` (six statuses, next-action line); `lib/todayContent.ts` + `GET /api/today` (today, next 6 days, shot progress as ready/total, draft/review/approval state, Autopilot and Build My Video drafts through `studio_builds.post_id`); one "this week" rule (`datedItems`: newest plan for that week); D5 in `lib/planEditRole.ts`; tests. No UI. | low |
 | **2. Today screen** ✅ built 2026-12-21 (branch today-screen) | Today at the top of `/dashboard`; Coming up; Needs you; GuidedShots moved into a shared hook and restyled for Today; stats move per D1; desktop + phone, light + dark, keyboard. | medium |
 | **3. Filming steps** ✅ built 2026-12-21 (branch today-filming) | One "how to film" sentence per shot in the plan schema and writer (see section 10); the "How to film" display with fallback; the local-business filming guide in the prompt. New plans only; adds about 300 cached input tokens and up to about 130 output tokens per post. | medium |
-| **4. Uploads** | Cancel, delete on remove, titled and hidden footage projects, photos for carousel slides, progress, mobile camera/library; `creative_plan` migration (SQL for Noah to run). | medium |
+| **4. Uploads** ◐ partly built 2026-12-21 (branch today-uploads) | Cancel, delete on remove, titled and hidden footage projects, photos for carousel slides, progress, mobile camera/library; `creative_plan` migration (SQL for Noah to run). | medium |
 | **5. Upcoming + links** | Upcoming list with statuses on `/plan/calendar`; every item opens the same post view; editor draft linked to its plan post (D3); id-based editor links; FilmingSessions fix. | medium |
 | **6. Manager** | Today/upcoming/missing-footage facts; explain a shot; change/move/replace one post; start creation. All through existing routes and memory. | medium |
 | **7. End to end** | Signed in on a real account: desktop, phone, single and multiple uploads, footage on the right shot, status changes from Needs footage to Published, Planner updates, Manager changes, member vs owner permissions. | needs Noah's sign-in |
@@ -221,3 +221,15 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
   - Improve this idea keeps a shot's "how" only while the shot shows the same thing; a rewritten shot loses it and falls back to the direction.
   - The shot card shows the "how" sentence alone when there is one, and the storyboard calls it "How to film" too.
 - Not checked: a real plan written with the new field. That needs a paid AI call, which is not allowed overnight. The first real plan after merge should be read for the "how" lines.
+
+## 11. Phase 4 notes (2026-12-21, overnight, partly built)
+
+- Built:
+  - "Stop after this clip" while shots upload, shown only while more clips are waiting. The clip being read or uploaded finishes and the rest are not started; a status line (not an error) says how many uploaded and how many were not started. A clip is not stopped halfway, because its record is made before the file uploads and stopping would leave a clip with no file.
+  - Footage projects made by shots are named "Footage: <post title>", so they can be told apart in the Content Studio.
+  - `supabase/studio-creative-plan.sql`: the missing `creative_plan` column for Build my video's plan save. Noah runs it; it is safe to run more than once.
+- Left for Noah, with the reasons:
+  - Photos in shots, for carousel and photo posts. This needs its own upload and storage path and a post-builder handoff, which is bigger than the overnight rules allow at the usage left. Photo posts keep "add your photos when you build the post".
+  - Deleting the file when a take is removed. A clip can be reused by another shot or project (`registerClipFile` reports `reused`), so deleting a customer's file needs an in-use check across projects. It should be decided with Noah awake.
+  - Hiding footage projects from the Studio list. That needs a new column (another migration) and a Studio list change near Umar's editor work. The new names are the safe step for now.
+  - Progress and the phone camera or library already exist (GuidedShots shows progress per clip and offers "Record this shot" on phones).
