@@ -97,7 +97,9 @@ import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, Strate
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
-import { weekCounts, weekRows } from "@/lib/plannerWeek";
+import { postOf, weekCounts, weekRows } from "@/lib/plannerWeek";
+import type { StatusFacts } from "@/lib/contentStatus";
+import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
 import { actionCredits } from "@/lib/credits/config";
 import { plainRead, plainReason, postNames } from "@/lib/plainReason";
@@ -936,19 +938,23 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   /** Whether the plan's Calendar posts have been read: the summary never counts a piece as waiting before then. */
   const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
   const outcomePlan = useRef<string | null>(null);
+  // Each post's status facts (the same read as Home) and the brand's time zone, from the same request.
+  const [statusFacts, setStatusFacts] = useState<StatusFacts[] | null>(null);
+  const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
-    if (!planId) { outcomePlan.current = null; setOutcome(null); setOutcomeRead("ok"); return; }
+    if (!planId) { outcomePlan.current = null; setOutcome(null); setStatusFacts(null); setOutcomeRead("ok"); return; }
     // Another plan: forget what was read, so no piece is counted from the old plan's Calendar. A refresh of the same plan
     // keeps its last reading until the new one arrives (the animated maker reads which days to skip from it).
-    if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setOutcomeRead("loading"); }
+    if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setStatusFacts(null); setOutcomeRead("loading"); }
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
-      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setOutcomeRead("ok"); } })
-      .catch(() => { if (live) { setOutcome(null); setOutcomeRead("failed"); } });
+      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setStatusFacts(Array.isArray(j?.status) ? j.status : null); setZone(typeof j?.timeZone === "string" ? j.timeZone : null); setOutcomeRead("ok"); } })
+      .catch(() => { if (live) { setOutcome(null); setStatusFacts(null); setOutcomeRead("failed"); } });
     return () => { live = false; };
   }, [planId, outcomeTick]);
   const itemOutcome = (i: number): ItemOutcome | null => outcome?.items[i] ?? null;
+  const factsOf = (i: number): StatusFacts => statusFacts?.[i] ?? { calendar: postOf(itemOutcome(i)) };
   const [sched, setSched] = useState<{ busy: boolean; ok: boolean; msg: string | null; planError: PlanError | null }>({
     busy: false,
     ok: false,
@@ -1070,7 +1076,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, factsOf))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
       )}
       {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
@@ -1130,12 +1136,14 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {weekIdx.length > 0 && (() => {
             // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
-            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome);
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf);
             // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
             const whenOf = (k: number) => {
-              const o = itemOutcome(k);
-              const at = o && !o.manual && o.state !== "unscheduled" ? o.scheduledAt : null;
-              if (at && !Number.isNaN(new Date(at).getTime())) return new Date(at).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+              const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
+              if (at && !Number.isNaN(new Date(at).getTime())) {
+                const tz = zone ?? undefined;
+                return `${new Date(at).toLocaleDateString("en-US", { weekday: "long", timeZone: tz })}, ${zone ? formatClock(at, zone) : new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+              }
               const it = data.weeklyPlan[k]; const t = timeFor(it);
               return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
             };
