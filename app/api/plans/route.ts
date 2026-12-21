@@ -11,7 +11,7 @@ import type { Deliverable } from "@/lib/schema";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, resolveContext } from "@/lib/context";
-import { memberPlanChange } from "@/lib/planEditRole";
+import { memberMerge } from "@/lib/planEditRole";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
 
@@ -80,13 +80,12 @@ export async function PATCH(req: Request) {
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
-  // A Member does the making (footage, filmed and edited marks); the plan itself is the owner's and Admins' (lib/planEditRole.ts).
-  if (!can(ctx, "edit_plan")) {
-    const refused = memberPlanChange(body.weeklyPlan, stored);
-    if (refused) return NextResponse.json({ error: refused }, { status: 403 });
-  }
+  // A Member does the making (footage, filmed and edited marks); the plan itself is the owner's and Admins'. Their save is
+  // merged onto the stored plan, so their footage is always kept and any other change is refused (lib/planEditRole.ts).
+  const member = can(ctx, "edit_plan") ? null : memberMerge(body.weeklyPlan, stored);
+  const incoming = member ? member.weeklyPlan : body.weeklyPlan;
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
-  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
+  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(incoming)), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
   // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
   // was scheduled): marking it would leave the publication running and the video could go out twice.
@@ -122,5 +121,7 @@ export async function PATCH(req: Request) {
   ).select("id, client_handle, niche, platform, data, created_at");
   if (error) return dbErrorResponse("plans", error);
   if (!rows?.length) return NextResponse.json({ error: "The change was applied on screen but could not be saved to the plan. Run the latest supabase/schema.sql (plans update policy) to enable saving." }, { status: 403 });
+  // Refused on purpose: the plan as saved comes back, so the screen puts the refused change back (and keeps the footage).
+  if (member?.refused) return NextResponse.json({ error: member.refused, refusedPlan: true, plan: rows[0] }, { status: 403 });
   return NextResponse.json({ plan: rows[0] });
 }

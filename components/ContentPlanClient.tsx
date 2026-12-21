@@ -775,6 +775,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
       const j = await res.json().catch(() => ({}));
       setSaveNote(res.ok ? ok : j.error ?? "Changed on screen, but the plan could not be saved.");
+      // A Member's change to the plan itself is refused on purpose (lib/planEditRole.ts): the plan comes back as saved
+      // (their footage kept), and the screen shows that, so no later save carries the refused change again.
+      if (res.status === 403 && j.refusedPlan && Array.isArray(j.plan?.data?.weeklyPlan)) {
+        onUpdate({ ...data, weeklyPlan: j.plan.data.weeklyPlan as Deliverable["weeklyPlan"] });
+        return false;
+      }
       // Refused on purpose (a video still scheduled to publish can't be marked posted): only that mark comes off the
       // screen, and the plan as it is now (with any other change made meanwhile) is saved again without it.
       if (res.status === 409 && typeof j.refused === "string") {

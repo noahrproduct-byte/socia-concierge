@@ -2,7 +2,7 @@
 
 Noah's brief: make SOCIA answer, the moment a business owner opens it, "What should I post today, what do I film, how do I film it, where do I upload it, what's next, what do you need from me?" SOCIA does the thinking; the owner films, uploads and approves.
 
-Status: **audit done, plan waiting for Noah's approval. Nothing built yet.** Branch `today-content` (worktree `.claude/worktrees/launch-offer`, base origin/main 7de66e80). The video editor is out of scope: we only use its existing entry points.
+Status: **Noah approved the plan and D1 to D5 on 2026-12-20. Phase 1 built (statuses and data, no UI), waiting for Noah's review before phase 2.** Branch `today-content` (worktree `.claude/worktrees/launch-offer`, base origin/main 7de66e80). The video editor is out of scope: we only use its existing entry points.
 
 ---
 
@@ -112,7 +112,7 @@ How your posts are doing ->   (Analytics)
 | In creation | a video project exists for it, or is rendering | "SOCIA is making your video." |
 | Ready for approval | a draft with its video waiting for review or not yet scheduled | "Your video is ready for review." |
 | Scheduled | going out | "Your post is scheduled for tomorrow at 6 pm." |
-| Published | out | "Posted. We'll show how it did." |
+| Published | out | "Your post is out." (results are shown by the existing post results, not promised here) |
 
 It extends `planStatus` and replaces nothing. Skipped and failed posts keep their own wording.
 
@@ -160,7 +160,7 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 
 | Phase | What | Risk |
 |---|---|---|
-| **1. Status + data** | `lib/contentStatus.ts` (six statuses, next-action line); `lib/todayLoad.ts` (today, next 7 days, footage per shot, draft/review state); one "this week" rule; tests. No UI. | low |
+| **1. Status + data** ✅ built 2026-12-20 | `lib/contentStatus.ts` (six statuses, next-action line); `lib/todayContent.ts` + `GET /api/today` (today, next 6 days, shot progress as ready/total, draft/review/approval state, Autopilot and Build My Video drafts through `studio_builds.post_id`); one "this week" rule (`datedItems`: newest plan for that week); D5 in `lib/planEditRole.ts`; tests. No UI. | low |
 | **2. Today screen** | Today at the top of `/dashboard`; Coming up; Needs you; GuidedShots moved into a shared hook and restyled for Today; stats move per D1; desktop + phone, light + dark, keyboard. | medium |
 | **3. Filming steps** | Optional structured beat fields in the plan schema and writer; the "How to film" display with fallback; the local-business filming guide in the prompt. New plans only; costs about the same tokens. | medium |
 | **4. Uploads** | Cancel, delete on remove, titled and hidden footage projects, photos for carousel slides, progress, mobile camera/library; `creative_plan` migration (SQL for Noah to run). | medium |
@@ -178,3 +178,14 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 - **D3 Editor link:** one small change to the editor's "save as draft" route so the draft carries its plan post. It is the only touch near the editor. Recommend yes, and to tell Umar.
 - **D4 Ask drawer vs Manager:** leave both for now. Today's "Ask SOCIA Manager" goes to the Manager. Merging them later is its own project.
 - **D5 Members editing plans:** PATCH /api/plans has no role check. Recommend making plan edits follow the same draft rule as everything else.
+
+
+## 8. Phase 1 notes (2026-12-20)
+
+- Done: the status function, the loader and its endpoint, and D5. A Member's plan save is merged onto the stored plan. Their making is always kept: shot footage, filmed ticks, footage, built, the filmed and edited marks, putting a post on the Calendar, and hiding the "already posted" suggestion. Any other change is refused with 403, and the saved plan comes back so the screen puts the change back.
+- Changes Noah should know about:
+  - A Member can no longer add a post to the plan from Help me make a video ("Start filming" or "Add to plan" on a new video). They also can't skip a post or mark one posted. Each now says why instead of "try again".
+  - Plan content can still change outside this save: guide text (PUT /api/studio/guide), storyboard drawings, and new plans (/api/generate, /api/plan/steps). A Member's new plan for a week would replace the owner's on Today. Not covered by D5 as approved; to decide.
+- Carried into later phases:
+  - Photo posts get photo wording ("Upload your 2 photos..."), but shots can't take images until phase 4. Today (phase 2) must not show those lines before phase 4 lands, or must show them only with phase 4.
+  - "SOCIA is making your video" was left out. The editor never stores a rendering state (render_status is only ever empty or done), so it could never show.

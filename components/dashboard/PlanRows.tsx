@@ -22,7 +22,12 @@ export default function PlanRows({ planId, items, rows }: { planId: string; item
     setBusy(index); setNote(null);
     try {
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: next }) });
-      if (!res.ok) { setNote("SOCIA couldn't save that just now. Try again."); return false; }
+      if (!res.ok) {
+        // Refused on purpose (a Member can't skip a post, lib/planEditRole.ts): say why rather than "try again".
+        const j = (await res.json().catch(() => null)) as { error?: string; refusedPlan?: boolean } | null;
+        setNote(res.status === 403 && j?.refusedPlan && j.error ? j.error : "SOCIA couldn't save that just now. Try again.");
+        return false;
+      }
       setPlan(next);
       return true;
     } catch { setNote("SOCIA couldn't save that just now. Check your connection."); return false; } finally { setBusy(null); }

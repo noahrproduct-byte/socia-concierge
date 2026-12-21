@@ -67,15 +67,22 @@ describe("the six statuses, read from what is stored", () => {
     expect(c.kind).toBe("claude");
   });
 
-  it("a video project open in the editor is in creation; rendering says SOCIA is making it", () => {
-    expect(contentStatus({ built: { project: C3 }, beats: shots(1) }).status).toBe("in_creation");
-    const r = contentStatus({ built: { project: C3 } }, { build: { rendering: true, post: null } });
+  it("a video project open in the editor is in creation, Build My Video's or Autopilot's", () => {
+    const r = contentStatus({ built: { project: C3 }, beats: shots(1) });
     expect(r.status).toBe("in_creation");
-    expect(line(r)).toBe("SOCIA is making your video.");
+    expect(line(r)).toBe("Your video is in the editor. Finish it and save it.");
+    expect(contentStatus({ autopilot: { project: C3 } }).status).toBe("in_creation");
+  });
+
+  it("Autopilot's saved, scheduled and published drafts move on through the editor's post", () => {
+    const ap = { autopilot: { project: C3 } };
+    expect(contentStatus(ap, { buildPost: post({ hasMedia: true }) }).status).toBe("ready_for_approval");
+    expect(contentStatus(ap, { buildPost: post({ state: "scheduled", hasMedia: true, scheduledAt: "2026-12-23T00:00:00Z" }) }).status).toBe("scheduled");
+    expect(contentStatus(ap, { calendar: post({}), buildPost: post({ state: "published", hasMedia: true }) }).status).toBe("published");
   });
 
   it("the editor's saved draft with the video makes it ready for approval, with no plan link on the draft", () => {
-    const r = contentStatus({ built: { project: C3 } }, { calendar: null, build: { rendering: false, post: post({ hasMedia: true }) } });
+    const r = contentStatus({ built: { project: C3 } }, { calendar: null, buildPost: post({ hasMedia: true }) });
     expect(r.status).toBe("ready_for_approval");
     expect(line(r)).toBe("Your video is ready for review.");
   });
@@ -98,10 +105,12 @@ describe("the six statuses, read from what is stored", () => {
     expect(contentStatus({ maker: "claude" }, { calendar: post({ hasMedia: true, review: "rejected" }) }).status).toBe("in_creation");
   });
 
-  it("marked edited with nothing on the Calendar is ready, and says to build the post", () => {
-    const r = contentStatus({ made: { step: "edited", at: "2026-12-20T10:00:00Z" } });
+  it("marked edited with no video on the Calendar says to build the post, even beside the idea's empty draft", () => {
+    const edited = { made: { step: "edited" as const, at: "2026-12-20T10:00:00Z" } };
+    const r = contentStatus(edited);
     expect(r.status).toBe("ready_for_approval");
     expect(line(r)).toBe("Your video is ready. Build the post and pick a day.");
+    expect(line(contentStatus(edited, { calendar: post({ hasMedia: false }) }))).toBe("Your video is ready. Build the post and pick a day.");
   });
 
   it("scheduled says when, in the owner's zone", () => {
@@ -111,7 +120,7 @@ describe("the six statuses, read from what is stored", () => {
   });
 
   it("the editor's own post going out counts, even when the plan's Calendar draft is still empty", () => {
-    const r = contentStatus({ built: { project: C3 } }, { calendar: post({}), build: { rendering: false, post: post({ state: "published", hasMedia: true }) } });
+    const r = contentStatus({ built: { project: C3 } }, { calendar: post({}), buildPost: post({ state: "published", hasMedia: true }) });
     expect(r.status).toBe("published");
   });
 

@@ -20,7 +20,7 @@ const DAY = 86_400_000;
 /** Today plus the next six days. */
 export const DAYS_AHEAD = 7;
 /** Plans read: enough to cover this week and next, even after a few remakes. */
-const PLANS_READ = 6;
+const PLANS_READ = 12;
 
 type PlanItem = Deliverable["weeklyPlan"][number];
 type PlanRow = { id: string; created_at: string; data: { weeklyPlan?: PlanItem[]; weekOf?: string } | null };
@@ -53,7 +53,7 @@ export type TodayContent = {
   timeZone: string;
   today: string;
   /** Posts dated today, in plan order. */
-  today_items: ContentItem[];
+  todayItems: ContentItem[];
   /** Posts dated tomorrow through six days ahead, soonest first. */
   upcoming: ContentItem[];
   /** A plan exists that covers today or a day ahead. */
@@ -65,7 +65,7 @@ type CalRow = Pick<ScheduledPost, "id" | "plan_id" | "plan_day" | "status" | "cr
   review_status?: "waiting" | "approved" | "rejected" | null;
   ready_at?: string | null;
 };
-type BuildRow = { project_id: string; render_status: string | null; post_id: string | null; updated_at: string };
+type BuildRow = { project_id: string; post_id: string | null; updated_at: string };
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const lengthOf = (beats?: PlanBeat[]) => {
@@ -144,7 +144,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const own = await safe(ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle(), null as { brand_detail?: { timezone?: string } } | null);
   const tz = safeZone(own?.brand_detail?.timezone);
   const today = localDay(now, tz)!;
-  const empty: TodayContent = { timeZone: tz, today, today_items: [], upcoming: [], hasPlan: false };
+  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], hasPlan: false };
 
   const plans = await safe(
     scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId), ctx.workspace?.id).order("created_at", { ascending: false }).limit(PLANS_READ),
@@ -156,14 +156,16 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const planIds = [...new Set(dated.map((d) => d.plan.id))];
   const rows = await readPosts(ctx, "plan_id", planIds);
 
-  // The video made in the editor for a post (Build My Video's project) and the post the editor saved it as.
-  const projects = [...new Set(dated.flatMap((d) => (d.item.built?.project ? [d.item.built.project] : [])))];
+  // The video made for a post (Build My Video's project, or Autopilot's draft) and the post the editor saved it as:
+  // those drafts carry no plan link of their own, only studio_builds.post_id (lib/studioClips/server.ts markRendered).
+  const projectOf = (item: PlanItem) => item.built?.project ?? item.autopilot?.project ?? null;
+  const projects = [...new Set(dated.flatMap((d) => { const p = projectOf(d.item); return p ? [p] : []; }))];
   const builds = projects.length
-    ? await safe(ctx.client.from("studio_builds").select("project_id, render_status, post_id, updated_at").eq("user_id", ctx.ownerId).in("project_id", projects), [] as BuildRow[])
+    ? await safe(ctx.client.from("studio_builds").select("project_id, post_id, updated_at").eq("user_id", ctx.ownerId).in("project_id", projects), [] as BuildRow[])
     : [];
   const builtPostIds = [...new Set(builds.flatMap((b) => (b.post_id ? [b.post_id] : [])))].filter((id) => !rows.some((r) => r.id === id));
   const builtPosts = builtPostIds.length
-    ? await readPosts(ctx, "id", builtPostIds)
+    ? (await readPosts(ctx, "id", builtPostIds)).filter((r) => r.status !== "cancelled")
     : [];
   const allRows = [...rows, ...builtPosts];
 
@@ -185,13 +187,13 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const canApprove = can(ctx, "publish");
   const items = dated.map(({ date, plan, index, item }): ContentItem => {
     const cal = entryFor(plan.id, item, rows);
-    const projectBuilds = item.built?.project ? builds.filter((b) => b.project_id === item.built!.project).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)) : [];
-    const saved = projectBuilds.find((b) => b.post_id);
+    const project = projectOf(item);
+    const projectBuilds = project ? builds.filter((b) => b.project_id === project).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)) : [];
+    // The newest saved cut whose post is still on the Calendar (a cancelled post was dropped above).
+    const saved = projectBuilds.find((b) => b.post_id && allRows.some((r) => r.id === b.post_id && r.status !== "cancelled"));
     const facts: StatusFacts = {
       calendar: postOf(cal),
-      build: projectBuilds.length
-        ? { rendering: projectBuilds.some((b) => b.render_status != null && b.render_status !== "done" && b.render_status !== "failed"), post: postOf(saved ? allRows.find((r) => r.id === saved.post_id) : null) }
-        : null,
+      buildPost: postOf(saved ? allRows.find((r) => r.id === saved.post_id) : null),
     };
     const r = contentStatus(item, facts);
     const shown = r.post === facts.calendar ? cal : saved ? allRows.find((x) => x.id === saved.post_id) ?? null : null;
@@ -219,7 +221,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   return {
     timeZone: tz,
     today,
-    today_items: items.filter((i) => i.date === today),
+    todayItems: items.filter((i) => i.date === today),
     upcoming: items.filter((i) => i.date > today),
     hasPlan: true,
   };

@@ -68,8 +68,9 @@ export type StatusPost = {
 export type StatusFacts = {
   /** The post's Calendar entry (plan_id + plan_day, lib/planCalendar.ts calendarEntry), or null. */
   calendar?: StatusPost | null;
-  /** What the editor did with the video project made for it (studio_builds of item.built.project). */
-  build?: { rendering: boolean; post: StatusPost | null } | null;
+  /** The post the editor saved the video project made for it as (studio_builds.post_id of item.built.project or
+   *  item.autopilot.project): those drafts carry no plan link of their own. */
+  buildPost?: StatusPost | null;
 };
 
 export type StatusResult = {
@@ -79,8 +80,8 @@ export type StatusResult = {
   shots: { ready: number; total: number } | null;
   /** The Calendar post the status was read from, when there is one. */
   post: StatusPost | null;
-  /** Why, in a word, for the line: the video was sent back for changes, or is still rendering. */
-  why?: "changes" | "rendering" | "in_editor" | "marked_filmed" | "marked_edited";
+  /** Why, in a word, for the line: the video was sent back for changes, is open in the editor, or was marked by hand. */
+  why?: "changes" | "in_editor" | "marked_filmed" | "marked_edited";
 };
 
 const LIVE: ItemState[] = ["scheduled", "publishing"];
@@ -105,7 +106,7 @@ export function contentStatus(item: StatusItem, facts: StatusFacts = {}): Status
   const beats = item.beats ?? [];
   const shots = beats.length ? progressOf(beats) : null;
   const shotsOut = shots ? { ready: shots.done, total: shots.total } : null;
-  const post = furthest(facts.calendar, facts.build?.post);
+  const post = furthest(facts.calendar, facts.buildPost);
   const out = (status: ContentStatus, why?: StatusResult["why"]): StatusResult => ({ status, kind, shots: shotsOut, post, ...(why ? { why } : {}) });
 
   if (item.decision?.status === "rejected") return out("skipped");
@@ -120,8 +121,7 @@ export function contentStatus(item: StatusItem, facts: StatusFacts = {}): Status
   }
   if (item.made?.step === "edited") return out("ready_for_approval", "marked_edited");
 
-  // A video is being made: rendering, or a cut is open in the editor (Build My Video, or Autopilot's draft).
-  if (facts.build?.rendering) return out("in_creation", "rendering");
+  // A video is being made: a cut is open in the editor (Build My Video, or Autopilot's draft).
   if (item.built?.project || item.autopilot?.project) return out("in_creation", "in_editor");
 
   // Nothing to film: SOCIA animates it, or the person's Claude makes it.
@@ -172,10 +172,10 @@ export function nextAction(r: StatusResult, opts: { now: Date; timeZone: string;
       return noun === "photo" ? "Your photos are ready. Let SOCIA create your post." : "Your footage is ready. Let SOCIA create your video.";
     case "in_creation":
       if (r.why === "changes") return "Changes were asked for. Update the video and send it again.";
-      if (r.why === "rendering") return "SOCIA is making your video.";
       return "Your video is in the editor. Finish it and save it.";
     case "ready_for_approval":
-      if (r.why === "marked_edited" && !r.post) return "Your video is ready. Build the post and pick a day.";
+      // Marked edited outside SOCIA: the post (or the Calendar's empty draft for the idea) doesn't hold the video yet.
+      if (r.why === "marked_edited" && !r.post?.hasMedia) return "Your video is ready. Build the post and pick a day.";
       if (!opts.canApprove && (r.post?.approval === "pending" || r.post?.readyAt)) return "Your video is waiting for approval.";
       return "Your video is ready for review.";
     case "scheduled":
