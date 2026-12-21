@@ -197,11 +197,20 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   // an older copy of the rest of the plan.
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  /** Why the last save was refused on purpose, shown instead of "try again". */
+  const refusal = useRef<string | null>(null);
   /** Saves the weekly plan, as the Planner does, and passes the saved list (with the server's post ids) up. */
   const saveList = async (next: unknown[]): Promise<PlanItem[] | null> => {
     if (!planId) return null;
     const res = await fetch("/api/plans", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan: next }) }).catch(() => null);
-    const j = res ? ((await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } } } | null) : null;
+    const j = res ? ((await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } }; error?: string; refusedPlan?: boolean; kept?: boolean } | null) : null;
+    // Refused on purpose (a Member can't change the plan, lib/planEditRole.ts): say why, and show the plan as saved.
+    // Footage the save carried and kept still counts as saved.
+    if (res?.status === 403 && j?.refusedPlan) {
+      refusal.current = j.error ?? null;
+      if (j.plan?.data?.weeklyPlan) onPlanSaved?.(j.plan.data.weeklyPlan);
+      return j.kept && j.plan?.data?.weeklyPlan ? j.plan.data.weeklyPlan : null;
+    }
     if (!res?.ok) return null;
     const saved = (j?.plan?.data?.weeklyPlan ?? next) as PlanItem[];
     onPlanSaved?.(saved);
@@ -224,17 +233,17 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   };
   const startFilming = async () => {
     if (busy) return;
-    setBusy("film"); setError(null); setNote(null);
+    setBusy("film"); setError(null); setNote(null); refusal.current = null;
     const p = await ensurePost();
     setBusy(null);
-    if (!p) setError("SOCIA couldn't start filming just now. Try again.");
+    if (!p) setError(refusal.current ?? "SOCIA couldn't start filming just now. Try again.");
   };
   const addToPlan = async () => {
     if (busy) return;
-    setBusy("film"); setError(null); setNote(null);
+    setBusy("film"); setError(null); setNote(null); refusal.current = null;
     const p = await ensurePost();
     setBusy(null);
-    if (!p) { setError("SOCIA couldn't add it to your weekly plan just now. Try again."); return; }
+    if (!p) { setError(refusal.current ?? "SOCIA couldn't add it to your weekly plan just now. Try again."); return; }
     setNote(`In your weekly plan on ${p.day}. Film it here now, or come back to it from the Planner.`);
   };
   /** Footage and takes are saved to this video's post only, onto the latest plan list. */
