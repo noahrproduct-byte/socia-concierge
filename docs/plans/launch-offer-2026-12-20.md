@@ -15,8 +15,8 @@ price make sure to mention that".
 
 - The offer runs for one month: it ends January 20, 2027 at 11:59 PM Central time. From January 21, 2027
   new members pay the standard price. The date is kept: no early end, no extension sold as urgency.
-- Whoever joins during the offer keeps the launch price for as long as they stay subscribed. Cancel and
-  join again later: the price on that day.
+- Whoever joins during the offer keeps the launch price for as long as they stay subscribed to their plan.
+  Change plans after January 20, 2027, or cancel and join again later: the price on that day (option A).
 - Monthly prices, USD, before sales tax (Managed Payments adds it).
 - Existing subscribers are not touched: every subscription keeps the Stripe price it started on.
 - No stacking: during the offer checkout has no promo code box, and the waitlist's 25% code is not applied
@@ -40,7 +40,7 @@ price make sure to mention that".
 - A Checkout page opened during the offer stops taking payment at the offer's end (Stripe's minimum is 30
   minutes, so a page opened in the last half hour can still be paid up to 30 minutes after midnight).
 - Pricing page and homepage: an offer panel with the terms (no countdown), the standard price crossed out,
-  "Save 50%", the launch price large, and "$20 off every month you stay subscribed." Onboarding shows the
+  "Save 50%", the launch price large, and "$20 off every month you stay on this plan." Onboarding shows the
   same. Settings tells a launch member their price stays theirs while subscribed.
 - The admin billing check (/admin/billing-check) checks both prices on every product and that plan
   switching in the Customer Portal offers the price new members pay.
@@ -66,7 +66,9 @@ price make sure to mention that".
       The billing check is written for A.
 - [ ] Merge, then open /admin/billing-check: every line green.
 - [ ] January 21, 2027 (with A): set plan switching in the portal to the standard prices. Stripe can't do
-      this by date; the billing check reminds during the offer and turns red until it is done.
+      this by date. Also remove the launch prices from plan switching. The billing check reminds during the
+      offer, turns red until the standard prices are listed, and points out launch prices still listed.
+      A switch between midnight and that change still lands on a launch price (only in the member's favour).
 
 ## Why the crossed-out price stays (anti-slop P1, item 17.7)
 
@@ -86,8 +88,6 @@ information the offer is about (what a launch member saves), not decoration.
 
 ## Open
 
-- What a launch member pays when they switch plans after January 20 (standard price of the new plan, or
-  that plan's launch price).
 - Standard yearly prices, before yearly plans come back.
 
 ## Review 2 (sentinel, FAIL) fixed

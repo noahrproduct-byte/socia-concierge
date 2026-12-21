@@ -161,9 +161,12 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
       const wrong = f.prices.filter((p) => p.product && p.price && f.portal!.productIds.includes(p.product.id) && !(listed[p.product.id] ?? []).includes(p.price.id));
       if (wrong.length) problems.push(`plan switching doesn't offer ${wrong.map((p) => `${PLANS[p.plan].name} at ${usd(priceNowCents(p.plan, now))}`).join(", ")}; in the portal settings, set each plan's price to that one`);
     }
+    // After the offer a plan change takes that day's price (Noah, option A): the launch prices come out of plan switching.
+    const extra = !launchOn(now) && f.portal.updateEnabled && listed ? f.prices.filter((p) => p.product && (listed[p.product.id] ?? []).length > 1) : [];
+    if (extra.length) line("portal-extra", "info", "Plan switching offers more than one price", `Plan switching lists more than one price for ${extra.map((p) => PLANS[p.plan].name).join(", ")}. If a launch price is still among them, remove it: after ${LAUNCH_END_TEXT} a member who changes plan pays the standard price (the offer's terms).`);
     line("portal", problems.length ? "fix" : "ok", "Customer Portal", problems.length ? `Fix in Stripe: ${problems.join("; ")}.` : "Switch plans, update the card and cancel at period end are all on.");
     // Stripe can't switch the portal's prices by date: on the offer's last day this has to be done by hand.
-    if (launchOn(now) && f.portal.updateEnabled) line("portal-switch", "info", "Plan switching after the offer", `On ${STANDARD_FROM_TEXT}, set each plan's price in the portal's plan switching to the standard price (${(["starter", "growth", "pro", "scale"] as const).map((p) => `${PLANS[p].name} ${usd(Math.round(STANDARD_PRICE[p] * 100))}`).join(", ")}). Until then this check asks for the launch prices.`);
+    if (launchOn(now) && f.portal.updateEnabled) line("portal-switch", "info", "Plan switching after the offer", `On ${STANDARD_FROM_TEXT}, set each plan's price in the portal's plan switching to the standard price (${(["starter", "growth", "pro", "scale"] as const).map((p) => `${PLANS[p].name} ${usd(Math.round(STANDARD_PRICE[p] * 100))}`).join(", ")}). and remove the launch prices from it. Until then this check asks for the launch prices.`);
     if (f.portal.updateEnabled && f.portal.updateProration && f.portal.updateProration !== "none") {
       line("proration", "info", "Plan switch proration", `Set to "${f.portal.updateProration}". Managed Payments can't bill one-off proration invoices; if a switch fails, set proration to none.`);
     }

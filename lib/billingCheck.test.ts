@@ -92,6 +92,13 @@ describe("is Stripe ready to take a payment", () => {
     expect(std).toContain("active $69.99 monthly USD price");
     expect(std).toContain("Keep the $34.99 price active");
   });
+  it("after the offer, points out launch prices left in plan switching", () => {
+    const after = { ...good, prices: [price("starter", 3999), price("growth", 6999), price("pro", 9999)], portal: { ...good.portal!, productPrices: { prod_starter: ["price_starter", "price_launch_old"], prod_growth: ["price_growth"], prod_pro: ["price_pro"] } } };
+    expect(fixes(after, AFTER)).toEqual([]);
+    expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")).toMatchObject({ state: "info" });
+    expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")?.detail).toContain("Starter");
+    expect(assessBilling(good, NOW).some((l) => l.id === "portal-extra")).toBe(false);
+  });
   it("flags no webhook for this site and no portal", () => {
     expect(fixes({ ...good, webhooks: [{ url: "https://old.example.com/api/stripe/webhook", status: "enabled", events: ["*"] }], portal: null })).toEqual(["webhook", "portal"]);
   });
