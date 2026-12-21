@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reusable, splitBatch, studyKey, STUDY_REUSE_MS, type StoredStudy } from "./studyCache";
+import { legacyStudyKey, reusable, splitBatch, studyKey, STUDY_REUSE_MS, type StoredStudy } from "./studyCache";
 import { freeRefreshDue, FREE_REFRESH_MS } from "./run";
 import type { ScanReel } from "./plan";
 
@@ -22,6 +22,22 @@ describe("niche scan study cache", () => {
     expect(reused.map((w) => w.id)).toEqual(["R3"]);
     expect(reused[0].hook).toBe("h");
     expect(toStudy.map((x) => x.id)).toEqual(["R4"]);
+  });
+  it("is one study however the Reel was linked, with the short code's case kept (R0.4)", () => {
+    const k = studyKey(reel("R1", "https://www.instagram.com/reel/DfoXo1psPkH/"));
+    expect(k).toBe("reelstudy:v2:ig:DfoXo1psPkH");
+    for (const u of ["https://instagram.com/p/DfoXo1psPkH/?igsh=abc", "https://www.instagram.com/reels/DfoXo1psPkH", "https://www.instagram.com/someone/reel/DfoXo1psPkH/"])
+      expect(studyKey(reel("R2", u)), u).toBe(k);
+    expect(studyKey(reel("R1", "https://www.instagram.com/reel/dfoxo1pspkh/"))).not.toBe(k);
+    expect(studyKey({ url: "https://www.youtube.com/shorts/dQw4w9WgXcQ", platform: "youtube" })).toBe("reelstudy:v2:yt:dQw4w9WgXcQ");
+  });
+  it("still finds a study kept under the old lower-cased key, and prefers the new one", () => {
+    const r = reel("R3", "https://www.instagram.com/reel/AbC123xyz/");
+    expect(legacyStudyKey(r)).toBe("reelstudy:v1:instagram:https://www.instagram.com/reel/abc123xyz");
+    const old = new Map([[legacyStudyKey(r)!, { ...study(now), hook: "old" }]]);
+    expect(splitBatch([r], old, now).reused[0].hook).toBe("old");
+    const both = new Map([[legacyStudyKey(r)!, { ...study(now), hook: "old" }], [studyKey(r)!, { ...study(now), hook: "new" }]]);
+    expect(splitBatch([r], both, now).reused[0].hook).toBe("new");
   });
   it("studies again when the study is old, caption-only or malformed", () => {
     expect(reusable(study(new Date(now.getTime() - STUDY_REUSE_MS - 1)), now)).toBe(false);

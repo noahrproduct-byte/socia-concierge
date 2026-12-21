@@ -16,6 +16,7 @@
 // its link, creator, cover, caption, numbers) so the card can show it, and the
 // paid part of reading it (its speech) is kept per Reel in this browser, so
 // going back and forth doesn't pay twice.
+import { pickReferenceFrames, type RefFrameWhy } from "@/lib/studioClips/referenceFrames";
 import { useCallback, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { uploadMedia } from "@/lib/supabase/uploadMedia";
@@ -29,7 +30,7 @@ import type { ReferenceMusic } from "@/lib/music/referenceMusic";
 
 export type Reference = {
   name: string; durationSec: number; width: number | null; height: number | null;
-  cuts: number[] | null; frames: { t: number; jpeg: string }[];
+  cuts: number[] | null; frames: { t: number; jpeg: string; why?: RefFrameWhy[] }[];
   words: { text: string; startMs: number; endMs: number }[] | null;
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
   /** its music, measured in this browser (lib/music/referenceMusic.ts); null when it has no sound to read */
@@ -75,7 +76,7 @@ export function useReference(viewerId: string) {
       if (t !== ticket.current) return;
       if (probe.durationSec > REF_MAX_SEC) { setReading(null); setNote(`That video is ${Math.round(probe.durationSec)} seconds. Use a reference of up to 3 minutes.`); return; }
       const ingest = await ingestClip(file, probe, (stage) => { if (t === ticket.current) setReading(stage === "frames" ? "Finding its cuts and frames" : "Reading its sound"); });
-      const frames = await Promise.all(ingest.frames.slice(0, 10).map(async (f) => ({ t: f.t, jpeg: await toBase64(f.blob) })));
+      const frames = await Promise.all(pickReferenceFrames(ingest.frames, probe.durationSec, ingest.facts.visual?.sceneCuts ?? readCached(code)?.cuts ?? null).map(async (p) => ({ t: p.frame.t, why: p.why, jpeg: await toBase64(p.frame.blob) })));
       const fingerprint = await fingerprintFile(file).catch(() => null);
       // Its speech, with times, through the same transcription Quick Analyze uses (the audio file is deleted after);
       // a Reel read before in this browser keeps what was heard, so it isn't paid for twice.

@@ -188,3 +188,16 @@ describe("plan evidence: what became of the last plan", () => {
     expect(text).not.toMatch(/Game day" \(Reel, 1.5/);
   });
 });
+
+describe("Reels an earlier plan already used (R0.4)", () => {
+  it("matches the same Reel however it was linked, and keeps case", async () => {
+    const { usedReelUrls, unusedReels } = await import("./planEvidence");
+    const used = usedReelUrls([{ data: { weeklyPlan: [{ ref: { url: "https://www.instagram.com/reel/DfoXo1psPkH/?igsh=1" } }] } }]);
+    const left = unusedReels([
+      { url: "https://www.instagram.com/p/DfoXo1psPkH/" },
+      { url: "https://www.instagram.com/reel/dfoxo1pspkh/" },
+      { url: "https://www.instagram.com/reel/Other12345/" },
+    ], used);
+    expect(left.map((r) => r.url)).toEqual(["https://www.instagram.com/reel/dfoxo1pspkh/", "https://www.instagram.com/reel/Other12345/"]);
+  });
+});

@@ -4,22 +4,48 @@
 // or the next scan reuses it instead of paying for the same Reel again. Only what the video shows is kept: no brand,
 // account or customer data, and the per-scan numbers (views, multiplier, the R1 id) always come from the fresh read.
 // A study that could only read the caption is never reused, so a later scan that can see the video reads it properly.
+import { videoKeyOf } from "@/lib/videoObservations/keys";
 import type { WatchedReel } from "./playbook";
 import type { ScanReel } from "./plan";
 
 /** A study younger than this is reused. */
 export const STUDY_REUSE_MS = 60 * 86_400_000;
-const PREFIX = "reelstudy:v1:";
+const PREFIX = "reelstudy:v2:";
+/** Studies kept before R0.4 were keyed by the lower-cased address; still read, never written. */
+const LEGACY_PREFIX = "reelstudy:v1:";
 
 /** The fields a study adds to a ScanReel: what the video shows. */
 export type StudyFields = Pick<WatchedReel, "format" | "onScreenText" | "textSeen" | "hook" | "cta" | "textStyle" | "framing" | "read" | "editing">;
 export type StoredStudy = StudyFields & { at: string };
 
-/** The Reel's stable address (without query or trailing slash); null when it has none. Pure. */
+/** The address as the v1 cache kept it: lower case, no query or trailing slash. */
+const legacyAddress = (url: string | null | undefined) => (url ?? "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "");
+
+/**
+ * The Reel's key: the shared video key (`ig:<code>` with its case kept, or `yt:<id>`), so `/reel/X` and `/p/X?igsh=`
+ * are one study (R0.4); any other link falls back to its address. Null when it has none. Pure.
+ */
 export function studyKey(r: Pick<ScanReel, "url" | "platform">): string | null {
-  const u = (r.url ?? "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "");
+  const v = videoKeyOf(r.url);
+  if (v) return `${PREFIX}${v}`;
+  const u = legacyAddress(r.url);
   return u ? `${PREFIX}${r.platform}:${u}` : null;
 }
+
+/** The key a study of this Reel had before R0.4, so a study already paid for is still found. Pure. */
+export function legacyStudyKey(r: Pick<ScanReel, "url" | "platform">): string | null {
+  const u = legacyAddress(r.url);
+  return u ? `${LEGACY_PREFIX}${r.platform}:${u}` : null;
+}
+
+/** The stored study for a Reel: under its key, else under its old key. */
+const storedFor = (r: Pick<ScanReel, "url" | "platform">, stored: Map<string, StoredStudy>): StoredStudy | undefined => {
+  const k = studyKey(r);
+  const s = k ? stored.get(k) : undefined;
+  if (s) return s;
+  const old = legacyStudyKey(r);
+  return old ? stored.get(old) : undefined;
+};
 
 export const fieldsOf = (w: WatchedReel): StudyFields => ({
   format: w.format, onScreenText: w.onScreenText, textSeen: w.textSeen, hook: w.hook, cta: w.cta,
@@ -38,8 +64,7 @@ export function splitBatch(batch: ScanReel[], stored: Map<string, StoredStudy>, 
   const reused: WatchedReel[] = [];
   const toStudy: ScanReel[] = [];
   for (const r of batch) {
-    const k = studyKey(r);
-    const s = k ? stored.get(k) : undefined;
+    const s = storedFor(r, stored);
     if (reusable(s, now)) {
       const { at: _at, ...fields } = s;
       reused.push({ ...r, ...fields });
@@ -52,7 +77,7 @@ type Svc = { from: (t: string) => any }; // eslint-disable-line @typescript-esli
 
 /** Read stored studies for a batch. Anything unreadable reads as "not studied": a new study, never a wrong reuse. */
 export async function readStudies(svc: Svc, batch: ScanReel[]): Promise<Map<string, StoredStudy>> {
-  const keys = [...new Set(batch.map(studyKey).filter((k): k is string => Boolean(k)))];
+  const keys = [...new Set(batch.flatMap((r) => [studyKey(r), legacyStudyKey(r)]).filter((k): k is string => Boolean(k)))];
   const out = new Map<string, StoredStudy>();
   if (!keys.length) return out;
   try {

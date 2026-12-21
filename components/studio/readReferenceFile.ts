@@ -2,6 +2,7 @@
 // is (components/studio/BriefPanel.tsx): its length, its cuts, a few frames
 // and its speech with times. Only those facts go to SOCIA; the video itself is
 // never stored (its sound is uploaded for transcription and deleted after).
+import { pickReferenceFrames } from "@/lib/studioClips/referenceFrames";
 import { createClient } from "@/lib/supabase/client";
 import { uploadMedia } from "@/lib/supabase/uploadMedia";
 import { probeClip, ingestClip, fingerprintFile } from "@/lib/studioClips/ingest";
@@ -25,7 +26,7 @@ export async function readReferenceFile(file: File, viewerId: string, onStage: (
     const probe = await probeClip(file);
     if (probe.durationSec > REF_MAX_SEC) return { ok: false, message: `That video is ${Math.round(probe.durationSec)} seconds. Use one of up to 3 minutes.` };
     const ingest = await ingestClip(file, probe, (stage) => onStage(stage === "frames" ? "Finding its cuts and frames" : "Reading its sound"));
-    const frames = await Promise.all(ingest.frames.slice(0, 10).map(async (f) => ({ t: f.t, jpeg: await toBase64(f.blob) })));
+    const frames = await Promise.all(pickReferenceFrames(ingest.frames, probe.durationSec, ingest.facts.visual?.sceneCuts ?? null).map(async (p) => ({ t: p.frame.t, why: p.why, jpeg: await toBase64(p.frame.blob) })));
     // What the file is: its words and its breakdown are not paid for again (lib/studioClips/referenceStore.ts).
     const fingerprint = await fingerprintFile(file).catch(() => null);
     let words: ReferenceInput["words"] = null;

@@ -9,6 +9,7 @@
 //              are recomputed here from those Reels, never taken from a model.
 // Pure; browser-safe.
 
+import type { FrameFailure } from "./frameFailures";
 import type { ReelEditing } from "./editing";
 import type { InsightDraft } from "../intel/insight";
 import { confidenceFor } from "../intel/insight";
@@ -68,6 +69,8 @@ export type WatchedReel = ScanReel & {
   read: "frames" | "cover" | "caption";
   /** How it's edited, measured from its video (lib/nicheScan/editing.ts); null when the video couldn't be read. */
   editing?: ReelEditing | null;
+  /** Why no frame inside the video could be read (lib/nicheScan/frames.ts, R0.2); null or absent when frames were read. */
+  frameFailure?: FrameFailure | null;
 };
 
 export type Evidence = { id: string; url: string; account: string; platform: string; multiplier: number | null; views: number | null; basis: string; publishedAt: string | null };

@@ -1,7 +1,7 @@
 // Which video an observation is about, and when it may be paid for (lib/videoObservations/keys.ts). Pure.
 
 import { describe, expect, it } from "vitest";
-import { HEARD_KINDS, LOOK_KINDS, OBSERVATION_KINDS, OBSERVATION_LIMITS, fileKey, igKey, isHeardKind, isLookKind, isObservationKind, isVideoKey, mayHold, notNow, ownerOfKey } from "./keys";
+import { HEARD_KINDS, LOOK_KINDS, OBSERVATION_KINDS, OBSERVATION_LIMITS, fileKey, igKey, igShortCode, videoKeyOf, ytKey, ytVideoId, isHeardKind, isLookKind, isObservationKind, isVideoKey, mayHold, notNow, ownerOfKey } from "./keys";
 
 const A = "aaaaaaaa-1111-4000-8000-000000000001", B = "bbbbbbbb-1111-4000-8000-000000000002";
 const FP = "c".repeat(64);
@@ -58,5 +58,32 @@ describe("the kinds, and which key may hold which", () => {
     // Nothing that is not a key or not a kind, whatever the other is.
     for (const bad of ["", "ig:", `file:${A}`, `file:${FP}`, `upload:${FP}`, `file:${A}:${FP}:x`, null as never]) for (const k of OBSERVATION_KINDS) expect([bad, k, mayHold(bad, k)]).toEqual([bad, k, false]);
     for (const k of ["vibes", "", "TRANSCRIPT", null as never]) expect([k, mayHold(file, k), mayHold(post, k)]).toEqual([k, false, false]);
+  });
+});
+
+describe("one key per public video (R0.4)", () => {
+  it("gives one Instagram key however the post was linked, with case kept", () => {
+    for (const u of [
+      "https://www.instagram.com/reel/DfoXo1psPkH/",
+      "https://instagram.com/reels/DfoXo1psPkH",
+      "https://www.instagram.com/p/DfoXo1psPkH/?igsh=MWx2bnA0",
+      "https://www.instagram.com/tv/DfoXo1psPkH#x",
+      "https://www.instagram.com/some.creator/reel/DfoXo1psPkH/",
+    ]) expect(videoKeyOf(u), u).toBe("ig:DfoXo1psPkH");
+    expect(videoKeyOf("https://www.instagram.com/reel/dfoxo1pspkh/")).toBe("ig:dfoxo1pspkh");
+    expect(igShortCode("https://www.instagram.com/some.creator/")).toBeNull();
+  });
+  it("gives one YouTube key for watch, Shorts, embed and youtu.be links", () => {
+    for (const u of ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtube.com/watch?feature=x&v=dQw4w9WgXcQ&t=3", "https://www.youtube.com/shorts/dQw4w9WgXcQ?si=1", "https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/embed/dQw4w9WgXcQ"])
+      expect(videoKeyOf(u), u).toBe("yt:dQw4w9WgXcQ");
+    expect(ytVideoId("https://www.youtube.com/watch?v=short")).toBeNull();
+    expect(ytKey("dQw4w9WgXcQ")).toBe("yt:dQw4w9WgXcQ");
+    expect(ytKey("nope")).toBeNull();
+  });
+  it("is null for other links", () => {
+    for (const u of ["", null, undefined, "https://www.tiktok.com/@a/video/123", "https://example.com/reel/ABCDEFG"]) expect(videoKeyOf(u as string), String(u)).toBeNull();
+  });
+  it("does not let the observation store hold YouTube keys yet", () => {
+    expect(isVideoKey("yt:dQw4w9WgXcQ")).toBe(false);
   });
 });

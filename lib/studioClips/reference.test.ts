@@ -161,3 +161,27 @@ describe("fillCut with takes and a target (2026-11-13)", () => {
     expect(full.added).toEqual([]);
   });
 });
+
+describe("the reference sees the whole video (R0.1)", () => {
+  it("keeps up to 12 frames and only known reasons", () => {
+    const frames = Array.from({ length: 15 }, (_, i) => ({ t: i * 0.8, jpeg, why: i === 0 ? ["opening", "nonsense"] : ["shot"] }));
+    const r = sanitizeReference(ref({ frames }))!;
+    expect(r.frames).toHaveLength(12);
+    expect(r.frames[0].why).toEqual(["opening"]);
+    expect(sanitizeReference(ref({ frames: [{ t: 1, jpeg, why: ["x"] }] }))!.frames[0].why).toBeUndefined();
+  });
+  it("keeps the measured music, bounded, and nothing else of it", () => {
+    const r = sanitizeReference(ref({ music: { hasSound: true, musicLikely: true, bpm: 124.4, drops: [3.21, 99, 8], cutsOnBeat: 0.7, speechShare: 0.1, env: [1, 2, 3], speech: [[0, 1]] } }))!;
+    expect(r.music).toEqual({ hasSound: true, musicLikely: true, bpm: 124.4, drops: [3.2, 8], cutsOnBeat: 0.7, speechShare: 0.1 });
+    expect(sanitizeReference(ref({ music: { bpm: 120 } }))!.music).toBeNull();
+    expect(sanitizeReference(ref())!.music).toBeNull();
+  });
+  it("tells the breakdown each frame's reason and the music", async () => {
+    const { referenceText } = await import("./analysis");
+    const r = sanitizeReference(ref({ frames: [{ t: 0.2, jpeg, why: ["opening"] }, { t: 11, jpeg, why: ["ending", "coverage"] }], music: { hasSound: true, musicLikely: true, bpm: 120, drops: [6], cutsOnBeat: 0.5, speechShare: 0 } }))!;
+    const text = referenceText(r, { niche: null, location: null, goals: null, brand: null, ownerId: "u" } as never);
+    expect(text).toContain("frames at 0.2s (opening), 11s (ending)");
+    expect(text).toContain("Music (measured): music with a steady beat, about 120 BPM; energy lifts at 6s; 50% of cuts on the beat.");
+    expect(referenceText(sanitizeReference(ref())!, { niche: null, location: null, goals: null, brand: null, ownerId: "u" } as never)).toContain("Music (measured): not measured.");
+  });
+});

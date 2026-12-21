@@ -213,6 +213,7 @@ export function trendSignals(reels: TrendingReel[], opts: { loc?: string[]; max?
   const hookItems = new Map<string, { r: TrendingReel; line: string | null }[]>();
   const topicItems = new Map<string, { r: TrendingReel; line: string | null }[]>();
   for (const r of reels) {
+    if (baitKind(r.title)) continue;
     const line = hookLine(r.title);
     if (line) for (const h of hookStructures(line)) hookItems.set(h, [...(hookItems.get(h) ?? []), { r, line }]);
     for (const t of tagsFor(r.title, opts.loc ?? []).filter((x) => tagGroup(x) === "theme")) {
@@ -226,7 +227,7 @@ export function trendSignals(reels: TrendingReel[], opts: { loc?: string[]; max?
   const perAccount = new Map<string, number>();
   for (const r of [...reels].sort((a, b) => (b.multiplier ?? -1) - (a.multiplier ?? -1))) {
     if (strongLines.length >= 8) break;
-    if (r.multiplier == null || r.multiplier < STRONG_HOOK_AT) continue;
+    if (r.multiplier == null || r.multiplier < STRONG_HOOK_AT || r.basis !== "views" || baitKind(r.title)) continue;
     const line = hookLine(r.title);
     if (!line) continue;
     const k = accountKey(r);
@@ -314,9 +315,36 @@ export type ProvenReel = TrendingReel & {
   make?: string;
 };
 
-/** Whether a Reel took off, by its own published numbers. */
+// -------------------------------------------------------------- bait and weak evidence ----
+// Research plan R0.3. Some Reels top a niche for a reason that isn't the video: a giveaway ("DAY 12 OF 12 ...
+// GIVEAWAY", 1,458x its account's usual), a contest, "comment ALBUM and I'll DM you the link", or a paid
+// partnership. Their numbers measure the prize, the keyword or the spend, so they are never "proven" and never
+// count as evidence for a hook or a topic. And a Reel ranked only on likes and comments (no view count) can be
+// notable but not proven: proven needs views.
+
+export const BAIT_KINDS = ["giveaway", "contest", "comment_for_link", "paid_partnership"] as const;
+export type BaitKind = (typeof BAIT_KINDS)[number];
+
+const BAIT_RULES: [BaitKind, RegExp][] = [
+  ["giveaway", /\bgive\s?-?aways?\b|\bsweepstakes?\b|\b(?:enter|chance) to win\b|\bto win (?:a|an|one|two|this|our|free|the)\b|\bwinners? (?:will be|announced|chosen|picked)\b/i],
+  ["contest", /\bcontest\b|\bcompetition\b[^.\n]{0,40}\b(?:enter|win|prize)\b/i],
+  // A quoted keyword ('comment "STEAL"'), or one in capitals ("Comment ULTRON"): case matters for the capitals.
+  ["comment_for_link", /\b(?:[Cc]omment|COMMENT)\s+(?:[“"'‘«][^”"'’»\n]{2,24}[”"'’»]|[A-Z0-9]{3,24}\b(?![a-z]))/],
+  ["comment_for_link", /\bcomment\b[^\n]{0,60}\b(?:i'?ll|i’ll|we'?ll|we’ll|i will|we will)\s+(?:send|dm|message)\b|\bcomment\b[^\n]{0,40}\b(?:for|to get) (?:the|my|a|our) (?:link|recipe|guide|pdf|template|code)\b/i],
+  ["paid_partnership", /(?:^|\s)#(?:ad|sponsored|paidpartnership)\b|\bpaid partnership\b|\bsponsored by\b/i],
+];
+
+/** Why a Reel's numbers can't be read as the video working, from its caption; null when nothing says so. Pure. */
+export function baitKind(caption: string | null | undefined): BaitKind | null {
+  const c = caption ?? "";
+  if (!c) return null;
+  for (const [kind, re] of BAIT_RULES) if (re.test(c)) return kind;
+  return null;
+}
+
+/** Whether a Reel took off, by its own published views, and not for a prize, a keyword or a paid push. */
 export const isProven = (r: TrendingReel): boolean =>
-  r.multiplier != null ? r.multiplier >= PROVEN_AT : (r.views ?? 0) >= PROVEN_VIEWS;
+  r.basis === "views" && !baitKind(r.title) && (r.multiplier != null ? r.multiplier >= PROVEN_AT : (r.views ?? 0) >= PROVEN_VIEWS);
 
 /**
  * The Reels that took off, best first, at most `perAccount` from one account.
@@ -332,7 +360,7 @@ export function provenReels(reels: TrendingReel[], opts: { loc?: string[]; max?:
   for (const pass of opts.fill ? [true, false] : [true]) {
     for (const r of ranked) {
       if (out.length >= max) break;
-      if (isProven(r) !== pass || out.some((o) => o.url === r.url)) continue;
+      if (baitKind(r.title) || isProven(r) !== pass || out.some((o) => o.url === r.url)) continue;
       const k = accountKey(r);
       if ((count.get(k) ?? 0) >= perAccount) continue;
       count.set(k, (count.get(k) ?? 0) + 1);
