@@ -80,6 +80,12 @@ describe("is Stripe ready to take a payment", () => {
     expect(lines.find((l) => l.id === "promos-offer")).toMatchObject({ state: "info" });
     expect(assessBilling(f, AFTER).some((l) => l.id === "portal-switch" || l.id === "promos-offer")).toBe(false);
   });
+  it("tells Noah to put the product id in Vercel when a plan variable holds a price id that can't be used", () => {
+    const f = { ...good, prices: [price("starter", 1999), { ...price("growth", 3499), configured: "price" as const, price: null, standard: null }, price("pro", 4999)] };
+    expect(assessBilling(f, NOW).find((l) => l.id === "price-growth")?.detail).toContain("Put the Growth product id (prod_...) in STRIPE_PRICE_GROWTH");
+    const launchId = { ...good, prices: [price("starter", 1999), { ...price("growth", 3499), configured: "price" as const, standard: null }, price("pro", 4999)] };
+    expect(assessBilling(launchId, NOW).find((l) => l.id === "standard-growth")?.detail).toContain("holds a price id");
+  });
   it("flags no webhook for this site and no portal", () => {
     expect(fixes({ ...good, webhooks: [{ url: "https://old.example.com/api/stripe/webhook", status: "enabled", events: ["*"] }], portal: null })).toEqual(["webhook", "portal"]);
   });

@@ -100,7 +100,7 @@ describe("waitlist emails", () => {
   it("during the launch offer, promises the offer and not the 25%, which checkout doesn't add on top", () => {
     for (const m of [SUPPORTER, LATE]) {
       const e = launchEmail(m, OFFER);
-      expect(e.subject).toBe("SOCIA is live, and every plan is 50% off until January 20, 2027");
+      expect(e.subject).toBe("SOCIA is live, and every paid plan is 50% off until January 20, 2027");
       expect(e.text).toContain("keeps that price for as long as they stay subscribed");
       expect(e.text).not.toMatch(/applied at checkout/);
       expect(e.text).not.toMatch(/\u2014/);

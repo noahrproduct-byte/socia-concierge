@@ -104,7 +104,7 @@ export function launchEmail(m: Member, now: number = Date.now()): Email {
   if (launchOn(now)) {
     const lines = [...intro, isSupporter(m.position) && m.promoCode ? offerForSupporter() : OFFER];
     return {
-      subject: `SOCIA is live, and every plan is ${LAUNCH_PERCENT_OFF}% off until ${LAUNCH_END_TEXT}`,
+      subject: `SOCIA is live, and every paid plan is ${LAUNCH_PERCENT_OFF}% off until ${LAUNCH_END_TEXT}`,
       html: shell("SOCIA is live", "SOCIA is live", lines.map(p).join("") + button(signup, "Get started"), removeNote),
       text: ["SOCIA is live", "", ...lines.flatMap((l) => [l, ""]), `Get started: ${signup}`, "", removeText, "", `SOCIA · ${SITE}`].join("\n"),
     };

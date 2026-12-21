@@ -1,8 +1,9 @@
-// Yearly plans (Noah, 2026-11-17). Monthly plans sell at their full price
-// (lib/plans.ts priceMonthly); a yearly plan costs what the launch price was
-// each month, paid once for twelve months. The saving shown is always the
-// difference from paying the full monthly price for a year, so every number
-// on the page is a price someone can really pay. Client-safe and pure.
+// Yearly plans (Noah, 2026-11-17): a yearly plan costs YEARLY_PER_MONTH each
+// month, paid once for twelve months. The saving shown is always the difference
+// from paying the monthly price (lib/plans.ts priceMonthly) for a year, so every
+// number on the page is a price someone can really pay. Closed to new members
+// during the 50% launch offer (YEARLY_ON_SALE), when monthly costs the same.
+// Client-safe and pure.
 import { PLANS, type PlanId } from "./plans";
 
 /**

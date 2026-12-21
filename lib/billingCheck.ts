@@ -80,7 +80,9 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
     const id = `price-${p.plan}`;
     if (p.configured === "missing") { line(id, "fix", `${name} price`, `No STRIPE_PRICE_${p.plan.toUpperCase()} in Vercel.`); continue; }
     if (p.error) { line(id, "fix", `${name} price`, `Stripe said: ${p.error}`); continue; }
-    if (!p.price) { line(id, "fix", `${name} price`, `The product has no active ${usd(want)} monthly price, so checkout won't open for ${name}. Add one in Stripe with "Include tax in price" set to No.`); continue; }
+    // A price id in Vercel is used only at exactly the advertised amount (lib/stripe.ts resolvePriceId): the fix is the product id.
+    const useProduct = `Put the ${name} product id (prod_...) in STRIPE_PRICE_${p.plan.toUpperCase()} in Vercel instead of a price id, so SOCIA picks the product's price at the right amount, and redeploy.`;
+    if (!p.price) { line(id, "fix", `${name} price`, p.configured === "price" ? `STRIPE_PRICE_${p.plan.toUpperCase()} holds a price id that isn't an active ${usd(want)} monthly price, so checkout won't open for ${name}. ${useProduct}` : `The product has no active ${usd(want)} monthly price, so checkout won't open for ${name}. Add one in Stripe with "Include tax in price" set to No.`); continue; }
     const problems: string[] = [];
     if (!p.price.active) problems.push("the price is archived");
     if (p.price.interval !== "month") problems.push(`it bills every ${p.price.interval ?? "one time"}, not monthly`);
@@ -101,6 +103,7 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
       const ok = s && s.active && s.interval === "month" && s.currency === "usd" && s.unitAmount === std && s.taxBehavior === "exclusive";
       line(`standard-${p.plan}`, ok ? "ok" : "fix", `${name} standard price`,
         ok ? `${usd(std)} a month (${s!.id}), charged to new members from ${STANDARD_FROM_TEXT}.`
+          : p.configured === "price" ? `STRIPE_PRICE_${p.plan.toUpperCase()} holds a price id, so after ${LAUNCH_END_TEXT} checkout for ${name} stops. ${useProduct}`
           : `Add a ${usd(std)} monthly price to the ${name} product in Stripe now, with "Include tax in price" set to No. Without it, checkout for ${name} stops after ${LAUNCH_END_TEXT}. Keep the ${usd(want)} price active: launch members stay on it.`);
     }
     const tax = p.product?.taxCode ?? null;
