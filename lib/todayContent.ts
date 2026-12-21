@@ -47,6 +47,20 @@ export type ContentItem = {
   /** The Calendar post this status was read from (draft, scheduled or published), when there is one. */
   postId: string | null;
   scheduledAt: string | null;
+  /** Today's posts only: what the Today card shows and films (its shots, footage, and the post's own observed evidence). */
+  detail?: {
+    beats: PlanBeat[];
+    footage: string | null;
+    built: { project: string; clips: string[] } | null;
+    /** the studio project holding its video, Build My Video's or Autopilot's */
+    project: string | null;
+    direction: string | null;
+    editing: string | null;
+    /** what the person typed for this post, sent as their words */
+    words: string | null;
+    /** numbers SOCIA read for this post's idea (EvidenceSplit.observed); empty when it has none */
+    observed: string[];
+  };
 };
 
 export type TodayContent = {
@@ -58,6 +72,8 @@ export type TodayContent = {
   upcoming: ContentItem[];
   /** A plan exists that covers today or a day ahead. */
   hasPlan: boolean;
+  /** The plans today's posts come from, whole, so the Today card saves footage the way the Planner does. */
+  plans: { id: string; weeklyPlan: PlanItem[] }[];
 };
 
 type CalRow = Pick<ScheduledPost, "id" | "plan_id" | "plan_day" | "status" | "created_at" | "scheduled_at" | "media_path" | "media_url"> & {
@@ -144,7 +160,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const own = await safe(ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle(), null as { brand_detail?: { timezone?: string } } | null);
   const tz = safeZone(own?.brand_detail?.timezone);
   const today = localDay(now, tz)!;
-  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], hasPlan: false };
+  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], hasPlan: false, plans: [] };
 
   const plans = await safe(
     scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId), ctx.workspace?.id).order("created_at", { ascending: false }).limit(PLANS_READ),
@@ -215,6 +231,16 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
       shots: r.shots,
       postId: r.post ? shown?.id ?? null : null,
       scheduledAt: r.post?.scheduledAt ?? null,
+      ...(date === today ? { detail: {
+        beats: item.beats ?? [],
+        footage: item.footage ?? null,
+        built: item.built ?? null,
+        project,
+        direction: item.direction ?? null,
+        editing: item.editing ?? null,
+        words: item.words ?? null,
+        observed: (item.evidenceSplit?.observed ?? []).filter((l) => typeof l === "string" && l.trim()).slice(0, 2),
+      } } : {}),
     };
   });
 
@@ -224,5 +250,6 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
     todayItems: items.filter((i) => i.date === today),
     upcoming: items.filter((i) => i.date > today),
     hasPlan: true,
+    plans: [...new Map(dated.filter((d) => d.date === today).map((d) => [d.plan.id, { id: d.plan.id, weeklyPlan: d.plan.data?.weeklyPlan ?? [] }])).values()],
   };
 }

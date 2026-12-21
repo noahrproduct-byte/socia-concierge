@@ -41,16 +41,16 @@ import { fmtNum, audienceInsight, type Kpi, type Series, type Insight, type Post
 import type { CalPost } from "@/lib/audience";
 import { buildWeek, compareBars, describeDay, COMPETITOR_METRICS, type CalendarItem, type CompetitorMetric, type Competitors, type PlanDayItem, type WeekCover, type WeekDay } from "@/lib/overviewVisual";
 import { AngleSections, BriefingLines, GoalBars, GoalNotes, LearningLines, WorksBars, WorksNotes, type IntelData } from "./IntelSections";
-import { Bar, CountUp, Details, Reveal, Ring, useMotionOk } from "./motion";
+import { Bar, Details, Reveal, useMotionOk } from "./motion";
 import YourTasks from "./YourTasks";
+import TodayPlan from "./TodayPlan";
+import type { TodayContent } from "@/lib/todayContent";
 import type { MyTask } from "@/lib/teamWork";
-import { standout } from "@/lib/postVerdicts";
 import { POST_PARAM } from "@/lib/resultsLink";
 import type { PlanRow } from "@/lib/planStage";
 import PlanRows from "./PlanRows";
 import StyleAutoRead from "@/components/StyleAutoRead";
 
-const DASH = String.fromCharCode(0x2014);
 
 export type ScoreData = { score: number; verdict: string; dims: { label: string; value: number; method: string }[]; sampleSize: number };
 
@@ -100,6 +100,10 @@ export type DashboardData = {
   planWeek?: PlanDayItem[] | null;
   /** Plan posts handed to the viewer to film (lib/teamWorkServer); empty without a team. */
   tasks?: MyTask[];
+  /** Today's planned posts and the coming week (lib/todayContent.ts); null when it couldn't be read. */
+  todayPlan?: TodayContent | null;
+  /** The viewer may approve and schedule (owner or admin). */
+  canApprove?: boolean;
   /** The latest plan's videos still on the way, for the "Your plan" rows; null when there are none. */
   plan?: { id: string; items: unknown[]; rows: PlanRow[] } | null;
   /** Growth opportunities from the accounts the brand learns from (lib/intel/opportunities.ts), best first. */
@@ -107,7 +111,6 @@ export type DashboardData = {
 };
 
 type Metric = "views" | "engagement" | "followers";
-const KPI_METRIC: Partial<Record<Kpi["id"], Metric>> = { views: "views", engagement_rate: "engagement", followers: "followers" };
 const KIND_ICON = { reel: Film, photo: ImageIcon, carousel: Images, story: CircleDot, post: FileText } as const;
 const STATUS_WORD = { posted: "Posted", scheduled: "Scheduled", planned: "Planned", draft: "Draft", failed: "Failed" } as const;
 /** The post's own cover on the week strip: its picture, or its video's opening
@@ -123,14 +126,6 @@ function DayCover({ cover }: { cover: WeekCover }) {
   );
 }
 
-/** The stat row shows three numbers: the three that drive the chart. */
-const STAT_COUNT = 3;
-/** The three numbers the Dashboard leads with, in this order; others fill in only when one of these is missing. */
-const LEAD_KPIS = ["views", "engagement_rate", "followers"];
-function leadKpis<T extends { id: string }>(all: T[]): T[] {
-  const lead = LEAD_KPIS.map((id) => all.find((k) => k.id === id)).filter((k): k is T => Boolean(k));
-  return [...lead, ...all.filter((k) => !LEAD_KPIS.includes(k.id))].slice(0, STAT_COUNT);
-}
 const TODO_ICON = [Zap, Target, CalendarDays] as const;
 /** Remembers on this device whether "More from your account" was left open. */
 const MORE_KEY = "socia-dash-more";
@@ -180,9 +175,6 @@ function agoDays(iso: string, clock: Date): string {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-const kpiFormat = (k: Kpi): ((n: number) => string) =>
-  k.id === "engagement_rate" ? (n) => `${n.toFixed(k.raw != null && k.raw < 1 ? 2 : 1)}%` : k.id === "followers" ? (n) => Math.round(n).toLocaleString("en-US") : k.id === "posts" ? (n) => String(Math.round(n)) : (n) => fmtNum(Math.round(n));
-
 /** `look`: "dark" keeps the panel dark whatever the app's appearance is; "auto" follows the app. */
 export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look?: "dark" | "auto" }) {
   const connected = d.summaries.filter((s) => s.connected);
@@ -190,7 +182,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const clock = useClock();
   const motionOk = useMotionOk();
   const todayView = useTodaySummary(d.today.facts);
-  const [metric, setMetric] = useState<Metric>(d.series?.views.provenance === "unavailable" ? "engagement" : "views");
+  const [metric] = useState<Metric>(d.series?.views.provenance === "unavailable" ? "engagement" : "views");
   const [compMetric, setCompMetric] = useState<CompetitorMetric>("engagement");
   const [open, setOpen] = useState<PostCard | null>(null);
   // A published post in Plan links here (lib/resultsLink.ts): open its breakdown, or say why there isn't one.
@@ -211,7 +203,6 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   // The chart draws in once; a metric switch shows the new series at once.
   const [chartStill, setChartStill] = useState(true);
   useEffect(() => { if (motionOk) setChartStill(false); }, [motionOk]);
-  const pickMetric = (m: Metric) => { setChartStill(true); setMetric(m); };
   const series = d.series?.[metric] ?? null;
 
   // Timing is a client-side insight (viewer's time zone); it joins the list last.
@@ -248,15 +239,6 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     };
   })();
 
-  // ---- the last 7 days of posts, newest first ---------------------------
-  // A post from this calendar week (from Monday) shows its weekday; one from last week shows its date, so last
-  // Tuesday's post is never read as today's.
-  const weekLabel = (iso: string, now: Date | null) => {
-    const at = new Date(iso);
-    if (!now) return at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
-    return at >= monday ? at.toLocaleDateString("en-US", { weekday: "short" }) : at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  };
   const inWeek = useMemo(() => (clock ? d.posts.filter((p) => clock.getTime() - new Date(p.published).getTime() < 7 * 86400000) : null), [d.posts, clock]);
   // A quiet week still shows the account's latest posts, however old, newest first.
   const quietWeek = Boolean(inWeek && !inWeek.length && d.posts.length);
@@ -335,87 +317,10 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
         </p>
       )}
 
-      {/* ---- 1. at a glance: views, engagement and followers for the chosen range ---- */}
-      <div className="dash-sec dash-sec--quiet">
-        <span className="dash-sec-hint">{d.rangeLabel}{!nothingConnected && <> · <Link href="/analytics" className="s-link">Full analytics</Link></>}</span>
-      </div>
-
-      <Reveal index={next()} className="dash-stats">
-        {d.kpis
-          ? leadKpis(d.kpis).map((k) => {
-              const m = KPI_METRIC[k.id];
-              const selectable = Boolean(m && d.series && d.series[m].provenance !== "unavailable");
-              const ok = k.status === "ok";
-              const share = !ok ? 0 : k.deltaPct != null ? Math.min(1, Math.max(0.04, (1 + k.deltaPct / 100) / 2)) : 0.5;
-              const body = (
-                <>
-                  <Ring share={share} size={132} stroke={10} tone={!ok ? "none" : k.positive === false ? "low" : k.positive ? "good" : "ok"} label={`${k.label}: ${k.value}${k.deltaText && ok ? `, ${k.deltaText}` : ""}`}>
-                    <b>{k.status === "unavailable" || k.raw == null ? (k.status === "unavailable" ? DASH : k.value) : <CountUp value={k.raw} format={kpiFormat(k)} />}</b>
-                    <small className={ok && k.positive === false ? "is-bad" : ok && k.positive ? "is-good" : undefined}>{k.deltaText && ok ? k.deltaText.replace(/ vs\..*$/, "") : k.status === "collecting" ? "collecting" : ""}</small>
-                  </Ring>
-                  <span className="dash-hud-label">{k.label}</span>
-                </>
-              );
-              return selectable ? (
-                <button key={k.id} type="button" className={`dash-hud-ring dash-lift${metric === m ? " is-on" : ""}`} aria-pressed={metric === m} onClick={() => pickMetric(m as Metric)}>{body}</button>
-              ) : (
-                <div key={k.id} className="dash-hud-ring dash-lift">{body}</div>
-              );
-            })
-          : summaryTiles(connected)}
-      </Reveal>
-
-
-      {/* ---- this week's videos: what went out and what each one got. Press one for its breakdown. ---- */}
-      <Reveal index={next()}>
-        <section className="dash-week" aria-labelledby="dash-week-title">
-          <div className="dash-sec">
-            <h2 id="dash-week-title">{quietWeek ? "Your latest videos" : "Your last 7 days"}</h2>
-            {weekPosts && weekPosts.length > 0 && <span className="dash-sec-hint">{quietWeek ? "Nothing posted in the last 7 days. Press a video to see what worked and what didn\u2019t" : "Press a video to see what worked and what didn\u2019t"}</span>}
-          </div>
-          {!d.live ? (
-            <Empty action={<ButtonLink href={d.connectHref} size="sm">Connect Instagram</ButtonLink>}>
-              <b>Your videos show here.</b> Connect Instagram to see each one with its views and engagement.
-            </Empty>
-          ) : !weekPosts ? (
-            <div className="dash-hud-grid" aria-busy="true">{Array.from({ length: 4 }, (_, k) => <Skeleton key={k} variant="block" className="dash-week-skel" />)}</div>
-          ) : weekPosts.length ? (
-            <ul className="dash-hud-grid">
-              {weekPosts.map((p) => {
-                const tag = standout(p);
-                const seen = p.reach ?? p.views;
-                // A rate over 100% means the platform's view count is behind its likes; no ring then.
-                const rate = seen && p.engagements <= seen ? p.engagements / seen : null;
-                const pct = rate != null ? `${(rate * 100).toFixed(1)}%` : null;
-                return (
-                  <li key={p.id}>
-                    <button type="button" className={`dash-hud-card dash-lift${tag ? ` is-${tag.tone}` : ""}`} onClick={() => setOpen(p)} aria-label={`${p.title}: ${p.views != null ? `${fmtNum(p.views)} views, ` : ""}${pct ? `${pct} engagement` : `${fmtNum(p.engagements)} interactions`}${tag ? `, ${tag.word.toLowerCase()}` : ""}. Open the breakdown`}>
-                      <span className="dash-week-cover">
-                        {p.thumb ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={p.thumb} alt="" loading="lazy" />
-                        ) : (
-                          <Film aria-hidden />
-                        )}
-                        {tag && <span className={`dash-week-tag is-${tag.tone}`}>{tag.word}</span>}
-                        <span className="dash-week-day">{quietWeek ? new Date(p.published).toLocaleDateString("en-US", clock && new Date(p.published).getFullYear() !== clock.getFullYear() ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" }) : weekLabel(p.published, clock)}</span>
-                      </span>
-                      <span className="dash-hud-title">{p.title}</span>
-                      <span className="dash-hud-row">
-                        <span className="dash-week-num"><b>{p.views != null ? fmtNum(p.views) : fmtNum(p.engagements)}</b><small>{p.views != null ? "views" : "interactions"}</small></span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <Empty action={<ButtonLink href="/create" size="sm">Create a post</ButtonLink>}>
-              <b>Nothing posted in the last 7 days.</b> Each video you publish shows here with its views and engagement.
-            </Empty>
-          )}
-        </section>
-      </Reveal>
+      {/* ---- Today: what to post today, its shots, and what is coming up (lib/todayContent.ts). The numbers live on
+          Analytics, one link away (Noah 2026-12-20, D1). ---- */}
+      {d.todayPlan && <Reveal index={next()}><TodayPlan data={d.todayPlan} canApprove={d.canApprove ?? true} /></Reveal>}
+      {!d.todayPlan && <p className="dash-line"><Link href="/analytics" className="s-link">How your posts are doing</Link></p>}
 
       {/* ---- 3. what to do next: three things, most useful first ---- */}
       <div className="dash-sec">
@@ -839,32 +744,3 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   );
 }
 
-/** Without live Instagram the stat cards show each connected platform's own headline numbers, never a blend. */
-function summaryTiles(connected: PlatformSummary[]) {
-  if (!connected.length) {
-    return ["Views", "Engagement", "Audience"].map((label) => (
-      <div key={label} className="dash-stat">
-        <span className="dash-stat-label">{label}</span>
-        <span className="dash-stat-row"><b className="dash-stat-value is-na">{DASH}</b></span>
-        <span className="dash-stat-foot"><small>Connect a platform</small></span>
-      </div>
-    ));
-  }
-  const tiles: { key: string; label: string; value: number | null; note: string }[] = [];
-  for (const s of connected) {
-    if (tiles.length < STAT_COUNT) tiles.push({ key: `${s.platform}-aud`, label: `${s.label} ${s.audienceLabel || "audience"}`, value: s.audience, note: s.audience != null ? "Current" : "Not reported" });
-    if (tiles.length < STAT_COUNT)
-      tiles.push(
-        s.views != null
-          ? { key: `${s.platform}-views`, label: `${s.label} views`, value: s.views, note: s.viewsNote ?? "In this range" }
-          : { key: `${s.platform}-eng`, label: `${s.label} engagement`, value: s.engagement, note: s.viewsNote ?? "Not reported for this period" },
-      );
-  }
-  return tiles.map((t) => (
-    <div key={t.key} className="dash-stat dash-lift">
-      <span className="dash-stat-label">{t.label}</span>
-      <span className="dash-stat-row"><b className={`dash-stat-value${t.value == null ? " is-na" : ""}`}>{t.value != null ? <CountUp value={t.value} format={(n) => fmtNum(Math.round(n))} /> : DASH}</b></span>
-      <span className="dash-stat-foot"><small>{t.note}</small></span>
-    </div>
-  ));
-}
