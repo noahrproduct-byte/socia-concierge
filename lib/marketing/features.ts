@@ -381,11 +381,11 @@ export const FEATURES: MarketingFeature[] = [
     name: "AI Animations",
     icon: "shapes",
     categories: ["creation"],
-    summary: "Animated explainer videos built from a short story about your business, with no filming needed.",
+    summary: "Animated explainer videos for the posts in your plan, with no filming needed.",
     status: "beta",
     related: ["ai-video-editor", "weekly-content-planner", "ai-captions-and-hooks"],
     points: [
-      "Describe what you want to explain, or pick an animated idea from your plan.",
+      "Pick an animated idea from your plan, or a draft that is waiting for its video.",
       "SOCIA writes a storyboard for your account and builds the animation.",
       "Change the words and timing before you post. This feature is in beta.",
     ],

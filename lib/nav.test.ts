@@ -35,7 +35,7 @@ describe("the five destinations", () => {
   it("link to pages that exist", () => {
     for (const n of NAV) expect(existsSync(join(APP, n.path, "page.tsx")), n.path).toBe(true);
     expect(hubHref("home")).toBe("/dashboard");
-    expect(hubHref("create")).toBe("/studio?mode=make");
+    expect(hubHref("create")).toBe("/studio?mode=edit");
   });
 
   it("leave no signed-in page without a way in: every route is in a destination, or is Settings, an admin page or SOCIA Manager (the top bar's button)", () => {

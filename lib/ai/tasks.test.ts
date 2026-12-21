@@ -24,7 +24,6 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   comment_reply: [SONNET, "low", 1024, "ANTHROPIC_MODEL_COMMENT_REPLY"],
   content_guide: [SONNET, "medium", 4000, "ANTHROPIC_MODEL_CONTENT_GUIDE"],
   brief_enhance: [SONNET, "medium", 1500, "ANTHROPIC_MODEL_BRIEF_ENHANCE"],
-  animated_improve: [SONNET, "medium", 1200, "ANTHROPIC_MODEL_ANIMATED_IMPROVE"],
   clipper_captions: [SONNET, null, 4000, "ANTHROPIC_MODEL_CLIPPER_CAPTIONS"],
   content_plan: [OPUS, "high", 32000, "ANTHROPIC_MODEL_CONTENT_PLAN"],
   animated_plan: [OPUS, "low", 6000, "ANTHROPIC_MODEL_ANIMATED_PLAN"],
