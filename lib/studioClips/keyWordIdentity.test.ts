@@ -7,6 +7,7 @@
 // pins exactly that difference and names the commit; any other difference fails.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchApi } from "./__mainSnapshot__/branchApi";
@@ -27,6 +28,7 @@ type Snapshot = {
   strings: Record<string, string[]>; scenarios: Record<string, Outcome>;
 };
 const main = JSON.parse(readFileSync(join(here, "__mainSnapshot__/main.json"), "utf8")) as Snapshot;
+const SPACING = JSON.parse(readFileSync(join(here, "__mainSnapshot__/captionSpacing.json"), "utf8")) as { file: string; why: string; replacements: { main: string; now: string }[] };
 const branch = runScenarios(branchApi);
 
 // --------------------------------------------------------- what may differ ----
@@ -110,7 +112,17 @@ describe("key-word highlighting: the source is main's", () => {
     expect(names.length).toBeGreaterThan(390);
   });
   it("the modules that pick, store and page key words are byte for byte main's", () => {
-    for (const f of UNTOUCHED) expect(digest(root, f), f).toBe(main.digests[f]);
+    for (const f of UNTOUCHED.filter((x) => x !== SPACING.file)) expect(digest(root, f), f).toBe(main.digests[f]);
+  });
+  it("CaptionMotion.tsx is main's byte for byte once the reviewed Punch spacing change is undone, and nothing else differs", () => {
+    // Punch Captions lays its line out at the settled key word's size (caption spacing fix, 2026-12-21,
+    // components/studio/remotion/CaptionPage.markup.test.ts). Undoing exactly those replacements must give main's file.
+    let src = readFileSync(join(root, SPACING.file), "utf8");
+    for (const r of SPACING.replacements) {
+      expect(src.split(r.now).length - 1, r.now.slice(0, 60)).toBe(1);
+      src = src.replace(r.now, () => r.main);
+    }
+    expect(createHash("sha256").update(src).digest("hex")).toBe(main.digests[SPACING.file]);
   });
   it("the renderer's key-word lines are main's, apart from four reviewed changes that do not touch the key word", () => {
     const now = rendererLines(root);

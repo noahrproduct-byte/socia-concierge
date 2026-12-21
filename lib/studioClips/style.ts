@@ -48,9 +48,9 @@ export type CaptionPosition = "top" | "middle" | "bottom" | "lower";
 export type CaptionSize = "s" | "m" | "l";
 
 /**
- * How much bigger the "colour" mark (Highlight) draws the spoken word. The page is laid out at this size and the
- * words not being spoken are drawn smaller inside their boxes, so the spoken word only ever fills its own box and
- * never covers the space beside it (ClipComposition.tsx CaptionPage). Scaling the spoken word up from the style's
+ * How much bigger the "colour" mark (Highlight) draws the spoken word, and Punch Captions its settled key word. The
+ * page is laid out at this size and the other words are drawn smaller inside their boxes, so the bigger word only
+ * ever fills its own box and never covers the space beside it (ClipComposition.tsx CaptionPage, CaptionMotion.tsx Punch). Scaling the spoken word up from the style's
  * size instead grew a word of four or more capitals past the space on both sides: "SOCIABELOW", 2026-12-20.
  */
 export const SPOKEN_GROW = 1.12;

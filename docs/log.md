@@ -2,7 +2,7 @@
 
 Newest first. One entry per change: what was wrong, the cause, what changed, how it was checked, and what is still open.
 
-## 2026-12-21: Highlight captions keep the space between words
+## 2026-12-21: Highlight and Punch captions keep the space between words
 
 **What was wrong.** Bold captions in finished Make videos ran words together: "OWNERWHO'S TRYING", "SOCIALMEDIA,BUT",
 "TOCREATECONTENT", "SOCIABELOW". Seen in the founder ad of 2026-12-20
@@ -31,5 +31,15 @@ lib/studioClips/keyWordIdentity.test.ts pins the changed renderer line; its key-
 to two). A page that was close to the line width wraps to two lines ("TO CREATE / CONTENT"). Two lines stay inside
 the caption band placement already allows for (placement.ts captionBand).
 
-**Still open.** Punch (a motion caption) scales its key word 1.12 the same way; its spaces are already outside the
-word boxes, but a long key word can still reach the gaps. Not reported, not changed here.
+**Punch Captions, the same day.** Punch (a motion caption) scaled its key word 1.12 once it had jumped, the same
+way. Its spaces were already outside the word boxes, but a long key word still covered them, and the thick outline
+made it worse: an export of main showed "SINGLECUSTOMER.", "EVERYPENNY.", "ABSOLUTELYINCREDIBLE". CaptionMotion.tsx
+Punch now lays a line with a key word out at the settled size and draws the other words at 1/1.12 around the same
+origin as the key word. Sizes, outline and line pitch are as before. The jump's overshoot still reaches past the box
+for the few frames it lasts; that is the pop. Tests in CaptionPage.markup.test.ts fail on the old code. The same cut
+exported on /dev/bench-lab shows every gap. keyWordIdentity.test.ts checks CaptionMotion.tsx is main's byte for byte
+once exactly this change is undone (lib/studioClips/__mainSnapshot__/captionSpacing.json).
+
+**Seen in passing, not changed.** Outlined captions in the browser export draw thin black spikes off some letters
+(under the Y of "EVERY", over the W of "WORTH"). They are on main too, so they come from how the export strokes the
+outline, not from this change.
