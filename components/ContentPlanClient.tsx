@@ -1159,6 +1159,28 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const calState = itemOutcome(i)?.state ?? null;
             const stage = planStage(post, calState);
             // Guided Creation is the one filming view when it shows; the storyboard then folds into All shots.
+            // The post's one next step: in its header on wider screens, in a bar kept on screen on a phone (week-list.css).
+            const headActs = post.decision?.status !== "rejected" && !post.posted && !(post.animated && (!planId || onCalendar(i))) ? (<>
+                      {post.animated ? (
+                        planId && !onCalendar(i) && (
+                          <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
+                        )
+                      ) : stage === 1 ? (
+                        <>
+                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
+                        </>
+                      ) : stage === 2 ? (
+                        <>
+                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
+                        </>
+                      ) : stage === 3 ? (
+                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
+                      ) : (
+                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
+                      )}
+            </>) : null;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
@@ -1205,27 +1227,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
                   <div className="pf-head">
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
-                    {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
-                      {post.animated ? (
-                        planId && !onCalendar(i) && (
-                          <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
-                        )
-                      ) : stage === 1 ? (
-                        <>
-                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
-                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
-                        </>
-                      ) : stage === 2 ? (
-                        <>
-                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
-                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
-                        </>
-                      ) : stage === 3 ? (
-                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
-                      ) : (
-                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
-                      )}
-                    </div>}
+                    {headActs && <div className="pf-head-acts">{headActs}</div>}
                   </div>
                   {(post.successMetric || post.audience || duration || post.cta) && (
                     <ul className="pf-meta" aria-label="About this video">
@@ -1391,6 +1393,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => goTo(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
+                  {headActs && <div className="pf-bar" aria-label="Next step for this post" role="group">{headActs}</div>}
                 </article>
             );
             };

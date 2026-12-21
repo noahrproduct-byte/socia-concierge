@@ -45,3 +45,22 @@
 /* A post Ask SOCIA just changed, while its row is closed. */
 .wl-item.changed { box-shadow: inset 3px 0 0 var(--accent); }
 .wl-changed { color: var(--accent); }
+
+/* The post's next step (ContentPlanClient headActs). Wider screens: in the post's header. Phones: in a bar at the
+   bottom of the open post, kept on screen while the post is, above the app's tab bar. */
+.pf-bar { display: none; }
+@media (max-width: 560px) {
+  .pf-card .pf-head-acts { display: none; }
+  .pf-bar {
+    position: sticky; bottom: 0; z-index: 2;
+    display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end;
+    margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
+    padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border); background: var(--surface);
+  }
+  .pf-card .pf-bar { flex-wrap: nowrap; }
+  .pf-card .pf-bar > * { min-height: 44px; min-width: 0; flex: 0 1 auto; white-space: normal; text-align: center; }
+  .pf-card .pf-bar > :last-child { flex: 1 1 auto; }
+  .s-shell .pf-bar { bottom: calc(var(--control-h-lg) + var(--sp-3) + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--sp-3); }
+}
+@media print { .pf-bar { display: none !important; } }
