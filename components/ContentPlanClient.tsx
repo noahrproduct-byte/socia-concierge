@@ -99,7 +99,9 @@ import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, Strate
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
-import { weekCounts, weekRows } from "@/lib/plannerWeek";
+import { postOf, weekCounts, weekRows } from "@/lib/plannerWeek";
+import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
+import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
 import { actionCredits } from "@/lib/credits/config";
 import { plainRead, plainReason, postNames } from "@/lib/plainReason";
@@ -925,7 +927,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       // Only a post whose whole concept was already the person's (added by them) keeps the edit as their words; an
       // edit to SOCIA's text stays SOCIA's, so it never reaches the editor as theirs.
       const mine = Boolean(cur.words) && cur.words!.trim() === cur.concept.trim();
-      await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined } : {}), ...(changed && mine ? { words: d.concept } : {}) }), `${d.day} saved.`);
+      // A new day can mean a different Calendar entry: read the statuses again.
+      if (await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined } : {}), ...(changed && mine ? { words: d.concept } : {}) }), `${d.day} saved.`)) setOutcomeTick((t) => t + 1);
     }
   };
   // The person's own word that a video is filmed or edited, saved on the plan; then on to the next place.
@@ -954,7 +957,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     if (!ok && planId) onUpdate(data);
     return ok || !planId;
   };
-  const onCalendar = (i: number) => (itemOutcome(i)?.state ?? "unscheduled") !== "unscheduled";
+  const onCalendar = (i: number) => (postState(i) ?? "unscheduled") !== "unscheduled";
 
   // The hour a post goes out on its weekday: the audience's best hour; an animated post a few hours either side of it.
   const hourFor = (item: { animated?: boolean; slot?: 1 | 2 }) => (wd: number) => {
@@ -979,19 +982,29 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   /** Whether the plan's Calendar posts have been read: the summary never counts a piece as waiting before then. */
   const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
   const outcomePlan = useRef<string | null>(null);
+  // Each post's status facts (the same read as Home) and the brand's time zone, from the same request.
+  const [statusFacts, setStatusFacts] = useState<StatusFacts[] | null>(null);
+  const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
-    if (!planId) { outcomePlan.current = null; setOutcome(null); setOutcomeRead("ok"); return; }
+    if (!planId) { outcomePlan.current = null; setOutcome(null); setStatusFacts(null); setOutcomeRead("ok"); return; }
     // Another plan: forget what was read, so no piece is counted from the old plan's Calendar. A refresh of the same plan
     // keeps its last reading until the new one arrives (the animated maker reads which days to skip from it).
-    if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setOutcomeRead("loading"); }
+    if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setStatusFacts(null); setOutcomeRead("loading"); }
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
-      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setOutcomeRead("ok"); } })
-      .catch(() => { if (live) { setOutcome(null); setOutcomeRead("failed"); } });
+      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setStatusFacts(Array.isArray(j?.status) ? j.status : null); setZone(typeof j?.timeZone === "string" ? j.timeZone : null); setOutcomeRead("ok"); } })
+      .catch(() => { if (live) { setOutcome(null); setStatusFacts(null); setOutcomeRead("failed"); } });
     return () => { live = false; };
   }, [planId, outcomeTick]);
   const itemOutcome = (i: number): ItemOutcome | null => outcome?.items[i] ?? null;
+  const factsOf = (i: number): StatusFacts => statusFacts?.[i] ?? { calendar: postOf(itemOutcome(i)) };
+  // The Calendar state the post's own buttons and Approve plan act on: the same post the row's status was read from
+  // (its entry by id or day, or the post the editor saved its video as), else the outcome read's.
+  const postState = (i: number): ItemOutcome["state"] | null => {
+    const it = data.weeklyPlan[i];
+    return (it ? contentStatus(it, factsOf(i)).post?.state : null) ?? itemOutcome(i)?.state ?? null;
+  };
   const [sched, setSched] = useState<{ busy: boolean; ok: boolean; msg: string | null; planError: PlanError | null }>({
     busy: false,
     ok: false,
@@ -1013,7 +1026,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const animatedSkip = (data.weeklyPlan ?? []).map((_, i) => i).filter((i) => onCalendar(i) || data.weeklyPlan[i].decision?.status === "rejected" || Boolean(data.weeklyPlan[i].posted));
 
   // The plan at a glance (lib/planReview.ts): from the plan and its Calendar posts only.
-  const review = reviewPlan(data.weeklyPlan ?? [], (i) => itemOutcome(i)?.state ?? null, (i) => whenFor(i) != null);
+  const review = reviewPlan(data.weeklyPlan ?? [], postState, (i) => whenFor(i) != null);
   // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
   // with its price for the animated pieces still waiting. Nothing is made before the person confirms there.
   async function approvePlan() {
@@ -1113,7 +1126,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, factsOf))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
@@ -1180,12 +1193,14 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {weekIdx.length > 0 && (() => {
             // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
-            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome);
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf);
             // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
             const whenOf = (k: number) => {
-              const o = itemOutcome(k);
-              const at = o && !o.manual && o.state !== "unscheduled" ? o.scheduledAt : null;
-              if (at && !Number.isNaN(new Date(at).getTime())) return new Date(at).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+              const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
+              if (at && !Number.isNaN(new Date(at).getTime())) {
+                const tz = zone ?? undefined;
+                return `${new Date(at).toLocaleDateString("en-US", { weekday: "long", timeZone: tz })}, ${zone ? formatClock(at, zone) : new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+              }
               const it = data.weeklyPlan[k]; const t = timeFor(it);
               return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
             };
@@ -1198,9 +1213,39 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const length = beatsLength(post.beats);
             const duration = post.beats?.length ? shotClock(post.beats[post.beats.length - 1].to) : null;
             const basis = builtOn(post.ref);
-            const calState = itemOutcome(i)?.state ?? null;
+            const calState = postState(i);
             const stage = planStage(post, calState);
             // Guided Creation is the one filming view when it shows; the storyboard then folds into All shots.
+            // The post's one next step: in its header on wider screens, in a bar kept on screen on a phone (week-list.css).
+            // On someone else's plan a Member sees only the posts handed to them: the filming guide, and the post builder for
+            // the whole video's person once it is edited (Noah, 2026-12-21). Nothing else on the plan is theirs to change.
+            const mineHere = !post.animated && Boolean(planId) && mineOn(post.id).length > 0;
+            const headActs = post.decision?.status !== "rejected" && !post.posted && !(post.animated && (!planId || onCalendar(i))) && (!locked || mineHere) ? (<>
+                      {locked ? (
+                        <>
+                          <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
+                          {stage === 3 && !onCalendar(i) && wholeMine(post.id) && <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and save it as a draft"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>}
+                        </>
+                      ) : post.animated ? (
+                        planId && !onCalendar(i) && (
+                          <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
+                        )
+                      ) : stage === 1 ? (
+                        <>
+                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
+                        </>
+                      ) : stage === 2 ? (
+                        <>
+                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
+                        </>
+                      ) : stage === 3 ? (
+                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
+                      ) : (
+                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
+                      )}
+            </>) : null;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
@@ -1247,36 +1292,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
                   <div className="pf-head">
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
-                    {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
-                      {locked ? (
-                        // Studio writes a missing guide with AI and keeps it only on a post given to the viewer, so a locked plan links only to those or to a guide already written.
-                        // A post handed to the viewer can also go on the Calendar as a draft once it is edited (Noah, 2026-12-21).
-                        !post.animated && planId && mineOn(post.id).length > 0 && (
-                          <>
-                            <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
-                            {stage === 3 && !onCalendar(i) && wholeMine(post.id) && <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and save it as a draft"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>}
-                          </>
-                        )
-                      ) : post.animated ? (
-                        planId && !onCalendar(i) && (
-                          <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
-                        )
-                      ) : stage === 1 ? (
-                        <>
-                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
-                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
-                        </>
-                      ) : stage === 2 ? (
-                        <>
-                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
-                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
-                        </>
-                      ) : stage === 3 ? (
-                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
-                      ) : (
-                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
-                      )}
-                    </div>}
+                    {headActs && <div className="pf-head-acts">{headActs}</div>}
                   </div>
                   {(post.successMetric || post.audience || duration || post.cta) && (
                     <ul className="pf-meta" aria-label="About this video">
@@ -1445,6 +1461,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => goTo(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
+                  {headActs && <div className="pf-bar" aria-label="Next step for this post" role="group">{headActs}</div>}
                 </article>
             );
             };
