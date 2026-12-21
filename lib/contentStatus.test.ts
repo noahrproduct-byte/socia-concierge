@@ -53,9 +53,9 @@ describe("the six statuses, read from what is stored", () => {
     expect(line(r)).toBe("Film this video, then upload your footage.");
   });
 
-  it("photo posts ask for photos", () => {
+  it("photo posts say the photos go in when the post is built (shots take video only for now)", () => {
     expect(isPhotoPost("Carousel")).toBe(true);
-    expect(line(contentStatus({ beats: shots(2) }), true, "Carousel")).toBe("Upload your 2 photos to start creating this post.");
+    expect(line(contentStatus({ beats: shots(2) }), true, "Carousel")).toBe("Take the photos for this post, then add them when you build the post.");
   });
 
   it("animated and your-Claude posts need no footage", () => {
