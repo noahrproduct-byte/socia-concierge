@@ -131,11 +131,10 @@ describe("POST and PUT read the days on the person's clock", () => {
     expect([over.status, (await over.json()).error, m.saved.length]).toEqual([409, "Tuesday is already over. Choose another day.", 0]);
     expect((await (await put(["Friday"])).json()).added).toBe(1);
   });
-  it("without the zone, reads the days on the server's own clock", async () => {
-    m.create.mockResolvedValueOnce(GOOD);
-    const zoneless = await (await ask({ zone: "Not/AZone" })).json();
-    // The test machine's clock decides here; the point is that a zone the server doesn't know is ignored, not an error.
-    expect(Array.isArray(zoneless.days)).toBe(true);
+  it("reads a zone it doesn't know as no zone: the server's own clock, not an error", async () => {
+    m.create.mockResolvedValueOnce(GOOD).mockResolvedValueOnce(GOOD);
+    const unknown = await ask({ zone: "Not/AZone" }), none = await ask();
+    expect([unknown.status, (await unknown.json()).days]).toEqual([none.status, (await none.json()).days]);
   });
 });
 

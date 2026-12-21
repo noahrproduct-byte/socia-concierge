@@ -174,8 +174,8 @@ export function refuseVersions(source: VersionSource, label: string, versions: P
 
 const SHORT_WORDS = /\b(short|shorter|shortest|quick|quicker|brief|briefer|snappy)\b/i, LONG_WORDS = /\b(long|longer|longest|extended|in-depth|detailed)\b/i;
 const SPAN = /(\d+(?:\.\d+)?|\bhalf an?|\ban?|\bone)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?[\s-]*(s|secs?|seconds?|m|mins?|minutes?)\b/i;
-const MIN_SEC = /(\d+)\s*(?:m|mins?|minutes?)\s*(?:and\s*)?(\d+)\s*(?:s|secs?|seconds?)\b|\b(\d{1,2}):([0-5]\d)\b/i;
-const AND_HALF = /(\d+|\ban?|\bone)\s+(?:(minutes?|mins?|seconds?|secs?)\s+)?and a half(?:\s+(minutes?|mins?|seconds?|secs?))?\b/i;
+const MIN_SEC = /(\d+)\s*(?:m|mins?|minutes?)\s*(?:and\s*)?(\d+)\s*(?:s|secs?|seconds?)\b|(?<!\bat\s*)\b(\d{1,2}):([0-5]\d)\b(?!\s*(?:am|pm)\b)/i;
+const AND_HALF = /(\d+|\ban?|\bone)\s+(?:(minutes?|mins?|seconds?|secs?)\s+)?and a half(?![-\s]*(?:price|off|hour))(?:\s+(minutes?|mins?|seconds?|secs?))?\b/i;
 const BELOW = /\b(under|below|less than|up to|at most|within)\s*$/i, ABOVE = /\b(over|above|more than|at least|beyond)\s*$/i;
 /**
  * How long a version of a length test says it is, from its name only (what it "does" may describe one shot): seconds
@@ -187,7 +187,8 @@ export function meantLength(v: Pick<ExperimentVersion, "label">): { secs: number
   // "A minute" and "half a minute" are lengths; "a second" ("A second look") is not.
   const near = (secs: number, at: number) => { const before = v.label.slice(0, at); return { secs: BELOW.test(before) ? secs * 0.75 : ABOVE.test(before) ? secs * 1.25 : secs }; };
   const half = AND_HALF.exec(v.label), unitOf = half ? half[2] ?? half[3] : undefined;
-  if (half && unitOf) return near((/^\d/.test(half[1]) ? Number(half[1]) : 1) * 1.5 * (/^m/i.test(unitOf) ? 60 : 1), half.index);
+  // "A second and a half" is not a length, as "a second" isn't.
+  if (half && unitOf && (/^\d/.test(half[1]) || /^m/i.test(unitOf))) return near(((/^\d/.test(half[1]) ? Number(half[1]) : 1) + 0.5) * (/^m/i.test(unitOf) ? 60 : 1), half.index);
   const ms = MIN_SEC.exec(v.label), found = ms ? null : SPAN.exec(v.label), m = found && /^\D/.test(found[1]) && !/^m/i.test(found[3]) ? null : found;
   if (ms) return near((Number(ms[1] ?? ms[3]) * 60) + Number(ms[2] ?? ms[4]), ms.index);
   if (m) {
@@ -256,10 +257,11 @@ function wall(ms: number, zone: string | null): number {
 /** The real moment a reading on the clock of `zone` happens (the reverse of `wall`; null: this computer's own clock, as `new Date(y, m, d)`). Pure. */
 function realOf(reading: number, zone: string | null): number {
   if (!zone) { const d = new Date(reading); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime(); }
-  // The zone's offset at a first guess, then at the answer, so a clock change between the two is taken into account.
-  let at = reading - (wall(reading, zone) - reading);
-  at = reading - (wall(at, zone) - at);
-  return at;
+  // The zone's offset a day before and a day after. A reading that happens twice is the first; one the clocks skip is
+  // read with the offset from before the change, so it lands just after the gap, as the browser's own Date does.
+  const before = wall(reading - 86_400_000, zone) - (reading - 86_400_000), after = wall(reading + 86_400_000, zone) - (reading + 86_400_000);
+  const real = [reading - before, reading - after].filter((t) => wall(t, zone) === reading);
+  return real.length ? Math.min(...real) : reading - before;
 }
 /**
  * The real moment a plan's day starts on the person's own clock: midnight of that weekday in the week the plan is for

@@ -284,7 +284,17 @@ describe("creative versions of one post", () => {
     expect(usableDays(plan, [], "2027-03-04T00:00:00Z", Date.parse("2027-03-09T12:00:00.000Z"), "UTC")).toContain("Tuesday");
     expect(usableDays(plan, [], "2027-03-04T00:00:00Z", Date.parse("2027-03-09T12:00:00.001Z"), "UTC")).not.toContain("Tuesday");
   });
+  it("starts a day the browser's way where the clocks skip or repeat midnight (the sixth review's cases)", () => {
+    const at = (d: string) => ({ ...post, id: `p-${d}`, day: d }) as PlanItem, plan = [at("Monday"), at("Wednesday"), at("Saturday")];
+    // Havana skips midnight on Sunday 14 March 2027: the day starts at 01:00 local (05:00 UTC), so it is open until 17:00 UTC.
+    expect(usableDays(plan, [], "2027-03-08T18:00:00Z", Date.parse("2027-03-14T16:30:00Z"), "America/Havana")).toContain("Sunday");
+    expect(usableDays(plan, [], "2027-03-08T18:00:00Z", Date.parse("2027-03-14T17:01:00Z"), "America/Havana")).not.toContain("Sunday");
+    expect(usableDays(plan, [], "2027-08-30T18:00:00Z", Date.parse("2027-09-05T15:30:00Z"), "America/Santiago")).toContain("Sunday");
+    expect(usableDays(plan, [], "2027-03-22T12:00:00Z", Date.parse("2027-03-28T12:30:00Z"), "Atlantic/Azores")).toContain("Sunday");
+  });
   it("reads a minute and a half, and m:ss", () => {
     expect(["A minute and a half", "1 and a half minutes", "Over a minute and a half", "1:30 cut", "Under 0:45", "Ten second hook"].map((label) => meantLength({ label }))).toEqual([{ secs: 90 }, { secs: 90 }, { secs: 112.5 }, { secs: 90 }, { secs: 33.75 }, null]);
+    // A half is added, not multiplied in; clock times and offers are not lengths.
+    expect(["2 and a half minutes", "2 minutes and a half", "7 and a half seconds", "Under 2 and a half minutes", "A second and a half", "Post at 7:30", "Ready by 7:30 pm", "30 seconds and a half-price offer"].map((label) => meantLength({ label }))).toEqual([{ secs: 150 }, { secs: 150 }, { secs: 7.5 }, { secs: 112.5 }, null, null, null, { secs: 30 }]);
   });
 });

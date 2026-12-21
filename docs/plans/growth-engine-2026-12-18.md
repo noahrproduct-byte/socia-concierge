@@ -217,7 +217,8 @@ Each stage ships on its own and is tested before the next one starts.
   that week's, even though it is Thursday in UTC). Without a usable zone the server falls back to its own clock. The
   server checks all of this before anything is charged and again when adding, and the dialog offers only the days the
   server found. A day ends 12 real hours after its midnight, as the Planner's "Already posted" does, so on the days
-  the clocks change the two agree to the minute. A chosen day that has since gone by is refused as over, not as taken. So a plan with a filmed post every day has no room.
+  the clocks change the two agree; where the clocks skip midnight itself (Havana, Santiago, the Azores), the day starts
+  when the browser says it does, just after the gap. A chosen day that has since gone by is refused as over, not as taken. So a plan with a filmed post every day has no room.
 - **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
   (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing
