@@ -49,7 +49,7 @@
   "lib/studioClips/renderProps.ts": "6320ac00693469d63bbbba1be4ae0f3480116c3a5f6803640345cae717b296fa",
   "lib/clipper/pick.ts": "d3fc9a22f29d7a18c25cffddfe29c1ab2e2bdeb2aee1ebf1cd76705a52cdb52d",
   "lib/clipper/socia.ts": "476c1e4ac38949e6fdd1ca6076cc6d9c7bec0d94b55b17adfa009a7e265b6d03",
-  "lib/clipper/server.ts": "22e7c71f4315360e8ad9b54823099934cf155dd7322276ae7547b0f434682e9e",
+  "lib/clipper/server.ts": "0ed75f4ab6c7b46b1dd1badd96605079a697e539356554f7fd2c11be93ced90b",
   "components/studio/remotion/CaptionMotion.tsx": "cbf45174b0e3dd54fbd0a5086b1b5cd708c4c2d526e7526b97cd643f04849214"
  },
  "renderer": {
