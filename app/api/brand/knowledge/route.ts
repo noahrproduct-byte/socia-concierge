@@ -9,16 +9,20 @@ import { currentDetail, freshDetail } from "@/lib/intel/understandLoad";
 import type { BrandDetail } from "@/lib/profile";
 import { sanitizeKnowledge, websiteUrl, type BrandKnowledge } from "@/lib/brandKnowledge";
 import { learnFromPages, readSite } from "@/lib/brandKnowledgeLoad";
+import { pinOf } from "@/lib/workspacePin";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 // What SOCIA knows about the active brand's business (lib/brandKnowledge.ts).
-//   GET                    -> { knowledge, website, canEdit }
+//   GET                    -> { knowledge, website, canEdit, workspace }
 //   POST { website }        -> reads the website, saves what it learned and the website
 //   PUT { knowledge }       -> saves the person's own list (typed or edited)
 //   DELETE                  -> forgets it
-// Changing it changes the brand, so only the owner or an admin may.
+// Changing it changes the brand, so only the owner or an admin may. Every save names the workspace its page was
+// showing (lib/workspacePin.ts) and is refused when the account has since moved to another one: a website read
+// takes up to a minute and the list saves on its own, so a page left open must never write to a different brand.
 
 async function save(ctx: Ctx, change: (d: BrandDetail) => BrandDetail): Promise<boolean> {
   const next = change(await freshDetail(ctx));
@@ -38,7 +42,7 @@ export async function GET() {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const d = await currentDetail(ctx).catch(() => ({}) as BrandDetail);
-  return NextResponse.json({ knowledge: sanitizeKnowledge(d.knowledge), website: d.website ?? null, canEdit: can(ctx, "manage_workspace") });
+  return NextResponse.json({ knowledge: sanitizeKnowledge(d.knowledge), website: d.website ?? null, canEdit: can(ctx, "manage_workspace"), workspace: pinOf(ctx) });
 }
 
 const READ_FAIL: Record<string, string> = {
@@ -53,6 +57,8 @@ export async function POST(req: Request) {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
 
   const body = (await req.json().catch(() => null)) as { website?: unknown } | null;
@@ -85,6 +91,8 @@ export async function PUT(req: Request) {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   const body = (await req.json().catch(() => null)) as { knowledge?: unknown } | null;
   const prior = sanitizeKnowledge((await currentDetail(ctx).catch(() => ({}) as BrandDetail)).knowledge);
   // The person's edit keeps where the list was first read from.
@@ -101,6 +109,8 @@ export async function DELETE(req: Request) {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   if (!(await save(ctx, (d) => { const { knowledge: _old, ...rest } = d; void _old; return rest; }))) {
     return NextResponse.json({ error: "Couldn't remove it. Try again." }, { status: 500 });
   }

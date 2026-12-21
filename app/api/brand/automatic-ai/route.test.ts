@@ -26,7 +26,7 @@ describe("the Automatic niche research setting", () => {
     read = async () => false;
     const r = await GET(req());
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ on: false });
+    expect(await r.json()).toEqual({ on: false, workspace: "none" });
   });
 
   it("answers an error, not 'on', when the setting can't be read", async () => {

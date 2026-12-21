@@ -10,6 +10,7 @@ import PlanNotice from "@/components/PlanNotice";
 import { isPlanError, type PlanError } from "@/lib/planErrors";
 import type { Understanding } from "@/lib/intel/understanding";
 import type { BrandDetail } from "@/lib/profile";
+import { pinHeaders } from "@/lib/workspacePin";
 import BrandRead, { brandReadToSave, seedBrandRead, type BrandReadValue } from "./BrandRead";
 
 export default function BrandReadCard({ initial, thumbs, canEdit, connected }: { initial: BrandDetail | null; thumbs: Record<string, string>; canEdit: boolean; connected: boolean }) {
@@ -27,7 +28,7 @@ export default function BrandReadCard({ initial, thumbs, canEdit, connected }: {
     setBusy("save"); setMsg(null);
     const body = brandReadToSave(value);
     try {
-      const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brand_detail: body }) });
+      const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: JSON.stringify({ brand_detail: body }) });
       const j = await r.json().catch(() => null);
       if (!r.ok) { setMsg(j?.error || "Couldn't save. Try again."); return; }
       setSaved(JSON.stringify(body));
