@@ -3,6 +3,7 @@
 // Render one build to an MP4 in this browser (WebCodecs, @remotion/web-renderer),
 // exactly as the editor's Export does: the same composition, the same EDL.
 // Used by Make and schedule to make a whole project's videos in a row.
+import { loadWebRenderer } from "@/components/studio/webRenderer";
 import { artNeedingConfirmation, hasFlags, settleMarks, withoutFlags } from "@/lib/studioClips/sceneArt";
 import { drawsFlags } from "@/lib/studioClips/flagDraw";
 import { ClipComposition } from "./remotion/ClipComposition";
@@ -23,7 +24,7 @@ import { musicLinkBlock } from "@/lib/studioClips/musicExport";
 
 /** Why this browser can't render, or null when it can. */
 export async function renderBlocker(width: number, height: number): Promise<string | null> {
-  const { canRenderMediaOnWeb } = await import("@remotion/web-renderer");
+  const { canRenderMediaOnWeb } = await loadWebRenderer();
   const check = await canRenderMediaOnWeb({ width, height, container: "mp4" });
   if (check.canRender) return null;
   const why = check.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" ");
@@ -68,7 +69,7 @@ export async function prepareRender(data: BuildPlayerData) {
  */
 export async function renderBuild(data: BuildPlayerData, opts: { signal?: AbortSignal; onProgress?: (f: number) => void } = {}): Promise<{ blob: Blob; durationSec: number; width: number; height: number; report: RenderReport | null; marksLeftOut: string[]; flagsLeftOut: boolean }> {
   const { edl, tl, sources, props, withTracks, marksLeftOut, flagsLeftOut } = await prepareRender(data);
-  const { renderMediaOnWeb } = await import("@remotion/web-renderer");
+  const { renderMediaOnWeb } = await loadWebRenderer();
   const once = async () => {
     const { getBlob } = await renderMediaOnWeb({
       composition: { id: "socia-clip-build", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: withTracks, calculateMetadata: null },

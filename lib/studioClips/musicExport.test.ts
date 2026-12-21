@@ -139,7 +139,7 @@ describe("the client render paths check before rendering or saving", () => {
     expect(src("components/studio/QuickEdit.tsx")).toMatch(/renderBuild\(\{ \.\.\.data, build, music, voice \}/);
     const r = src("components/studio/renderBuild.ts");
     expect(r.indexOf("musicLinkBlock(edl, data.music, data.musicUnserved)")).toBeGreaterThan(-1);
-    expect(r.indexOf("musicLinkBlock(edl, data.music, data.musicUnserved)")).toBeLessThan(r.indexOf('await import("@remotion/web-renderer")', r.indexOf("export async function renderBuild")));
+    expect(r.indexOf("musicLinkBlock(edl, data.music, data.musicUnserved)")).toBeLessThan(r.indexOf("await loadWebRenderer()", r.indexOf("export async function renderBuild")));
   });
 });
 

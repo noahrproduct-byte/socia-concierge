@@ -6,6 +6,7 @@
 // person placed, captions from the real transcript and, when asked, the
 // clip's title on screen for its first seconds. Nothing is sent to a render
 // service; the file is uploaded once it is made.
+import { loadWebRenderer } from "@/components/studio/webRenderer";
 import { ClipComposition } from "@/components/studio/remotion/ClipComposition";
 import { timeline } from "@/lib/studioClips/timeline";
 import { OUTPUT, type BuildSource, type Edl } from "@/lib/studioClips/types";
@@ -88,7 +89,7 @@ export async function renderClip(
   opts: ClipOpts & { signal?: AbortSignal; onProgress?: (f: number) => void },
 ): Promise<{ blob: Blob; durationSec: number }> {
   const { edl, tl, props } = clipProps(r, opts);
-  const { renderMediaOnWeb } = await import("@remotion/web-renderer");
+  const { renderMediaOnWeb } = await loadWebRenderer();
   const { getBlob } = await renderMediaOnWeb({
     composition: { id: "socia-clipper-clip", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: props, calculateMetadata: null },
     inputProps: props,

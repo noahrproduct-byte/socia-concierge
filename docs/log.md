@@ -2,7 +2,7 @@
 
 Newest first. One entry per change: what was wrong, the cause, what changed, how it was checked, and what is still open.
 
-## 2026-12-21: Highlight and Punch captions keep the space between words
+## 2026-12-21: Highlight and Punch captions keep the space between words; outlines without spikes
 
 **What was wrong.** Bold captions in finished Make videos ran words together: "OWNERWHO'S TRYING", "SOCIALMEDIA,BUT",
 "TOCREATECONTENT", "SOCIABELOW". Seen in the founder ad of 2026-12-20
@@ -40,6 +40,17 @@ for the few frames it lasts; that is the pop. Tests in CaptionPage.markup.test.t
 exported on /dev/bench-lab shows every gap. keyWordIdentity.test.ts checks CaptionMotion.tsx is main's byte for byte
 once exactly this change is undone (lib/studioClips/__mainSnapshot__/captionSpacing.json).
 
-**Seen in passing, not changed.** Outlined captions in the browser export draw thin black spikes off some letters
-(under the Y of "EVERY", over the W of "WORTH"). They are on main too, so they come from how the export strokes the
-outline, not from this change.
+**Outline spikes, the same day.** Outlined captions in the browser export drew thin black spikes off sharp letter
+corners (under the Y of "EVERY", over the W of "WORTH"); main drew them too, and the preview never did. Cause: the
+export (@remotion/web-renderer 4.0.533) strokes text on a canvas and never sets a line join, so canvas defaults apply:
+miter joins cut off only past a miter limit of 10. Chrome draws CSS -webkit-text-stroke at a limit of 4, which is what
+the preview shows; side by side in the browser, canvas at 4 matches the DOM and canvas at 10 has the spikes.
+lib/studioClips/textStroke.ts `withBrowserTextStroke` makes every strokeText call at 4 while a render runs, puts each
+context's own limit back after the call, and puts canvas back when the last render ends, also when one fails.
+components/studio/webRenderer.ts `loadWebRenderer` is now the only place that loads the renderer, and wraps
+renderMediaOnWeb and renderStillOnWeb with it. All seven callers use it: Make's export (renderBuild), the review's
+frames (sampleComposition), ClipBuilder's export, the Clipper (renderClip), animated videos (renderAnimated), and the
+Text and Cutout labs. Tests: textStroke.test.ts and webRenderer.test.ts (which also checks no other file loads the
+renderer); both fail without the change. On /dev/bench-lab the Punch cut exported with no spikes, the review's frames
+too, and canvas was the browser's own again after the render. Limit: the library itself is not patched, so a new
+version that sets its own join would need this looked at again.
