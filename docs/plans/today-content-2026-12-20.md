@@ -203,5 +203,8 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
   - The Growth+ Today recommendations card stays under "What to do next".
   - The "Last 30 days" picker stays, because it still drives the charts in the closed "More" section.
   - Photo posts are told to add their photos when they build the post, until phase 4 lets shots take photos.
-- Not built yet: "Needs you" (approvals and comments waiting). It moves to phase 5, where the Upcoming list and approvals live.
+- Not built yet:
+  - "Needs you" (approvals and comments waiting) moves to phase 5, where the Upcoming list and approvals live.
+  - No shared hook was needed: Today uses GuidedShots as it is, with its own save.
+  - With Planned videos hidden while Today has a plan, "I filmed it" and "Not doing it" for coming days are in the Planner (Coming up links there).
 - Same as the Planner: a long-open Home page saving footage still overwrites changes made elsewhere since it loaded (last writer wins).

@@ -63,7 +63,7 @@ function actionOf(it: ContentItem, planId: string, item: PlanItem | undefined): 
 }
 
 export default function TodayPlan({ data, canApprove }: { data: TodayContent; canApprove: boolean }) {
-  // Each plan as last sent or saved, so a save that finishes after another (a long upload) changes only its own post.
+  // Each plan as last saved, so a save that finishes after another (a long upload) changes only its own post.
   const plans = useRef(new Map(data.plans.map((p) => [p.id, p.weeklyPlan])));
   // Shots changed here since the page loaded, so the status and the next line follow the uploads at once.
   const [local, setLocal] = useState<Record<string, PlanItem>>({});
@@ -79,32 +79,38 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
     return { status: r.status, next: nextAction(r, { now, timeZone: data.timeZone, canApprove, format: item.format }) };
   };
 
-  const save = (it: ContentItem) => async (patch: Patch): Promise<boolean> => {
-    const latest = plans.current.get(it.planId);
-    if (!latest) return false;
-    const next = latest.map((d, j) => ((it.id ? d.id === it.id : j === it.index) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d));
-    // Held as the latest at once, so a second save that starts before this one returns builds on it.
-    plans.current.set(it.planId, next);
-    try {
-      const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.planId, weeklyPlan: next }) });
-      const j = (await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } }; refusedPlan?: boolean; kept?: boolean } | null;
-      // The plan as the server kept it (also when a Member's change was refused: their footage is still in it).
-      const saved = j?.plan?.data?.weeklyPlan;
-      if (saved && (res.ok || j?.refusedPlan)) {
-        plans.current.set(it.planId, saved);
-        const mine = saved.find((d, k) => (it.id ? d.id === it.id : k === it.index));
-        if (mine) setLocal((m) => ({ ...m, [keyOf(it)]: mine }));
+  // Saves run one after another, each on the plan the last one left, so two uploads finishing together never undo
+  // each other; a save that fails puts back the plan it started from.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const save = (it: ContentItem) => (patch: Patch): Promise<boolean> => {
+    const run = async (): Promise<boolean> => {
+      const latest = plans.current.get(it.planId);
+      if (!latest) return false;
+      const next = latest.map((d, j) => ((it.id ? d.id === it.id : j === it.index) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d));
+      try {
+        const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.planId, weeklyPlan: next }) });
+        const j = (await res.json().catch(() => null)) as { plan?: { data?: { weeklyPlan?: PlanItem[] } }; refusedPlan?: boolean; kept?: boolean } | null;
+        // The plan as the server kept it (also when a Member's change was refused: their footage is still in it).
+        const saved = j?.plan?.data?.weeklyPlan;
+        if (saved && (res.ok || j?.refusedPlan)) {
+          plans.current.set(it.planId, saved);
+          const mine = saved.find((d, k) => (it.id ? d.id === it.id : k === it.index));
+          if (mine) setLocal((m) => ({ ...m, [keyOf(it)]: mine }));
+        }
+        // A Member's refused save still counts when the footage it carried was all kept (lib/planEditRole.ts).
+        return res.ok || Boolean(j?.refusedPlan && j.kept);
+      } catch {
+        return false;
       }
-      // A Member's refused save still counts when the footage it carried was all kept (lib/planEditRole.ts).
-      return res.ok || Boolean(j?.refusedPlan && j.kept);
-    } catch {
-      return false;
-    }
+    };
+    const p = queue.current.then(run, run);
+    queue.current = p.catch(() => undefined);
+    return p;
   };
 
   const first = data.todayItems.find((it) => it.status !== "skipped");
   const soonest = data.upcoming[0];
-  const lead = first ? shown(first).next : data.todayItems.length ? "You skipped today's post." : soonest ? `Nothing planned for today. Next up on ${weekday(soonest.date, "long")}: ${soonest.title}.` : null;
+  const lead = first ? shown(first).next : data.todayItems.length ? (data.todayItems.length === 1 ? "You skipped today's post." : "You skipped today's posts.") : soonest ? `Nothing planned for today. Next up on ${weekday(soonest.date, "long")}: ${soonest.title}.` : null;
 
   return (
     <section className="tdy" aria-labelledby="tdy-title">
