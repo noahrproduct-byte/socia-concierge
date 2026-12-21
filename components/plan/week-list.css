@@ -41,3 +41,7 @@
 
 /* The storyboard, timeline and shot list, folded under Guided Creation (ContentPlanClient FoldIf). */
 .pf-allshots > summary { min-height: 44px; display: flex; align-items: center; }
+
+/* A post Ask SOCIA just changed, while its row is closed. */
+.wl-item.changed { box-shadow: inset 3px 0 0 var(--accent); }
+.wl-changed { color: var(--accent); }

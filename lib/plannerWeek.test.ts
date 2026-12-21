@@ -44,3 +44,20 @@ describe("the Planner week as a list", () => {
     expect(rows.map((r) => r.day)).toEqual(["Monday", "Friday"]);
   });
 });
+
+describe("the Planner week, more cases", () => {
+  it("counts a shot marked filmed and not a skipped one", () => {
+    const beats = [{ label: "a", from: 0, to: 3, show: "x", filmed: true }, { label: "b", from: 3, to: 6, show: "y", takes: { clips: [], chosen: null, skipped: true } }, { label: "c", from: 6, to: 9, show: "z" }];
+    const [r] = weekRows([item("Monday", { beats: beats as PlanItem["beats"] })], [0], () => null);
+    expect(r.shots).toBe("1 of 3 shots filmed");
+  });
+
+  it("posted outside SOCIA is published; a failed post isn't in progress; changes asked is in creation", () => {
+    const items = [item("Monday", { posted: { at: "", source: "manual" } as PlanItem["posted"] }), item("Tuesday"), item("Wednesday"), item("Thursday", { animated: true })];
+    const o = (i: number): ItemOutcome | null => (i === 1 ? out("failed") : i === 2 ? out("draft", { hasMedia: true, review: "rejected" }) : null);
+    const rows = weekRows(items, [0, 1, 2, 3], o);
+    expect(rows.map((r) => r.status)).toEqual(["published", "failed", "in_creation", "ready_to_create"]);
+    expect(weekCounts(rows)).toEqual({ planned: 4, needsFootage: 0, inProgress: 1, done: 1 });
+    expect(mostUrgent(rows)?.index).toBe(1);
+  });
+});

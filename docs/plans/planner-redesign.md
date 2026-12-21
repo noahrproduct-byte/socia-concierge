@@ -58,3 +58,8 @@ Useful and kept: the per-shot what, how and script (AI filming instructions); Gu
 3. **Mobile pass**: bottom action bar and checks at four widths. Status: checked at 320, 375, 390, 430 and 1024 px in the lab with no page-wide horizontal scroll; the bottom bar is still to do.
 4. **Teams**: Your tasks and the assign controls, on #646's data. Waits for #646. Status: blocked on #646.
 5. **Checks**: tests, types, lint, browser on desktop and phone, screenshots, regressions in upload, editor, Calendar and approval. Status: to do.
+
+## Known gaps (after review, 2026-12-21)
+
+- The Planner reads each post's Calendar entry, but not two things Home also reads: the post the editor saved for a built video when it has no plan link (`studio_builds.post_id`), and team approvals sent back (`post_approvals`). Until the outcomes read carries them, such a post can show "In creation" on the Planner and "Ready for approval" or "Scheduled" on Home. Fix: add both to the plan outcomes loader, the same reads `lib/todayContent.ts` does.
+- Rows show no status until the Calendar is read, and none if that read fails (the plan summary says so).

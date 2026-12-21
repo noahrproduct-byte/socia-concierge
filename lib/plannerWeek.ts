@@ -28,15 +28,18 @@ export function weekRows(items: PlanItem[], order: number[], outcome: (i: number
   return order.map((index) => {
     const it = items[index];
     const result = contentStatus(it, { calendar: postOf(outcome(index)) });
-    // Footage progress only while footage is the job: not once it is marked filmed by hand, made, scheduled or out.
-    const filmed = result.kind === "film" && result.shots && result.status === "needs_footage";
+    // Filming progress only while footage is the job: a shot counts once it has its footage or was marked filmed;
+    // a skipped shot was not filmed.
+    const beats = it.beats ?? [];
+    const filmedShots = beats.filter((b) => b.filmed || b.takes?.chosen).length;
+    const filmed = result.kind === "film" && beats.length > 0 && result.status === "needs_footage";
     return {
       index,
       title: it.title || it.hook || it.concept,
       day: it.day,
       status: result.status,
       label: STATUS_LABEL[result.status],
-      shots: filmed ? `${result.shots!.ready} of ${result.shots!.total} shot${result.shots!.total === 1 ? "" : "s"} filmed` : null,
+      shots: filmed ? `${filmedShots} of ${beats.length} shot${beats.length === 1 ? "" : "s"} filmed` : null,
       result,
     };
   });
@@ -47,7 +50,8 @@ export function weekCounts(rows: WeekRow[]): WeekCounts {
   return {
     planned: live.length,
     needsFootage: live.filter((r) => r.status === "needs_footage").length,
-    inProgress: live.filter((r) => r.status === "ready_to_create" || r.status === "in_creation" || r.status === "ready_for_approval" || r.status === "failed").length,
+    // Being made or waiting for approval: not a post nobody has started, and not one that didn't go out.
+    inProgress: live.filter((r) => r.status === "in_creation" || r.status === "ready_for_approval").length,
     done: live.filter((r) => r.status === "scheduled" || r.status === "published").length,
   };
 }

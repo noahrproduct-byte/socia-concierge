@@ -9,8 +9,12 @@ import { ChevronDown } from "lucide-react";
 import type { WeekRow } from "@/lib/plannerWeek";
 import "./week-list.css";
 
-export default function WeekList({ rows, open, when, onToggle, renderOpen }: {
+export default function WeekList({ rows, statusKnown, open, changedDay, when, onToggle, renderOpen }: {
   rows: WeekRow[];
+  /** The Calendar was read: until then (or if it failed) no status is shown, since it could be wrong. */
+  statusKnown: boolean;
+  /** The day Ask SOCIA just changed, marked on its row too when the row is closed. */
+  changedDay?: string | null;
   /** The plan index of the open post, or -1. */
   open: number;
   /** "Tuesday, 12 PM" for a post. */
@@ -24,16 +28,18 @@ export default function WeekList({ rows, open, when, onToggle, renderOpen }: {
         const on = r.index === open;
         const id = `wl-${r.index}`;
         return (
-          <li key={r.index} className={`wl-item${on ? " on" : ""}${r.status === "skipped" ? " off" : ""}`}>
-            <button type="button" className="wl-row" aria-expanded={on} aria-controls={id} onClick={() => onToggle(r.index)}>
+          <li key={r.index} className={`wl-item${on ? " on" : ""}${r.status === "skipped" ? " off" : ""}${changedDay && changedDay === r.day && !on ? " changed" : ""}`}>
+            <button type="button" id={`wl-row-${r.index}`} className="wl-row" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => onToggle(r.index)}>
               <span className="wl-main">
                 <span className="wl-title">{r.title}</span>
-                <span className="wl-meta">{when(r.index)}</span>
+                <span className="wl-meta">{when(r.index)}{changedDay && changedDay === r.day && !on ? <span className="wl-changed"> Changed by Ask SOCIA</span> : null}</span>
               </span>
-              <span className="wl-side">
-                <span className={`wl-status is-${r.status}`}>{r.label}</span>
-                {r.shots && <span className="wl-shots">{r.shots}</span>}
-              </span>
+              {statusKnown && (
+                <span className="wl-side">
+                  <span className={`wl-status is-${r.status}`}>{r.label}</span>
+                  {r.shots && <span className="wl-shots">{r.shots}</span>}
+                </span>
+              )}
               <span className="wl-act">{on ? "Close" : "Open"} <ChevronDown size={14} aria-hidden /></span>
             </button>
             {on && <div id={id} className="wl-open">{renderOpen(r.index)}</div>}

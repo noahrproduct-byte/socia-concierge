@@ -168,12 +168,13 @@ function MiniAvatar({ c }: { c: PlanCompetitor }) {
 const OPEN_KEY = "socia.plan.open";
 const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
 
-/** `initial` opens with a plan already on screen (the dev lab's fixture). */
 /** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
 function FoldIf({ on, label, children }: { on: boolean; label: string; children: ReactNode }) {
   if (!on) return <>{children}</>;
   return <details className="pl-more pf-allshots"><summary>{label}</summary>{children}</details>;
 }
+
+/** `initial` opens with a plan already on screen (the dev lab's fixture). */
 
 export default function ContentPlanClient({ context, canSchedule = true, initial = null }: { context: PlanContext; canSchedule?: boolean; initial?: { data: Deliverable; id: string | null } | null }) {
   const [form, setForm] = useState<GenerateInput>(context.prefill);
@@ -769,12 +770,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
-  // The post shown in full (its index in the saved plan); the first of the week until one is chosen.
+  // The post opened under its row in the week list (its index in the saved plan); -1 while the list is closed.
   const [focus, setFocus] = useState(-1);
   // The video left open in this plan is the one shown on the way back.
   useEffect(() => {
     if (!planId) return;
-    try { const v = Number(localStorage.getItem(focusKey(planId))); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
+    // Only a post the person opened before: with nothing stored the week starts as a closed list.
+    try { const raw = localStorage.getItem(focusKey(planId)); const v = raw === null ? NaN : Number(raw); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
   }, [planId]);
   const pickFocus = (i: number) => {
     setFocus(i);
@@ -1105,7 +1107,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           {weekIdx.length > 0 && (() => {
             // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
             const rows = weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome);
-            const whenOf = (k: number) => { const it = data.weeklyPlan[k]; const t = timeFor(it); return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}`; };
+            // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
+            const whenOf = (k: number) => {
+              const o = itemOutcome(k);
+              const at = o && !o.manual && o.state !== "unscheduled" ? o.scheduledAt : null;
+              if (at && !Number.isNaN(new Date(at).getTime())) return new Date(at).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+              const it = data.weeklyPlan[k]; const t = timeFor(it);
+              return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
+            };
+            // Moving between posts with the card's arrows: focus follows to the newly opened row, never to the page.
+            const goTo = (k: number) => { pickFocus(k); requestAnimationFrame(() => { const el = document.getElementById(`wl-row-${k}`); el?.focus(); el?.scrollIntoView({ block: "nearest" }); }); };
             const card = (i: number) => {
             const post = data.weeklyPlan[i];
             const pos = weekIdx.indexOf(i);
@@ -1340,16 +1351,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     )}
                     {post.decision?.status === "approved" && <span className="pi-hint">On the <Link href="/plan/calendar" className="s-link">Calendar</Link> as a draft.</span>}
                     <span className="pf-actions-end">
-                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => pickFocus(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
+                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => goTo(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
                       <span className="pf-count">{pos + 1} of {weekIdx.length}</span>
-                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => pickFocus(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
+                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => goTo(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
                 </article>
             );
             };
             const open = weekIdx.includes(focus) ? focus : -1;
-            return <WeekList rows={rows} open={open} when={whenOf} onToggle={(k) => pickFocus(k === open ? -1 : k)} renderOpen={card} />;
+            return <WeekList rows={rows} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={(k) => pickFocus(k === open ? -1 : k)} renderOpen={card} />;
           })()}
           <Button className="pi-add" size="sm" onClick={() => setEditing("new")}><Plus size={13} aria-hidden /> Add your own idea</Button>
           {planId && animatingWeek && (

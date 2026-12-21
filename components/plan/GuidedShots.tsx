@@ -446,8 +446,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
               </label>
             )}
             {onFilmed && (
-              <Button size="sm" variant="ghost" aria-pressed={Boolean(b.filmed)} onClick={() => onFilmed(cur, !b.filmed)}>
-                <Check size={14} aria-hidden /> {b.filmed ? "Filmed" : "Mark as filmed"}
+              // Off while footage is saving: that save writes the shots it started from and would drop this mark.
+              <Button size="sm" variant="ghost" aria-pressed={Boolean(b.filmed)} disabled={busy != null} onClick={() => onFilmed(cur, !b.filmed)}>
+                {b.filmed && <Check size={14} aria-hidden />} Mark as filmed
               </Button>
             )}
             {!takes?.skipped && (
