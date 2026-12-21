@@ -5,6 +5,7 @@
 // cut in the editor. The reference is read here in the browser (its length,
 // every cut, a few frames and its speech with times); only those facts are
 // sent, and the reference itself is never uploaded or kept.
+import { pickReferenceFrames, type RefFrameWhy } from "@/lib/studioClips/referenceFrames";
 import { DIRECTION_OPTIONS, directionFor, directionSummary, styleDirection, type DirectionKey, type EditDirection } from "@/lib/studioClips/editDirection";
 import { directionOwners, panelBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import type { CreativeStyle } from "@/lib/research/direction";
@@ -34,7 +35,7 @@ import type { StyleSheet, VideoPresets } from "@/lib/studioClips/style";
 
 type Reference = {
   name: string; durationSec: number; width: number | null; height: number | null;
-  cuts: number[] | null; frames: { t: number; jpeg: string }[];
+  cuts: number[] | null; frames: { t: number; jpeg: string; why?: RefFrameWhy[] }[];
   words: { text: string; startMs: number; endMs: number }[] | null;
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
   /** what the video is, so SOCIA breaks it down once (lib/studioClips/referenceStore.ts): a Reel's short code, the file's fingerprint */
@@ -139,7 +140,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
       const probe = await probeClip(file);
       if (probe.durationSec > REF_MAX_SEC) { setReading(null); setRefNote(`That video is ${Math.round(probe.durationSec)} seconds. Use a reference of up to 3 minutes.`); return false; }
       const ingest = await ingestClip(file, probe, (stage) => setReading(stage === "frames" ? "Finding its cuts and frames" : "Reading its sound"));
-      const frames = await Promise.all(ingest.frames.slice(0, 10).map(async (f) => ({ t: f.t, jpeg: await toBase64(f.blob) })));
+      const frames = await Promise.all(pickReferenceFrames(ingest.frames, probe.durationSec, ingest.facts.visual?.sceneCuts ?? cached?.cuts ?? null).map(async (p) => ({ t: p.frame.t, why: p.why, jpeg: await toBase64(p.frame.blob) })));
       const fingerprint = await fingerprintFile(file).catch(() => null);
       // Its speech, with times, through the same transcription Quick Analyze uses; the audio file is deleted after.
       let words: Reference["words"] = cached?.words ?? null;
