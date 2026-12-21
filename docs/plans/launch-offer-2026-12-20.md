@@ -55,7 +55,10 @@ price make sure to mention that".
       The November launch prices ($19.99, $34.99, $49.99, $79.99) may still be there and active: reuse them.
       Keep the $29.99, $49.99, $79.99 and $119.99 prices active (current members pay them). Which one is
       "default" no longer matters.
-- [ ] Noah decides plan switching (Stripe's Customer Portal can't show a different price per member):
+- [x] Noah chose A on 2026-12-20 ("a"). The terms say: "If you change plans after January 20, 2027, or
+      cancel and join again later, the price on that day applies."
+- [ ] Noah, in Stripe: Customer Portal, switching plans: each plan's launch price. (The choice was, since
+      Stripe's Customer Portal can't show a different price per member:)
       A) the portal offers the launch prices until January 20, then the standard prices. Anyone already
       subscribed, including today's $29.99 to $119.99 members, could switch to a launch price during the
       offer; after it, a launch member who changes plan pays the new plan's standard price.

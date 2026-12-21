@@ -71,7 +71,7 @@ export function LaunchOffer({ className }: { className?: string }) {
       </div>
       <ul className="ln-terms" aria-label="Launch offer terms">
         <li>The offer ends {LAUNCH_END_LONG}. From {STANDARD_FROM_TEXT}, new members pay the standard price.</li>
-        <li>Your price stays the same every month while you stay on your plan. If you cancel and join again later, the price on that day applies.</li>
+        <li>Your price stays the same every month while you stay on your plan. If you change plans after {LAUNCH_END_TEXT}, or cancel and join again later, the price on that day applies.</li>
         <li>Billed monthly in USD, before sales tax. Cancel any time; your plan runs to the end of the month you paid for.</li>
       </ul>
     </section>
