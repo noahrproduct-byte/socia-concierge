@@ -16,6 +16,29 @@ Unknown ids in `SOCIA_MODEL_OVERRIDES` and unreadable JSON are ignored with one 
 (`product_events` "ai_usage") now also carries `task`, `stop_reason`, `retried: true` when the max_tokens retry
 paid for a second call, and `duration_ms`.
 
+## OpenAI for the video editor
+
+Noah chose the hybrid editor of the stage 2 benchmark on 2026-12-21 (`docs/editor/openai-stage2-2026-12-21.md`).
+Ten tasks, the video editor's steps, may be set to an OpenAI model; a `gpt-*` model set for any other task is
+ignored with one warning (`OPENAI_TASKS` in `lib/ai/tasks.ts`). `lib/ai/openaiBridge.ts` sends such a call to
+OpenAI's Responses API and hands the answer back in Claude's shape. The same step runs on the Claude model of the
+same tier (Sol and Astra: `ANTHROPIC_MODEL`; Terra: `ANTHROPIC_MODEL_FAST`; Luna: Haiku) when there is no
+`OPENAI_API_KEY`, when the request holds tools or documents, and when OpenAI fails, takes more than 150 seconds or
+sends an answer that can't be read. A refused key or an empty balance also puts an alert in the admins' bell.
+
+It is off until both are set in the environment:
+
+- `OPENAI_API_KEY`
+- `SOCIA_MODEL_OVERRIDES`, the hybrid of the benchmark:
+  `{"studio_edl":"gpt-6.2-sol","studio_decision":"gpt-6.1-terra","studio_review":"gpt-6.2-sol","studio_visuals":"gpt-6.1-terra","studio_instruct":"gpt-6.1-terra","motion_explore":"claude-sonnet-5-5","motion_pick":"gpt-6.2-sol","motion_execute":"gpt-6.2-sol","motion_review":"gpt-6.2-sol","studio_make_review":"claude-opus-5-5"}`
+
+To turn it off, take the `gpt-*` entries out of `SOCIA_MODEL_OVERRIDES` (or remove the key) and redeploy.
+
+Known limits: the cost ledger's provider column says `anthropic` for these calls (its check constraint has no
+`openai` yet; the model column tells them apart). An OpenAI answer that was billed and then thrown away as
+unreadable is in the server log, not in the ledger. OpenAI's prices in `lib/aiSpend.ts` are the ones the benchmark's
+ledger used; a cached read is priced at 0.1x, above OpenAI's rate.
+
 ## Prompt caching
 
 Caching is used where the same instructions are sent again within five minutes. A cache write costs 1.25x the
