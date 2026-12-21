@@ -6,6 +6,7 @@
 import { PlanTaskRow, PlanTeamSummary, type PlanTasksState } from "@/components/plan/PlanTasks";
 import YourTasks from "@/components/dashboard/YourTasks";
 import { Lock } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { MyTask, PlanTask, Person } from "@/lib/teamWork";
 import "@/components/teamwork.css";
 import "@/app/(app)/dashboard/dashboard.css";
@@ -41,6 +42,10 @@ const mine: MyTask[] = [
 ];
 
 export default function TeamLab() {
+  // Made-up times are counted from the moment the page runs, so it is drawn in the browser only.
+  const [here, setHere] = useState(false);
+  useEffect(() => setHere(true), []);
+  if (!here) return null;
   return (
     <main style={{ maxWidth: 880, margin: "0 auto", padding: "var(--sp-6) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-6)" }}>
       <p className="tw-empty">Lab page with made-up people and tasks. Buttons answer with the server&apos;s refusal because nobody is signed in.</p>

@@ -6,7 +6,7 @@
 // that shot; Send for review tells the owner; Mark completed closes it. Finishing a filming task never approves,
 // schedules or publishes the post.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clapperboard, PenSquare, Upload } from "lucide-react";
 import { Button, ButtonLink, Card, CardHeader, Textarea, Field } from "@/components/system";
@@ -30,8 +30,11 @@ function TaskItem({ t, staged }: { t: MyTask; staged: boolean }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const due = dueLabel(t.dueOn);
-  const footage = footageWhen(t.footageAt);
+  const due = t.stage === "approved" || t.stage === "completed" ? null : dueLabel(t.dueOn);
+  // The time is the viewer's own, so it is written once the page runs in their browser (the server's zone is not theirs).
+  const [here, setHere] = useState(false);
+  useEffect(() => setHere(true), []);
+  const footage = here ? footageWhen(t.footageAt) : null;
   const shot = t.shot >= 0;
 
   const save = async (key: string, body: Record<string, unknown>) => {
@@ -74,7 +77,7 @@ function TaskItem({ t, staged }: { t: MyTask; staged: boolean }) {
         </>
       )}
       {t.note && <p><b>Note:</b> “{t.note}”</p>}
-      {footage && <p className="tw-task-meta" suppressHydrationWarning>{footage}.</p>}
+      {footage && <p className="tw-task-meta">{footage}.</p>}
       {marking ? (
         <form className="tw-done-note" onSubmit={(e) => { e.preventDefault(); void complete(); }}>
           <Field label="Where the footage is" optional>
