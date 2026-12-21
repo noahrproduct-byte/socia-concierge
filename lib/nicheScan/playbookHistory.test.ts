@@ -68,4 +68,16 @@ describe("a playbook remembers the ones before it", () => {
     expect(text).toContain("- No longer found since the scan before: pov.");
     expect(text.split("\n").length).toBe(playbookPrompt(p).split("\n").length + 1);
   });
+  it("says when a format takes a larger or smaller share of the studied Reels than last scan, and stays quiet on thin scans", () => {
+    const with_ = (day: number, reels: number, studied = 20) => { const b = book(day, ["process"]); b.formats[0].reels = reels; b.scanned.studied = studied; return b; };
+    const trend = (a: Playbook, b: Playbook) => playbookTrends(withHistory(b, a)).formats[0].momentum;
+    expect(trend(with_(1, 3), with_(8, 6))).toBe("rising");
+    expect(trend(with_(1, 6), with_(8, 3))).toBe("falling");
+    expect(trend(with_(1, 4), with_(8, 5))).toBe("level");
+    expect(trend(with_(1, 1), with_(8, 2))).toBeNull();
+    expect(trend(with_(1, 3, 5), with_(8, 6, 20))).toBeNull();
+    expect(playbookTrends(book(1, ["process"])).formats[0].momentum).toBeNull();
+    const p = withHistory(with_(8, 6), with_(1, 3));
+    expect(playbookPrompt(p, historyForPrompt(p))).toContain("found in 2 scans running, since 2026-11-01, in a larger share of the Reels than last scan)");
+  });
 });

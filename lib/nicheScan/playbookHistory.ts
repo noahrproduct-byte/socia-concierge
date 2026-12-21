@@ -81,7 +81,22 @@ export type PatternTrend = {
   firstSeen: string;
   /** Its result against the creator's usual in the scan before; null when it wasn't there or wasn't measured. */
   previousMultiplier: number | null;
+  /**
+   * Its share of the studied Reels against the scan before: rising at 1.5 times the share or more, falling at two
+   * thirds or less, on at least MOMENTUM_MIN_REELS Reels in one of the two scans. Null when it wasn't there before
+   * or either scan studied too little to say.
+   */
+  momentum: "rising" | "falling" | "level" | null;
 };
+
+export const MOMENTUM_MIN_REELS = 3;
+export const MOMENTUM_MIN_STUDIED = 8;
+function momentumOf(now: { reels: number; studied: number }, before: { reels: number; studied: number } | null): PatternTrend["momentum"] {
+  if (!before || now.studied < MOMENTUM_MIN_STUDIED || before.studied < MOMENTUM_MIN_STUDIED || !before.reels) return null;
+  if (Math.max(now.reels, before.reels) < MOMENTUM_MIN_REELS) return null;
+  const ratio = now.reels / now.studied / (before.reels / before.studied);
+  return ratio >= 1.5 ? "rising" : ratio <= 2 / 3 ? "falling" : "level";
+}
 
 /**
  * How each of today's formats has held up over the remembered scans, and which ones dropped out since the last one.
@@ -102,6 +117,7 @@ export function playbookTrends(p: PlaybookWithHistory | null): { formats: Patter
       scansInARow: run,
       firstSeen: seenIn.length ? seenIn[seenIn.length - 1].builtAt : p.builtAt,
       previousMultiplier: before?.medianMultiplier ?? null,
+      momentum: momentumOf({ reels: f.reels, studied: p.scanned.studied }, before && last ? { reels: before.reels, studied: last.scanned.studied } : null),
     };
   });
   const now = new Set((p.formats ?? []).map((f) => f.key));
@@ -126,7 +142,8 @@ export function historyForPrompt(p: PlaybookWithHistory | null): { history?: (ke
       if (!f) return "";
       if (f.state === "new") return "; new in this scan";
       if (f.state === "back") return `; back after missing the scan before, first found ${f.firstSeen.slice(0, 10)}`;
-      return `; found in ${f.scansInARow} scans running, since ${f.firstSeen.slice(0, 10)}`;
+      const m = f.momentum === "rising" ? ", in a larger share of the Reels than last scan" : f.momentum === "falling" ? ", in a smaller share of the Reels than last scan" : "";
+      return `; found in ${f.scansInARow} scans running, since ${f.firstSeen.slice(0, 10)}${m}`;
     },
     dropped: t.dropped.map((d) => d.label),
   };
