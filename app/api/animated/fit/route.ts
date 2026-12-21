@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -21,12 +22,15 @@ export async function GET() {
   return NextResponse.json({ on: a.animated?.on ?? false, perDay: a.animated?.perDay === 2 ? 2 : 1, fit: a.animated?.fit ?? null });
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const ctx = await resolveContext(supabase, user.id);
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  // A save from a page that was showing another workspace is refused (lib/workspacePin.ts).
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   const limited = await perUserLimit(ctx.ownerId, "animated_fit", 10, "account checks");
   if (limited) return limited;
   try {

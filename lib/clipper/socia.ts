@@ -10,7 +10,7 @@
 import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
 import { recordAiUsage, recordTranscription } from "@/lib/aiUsage";
 import { getTranscriptionProvider } from "@/lib/transcribe";
-import { getProfile } from "@/lib/profile";
+import { jobProfile } from "./brand";
 import { competitorScopeId } from "@/lib/workspaces";
 import { nicheReadFor } from "@/lib/intel/profileLoad";
 import { trendsEvidence } from "@/lib/trendSignals";
@@ -63,7 +63,7 @@ export async function checkTranscription(transcriptId: string): Promise<Transcri
 /** The moments worth clipping, from the transcript and everything SOCIA has learned for this brand. */
 export async function pickMoments(svc: Supa, job: JobLike, words: TranscriptWord[], durationMs: number): Promise<{ picks: ClipPick[]; brand: string; rankingTitle: string | null }> {
   const [profile, outcomes, niche] = await Promise.all([
-    getProfile(svc, job.user_id, job.workspace_id ? ({ id: job.workspace_id } as never) : null).catch(() => null),
+    jobProfile(svc, job),
     loadClipOutcomes(svc, job.user_id, job.workspace_id),
     competitorScopeId(svc, job.workspace_id).then((scope) => nicheReadFor(svc, job.user_id, scope, { need: "saved" })).catch(() => null),
   ]);

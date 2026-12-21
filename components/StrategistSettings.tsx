@@ -4,9 +4,10 @@
 // into the strategist chat and content-plan prompts — these genuinely change
 // what the AI recommends.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { BrandDetail } from "@/lib/profile";
+import { pinHeaders } from "@/lib/workspacePin";
 
 const LEVELS = [
   { id: "safe", label: "Safe", desc: "Proven plays only" },
@@ -29,10 +30,14 @@ export default function StrategistSettings() {
 
   const state = JSON.stringify([aggr, [...formats].sort(), frequency, prioritize]);
 
+  // The workspace this form was loaded from: the save names it (lib/workspacePin.ts).
+  const pin = useRef<string | null>(null);
+
   useEffect(() => {
     fetch("/api/profile")
       .then((r) => (r.ok ? r.json() : { profile: null }))
       .then((j) => {
+        pin.current = typeof j.workspace === "string" ? j.workspace : null;
         const s = ((j.profile?.brand_detail ?? {}) as BrandDetail).strategist ?? {};
         setAggr(s.aggressiveness ?? "");
         setFormats(s.formats ?? []);
@@ -69,7 +74,7 @@ export default function StrategistSettings() {
     try {
       const res = await fetch("/api/profile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...pinHeaders(pin.current) },
         body: JSON.stringify({
           brand_detail: {
             strategist: {

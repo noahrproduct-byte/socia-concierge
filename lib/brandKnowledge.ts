@@ -76,6 +76,22 @@ export function knowledgeLines(k: BrandKnowledge | null | undefined): string[] {
   return out;
 }
 
+const hostOf = (u: string | null | undefined): string | null => {
+  if (!u) return null;
+  try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, "").toLowerCase() || null; } catch { return null; }
+};
+
+/**
+ * The list was read from one website and the brand's website is now another: the two sites, or null. Changing the
+ * website never re-reads the list, so until it is read again the list may describe the old site (on 2026-12-20 the
+ * Socia workspace still carried a list read from a pizzeria's site). Settings says so; nothing is removed, because a
+ * business that only moved to a new address keeps a list that is still right. Pure.
+ */
+export function readFromAnotherSite(k: Pick<BrandKnowledge, "source"> | null | undefined, website: string | null | undefined): { from: string; now: string } | null {
+  const from = hostOf(k?.source?.url), now = hostOf(website);
+  return from && now && from !== now ? { from, now } : null;
+}
+
 // ---- reading a website ---------------------------------------------------------
 
 /** Words in a link's path or text that mark a page worth reading about what a business offers. */

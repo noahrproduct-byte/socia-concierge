@@ -10,6 +10,7 @@ import { GOAL_PLATFORM_NAME, mainGoalsFor, type Goal, type GoalPlatform, type Gr
 import { confidenceLabel, type Understanding } from "@/lib/intel/understanding";
 import { AccountTypeFields, AudienceFields, Choices, GrowthGroup, PersonalityFields, ResourcesFields, TypeDetailFields } from "./GrowthFields";
 import GoalsEditor from "./GoalsEditor";
+import { pinHeaders } from "@/lib/workspacePin";
 import RoutineStep from "@/components/onboarding/RoutineStep";
 import { FIRST_QUESTIONS, LATER_QUESTIONS, routineSummary } from "@/lib/routine";
 import { Field, Input } from "@/components/system";
@@ -41,7 +42,7 @@ export default function GrowthProfileCard({
     setReading(true);
     setReadMsg(null);
     try {
-      const r = await fetch("/api/understand", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const r = await fetch("/api/understand", { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: "{}" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || j.message || "SOCIA couldn't read your accounts just now.");
       if (j.status === "no_accounts") setReadMsg("No account is connected in this brand yet.");
@@ -57,7 +58,7 @@ export default function GrowthProfileCard({
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brand_detail: { growth } }) });
+      const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: JSON.stringify({ brand_detail: { growth } }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.brandSaved === false) throw new Error(j.error || "Couldn't save your profile. Try again.");
       setSaved(JSON.stringify(growth));

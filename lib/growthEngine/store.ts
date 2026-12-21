@@ -6,7 +6,7 @@ import type { Ctx } from "../context";
 import type { ExperimentRow } from "../experiments";
 import { MIN_PER_VERSION, numberOn } from "../experimentVersions";
 import type { Platform } from "../publishing/types";
-import { isExperimentId, type GrowthStrategy, type VersionKey } from "../strategy";
+import { isExperimentId, type GrowthStrategy, type StrategyExperiment, type VersionKey } from "../strategy";
 import { createServiceClient } from "../supabase/service";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -118,6 +118,30 @@ export async function recordExperiments(ctx: Pick<Ctx, "ownerId" | "workspace">,
     }));
   }
   return true;
+}
+
+/**
+ * Add what writing an experiment's versions cost to its record, made here when the daily refresh hasn't yet. The
+ * credits themselves are in the ledger: this only says which experiment they went to, so it never fails the request.
+ */
+export async function addExperimentCredits(ctx: Pick<Ctx, "ownerId" | "workspace">, e: StrategyExperiment & { id: string }, credits: number, svc: Supa = createServiceClient()): Promise<boolean> {
+  if (!svc || !(credits > 0)) return false;
+  const owner = ctx.ownerId, wsId = ctx.workspace?.id ?? null;
+  for (let tries = 0; tries < 3; tries++) {
+    const { data: row, error } = await exactBrand(svc.from("growth_experiments").select("id, credits_used").eq("user_id", owner).eq("experiment_id", e.id), wsId).maybeSingle();
+    if (error) return false;
+    if (!row) {
+      const made = await svc.from("growth_experiments").insert({ user_id: owner, workspace_id: wsId, experiment_id: e.id, hypothesis: e.hypothesis, variable: e.dimension ?? null, stays_same: e.same ?? null, versions: e.versions ?? [], posts_per_version: MIN_PER_VERSION, status: "running", started_at: e.started_at ?? null, credits_used: credits });
+      if (!made.error) return true;
+      if ((made.error as { code?: string }).code !== "23505") return false;
+      continue;
+    }
+    // Only over the number just read: two requests at once each count.
+    const set = await svc.from("growth_experiments").update({ credits_used: row.credits_used + credits }).eq("id", row.id).eq("user_id", owner).eq("credits_used", row.credits_used).select("id");
+    if (set.error) return false;
+    if (set.data?.length) return true;
+  }
+  return false;
 }
 
 async function write(q: PromiseLike<{ error: { code?: string } | null }>): Promise<void> {
