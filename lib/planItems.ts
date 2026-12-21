@@ -126,11 +126,12 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
     const label = clip(b.label as string, 40);
     const show = clip(b.show as string, 220);
     const say = clip(b.say as string, 240);
+    const how = clip(b.how as string, 220);
     const from = Math.max(0, Math.min(180, Math.round(Number(b.from))));
     const to = Math.max(0, Math.min(180, Math.round(Number(b.to))));
     if (!label || !show || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
     if (out.length && from < out[out.length - 1].from) continue;
-    out.push({ label, from, to, show, ...(say ? { say } : {}), ...(isFrameJob(b.frameJob) ? { frameJob: b.frameJob } : {}), ...(isFramePath(b.frame) ? { frame: b.frame } : {}), ...(b.filmed === true ? { filmed: true as const } : {}), ...(takes ? { takes } : {}) });
+    out.push({ label, from, to, show, ...(say ? { say } : {}), ...(how ? { how } : {}), ...(isFrameJob(b.frameJob) ? { frameJob: b.frameJob } : {}), ...(isFramePath(b.frame) ? { frame: b.frame } : {}), ...(b.filmed === true ? { filmed: true as const } : {}), ...(takes ? { takes } : {}) });
   }
   return out.length >= 2 ? out : undefined;
 }

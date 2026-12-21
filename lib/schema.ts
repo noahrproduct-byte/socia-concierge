@@ -158,7 +158,7 @@ export type PlanBuild = {
 };
 
 /** One timed shot of a planned video. `filmed` is the person's own mark from the storyboard, never the model's. */
-export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; frameJob?: string; frame?: string; filmed?: true; /** Guided Creation: the footage for this shot (lib/guidedCreation.ts) */ takes?: import("./guidedCreation").ShotTakes };
+export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; /** How to film this shot, in one sentence: phone position and distance, what the camera does, the light, one thing to keep out of frame. Plans before 2026-12-21 lack it. */ how?: string; frameJob?: string; frame?: string; filmed?: true; /** Guided Creation: the footage for this shot (lib/guidedCreation.ts) */ takes?: import("./guidedCreation").ShotTakes };
 
 /**
  * A planned post's evidence in three kinds that are never mixed. `observed`
@@ -255,8 +255,8 @@ export const deliverableSchema = {
             items: {
               type: "object",
               additionalProperties: false,
-              properties: { label: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, show: { type: "string" }, say: { type: "string" } },
-              required: ["label", "from", "to", "show", "say"],
+              properties: { label: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, show: { type: "string" }, say: { type: "string" }, how: { type: "string" } },
+              required: ["label", "from", "to", "show", "say", "how"],
             },
           },
           maker: { type: "string", enum: ["you", "claude"] },
