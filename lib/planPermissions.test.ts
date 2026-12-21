@@ -113,6 +113,23 @@ describe("a member's save of a plan made by someone else", () => {
     }
   });
 
+  it("never lets a whole-video task write over a shot handed to someone else", () => {
+    const now = [item("A", { beats: [stored[0].beats![0], { ...stored[0].beats![1], takes: { clips: ["sara"], chosen: "sara", skipped: false } }] }), item("B")];
+    const stale = [item("A", { beats: [{ ...stored[0].beats![0], takes }, stored[0].beats![1]] }), item("B")];
+    const r = mergeMemberFootage(now, stale, [{ itemId: "A", shot: -1 }], now, [{ itemId: "A", shot: 1 }]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.weeklyPlan[0].beats![0].takes).toEqual(takes);
+      expect(r.weeklyPlan[0].beats![1].takes).toEqual({ clips: ["sara"], chosen: "sara", skipped: false });
+    }
+  });
+
+  it("refuses takes saved into a footage project the post no longer uses, so nothing goes missing", () => {
+    const has = [item("A", { footage: "p1" }), item("B")];
+    const mine = [item("A", { footage: "p2", beats: [{ ...stored[0].beats![0], takes }, stored[0].beats![1]] }), item("B")];
+    expect(mergeMemberFootage(has, mine, mineWhole)).toEqual({ ok: false, error: PLAN_COPY.reload });
+  });
+
   it("never swaps a footage project the post already has", () => {
     const has = [item("A", { footage: "p1" }), item("B")];
     const r = mergeMemberFootage(has, [item("A", { footage: "p9" }), item("B")], mineWhole);

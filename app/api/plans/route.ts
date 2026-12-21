@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can } from "@/lib/context";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
-import { refuseChange, refuseStart, myAssignments } from "@/lib/planPermissionsServer";
+import { refuseChange, refuseStart, myAssignments, othersShots } from "@/lib/planPermissionsServer";
 import { footageAdded } from "@/lib/teamWorkServer";
 import { footageChanges, mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
 
@@ -98,12 +98,13 @@ export async function PATCH(req: Request) {
     const mine = await myAssignments(ctx, body.id, stored);
     if (!mine.length) return NextResponse.json({ error: PLAN_COPY.change, code: "plan_protected" }, { status: 403 });
     const incoming = withItemIds(sanitizePlanItems(body.weeklyPlan));
+    const others = await othersShots(ctx, body.id);
     // Built on the plan as stored a moment ago, and written only if it is still exactly that: a change the owner, an
     // admin or SOCIA saved meanwhile is never undone by this footage save. Started again on a fresh read otherwise.
     let base = cur.data as Record<string, unknown>;
     for (let attempt = 0; attempt < 3; attempt++) {
       const was = ((base as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
-      const merged = mergeMemberFootage(sanitizePlanItems(was), incoming, mine, was);
+      const merged = mergeMemberFootage(sanitizePlanItems(was), incoming, mine, was, others);
       if (!merged.ok) return NextResponse.json({ error: merged.error, code: "plan_protected" }, { status: 403 });
       const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, merged.weeklyPlan);
       const again = await scopeToWorkspace(ctx.client.from("plans").select("id, data").eq("id", body.id).eq("user_id", ctx.ownerId), ctx.workspace?.id).maybeSingle();

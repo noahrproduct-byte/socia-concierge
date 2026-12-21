@@ -140,3 +140,19 @@ those decisions.
   rights and no directions on Home, and the owner sees "This shot changed after it was handed out". Change hands it
   out again and saves the new name.
 - **Home** keeps approved tasks until they are marked completed.
+
+## Review round 2 (sentinel FAIL, fixed)
+
+- **Takes saved into a footage project the post no longer uses.** When two people add the first footage to one video
+  at once, the second page made its own project. The merge now refuses such a save ("Someone added footage to this
+  video while you had it open. Reload the plan, then add yours again.") instead of keeping takes nobody can find.
+- **Whole-video task over a shot handed to someone else.** A whole-video task now covers every shot except the ones
+  handed to other people, on the server (`othersShots`) and in the Planner's shot list.
+- **Guide links on a locked plan.** Decision: shown only on the member's own videos, even when a guide exists,
+  because Studio's guide screen offers Edit and Write a new one, which only the post's owner side may use. Reading
+  another video's guide stays possible for the owner and admins. Follow-up if members should read them: a read-only
+  guide view.
+- **A shot that was deleted** shows "This shot is no longer in the video" with Take back only (Change would fail).
+- **Step plan controls** wait until the Planner knows who may change the plan.
+- Route tests now cover a member's footage save succeeding, being refused for any other edit, and being refused when
+  team work is off.

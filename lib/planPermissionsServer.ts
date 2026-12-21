@@ -117,6 +117,20 @@ export async function myAssignments(ctx: Ctx, planId: string, items?: Beats): Pr
 }
 
 /**
+ * The shots of one plan handed to someone other than the viewer: a whole-video task never writes over them. Kept even
+ * when the shot has changed since, so nobody's footage is overwritten by mistake.
+ */
+export async function othersShots(ctx: Ctx, planId: string): Promise<Assignment[]> {
+  const svc = await teamWorkFor(ctx).catch(() => null);
+  if (!svc || !ctx.workspace) return [];
+  const { data, error } = await svc.from("plan_tasks").select("plan_item_id, shot, assignee_id").eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("plan_id", planId);
+  if (error) return [];
+  return ((data ?? []) as unknown as { plan_item_id: string; shot: number | null; assignee_id: string }[])
+    .filter((r) => r.assignee_id !== ctx.viewerId && typeof r.shot === "number" && r.shot >= 0)
+    .map((r) => ({ itemId: r.plan_item_id, shot: r.shot as number }));
+}
+
+/**
  * Whether the viewer may write onto one post of a plan (a Studio guide, storyboard drawings): the owner and admins,
  * the plan's maker, or the person the post (or one of its shots) was handed to.
  */

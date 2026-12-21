@@ -75,7 +75,7 @@ export function PlanTaskRow({ planId, item, state, reload }: {
 
   return (
     <div className="tw-block">
-      {tasks.map((t) => <TaskLine key={t.id} t={t} state={state} busy={busy} moved={!sameShot(item.beats, t.shot, t.shotLabel)} onEdit={() => open(t, t.shot)} run={run} />)}
+      {tasks.map((t) => <TaskLine key={t.id} t={t} state={state} busy={busy} moved={!sameShot(item.beats, t.shot, t.shotLabel)} gone={t.shot >= 0 && !item.beats?.[t.shot]} onEdit={() => open(t, t.shot)} run={run} />)}
       {form ? (
         <form className="tw-assign" onSubmit={(e) => { e.preventDefault(); void run(() => send("/api/tasks", "POST", { planId, itemId: item.id, shot: form.shot, assigneeId: form.who, dueOn: form.due || null, note: form.note })); }}>
           <div className="tw-assign-row">
@@ -117,12 +117,14 @@ export function PlanTaskRow({ planId, item, state, reload }: {
   );
 }
 
-function TaskLine({ t, state, busy, moved = false, onEdit, run }: {
+function TaskLine({ t, state, busy, moved = false, gone = false, onEdit, run }: {
   t: PlanTask;
   state: PlanTasksState;
   busy: boolean;
   /** the shot was rewritten or moved since it was handed out (lib/teamWork.ts sameShot) */
   moved?: boolean;
+  /** the shot is no longer in the video at all */
+  gone?: boolean;
   onEdit: () => void;
   run: (fn: () => Promise<string | null>) => Promise<void>;
 }) {
@@ -146,7 +148,8 @@ function TaskLine({ t, state, busy, moved = false, onEdit, run }: {
         {dueAt && !done ? <span className={dueAt.late ? "tw-late" : undefined}> {dueAt.text}.</span> : null}
         {footage ? <span className="tw-note"> {footage}.</span> : null}
         {t.postId ? <span className="tw-note"> Footage added to a draft.</span> : null}
-        {moved && !done ? <span className="tw-late"> This shot changed after it was handed out, so footage can&apos;t be added to it.{state.canAssign ? " Use Change to hand it out again." : " Ask the owner or an admin to hand it out again."}</span> : null}
+        {gone && !done ? <span className="tw-late"> This shot is no longer in the video.{state.canAssign ? " Use Take back to remove the task." : ""}</span>
+          : moved && !done ? <span className="tw-late"> This shot changed after it was handed out, so footage can&apos;t be added to it.{state.canAssign ? " Use Change to hand it out again." : " Ask the owner or an admin to hand it out again."}</span> : null}
         {t.stage === "needs_changes" && t.reviewNote ? <span className="tw-note"> Asked for: “{t.reviewNote}”</span> : t.note && !done ? <span className="tw-note"> “{t.note}”</span> : null}
       </p>
       <span className="tw-actions">
@@ -160,7 +163,7 @@ function TaskLine({ t, state, busy, moved = false, onEdit, run }: {
         {mine && staged && t.footageAt && (t.stage === "assigned" || t.stage === "in_progress" || (t.stage === "needs_changes" && (!t.reviewedAt || Date.parse(t.footageAt) > Date.parse(t.reviewedAt)))) && (
           <Button size="sm" variant="primary" busy={busy} disabled={busy} onClick={() => void move("footage_uploaded")}>Send for review</Button>
         )}
-        {state.canAssign && !done && <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>Change</Button>}
+        {state.canAssign && !done && !gone && <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>Change</Button>}
         {state.canAssign && !done && <Button size="sm" variant="ghost" busy={busy} disabled={busy} onClick={() => void run(() => send(`/api/tasks/${t.id}`, "DELETE"))}>Take back</Button>}
       </span>
       {asking && (

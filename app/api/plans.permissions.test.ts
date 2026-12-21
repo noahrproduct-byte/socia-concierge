@@ -13,6 +13,9 @@ let role: Role = "member";
 let plans: { id: string; created_at: string; data: Record<string, unknown>; created_by: string | null }[] = [];
 const PLAN_ID = "11111111-2222-4333-8444-555555555555";
 const writes: string[] = [];
+/** Filming tasks on the plan (plan_tasks), read through team work when a test turns it on. */
+let tasks: { plan_item_id: string; shot: number; shot_label: string | null; assignee_id: string }[] = [];
+let teamOn = false;
 
 function dbClient() {
   return { from: (table: string) => tableQuery(table === "plans" ? plans : []), rpc: () => tableQuery([]), storage: { from: () => tableQuery([]) }, auth: { getUser: async () => ({ data: { user: { id: "viewer-1", email: "v@example.com" } } }) } };
@@ -43,13 +46,16 @@ vi.mock("@/lib/planStepsServer", () => ({ startStepPlan, editStep, acceptStep: v
 vi.mock("@/lib/weeklyPlanJob", async (orig) => ({ ...(await orig<typeof import("@/lib/weeklyPlanJob")>()), planInputsFor: async () => ({ input: {}, platform: null }) }));
 vi.mock("@/lib/instagramSync", () => ({ getIgSnapshot: async () => null }));
 vi.mock("@/lib/guidedCreationServer", () => ({ ownedFootage: async (_c: unknown, _o: unknown, _w: unknown, items: unknown[]) => items }));
+const footageAdded = vi.fn(async () => undefined);
+vi.mock("@/lib/teamWorkServer", () => ({ teamWorkFor: async () => (teamOn ? { from: (t: string) => tableQuery(t === "plan_tasks" ? tasks : []) } : null), footageAdded }));
 
 const post = (body: unknown, method = "POST") => new Request("https://sociaos.com/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const ownersPlan = (createdBy: string | null = "owner-1") => [{ id: PLAN_ID, created_at: new Date().toISOString(), data: { weeklyPlan: [{ id: "item-aaaaaaaa", day: "Monday", concept: "C", hook: "H", format: "Reel", rationale: "R" }] }, created_by: createdBy }];
 const edited = { id: PLAN_ID, weeklyPlan: [{ id: "item-aaaaaaaa", day: "Monday", concept: "Rewritten", hook: "H", format: "Reel", rationale: "R" }] };
 
 beforeEach(() => {
-  writes.length = 0; startStepPlan.mockClear(); editStep.mockClear();
+  writes.length = 0; startStepPlan.mockClear(); editStep.mockClear(); footageAdded.mockClear();
+  tasks = []; teamOn = false;
   process.env.ANTHROPIC_API_KEY = "test-key-not-real";
 });
 
@@ -137,5 +143,34 @@ describe("changing a plan", () => {
       const { PATCH } = await import("./plans/route");
       expect((await PATCH(post(edited, "PATCH"))).status).toBe(200);
     }
+  });
+});
+
+describe("a member's footage on the owner's plan", () => {
+  const CLIP = "11111111-1111-4111-8111-111111111111";
+  it("saves footage on the video handed to them, and nothing else", async () => {
+    role = "member"; plans = ownersPlan(); teamOn = true;
+    tasks = [{ plan_item_id: "item-aaaaaaaa", shot: -1, shot_label: null, assignee_id: "viewer-1" }];
+    const plansRoute = await import("./plans/route");
+    const withFootage = { id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], footage: CLIP }] };
+    const ok = await plansRoute.PATCH(post(withFootage, "PATCH"));
+    expect(ok.status).toBe(200);
+    expect(writes).toEqual(["update"]);
+    writes.length = 0;
+    const alsoEdits = { id: PLAN_ID, weeklyPlan: [{ ...edited.weeklyPlan[0], footage: CLIP }] };
+    const refused = await plansRoute.PATCH(post(alsoEdits, "PATCH"));
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error).toBe(PLAN_COPY.footageOnly);
+    expect(writes).toEqual([]);
+  });
+
+  it("is refused outright when nothing on the plan is handed to them, or team work is off", async () => {
+    role = "member"; plans = ownersPlan(); teamOn = false;
+    tasks = [{ plan_item_id: "item-aaaaaaaa", shot: -1, shot_label: null, assignee_id: "viewer-1" }];
+    const plansRoute = await import("./plans/route");
+    const r = await plansRoute.PATCH(post({ id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], footage: CLIP }] }, "PATCH"));
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toBe(PLAN_COPY.change);
+    expect(writes).toEqual([]);
   });
 });

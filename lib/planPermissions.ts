@@ -21,6 +21,7 @@ export const PLAN_COPY = {
   footageOnly: "On this plan you can only add footage to the videos and shots given to you. Nothing else was saved. Reload the plan to see it as it is.",
   notYours: "That video isn't given to you, so you can't add footage to it. Ask the owner or an admin to hand it to you.",
   guide: "The owner or an admin made this plan, so only they can write a guide for this video. You can write guides for the videos given to you.",
+  reload: "Someone added footage to this video while you had it open. Reload the plan, then add yours again.",
   startLater: "Only the owner or an admin can start a plan in this workspace for now. Ask them to make this week's plan.",
   weekTaken: (week: string) => `This workspace already has a plan for the week of ${week}. Only the owner or an admin can replace it. Open that plan from the plan list, or ask them.`,
 } as const;
@@ -89,7 +90,8 @@ export type FootageMerge =
  * another shot is never undone by an older page). Both copies must have gone through the same clean-up
  * (lib/planItems.ts).
  */
-export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assignment[], base: Item[] = stored): FootageMerge {
+export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assignment[], base: Item[] = stored, others: Assignment[] = []): FootageMerge {
+  // `others`: shots of this plan handed to someone else. A whole-video task covers every shot except those.
   // `stored` and `incoming` are compared after the same clean-up; the result is built on `base`, the plan exactly as
   // it is stored, so a field the clean-up would drop is kept as it was.
   if (incoming.length !== stored.length || base.length !== stored.length) return { ok: false, error: PLAN_COPY.footageOnly };
@@ -102,6 +104,8 @@ export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assig
     if ((s.id ?? null) !== (n.id ?? null) || (b0.id ?? null) !== (s.id ?? null) || canon(fixedPart(s)) !== canon(fixedPart(n))) return { ok: false, error: PLAN_COPY.footageOnly };
     const whole = Boolean(s.id) && mine.some((a) => a.itemId === s.id && a.shot < 0);
     const shots = new Set(s.id ? mine.filter((a) => a.itemId === s.id && a.shot >= 0).map((a) => a.shot) : []);
+    const theirs = new Set(s.id ? others.filter((a) => a.itemId === s.id && a.shot >= 0).map((a) => a.shot) : []);
+    const mayWrite = (k: number) => shots.has(k) || (whole && !theirs.has(k));
     let next: Item = b0;
     // Footage outside what was handed to the viewer is never theirs to change: the stored copy is kept as it is. Their
     // page may simply be older than a teammate's upload to another shot, so this is not refused, only left alone.
@@ -114,8 +118,11 @@ export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assig
     let beats = bb;
     for (let k = 0; k < sb.length; k++) {
       const changed = canon(sb[k].takes) !== canon(nb[k]?.takes) || canon(sb[k].filmed) !== canon(nb[k]?.filmed);
-      if (!changed || (!whole && !shots.has(k))) continue;
+      if (!changed || !mayWrite(k)) continue;
       if (bb.length !== sb.length) return { ok: false, error: PLAN_COPY.footageOnly };
+      // A take lives in the post's footage project. A page that started its own project because it hadn't seen a
+      // teammate's would save takes nobody can find: refused, so the person reloads and adds them to the real one.
+      if (s.footage && n.footage && canon(s.footage) !== canon(n.footage)) return { ok: false, error: PLAN_COPY.reload };
       if (beats === bb) beats = [...bb];
       const { takes: _t, filmed: _f, ...rest } = bb[k];
       void _t; void _f;

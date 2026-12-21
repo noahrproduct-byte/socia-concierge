@@ -197,6 +197,8 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
   // What the viewer may do with the plans (GET /api/plans `access`, lib/planPermissions.ts): a member changes only a
   // plan they made and starts one only for a week with none. The server checks again on every change.
   const [access, setAccess] = useState<{ canChange: Record<string, boolean>; startRefused: string | null } | null>(null);
+  // Whether the plan list (and with it who may change each plan) has come back, whatever it said.
+  const [accessKnown, setAccessKnown] = useState(false);
   const [outcomes, setOutcomes] = useState<PlanOutcomeSummary[]>([]);
   // This week's mix, starting from the last plan's (lib/planMix.ts).
   const [mix, setMix] = useState<MixValue>({ onCamera: context.mix.onCamera, animated: context.animatedAllowed ? context.mix.animated : 0 });
@@ -236,6 +238,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         const plans: SavedPlan[] = j.plans ?? [];
         setHistory(plans); setOutcomes(Array.isArray(j.outcomes) ? j.outcomes : []);
         if (j.access && typeof j.access === "object") setAccess(j.access);
+        setAccessKnown(true);
         // Coming back to the page shows the plan that was open (or the newest one), not an empty stage.
         // A link to one plan (?plan=<id>, from SOCIA Manager) opens it; otherwise the one that was open, or the newest.
         let want: string | null = null;
@@ -257,7 +260,8 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         if (linked && plans.some((p) => p.id === linked)) { setResult({ data: open.data, id: open.id }); window.history.replaceState(null, "", "/plan"); }
         else if (open) setResult((r) => r ?? { data: open.data, id: open.id });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setAccessKnown(true));
   }, []);
 
   function set<K extends keyof GenerateInput>(key: K, value: GenerateInput[K]) {
@@ -559,7 +563,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
           {videoWs ? null : loading ? (
             <div className="sp-start" role="status"><span className="cpl-btn-spin" aria-hidden /> Writing the first day&apos;s idea</div>
           ) : result?.id && stillBuilding(result.data) ? (
-            <StepPlan planId={result.id} data={result.data} readOnly={locked} onChange={(data) => {
+            <StepPlan planId={result.id} data={result.data} readOnly={locked} noControls={!accessKnown} onChange={(data) => {
               setResult((r) => (r && r.id === result.id ? { ...r, data } : r));
               setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
             }} />
@@ -727,6 +731,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     return itemId && me ? (team.state?.tasks ?? []).filter((t) => t.itemId === itemId && t.assigneeId === me && sameShot(post?.beats, t.shot, t.shotLabel)) : [];
   };
   const wholeMine = (itemId: string | undefined) => mineOn(itemId).some((t) => t.shot < 0);
+  // A shot handed to someone else stays theirs, even for the person filming the whole video.
+  const takenByOthers = (itemId: string | undefined, k: number) => (team.state?.tasks ?? []).some((t) => t.itemId === itemId && t.shot === k && t.assigneeId !== me);
   // Times are SOCIA's, from the audience data, never the model's guess. The
   // same rule the Calendar uses, so the two never disagree.
   const aud = useMemo(() => buildAudience(posts), [posts]);
@@ -1191,7 +1197,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
                       {locked ? (
                         // Studio writes a missing guide with AI and keeps it only on a post given to the viewer, so a locked plan links only to those or to a guide already written.
-                        !post.animated && planId && (post.guide || mineOn(post.id).length > 0) && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
+                        !post.animated && planId && mineOn(post.id).length > 0 && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
                       ) : post.animated ? (
                         planId && !onCalendar(i) && (
                           <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
@@ -1259,7 +1265,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       direction={post.direction}
                       editing={post.editing}
                       // On a locked plan only the viewer's own shots take footage, and only the whole video's person builds it.
-                      filmable={locked ? (k) => wholeMine(post.id) || mineOn(post.id).some((t) => t.shot === k) : undefined}
+                      filmable={locked ? (k) => mineOn(post.id).some((t) => t.shot === k) || (wholeMine(post.id) && !takenByOthers(post.id, k)) : undefined}
                       canBuildVideo={!locked || wholeMine(post.id)}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
                     />
@@ -1317,7 +1323,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                           {post.production ? (<><dt>To make it</dt><dd>{post.production}</dd></>) : formatLabel(post.format) !== post.format.trim() && (<><dt>Production</dt><dd>{post.format}</dd></>)}
                           {post.editing && (<><dt>Editing</dt><dd>{post.editing}</dd></>)}
                         </dl>
-                        {planId && post.decision?.status !== "rejected" && (!locked || post.guide || mineOn(post.id).length > 0) && (
+                        {planId && post.decision?.status !== "rejected" && (!locked || mineOn(post.id).length > 0) && (
                           <Link href={`/studio?mode=guide&plan=${planId}&i=${i}`} className="ov-link" title="Hooks, script and shot list for this post">
                             <Clapperboard size={11} /> {post.guide ? "Open its full production guide" : "Write the full guide in Studio"}
                           </Link>
