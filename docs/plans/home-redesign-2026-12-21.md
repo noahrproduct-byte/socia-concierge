@@ -51,3 +51,11 @@ hand-out rules merged from main (filmable shots, Build only when allowed); week 
 photo posts never link to the filming page; greeting counts by who makes each post; no repeated messages; no
 week grid without a plan; bold limited to headings and big numbers inside .s-hm; a reason is never cut mid
 sentence; "Now used for" only from a plan made in the last two weeks.
+
+## Review round 2 (sentinel, 2026-12-21): failed, Blocked for Noah
+
+Round 1 fixes confirmed. New findings, not fixed (team rule: two failures go to Noah):
+
+- Must fix: an "Also today" row offers a Member "Start filming" on a video not handed to them (`actionOf` skips the access check); the filming page's "All your footage at once" (upload all, match) is not gated on handed shots.
+- Medium: calendar-only and scheduled posts and `d.upcoming` no longer show on Home; last week's unposted plan videos (PlanRows), the plan focus line and "No longer showing" learnings render nowhere; a Claude-made post gets the same message three times and no review action when handed in; YourTasks buttons add more glowing primaries.
+- Low: greeting fallback grammar ("Today's post is didn't go out."); "SOCIA makes these" over posts the person still starts; focus lost after Move to shot; "Build your video at the top" shown when a Member can't build; onboarding links and Ask SOCIA's product facts still point to the old Home.
