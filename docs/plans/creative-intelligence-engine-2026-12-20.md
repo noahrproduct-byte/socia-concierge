@@ -7,6 +7,10 @@ Status: **P0 approved by Noah 2026-12-20 with the proposed defaults for D1 to D8
 - R0.2 frame reads say why they failed: DONE (9de5fb8a). Reasons in lib/nicheScan/frameFailures.ts; trend watch error text "Video frames couldn't be read (<reason>)." (frameFailureOf reads it back); scan counts.frameFailures in the sealed state. lib/intel/reelRead.ts still uses plain reelFrames (no reason kept there).
 - R0.6 research status page: DONE (d488a942, 86c39c18). /admin/research (admins only, read only); sample view at /dev/research-lab (development only).
 - R0.5 relevance check v1: PARTLY DONE (77d3753a). Stage A code checks and Stage B's parser and decision rule, all behind RELEVANCE_CHECK (off). With it on, the niche scan leaves out Instagram accounts that fail Stage A. NOT done: Stage B's model call (needs the paid evaluation and a budget from Noah), auto-pick and Trending wiring, writing verdicts to discovered_accounts (needs supabase/relevance-check.sql run), a brand language source (the scan passes the niche text, which is usually too short, so the language check rarely applies).
+- **P1 to P3 approved by Noah 2026-12-21** (same rules; usage ceiling raised to 25% for this work). P1 is on branch `research-p1`, stacked on `research-p0` (PR #645).
+- R1.5 taxonomy: DONE (906b1f4e). lib/library/taxonomy.ts; old lists mapped, nothing deleted. No caller reads through it yet.
+- R1.6 pattern evidence rules: PARTLY DONE (3d0a6056). lib/library/patternStatus.ts; scan patterns store status + missing in observed. NOT done: keys as <format>|<technique>, negatives as keys, general/industry scopes across scans, fading (needs the prior status read back), the playbook text built from patterns.
+- R1.1 public_reels: next.
 - Tests: run with --testTimeout=60000; the machine's load (35 to 45) times out heavy suites at the 5 s default. Full tsc passed after R0.1 (about 8 minutes).
 
 Original status: proposal. No code, prompts, switches, tables or production data were changed to write it, and no paid calls were made.
