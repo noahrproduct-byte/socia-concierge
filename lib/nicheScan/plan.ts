@@ -10,7 +10,7 @@
 // intelligence_jobs.result, so a step that runs out of time is picked up by
 // the next invocation (lib/nicheScan/run.ts). Everything here is pure.
 
-import type { FrameFailure } from "./frameFailures";
+import { isFrameFailure, type FrameFailure } from "./frameFailures";
 import { provenReels, type TrendingReel } from "../trendSignals";
 import type { ScanLookState } from "../editingKnowledge/references/scanLook";
 
@@ -101,9 +101,12 @@ export type ScanCounts = {
 };
 
 /** How many studied Reels had no frames, by reason. Pure. */
-export function frameFailureCounts(watched: { frameFailure?: FrameFailure | null }[]): Partial<Record<FrameFailure, number>> {
+export function frameFailureCounts(watched: unknown[]): Partial<Record<FrameFailure, number>> {
   const out: Partial<Record<FrameFailure, number>> = {};
-  for (const w of watched) if (w.frameFailure) out[w.frameFailure] = (out[w.frameFailure] ?? 0) + 1;
+  for (const w of watched) {
+    const f = w && typeof w === "object" ? (w as { frameFailure?: unknown }).frameFailure : null;
+    if (isFrameFailure(f)) out[f] = (out[f] ?? 0) + 1;
+  }
   return out;
 }
 
