@@ -108,7 +108,7 @@ probe, and plans have no maker so members cannot change a plan made by someone e
   hook in `PATCH /api/plans`, bells, tests.
 - [x] 4. Planner: hand out videos and shots, review, member read-only note.
 - [x] 5. Home: Your assigned tasks.
-- [ ] 6. Browser checks, tsc, eslint, full vitest, sentinel + qa, PR (not merged).
+- [x] 6. Browser checks, tsc, eslint, full vitest, sentinel + qa, PR (not merged).
 
 ## Review round 1 (sentinel FAIL, fixed)
 
