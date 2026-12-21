@@ -189,7 +189,7 @@ export function meantLength(v: Pick<ExperimentVersion, "label">): { secs: number
   const half = AND_HALF.exec(v.label), unitOf = half ? half[2] ?? half[3] : undefined;
   // "A second and a half" is not a length, as "a second" isn't.
   if (half && unitOf && (/^\d/.test(half[1]) || /^m/i.test(unitOf))) return near(((/^\d/.test(half[1]) ? Number(half[1]) : 1) + 0.5) * (/^m/i.test(unitOf) ? 60 : 1), half.index);
-  const ms = MIN_SEC.exec(v.label), found = ms ? null : SPAN.exec(v.label), m = found && /^\D/.test(found[1]) && !/^m/i.test(found[3]) ? null : found;
+  const ms = MIN_SEC.exec(v.label), found = ms ? null : SPAN.exec(v.label), m = found && /^\D/.test(found[1]) && (!/^m/i.test(found[3]) || /^m$/i.test(found[3])) ? null : found;
   if (ms) return near((Number(ms[1] ?? ms[3]) * 60) + Number(ms[2] ?? ms[4]), ms.index);
   if (m) {
     const n = (x: string) => (/^half/i.test(x) ? 0.5 : /^(an?|one)$/i.test(x) ? 1 : Number(x)), a = n(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1, before = v.label.slice(0, m.index);

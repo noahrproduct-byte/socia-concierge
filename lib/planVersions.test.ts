@@ -296,5 +296,7 @@ describe("creative versions of one post", () => {
     expect(["A minute and a half", "1 and a half minutes", "Over a minute and a half", "1:30 cut", "Under 0:45", "Ten second hook"].map((label) => meantLength({ label }))).toEqual([{ secs: 90 }, { secs: 90 }, { secs: 112.5 }, { secs: 90 }, { secs: 33.75 }, null]);
     // A half is added, not multiplied in; clock times and offers are not lengths.
     expect(["2 and a half minutes", "2 minutes and a half", "7 and a half seconds", "Under 2 and a half minutes", "A second and a half", "Post at 7:30", "Ready by 7:30 pm", "30 seconds and a half-price offer"].map((label) => meantLength({ label }))).toEqual([{ secs: 150 }, { secs: 150 }, { secs: 7.5 }, { secs: 112.5 }, null, null, null, { secs: 30 }]);
+    // "am" is a time of day, not "a minute"; a word count needs the unit written out.
+    expect(["7:30 am", "Live at 7:30 AM", "Post at 9 am", "A min", "One minute"].map((label) => meantLength({ label }))).toEqual([null, null, null, { secs: 60 }, { secs: 60 }]);
   });
 });
