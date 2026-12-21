@@ -33,8 +33,10 @@ price make sure to mention that".
   January 21 with no deploy.
 - Both prices live on each plan's monthly product in Stripe. Checkout picks the product's active monthly
   tax-exclusive price at exactly the advertised amount and refuses to open (nothing charged) if Stripe has
-  none, or if the price differs. So billing always matches the page. A `price_...` id in the Vercel plan
-  variables works too: its own product is searched for the amount.
+  none, or if the price differs. So billing always matches the page. The Vercel plan variables
+  (STRIPE_PRICE_STARTER, ..._GRWOTH, ..._PRO, ..._SCALE) must hold product ids (`prod_...`), as they do
+  today: a `price_...` id is used only if it is exactly the advertised price, otherwise checkout refuses
+  (the webhook knows a plan only by that id or the product id).
 - A Checkout page opened during the offer stops taking payment at the offer's end (Stripe's minimum is 30
   minutes, so a page opened in the last half hour can still be paid up to 30 minutes after midnight).
 - Pricing page and homepage: an offer panel with the terms (no countdown), the standard price crossed out,
@@ -63,6 +65,12 @@ price make sure to mention that".
 - [ ] January 21, 2027 (with A): set plan switching in the portal to the standard prices. Stripe can't do
       this by date; the billing check reminds during the offer and turns red until it is done.
 
+## Why the crossed-out price stays (anti-slop P1, item 17.7)
+
+The crossed-out amount is the real standard price: what new members pay from January 21, 2027, set in
+lib/launch.ts and charged by checkout from that day. It disappears when the offer ends. It is the
+information the offer is about (what a launch member saves), not decoration.
+
 ## Review 1 (sentinel, FAIL) fixed
 
 - Tests for picking the exact price and for refusing any other (lib/stripe.test.ts), one shared check
@@ -78,3 +86,16 @@ price make sure to mention that".
 - What a launch member pays when they switch plans after January 20 (standard price of the new plan, or
   that plan's launch price).
 - Standard yearly prices, before yearly plans come back.
+
+## Review 2 (sentinel, FAIL) fixed
+
+- A `price_...` id in the environment is used only at the exact advertised amount; checkout never picks
+  another price of its product, which the webhook could not map to a plan (test: the picked price maps back).
+- The waitlist launch email keeps its coupon check during the offer (the supporter email promises the code
+  after it).
+- One promise everywhere: "for as long as you stay subscribed to your plan" (panel, terms, "$20 off every
+  month you stay on this plan", Settings, emails), until Noah decides plan switches.
+- Checkout route tests (app/api/billing/checkout/route.test.ts): launch price asked and charged, no code box
+  or supporter discount, closes at the end, refuses any mismatch, no yearly; after the offer the standard
+  price, supporter discount and code box. Breaking either check fails them.
+- The crossed-out price's written reason (above).

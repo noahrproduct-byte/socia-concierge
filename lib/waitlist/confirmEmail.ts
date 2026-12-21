@@ -12,7 +12,7 @@ import { LAUNCH_GOAL, SUPPORTER_PERCENT_OFF, formatNumber, isSupporter } from ".
 import { LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, launchOn } from "@/lib/launch";
 
 /** The 50% launch offer, in one sentence (lib/launch.ts). Checkout adds no other discount while it runs. */
-const OFFER = `Until ${LAUNCH_END_TEXT}, every paid plan is ${LAUNCH_PERCENT_OFF}% off, and whoever joins by then keeps that price for as long as they stay subscribed.`;
+const OFFER = `Until ${LAUNCH_END_TEXT}, every paid plan is ${LAUNCH_PERCENT_OFF}% off, and whoever joins by then keeps that price for as long as they stay subscribed to their plan.`;
 const offerForSupporter = () => `${OFFER} That is more than your ${SUPPORTER_PERCENT_OFF}%, so it is what you get if you join by then. Your own code works after that.`;
 
 export const SITE = "https://sociaos.com";

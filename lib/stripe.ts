@@ -65,7 +65,7 @@ export function isAdvertisedPrice(p: PriceShape | null | undefined, wantCents: n
  *  active recurring price for that interval (looked up once, then remembered).
  *  With `wantCents` (monthly plans: lib/launch.ts priceNowCents), only an
  *  active tax-exclusive price at exactly that amount on the plan's product
- *  (a configured price id's own product counts too), so checkout always
+ *  (or the configured price id itself, only at that amount), so checkout always
  *  charges what the pricing page shows; null when Stripe has no such price. */
 export async function resolvePriceId(stripe: Stripe, plan: PaidPlan, interval: BillingInterval, wantCents?: number | null): Promise<string | null> {
   const configured = priceIdFor(plan, interval);
@@ -76,18 +76,15 @@ export async function resolvePriceId(stripe: Stripe, plan: PaidPlan, interval: B
   if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.id;
   if (wantCents != null) {
     // Both the launch and the standard price live on the product (lib/launch.ts): the amount picks one.
-    let product = configured;
+    // A price id in the environment is used only at the right amount: the webhook (planForPrice)
+    // knows a plan by that id or a product id, so another price of its product would map to no plan.
     if (!isProductId(configured)) {
       const own = await stripe.prices.retrieve(configured);
-      if (isAdvertisedPrice(own, wantCents, interval)) {
-        resolved.set(key, { id: own.id, at: Date.now() });
-        return own.id;
-      }
-      const owner = typeof own.product === "string" ? own.product : own.product?.id;
-      if (!owner) return null;
-      product = owner;
+      if (!isAdvertisedPrice(own, wantCents, interval)) return null;
+      resolved.set(key, { id: own.id, at: Date.now() });
+      return own.id;
     }
-    const prices = await stripe.prices.list({ product, active: true, type: "recurring", limit: 100 });
+    const prices = await stripe.prices.list({ product: configured, active: true, type: "recurring", limit: 100 });
     const pick = prices.data.find((p) => isAdvertisedPrice(p, wantCents, interval)) ?? null;
     if (!pick) return null;
     resolved.set(key, { id: pick.id, at: Date.now() });

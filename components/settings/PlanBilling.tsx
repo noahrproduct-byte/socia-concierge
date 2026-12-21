@@ -169,7 +169,7 @@ export default function PlanBilling({
           {billing && billingLine(billing, cfg, ent.priceCents) && <p className="pb-billing-line">{billingLine(billing, cfg, ent.priceCents)}</p>}
           {/* Launch members (November 2026, and the 50% offer to January 20, 2027) were promised their price for as long as they stay subscribed. */}
           {billing && billing.interval === "month" && !billing.cancelAt && ["active", "past_due"].includes(billing.status ?? "") && isLaunchPrice(ent.plan, ent.priceCents) && (
-            <p className="pb-billing-line">You joined at the launch price. It stays yours for as long as you stay subscribed.</p>
+            <p className="pb-billing-line">You joined at the launch price. It stays yours for as long as you stay subscribed to {cfg.name}.</p>
           )}
         </div>
       </div>

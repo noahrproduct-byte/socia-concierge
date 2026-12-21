@@ -43,7 +43,7 @@ export function LaunchWas({ plan, className }: { plan: PlanId; className?: strin
   );
 }
 
-/** "$20 off every month you stay subscribed." under a plan's launch price. */
+/** "$20 off every month you stay on this plan." under a plan's launch price. */
 export function LaunchKeep({ plan, className }: { plan: PlanId; className?: string }) {
   const now = useEndClock();
   // Free keeps an empty line of the same height while the offer runs, so every card's text starts on one line.
@@ -51,7 +51,7 @@ export function LaunchKeep({ plan, className }: { plan: PlanId; className?: stri
   if (launchFullPrice(plan, now) == null) return null;
   return (
     <span className={["ln-keep", className].filter(Boolean).join(" ")}>
-      {usdText(launchSaving(plan))} off every month you stay subscribed.
+      {usdText(launchSaving(plan))} off every month you stay on this plan.
     </span>
   );
 }
@@ -66,7 +66,7 @@ export function LaunchOffer({ className }: { className?: string }) {
         <p className="ln-kicker">Launch offer</p>
         <h2 id="ln-title" className="ln-title">{LAUNCH_PERCENT_OFF}% off every paid plan</h2>
         <p className="ln-sub">
-          Get your own AI social media manager at our launch price. Join by {LAUNCH_END_TEXT} and you keep that price for as long as you stay subscribed.
+          Get your own AI social media manager at our launch price. Join by {LAUNCH_END_TEXT} and you keep that price for as long as you stay subscribed to your plan.
         </p>
       </div>
       <ul className="ln-terms" aria-label="Launch offer terms">

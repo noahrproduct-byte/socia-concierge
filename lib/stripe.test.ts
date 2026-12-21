@@ -77,14 +77,21 @@ describe("charging exactly the advertised price (launch offer, Noah 2026-12-20)"
     expect(await resolvePriceId(s, "starter", "month", 3999)).toBe("price_std");
     expect(s.prices.list).toHaveBeenCalledTimes(2);
   });
-  it("with a price id in the environment, uses it only at the right amount, else its product's price at that amount", async () => {
+  it("with a price id in the environment, uses it only at the right amount, and never another price the webhook couldn't map", async () => {
     process.env.STRIPE_PRICE_SCALE = "price_env_scale";
     const right = stripeWith([], pr("price_env_scale", 7999, { product: "prod_scale" }));
     expect(await resolvePriceId(right, "scale", "month", 7999)).toBe("price_env_scale");
+    expect(planForPrice("price_env_scale", "prod_scale")).toEqual({ plan: "scale", interval: "month" });
     process.env.STRIPE_PRICE_SCALE = "price_env_scale_old";
-    const old = stripeWith([pr("price_launch_s", 7999), pr("price_std_s", 15999)], pr("price_env_scale_old", 11999, { product: "prod_scale" }));
-    expect(await resolvePriceId(old, "scale", "month", 7999)).toBe("price_launch_s");
-    expect(old.prices.list).toHaveBeenCalledWith(expect.objectContaining({ product: "prod_scale" }));
+    const old = stripeWith([pr("price_launch_s", 7999)], pr("price_env_scale_old", 11999, { product: "prod_scale" }));
+    expect(await resolvePriceId(old, "scale", "month", 7999)).toBeNull();
+    expect(old.prices.list).not.toHaveBeenCalled();
+  });
+  it("picks only prices the webhook maps back to the plan (product id in the environment)", async () => {
+    process.env.STRIPE_PRICE_STARTER = "prod_maps_back";
+    const s = stripeWith([pr("price_launch_m", 1999, { product: "prod_maps_back" })]);
+    const id = await resolvePriceId(s, "starter", "month", 1999);
+    expect(planForPrice(id, "prod_maps_back")).toEqual({ plan: "starter", interval: "month" });
   });
   it("says a price is the advertised one only when everything matches", () => {
     const good = pr("p", 4999);

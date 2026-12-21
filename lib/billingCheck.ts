@@ -167,7 +167,7 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
   }
   if (f.promos !== undefined) {
     if (f.promos == null) line("promos", "info", "Promo codes", "SOCIA couldn't list the promotion codes with this key.");
-    else if (!f.promos.length) line("promos", "info", "Promo codes", "No active promotion code. Customers pay the full price.");
+    else if (!f.promos.length) line("promos", "info", "Promo codes", "No active promotion code. Customers pay the price on the pricing page.");
     const sold = f.prices.map((p) => p.product?.id).filter((x): x is string => Boolean(x));
     if (launchOn(now) && f.promos?.length) line("promos-offer", "info", "Promo codes during the launch offer", `Checkout takes no promo code and adds no waitlist discount until ${STANDARD_FROM_TEXT}: the launch price is the discount. The codes below work again after that.`);
     for (const pc of f.promos ?? []) {
