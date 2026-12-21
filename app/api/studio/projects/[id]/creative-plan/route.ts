@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 // A studio project's creative plan (Guided Creation, lib/studioClips/creativePlan.ts).
 //   GET -> { creativePlan: CreativePlan | null }
-//   PUT { creativePlan } -> { ok, creativePlan } (sanitised; 503 { notSetUp } before supabase/creative-plan.sql)
+//   PUT { creativePlan } -> { ok, creativePlan } (sanitised; 503 { notSetUp } before supabase/studio-creative-plan.sql)
 // No AI and no credits.
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {

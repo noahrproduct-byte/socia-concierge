@@ -220,3 +220,18 @@ describe("A camera kept on someone", () => {
     for (const t of ["Phone propped as kids walk in.", "Phone at the counter as the chef walks in.", "Phone on the tripod as the barista walks in."]) expect(moveOf(t), t).toBeNull();
   });
 });
+
+describe("How to film (plan phase 3)", () => {
+  const beats: PlanBeat[] = [
+    { label: "Prep", from: 0, to: 5, show: "Flour going into the mixer.", how: "Phone upright at bench height, an arm's length away; hold still; window light from the side; keep the sink out of frame." },
+    { label: "Done", from: 5, to: 10, show: "The loaf on the counter." },
+  ];
+  it("puts the shot's own sentence first, before direction written for it, and reads its move", () => {
+    const t = shotPlanText(beats, { direction: "Shot 1: slide in slowly. Shot 2: hold." });
+    expect(t.shots[0].camera[0]).toMatch(/^Phone upright at bench height/);
+    expect(t.shots[0].camera.some((c) => /slide in slowly/i.test(c))).toBe(true);
+  });
+  it("keeps an older plan's shot without one as it was", () => {
+    expect(shotPlanText(beats, {}).shots[1].camera).toEqual([]);
+  });
+});

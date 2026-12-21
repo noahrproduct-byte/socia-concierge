@@ -54,3 +54,18 @@ describe("Improve the idea", () => {
     expect(cleanImproveInput({ hook: "", concept: "" })).toBeNull();
   });
 });
+
+describe("Improve keeps how to film only for the same shot (plan phase 3)", () => {
+  const stored = [
+    { label: "A", from: 0, to: 3, show: "The dough", how: "Phone at chest height; hold still." },
+    { label: "B", from: 3, to: 6, show: "The oven", how: "Phone low, facing the oven door." },
+  ];
+  it("drops it from a reused shot that now shows something else, keeps it where the shot is the same", () => {
+    const out = mergeBeats(stored, [
+      { label: "A2", from: 0, to: 3, show: "The dough", say: "", reuse: 1 },
+      { label: "B2", from: 3, to: 6, show: "The finished pizza", say: "", reuse: 2 },
+    ]);
+    expect(out?.[0].how).toBe("Phone at chest height; hold still.");
+    expect(out?.[1]).not.toHaveProperty("how");
+  });
+});

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
+import { pinOf } from "@/lib/workspacePin";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 import { automaticAiOn, setAutomaticAi } from "@/lib/backgroundAi/load";
 
 export const runtime = "nodejs";
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
   if (c.error) return c.error;
   // Unknown is not "on": a read that fails says so, and the page shows the error instead of a value.
   try {
-    return NextResponse.json({ on: await automaticAiOn(c.ctx!) });
+    return NextResponse.json({ on: await automaticAiOn(c.ctx!), workspace: pinOf(c.ctx!) });
   } catch (e) {
     console.error("[automatic-ai]", (e as Error)?.message ?? e);
     return NextResponse.json({ error: "SOCIA couldn't read this setting just now." }, { status: 503 });
@@ -38,6 +40,8 @@ export async function POST(req: Request) {
   if (c.error) return c.error;
   const ctx = c.ctx!;
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   const body = (await req.json().catch(() => null)) as { on?: unknown } | null;
   if (typeof body?.on !== "boolean") return NextResponse.json({ error: "Say whether automatic AI analysis is on or off." }, { status: 400 });
   if (!(await setAutomaticAi(ctx, body.on))) return NextResponse.json({ error: "SOCIA couldn't save that just now. Try again in a minute." }, { status: 503 });

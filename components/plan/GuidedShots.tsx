@@ -45,8 +45,10 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, filmable, canBuildVideo = true }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed, filmable, canBuildVideo = true }: {
   beats: PlanBeat[];
+  /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
+  title?: string;
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
   /** the video Build My Video made before, and the chosen clips it was made from */
@@ -57,6 +59,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   editing?: string;
   /** saves the storyboard and/or the footage project; resolves true once saved */
   onSave: (patch: { beats?: PlanBeat[]; footage?: string; built?: { project: string; clips: string[] } }) => Promise<boolean>;
+  /** The person filmed this shot (on their phone, footage still to come): the plan's own per-shot mark (PlanBeat.filmed). Off: no button. */
+  onFilmed?: (shot: number, on: boolean) => void;
   /** told while clips upload, so the screen around it can hold off leaving */
   onBusyChange?: (busy: boolean) => void;
   /** the plan around the shots, saved with the video so the editor keeps it after a reload */
@@ -69,6 +73,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   filmable?: (k: number) => boolean;
   /** false when this person may not build the whole video (they were given single shots) */
   canBuildVideo?: boolean;
+  /** clips on the shots of other posts that share this footage (a test's versions): never placed here by a match */
+  taken?: string[];
 }) {
   const router = useRouter();
   const mayFilm = (k: number) => !filmable || filmable(k);
@@ -78,6 +84,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     const r = placeIntoBeats(bs.map((x, k) => (mayFilm(k) ? x : { ...x, takes: { clips: x.takes?.clips ?? [], chosen: x.takes?.chosen ?? null, skipped: true } })), added);
     return { beats: r.beats.map((x, k) => (mayFilm(k) ? x : bs[k])), placed: r.placed };
   };
+  // Footage another version of this post put on its own shots stays there; a clip this post also has (a shot both keep) is still its own.
+  const theirs = new Set((taken ?? []).filter((id) => !beats.some((b) => b.takes?.clips.includes(id))));
   const [at, setAtState] = useState(0);
   // The shot the person was on, read after the first render so the server and the browser render the same thing.
   useEffect(() => {
@@ -101,6 +109,12 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const takesRef = useRef<HTMLDivElement | null>(null);
   /** The storyboard as it is now, and whether this screen is still open: a long wait never saves an old storyboard. */
   const beatsRef = useRef(beats);
+  // Stop after this clip: a clip being read or uploaded finishes (stopping it halfway would leave a clip with no file).
+  const stopRef = useRef(false);
+  const [stopping, setStopping] = useState(false);
+  /** Clips still to start after the one in progress: the Stop button shows only while there are any. */
+  const [left, setLeft] = useState(0);
+  const [stopNote, setStopNote] = useState<string | null>(null);
   beatsRef.current = beats;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -163,7 +177,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   /** The studio project holding this video's footage: made with the first clip, then kept on the post. */
   const ensureFootage = async (): Promise<string | null> => {
     if (footage) return footage;
-    const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }).catch(() => null);
+    const name = title?.trim() ? `Footage: ${title.trim()}`.slice(0, 120) : undefined;
+    const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(name ? { title: name } : {}) }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
     if (!r?.ok || typeof j?.id !== "string") { setError(j?.error ?? "Couldn't open the footage for this video. Try again."); return null; }
     return j.id as string;
@@ -178,12 +193,17 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     const files = Array.from(list ?? []).filter(isVideoFile);
     if (!files.length || busy) return;
     setBusy("upload"); setError(null); setPlanErr(null);
+    stopRef.current = false; setStopping(false); setStopNote(null);
     const project = await ensureFootage();
     if (!project) { setBusy(null); return; }
     let next = beats;
     const problems: string[] = [];
     const added: FootageClip[] = [];
-    for (const f of files) {
+    let stoppedAt = -1;
+    let uploaded = 0;
+    for (const [n, f] of files.entries()) {
+      if (stopRef.current) { stoppedAt = n; break; }
+      setLeft(files.length - n - 1);
       const step = (p: { stageNote?: string | null; progress?: number }) => setUp((u) => ({ shot, name: f.name, note: p.stageNote ?? u?.note ?? "Reading the clip", progress: p.progress ?? u?.progress ?? 0 }));
       try {
         const r = await registerClipFile(f, project, step);
@@ -193,6 +213,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           break;
         }
         const clip = await uploadClipFile(supabase, r.reg, step);
+        uploaded++;
         if (shot != null) next = next.map((x, i) => (i === shot ? { ...x, takes: addTake(x.takes ?? null, clip.id) } : x));
         else added.push({ id: clip.id, name: clip.name, durationSec: clip.durationSec, width: clip.width, height: clip.height, facts: clip.facts, card: clip.card, transcript: clip.transcript });
       } catch (e) {
@@ -200,6 +221,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       }
     }
     setUp(null);
+    // Counted from the clips that uploaded, not how far the list got (a duplicate or a failed clip isn't added).
+    if (stoppedAt > 0) setStopNote(`Stopped. ${uploaded === 1 ? "1 clip added" : `${uploaded} clips added`}, ${files.length - stoppedAt === 1 ? "1 not started" : `${files.length - stoppedAt} not started`}.`);
+    setStopping(false); setLeft(0);
     // Upload all: each new clip goes to a shot still waiting for footage, by what SOCIA already knows it shows or says,
     // else its name, else the order filmed (lib/guidedFootage.ts; no AI). Shots with a chosen take or skipped are never
     // touched. The person checks and can move any.
@@ -254,7 +278,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       const now = beatsRef.current;
       const open = reopenGuesses(now, guesses);
       const onNow = new Set(now.flatMap((x) => x.takes?.clips ?? []));
-      const toPlace = fresh.filter((c) => ids.has(c.id) && (!onNow.has(c.id) || open.freed.includes(c.id)))
+      const toPlace = fresh.filter((c) => ids.has(c.id) && !theirs.has(c.id) && (!onNow.has(c.id) || open.freed.includes(c.id)))
         .map((c) => ({ id: c.id, name: c.name, durationSec: c.durationSec, width: c.width, height: c.height, facts: c.facts, card: c.card, transcript: c.transcript }));
       if (!toPlace.length) { setPlacedNote("Nothing left to place: every clip is on a shot or already chosen."); return; }
       const r = placeMine(open.beats, toPlace);
@@ -296,7 +320,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const onShots = new Set(beats.flatMap((x) => x.takes?.clips ?? []));
   const waiting = beats.some((x) => !x.takes?.chosen && !x.takes?.skipped);
   /** Clips Match by what's in them would place: footage on no shot yet (when a shot is waiting), and this visit's guesses. */
-  const matchable = (clips ?? []).filter((c) => watchable(c) && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
+  const matchable = (clips ?? []).filter((c) => watchable(c) && !theirs.has(c.id) && ((waiting && !onShots.has(c.id)) || guesses.some((g) => g.clip === c.id)));
   /** Clips in this video's footage SOCIA hasn't watched yet: what one analysis run would look at. */
   const unwatched = (clips ?? []).filter((c) => watchable(c) && !c.card).length;
   const ready = canBuild(shots);
@@ -315,7 +339,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   };
   const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
   const uploading = (shot: number | null) => up && up.shot === shot && (
-    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span></p>
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span>{left > 0 && <>{" "}<Button size="sm" variant="ghost" aria-disabled={stopping} onClick={() => { stopRef.current = true; setStopping(true); }}>{stopping ? "Stopping after this clip" : "Stop after this clip"}</Button></>}</p>
   );
 
   return (
@@ -329,7 +353,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           <input className="sr-only" type="file" accept="video/*" multiple disabled={busy != null} onChange={(e) => { void addFiles(e.target.files, null); e.target.value = ""; }} />
         </label>
         {uploading(null)}
-        <p className="gc-placed" role="status">{placedNote ?? ""}</p>
+        <p className="gc-placed" role="status">{[stopNote, placedNote].filter(Boolean).join(" ")}</p>
         {matchable.length > 0 && (
           <div className="gc-match">
             <Button size="sm" variant="ghost" disabled={busy != null} busy={busy === "match"} onClick={() => void matchByContent()}>
@@ -365,7 +389,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
           <dl className="gc-facts">
             <div><dt><Video size={14} aria-hidden /> What to film</dt><dd>{t.shots[cur].film}</dd></div>
             {(t.shots[cur].move || t.shots[cur].framing || t.shots[cur].camera.length > 0) && (
-              <div><dt><Camera size={14} aria-hidden /> Camera</dt><dd>{[t.shots[cur].move, t.shots[cur].framing].filter(Boolean).join(", ")}{t.shots[cur].camera.length ? ` ${t.shots[cur].camera.join(" ")}` : ""}</dd></div>
+              <div><dt><Camera size={14} aria-hidden /> How to film</dt><dd>{t.shots[cur].camera.length ? t.shots[cur].camera.join(" ") : [t.shots[cur].move, t.shots[cur].framing].filter(Boolean).join(", ")}</dd></div>
             )}
             {b.say && <div><dt>Say</dt><dd>&ldquo;{b.say}&rdquo;</dd></div>}
             {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
@@ -438,6 +462,12 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
                   {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
+            )}
+            {onFilmed && (
+              // Off while footage is saving: that save writes the shots it started from and would drop this mark.
+              <Button size="sm" variant="ghost" aria-pressed={Boolean(b.filmed)} disabled={busy != null} onClick={() => onFilmed(cur, !b.filmed)}>
+                {b.filmed && <Check size={14} aria-hidden />} Mark as filmed
+              </Button>
             )}
             {!takes?.skipped && (
               <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward size={14} aria-hidden /> Skip this shot</Button>

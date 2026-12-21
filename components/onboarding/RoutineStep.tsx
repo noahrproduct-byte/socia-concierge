@@ -8,6 +8,7 @@
 // picks up at the first question without an answer. Nothing is preselected:
 // an answer here is always one the person gave.
 import { useEffect, useState } from "react";
+import { pinHeaders } from "@/lib/workspacePin";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import {
   CONTENT_FORMATS, CREATION_STYLES, FILM_TIMES, MAX_FILM_MINUTES, POST_DAYS, PUBLISH_MODES, ROUTINE_QUESTIONS, WEEKDAYS,
@@ -19,7 +20,8 @@ import { Choices } from "@/components/growth/GrowthFields";
 import SioSays from "@/components/sio/SioSays";
 import type { SioExpression } from "@/components/sio/Sio";
 
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// Inside the app (Settings) a save names the workspace its page was loaded for (lib/workspacePin.ts).
+const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: JSON.stringify(body) });
 const dayName = (d: Weekday) => WEEKDAYS.find((x) => x.id === d)!.name;
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] ?? "");
 

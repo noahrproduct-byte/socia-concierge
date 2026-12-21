@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, MapPin } from "lucide-react";
 import { Button } from "@/components/system";
 import { PLACE_MAX_PHOTOS, type Place } from "@/lib/place";
+import { pinHeaders } from "@/lib/workspacePin";
 import "./place.css";
 
 const EDGE = 1280;
@@ -43,11 +44,14 @@ export default function PlaceScan({ variant = "full", onScanned }: {
   const [busy, setBusy] = useState<"scan" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  // The workspace this scan was loaded from (lib/workspacePin.ts).
+  const pin = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     fetch("/api/brand/place").then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!alive) return;
+      pin.current = typeof j?.workspace === "string" ? j.workspace : null;
       setPlace((j?.place as Place | null) ?? null);
       setCanEdit(Boolean(j?.canEdit));
       setLoaded(true);
@@ -63,7 +67,7 @@ export default function PlaceScan({ variant = "full", onScanned }: {
     setError(null);
     const photos = (await Promise.all(list.map(shrink))).filter((p): p is string => Boolean(p));
     if (!photos.length) { setBusy(null); setError("SOCIA couldn't open these photos. Try JPEG or PNG photos."); return; }
-    const res = await fetch("/api/brand/place", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ photos }) }).catch(() => null);
+    const res = await fetch("/api/brand/place", { method: "POST", headers: { "content-type": "application/json", ...pinHeaders(pin.current) }, body: JSON.stringify({ photos }) }).catch(() => null);
     const j = res ? await res.json().catch(() => null) : null;
     setBusy(null);
     if (!res?.ok || !j?.place) { setError((j?.error as string) ?? "SOCIA couldn't read the photos. Try again."); return; }
@@ -74,9 +78,9 @@ export default function PlaceScan({ variant = "full", onScanned }: {
   const remove = async () => {
     setBusy("remove");
     setError(null);
-    const res = await fetch("/api/brand/place", { method: "DELETE" }).catch(() => null);
+    const res = await fetch("/api/brand/place", { method: "DELETE", headers: pinHeaders(pin.current) }).catch(() => null);
     setBusy(null);
-    if (!res?.ok) { setError("Couldn't remove it. Try again."); return; }
+    if (!res?.ok) { setError((res?.status === 409 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null) ?? "Couldn't remove it. Try again."); return; }
     setPlace(null);
   };
 

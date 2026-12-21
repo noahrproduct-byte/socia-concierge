@@ -66,6 +66,8 @@ import type { UsageSnapshot } from "@/lib/entitlements";
 import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
+import VersionsDialog, { browserZone, type VersionTest } from "@/components/plan/VersionsDialog";
+import { canMakeVersions, cannotVersion, isOut, mergeVersions, usableDays, type PostVersion } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
@@ -75,7 +77,7 @@ import { refResult } from "@/lib/trendSignals";
 import ContentIdeas from "@/components/plan/ContentIdeas";
 import VideoWorkspace from "@/components/plan/VideoWorkspace";
 import { workspacePostId } from "@/lib/videoWorkspace";
-import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
+import { PlanTrack, beatsLength, builtOn } from "@/components/plan/PostFocus";
 import { clock as shotClock, noteParts } from "@/lib/shotDetail";
 import { FilmNotes } from "@/components/plan/ShotPlan";
 import { planStage, planStatus, postBuilderHref } from "@/lib/planStage";
@@ -96,6 +98,8 @@ import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
+import WeekList from "@/components/plan/WeekList";
+import { weekCounts, weekRows } from "@/lib/plannerWeek";
 import { reviewPlan } from "@/lib/planReview";
 import { actionCredits } from "@/lib/credits/config";
 import { plainRead, plainReason, postNames } from "@/lib/plainReason";
@@ -168,7 +172,14 @@ function MiniAvatar({ c }: { c: PlanCompetitor }) {
 const OPEN_KEY = "socia.plan.open";
 const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
 
+/** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
+function FoldIf({ on, label, children }: { on: boolean; label: string; children: ReactNode }) {
+  if (!on) return <>{children}</>;
+  return <details className="pl-more pf-allshots"><summary>{label}</summary>{children}</details>;
+}
+
 /** `initial` opens with a plan already on screen (the dev lab's fixture). */
+
 export default function ContentPlanClient({ context, canSchedule = true, initial = null }: { context: PlanContext; canSchedule?: boolean; initial?: { data: Deliverable; id: string | null } | null }) {
   const [form, setForm] = useState<GenerateInput>(context.prefill);
   const [loading, setLoading] = useState(false);
@@ -555,11 +566,11 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
 
         {/* plan stage */}
         <section className="cpl-stage">
-          {/* One video at a time, above the week (components/plan/ContentIdeas.tsx); Help me make a video takes the week's place until Back. */}
+          {/* One video at a time (components/plan/ContentIdeas.tsx): above the empty state, under the week once a plan is open; Help me make a video takes the week's place until Back. */}
           {videoWs ? (
             <VideoWorkspace onBack={closeVideoWs} niche={context.profile.niche} brandKey={context.brandKey} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
               onPlanSaved={(items) => setResult((r) => (r ? { ...r, data: { ...r.data, weeklyPlan: items as typeof r.data.weeklyPlan } } : r))} />
-          ) : locked ? null : <ContentIdeas onMakeVideo={() => openVideoWs(null)} />}
+          ) : (!result || loading) && !locked ? <ContentIdeas onMakeVideo={() => openVideoWs(null)} /> : null}
           {videoWs ? null : loading ? (
             <div className="sp-start" role="status"><span className="cpl-btn-spin" aria-hidden /> Writing the first day&apos;s idea</div>
           ) : result?.id && stillBuilding(result.data) ? (
@@ -688,6 +699,8 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
               )}
             </div>
           )}
+          {/* With a plan open, the week comes first and one-off ideas sit under it (docs/plans/planner-redesign.md). */}
+          {!videoWs && result && !loading ? <ContentIdeas onMakeVideo={() => openVideoWs(null)} /> : null}
         </section>
       </div>
     </div>
@@ -733,6 +746,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const wholeMine = (itemId: string | undefined) => mineOn(itemId).some((t) => t.shot < 0);
   // A shot handed to someone else stays theirs, even for the person filming the whole video.
   const takenByOthers = (itemId: string | undefined, k: number) => (team.state?.tasks ?? []).some((t) => t.itemId === itemId && t.shot === k && t.assigneeId !== me);
+  // Footage on the owner's or an admin's plan (Noah, 2026-12-21, "Combine both"): while nothing on it is handed out a
+  // Member films every post (lib/planEditRole.ts); once something is, only what was handed to them. Unknown until the
+  // tasks load, so nothing is offered before then; the server checks again (app/api/plans PATCH).
+  const footageLocked = locked && (team.state ? (team.state.tasks ?? []).length > 0 : true);
   // Times are SOCIA's, from the audience data, never the model's guess. The
   // same rule the Calendar uses, so the two never disagree.
   const aud = useMemo(() => buildAudience(posts), [posts]);
@@ -753,6 +770,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
         const j = await res.json().catch(() => ({}));
         setSaveNote(res.ok ? `${p.day} updated and saved to this plan.` : j.error ?? "Applied on screen, but the plan could not be saved.");
+        // Refused on purpose (a Member can't change the plan): the plan as saved goes back on screen.
+        if (res.status === 403 && j.refusedPlan && Array.isArray(j.plan?.data?.weeklyPlan)) onUpdate({ ...data, weeklyPlan: j.plan.data.weeklyPlan as Deliverable["weeklyPlan"] });
       } catch { setSaveNote("Applied on screen, but the plan could not be saved."); }
     } else setSaveNote(`${p.day} updated on screen. Generate or open a saved plan to keep changes.`);
     return true;
@@ -791,16 +810,39 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [making, setMaking] = useState<number | null>(null);
   const [animatingWeek, setAnimatingWeek] = useState(false);
-  // The post shown in full (its index in the saved plan); the first of the week until one is chosen.
+  /** The post being made into versions (lib/planVersions.ts), and the running tests it could join. */
+  const [versioning, setVersioning] = useState<string | null>(null);
+  const testsFor = (post: Deliverable["weeklyPlan"][number], i: number): VersionTest[] => (!planId || !post.id || cannotVersion(post) || isOut(itemOutcome(i)?.state) ? [] : (strategy?.experiments ?? []).filter(canMakeVersions).filter((e) => !post.experiment || post.experiment === e.id));
+  // The post opened under its row in the week list (its index in the saved plan); -1 while the list is closed.
   const [focus, setFocus] = useState(-1);
   // The video left open in this plan is the one shown on the way back.
   useEffect(() => {
     if (!planId) return;
-    try { const v = Number(localStorage.getItem(focusKey(planId))); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
+    // Only a post the person opened before: with nothing stored the week starts as a closed list.
+    try { const raw = localStorage.getItem(focusKey(planId)); const v = raw === null ? NaN : Number(raw); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
   }, [planId]);
   const pickFocus = (i: number) => {
     setFocus(i);
     if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
+  };
+  /**
+   * Adds accepted versions on the server, to the plan as it is stored now. The screen keeps its own copy, changes not
+   * saved yet included, and takes from the answer only the post's test mark and its versions. Null once saved, else
+   * what went wrong (and the days really free, when that was it).
+   */
+  const saveVersions = async (itemId: string, test: VersionTest, own: string, versions: PostVersion[], days: string[]): Promise<{ error: string; days?: string[] } | null> => {
+    try {
+      const r = await fetch("/api/plan/versions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId, itemId, experimentId: test.id, version: own, versions, days, zone: browserZone() }) });
+      const j = (await r.json().catch(() => null)) as { error?: string; days?: string[]; post?: Deliverable["weeklyPlan"][number]; items?: Deliverable["weeklyPlan"]; added?: number } | null;
+      if (!r.ok || !j?.post || !Array.isArray(j.items)) return { error: j?.error ?? "The versions couldn't be saved. Try again.", ...(Array.isArray(j?.days) ? { days: j.days } : {}) };
+      onUpdate({ ...data, weeklyPlan: mergeVersions(latestPlan.current, j.post, j.items) });
+      const mine = j.items.filter((x) => x.experiment === test.id && versions.some((v) => v.key === x.version));
+      const on = mine.map((x) => x.day).join(" and ");
+      setSaveNote(!j.added ? `These versions were already in your plan${on ? `: ${on}` : ""}.` : `${mine.length === 1 ? "The version is" : "The versions are"} in your plan: ${on}.`);
+      return null;
+    } catch {
+      return { error: "SOCIA couldn't confirm that the versions were saved. Try again, or reload the page to see if they are in your plan." };
+    }
   };
   const persist = async (weeklyPlan: Deliverable["weeklyPlan"], ok: string): Promise<boolean> => {
     onUpdate({ ...data, weeklyPlan });
@@ -815,6 +857,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         const fresh = (list?.plans as { id: string; data: Deliverable }[] | undefined)?.find((p) => p.id === planId);
         if (fresh) onUpdate({ ...data, weeklyPlan: fresh.data.weeklyPlan });
         return false;
+      }
+      // A Member's change to the plan itself is refused on purpose (lib/planEditRole.ts): the plan comes back as saved
+      // (their footage kept), and the screen shows that, so no later save carries the refused change again.
+      // A footage save that was kept counts as saved (the shot shows it), though the rest of the change was refused.
+      if (res.status === 403 && j.refusedPlan && Array.isArray(j.plan?.data?.weeklyPlan)) {
+        onUpdate({ ...data, weeklyPlan: j.plan.data.weeklyPlan as Deliverable["weeklyPlan"] });
+        return j.kept === true;
       }
       // Refused on purpose (a video still scheduled to publish can't be marked posted): only that mark comes off the
       // screen, and the plan as it is now (with any other change made meanwhile) is saved again without it.
@@ -1066,7 +1115,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
@@ -1132,8 +1181,19 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             </div>
           )}
           {weekIdx.length > 0 && (() => {
-            // One post at a time: the week as a strip, the chosen post in full below it.
-            const i = weekIdx.includes(focus) ? focus : weekIdx[0];
+            // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome);
+            // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
+            const whenOf = (k: number) => {
+              const o = itemOutcome(k);
+              const at = o && !o.manual && o.state !== "unscheduled" ? o.scheduledAt : null;
+              if (at && !Number.isNaN(new Date(at).getTime())) return new Date(at).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+              const it = data.weeklyPlan[k]; const t = timeFor(it);
+              return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
+            };
+            // Moving between posts with the card's arrows: focus follows to the newly opened row, never to the page.
+            const goTo = (k: number) => { pickFocus(k); requestAnimationFrame(() => { const el = document.getElementById(`wl-row-${k}`); el?.focus(); el?.scrollIntoView({ block: "nearest" }); }); };
+            const card = (i: number) => {
             const post = data.weeklyPlan[i];
             const pos = weekIdx.indexOf(i);
             const when = timeFor(post);
@@ -1142,27 +1202,15 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const basis = builtOn(post.ref);
             const calState = itemOutcome(i)?.state ?? null;
             const stage = planStage(post, calState);
-            const stripItems: StripItem[] = weekIdx.map((k) => {
-              const it = data.weeklyPlan[k];
-              return {
-                index: k,
-                day: weekdayOf(it.day).slice(0, 3),
-                time: timeFor(it),
-                title: it.title ?? it.hook,
-                animated: Boolean(it.animated),
-                state: it.decision?.status === "rejected" ? "rejected" : it.decision?.status === "approved" ? "approved" : onCalendar(k) ? "calendar" : null,
-                stage: planStage(it, itemOutcome(k)?.state),
-                status: planStatus(it, itemOutcome(k)?.state),
-              };
-            });
+            // Guided Creation is the one filming view when it shows; the storyboard then folds into All shots.
+            const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
-              <>
-                <WeekStrip items={stripItems} selected={i} onSelect={pickFocus} />
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
                     {!post.posted && <span className={`pf-pill pf-status is-${planStatus(post, calState).toLowerCase().replace(/\s+/g, "-")}`}>{planStatus(post, calState)}</span>}
+                    {(() => { const v = post.version && strategy?.experiments.find((e) => e.id === post.experiment)?.versions?.find((x) => x.key === post.version); return v ? <span className="pf-pill">Test version: {v.label}</span> : null; })()}
                     <DecisionTag item={post} />
                     <OutcomeTags o={itemOutcome(i)} />
                     {basis && (post.ref?.url
@@ -1246,13 +1294,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <Fold folded={Boolean(post.posted)}>
                   {/* Guided Creation: each shot takes its footage, then the video is built from it (Noah, 2026-12-10). */}
                   {/* Filmed or edited outside SOCIA (the person's own mark): the shots aren't asked for; footage is optional. */}
-                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && post.made && !openShots.has(i) && (!locked || mineOn(post.id).length > 0) && (
+                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && post.made && !openShots.has(i) && (!footageLocked || mineOn(post.id).length > 0) && (
                     <p className="pf-filmed-note">
                       You marked this {post.made.step}. Add its footage here only if you want SOCIA to edit it.
                       <Button size="sm" variant="ghost" onClick={() => setOpenShots((x) => new Set(x).add(i))}>Add footage</Button>
                     </p>
                   )}
-                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)) && (!locked || mineOn(post.id).length > 0) && (
+                  {guided && post.beats && (!footageLocked || mineOn(post.id).length > 0) && (
                     <>
                     {post.id && post.id === workspacePost && onOpenWorkspace && (
                       <div className="cpl-ws-return">
@@ -1267,18 +1315,22 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       built={post.built}
                       resumeKey={post.id}
                       planIds={{ planId, postId: post.id ?? null }}
+                      taken={post.footage ? data.weeklyPlan.filter((d, j) => j !== i && d.footage === post.footage).flatMap((d) => (d.beats ?? []).flatMap((x) => x.takes?.clips ?? [])) : undefined}
                       // Only what the person typed for this post goes as their words (PlanItem.words); SOCIA's titles go as the plan.
                       idea={post.words ?? ""}
+                      title={post.title || post.hook}
                       direction={post.direction}
                       editing={post.editing}
                       // On a locked plan only the viewer's own shots take footage, and only the whole video's person builds it.
-                      filmable={locked ? (k) => mineOn(post.id).some((t) => t.shot === k) || (wholeMine(post.id) && !takenByOthers(post.id, k)) : undefined}
-                      canBuildVideo={!locked || wholeMine(post.id)}
+                      filmable={footageLocked ? (k) => mineOn(post.id).some((t) => t.shot === k) || (wholeMine(post.id) && !takenByOthers(post.id, k)) : undefined}
+                      canBuildVideo={!footageLocked || wholeMine(post.id)}
+                      onFilmed={(k, on) => void markShot(i, k, on)}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
                     />
                     </>
                   )}
                   {post.beats?.length ? (
+                    <FoldIf on={guided} label="All shots">
                     <DrawStoryboard
                       key={`${i}-${post.id ?? ""}`}
                       beats={post.beats}
@@ -1291,9 +1343,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         editing: post.editing,
                         filmLike: post.animated ? undefined : post.filmLike,
                         filmRef: post.animated ? null : post.filmRef,
-                        onFilmed: post.animated || post.decision?.status === "rejected" || (locked && !wholeMine(post.id)) ? undefined : (k, on) => markShot(i, k, on),
+                        onFilmed: post.animated || post.decision?.status === "rejected" || (footageLocked && !wholeMine(post.id)) ? undefined : (k, on) => markShot(i, k, on),
                       }}
                     />
+                    </FoldIf>
                   ) : !post.animated ? (
                     // A filmed post written before plans had shots: its direction and example Reel, as written.
                     <FilmNotes filming={noteParts(post.direction).map((n) => ({ text: n.text, shot: n.shot, last: n.last ?? null, ...(n.list ? { list: n.list } : {}) }))} editing={[]} filmLike={post.filmLike} filmRef={post.filmRef} />
@@ -1374,6 +1427,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                           {post.made && !post.animated && <MenuItem onClick={() => void persist(withItem(i, { made: undefined }), `${post.day} is back to not filmed.`)}>{post.made.step === "edited" ? "Not made yet" : "Not filmed yet"}</MenuItem>}
                           {calState !== "published" && <MenuItem onClick={() => setPostingIdx(i)}>Already posted</MenuItem>}
                           <MenuItem onClick={() => setImproving(i)}>Improve the idea</MenuItem>
+                          {testsFor(post, i).length > 0 && <MenuItem onClick={() => setVersioning(post.id!)}>Make versions to test</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setEditing(i)}>Replace the idea or move its day</MenuItem>}
                           {!post.decision && stage < 4 && <MenuItem onClick={() => setRejecting(i)}>Skip it</MenuItem>}
                         </MenuContent>
@@ -1382,14 +1436,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     )}
                     {post.decision?.status === "approved" && <span className="pi-hint">On the <Link href="/plan/calendar" className="s-link">Calendar</Link> as a draft.</span>}
                     <span className="pf-actions-end">
-                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => pickFocus(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
+                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => goTo(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
                       <span className="pf-count">{pos + 1} of {weekIdx.length}</span>
-                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => pickFocus(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
+                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => goTo(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
                 </article>
-              </>
             );
+            };
+            const open = weekIdx.includes(focus) ? focus : -1;
+            return <WeekList rows={rows} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={(k) => pickFocus(k === open ? -1 : k)} renderOpen={card} />;
           })()}
           {!locked && <Button className="pi-add" size="sm" onClick={() => setEditing("new")}><Plus size={13} aria-hidden /> Add your own idea</Button>}
           {planId && animatingWeek && (
@@ -1407,6 +1463,20 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                 hasProject={Boolean(it.footage)}
                 onClose={() => setImproving(null)}
                 onAccept={async (p) => (await persist(withItem(improving, { title: p.title || it.title, hook: p.hook, concept: p.concept, ...(p.direction ? { direction: p.direction } : {}), ...(p.editing ? { editing: p.editing } : {}), ...(p.beats ? { beats: mergeBeats(it.beats, p.beats) } : {}) }), `${it.day} has the new version.`)) || !planId}
+              />
+            );
+          })()}
+          {planId && versioning != null && (() => {
+            const i = data.weeklyPlan.findIndex((d) => d.id === versioning), it = data.weeklyPlan[i], tests = it ? testsFor(it, i) : [];
+            return tests.length > 0 && (
+              <VersionsDialog
+                planId={planId}
+                plan={data.weeklyPlan}
+                post={it}
+                tests={tests}
+                days={usableDays(data.weeklyPlan, [], createdAt)}
+                onClose={() => setVersioning(null)}
+                onAccept={(test, own, versions, days) => saveVersions(versioning, test, own, versions, days)}
               />
             );
           })()}

@@ -53,7 +53,7 @@ export default function InstagramSettingsForm({
             const hint = fitHint(f, media);
             return (
               <label key={f} className={`cp-radio${s.format === f ? " on" : ""}${hint ? " off" : ""}`}>
-                <input type="radio" name={`ig-format-${dest.key}`} value={f} checked={s.format === f} disabled={Boolean(hint)} onChange={() => set({ format: f })} />
+                <input type="radio" name={`ig-format-${dest.key}`} value={f} checked={s.format === f} disabled={Boolean(hint)} onChange={() => set(f === "reel" ? { format: f } : { format: f, trial: null })} />
                 <span>{spec.label}</span>
                 {hint && <small>{hint}</small>}
               </label>

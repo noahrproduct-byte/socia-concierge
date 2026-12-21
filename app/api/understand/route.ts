@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 import { createClient } from "@/lib/supabase/server";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { resolveContext, brandWorkspace, can, forbiddenCopy } from "@/lib/context";
@@ -28,6 +29,9 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const ctx = await resolveContext(supabase, user.id);
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  // A save from a page that was showing another workspace is refused (lib/workspacePin.ts).
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   // Onboarding watches the read happen: each real step is sent as it starts and
   // ends, then the same answer the plain call gives (as the last line).
   if (new URL(req.url).searchParams.get("stream") === "1") {

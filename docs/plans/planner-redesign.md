@@ -1,0 +1,65 @@
+# Planner redesign (brief 2026-12-21)
+
+Branch `planner-redesign`. Separate from the research and Phase 1 bug-fix work. No merge or deploy without Noah. No spending.
+
+## Audit (lab, 390 px, 3-video plan)
+
+What a person sees today, top to bottom:
+
+1. Page header, account line, New plan and settings.
+2. Content ideas (two big buttons).
+3. "This week: 3 videos", then the plan summary (PR #638).
+4. A horizontal strip of day chips (one per post).
+5. One post card, 1,700 px tall on a phone. It shows:
+   - day, time, platform, format, length;
+   - a four-step chip;
+   - title, a primary action, goal, audience, duration, the ask and the hook;
+   - the storyboard with a three-way switch (Storyboard, Timeline, Shot list), four shot tiles, then the open shot's what, how, framing, on-screen text and editing note;
+   - previous and next shot, then three icon tabs (about this post), More, and previous and next post.
+6. Plan section tabs (overview, audit, strategy, competitors, week).
+7. "Your plan" again, further down.
+
+37 controls are visible on one screen of a 3-video plan.
+
+| Problem | Where |
+|---|---|
+| The same shots shown three ways (storyboard tiles, timeline, shot list), plus the open shot's detail and Guided Creation's own shot stepper | ShotPlan.tsx, GuidedShots.tsx |
+| Only one post is visible at a time; the rest hide behind small horizontal chips | pf-strip in ContentPlanClient.tsx |
+| Two status vocabularies: the Planner chip (lib/planStage.ts) against Home's six words (lib/contentStatus.ts), plus "approved" in the summary | PlanSummary, pf-card, TodayPlan |
+| Editing notes, goal, evidence and filming all inside the same card | pf-card |
+| The plan appears twice (the week, and "Your plan" below) | ContentPlanClient + dash-plan |
+| No assignee anywhere | team assignments are PR #646 (other session, open) |
+
+Useful and kept: the per-shot what, how and script (AI filming instructions); Guided Creation's upload per shot, takes, play and Move; Approve plan; the editor hand-off; the Calendar link; Ask SOCIA; the audit, strategy and competitor tabs.
+
+## Proposal
+
+**One vocabulary.** Every status on the Planner comes from `lib/contentStatus.ts`, the same words as Home: Needs footage, Ready to create, In creation, Ready for approval, Scheduled, Published, Skipped, Didn't go out.
+
+**The week (main Planner).**
+- Top: "Week of Dec 21" and four counts (planned, needs footage, ready to edit or approve, scheduled or posted). Then SOCIA's one line and one primary action (Approve plan while it waits, otherwise the most urgent item's next step).
+- Then a single-column list, one row per post: title, day and time, status, assignee (when #646 lands), "2 of 5 shots filmed", and one action (Open).
+- No storyboard and no editing notes in the list.
+
+**The video (opened from a row).** A full page on a phone and a wide panel on desktop. In order:
+- Primary: title, purpose, audience, hook, date, status.
+- Filming: one shot at a time (Shot 1 of 5, its name, length, what to film, how to film, script), with Upload footage and Mark as filmed. A progress row of shot dots doubles as navigation. This is Guided Creation's stepper, reused, so uploads keep their shot.
+- Collapsed below: All shots (the shot list), Editing notes, Why SOCIA picked this. The storyboard and timeline views move into All shots instead of competing at the top.
+- One primary action at the bottom: the next step from `nextAction`, such as Upload footage, Open the editor or Approve.
+
+**Teams (after PR #646 merges).** A "Your tasks" list at the top of the Planner for a member, built from the assignments on plan posts and shots. An owner sees an "Assign" control on the video page and on each shot. No new task system; the plan post and its shots stay the source.
+
+**Mobile first.** Single column, 44 px targets, no horizontal strips, a sticky bottom bar holding the one primary action on the video page, and camera-roll upload from the shot. Checked at 320, 375, 390 and 430 px.
+
+## Phases
+
+1. **Week overview and list** (no backend change): counts, one action, post rows with the shared statuses, the chip strip gone, and a row opening the existing post card. Status: built (commit 0c9dc0fe).
+2. **Video page**: the new order, Guided Creation's stepper as the filming area, the three views folded into All shots, and editing and evidence collapsed. Status: built (09915a2e): Guided Creation is the one filming view, the storyboard, timeline and shot list fold under All shots, Mark as filmed is on each shot. Not yet: a sticky bottom action bar.
+3. **Mobile pass**: bottom action bar and checks at four widths. Status: checked at 320, 375, 390, 430 and 1024 px in the lab with no page-wide horizontal scroll; the bottom bar is still to do.
+4. **Teams**: Your tasks and the assign controls, on #646's data. Waits for #646. Status: blocked on #646.
+5. **Checks**: tests, types, lint, browser on desktop and phone, screenshots, regressions in upload, editor, Calendar and approval. Status: to do.
+
+## Known gaps (after review, 2026-12-21)
+
+- The Planner reads each post's Calendar entry, but not two things Home also reads: the post the editor saved for a built video when it has no plan link (`studio_builds.post_id`), and team approvals sent back (`post_approvals`). Until the outcomes read carries them, a built video saved without a plan link shows "In creation" on the Planner and "Ready for approval" or "Scheduled" on Home, and a team approval sent back shows "Ready for approval" on the Planner and "In creation" on Home. The folded storyboard's own Mark as filmed is not disabled during a footage save (unchanged from before; now folded away). Fix: add both to the plan outcomes loader, the same reads `lib/todayContent.ts` does.
+- Rows show no status until the Calendar is read, and none if that read fails (the plan summary says so).

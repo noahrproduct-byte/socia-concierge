@@ -18,7 +18,7 @@ vi.mock("@/lib/context", () => ({
 vi.mock("@/lib/postingStreakLoad", () => ({ syncPostingTarget: async () => undefined }));
 
 const { POST } = await import("./route");
-const save = (body: unknown) => POST(new Request("https://sociaos.com/api/profile", { method: "POST", body: JSON.stringify(body) }));
+const save = (body: unknown, pin?: string) => POST(new Request("https://sociaos.com/api/profile", { method: "POST", headers: pin ? { "x-socia-workspace": pin } : {}, body: JSON.stringify(body) }));
 
 beforeEach(() => {
   readFails = false;
@@ -52,5 +52,30 @@ describe("saving brand details", () => {
     await save({ brand_detail: { voice: "Casual" } });
     const w = writes()[0];
     expect((w.payload as { brand_detail: unknown }).brand_detail).toMatchObject({ voice: "Casual", backgroundAi: { off: true } });
+  });
+});
+
+// A page left open after the account was switched to another workspace must not save its brand into that one
+// (lib/workspacePin.ts): on 2026-11-24 a pizzeria's website read was saved as the Socia workspace's brand this way.
+describe("a brand save from a page that was showing another workspace", () => {
+  it("is refused, and writes nothing", async () => {
+    brandWs = { id: "w-socia", brand_detail: {} };
+    const r = await save({ brand_detail: { website: "https://salvopizza.com/" } }, "w-salvos");
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as { code: string }).code).toBe("workspace_changed");
+    expect(writes()).toEqual([]);
+  });
+
+  it("is saved when the page was showing this workspace", async () => {
+    brandWs = { id: "w-socia", brand_detail: {} };
+    const r = await save({ brand_detail: { voice: "Casual" } }, "w-socia");
+    expect(r.status).toBe(200);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("never blocks the person's own theme, which belongs to no workspace", async () => {
+    brandWs = { id: "w-socia", brand_detail: {} };
+    const r = await save({ appearance: "dark" }, "w-salvos");
+    expect(r.status).toBe(200);
   });
 });

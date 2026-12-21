@@ -280,7 +280,8 @@ const EDIT_VERB = /^(cut|trim|speed|ramp|hold|start|end|open|close|transition|ju
 export function shotPlanText(beats: PlanBeat[], post: { direction?: string; editing?: string }): ShotPlanText {
   const shots: ShotDetail[] = beats.map((b) => {
     const { film, onScreen } = splitOnScreen(b.show);
-    return { film, move: null, framing: null, camera: [], onScreen, words: b.say?.trim() || null, editing: [], audio: [] };
+    // The shot's own "how to film" sentence (plans from 2026-12-21) comes first; older plans have only the direction.
+    return { film, move: null, framing: null, camera: b.how?.trim() ? [b.how.trim()] : [], onScreen, words: b.say?.trim() || null, editing: [], audio: [] };
   });
   const filming: WholeNote[] = [];
   const editing: WholeNote[] = [];

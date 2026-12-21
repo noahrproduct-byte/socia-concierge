@@ -1,63 +1,13 @@
 "use client";
 
-// The week's posts one at a time (Noah, 2026-11-14, after a reference that
-// shows one post as a storyboard): a strip of the week's days to move
-// between posts; the chosen post's shots are ShotPlan.tsx. Pure presentation; the
-// Content Plan report (components/ContentPlanClient.tsx) owns the data and
-// the actions.
-import { Check, Film, Video, X } from "lucide-react";
+// A planned post's progress track and helpers for its card (the week itself is components/plan/WeekList.tsx since
+// the Planner redesign, docs/plans/planner-redesign.md). Pure presentation; the Content Plan report
+// (components/ContentPlanClient.tsx) owns the data and the actions.
+import { Check } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import type { ReelRef } from "@/lib/trendSignals";
 import { PLAN_STEPS, type PlanStage, type PlanStatus } from "@/lib/planStage";
 import "./plan-flow.css";
-
-export type StripItem = {
-  index: number;
-  /** Mon, Tue... */
-  day: string;
-  time: string | null;
-  title: string;
-  animated: boolean;
-  state: "approved" | "rejected" | "calendar" | null;
-  /** How many of plan, film, edit, post are done. */
-  stage?: PlanStage;
-  /** Where it is, in one word (lib/planStage.ts planStatus). */
-  status?: PlanStatus;
-};
-
-export function WeekStrip({ items, selected, onSelect }: { items: StripItem[]; selected: number; onSelect: (index: number) => void }) {
-  return (
-    <div className="pf-strip" role="tablist" aria-label="This week's posts">
-      {items.map((it) => {
-        const on = it.index === selected;
-        return (
-          <button
-            key={it.index}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            className={`pf-chip${on ? " on" : ""}${it.state === "rejected" ? " off" : ""}`}
-            onClick={() => onSelect(it.index)}
-          >
-            <span className="pf-chip-top">
-              <b>{it.day}</b>
-              {it.time && <small>{it.time}</small>}
-              {it.state === "approved" || it.state === "calendar" ? <Check size={12} aria-label="On the Calendar" /> : it.state === "rejected" ? <X size={12} aria-label="Turned down" /> : null}
-            </span>
-            <span className="pf-chip-kind">
-              {it.animated ? <Film size={11} aria-hidden /> : <Video size={11} aria-hidden />} {it.animated ? "Animated" : "On camera"}
-            </span>
-            <span className="pf-chip-title">{it.title}</span>
-            {it.status && <small className={`pf-chip-status${it.status === "Posted" ? " is-posted" : ""}`}>{it.status}</small>}
-            {it.stage && it.state !== "rejected" && (
-              <span className="pl-dots" role="img" aria-label={`Step ${it.stage} of 4: ${PLAN_STEPS[it.stage - 1]}`}>{PLAN_STEPS.map((_, k) => <i key={k} className={k < it.stage! ? "on" : undefined} />)}</span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 /** A shot's picture when "Draw the storyboard" has run (components/plan/DrawStoryboard.tsx): a link to the drawing, or still drawing. */
 export type ShotFrame = { url: string | null; drawing: boolean };

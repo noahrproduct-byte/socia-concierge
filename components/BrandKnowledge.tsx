@@ -7,7 +7,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Globe, Plus, X } from "lucide-react";
 import { Button, Field, IconButton, Input, Textarea } from "@/components/system";
-import { MAX_FACTS, MAX_OFFERINGS, type BrandKnowledge as Knowledge, type Offering } from "@/lib/brandKnowledge";
+import { MAX_FACTS, MAX_OFFERINGS, readFromAnotherSite, type BrandKnowledge as Knowledge, type Offering } from "@/lib/brandKnowledge";
+import { pinHeaders } from "@/lib/workspacePin";
 import "./brandKnowledge.css";
 
 type Saved = "idle" | "saving" | "saved" | "error";
@@ -18,6 +19,8 @@ export default function BrandKnowledge({ intro }: { intro?: string }) {
   const [loaded, setLoaded] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [website, setWebsite] = useState("");
+  // The brand's website as saved, apart from what is being typed in the box.
+  const [savedSite, setSavedSite] = useState<string | null>(null);
   const [summary, setSummary] = useState("");
   const [offerings, setOfferings] = useState<Offering[]>([]);
   const [facts, setFacts] = useState("");
@@ -27,6 +30,8 @@ export default function BrandKnowledge({ intro }: { intro?: string }) {
   const [saved, setSaved] = useState<Saved>("idle");
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The workspace this list was loaded from: every save names it, so a page left open never writes to another brand.
+  const pin = useRef<string | null>(null);
 
   const fill = (k: Knowledge | null) => {
     setSummary(k?.summary ?? "");
@@ -39,8 +44,10 @@ export default function BrandKnowledge({ intro }: { intro?: string }) {
     let alive = true;
     fetch("/api/brand/knowledge").then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!alive) return;
+      pin.current = typeof j?.workspace === "string" ? j.workspace : null;
       fill((j?.knowledge as Knowledge | null) ?? null);
       setWebsite((j?.website as string | null) ?? "");
+      setSavedSite((j?.website as string | null) ?? null);
       setCanEdit(Boolean(j?.canEdit));
       setLoaded(true);
     }).catch(() => alive && setLoaded(true));
@@ -59,7 +66,13 @@ export default function BrandKnowledge({ intro }: { intro?: string }) {
         offerings: offerings.filter((o) => o.name.trim()),
         facts: facts.split("\n").map((f) => f.trim()).filter(Boolean),
       };
-      const res = await fetch("/api/brand/knowledge", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ knowledge }) }).catch(() => null);
+      const res = await fetch("/api/brand/knowledge", { method: "PUT", headers: { "content-type": "application/json", ...pinHeaders(pin.current) }, body: JSON.stringify({ knowledge }) }).catch(() => null);
+      // A save refused because the account moved to another workspace says so; it must not look like a retry would help.
+      if (res?.status === 409) {
+        setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Nothing was saved. Reload the page, then make the change again.");
+        setSaved("idle");
+        return;
+      }
       setSaved(res?.ok ? "saved" : "error");
     }, 1200);
     return () => { if (timer.current) clearTimeout(timer.current); };
@@ -73,17 +86,18 @@ export default function BrandKnowledge({ intro }: { intro?: string }) {
   const read = async () => {
     setReading(true);
     setError(null);
-    const res = await fetch("/api/brand/knowledge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ website }) }).catch(() => null);
+    const res = await fetch("/api/brand/knowledge", { method: "POST", headers: { "content-type": "application/json", ...pinHeaders(pin.current) }, body: JSON.stringify({ website }) }).catch(() => null);
     const j = res ? await res.json().catch(() => null) : null;
     setReading(false);
     if (!res?.ok || !j?.knowledge) { setError((j?.error as string) ?? "SOCIA couldn't read the website. Try again."); return; }
     dirty.current = false;
     fill(j.knowledge as Knowledge);
-    if (typeof j.website === "string") setWebsite(j.website);
+    if (typeof j.website === "string") { setWebsite(j.website); setSavedSite(j.website); }
     setSaved("saved");
   };
 
   if (!loaded) return null;
+  const otherSite = readFromAnotherSite({ source }, savedSite);
 
   if (!canEdit) {
     return (
@@ -110,6 +124,7 @@ export default function BrandKnowledge({ intro }: { intro?: string }) {
         </Button>
       </div>
       {source && <p className="bk-meta">Read from {source.pages.length} page{source.pages.length === 1 ? "" : "s"} of {hostOf(source.url)} on {day(source.at)}. Change anything that&apos;s wrong.</p>}
+      {otherSite && <p className="bk-err" role="status">This list was read from {otherSite.from}, but your website is now {otherSite.now}. Read it again to replace the list, or correct it below.</p>}
       {error && <p className="bk-err" role="alert">{error}</p>}
 
       <Field label="What it is" optional>

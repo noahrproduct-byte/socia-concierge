@@ -1,3 +1,4 @@
+import { MEMBER_PLAN_REFUSAL } from "@/lib/planEditRole";
 // Weekly plans are protected on the server (lib/planPermissions.ts): a Member can't start a plan for a week the
 // workspace already has one for, and can't change a plan the owner or an admin made, on every route that creates
 // or changes a plan. The owner and admins can.
@@ -16,6 +17,8 @@ const writes: string[] = [];
 /** Filming tasks on the plan (plan_tasks), read through team work when a test turns it on. */
 let tasks: { plan_item_id: string; shot: number; shot_label: string | null; assignee_id: string }[] = [];
 let teamOn = false;
+/** What each write sent, to check what a save would store. */
+const payloads: unknown[] = [];
 
 function dbClient() {
   return { from: (table: string) => tableQuery(table === "plans" ? plans : []), rpc: () => tableQuery([]), storage: { from: () => tableQuery([]) }, auth: { getUser: async () => ({ data: { user: { id: "viewer-1", email: "v@example.com" } } }) } };
@@ -27,7 +30,7 @@ function tableQuery(rows: unknown[]) {
     get(_t, prop) {
       if (prop === "then") return (res: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(res);
       if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve({ data: one(), error: null });
-      if (prop === "update" || prop === "delete" || prop === "insert" || prop === "upsert") return () => { writes.push(String(prop)); return self; };
+      if (prop === "update" || prop === "delete" || prop === "insert" || prop === "upsert") return (v?: unknown) => { writes.push(String(prop)); payloads.push(v); return self; };
       return () => self;
     },
   });
@@ -115,19 +118,22 @@ describe("starting a plan", () => {
 
 describe("changing a plan", () => {
   it("is refused for a Member on a plan the owner made, or one made before plans had a maker", async () => {
+    // Combined rule (Noah, 2026-12-21): nothing on the plan is handed out, so the save is a Member's making
+    // (lib/planEditRole.ts): the change to the plan itself is refused and never stored.
     role = "member";
     for (const by of ["owner-1", null]) {
       plans = ownersPlan(by);
+      payloads.length = 0;
       const { PATCH } = await import("./plans/route");
       const r = await PATCH(post(edited, "PATCH"));
       expect(r.status).toBe(403);
-      expect((await r.json()).error).toBe(PLAN_COPY.change);
+      expect((await r.json()).error).toBe(MEMBER_PLAN_REFUSAL);
+      expect(JSON.stringify(payloads)).not.toContain("Rewritten");
       const steps = await import("./plan/steps/route");
       const s = await steps.POST(post({ action: "edit", plan: PLAN_ID, day: 0, idea: { title: "Mine now" } }));
       expect(s.status).toBe(403);
     }
     expect(editStep).not.toHaveBeenCalled();
-    expect(writes).toEqual([]);
   });
 
   it("is allowed for a Member on a plan they made", async () => {
@@ -164,13 +170,26 @@ describe("a member's footage on the owner's plan", () => {
     expect(writes).toEqual([]);
   });
 
-  it("is refused outright when nothing on the plan is handed to them, or team work is off", async () => {
-    role = "member"; plans = ownersPlan(); teamOn = false;
-    tasks = [{ plan_item_id: "item-aaaaaaaa", shot: -1, shot_label: null, assignee_id: "viewer-1" }];
+  it("keeps a Member's footage on every post while nothing on the plan is handed out, and refuses a plan change with it", async () => {
+    // Combined rule (Noah, 2026-12-21): team work off means nothing is handed out, so D5 applies (lib/planEditRole.ts).
+    role = "member"; plans = ownersPlan(); teamOn = false; payloads.length = 0;
     const plansRoute = await import("./plans/route");
     const r = await plansRoute.PATCH(post({ id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], footage: CLIP }] }, "PATCH"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).error).toBe(PLAN_COPY.change);
-    expect(writes).toEqual([]);
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(payloads)).toContain(CLIP);
+    payloads.length = 0;
+    const r2 = await plansRoute.PATCH(post({ id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], concept: "Rewritten", footage: CLIP }] }, "PATCH"));
+    expect(r2.status).toBe(403);
+    expect(JSON.stringify(payloads)).not.toContain("Rewritten");
+  });
+  it("refuses a Member's footage on a post not handed to them once something on the plan is handed out", async () => {
+    // Another post on the plan is handed out, so this post's footage is not the Member's to add. (The test database
+    // ignores filters, so the hand-out reads as on this plan; the footage merge is what must refuse it.)
+    role = "member"; plans = ownersPlan(); teamOn = true; payloads.length = 0;
+    tasks = [{ plan_item_id: "item-other", shot: -1, shot_label: null, assignee_id: "someone-else" }];
+    const plansRoute = await import("./plans/route");
+    const r = await plansRoute.PATCH(post({ id: PLAN_ID, weeklyPlan: [{ ...ownersPlan()[0].data.weeklyPlan[0], footage: CLIP }] }, "PATCH"));
+    expect(r.status).not.toBe(500);
+    expect(JSON.stringify(payloads)).not.toContain(CLIP);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { knowledgeLines, pageText, pagesToRead, sanitizeKnowledge, websiteUrl, MAX_OFFERINGS } from "./brandKnowledge";
+import { knowledgeLines, pageText, pagesToRead, readFromAnotherSite, sanitizeKnowledge, websiteUrl, MAX_OFFERINGS } from "./brandKnowledge";
 import { brandContext } from "./prompt";
 
 describe("website address", () => {
@@ -62,5 +62,25 @@ describe("in every prompt", () => {
     expect(lines).toContain("never invent others");
     expect(brandContext({ knowledge: k! })).toContain("- Margherita");
     expect(brandContext({ knowledge: k! })).toContain("Open 11 to 9");
+  });
+});
+
+// Changing the website never re-reads the list, so Settings says when the list came from another site.
+describe("a list read from another website", () => {
+  const read = (url: string) => ({ source: { url, pages: [], at: "2026-11-24T22:18:25Z" } });
+
+  it("is named with both sites when the brand's website has changed", () => {
+    expect(readFromAnotherSite(read("https://salvopizza.com/"), "https://sociaos.com/")).toEqual({ from: "salvopizza.com", now: "sociaos.com" });
+  });
+
+  it("is not flagged for the same site, with or without www, a path or the scheme", () => {
+    expect(readFromAnotherSite(read("https://www.sociaos.com/"), "sociaos.com/pricing")).toBeNull();
+    expect(readFromAnotherSite(read("https://sociaos.com/"), "HTTPS://SOCIAOS.COM")).toBeNull();
+  });
+
+  it("is not flagged when the list was typed by hand, or the brand has no website", () => {
+    expect(readFromAnotherSite({ source: null }, "https://sociaos.com/")).toBeNull();
+    expect(readFromAnotherSite(read("https://salvopizza.com/"), "")).toBeNull();
+    expect(readFromAnotherSite(null, null)).toBeNull();
   });
 });

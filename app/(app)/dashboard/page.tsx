@@ -2,7 +2,8 @@ import { loadPlanOutcome } from "@/lib/planOutcomesLoad";
 import { redirect } from "next/navigation";
 import { planStage, planStatus, type PlanRow } from "@/lib/planStage";
 import { getViewer } from "@/lib/supabase/server";
-import { resolveContext, brandWorkspace } from "@/lib/context";
+import { resolveContext, brandWorkspace, can } from "@/lib/context";
+import { todayContent } from "@/lib/todayContent";
 import { myTasks } from "@/lib/teamWorkServer";
 import { trialReelsByMedia } from "@/lib/publishing/db";
 import { scopeToWorkspace } from "@/lib/workspaces";
@@ -66,6 +67,9 @@ export default async function DashboardPage({
   const { supabase, user } = await getViewer();
   if (!user) redirect("/login");
   const ctx = await resolveContext(supabase, user.id);
+  // Today on Home: today's planned posts and the coming week, read from stored data only (lib/todayContent.ts). Started
+  // first so it reads alongside the platform reads; a failed read leaves the section out, never the page.
+  const todayP = todayContent(ctx).catch((e) => { console.error("[dashboard] today:", (e as Error)?.message ?? e); return null; });
 
   const { ig, range: rangeParam } = await searchParams;
   const justConnected = ig === "connected";
@@ -395,6 +399,8 @@ export default async function DashboardPage({
     planWeek,
     tasks: mine.tasks,
     tasksStaged: "stages" in mine ? Boolean(mine.stages) : false,
+    todayPlan: await todayP,
+    canApprove: can(ctx, "publish"),
     plan: latestPlan && planRows.length ? { id: latestPlan.id, items: latestPlan.data.weeklyPlan, rows: planRows } : null,
     // Growth opportunities: the saved profile against the account's own posts, in code (no platform call, no model).
     opportunities: opportunitiesFrom(await profileP, media, profile?.brand_detail ?? null),

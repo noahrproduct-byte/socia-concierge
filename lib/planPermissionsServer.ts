@@ -62,7 +62,7 @@ async function makerColumnThere(ctx: Ctx): Promise<boolean> {
  * before a plan is saved, so a plan built while another was saved for the same week is refused too.
  */
 export async function refuseStart(ctx: Ctx, weekOf: string | null | undefined, now = new Date()): Promise<PlanRefusal | null> {
-  if (can(ctx, "manage_plans")) return null;
+  if (can(ctx, "edit_plan")) return null;
   // Before plans record their maker a member's plan would count as the owner's, and they couldn't finish it: until
   // supabase/team-assignments.sql has run only the owner and admins start plans.
   if (!(await makerColumnThere(ctx))) return { status: 403, error: PLAN_COPY.startLater, code: "start_later" };
@@ -80,7 +80,7 @@ export async function refuseStart(ctx: Ctx, weekOf: string | null | undefined, n
 
 /** Refuses a member changing a plan someone else made. */
 export async function refuseChange(ctx: Ctx, planId: string): Promise<PlanRefusal | null> {
-  if (can(ctx, "manage_plans")) return null;
+  if (can(ctx, "edit_plan")) return null;
   const maker = await planMaker(ctx, planId).catch(() => undefined);
   return mayChangePlan(ctx.role, ctx.viewerId, maker) ? null : { status: 403, error: PLAN_COPY.change, code: "plan_protected" };
 }
@@ -141,3 +141,18 @@ export async function refuseItem(ctx: Ctx, planId: string, itemId: string | null
   if (itemId && (await myAssignments(ctx, planId)).some((a) => a.itemId === itemId)) return null;
   return { status: 403, error: PLAN_COPY.notYours, code: "not_assigned" };
 }
+
+/**
+ * Whether anything on this plan has been handed to someone (Noah, 2026-12-21: "Combine both"). Nothing handed out: a
+ * Member does the making on every post (lib/planEditRole.ts, decision D5). Something handed out: on the owner's or an
+ * admin's plan a Member adds footage only to what was handed to them (mergeMemberFootage). Team work off or no
+ * workspace: false. null when the tasks can't be read, and the caller saves nothing.
+ */
+export async function planHandedOut(ctx: Ctx, planId: string): Promise<boolean | null> {
+  const svc = await teamWorkFor(ctx).catch(() => null);
+  if (!svc || !ctx.workspace) return false;
+  const { data, error } = await svc.from("plan_tasks").select("id").eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("plan_id", planId).limit(1);
+  if (error) return null;
+  return (data ?? []).length > 0;
+}
+

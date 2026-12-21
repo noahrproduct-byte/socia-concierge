@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { Button, Input } from "@/components/system";
 import SioSays from "@/components/sio/SioSays";
 import { MAIN_GOALS } from "@/lib/growth";
+import { pinHeaders } from "@/lib/workspacePin";
 import { CONTENT_FORMATS, FILM_TIMES, POST_DAYS, WEEKDAYS, type ContentFormat, type Weekday } from "@/lib/routine";
 import { STARTER_MESSAGE, type Readiness } from "@/lib/starter/readiness";
 import type { StarterQuestion, StarterQuestionId } from "@/lib/starter/questions";
@@ -64,7 +65,7 @@ function Ask({ q, onSaved }: { q: StarterQuestion; onSaved: () => void }) {
         }
       } else {
         const growth = growthPatch(q.id, q.id === "post_days" ? Number(one) : value, mins ?? undefined);
-        const r = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brand_detail: { growth } }) });
+        const r = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json", ...pinHeaders() }, body: JSON.stringify({ brand_detail: { growth } }) });
         if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error ?? "Couldn't save that."); }
       }
       onSaved();

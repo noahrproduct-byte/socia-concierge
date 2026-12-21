@@ -169,8 +169,9 @@ export function mergeBeats(stored: PlanBeat[] | undefined, next: ProposedBeat[] 
     const from = b.reuse ? stored?.[b.reuse - 1] : undefined;
     const words = { label: b.label, from: b.from, to: b.to, show: b.show, ...(b.say ? { say: b.say } : {}) };
     if (!from) return words;
-    const { say: _oldSay, ...keep } = from;
+    // Its "how to film" sentence was written for the old shot: kept only while the shot shows the same thing.
+    const { say: _oldSay, how, ...keep } = from;
     void _oldSay;
-    return { ...keep, ...words };
+    return { ...keep, ...(how && from.show.trim() === b.show.trim() ? { how } : {}), ...words };
   });
 }

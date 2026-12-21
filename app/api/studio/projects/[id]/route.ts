@@ -21,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const project = await loadProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
     if (!project) return projectMissing(r.ctx, id);
-    // The plan the video was filmed from (Guided Creation), when it has one; null before supabase/creative-plan.sql.
+    // The plan the video was filmed from (Guided Creation), when it has one; null before supabase/studio-creative-plan.sql.
     const stored = await readCreativePlan(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id).catch(() => null);
     const creativePlan = stored === "missing" ? null : stored;
     return NextResponse.json({ ...project, creativePlan });

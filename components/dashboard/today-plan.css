@@ -1,0 +1,33 @@
+/* Today on Home (TodayPlan.tsx). Tokens only; one column on phones. */
+.tdy { display: flex; flex-direction: column; gap: var(--sp-3); }
+.tdy-head { display: flex; flex-direction: column; gap: var(--sp-1); }
+.tdy-head h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.tdy-next { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); text-wrap: pretty; }
+
+.tdy-post { display: flex; flex-direction: column; gap: var(--sp-2); }
+.tdy-post-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.tdy-post-head h3 { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); color: var(--ink); min-width: 0; text-wrap: balance; }
+.tdy-post-head .s-pill { flex: none; }
+.tdy-meta, .tdy-hook, .tdy-why, .tdy-line { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+.tdy-meta { color: var(--ink-3); }
+.tdy-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+.tdy-soon { display: flex; flex-direction: column; gap: var(--sp-2); }
+.tdy-soon-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.tdy-soon-head h3 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink-2); }
+.tdy-soon ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.tdy-soon li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); padding-block: var(--sp-2); border-bottom: 1px solid var(--border); }
+.tdy-soon-day { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tdy-soon-main { display: flex; flex-direction: column; min-width: 0; }
+.tdy-soon-main b { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; }
+.tdy-soon-main small { font-size: var(--fs-meta); color: var(--ink-3); }
+
+.tdy-more { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); font-size: var(--fs-meta); }
+.tdy-more .s-link { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.tdy-more svg { width: 14px; height: 14px; }
+
+@media (max-width: 480px) {
+  .tdy-soon li { grid-template-columns: minmax(0, 1fr) auto; }
+  .tdy-soon-day { grid-column: 1 / -1; }
+}
+.tdy-soon-head .s-link { font-size: var(--fs-meta); }

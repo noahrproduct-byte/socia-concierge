@@ -3,10 +3,11 @@
 // Profile & Brand settings. Everything saved here is injected into the AI
 // prompts (content plans, strategist chat, niche intelligence).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Mail, Tag, AtSign, Target, Check, Globe, MapPin, Ban } from "lucide-react";
 import { NICHES } from "@/lib/niches";
 import type { BrandDetail } from "@/lib/profile";
+import { pinHeaders } from "@/lib/workspacePin";
 
 export const VOICES = ["Professional", "Casual", "Bold", "Funny", "Educational"];
 
@@ -30,10 +31,14 @@ export default function BrandSettings({ email, goalsManaged = false }: {
 
   const state = JSON.stringify([niche, brand, goals, website, location, voice, avoid]);
 
+  // The workspace this form was loaded from: the save names it (lib/workspacePin.ts).
+  const pin = useRef<string | null>(null);
+
   useEffect(() => {
     fetch("/api/profile")
       .then((r) => (r.ok ? r.json() : { profile: null }))
       .then((j) => {
+        pin.current = typeof j.workspace === "string" ? j.workspace : null;
         const p = j.profile;
         if (!p) return;
         const d = (p.brand_detail ?? {}) as BrandDetail;
@@ -75,7 +80,7 @@ export default function BrandSettings({ email, goalsManaged = false }: {
     try {
       const res = await fetch("/api/profile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...pinHeaders(pin.current) },
         body: JSON.stringify({
           niche,
           brand_name: brand,

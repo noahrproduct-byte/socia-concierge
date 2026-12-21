@@ -1,4 +1,5 @@
 import { loadPlanOutcomes } from "@/lib/planOutcomesLoad";
+import { keepVersions } from "@/lib/planVersions";
 import { ownRecentPosts } from "@/lib/ownPostsServer";
 import { postKey } from "@/lib/planPosted";
 import { newMarks, postedConflict } from "@/lib/planCalendar";
@@ -10,10 +11,11 @@ import { summaryOf, type PlanOutcomeSummary } from "@/lib/planOutcomes";
 import type { Deliverable } from "@/lib/schema";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { resolveContext, can } from "@/lib/context";
+import { can, resolveContext } from "@/lib/context";
+import { memberMerge } from "@/lib/planEditRole";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
-import { refuseChange, refuseStart, myAssignments, othersShots } from "@/lib/planPermissionsServer";
+import { refuseChange, refuseStart, myAssignments, othersShots, planHandedOut } from "@/lib/planPermissionsServer";
 import { footageAdded } from "@/lib/teamWorkServer";
 import { footageChanges, mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
 
@@ -56,7 +58,7 @@ export async function GET() {
     // allows: the owner and admins everything; a member changes only plans they made, and starts one only for a week
     // with none. The server checks again on every change.
     let access: { canChange: Record<string, boolean>; startRefused: string | null } = { canChange: Object.fromEntries(plans.map((p) => [p.id, true])), startRefused: null };
-    if (!can(ctx, "manage_plans")) {
+    if (!can(ctx, "edit_plan")) {
       const makers = await scopeToWorkspace(ctx.client.from("plans").select("id, created_by").eq("user_id", ctx.ownerId).in("id", plans.map((p) => p.id)), ctx.workspace?.id);
       const mine = new Set(((makers.error ? [] : makers.data ?? []) as { id: string; created_by: string | null }[]).filter((r) => r.created_by === ctx.viewerId).map((r) => r.id));
       access = { canChange: Object.fromEntries(plans.map((p) => [p.id, mine.has(p.id)])), startRefused: (await refuseStart(ctx, null).catch(() => null))?.error ?? null };
@@ -90,11 +92,17 @@ export async function PATCH(req: Request) {
   ).maybeSingle();
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
+  // Nor versions made for a test (lib/planVersions.ts keepVersions), added on the server by "Add to the plan".
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
-  // A member changes only a plan they made. On the owner's or an admin's plan they may only add footage to the posts
-  // and shots handed to them: the saved plan is the stored one with just that footage copied over
-  // (lib/planPermissions.ts), so nothing else on it can change, however the request is written.
-  if (!can(ctx, "manage_plans") && (await refuseChange(ctx, body.id))) {
+  // Who may change what (Noah, 2026-12-21, "Combine both"): the owner and admins change any plan; a Member changes a
+  // plan they made (lib/planPermissions.ts). On the owner's or an admin's plan a Member does the making only: on every
+  // post while nothing on the plan is handed out (lib/planEditRole.ts, D5), and once something is, footage only on
+  // the posts and shots handed to them: the saved plan is the stored one with just that footage copied over, so
+  // nothing else on it can change, however the request is written.
+  const othersPlan = !can(ctx, "edit_plan") && Boolean(await refuseChange(ctx, body.id));
+  const handedOut = othersPlan ? await planHandedOut(ctx, body.id) : false;
+  if (handedOut === null) return NextResponse.json({ error: "SOCIA couldn't check who films which shot just now. Try again in a moment." }, { status: 503 });
+  if (othersPlan && handedOut) {
     const mine = await myAssignments(ctx, body.id, stored);
     if (!mine.length) return NextResponse.json({ error: PLAN_COPY.change, code: "plan_protected" }, { status: 403 });
     const incoming = withItemIds(sanitizePlanItems(body.weeklyPlan));
@@ -127,8 +135,12 @@ export async function PATCH(req: Request) {
     }
     return NextResponse.json({ error: "The plan was being changed at the same moment. Reload it and add your footage again." }, { status: 409 });
   }
+  // Nothing handed out yet: a Member does the making (footage, filmed and edited marks); the plan itself is the owner's and Admins'. Their save is
+  // merged onto the stored plan, so their footage is always kept and any other change is refused (lib/planEditRole.ts).
+  const member = othersPlan ? memberMerge(body.weeklyPlan, stored) : null;
+  const incoming = member ? member.weeklyPlan : body.weeklyPlan;
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
-  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
+  const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(keepVersions(withItemIds(sanitizePlanItems(incoming)), stored), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });
   // "Already posted" is refused for a video SOCIA is still set to publish (a stale tab or a teammate may not know it
   // was scheduled): marking it would leave the publication running and the video could go out twice.
@@ -166,5 +178,8 @@ export async function PATCH(req: Request) {
   if (!rows?.length) return NextResponse.json({ error: "The change was applied on screen but could not be saved to the plan. Run the latest supabase/schema.sql (plans update policy) to enable saving." }, { status: 403 });
   // Footage added to a video or shot handed to the viewer records when (lib/teamWorkServer.ts footageAdded).
   await footageAdded(ctx, body.id, footageChanges(stored, weeklyPlan));
+  // Refused on purpose: the plan as saved comes back, so the screen puts the refused change back (and keeps the footage).
+  // `kept`: the footage this save carried was all kept, so a shot upload counts as saved even though the rest was refused.
+  if (member?.refused) return NextResponse.json({ error: member.refused, refusedPlan: true, kept: member.kept, plan: rows[0] }, { status: 403 });
   return NextResponse.json({ plan: rows[0] });
 }
