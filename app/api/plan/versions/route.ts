@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { resolveContext, brandWorkspace } from "@/lib/context";
+import { resolveContext, brandWorkspace, can } from "@/lib/context";
+import { refuseChange } from "@/lib/planPermissionsServer";
 import { getProfile } from "@/lib/profile";
 import { brandContext } from "@/lib/prompt";
 import { requireUsage } from "@/lib/planGuard";
@@ -36,6 +37,11 @@ async function load(req: Request) {
   const b = (await req.json().catch(() => null)) as Body | null;
   if (typeof b?.planId !== "string" || !/^[0-9a-f-]{36}$/i.test(b.planId) || !isItemId(b.itemId) || !isExperimentId(b.experimentId) || !isVersionKey(b.version)) return { no: fail("Choose a test and which version this post is.", 400) };
   const ctx = await resolveContext(supabase, user.id);
+  // Versions add posts to the plan: the owner and admins, or a Member on a plan they made (lib/planPermissions.ts).
+  if (!can(ctx, "edit_plan")) {
+    const refused = await refuseChange(ctx, b.planId);
+    if (refused) return { no: fail(refused.error, 403) };
+  }
   const [{ data: row, error }, profile, calendar] = await Promise.all([
     scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("id", b.planId).eq("user_id", ctx.ownerId), ctx.workspace?.id).maybeSingle(),
     getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null),

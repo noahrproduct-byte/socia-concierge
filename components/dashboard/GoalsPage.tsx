@@ -6,18 +6,23 @@
 import "@/app/(app)/dashboard/dashboard.css";
 import Link from "next/link";
 import { ArrowLeft, Film, Image as ImageIcon } from "lucide-react";
-import { ButtonLink, Card, CardHeader, PlatformMark, TableWrap, Unavailable, type Platform } from "@/components/system";
+import { ButtonLink, Card, CardHeader, PlatformMark, Skeleton, TableWrap, Unavailable, type Platform } from "@/components/system";
+import Mounted from "@/components/ov/Mounted";
 import Momentum from "./Momentum";
 import ShareWins from "./ShareWins";
 import VideoIdeasCard from "@/components/VideoIdeasCard";
 import RepurposeCard from "@/components/RepurposeCard";
-import { GoalBars, GoalNotes } from "./IntelSections";
+import { AngleSections, BriefingLines, GoalBars, GoalNotes, WorksBars, WorksNotes } from "./IntelSections";
+import TodayCard, { useTodaySummary } from "@/components/TodayCard";
+import DateRangeSelector from "@/components/DateRangeSelector";
+import AccountSwitcher from "@/components/AccountSwitcher";
 import { Details } from "./motion";
 import { fmtNum } from "@/lib/overview";
 import type { DashboardData } from "./Dashboard";
 
 export default function GoalsPage({ d }: { d: DashboardData }) {
   const nothingConnected = !d.summaries.some((s) => s.connected);
+  const todayView = useTodaySummary(d.today.facts);
   return (
     <div className="dash-stack">
       <header className="dash-head">
@@ -25,7 +30,24 @@ export default function GoalsPage({ d }: { d: DashboardData }) {
           <Link href="/dashboard" className="s-link"><ArrowLeft aria-hidden size={14} /> Home</Link>
           <h1>Goals and platforms</h1>
         </div>
+        {!nothingConnected && (
+          <div className="dash-head-actions">
+            <Mounted fallback={<Skeleton variant="value" width={150} />}>
+              <AccountSwitcher />
+              <DateRangeSelector maxDays={d.maxDays} />
+            </Mounted>
+          </div>
+        )}
       </header>
+
+      {/* Today's recommendations (Growth+) and what SOCIA read this week, moved from Home on 2026-12-21. */}
+      {!nothingConnected && (
+        <Card>
+          <CardHeader title="Recommendations" />
+          <BriefingLines b={d.intel.briefing} />
+          <TodayCard {...d.today} view={todayView} />
+        </Card>
+      )}
 
       <div className="dash-duo">
         <Card>
@@ -75,6 +97,18 @@ export default function GoalsPage({ d }: { d: DashboardData }) {
           </Details>
         </Card>
       </div>
+
+      {!nothingConnected && (
+        <Card>
+          <CardHeader title="What's working" />
+          {/* Formats when there is more than one to compare; hooks, topics and niche trends always. */}
+          {(d.intel.works.length > 0 || !d.intel.angles.length) && <WorksBars works={d.intel.works} gap={d.intel.worksGap} />}
+          <AngleSections intel={d.intel} />
+          {(d.intel.works.length > 0 || d.intel.angles.length > 0 || d.intel.nicheRead) && (
+            <Details label="Details" openLabel="Less"><WorksNotes works={d.intel.works} themes={d.intel.themes} postsRead={d.intel.postsRead} nicheRead={d.intel.nicheRead} /></Details>
+          )}
+        </Card>
+      )}
 
       {/* The first-week list for a new account and the posting streak (lib/perks); renders nothing when neither applies. */}
       <Momentum />

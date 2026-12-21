@@ -7568,7 +7568,8 @@ a.hub-card:hover {
   min-height: 580px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  /* clip, not hidden: same rounded edge, and it leaves the page as the scroller so the post's sticky bar works. */
+  overflow: clip;
 }
 @keyframes cpl-fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 

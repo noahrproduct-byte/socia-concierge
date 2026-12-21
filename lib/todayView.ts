@@ -46,6 +46,7 @@ export function shortReason(text: string, max = 25): string | null {
     if (next.split(" ").length > max) break;
     out = next;
   }
-  if (!out) out = t.split(" ").slice(0, max).join(" ").replace(/[,;:\s]+$/, "");
+  // A first sentence longer than the limit is left out rather than cut: half a sentence with a full stop reads as whole.
+  if (!out) return null;
   return /[.!?]$/.test(out) ? out : `${out}.`;
 }

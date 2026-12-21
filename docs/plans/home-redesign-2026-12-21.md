@@ -34,7 +34,20 @@ Noah's brief, 2026-12-21: Home answers "What do I need to do today?" in five sec
 | Competitors, viral in your niche | Discover (already there) |
 | Audience | Analytics, Audience (already there) |
 | Goals, platforms, posting streak, first week, video ideas, worth posting again | /dashboard/goals |
+| Daily recommendations (Growth+), this week's briefing lines | /dashboard/goals, Recommendations |
+| What's working (formats, hooks, topics, niche trends) | /dashboard/goals, What's working (Home's learned cards show stored findings) |
+| Account switcher, date range | /dashboard/goals header (the platform numbers follow the range) |
 | What to do next (three) | Next best move (one) |
-| What's working, this week's learning | What SOCIA has learned |
-| Coming up, week strip | This week |
+| This week's learning lines | What SOCIA has learned |
+| Plan posts handed to you | Home, under Today's video, when there are any |
+| Coming up, week strip, planned videos list | This week |
+| Filming sessions | Plan (already there) |
 | Growth opportunities | Strategy (already there) |
+
+## Review round 1 (sentinel, 2026-12-21): failed, fixed
+
+Missing sections restored (above); filming page got Move to shot, per-take notes, Previous, and the Member
+hand-out rules merged from main (filmable shots, Build only when allowed); week status marks by shape and icon;
+photo posts never link to the filming page; greeting counts by who makes each post; no repeated messages; no
+week grid without a plan; bold limited to headings and big numbers inside .s-hm; a reason is never cut mid
+sentence; "Now used for" only from a plan made in the last two weeks.

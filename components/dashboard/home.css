@@ -305,7 +305,7 @@
   color: var(--ink-2);
 }
 .s-hm-day b {
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-semibold);
 }
 .s-hm-days ul {
   display: flex;
@@ -357,17 +357,37 @@
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--warning);
 }
-.s-hm-dot.is-done {
+/* The marks with an icon (in work, for approval, done, failed, skipped): a 12px disc with the icon cut out of it. */
+.s-hm-dot.is-work,
+.s-hm-dot.is-review,
+.s-hm-dot.is-done,
+.s-hm-dot.is-fail,
+.s-hm-dot.is-off {
   width: 12px;
   height: 12px;
   margin-top: 2px;
-  background: var(--positive);
-  color: var(--ground);
+  color: var(--surface);
 }
-.s-hm-dot.is-done svg {
+.s-hm-dot.is-work svg,
+.s-hm-dot.is-review svg,
+.s-hm-dot.is-done svg,
+.s-hm-dot.is-fail svg,
+.s-hm-dot.is-off svg {
   width: 9px;
   height: 9px;
   stroke-width: 3;
+}
+.s-hm-dot.is-work {
+  background: var(--ink-2);
+}
+.s-hm-dot.is-review {
+  background: var(--accent);
+}
+.s-hm-dot.is-done {
+  background: var(--positive);
+}
+.s-hm-dot.is-fail {
+  background: var(--negative);
 }
 .s-hm-dot.is-off {
   background: var(--border-strong);
@@ -684,7 +704,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-semibold);
   font-size: var(--fs-meta);
   color: var(--ink-2);
 }
@@ -850,7 +870,7 @@
 .s-film-say p {
   font-size: var(--fs-title);
   line-height: var(--lh-title);
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-semibold);
   letter-spacing: var(--tr-title);
 }
 .s-film-tips {
@@ -935,6 +955,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.s-film-move {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.s-film-move select {
+  min-height: 36px;
+  padding-inline: var(--sp-2);
+  border-radius: var(--r-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-meta);
+}
+.s-film-feedback {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 0 0 var(--sp-10);
+  list-style: none;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-meta);
+  color: var(--ink-2);
+}
+.s-film-feedback .is-note {
+  color: var(--warning-ink);
+}
+.s-film-next-actions {
+  display: flex;
+  gap: var(--sp-2);
 }
 .s-film-play {
   width: 100%;

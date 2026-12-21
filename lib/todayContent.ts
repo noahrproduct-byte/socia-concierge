@@ -164,29 +164,30 @@ async function readPosts(ctx: Ctx, by: "plan_id" | "id", ids: string[]): Promise
   return safe(q(POST_COLS) as unknown as PromiseLike<{ data: CalRow[] | null; error: unknown }>, [] as CalRow[]);
 }
 
-export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<TodayContent> {
-  const own = await safe(ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle(), null as { brand_detail?: { timezone?: string } } | null);
-  const tz = safeZone(own?.brand_detail?.timezone);
-  const today = localDay(now, tz)!;
-  const weekStart = mondayOf(today);
-  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], week: [], weekStart, hasPlan: false, plans: [] };
+/** The video made for a post (Build My Video's project, or Autopilot's draft). */
+const projectOf = (item: PlanItem) => item.built?.project ?? item.autopilot?.project ?? null;
 
-  const plans = await safe(
-    scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId), ctx.workspace?.id).order("created_at", { ascending: false }).limit(PLANS_READ),
-    [] as PlanRow[],
-  );
-  // From this week's Monday, so the week view has its days already gone, through six days after today.
-  const back = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / DAY);
-  const dated = datedItems(plans, tz, weekStart, back + DAYS_AHEAD);
-  if (!dated.length) return empty;
+export type EntryFacts = {
+  /** What lib/contentStatus.ts reads for the post. */
+  facts: StatusFacts;
+  /** The post's own Calendar entry, and the post the editor saved its video as. */
+  cal: CalRow | null;
+  saved: CalRow | null;
+};
 
-  const planIds = [...new Set(dated.map((d) => d.plan.id))];
+/**
+ * Every fact the status of these plan posts is read from, in one set of reads: their Calendar entries (by post id,
+ * else plan day), the posts the editor saved their videos as, the destinations, and open or sent-back team
+ * approvals. Home (todayContent below) and the Planner (GET /api/plans/[id]/outcomes) both read it, so a post has
+ * one status everywhere. Every read that fails leaves its facts out. Returned in the order given.
+ */
+export async function statusFactsFor(ctx: Ctx, entries: { plan: { id: string }; item: PlanItem }[]): Promise<EntryFacts[]> {
+  if (!entries.length) return [];
+  const planIds = [...new Set(entries.map((d) => d.plan.id))];
   const rows = await readPosts(ctx, "plan_id", planIds);
 
-  // The video made for a post (Build My Video's project, or Autopilot's draft) and the post the editor saved it as:
-  // those drafts carry no plan link of their own, only studio_builds.post_id (lib/studioClips/server.ts markRendered).
-  const projectOf = (item: PlanItem) => item.built?.project ?? item.autopilot?.project ?? null;
-  const projects = [...new Set(dated.flatMap((d) => { const p = projectOf(d.item); return p ? [p] : []; }))];
+  // Those drafts carry no plan link of their own, only studio_builds.post_id (lib/studioClips/server.ts markRendered).
+  const projects = [...new Set(entries.flatMap((d) => { const p = projectOf(d.item); return p ? [p] : []; }))];
   const builds = projects.length
     ? await safe(ctx.client.from("studio_builds").select("project_id, post_id, updated_at").eq("user_id", ctx.ownerId).in("project_id", projects), [] as BuildRow[])
     : [];
@@ -211,19 +212,45 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   };
   const postOf = (r: CalRow | null | undefined) => (r ? toPost(r, dests, approvalOf(r.id)) : null);
 
-  const canApprove = can(ctx, "publish");
-  const items = dated.map(({ date, plan, index, item }): ContentItem => {
+  return entries.map(({ plan, item }) => {
     const cal = entryFor(plan.id, item, rows);
     const project = projectOf(item);
     const projectBuilds = project ? builds.filter((b) => b.project_id === project).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)) : [];
     // The newest saved cut whose post is still on the Calendar (a cancelled post was dropped above).
-    const saved = projectBuilds.find((b) => b.post_id && allRows.some((r) => r.id === b.post_id && r.status !== "cancelled"));
-    const facts: StatusFacts = {
-      calendar: postOf(cal),
-      buildPost: postOf(saved ? allRows.find((r) => r.id === saved.post_id) : null),
-    };
+    const savedBuild = projectBuilds.find((b) => b.post_id && allRows.some((r) => r.id === b.post_id && r.status !== "cancelled"));
+    const saved = savedBuild ? allRows.find((r) => r.id === savedBuild.post_id) ?? null : null;
+    return { facts: { calendar: postOf(cal), buildPost: postOf(saved) }, cal, saved };
+  });
+}
+
+/** The brand's time zone (Settings), or the default when none is set or it can't be read. */
+export async function brandZone(ctx: Ctx): Promise<string> {
+  const own = await safe(ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle(), null as { brand_detail?: { timezone?: string } } | null);
+  return safeZone(own?.brand_detail?.timezone);
+}
+
+export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<TodayContent> {
+  const tz = await brandZone(ctx);
+  const today = localDay(now, tz)!;
+  const weekStart = mondayOf(today);
+  const empty: TodayContent = { timeZone: tz, today, todayItems: [], upcoming: [], week: [], weekStart, hasPlan: false, plans: [] };
+
+  const plans = await safe(
+    scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("user_id", ctx.ownerId), ctx.workspace?.id).order("created_at", { ascending: false }).limit(PLANS_READ),
+    [] as PlanRow[],
+  );
+  // From this week's Monday, so the week view has its days already gone, through six days after today.
+  const back = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / DAY);
+  const dated = datedItems(plans, tz, weekStart, back + DAYS_AHEAD);
+  if (!dated.length) return empty;
+
+  const read = await statusFactsFor(ctx, dated);
+  const canApprove = can(ctx, "publish");
+  const items = dated.map(({ date, plan, index, item }, k): ContentItem => {
+    const { facts, cal, saved } = read[k];
+    const project = projectOf(item);
     const r = contentStatus(item, facts);
-    const shown = r.post === facts.calendar ? cal : saved ? allRows.find((x) => x.id === saved.post_id) ?? null : null;
+    const shown = r.post === facts.calendar ? cal : saved;
     return {
       planId: plan.id,
       index,

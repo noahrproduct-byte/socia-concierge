@@ -126,8 +126,6 @@
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
-  /* Home and the filming page only (Noah 2026-12-21, anti-slop standard 18.1): their headings. */
-  --fw-bold: 700;
   --tr-title: -0.01em;
   --tr-display: -0.025em;
   /* display: metric figures, and one page title per page. Compact on purpose
@@ -364,6 +362,8 @@
    white label keeps 4.8:1. The page tokens are set on <html> while Home or the filming page is open (:has), so the
    bar and the page behind the cards turn with them; light mode keeps the light palette. */
 .s-hm {
+  /* Headings and the big numbers that stand in for headings, on these two pages only (anti-slop standard 18.1). */
+  --fw-bold: 700;
   --font-heading: var(--font);
   --action: var(--accent);
   --action-hover: var(--accent-hover);

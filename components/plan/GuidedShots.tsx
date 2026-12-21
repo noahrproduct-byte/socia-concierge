@@ -47,7 +47,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed, view = "card", back, meta }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed, filmable, canBuildVideo = true, view = "card", back, meta }: {
   beats: PlanBeat[];
   /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
   title?: string;
@@ -71,6 +71,10 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   planIds?: { planId: string | null; postId: string | null };
   /** where to remember the shot the person was on, so Save for later resumes exactly there (this browser) */
   resumeKey?: string;
+  /** which shots this person adds footage to; absent = every shot (a member on the owner's plan: only their own) */
+  filmable?: (k: number) => boolean;
+  /** false when this person may not build the whole video (they were given single shots) */
+  canBuildVideo?: boolean;
   /** clips on the shots of other posts that share this footage (a test's versions): never placed here by a match */
   taken?: string[];
   /** "card": the storyboard inside a card (the Planner). "page": the filming page, one shot at a time (/dashboard/film). */
@@ -80,6 +84,13 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   meta?: string;
 }) {
   const router = useRouter();
+  const mayFilm = (k: number) => !filmable || filmable(k);
+  // Upload all and Match by content place clips only on this person's own shots: the others count as closed.
+  const placeMine = (bs: PlanBeat[], added: FootageClip[]) => {
+    if (!filmable) return placeIntoBeats(bs, added);
+    const r = placeIntoBeats(bs.map((x, k) => (mayFilm(k) ? x : { ...x, takes: { clips: x.takes?.clips ?? [], chosen: x.takes?.chosen ?? null, skipped: true } })), added);
+    return { beats: r.beats.map((x, k) => (mayFilm(k) ? x : bs[k])), placed: r.placed };
+  };
   // Footage another version of this post put on its own shots stays there; a clip this post also has (a shot both keep) is still its own.
   const theirs = new Set((taken ?? []).filter((id) => !beats.some((b) => b.takes?.clips.includes(id))));
   const [at, setAtState] = useState(0);
@@ -227,7 +238,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
     // touched. The person checks and can move any.
     setPlacedNote(null);
     if (shot == null && added.length) {
-      const r = placeIntoBeats(next, added);
+      const r = placeMine(next, added);
       next = r.beats;
       setPlacedNote(placedNoteOf(r.placed, added.length));
       // Placed by name or order: Match by what's in them may place these again, while the person hasn't changed them.
@@ -279,7 +290,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       const toPlace = fresh.filter((c) => ids.has(c.id) && !theirs.has(c.id) && (!onNow.has(c.id) || open.freed.includes(c.id)))
         .map((c) => ({ id: c.id, name: c.name, durationSec: c.durationSec, width: c.width, height: c.height, facts: c.facts, card: c.card, transcript: c.transcript }));
       if (!toPlace.length) { setPlacedNote("Nothing left to place: every clip is on a shot or already chosen."); return; }
-      const r = placeIntoBeats(open.beats, toPlace);
+      const r = placeMine(open.beats, toPlace);
       if (await write(r.beats, "match")) { setGuesses([]); setPlacedNote(placedNoteOf(r.placed, toPlace.length)); }
     } finally {
       if (mounted.current) setBusy((b) => (b === "match" ? null : b));
@@ -345,6 +356,17 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
     const tips = b ? tipsOf(b) : { phone: null, light: null, move: null };
     const len = b ? secondsWords(b) : null;
     const nextShot = cur < beats.length - 1 ? beats[cur + 1] : null;
+    // Clips the "Use a clip I already have" list offers: none already on another shot, so one clip never ends up chosen
+    // on two shots (Move to shot moves a clip between shots).
+    const spare = others.filter((c) => !beats.some((x, k) => k !== cur && x.takes?.clips.includes(c.id)));
+    /** Another shot: bring the shot line into view and put focus on the new shot's heading. */
+    const goTo = (k: number) => {
+      setAt(k);
+      requestAnimationFrame(() => {
+        document.querySelector(".s-film-line")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        document.getElementById("s-film-shot")?.focus({ preventScroll: true });
+      });
+    };
     const pct = total ? done / total : 0;
     const tipRows = [
       { key: "phone", Icon: Smartphone, label: "Phone", text: tips.phone },
@@ -369,12 +391,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
             <svg viewBox="0 0 36 36" aria-hidden><circle className="is-track" cx="18" cy="18" r="15.5" />{pct > 0 && <circle className="is-done" cx="18" cy="18" r="15.5" style={{ strokeDasharray: `${pct * 97.4} 97.4` }} />}</svg>
             <span aria-hidden><b>{done}/{total}</b> shots ready</span>
           </div>
-          <div className="s-film-build">
+          {canBuildVideo && <div className="s-film-build">
             <Button variant={ready ? "primary" : "secondary"} aria-disabled={!ready || busy != null} busy={busy === "build"} onClick={() => { if (ready && !busy) void build(); }} aria-describedby="s-film-build-why">
               <Clapperboard aria-hidden /> Build my video
             </Button>
-            <small id="s-film-build-why">{ready ? "Every shot has footage or is skipped." : "Give each shot footage, or skip it, to unlock this."}</small>
-          </div>
+            <small id="s-film-build-why">{ready ? "Every shot has footage or is skipped." : done === total && total > 0 ? "Add footage to at least one shot to build it." : "Give each shot footage, or skip it, to unlock this."}</small>
+          </div>}
         </header>
 
         <ol className="s-film-line" aria-label="Shots">
@@ -421,6 +443,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
                 </ul>
               )}
 
+              {!mayFilm(cur) ? (
+                <p className="s-film-muted">This shot is given to someone else. You can add footage only to the shots given to you.</p>
+              ) : (
               <div
                 className={`s-film-drop${dragging ? " is-over" : ""}`}
                 onDragOver={(e) => { e.preventDefault(); if (!dragging) setDragging(true); }}
@@ -440,6 +465,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
                 </div>
                 {uploading(cur)}
               </div>
+              )}
 
               {(takes?.clips ?? []).length > 0 && (
                 <ul className="s-film-takes" aria-label="Takes for this shot">
@@ -451,19 +477,40 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
                       ) : <span className="s-film-thumb" aria-hidden />}
                       <span className="s-film-take-name">{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
                       <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X aria-hidden /> : <Play aria-hidden />}</Button>
-                      {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
-                      <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 aria-hidden /></Button>
+                      {mayFilm(cur) && takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
+                      {mayFilm(cur) && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 aria-hidden /></Button>}
+                      {mayFilm(cur) && beats.some((_, k) => k !== cur && mayFilm(k)) && (
+                        <span className="s-film-move">
+                          <label>
+                            <span className="sr-only">Shot to move {nameOf(id)} to</span>
+                            <select value={moveTo[id] ?? ""} disabled={busy != null} onChange={(e) => setMoveTo((m) => ({ ...m, [id]: e.target.value }))}>
+                              <option value="">Move to shot…</option>
+                              {beats.map((x, k) => (k === cur || !mayFilm(k) ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
+                            </select>
+                          </label>
+                          <Button size="sm" variant="ghost" disabled={busy != null || !moveTo[id]} onClick={() => void moveTake(id, Number(moveTo[id]))}>Move</Button>
+                        </span>
+                      )}
                       {playing?.id === id && <video className="s-film-play" src={playing.url} controls playsInline autoPlay preload="metadata" />}
+                      {(() => {
+                        const c = clipOf(id);
+                        const lines = c && b ? clipFeedback(c, { from: b.from, to: b.to, show: b.show, say: b.say, label: b.label }) : [];
+                        return lines.length ? (
+                          <ul className="s-film-feedback" aria-label={`About ${nameOf(id)} for this shot`}>
+                            {lines.map((l) => <li key={l.text} className={l.tone === "note" ? "is-note" : undefined}>{l.text}</li>)}
+                          </ul>
+                        ) : null;
+                      })()}
                     </li>
                   ))}
                 </ul>
               )}
-              {others.length > 0 && (
+              {mayFilm(cur) && spare.length > 0 && (
                 <label className="s-film-pick">
                   <span className="sr-only">Use a clip you already have for this shot</span>
                   <select value="" disabled={busy != null} onChange={(e) => e.target.value && void setTakes(cur, addTake(takes, e.target.value), "add")}>
                     <option value="">Use a clip I already have…</option>
-                    {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {spare.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </label>
               )}
@@ -472,21 +519,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
               {error && <p className="s-film-err" role="alert">{error}</p>}
 
               <div className="s-film-next">
-                {nextShot ? (
-                  <>
-                    <p>Up next: <b>{nextShot.label}</b>{secondsWords(nextShot) ? `, ${secondsWords(nextShot)}` : ""}</p>
-                    <Button variant="secondary" onClick={() => {
-                      setAt(cur + 1);
-                      // The next shot's words start at the shot line: bring it into view and put focus on the new shot's heading.
-                      requestAnimationFrame(() => {
-                        document.querySelector(".s-film-line")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-                        document.getElementById("s-film-shot")?.focus({ preventScroll: true });
-                      });
-                    }}>Next shot <ArrowRight aria-hidden /></Button>
-                  </>
-                ) : (
-                  <p>{ready ? "Every shot is ready. Build your video at the top." : "That's the last shot. Shots still waiting are the ones without a tick."}</p>
-                )}
+                {nextShot ? <p>Up next: <b>{nextShot.label}</b>{secondsWords(nextShot) ? `, ${secondsWords(nextShot)}` : ""}</p>
+                  : <p>{ready ? "Every shot is ready. Build your video at the top." : "That's the last shot. Shots still waiting are the ones without a tick."}</p>}
+                <div className="s-film-next-actions">
+                  {cur > 0 && <Button variant="ghost" onClick={() => goTo(cur - 1)}><ArrowLeft aria-hidden /> Previous</Button>}
+                  {nextShot && <Button variant="secondary" onClick={() => goTo(cur + 1)}>Next shot <ArrowRight aria-hidden /></Button>}
+                </div>
               </div>
             </section>
           </div>
@@ -584,15 +622,15 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
                   ) : <span className="gc-thumb is-empty" aria-hidden />}
                   <span className="gc-take-name">{nameOf(id)}{takes?.chosen === id ? " (chosen)" : ""}</span>
                   <Button size="sm" variant="ghost" busy={loadingPlay === id} disabled={loadingPlay != null && loadingPlay !== id} onClick={() => void play(id)} aria-pressed={playing?.id === id} aria-label={playing?.id === id ? `Stop ${nameOf(id)}` : `Play ${nameOf(id)}`}>{playing?.id === id ? <X size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
-                  {takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
-                  <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>
-                  {beats.length > 1 && (
+                  {mayFilm(cur) && takes?.chosen !== id && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, chooseTake(takes, id), "choose")}>Use this take</Button>}
+                  {mayFilm(cur) && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, removeTake(takes, id), "remove")} aria-label={`Remove ${nameOf(id)}`}><Trash2 size={13} aria-hidden /></Button>}
+                  {mayFilm(cur) && beats.filter((_, k) => k !== cur && mayFilm(k)).length > 0 && (
                     <span className="gc-move">
                       <label>
                         <span className="sr-only">Shot to move {nameOf(id)} to</span>
                         <select value={moveTo[id] ?? ""} disabled={busy != null} onChange={(e) => setMoveTo((m) => ({ ...m, [id]: e.target.value }))}>
                           <option value="">Move to shot…</option>
-                          {beats.map((x, k) => (k === cur ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
+                          {beats.map((x, k) => (k === cur || !mayFilm(k) ? null : <option key={k} value={k}>Shot {k + 1}: {x.label}</option>))}
                         </select>
                       </label>
                       <Button size="sm" variant="ghost" disabled={busy != null || !moveTo[id]} onClick={() => void moveTake(id, Number(moveTo[id]))}>Move</Button>
@@ -615,6 +653,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
             </ul>
           </div>
 
+          {!mayFilm(cur) ? (
+            <p className="gc-muted">This shot is given to someone else. You can add footage only to the shots given to you.</p>
+          ) : (
           <div className="gc-add">
             {canRecord && (
               <label className={`ov-btn primary small gc-file${busy ? " is-off" : ""}`}>
@@ -645,6 +686,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
               <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward size={14} aria-hidden /> Skip this shot</Button>
             )}
           </div>
+          )}
           {uploading(cur)}
 
           <div className="gc-nav">
@@ -657,12 +699,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
 
       {planErr && <PlanNotice error={planErr} compact />}
       {error && <p className="gc-err" role="alert">{error}</p>}
-      <div className="gc-build">
+      {canBuildVideo && <div className="gc-build">
         <Button variant="primary" disabled={!ready || busy != null} busy={busy === "build"} onClick={() => void build()}>
           {busy === "build" ? <Loader2 size={14} className="spin" aria-hidden /> : <Clapperboard size={14} aria-hidden />} Build my video
         </Button>
         <small className="gc-muted">{ready ? "Every shot has its footage or is skipped. The editor starts with your clips and this storyboard." : "Give each shot its footage, or skip it, to build the video."}</small>
-      </div>
+      </div>}
     </section>
   );
 }

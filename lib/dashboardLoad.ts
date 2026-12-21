@@ -6,6 +6,7 @@ import { planStage, planStatus, type PlanRow } from "@/lib/planStage";
 import { getViewer } from "@/lib/supabase/server";
 import { resolveContext, brandWorkspace, can } from "@/lib/context";
 import { todayContent } from "@/lib/todayContent";
+import { footageAccessFor } from "@/lib/planPermissionsServer";
 import { myTasks } from "@/lib/teamWorkServer";
 import { trialReelsByMedia } from "@/lib/publishing/db";
 import { scopeToWorkspace } from "@/lib/workspaces";
@@ -378,6 +379,8 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
 
   // What SOCIA has learned (Home): the strongest active findings, each with the latest plan's posts that cite it
   // (lib/intel/findingUse.ts; plans made before 2026-12-21 cite none, so no "Now used for" line).
+  // A plan made more than two weeks ago is no longer what SOCIA is using, so it shows no "Now used for" line.
+  const planIsCurrent = Boolean(latestPlan?.created_at && now.getTime() - Date.parse(latestPlan.created_at) <= 14 * 86400000);
   const learned = activeIntel.insights.slice(0, 6).map((i) => ({
     id: i.id,
     title: i.title,
@@ -385,9 +388,10 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     at: i.createdAt,
     metrics: i.metrics.filter((m) => m.value != null).slice(0, 3),
     action: i.recommendation?.action ?? null,
-    usedFor: postsUsingFinding(latestPlan?.data, i).slice(0, 2).map((p) => ({ title: p.title, day: p.day.replace(/\s*\(.*\)$/, "") })),
+    usedFor: postsUsingFinding(planIsCurrent ? latestPlan?.data : null, i).slice(0, 2).map((p) => ({ title: p.title, day: p.day.replace(/\s*\(.*\)$/, "") })),
   }));
 
+  const todayPlan = await todayP;
   const d: DashboardData = {
     rangeLabel, maxDays, updatedAt,
     live,
@@ -409,7 +413,10 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     planWeek,
     tasks: mine.tasks,
     tasksStaged: "stages" in mine ? Boolean(mine.stages) : false,
-    todayPlan: await todayP,
+    todayPlan,
+    // What a Member may film on today's posts (lib/planPermissions.ts FootageAccess), so Home offers only what a save
+    // keeps; null for the owner and admins.
+    todayAccess: todayPlan ? await footageAccessFor(ctx, todayPlan.todayItems.map((i) => i.planId)).catch(() => ({})) : null,
     canApprove: can(ctx, "publish"),
     learned,
     plan: latestPlan && planRows.length ? { id: latestPlan.id, items: latestPlan.data.weeklyPlan, rows: planRows } : null,

@@ -78,6 +78,12 @@ describe("design budget: system stylesheets", () => {
     // One recorded exception (anti-slop standard, section 18.1): the soft glow on Home's one primary button.
     expect(shadows, "coloured glow shadows").toEqual(["box-shadow: var(--hm-glow);"]);
     expect((tokens.match(/--hm-glow:/g) ?? []).length, "the glow is declared once").toBe(1);
+    // The other half of that exception: weight 700 is declared once, inside .s-hm, and used only by Home and the
+    // filming page's stylesheet.
+    expect((tokens.match(/--fw-bold:/g) ?? []).length, "bold is declared once").toBe(1);
+    expect(tokens.match(/\.s-hm\s*\{[^}]*--fw-bold:/), "bold is declared inside .s-hm").not.toBeNull();
+    const boldUsers = SYSTEM_CSS.filter((p) => /var\(--fw-bold\)/.test(read(p)));
+    expect(boldUsers, "only Home's stylesheet uses bold").toEqual(["components/dashboard/home.css"]);
     const keyframes = all.match(/@keyframes\s+[\w-]+/g) ?? [];
     expect(keyframes.length, `keyframes: ${keyframes.join(", ")}`).toBeLessThanOrEqual(BUDGET.keyframes);
     expect(all.match(/animation:/g) ?? [], "animations outside the spinner").toHaveLength(1);

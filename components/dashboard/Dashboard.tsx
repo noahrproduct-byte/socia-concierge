@@ -25,6 +25,7 @@ import type { CalPost } from "@/lib/audience";
 import type { CalendarItem, Competitors, PlanDayItem, WeekCover } from "@/lib/overviewVisual";
 import type { IntelData } from "./IntelSections";
 import type { ContentItem, TodayContent } from "@/lib/todayContent";
+import { offersFootage, type FootageAccess } from "@/lib/planPermissions";
 import type { MyTask } from "@/lib/teamWork";
 import { POST_PARAM } from "@/lib/resultsLink";
 import type { PlanRow } from "@/lib/planStage";
@@ -87,6 +88,8 @@ export type DashboardData = {
   tasksStaged?: boolean;
   /** Today's planned posts and the coming week (lib/todayContent.ts); null when it couldn't be read. */
   todayPlan?: TodayContent | null;
+  /** What a Member may film on today's posts, by plan; null for the owner and admins (lib/planPermissions.ts). */
+  todayAccess?: Record<string, FootageAccess> | null;
   /** The viewer may approve and schedule (owner or admin). */
   canApprove?: boolean;
   /** The latest plan's videos still on the way, for the "Your plan" rows; null when there are none. */
@@ -141,8 +144,11 @@ const weekday = (date: string, style: "short" | "long" = "short") => new Date(`$
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-/** A post SOCIA films with the person: a filmed, non-photo post with a shot list, still waiting for footage. */
-const toFilm = (it: ContentItem, beats: number) => it.kind === "film" && !isPhotoPost(it.format) && beats > 0 && (it.status === "needs_footage" || it.status === "ready_to_create");
+/** A post the person films: a filmed, non-photo post with a shot list, still waiting for footage, and (for a Member on a
+ *  plan with hand-outs) one they were given (lib/planPermissions.ts offersFootage, the same rule a save keeps). */
+const toFilm = (it: ContentItem, beats: number, access?: Record<string, FootageAccess> | null) =>
+  it.kind === "film" && !isPhotoPost(it.format) && beats > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") &&
+  offersFootage(access ? access[it.planId] ?? { open: false, mine: [], others: [] } : null, it.id ?? undefined);
 
 /** Where a post's one link goes, for the statuses Home doesn't film itself. */
 function actionOf(it: ContentItem, item: PlanItem | undefined): { href: string; label: string } {
@@ -250,15 +256,15 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   // ---- today -----------------------------------------------------------------------------------------------------
   const live = (t?.todayItems ?? []).filter((it) => it.status !== "skipped");
   const beatsOf = (it: ContentItem) => itemOf(it)?.beats ?? it.detail?.beats ?? [];
-  const main = live.find((it) => toFilm(it, beatsOf(it).length)) ?? live[0] ?? null;
+  const main = live.find((it) => toFilm(it, beatsOf(it).length, d.todayAccess)) ?? live[0] ?? null;
   const also = live.filter((it) => it !== main);
   // Who makes each of today's posts that still needs making: the person films or builds it, SOCIA animates it, or
   // their own Claude makes it (lib/contentStatus.ts kinds). Posts already made or scheduled count in none.
-  const open = live.filter((it) => it.status === "needs_footage" || it.status === "ready_to_create");
-  const filmN = open.filter((it) => toFilm(it, beatsOf(it).length)).length;
-  const buildN = open.filter((it) => it.kind === "film" && !toFilm(it, beatsOf(it).length)).length;
-  const sociaN = open.filter((it) => it.kind === "animated").length;
-  const claudeN = open.filter((it) => it.kind === "claude").length;
+  const toMake = live.filter((it) => it.status === "needs_footage" || it.status === "ready_to_create");
+  const filmN = toMake.filter((it) => toFilm(it, beatsOf(it).length, d.todayAccess)).length;
+  const buildN = toMake.filter((it) => it.kind === "film" && isPhotoPost(it.format)).length;
+  const sociaN = toMake.filter((it) => it.kind === "animated").length;
+  const claudeN = toMake.filter((it) => it.kind === "claude").length;
   const summary = (() => {
     if (!t || nothingConnected) return null;
     if (!t.hasPlan && !t.todayItems.length) return "No plan for this week yet.";
@@ -278,8 +284,11 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     return live.length === 1 ? `Today's post is ${STATUS_LABEL[live[0].status].toLowerCase()}.` : "Today's posts are on their way.";
   })();
   const mainBeats = main ? beatsOf(main) : [];
-  const mainFilm = main ? toFilm(main, mainBeats.length) : false;
-  const mainAction = main && !mainFilm && main.kind !== "claude" ? actionOf(main, itemOf(main)) : null;
+  const mainFilm = main ? toFilm(main, mainBeats.length, d.todayAccess) : false;
+  // A video handed to someone else on the team: the shots are there to read, not to film.
+  const mainAction = !main || mainFilm || main.kind === "claude" ? null
+    : main.kind === "film" && !isPhotoPost(main.format) && mainBeats.length > 0 && (main.status === "needs_footage" || main.status === "ready_to_create") ? { href: filmHref(main), label: "See the shots" }
+    : actionOf(main, itemOf(main));
   const filmed = mainBeats.filter((b) => b.takes?.chosen).length;
   const shares = shotShares(mainBeats);
   const why = main?.detail ? shortReason(main.detail.observed.length ? plainReason(main.detail.observed[0]) : main.detail.reading ? plainReason(main.detail.reading) : "") : null;

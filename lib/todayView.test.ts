@@ -18,5 +18,6 @@ describe("Home's shared words", () => {
     const long = "One two three four five six seven eight nine ten. Eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six.";
     expect(shortReason(long)).toBe("One two three four five six seven eight nine ten.");
     expect(shortReason("")).toBeNull();
+    expect(shortReason(Array.from({ length: 30 }, (_, k) => `w${k}`).join(" "))).toBeNull();
   });
 });

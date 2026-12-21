@@ -5,7 +5,9 @@ import { resolveContext } from "@/lib/context";
 import { requireUsage } from "@/lib/planGuard";
 import { AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
 import { conceptFromIdea, sanitizeGuide, type StudioConcept } from "@/lib/studioGuide";
-import { formatConcept, planConcept, saveGuideOnPlan, writeGuide } from "@/lib/studioGuideLoad";
+import { formatConcept, planConcept, planPost, saveGuideOnPlan, writeGuide } from "@/lib/studioGuideLoad";
+import { refuseItem } from "@/lib/planPermissionsServer";
+import { PLAN_COPY } from "@/lib/planPermissions";
 import { platformName } from "@/lib/planItems";
 
 export const runtime = "nodejs";
@@ -44,6 +46,13 @@ export async function POST(req: Request) {
   else if (src?.kind === "idea" && typeof src.text === "string" && src.text.trim().length >= 10) concept = conceptFromIdea(src.text, String(src.format ?? "Reel"), platformName(src.platform), null);
   if (!concept) return NextResponse.json({ error: "That post or format wasn't found. Describe the idea in a sentence or two instead." }, { status: 404 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
+  // A guide for a planned post is kept on the plan, so it is written only for someone who may change that post
+  // (lib/planPermissions.ts): never charged and then thrown away.
+  if (src?.kind === "plan") {
+    const item = await planPost(ctx, src.planId, src.index);
+    const refused = item ? await refuseItem(ctx, src.planId, item.id) : null;
+    if (refused) return NextResponse.json({ error: PLAN_COPY.guide, code: refused.code }, { status: refused.status });
+  }
 
   const u = await requireUsage(ctx.client, ctx.ownerId, "content_generation");
   if (u.denied) return u.denied;
@@ -65,6 +74,9 @@ export async function PUT(req: Request) {
   const now = new Date();
   const guide = sanitizeGuide(body?.guide, now);
   if (!guide || typeof body?.planId !== "string" || !Number.isInteger(body?.index)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  const item = await planPost(c.ctx, body.planId, body.index as number);
+  const refused = item ? await refuseItem(c.ctx, body.planId, item.id) : null;
+  if (refused) return NextResponse.json({ error: refused.error, code: refused.code }, { status: refused.status });
   const ok = await saveGuideOnPlan(c.ctx, body.planId, body.index as number, { ...guide, edited_at: now.toISOString() });
   return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "That planned post wasn't found." }, { status: 404 });
 }

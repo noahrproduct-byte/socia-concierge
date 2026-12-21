@@ -1,7 +1,7 @@
 // The Planner's week as a list (docs/plans/planner-redesign.md phase 1): one row per planned post, in the same status
-// words as Home (lib/contentStatus.ts), and four counts for the top of the week. Read only from the plan and its
-// Calendar posts. Pure.
-import { contentStatus, STATUS_LABEL, type ContentStatus, type StatusPost, type StatusResult } from "./contentStatus";
+// words as Home (lib/contentStatus.ts), and four counts for the top of the week. The facts come from the same server
+// read as Home (lib/todayContent.ts statusFactsFor, through GET /api/plans/[id]/outcomes). Pure.
+import { contentStatus, STATUS_LABEL, type ContentStatus, type StatusFacts, type StatusPost, type StatusResult } from "./contentStatus";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
 
@@ -18,16 +18,17 @@ export type WeekRow = {
 
 export type WeekCounts = { planned: number; needsFootage: number; inProgress: number; done: number };
 
-/** The Calendar post as lib/contentStatus.ts reads it, from the Planner's outcome read. */
+/** The Calendar post as lib/contentStatus.ts reads it, from the Planner's outcome read: only where the shared facts
+ *  are missing (a plan not saved yet has no Calendar posts at all). */
 export function postOf(o: ItemOutcome | null | undefined): StatusPost | null {
   if (!o || o.state === "unscheduled" || o.manual) return null;
   return { state: o.state, hasMedia: Boolean(o.hasMedia), scheduledAt: o.scheduledAt, review: o.review ?? null, readyAt: o.readyAt ?? null };
 }
 
-export function weekRows(items: PlanItem[], order: number[], outcome: (i: number) => ItemOutcome | null): WeekRow[] {
+export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number) => StatusFacts): WeekRow[] {
   return order.map((index) => {
     const it = items[index];
-    const result = contentStatus(it, { calendar: postOf(outcome(index)) });
+    const result = contentStatus(it, factsOf(index));
     // Filming progress only while footage is the job: a shot counts once it has its footage or was marked filmed;
     // a skipped shot was not filmed.
     const beats = it.beats ?? [];

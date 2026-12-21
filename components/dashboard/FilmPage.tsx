@@ -8,9 +8,10 @@ import GuidedShots from "@/components/plan/GuidedShots";
 import { usePlanPostSave, type PlanItem } from "@/components/plan/usePlanPostSave";
 import { isPhotoPost } from "@/lib/contentStatus";
 import { lengthOf, metaOf } from "@/lib/todayView";
+import { mayBuildVideo, mayFilmShot, type FootageAccess } from "@/lib/planPermissions";
 import "./home.css";
 
-export default function FilmPage({ found }: { found: { planId: string; weeklyPlan: PlanItem[]; index: number } | null }) {
+export default function FilmPage({ found }: { found: { planId: string; weeklyPlan: PlanItem[]; index: number; access: FootageAccess | null } | null }) {
   const plans = found ? [{ id: found.planId, weeklyPlan: found.weeklyPlan }] : [];
   const { itemOf, save } = usePlanPostSave(plans);
   const ref = found ? { planId: found.planId, id: found.weeklyPlan[found.index]?.id ?? null, index: found.index } : null;
@@ -46,6 +47,8 @@ export default function FilmPage({ found }: { found: { planId: string; weeklyPla
         direction={item.direction}
         editing={item.editing}
         onSave={save(ref)}
+        filmable={found!.access && !found!.access.open ? (k) => mayFilmShot(found!.access, item.id, k) : undefined}
+        canBuildVideo={mayBuildVideo(found!.access, item.id)}
       />
     </div>
   );

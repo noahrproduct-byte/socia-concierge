@@ -15,8 +15,7 @@ const MEMBER_ITEM_FIELDS = ["footage", "built", "made", "postedDismissed"] as co
 /** Shot fields a Member's save may change: the footage and the filmed tick. */
 const MEMBER_BEAT_FIELDS = ["takes", "filmed"] as const;
 /** Never compared: the post id, Autopilot's draft link the server keeps (keepAutopilotDraft), the decision (checked on
- *  its own) and the Studio guide, which Members can already edit through PUT /api/studio/guide (a save from the
- *  browser stores the guide it sends, for every role). */
+ *  its own) and the Studio guide, which PUT /api/studio/guide checks on its own (lib/planPermissionsServer.ts refuseItem). */
 const NOT_COMPARED = new Set<string>(["id", "autopilot", "guide", "decision", ...MEMBER_ITEM_FIELDS]);
 /** Shot drawings are finished by the server and kept by keepFrames, so a shot's drawing never counts as a change. */
 const BEAT_NOT_COMPARED = new Set<string>(["frame", "frameJob", ...MEMBER_BEAT_FIELDS]);

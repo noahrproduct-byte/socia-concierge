@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can } from "@/lib/context";
-import { assignTask, listTasks, teamWorkFor, workspacePeople } from "@/lib/teamWorkServer";
+import { assignTask, listTasks, taskStagesEnabled, teamWorkFor, workspacePeople } from "@/lib/teamWorkServer";
 
 export const runtime = "nodejs";
 
 // The weekly plan's videos handed to people (lib/teamWorkServer).
-//   GET ?plan=<id> -> { enabled, canAssign, people, tasks }  one plan's tasks and who can take them
-//   POST { planId, itemId, assigneeId, dueOn?, note? } -> { task }  owner or Admin hands a plan post to someone
+//   GET ?plan=<id> -> { enabled, canAssign, stages, people, tasks }  one plan's tasks and who can take them; `stages`
+//                     once supabase/team-assignments.sql has run (single shots, review)
+//   POST { planId, itemId, assigneeId, shot?, dueOn?, note? } -> { task }  owner or Admin hands a plan post, or one
+//                     of its shots (its place in the storyboard), to someone
 
 async function setup() {
   const supabase = await createClient();
@@ -21,9 +23,9 @@ export async function GET(req: Request) {
   const s = await setup();
   if ("error" in s) return s.error;
   const planId = new URL(req.url).searchParams.get("plan");
-  if (!s.svc || !planId) return NextResponse.json({ enabled: false, canAssign: false, people: [], tasks: [] });
-  const [people, tasks] = await Promise.all([workspacePeople(s.svc, s.ctx, s.email), listTasks(s.svc, s.ctx, { planId })]);
-  return NextResponse.json({ enabled: true, canAssign: can(s.ctx, "assign_work"), people, tasks });
+  if (!s.svc || !planId) return NextResponse.json({ enabled: false, canAssign: false, stages: false, people: [], tasks: [] });
+  const [people, tasks, stages] = await Promise.all([workspacePeople(s.svc, s.ctx, s.email), listTasks(s.svc, s.ctx, { planId }), taskStagesEnabled(s.svc)]);
+  return NextResponse.json({ enabled: true, canAssign: can(s.ctx, "assign_work"), stages, people, tasks });
 }
 
 export async function POST(req: Request) {
@@ -32,6 +34,6 @@ export async function POST(req: Request) {
   if (!s.svc) return NextResponse.json({ error: "Handing out videos comes with a team on the Starter plan and up." }, { status: 403 });
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-  const r = await assignTask(s.svc, s.ctx, { planId: body.planId, itemId: body.itemId, assigneeId: body.assigneeId, dueOn: body.dueOn, note: body.note });
+  const r = await assignTask(s.svc, s.ctx, { planId: body.planId, itemId: body.itemId, assigneeId: body.assigneeId, shot: body.shot, dueOn: body.dueOn, note: body.note });
   return r.ok ? NextResponse.json({ task: r.task }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
