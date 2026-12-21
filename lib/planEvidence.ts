@@ -5,6 +5,7 @@
 
 import { libraryReadOn } from "./library/flags";
 import { brandResultsBlock } from "./library/brandResultsFromPlans";
+import { patternDecisionsBlock } from "./library/brandDecisions";
 import { videoKeyOf } from "@/lib/videoObservations/keys";
 import { STYLE_LABEL, sanitizeMemory, styleKey, type Style } from "./discoverStyle";
 import type { IgMediaItem, IgSnapshot } from "./instagramSync";
@@ -560,7 +561,8 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     outcomesBlock: outcomesBlock_,
     formatsBlock: formatsEvidence(formats),
     playbookBlock: playbook,
-    decisionsBlock: decisionsBlock(recentPlans),
+    // With LIBRARY_READ on, the person's calls are also given per pattern (lib/library/brandDecisions.ts). Off: as before.
+    decisionsBlock: [decisionsBlock(recentPlans), libraryReadOn() ? patternDecisionsBlock(recentPlans, new Date()) : ""].filter(Boolean).join("\n\n"),
     experimentsBlock: experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => [])),
     opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
