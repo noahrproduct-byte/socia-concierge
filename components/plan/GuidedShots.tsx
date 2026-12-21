@@ -45,7 +45,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, onFilmed }: {
   beats: PlanBeat[];
   /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
   title?: string;
@@ -59,6 +59,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   editing?: string;
   /** saves the storyboard and/or the footage project; resolves true once saved */
   onSave: (patch: { beats?: PlanBeat[]; footage?: string; built?: { project: string; clips: string[] } }) => Promise<boolean>;
+  /** The person filmed this shot (on their phone, footage still to come): the plan's own per-shot mark (PlanBeat.filmed). Off: no button. */
+  onFilmed?: (shot: number, on: boolean) => void;
   /** told while clips upload, so the screen around it can hold off leaving */
   onBusyChange?: (busy: boolean) => void;
   /** the plan around the shots, saved with the video so the editor keeps it after a reload */
@@ -442,6 +444,11 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
                   {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
+            )}
+            {onFilmed && (
+              <Button size="sm" variant="ghost" aria-pressed={Boolean(b.filmed)} onClick={() => onFilmed(cur, !b.filmed)}>
+                <Check size={14} aria-hidden /> {b.filmed ? "Filmed" : "Mark as filmed"}
+              </Button>
             )}
             {!takes?.skipped && (
               <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setTakes(cur, skipShot(takes), "skip")}><SkipForward size={14} aria-hidden /> Skip this shot</Button>

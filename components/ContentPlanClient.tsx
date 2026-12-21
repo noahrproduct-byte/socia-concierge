@@ -169,6 +169,12 @@ const OPEN_KEY = "socia.plan.open";
 const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
 
 /** `initial` opens with a plan already on screen (the dev lab's fixture). */
+/** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
+function FoldIf({ on, label, children }: { on: boolean; label: string; children: ReactNode }) {
+  if (!on) return <>{children}</>;
+  return <details className="pl-more pf-allshots"><summary>{label}</summary>{children}</details>;
+}
+
 export default function ContentPlanClient({ context, canSchedule = true, initial = null }: { context: PlanContext; canSchedule?: boolean; initial?: { data: Deliverable; id: string | null } | null }) {
   const [form, setForm] = useState<GenerateInput>(context.prefill);
   const [loading, setLoading] = useState(false);
@@ -1109,6 +1115,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const basis = builtOn(post.ref);
             const calState = itemOutcome(i)?.state ?? null;
             const stage = planStage(post, calState);
+            // Guided Creation is the one filming view when it shows; the storyboard then folds into All shots.
+            const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
@@ -1201,7 +1209,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       <Button size="sm" variant="ghost" onClick={() => setOpenShots((x) => new Set(x).add(i))}>Add footage</Button>
                     </p>
                   )}
-                  {!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)) && (
+                  {guided && post.beats && (
                     <>
                     {post.id && post.id === workspacePost && onOpenWorkspace && (
                       <div className="cpl-ws-return">
@@ -1221,11 +1229,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       title={post.title || post.hook}
                       direction={post.direction}
                       editing={post.editing}
+                      onFilmed={(k, on) => void markShot(i, k, on)}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
                     />
                     </>
                   )}
                   {post.beats?.length ? (
+                    <FoldIf on={guided} label="All shots">
                     <DrawStoryboard
                       key={`${i}-${post.id ?? ""}`}
                       beats={post.beats}
@@ -1241,6 +1251,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         onFilmed: post.animated || post.decision?.status === "rejected" ? undefined : (k, on) => markShot(i, k, on),
                       }}
                     />
+                    </FoldIf>
                   ) : !post.animated ? (
                     // A filmed post written before plans had shots: its direction and example Reel, as written.
                     <FilmNotes filming={noteParts(post.direction).map((n) => ({ text: n.text, shot: n.shot, last: n.last ?? null, ...(n.list ? { list: n.list } : {}) }))} editing={[]} filmLike={post.filmLike} filmRef={post.filmRef} />
