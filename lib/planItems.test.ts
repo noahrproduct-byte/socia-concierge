@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cleanEvidenceSplit, normalizePlanItem, platformName, sanitizeOwnPost, sanitizePlanItems, withItemIds } from "./planItems";
+import { cleanBeats, cleanEvidenceSplit, normalizePlanItem, platformName, sanitizeOwnPost, sanitizePlanItems, withItemIds } from "./planItems";
 import { buildUserPrompt, SYSTEM } from "./prompt";
 import { deliverableSchema } from "./schema";
 
@@ -166,5 +166,16 @@ describe("markCut", () => {
     expect(markCut("then give a verd" + " word".repeat(40), 40)).toMatch(/…$/);
     expect(markCut("Short and whole.", 200)).toBe("Short and whole.");
     expect(markCut("ends without a stop but is short", 200)).toBe("ends without a stop but is short");
+  });
+});
+
+describe("cleanBeats keeps how to film (plan phase 3)", () => {
+  it("keeps a shot's how sentence and drops an empty one", () => {
+    const out = cleanBeats([
+      { label: "A", from: 0, to: 3, show: "x", say: "", how: "Phone at chest height; hold still." },
+      { label: "B", from: 3, to: 6, show: "y", say: "", how: "" },
+    ]);
+    expect(out?.[0].how).toBe("Phone at chest height; hold still.");
+    expect(out?.[1]).not.toHaveProperty("how");
   });
 });

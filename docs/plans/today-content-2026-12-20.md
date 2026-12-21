@@ -162,7 +162,7 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
 |---|---|---|
 | **1. Status + data** ✅ built 2026-12-20 | `lib/contentStatus.ts` (six statuses, next-action line); `lib/todayContent.ts` + `GET /api/today` (today, next 6 days, shot progress as ready/total, draft/review/approval state, Autopilot and Build My Video drafts through `studio_builds.post_id`); one "this week" rule (`datedItems`: newest plan for that week); D5 in `lib/planEditRole.ts`; tests. No UI. | low |
 | **2. Today screen** ✅ built 2026-12-21 (branch today-screen) | Today at the top of `/dashboard`; Coming up; Needs you; GuidedShots moved into a shared hook and restyled for Today; stats move per D1; desktop + phone, light + dark, keyboard. | medium |
-| **3. Filming steps** | Optional structured beat fields in the plan schema and writer; the "How to film" display with fallback; the local-business filming guide in the prompt. New plans only; costs about the same tokens. | medium |
+| **3. Filming steps** ✅ built 2026-12-21 (branch today-filming) | One "how to film" sentence per shot in the plan schema and writer (see section 10); the "How to film" display with fallback; the local-business filming guide in the prompt. New plans only; adds about 300 cached input tokens and up to about 130 output tokens per post. | medium |
 | **4. Uploads** | Cancel, delete on remove, titled and hidden footage projects, photos for carousel slides, progress, mobile camera/library; `creative_plan` migration (SQL for Noah to run). | medium |
 | **5. Upcoming + links** | Upcoming list with statuses on `/plan/calendar`; every item opens the same post view; editor draft linked to its plan post (D3); id-based editor links; FilmingSessions fix. | medium |
 | **6. Manager** | Today/upcoming/missing-footage facts; explain a shot; change/move/replace one post; start creation. All through existing routes and memory. | medium |
@@ -208,3 +208,16 @@ It extends `planStatus` and replaces nothing. Skipped and failed posts keep thei
   - No shared hook was needed: Today uses GuidedShots as it is, with its own save.
   - With Planned videos hidden while Today has a plan, "I filmed it" and "Not doing it" for coming days are in the Planner (Coming up links there).
 - Same as the Planner: a long-open Home page saving footage still overwrites changes made elsewhere since it loaded (last writer wins).
+
+## 10. Phase 3 notes (2026-12-21)
+
+- Built:
+  - Each planned shot gets one "how" sentence: phone position and distance, what the camera does, the light, and one thing to keep out of frame. What to film stays `show`, and the seconds stay `from`/`to`.
+  - The shot card (Today and the Planner) shows it under "How to film", and the storyboard shows it under Camera. Older plans keep today's text, worked out from the direction.
+  - A short one-phone filming guide by kind of business (restaurant, salon, trades, retail, fitness, clinic, other) is in the plan writer's prompt. There is no new AI call.
+- Decided alone:
+  - One sentence instead of four separate fields (camera, move, light, avoid). The plan's response format is compiled into a grammar that has a size limit, the full-plan writer has no fallback if that limit is passed, and checking it would need a paid call. One extra plain text field is the smallest change.
+  - "Help me make a video" plans (lib/videoWorkspaceServer.ts) were not changed. They keep today's display.
+  - Improve this idea keeps a shot's "how" only while the shot shows the same thing; a rewritten shot loses it and falls back to the direction.
+  - The shot card shows the "how" sentence alone when there is one, and the storyboard calls it "How to film" too.
+- Not checked: a real plan written with the new field. That needs a paid AI call, which is not allowed overnight. The first real plan after merge should be read for the "how" lines.

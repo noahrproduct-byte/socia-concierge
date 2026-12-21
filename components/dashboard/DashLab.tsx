@@ -32,7 +32,7 @@ const kpi = (id: string, label: string, value: string, raw: number, deltaText: s
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const beat = (label: string, from: number, to: number, show: string) => ({ label, from, to, show });
 const soon = (n: number, title: string, status: string, label: string, format = "Reel") => ({ planId: "lab-plan", index: n, id: `lab-${n}`, date: day(n), day: "", title, hook: "", platform: "instagram", format, seconds: 15, kind: "film", status, label, next: "", shots: null, postId: null, scheduledAt: null });
-const TODAY_BEATS = [beat("Preparation", 0, 5, "Flour and water going into the mixer, phone upright at bench height."), beat("Process", 5, 12, "Hands kneading the dough, close, window light from the side."), beat("Finished", 12, 20, "The finished pizza coming out of the oven.")];
+const TODAY_BEATS = [{ ...beat("Preparation", 0, 5, "Flour and water going into the mixer."), how: "Phone upright at bench height, an arm's length away; hold still for 5 seconds; window light from the side; keep the sink out of frame." }, beat("Process", 5, 12, "Hands kneading the dough, close, window light from the side."), beat("Finished", 12, 20, "The finished pizza coming out of the oven.")];
 const TODAY = {
   timeZone: "America/Chicago", today: day(0), hasPlan: true,
   plans: [{ id: "lab-plan", weeklyPlan: [{ id: "lab-0", day: "Monday", concept: "Show how your dough is made", hook: "Three things nobody tells you about our dough", format: "Reel", rationale: "", evidence: "", predictedPerformance: "", beats: TODAY_BEATS }] }],
