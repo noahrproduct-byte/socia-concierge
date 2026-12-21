@@ -61,6 +61,8 @@ export type Deliverable = {
     ownPosts?: import("./planEvidenceFormat").OwnPostRef[];
     /** The evidence kept in three kinds: what SOCIA's numbers show, what the AI reads into them, and what to expect (a guess). Plans before 2026-11-17 lack it. */
     evidenceSplit?: EvidenceSplit;
+    /** The library patterns this post was built on ("<format>|<technique>" or a technique id), from the Reel it cites. Set by SOCIA, never by the model (lib/library/planPatterns.ts). Plans before 2026-12-21 lack it. */
+    patterns?: string[];
     /** The running experiment this post tests (its id in the Growth Strategy), when it tests one. */
     experiment?: string;
     /** Which of that experiment's versions this post is ("a", "b", "c"), when it has versions. */

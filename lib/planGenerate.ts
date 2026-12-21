@@ -2,6 +2,7 @@
 // by the Content Plan page (a person clicks "Generate") and the Monday job
 // (SOCIA generates the coming week by itself). Usage metering and permission
 // checks happen in the callers; this only produces and stores the plan.
+import { patternsOf } from "./library/planPatterns";
 import { cleanEvidenceSplit, normalizePlanItem, withItemIds } from "./planItems";
 import { planHeadline } from "./planHeadline";
 import { plainRead, plainReason, postNames } from "./plainReason";
@@ -77,7 +78,12 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   Object.assign(rest, { concept: show(rest.concept), direction: show(rest.direction), production: show(rest.production), rationale: say(rest.rationale), evidence: say(rest.evidence) });
   if (rest.purpose) rest.purpose = say(rest.purpose);
   if (rest.successMetric) rest.successMetric = say(rest.successMetric);
-  return normalizePlanItem({ ...rest, ref: pickRef(p.reference, proven) ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
+  // The pattern this post is built on, in the library's words, from the Reel it cites (lib/library/planPatterns.ts,
+  // R2.1). Set here from the evidence, never from the model: whatever the model wrote under `patterns` is dropped.
+  const ref = pickRef(p.reference, proven);
+  const refId = typeof p.reference === "string" ? p.reference.trim().toUpperCase() : "";
+  const patterns = patternsOf(ref, evidence?.provenStyles?.[refId] ?? null);
+  return normalizePlanItem({ ...rest, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
 }
 
 const SAVED_COLS = "id, client_handle, niche, platform, data, created_at";
