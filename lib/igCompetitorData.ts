@@ -16,6 +16,7 @@ import { activeWorkspaceId, workspacesEnabled } from "@/lib/workspaces";
 import { businessDiscovery, discoveryStats, IG_DISCOVERY_REASON, type IgDiscoveryReason } from "@/lib/igBusinessDiscovery";
 import { researchConnection } from "@/lib/igResearch";
 import { recordObservations } from "@/lib/reelObservations";
+import { recordPublicReels } from "./library/publicReels";
 import { cacheWriter, saveSnapshot, snapshotMarked, unmarked, type AskingCtx, type CacheWriter } from "@/lib/competitorCaches";
 
 const FRESH_MS = 6 * 60 * 60 * 1000;
@@ -210,6 +211,8 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
       if (w) await saveSnapshot(w, { account: a, media, stats, fetchedAt }).catch(() => false);
       // The Reels' numbers at this moment, kept for Trending's growth (lib/reelObservations.ts). Best effort.
       await recordObservations(a.username, media, new Date(fetchedAt)).catch(() => 0);
+      // The shared record of each public Reel (lib/library/publicReels.ts, R1.1). Only with LIBRARY_WRITE on. Best effort.
+      await recordPublicReels({ handle: a.username }, media, new Date(fetchedAt)).catch(() => 0);
       return {
         handle: a.username.toLowerCase(), found: true, displayName: a.name, biography: a.biography,
         profilePicture: a.profilePicture, followers: a.followers, mediaCount: a.mediaCount,

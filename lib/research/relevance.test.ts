@@ -96,6 +96,6 @@ describe("Stage B: the model judges, code decides", () => {
   });
   it("stores the rule version, when it was checked and every dimension", () => {
     const row = verdictRow(a, b(), decideRelevance(a, b(), { allowInspiration: false }), now);
-    expect(row).toMatchObject({ rule_v: 1, checked_at: now.toISOString(), use: "niche", evidence: "views", place: "Nashville, TN", type: "direct" });
+    expect(row).toMatchObject({ rule_v: 2, checked_at: now.toISOString(), use: "niche", evidence: "views", place: "Nashville, TN", type: "direct" });
   });
 });

@@ -16,6 +16,7 @@
 // (SCAN_CAPS), never in the row's attempts, created_at or status.
 
 import { frameFailureCounts } from "./plan";
+import { historyForPrompt, libraryReadOn, withHistory } from "./playbookHistory";
 import { detectLanguage, relevanceCheckOn, stageA } from "../research/relevance";
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
@@ -337,7 +338,7 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         if (!res?.enabled) {
           if (!state.notes.some((n) => n.startsWith("Instagram"))) state.notes.push("Instagram accounts couldn't be read: SOCIA needs a connected Facebook Page or its research account.");
         } else {
-          // With RELEVANCE_CHECK on, accounts that fail the free code checks (inactive, mostly bait, another language)
+          // With RELEVANCE_CHECK on, accounts that fail the free code checks (inactive, mostly bait, another language, a repost page)
           // aren't studied (lib/research/relevance.ts, R0.5). Off, every found account is read as before.
           const brandLanguage = relevanceCheckOn() ? detectLanguage(state.niche) : null;
           const found = res.competitors.filter((c) => c.found).filter((c) => {
@@ -461,7 +462,9 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         : { texts: [], hooks: [] };
       const playbook = buildPlaybook({ niche: state.niche, now, watched, read: state.picked, accountsRead: state.counts.accountsRead, texts: templates.texts, hooks: templates.hooks, notes: state.notes });
       playbook.scanned.reels = state.counts.reelsRead;
-      await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: playbook, updated_at: playbook.builtAt }, { onConflict: "niche" });
+      // The new playbook carries a summary of the ones before it (lib/nicheScan/playbookHistory.ts), in the same row.
+      const before = await ctx.client.from("niche_trends").select("data").eq("niche", playbookKey(nicheScopeId(ctx))).maybeSingle().then((r: { data: { data?: unknown } | null }) => r.data?.data ?? null, () => null);
+      await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: withHistory(playbook, before), updated_at: playbook.builtAt }, { onConflict: "niche" });
       await storeInsights(ctx, ["niche_scan"], playbookInsights(playbook), now).catch(() => null);
       // The studied Reels as the brand's reference videos (Library 3; docs/editing-knowledge/README.md, "Competitive
       // library"): only for an account the editing knowledge switch is on for, replacing the last scan's, all within
@@ -849,7 +852,8 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
 /** The playbook as prompt text for the editor, ideas and plans; "" when there is none. */
 export async function playbookText(client: Supa, scopeId: string): Promise<string> {
   const { playbook } = await readStoredPlaybook(client, scopeId);
-  return playbookPrompt(playbook);
+  // With LIBRARY_READ on, each format says how long it has held up (lib/nicheScan/playbookHistory.ts). Off: as before.
+  return playbookPrompt(playbook, libraryReadOn() ? historyForPrompt(playbook) : {});
 }
 
 /**

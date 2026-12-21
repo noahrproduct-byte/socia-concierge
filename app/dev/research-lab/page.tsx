@@ -12,7 +12,7 @@ export default async function ResearchLab({ searchParams }: { searchParams: Prom
   const { empty } = await searchParams;
   const now = new Date();
   const ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
-  const switches = { editingKnowledge: true, relevanceCheck: false, researchConfigured: true, researchConnected: empty ? null : true, youtubeKey: true, anthropicKey: true };
+  const switches = { editingKnowledge: true, relevanceCheck: false, libraryWrite: false, libraryRead: false, researchConfigured: true, researchConnected: empty ? null : true, youtubeKey: true, anthropicKey: true };
   const facts: ResearchFacts = empty ? { switches, playbooks: null, scans: null, watches: null, studies: null, autoWatchBrands: null, now } : {
     switches, now, autoWatchBrands: 2,
     playbooks: [{ niche: "a:playbook:v1", updated_at: ago(7) }, { niche: "b:playbook:v1", updated_at: ago(21) }],

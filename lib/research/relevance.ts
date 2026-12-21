@@ -11,20 +11,21 @@
 //
 // Everything here runs only when RELEVANCE_CHECK is "1". Off, every path is as it was (rollback: unset it).
 
+import { repostRead } from "./accountQuality";
 import { baitKind } from "@/lib/trendSignals";
 
 /** RELEVANCE_CHECK is "1". Off by default until it is evaluated. */
 export const relevanceCheckOn = (): boolean => process.env.RELEVANCE_CHECK?.trim() === "1";
 
 /** Bumped when a rule below changes, so a stored verdict can be re-checked. */
-export const RELEVANCE_RULE_V = 1;
+export const RELEVANCE_RULE_V = 2;
 
 const DAY = 86_400_000;
 
 export type GatePost = { caption: string | null; publishedAt: string | null; views: number | null; format?: string | null };
 export type GateAccount = { handle: string; name: string | null; bio: string | null; posts: GatePost[] };
 
-export type GateFail = "inactive" | "own_account" | "dismissed" | "language" | "bait";
+export type GateFail = "inactive" | "own_account" | "dismissed" | "language" | "bait" | "reposts";
 export type Evidence = "views" | "likes_only" | "thin";
 
 export type StageA = {
@@ -115,6 +116,9 @@ export function stageA(
   const captioned = a.posts.filter((p) => p.caption && p.caption.trim());
   const baitShare = captioned.length ? captioned.filter((p) => baitKind(p.caption)).length / captioned.length : null;
   if (baitShare != null && captioned.length >= 4 && baitShare >= MAX_BAIT_SHARE) fails.push("bait");
+
+  // A page that reposts other people's videos teaches nothing about making them (lib/research/accountQuality.ts).
+  if (repostRead(a).reposts) fails.push("reposts");
 
   const language = detectLanguage([a.bio, ...captioned.slice(0, 12).map((p) => p.caption)].join("\n"));
   if (languagesClash(ctx.brandLanguage, language)) fails.push("language");

@@ -4,6 +4,8 @@ import { researchConfigured, researchConnection } from "@/lib/igResearch";
 import { ytConfigured } from "@/lib/youtube";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { relevanceCheckOn } from "@/lib/research/relevance";
+import { libraryWriteOn } from "@/lib/library/publicReels";
+import { libraryReadOn } from "@/lib/nicheScan/playbookHistory";
 import type { JobRow, PlaybookRow, ResearchFacts, StudyRow, WatchRow } from "./status";
 
 type Svc = { from: (t: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -25,6 +27,8 @@ export async function loadResearchFacts(svc: Svc | null, now = new Date()): Prom
   const switches = {
     editingKnowledge: editingKnowledgeMasterOn(),
     relevanceCheck: relevanceCheckOn(),
+    libraryWrite: libraryWriteOn(),
+    libraryRead: libraryReadOn(),
     researchConfigured: researchConfigured(),
     researchConnected: connected,
     youtubeKey: ytConfigured(),

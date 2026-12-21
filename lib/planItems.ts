@@ -3,6 +3,7 @@
 // names none). Older saved plans lack the newer fields; readers treat them
 // as optional. Pure.
 
+import { cleanPatterns } from "./library/planPatterns";
 import { cleanDismissed, cleanPosted } from "./planPosted";
 import { cleanTakes, isClipId } from "./guidedCreation";
 import type { Deliverable, EvidenceSplit, PlanBeat, PlanDecision, PlanMade } from "./schema";
@@ -195,6 +196,8 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     direction: clip(p.direction, 900),
     filmLike: clip(p.filmLike, 600),
     filmReference: undefined,
+    // Only well-formed library pattern keys are kept (lib/library/planPatterns.ts).
+    patterns: cleanPatterns(p.patterns).length ? cleanPatterns(p.patterns) : undefined,
     filmRef: sanitizeRef(p.filmRef) ?? undefined,
     production: clip(p.production, 600),
     beats: cleanBeats(p.beats),
